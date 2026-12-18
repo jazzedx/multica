@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { BookOpen, Folder, Lock } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -15,6 +15,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import {
   canMoveFolder,
+  docKeys,
   docTreeOptions,
   sortDocNodes,
   useMoveDoc,
@@ -24,6 +25,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import type { DocFolder, DocVisibility } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { useCanReclaimDoc } from "./use-can-delete-doc";
+import { DOC_BATCH_CONCURRENCY, settleWithLimit } from "./settle-with-limit";
 
 export type MoveTarget =
   | { kind: "doc"; id: string; title: string }
@@ -75,8 +77,11 @@ export function MoveDialog({
   const { t } = useT("docs");
   const wsId = useWorkspaceId();
   const { data: tree } = useQuery(docTreeOptions(wsId));
-  const moveDoc = useMoveDoc();
-  const moveFolder = useMoveDocFolder();
+  // Moves patch the tree optimistically per item; this dialog invalidates the
+  // docs queries itself, once per submit, instead of once per item.
+  const moveDoc = useMoveDoc({ invalidate: false });
+  const moveFolder = useMoveDocFolder({ invalidate: false });
+  const qc = useQueryClient();
   const canReclaim = useCanReclaimDoc();
   const [selected, setSelected] = useState<Destination | undefined>(undefined);
 
@@ -158,7 +163,7 @@ export function MoveDialog({
       toast.error(
         error instanceof Error && error.message ? error.message : moveFailedMessage,
       );
-    const requests = allTargets.map((moveTarget, index) => {
+    const request = (moveTarget: MoveTarget, index: number): Promise<unknown> => {
       const visibility =
         choice.visibility !== currents[index]?.visibility ? choice.visibility : undefined;
       return moveTarget.kind === "doc"
@@ -172,13 +177,18 @@ export function MoveDialog({
             parentId: choice.folderId,
             visibility,
           });
-    });
+    };
     close();
-    if (requests.length === 1) {
-      void requests[0]!.catch(onFailure);
+    if (allTargets.length === 1) {
+      void request(allTargets[0]!, 0)
+        .catch(onFailure)
+        .finally(() => void qc.invalidateQueries({ queryKey: docKeys.all(wsId) }));
       return;
     }
-    void Promise.allSettled(requests).then((settled) => {
+    // A bulk move keeps a few requests in flight and refreshes the docs
+    // queries once when the whole batch has settled.
+    void settleWithLimit(allTargets, DOC_BATCH_CONCURRENCY, request).then((settled) => {
+      void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
       const failed = settled.filter((result) => result.status === "rejected");
       if (failed.length > 0) {
         onFailure((failed[0] as PromiseRejectedResult).reason);

@@ -8,7 +8,7 @@ import {
   type MouseEvent,
   type ReactNode,
 } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   DndContext,
   DragOverlay,
@@ -85,6 +85,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import {
   computeFolderStats,
+  docKeys,
   docTreeOptions,
   folderAncestry,
   removeDocDraft,
@@ -127,6 +128,7 @@ import {
 } from "../../issues/components/drag-drop-animation";
 import { shouldOpenRowMenu, useRowMenu } from "../../common/point-menu";
 import { MoveDialog, type MoveTarget } from "./move-dialog";
+import { DOC_BATCH_CONCURRENCY, settleWithLimit } from "./settle-with-limit";
 import {
   ConfirmVisibilityChangeDialog,
   type VisibilityChangeTarget,
@@ -312,21 +314,28 @@ export function BulkDeleteDialog({
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
   const { pathname, push } = useNavigation();
-  const docDelete = useDeleteDoc();
-  const folderDelete = useDeleteDocFolder();
+  // Each item still runs through its mutation (cache patch, detail removal),
+  // but the batch invalidates the docs queries once at the end rather than
+  // once per item.
+  const docDelete = useDeleteDoc({ invalidate: false });
+  const folderDelete = useDeleteDocFolder({ invalidate: false });
+  const qc = useQueryClient();
   const list = targets ?? [];
-  const pending = docDelete.isPending || folderDelete.isPending;
+  // The mutations' isPending follows only the latest call, so the dialog
+  // tracks the whole batch itself and stays undismissable until it settles.
+  const [pending, setPending] = useState(false);
   const confirm = async () => {
-    if (list.length === 0) return;
-    const settled = await Promise.allSettled(
-      list.map((target) =>
-        target.kind === "doc"
-          ? docDelete
-              .mutateAsync(target.item.id)
-              .then(() => removeDocDraft(`${wsId}:${target.item.id}`))
-          : folderDelete.mutateAsync(target.item.id),
-      ),
+    if (list.length === 0 || pending) return;
+    setPending(true);
+    const settled = await settleWithLimit(list, DOC_BATCH_CONCURRENCY, (target) =>
+      target.kind === "doc"
+        ? docDelete
+            .mutateAsync(target.item.id)
+            .then(() => removeDocDraft(`${wsId}:${target.item.id}`))
+        : folderDelete.mutateAsync(target.item.id),
     );
+    setPending(false);
+    void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
     // Leave the open page only for items actually removed, resolved against
     // the pre-deletion tree so a deleted folder's descendants still count.
     const impact = docDeletionImpact(

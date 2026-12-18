@@ -25,6 +25,15 @@ function useDocTreeCache() {
   return { qc, wsId, update };
 }
 
+/**
+ * Batch callers (bulk delete/move) pass `invalidate: false` and invalidate
+ * `docKeys.all` once after the whole batch settles, instead of every item
+ * restarting every docs query.
+ */
+export interface DocBatchMutationOptions {
+  invalidate?: boolean;
+}
+
 export function useCreateDoc() {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
@@ -87,7 +96,7 @@ export function useUpdateDoc() {
   });
 }
 
-export function useMoveDoc() {
+export function useMoveDoc({ invalidate = true }: DocBatchMutationOptions = {}) {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
     mutationFn: ({
@@ -138,19 +147,19 @@ export function useMoveDoc() {
       }
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
+      if (invalidate) void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
     },
   });
 }
 
 // Confirmation delete awaits the server before mutating tree cache or navigating
 // (never optimistically delete entities).
-export function useDeleteDoc() {
+export function useDeleteDoc({ invalidate = true }: DocBatchMutationOptions = {}) {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
     mutationFn: (id: string) => api.deleteDoc(id),
     onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
+      if (invalidate) qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
       update((tree) => ({
         ...tree,
         docs: tree.docs.filter((d) => d.id !== id),
@@ -205,7 +214,7 @@ export function useRenameDocFolder() {
   });
 }
 
-export function useMoveDocFolder() {
+export function useMoveDocFolder({ invalidate = true }: DocBatchMutationOptions = {}) {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
     mutationFn: ({
@@ -273,7 +282,7 @@ export function useMoveDocFolder() {
       }
     },
     onSettled: () => {
-      void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
+      if (invalidate) void qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
     },
   });
 }
@@ -341,12 +350,12 @@ export function useReorderDocTree() {
 
 // Confirmation delete awaits the server before mutating tree cache or navigating
 // (never optimistically delete entities).
-export function useDeleteDocFolder() {
+export function useDeleteDocFolder({ invalidate = true }: DocBatchMutationOptions = {}) {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
     mutationFn: (id: string) => api.deleteDocFolder(id),
     onSuccess: (_data, id) => {
-      qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
+      if (invalidate) qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
       update((tree) => ({
         ...tree,
         folders: tree.folders.filter((f) => f.id !== id),

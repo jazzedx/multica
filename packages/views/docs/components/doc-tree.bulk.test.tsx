@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -136,4 +136,56 @@ it("moves multiple selected docs through the move dialog", async () => {
   await waitFor(() => expect(apiMock.moveDoc).toHaveBeenCalledTimes(2));
   expect(apiMock.moveDoc).toHaveBeenCalledWith("one", "specs");
   expect(apiMock.moveDoc).toHaveBeenCalledWith("two", "specs");
+});
+
+it("keeps the bulk delete dialog open until every delete settles", async () => {
+  const resolvers = new Map<string, () => void>();
+  apiMock.deleteDoc.mockImplementation(
+    (id: string) => new Promise<void>((resolve) => resolvers.set(id, resolve)),
+  );
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(resolvers.size).toBe(2));
+
+  // The latest delete finishing must not make the dialog dismissable while
+  // the earlier one is still in flight.
+  await act(async () => resolvers.get("two")!());
+  expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+  expect(screen.getByRole("alertdialog")).toBeTruthy();
+
+  await act(async () => resolvers.get("one")!());
+  await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+  // One refresh of the docs queries for the whole batch.
+  const docsInvalidations = invalidate.mock.calls.filter(
+    ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(docKeys.all("ws")),
+  );
+  expect(docsInvalidations).toHaveLength(1);
+});
+
+it("refreshes the docs queries once after a bulk move", async () => {
+  qc.setQueryData(docKeys.tree("ws"), {
+    ...tree,
+    folders: [{ id: "specs", title: "Specs", parentId: null, visibility: "workspace", ownerId: null, createdByType: "member", createdById: "me", createdAt: "", updatedAt: "" }],
+  });
+  const invalidate = vi.spyOn(qc, "invalidateQueries");
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+  fireEvent.click(screen.getByRole("option", { name: "Specs" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  await waitFor(() => expect(apiMock.moveDoc).toHaveBeenCalledTimes(2));
+  await waitFor(() =>
+    expect(
+      invalidate.mock.calls.filter(
+        ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(docKeys.all("ws")),
+      ),
+    ).toHaveLength(1),
+  );
 });

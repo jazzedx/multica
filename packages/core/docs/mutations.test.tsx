@@ -290,4 +290,23 @@ describe("docs mutations — optimistic updates and rollback", () => {
     expect(qc.getQueryData<DocTree>(docKeys.tree(WS))?.docs.map((d) => d.id)).not.toContain("doc-1");
     expect(qc.getQueryData<DocTree>(docKeys.tree(WS))?.folders.map((f) => f.id)).not.toContain("folder-b");
   });
+
+  it("batch callers can defer the docs invalidation to the end of the batch", async () => {
+    setApiInstance({
+      deleteDoc: vi.fn(async () => undefined),
+      moveDoc: vi.fn(async () => makeDocSummary()),
+    } as unknown as ApiClient);
+    const invalidate = vi.spyOn(qc, "invalidateQueries");
+    const del = renderHook(() => useDeleteDoc({ invalidate: false }), { wrapper: createWrapper(qc) });
+    const move = renderHook(() => useMoveDoc({ invalidate: false }), { wrapper: createWrapper(qc) });
+
+    await act(async () => {
+      await del.result.current.mutateAsync("doc-1");
+      await move.result.current.mutateAsync({ id: "doc-2", folderId: null });
+    });
+
+    expect(invalidate).not.toHaveBeenCalled();
+    // The delete still patches the tree right away.
+    expect(qc.getQueryData<DocTree>(docKeys.tree(WS))?.docs.map((d) => d.id)).not.toContain("doc-1");
+  });
 });
