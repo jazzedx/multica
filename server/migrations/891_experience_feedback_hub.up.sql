@@ -28,6 +28,9 @@ BEGIN
         SELECT id, workspace_id, type_key
         FROM experience_feedback
         WHERE workspace_id <> hub_id
+          -- A removed workspace can leave legacy rows behind. Keep them out
+          -- of the hub and do not allocate public numbers for them.
+          AND EXISTS (SELECT 1 FROM workspace w WHERE w.id = experience_feedback.workspace_id)
         ORDER BY created_at ASC, id ASC
     LOOP
         INSERT INTO experience_feedback_counter (workspace_id, type_key, counter)

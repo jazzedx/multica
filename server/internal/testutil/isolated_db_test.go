@@ -15,7 +15,11 @@ func TestIsolatedDatabaseDSN(t *testing.T) {
 		"host=localhost port=5432 user=tester password='p@ss' dbname=original sslmode=disable",
 		"host=localhost port=5432 user=tester password='p@ss' database=original dbname=override sslmode=disable",
 	} {
-		config, err := pgx.ParseConfig(isolatedDatabaseDSN(t, dsn, "multica_test_target"))
+		target, err := isolatedDatabaseDSN(dsn, "multica_test_target")
+		if err != nil {
+			t.Fatal(err)
+		}
+		config, err := pgx.ParseConfig(target)
 		if err != nil {
 			t.Fatal(err)
 		}

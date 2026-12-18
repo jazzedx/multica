@@ -82,7 +82,7 @@ func TestMain(m *testing.M) {
 		dbURL = "postgres://multica:multica@localhost:5432/multica?sslmode=disable"
 	}
 
-	pool, err := pgxpool.New(ctx, dbURL)
+	admin, err := pgxpool.New(ctx, dbURL)
 	if err != nil {
 		if dbConfigured {
 			fmt.Fprintln(os.Stderr, "Failed to configure handler test database from DATABASE_URL")
@@ -91,8 +91,8 @@ func TestMain(m *testing.M) {
 		fmt.Printf("Skipping tests: could not connect to database: %v\n", err)
 		os.Exit(0)
 	}
-	if err := pool.Ping(ctx); err != nil {
-		pool.Close()
+	if err := admin.Ping(ctx); err != nil {
+		admin.Close()
 		if dbConfigured {
 			fmt.Fprintln(os.Stderr, "Failed to connect to handler test database configured by DATABASE_URL")
 			os.Exit(1)
@@ -101,6 +101,27 @@ func TestMain(m *testing.M) {
 		os.Exit(0)
 	}
 
+	// Even a misdirected DATABASE_URL must never receive handler fixtures.
+	// Drop the entire isolated database so cross-workspace records and their
+	// history cannot survive a partial fixture cleanup.
+	pool, drop, err := testutil.OpenIsolatedDB(admin)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Handler database isolation failed:", err)
+		admin.Close()
+		os.Exit(1)
+	}
+	code := runHandlerTests(m, pool)
+	if err := drop(); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		code = 1
+	}
+	admin.Close()
+	os.Exit(code)
+}
+
+func runHandlerTests(m *testing.M, pool *pgxpool.Pool) int {
+	ctx := context.Background()
+	var err error
 	queries := db.New(pool)
 	hub := realtime.NewHub()
 	go hub.Run()
@@ -128,27 +149,14 @@ func TestMain(m *testing.M) {
 	testUserID, testWorkspaceID, err = setupHandlerTestFixture(ctx, pool)
 	if err != nil {
 		fmt.Printf("Failed to set up handler test fixture: %v\n", err)
-		pool.Close()
-		os.Exit(1)
+		return 1
 	}
 	dbfx = testutil.New(pool, testWorkspaceID, testUserID)
 
-	code := m.Run()
-	if err := cleanupHandlerTestFixture(context.Background(), pool); err != nil {
-		fmt.Printf("Failed to clean up handler test fixture: %v\n", err)
-		if code == 0 {
-			code = 1
-		}
-	}
-	pool.Close()
-	os.Exit(code)
+	return m.Run()
 }
 
 func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, string, error) {
-	if err := cleanupHandlerTestFixture(ctx, pool); err != nil {
-		return "", "", err
-	}
-
 	var userID string
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO "user" (name, email)
@@ -208,25 +216,6 @@ func setupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) (string, s
 	}
 
 	return userID, workspaceID, nil
-}
-
-func cleanupHandlerTestFixture(ctx context.Context, pool *pgxpool.Pool) error {
-	var hasClientUsageTable bool
-	if err := pool.QueryRow(ctx, `SELECT to_regclass('client_usage_daily') IS NOT NULL`).Scan(&hasClientUsageTable); err != nil {
-		return err
-	}
-	if hasClientUsageTable {
-		if _, err := pool.Exec(ctx, `DELETE FROM client_usage_daily WHERE user_id IN (SELECT id FROM "user" WHERE email = $1)`, handlerTestEmail); err != nil {
-			return err
-		}
-	}
-	if _, err := pool.Exec(ctx, `DELETE FROM workspace WHERE slug = $1`, handlerTestWorkspaceSlug); err != nil {
-		return err
-	}
-	if _, err := pool.Exec(ctx, `DELETE FROM "user" WHERE email = $1`, handlerTestEmail); err != nil {
-		return err
-	}
-	return nil
 }
 
 func newRequest(method, path string, body any) *http.Request {

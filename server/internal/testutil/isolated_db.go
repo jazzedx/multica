@@ -2,6 +2,8 @@ package testutil
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/url"
 	"os"
 	"os/exec"
@@ -32,37 +34,69 @@ func IsolatedDB(t *testing.T, dsn string) *pgxpool.Pool {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), isolatedDBTimeout)
 	defer cancel()
-	admin, err := pgx.Connect(ctx, dsn)
+	admin, err := pgxpool.New(ctx, dsn)
 	if err != nil {
-		t.Fatalf("connect to test database server: %v", err)
+		t.Fatal("invalid test database configuration")
+	}
+	t.Cleanup(admin.Close)
+	pool, drop, err := OpenIsolatedDB(admin)
+	if err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		defer cancel()
-		if err := admin.Close(ctx); err != nil {
-			t.Errorf("close test database admin connection: %v", err)
+		if err := drop(); err != nil {
+			t.Error(err)
 		}
 	})
+	return pool
+}
 
+// OpenIsolatedDB supports both TestMain and individual tests. The supplied
+// pool is used only for database administration. Call drop before closing it.
+// No fixture or migration may fall back to the caller's application database.
+func OpenIsolatedDB(admin *pgxpool.Pool) (*pgxpool.Pool, func() error, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), isolatedDBTimeout)
+	defer cancel()
 	name := "multica_test_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	ident := pgx.Identifier{name}.Sanitize()
-	// template0 is empty even when the shared test database contains active
-	// fixtures from other packages. Never clone those rows into this test.
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE template0"); err != nil {
-		t.Fatalf("create isolated test database: %v", err)
+	dsn, err := isolatedDatabaseDSN(admin.Config().ConnString(), name)
+	if err != nil {
+		return nil, nil, errors.New("invalid isolated test database configuration")
 	}
-	t.Cleanup(func() {
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil || cfg.ConnConfig.Database != name {
+		return nil, nil, errors.New("refusing to use a non-isolated database")
+	}
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE template0"); err != nil {
+		return nil, nil, fmt.Errorf("create isolated test database (requires CREATEDB): %w", err)
+	}
+	var pool *pgxpool.Pool
+	drop := func() error {
+		if pool != nil {
+			pool.Close()
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), isolatedDBTimeout)
 		defer cancel()
 		if _, err := admin.Exec(ctx, "DROP DATABASE "+ident+" WITH (FORCE)"); err != nil {
-			t.Errorf("drop isolated test database %s: %v", name, err)
+			return fmt.Errorf("drop isolated database %s: %w", name, err)
 		}
-	})
+		return nil
+	}
+	pool, err = pgxpool.NewWithConfig(ctx, cfg)
+	var actual string
+	if err != nil || pool.QueryRow(ctx, "SELECT current_database()").Scan(&actual) != nil || actual != name {
+		return nil, nil, errors.Join(errors.New("could not verify isolated test database"), drop())
+	}
+	if err := migrateIsolatedDB(dsn); err != nil {
+		return nil, nil, errors.Join(err, drop())
+	}
+	return pool, drop, nil
+}
 
-	targetDSN := isolatedDatabaseDSN(t, dsn, name)
+func migrateIsolatedDB(targetDSN string) error {
 	root, err := os.Getwd()
 	if err != nil {
-		t.Fatal(err)
+		return err
 	}
 	for {
 		if _, err := os.Stat(filepath.Join(root, "cmd", "migrate", "main.go")); err == nil {
@@ -70,48 +104,41 @@ func IsolatedDB(t *testing.T, dsn string) *pgxpool.Pool {
 		}
 		parent := filepath.Dir(root)
 		if parent == root {
-			t.Fatal("server source directory not found for test database migrations")
+			return errors.New("server source directory not found for test database migrations")
 		}
 		root = parent
 	}
 	// Only the child receives the new DSN. Changing the process environment
 	// would redirect other tests that are still using the shared database.
-	migrateCtx, migrateCancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	migrateCtx, migrateCancel := context.WithTimeout(context.Background(), 10*time.Minute)
 	defer migrateCancel()
 	// Execute the migrator directly so cancellation terminates it, rather
 	// than just the parent go-run process while the migrator keeps running.
-	binary := filepath.Join(t.TempDir(), "migrate.exe")
+	dir, err := os.MkdirTemp("", "multica-test-migrate-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	binary := filepath.Join(dir, "migrate.exe")
 	build := exec.CommandContext(migrateCtx, "go", "build", "-o", binary, "./cmd/migrate")
 	build.Dir = root
 	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build test database migrator: %v\n%s", err, output)
+		return fmt.Errorf("build test database migrator: %w\n%s", err, output)
 	}
 	cmd := exec.CommandContext(migrateCtx, binary, "up")
 	cmd.Dir = root
 	cmd.Env = append(os.Environ(), "DATABASE_URL="+targetDSN)
 	if output, err := cmd.CombinedOutput(); err != nil {
-		t.Fatalf("migrate isolated test database: %v\n%s", err, output)
+		return fmt.Errorf("migrate isolated test database: %w\n%s", err, output)
 	}
-
-	poolCtx, poolCancel := context.WithTimeout(context.Background(), isolatedDBTimeout)
-	defer poolCancel()
-	pool, err := pgxpool.New(poolCtx, targetDSN)
-	if err != nil {
-		t.Fatalf("open isolated test database: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	if err := pool.Ping(poolCtx); err != nil {
-		t.Fatalf("ping isolated test database: %v", err)
-	}
-	return pool
+	return nil
 }
 
-func isolatedDatabaseDSN(t *testing.T, dsn, name string) string {
-	t.Helper()
+func isolatedDatabaseDSN(dsn, name string) (string, error) {
 	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
 		u, err := url.Parse(dsn)
 		if err != nil {
-			t.Fatal(err)
+			return "", err
 		}
 		u.Path, u.RawPath = "/"+name, ""
 		q := u.Query()
@@ -119,9 +146,9 @@ func isolatedDatabaseDSN(t *testing.T, dsn, name string) string {
 		q.Del("database")
 		q.Del("dbname")
 		u.RawQuery = q.Encode()
-		return u.String()
+		return u.String(), nil
 	}
 	// In keyword/value DSNs the last database setting wins. name contains
 	// only the generated prefix and hex digits, so needs no value escaping.
-	return dsn + " dbname=" + name
+	return dsn + " dbname=" + name, nil
 }
