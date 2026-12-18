@@ -35,7 +35,11 @@ vi.mock("@multica/core/workspace/hooks", () => ({
 // The editor and the drill-down each own queries and mutations; this test is
 // about the total table's columns, dashes and locked state.
 vi.mock("./delivery-inline-edit", () => ({ DeliveryInlineEdit: () => null }));
-vi.mock("./delivery-drilldown", () => ({ DeliveryDrilldown: () => null }));
+vi.mock("./delivery-drilldown", () => ({
+  DeliveryDrilldown: ({ project }: { project?: { id?: string } }) => (
+    <div data-testid="drilldown">{project?.id ?? "no-project"}</div>
+  ),
+}));
 
 import { DeliveryTable } from "./delivery-table";
 
@@ -221,74 +225,44 @@ describe("DeliveryTable", () => {
     expect(onToggle).toHaveBeenCalledWith("p-1");
   });
 
-  it("renders the 无项目 group as a row in the same table and opens its tasks on expansion", async () => {
+  it("renders the 无项目 group as a row in the same table and lists all its tasks on expansion", async () => {
+    const risk = {
+      id: "t-1",
+      identifier: "MERO-135",
+      title: "Watchdog collector failing",
+      status: "blocked",
+      status_category: "started",
+      project_id: null,
+      project_title: "",
+      assignee_type: null,
+      assignee_id: null,
+      due_date: "2026-12-10",
+      kinds: ["overdue", "blocked"] as ("overdue" | "blocked")[],
+      days_overdue: 5,
+      days_left: 0,
+      priority: "none",
+      priority_weight: 1,
+    };
     const { onToggle, onOpenIssue, onEdit } = renderTable({
-      noProject: {
-        items: [
-          {
-            id: "t-1",
-            identifier: "MERO-135",
-            title: "Watchdog collector failing",
-            status: "blocked",
-            status_category: "started",
-            project_id: null,
-            project_title: "",
-            assignee_type: null,
-            assignee_id: null,
-            due_date: "2026-12-10",
-            kinds: ["overdue", "blocked"],
-            days_overdue: 5,
-            days_left: 0,
-            priority: "none",
-            priority_weight: 1,
-          },
-        ],
-        isLoading: false,
-        isError: false,
-        onRetry: vi.fn(),
-      },
+      noProject: { total: 25, risks: [risk], isLoading: false, isError: false },
     });
     // Same card as the projects, not a separate section.
     const table = screen.getByRole("region", { name: "Project delivery" });
     const toggle = screen.getByRole("button", { name: "No project" });
     expect(table).toContainElement(toggle);
-    expect(screen.getByText("1 risk tasks")).toBeInTheDocument();
+    expect(screen.getByText("25 tasks")).toBeInTheDocument();
     await userEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledWith("__no_project__");
     expect(onEdit).not.toHaveBeenCalled();
     expect(onOpenIssue).not.toHaveBeenCalled();
-    expect(screen.queryByText("MERO-135")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("drilldown")).not.toBeInTheDocument();
 
     cleanup();
     renderTable({
       expandedId: "__no_project__",
-      noProject: {
-        items: [
-          {
-            id: "t-1",
-            identifier: "MERO-135",
-            title: "Watchdog collector failing",
-            status: "blocked",
-            status_category: "started",
-            project_id: null,
-            project_title: "",
-            assignee_type: null,
-            assignee_id: null,
-            due_date: "2026-12-10",
-            kinds: ["overdue", "blocked"],
-            days_overdue: 5,
-            days_left: 0,
-            priority: "none",
-            priority_weight: 1,
-          },
-        ],
-        isLoading: false,
-        isError: false,
-        onRetry: vi.fn(),
-      },
+      noProject: { total: 25, risks: [risk], isLoading: false, isError: false },
     });
-    expect(screen.getByText("MERO-135")).toBeInTheDocument();
-    expect(screen.getByText("Watchdog collector failing")).toBeInTheDocument();
+    expect(screen.getByTestId("drilldown")).toHaveTextContent("no-project");
   });
 
   it("keeps a project with no lead readable", () => {

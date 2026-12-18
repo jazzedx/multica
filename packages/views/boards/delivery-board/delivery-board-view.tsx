@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { collaborationOptions } from "@multica/core/collaboration";
-import { deliveryKeys, deliveryRisksOptions, deliveryRowsOptions } from "@multica/core/delivery";
+import {
+  deliveryKeys,
+  deliveryRisksOptions,
+  deliveryRowsOptions,
+  noProjectDeliveryCountOptions,
+} from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import { issueDetailOptions } from "@multica/core/issues/queries";
@@ -65,6 +70,7 @@ export function DeliveryBoardView({
     [wsId, today, calendar.timeZone],
   );
   const risksQuery = useQuery(risksOptions);
+  const noProjectCount = useQuery(noProjectDeliveryCountOptions(wsId));
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -209,16 +215,12 @@ export function DeliveryBoardView({
     }
   }
 
-  const search = filters.search.trim().toLowerCase();
-  const visibleNoProjectRisks = search
-    ? noProjectRisks.filter((item) =>
-        [item.identifier, item.title, item.project_title ?? ""].some((text) =>
-          text.toLowerCase().includes(search),
-        ),
-      )
-    : noProjectRisks;
+  const noProjectTotal = noProjectCount.data ?? 0;
   const showNoProject =
-    risksQuery.isLoading || risksQuery.isError || visibleNoProjectRisks.length > 0;
+    noProjectCount.isLoading ||
+    noProjectCount.isError ||
+    noProjectTotal > 0 ||
+    noProjectRisks.length > 0;
 
   const statusOptions = [
     { value: "rows", label: t(($) => $.delivery.kpi.rows), count: kpis.rows },
@@ -308,10 +310,10 @@ export function DeliveryBoardView({
           noProject={
             showNoProject
               ? {
-                  items: visibleNoProjectRisks,
-                  isLoading: risksQuery.isLoading,
-                  isError: risksQuery.isError,
-                  onRetry: () => void risksQuery.refetch(),
+                  total: noProjectTotal,
+                  risks: noProjectRisks,
+                  isLoading: noProjectCount.isLoading,
+                  isError: noProjectCount.isError,
                 }
               : undefined
           }

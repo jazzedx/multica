@@ -10,7 +10,6 @@ import { useBoardsT } from "../i18n";
 import type { CollaborationIndex } from "../boards-model";
 import { DeliveryInlineEdit } from "./delivery-inline-edit";
 import { DeliveryDrilldown } from "./delivery-drilldown";
-import { NoProjectRiskContent, ProjectRiskList } from "./delivery-risk-section";
 import { BoardCompactProgress } from "./board-compact-progress";
 import {
   dayDifference,
@@ -245,8 +244,7 @@ export function DeliveryRowGroup({
           </Button>
         </div>
         {editing && editable ? <DeliveryInlineEdit row={row} onClose={onCloseEdit} /> : null}
-        <ProjectRiskList items={risks} onOpenIssue={onOpenIssue} />
-        <DeliveryDrilldown project={project} index={index} onOpenIssue={onOpenIssue} />
+        <DeliveryDrilldown project={project} index={index} risks={risks} onOpenIssue={onOpenIssue} />
       </CollapsibleContent>
     </Collapsible>
   );
@@ -258,22 +256,25 @@ export const NO_PROJECT_GROUP_ID = "__no_project__";
 /**
  * The "无项目" group, rendered as a regular row in the project table so tasks
  * without a project sit beside the project groups and expand in place instead
- * of living in a separate card below the table.
+ * of living in a separate card below the table. It lists every task outside a
+ * project, like a project row lists its own tasks, with risk labels inline.
  */
 export function NoProjectRowGroup({
   expanded,
-  items,
+  total,
+  risks,
+  index,
   isLoading,
   isError,
-  onRetry,
   onToggle,
   onOpenIssue,
 }: {
   expanded: boolean;
-  items: DeliveryRiskItem[];
+  total: number;
+  risks: DeliveryRiskItem[];
+  index: CollaborationIndex | null;
   isLoading: boolean;
   isError: boolean;
-  onRetry: () => void;
   onToggle: (id: string) => void;
   onOpenIssue: (id: string) => void;
 }) {
@@ -318,30 +319,20 @@ export function NoProjectRowGroup({
           <span className="block truncate font-medium text-muted-foreground">—</span>
         </div>
         <div className="min-w-0">
-          <span className="tabular-nums text-muted-foreground">
-            {t(($) => $.delivery.risk_section.no_project_count, { total: items.length })}
-          </span>
-        </div>
-        <div className="col-span-2 min-w-0 pl-6 @2xl:col-span-1 @2xl:pl-0">
-          {isLoading && items.length === 0 ? (
-            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.loading)}</span>
-          ) : isError && items.length === 0 ? (
+          {isError && total === 0 ? (
             <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.error)}</span>
-          ) : items.length === 0 ? (
-            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.empty)}</span>
+          ) : isLoading && total === 0 ? (
+            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.loading)}</span>
           ) : (
-            <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.title)}</span>
+            <span className="tabular-nums">
+              {t(($) => $.delivery.risk_section.no_project_count, { total })}
+            </span>
           )}
         </div>
+        <div className="col-span-2 min-w-0 pl-6 text-muted-foreground @2xl:col-span-1 @2xl:pl-0">—</div>
       </div>
       <CollapsibleContent className="bg-surface-hover/30">
-        <NoProjectRiskContent
-          items={items}
-          isLoading={isLoading}
-          isError={isError}
-          onRetry={onRetry}
-          onOpenIssue={onOpenIssue}
-        />
+        <DeliveryDrilldown risks={risks} index={index} onOpenIssue={onOpenIssue} />
       </CollapsibleContent>
     </Collapsible>
   );

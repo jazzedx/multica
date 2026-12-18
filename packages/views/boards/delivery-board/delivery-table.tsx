@@ -27,12 +27,12 @@ export function DeliveryTable({
   editingId: string | null;
   index: CollaborationIndex | null;
   risksByProject?: Map<string, DeliveryRiskItem[]>;
-  /** The 无项目 group: tasks with no visible project, shown as a row beside the projects. */
+  /** The 无项目 group: tasks outside every project, shown as a row beside the projects. */
   noProject?: {
-    items: DeliveryRiskItem[];
+    total: number;
+    risks: DeliveryRiskItem[];
     isLoading: boolean;
     isError: boolean;
-    onRetry: () => void;
   };
   onToggle: (projectId: string) => void;
   onEdit: (projectId: string) => void;
@@ -71,10 +71,11 @@ export function DeliveryTable({
       {noProject ? (
         <NoProjectRowGroup
           expanded={expandedId === NO_PROJECT_GROUP_ID}
-          items={noProject.items}
+          total={noProject.total}
+          risks={noProject.risks}
+          index={index}
           isLoading={noProject.isLoading}
           isError={noProject.isError}
-          onRetry={noProject.onRetry}
           onToggle={onToggle}
           onOpenIssue={onOpenIssue}
         />

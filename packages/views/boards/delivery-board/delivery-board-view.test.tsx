@@ -72,6 +72,10 @@ vi.mock("@multica/core/delivery", () => {
     },
     deliveryRowsOptions: () => ({ queryKey: ["project", "ws", "delivery", "list"], queryFn: async () => rows }),
     deliveryRisksOptions: () => ({ queryKey: ["project", "ws", "delivery", "risks", "2026-12-18"], queryFn: async () => risks }),
+    noProjectDeliveryCountOptions: () => ({
+      queryKey: ["project", "ws", "delivery", "issues", "__no_project__", "count"],
+      queryFn: async () => 0,
+    }),
   };
 });
 

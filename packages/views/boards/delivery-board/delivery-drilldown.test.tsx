@@ -66,12 +66,12 @@ function page(count: number, total: number, from = 0) {
   return { issues: Array.from({ length: count }, (_, i) => issue(from + i)), total };
 }
 
-function renderDrilldown() {
+function renderDrilldown(props: Partial<React.ComponentProps<typeof DeliveryDrilldown>> = {}) {
   setApiInstance({ listIssues, listIssueWorkflows } as unknown as ApiClient);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={queryClient}>
-      <DeliveryDrilldown project={project} index={null} onOpenIssue={() => {}} />
+      <DeliveryDrilldown project={project} index={null} onOpenIssue={() => {}} {...props} />
     </QueryClientProvider>,
   );
 }
@@ -121,5 +121,57 @@ describe("delivery drill-down paging", () => {
     expect(await screen.findByText("task 1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
     expect(screen.getByText("Showing 4 of 4 tasks")).toBeInTheDocument();
+  });
+});
+
+describe("delivery drill-down without a project", () => {
+  it("lists every task outside a project, not only the risky ones", async () => {
+    listIssueWorkflows.mockResolvedValue({ workflows: [workflow] });
+    listIssues.mockResolvedValue({
+      issues: [
+        { id: "i-1", identifier: "MUL-1", title: "ordinary task", status: "todo", project_id: null },
+        { id: "i-2", identifier: "MUL-2", title: "stuck task", status: "blocked", project_id: null },
+      ],
+      total: 2,
+    });
+    renderDrilldown({ project: undefined });
+
+    expect(await screen.findByText("ordinary task")).toBeInTheDocument();
+    expect(screen.getByText("stuck task")).toBeInTheDocument();
+    expect(listIssues).toHaveBeenCalledWith(expect.objectContaining({ include_no_project: true }));
+  });
+
+  it("marks risk labels inline on the task row", async () => {
+    listIssueWorkflows.mockResolvedValue({ workflows: [workflow] });
+    listIssues.mockResolvedValue({
+      issues: [{ id: "i-2", identifier: "MUL-2", title: "stuck task", status: "blocked", project_id: null }],
+      total: 1,
+    });
+    renderDrilldown({
+      project: undefined,
+      risks: [
+        {
+          id: "i-2",
+          identifier: "MUL-2",
+          title: "stuck task",
+          status: "blocked",
+          status_category: "started",
+          priority: "high",
+          priority_weight: 4,
+          due_date: "2026-12-10",
+          project_id: null,
+          project_title: "",
+          assignee_type: null,
+          assignee_id: null,
+          kinds: ["blocked", "overdue"],
+          days_overdue: 5,
+          days_left: 0,
+        },
+      ],
+    });
+
+    const row = await screen.findByRole("button", { name: /stuck task/ });
+    expect(row).toHaveTextContent("Blocked");
+    expect(row).toHaveTextContent("Overdue");
   });
 });
