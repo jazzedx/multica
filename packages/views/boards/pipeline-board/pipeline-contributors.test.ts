@@ -1,14 +1,18 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
-import type { CollaborationIndex } from "../boards-model";
+import { indexCollaboration, type CollaborationIndex } from "../boards-model";
 import { aggregateMemberOutput, UNLINKED_CONTRIBUTOR_ID } from "./pipeline-contributors";
 import type { PipelineCommitRow, PipelineMergeRow } from "./pipeline-board-model";
 
 function indexWith(issues: Array<Record<string, unknown>>): CollaborationIndex {
-  return {
-    snapshot: { issues },
-  } as unknown as CollaborationIndex;
+  const rows = issues.map((issue, i) => ({
+    id: `issue-${i}`,
+    parent_issue_id: null,
+    status_category: "in_progress",
+    ...issue,
+  }));
+  return indexCollaboration({ issues: rows, runs: [] } as unknown as Parameters<typeof indexCollaboration>[0]);
 }
 
 function commit(overrides: Partial<PipelineCommitRow>): PipelineCommitRow {
@@ -95,6 +99,28 @@ describe("aggregateMemberOutput", () => {
     });
     expect(rows).toHaveLength(1);
     expect(rows[0]?.memberId).toBe("u-ann");
+    expect(rows[0]?.agentCommits).toBe(1);
+  });
+
+  it("credits an agent-filed sub-issue to its parent's requester", () => {
+    const index = indexWith([
+      { id: "parent", identifier: "VTX-10", creator_type: "member", creator_id: "u-ann", requester_id: null },
+      {
+        id: "child",
+        parent_issue_id: "parent",
+        identifier: "VTX-11",
+        creator_type: "agent",
+        creator_id: "agent-1",
+        requester_id: null,
+      },
+    ]);
+    const rows = aggregateMemberOutput({
+      commits: [commit({ taskId: "VTX-11", isAgent: true })],
+      merges: [],
+      collaborationIndex: index,
+      memberNames: new Map([["u-ann", "Ann"]]),
+    });
+    expect(rows.map((row) => row.memberId)).toEqual(["u-ann"]);
     expect(rows[0]?.agentCommits).toBe(1);
   });
 

@@ -1,6 +1,6 @@
 // @vitest-environment node
 
-import type { CollaborationIndex } from "../boards-model";
+import { NO_REQUESTER, type CollaborationIndex } from "../boards-model";
 import type { PipelineCommitRow, PipelineMergeRow } from "./pipeline-board-model";
 
 export const UNLINKED_CONTRIBUTOR_ID = "__unlinked__";
@@ -23,15 +23,16 @@ export type IssueOwnerMap = ReadonlyMap<string, string | null>;
 /**
  * Owners from the collaboration snapshot, keyed once by identifier. Only a
  * fallback: the snapshot covers recent work, so tasks from older commits are
- * resolved by the owner lookup instead.
+ * resolved by the owner lookup instead. Reads the index's requesters, so an
+ * agent-filed sub-issue counts for whoever asked for its parent, as on the
+ * other boards.
  */
 function snapshotOwners(index: CollaborationIndex | null): IssueOwnerMap {
   const owners = new Map<string, string | null>();
-  for (const issue of index?.snapshot.issues ?? []) {
-    const ownerId =
-      issue.requester_id ??
-      (issue.creator_type === "member" && issue.creator_id ? issue.creator_id : null);
-    owners.set(issue.identifier.toUpperCase(), ownerId);
+  if (!index) return owners;
+  for (const issue of index.snapshot.issues) {
+    const requester = index.requesterByIssue.get(issue.id);
+    owners.set(issue.identifier.toUpperCase(), requester && requester !== NO_REQUESTER ? requester : null);
   }
   return owners;
 }
