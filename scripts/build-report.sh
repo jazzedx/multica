@@ -6,13 +6,18 @@
 #   scripts/build-report.sh finish <id> <succeeded|failed>
 #
 # Required environment:
-#   MULTICA_BUILD_REPORT_URL         base URL, e.g. http://127.0.0.1:13080
+#   MULTICA_BUILD_REPORT_URL         base URL, e.g. https://multica.example.com
+#                                    or a loopback slot such as http://127.0.0.1:13080
 #   MULTICA_BUILD_REPORT_TOKEN       shared token (MULTICA_BUILD_REPORT_TOKEN on the server)
 #   MULTICA_BUILD_WORKSPACE_ID       workspace that owns the build records
 # Optional environment:
 #   MULTICA_BUILD_IMAGE, MULTICA_BUILD_ENVIRONMENT, MULTICA_BUILD_TRIGGERED_BY,
 #   MULTICA_BUILD_COMMIT_SHA, MULTICA_BUILD_COMMIT_SUBJECT, MULTICA_BUILD_BRANCH,
 #   MULTICA_BUILD_REPOSITORY_ID (a repository configured in the workspace)
+#
+# With VERTEX_NGINX_SITE set, a loopback slot URL (port 13080 or 13180) follows
+# the slot the proxy currently routes to, since a blue/green switch stops the
+# other one between start and finish.
 #
 # When any required variable is missing the script prints a notice to stderr and
 # exits 0, so deploys without reporting configured keep working. Reporting
@@ -32,6 +37,14 @@ if (( ${#missing[@]} > 0 )); then
 fi
 
 BASE_URL="${MULTICA_BUILD_REPORT_URL%/}"
+if [[ -n ${VERTEX_NGINX_SITE:-} && $BASE_URL =~ ^http://127\.0\.0\.1:(13080|13180)$ ]]; then
+  for port in 13080 13180; do
+    if grep -Eq "^[[:space:]]*proxy_pass http://127\.0\.0\.1:$port;" "$VERTEX_NGINX_SITE" 2>/dev/null; then
+      BASE_URL="http://127.0.0.1:$port"
+      break
+    fi
+  done
+fi
 WORKSPACE_ID="$MULTICA_BUILD_WORKSPACE_ID"
 
 json_escape() {

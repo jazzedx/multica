@@ -18,6 +18,7 @@ curl() {
   while (( $# > 0 )); do
     case "$1" in
       -o) out="$2"; shift ;;
+      -X) printf '%s\n' "$3" >>urls; shift 2 ;;
       --data-binary) body="$2"; shift ;;
     esac
     shift
@@ -60,5 +61,32 @@ grep -q 'start failed with HTTP 409' errors
 run_start '503 {"error":"build_report_disabled"}'
 [[ ! -s output ]]
 grep -q 'build reporting disabled; set MULTICA_BUILD_REPORT_TOKEN on the backend' errors
+
+# Without the required settings the script stays quiet and succeeds.
+: >requests
+MULTICA_BUILD_REPORT_URL= bash "$script" start >output 2>/dev/null
+[[ ! -s output && ! -s requests ]]
+
+# A loopback slot URL follows the slot the proxy routes to, in both directions.
+site="$fixture/site"
+for live in 13080 13180; do
+  : >urls
+  printf '    proxy_pass http://127.0.0.1:%s;\n' "${live/80/00}" "$live" >"$site"
+  for configured in 13080 13180; do
+    : >requests
+    printf '%s\n' '200 {}' >responses
+    VERTEX_NGINX_SITE=$site MULTICA_BUILD_REPORT_URL=http://127.0.0.1:$configured \
+      bash "$script" finish build-1 succeeded
+  done
+  [[ $(grep -c "^http://127.0.0.1:$live/api/workspaces/ws-1/build-deployments/build-1/finish$" urls) == 2 ]]
+done
+
+# Other URLs are used as configured.
+: >urls
+: >requests
+printf '%s\n' '200 {}' >responses
+VERTEX_NGINX_SITE=$site MULTICA_BUILD_REPORT_URL=http://127.0.0.1:9000 \
+  bash "$script" finish build-1 failed
+grep -qx 'http://127.0.0.1:9000/api/workspaces/ws-1/build-deployments/build-1/finish' urls
 
 echo "build-report tests passed"
