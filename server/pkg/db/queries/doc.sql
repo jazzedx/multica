@@ -114,8 +114,9 @@ SELECT (
     + (SELECT count(*) FROM doc d WHERE d.workspace_id = @workspace_id AND d.folder_id = @folder_id::uuid)
 )::int AS total;
 
--- name: DeleteDocFolder :exec
-DELETE FROM doc_folder WHERE id = $1 AND workspace_id = $2;
+-- name: DeleteDocFoldersByIDs :exec
+-- Removes a recursive folder delete's whole subtree in one statement.
+DELETE FROM doc_folder WHERE workspace_id = @workspace_id AND id = ANY(@ids::uuid[]);
 
 -- name: ListVisibleDocs :many
 SELECT id, workspace_id, folder_id, title, position, revision, version_count,
@@ -209,6 +210,15 @@ c AS (DELETE FROM doc_comment WHERE doc_comment.doc_id = @id AND doc_comment.wor
 s AS (DELETE FROM doc_collab_state WHERE doc_collab_state.doc_id = @id AND doc_collab_state.workspace_id = @workspace_id),
 r AS (DELETE FROM doc_revision WHERE doc_revision.doc_id = @id)
 DELETE FROM doc WHERE doc.id = @id AND doc.workspace_id = @workspace_id;
+
+-- name: DeleteDocsByIDs :exec
+-- DeleteDoc for a set of docs (a recursive folder delete's subtree), in one
+-- statement instead of one round trip per doc under the doc-tree lock.
+WITH v AS (DELETE FROM doc_version WHERE doc_version.doc_id = ANY(@ids::uuid[]) AND doc_version.workspace_id = @workspace_id),
+c AS (DELETE FROM doc_comment WHERE doc_comment.doc_id = ANY(@ids::uuid[]) AND doc_comment.workspace_id = @workspace_id),
+s AS (DELETE FROM doc_collab_state WHERE doc_collab_state.doc_id = ANY(@ids::uuid[]) AND doc_collab_state.workspace_id = @workspace_id),
+r AS (DELETE FROM doc_revision WHERE doc_revision.doc_id = ANY(@ids::uuid[]))
+DELETE FROM doc WHERE doc.id = ANY(@ids::uuid[]) AND doc.workspace_id = @workspace_id;
 
 -- name: GetDocVersion :one
 SELECT * FROM doc_version

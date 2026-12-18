@@ -289,17 +289,38 @@ func (q *Queries) DeleteDocCommentThread(ctx context.Context, arg DeleteDocComme
 	return err
 }
 
-const deleteDocFolder = `-- name: DeleteDocFolder :exec
-DELETE FROM doc_folder WHERE id = $1 AND workspace_id = $2
+const deleteDocFoldersByIDs = `-- name: DeleteDocFoldersByIDs :exec
+DELETE FROM doc_folder WHERE workspace_id = $1 AND id = ANY($2::uuid[])
 `
 
-type DeleteDocFolderParams struct {
-	ID          pgtype.UUID `json:"id"`
-	WorkspaceID pgtype.UUID `json:"workspace_id"`
+type DeleteDocFoldersByIDsParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Ids         []pgtype.UUID `json:"ids"`
 }
 
-func (q *Queries) DeleteDocFolder(ctx context.Context, arg DeleteDocFolderParams) error {
-	_, err := q.db.Exec(ctx, deleteDocFolder, arg.ID, arg.WorkspaceID)
+// Removes a recursive folder delete's whole subtree in one statement.
+func (q *Queries) DeleteDocFoldersByIDs(ctx context.Context, arg DeleteDocFoldersByIDsParams) error {
+	_, err := q.db.Exec(ctx, deleteDocFoldersByIDs, arg.WorkspaceID, arg.Ids)
+	return err
+}
+
+const deleteDocsByIDs = `-- name: DeleteDocsByIDs :exec
+WITH v AS (DELETE FROM doc_version WHERE doc_version.doc_id = ANY($1::uuid[]) AND doc_version.workspace_id = $2),
+c AS (DELETE FROM doc_comment WHERE doc_comment.doc_id = ANY($1::uuid[]) AND doc_comment.workspace_id = $2),
+s AS (DELETE FROM doc_collab_state WHERE doc_collab_state.doc_id = ANY($1::uuid[]) AND doc_collab_state.workspace_id = $2),
+r AS (DELETE FROM doc_revision WHERE doc_revision.doc_id = ANY($1::uuid[]))
+DELETE FROM doc WHERE doc.id = ANY($1::uuid[]) AND doc.workspace_id = $2
+`
+
+type DeleteDocsByIDsParams struct {
+	Ids         []pgtype.UUID `json:"ids"`
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+}
+
+// DeleteDoc for a set of docs (a recursive folder delete's subtree), in one
+// statement instead of one round trip per doc under the doc-tree lock.
+func (q *Queries) DeleteDocsByIDs(ctx context.Context, arg DeleteDocsByIDsParams) error {
+	_, err := q.db.Exec(ctx, deleteDocsByIDs, arg.Ids, arg.WorkspaceID)
 	return err
 }
 

@@ -104,6 +104,14 @@ func TestDocFolderCycleAndRecursiveDelete(t *testing.T) {
 		testPool.Exec(context.Background(), "DELETE FROM doc WHERE id = $1", subtreeDoc.ID)
 	})
 
+	var rootDoc DocResponse
+	testutil.Call(t, testHandler.CreateDoc, newRequest("POST", "/api/docs", map[string]any{"title": "Top", "content": "body", "folder_id": root.ID})).Want(http.StatusCreated).JSON(&rootDoc)
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), "DELETE FROM doc_version WHERE doc_id = $1", rootDoc.ID)
+		testPool.Exec(context.Background(), "DELETE FROM doc_revision WHERE doc_id = $1", rootDoc.ID)
+		testPool.Exec(context.Background(), "DELETE FROM doc WHERE id = $1", rootDoc.ID)
+	})
+
 	req := withURLParam(newRequest("DELETE", "/folder", nil), "id", child.ID)
 	req.Header.Set("X-Actor-Source", "task_token")
 	testutil.Call(t, testHandler.DeleteDocFolder, req).Want(http.StatusForbidden)
@@ -114,11 +122,14 @@ func TestDocFolderCycleAndRecursiveDelete(t *testing.T) {
 	if count := dbfx.Count(t, "SELECT count(*) FROM doc_folder WHERE id IN ($1, $2)", root.ID, child.ID); count != 0 {
 		t.Fatalf("recursive folder delete left %d folders", count)
 	}
-	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id = $1", subtreeDoc.ID); count != 0 {
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2)", subtreeDoc.ID, rootDoc.ID); count != 0 {
 		t.Fatalf("recursive folder delete left %d docs", count)
 	}
-	if count := dbfx.Count(t, "SELECT count(*) FROM doc_version WHERE doc_id = $1", subtreeDoc.ID); count != 0 {
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc_version WHERE doc_id IN ($1, $2)", subtreeDoc.ID, rootDoc.ID); count != 0 {
 		t.Fatalf("recursive folder delete left %d snapshots", count)
+	}
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc_revision WHERE doc_id IN ($1, $2)", subtreeDoc.ID, rootDoc.ID); count != 0 {
+		t.Fatalf("recursive folder delete left %d revisions", count)
 	}
 }
 
@@ -166,6 +177,58 @@ func TestDocFolderDeleteRequiresSubtreePermission(t *testing.T) {
 	testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(reqAs(bob, "DELETE", "/api/doc-folders/"+folder.ID, nil), "id", folder.ID)).Want(http.StatusNoContent)
 	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2)", aliceDoc.ID, bobDoc.ID); count != 0 {
 		t.Fatalf("admin folder delete left %d docs", count)
+	}
+}
+
+// A member's recursive folder delete checks each item's creator once: several
+// docs written by the member's own agent are all allowed, and one doc by
+// another member's agent still refuses the whole subtree.
+func TestDocFolderDeleteSubtreeAgentCreators(t *testing.T) {
+	ws := dbfx.Workspace(t, "folder delete agents", "folder-agents-"+uuid.NewString())
+	dbfx.Member(t, ws, testUserID, "member")
+	other := dbfx.User(t, "Other", "folder-agents-"+uuid.NewString()+"@example.test")
+	dbfx.Member(t, ws, other, "member")
+	ownAgent := dbfx.Agent(t, "own agent", "", testutil.Cols{"workspace_id": ws})
+	otherAgent := dbfx.Agent(t, "other agent", "", testutil.Cols{"workspace_id": ws, "owner_id": other})
+	reqAs := func(agent, method, path string, body any) *http.Request {
+		req := newRequest(method, path, body)
+		req.Header.Set("X-Workspace-ID", ws)
+		if agent != "" {
+			req.Header.Set("X-Actor-Source", "task_token")
+			req.Header.Set("X-Agent-ID", agent)
+		}
+		return req
+	}
+	var folder DocFolderResponse
+	testutil.Call(t, testHandler.CreateDocFolder, reqAs("", "POST", "/api/doc-folders", map[string]any{"title": "Agent output"})).Want(http.StatusCreated).JSON(&folder)
+	t.Cleanup(func() { dbfx.Exec(t, "DELETE FROM doc_folder WHERE id = $1", folder.ID) })
+	createDoc := func(agent string) string {
+		var doc DocResponse
+		testutil.Call(t, testHandler.CreateDoc, reqAs(agent, "POST", "/api/docs", map[string]any{"title": "Report", "folder_id": folder.ID})).Want(http.StatusCreated).JSON(&doc)
+		t.Cleanup(func() {
+			dbfx.Exec(t, "DELETE FROM doc_version WHERE doc_id = $1", doc.ID)
+			dbfx.Exec(t, "DELETE FROM doc_revision WHERE doc_id = $1", doc.ID)
+			dbfx.Exec(t, "DELETE FROM doc WHERE id = $1", doc.ID)
+		})
+		return doc.ID
+	}
+	first, second := createDoc(ownAgent), createDoc(ownAgent)
+	foreign := createDoc(otherAgent)
+
+	del := func() *testutil.Response {
+		return testutil.Call(t, testHandler.DeleteDocFolder, withURLParam(reqAs("", "DELETE", "/api/doc-folders/"+folder.ID, nil), "id", folder.ID))
+	}
+	del().Want(http.StatusForbidden)
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2, $3)", first, second, foreign); count != 3 {
+		t.Fatalf("refused folder delete removed docs: %d left", count)
+	}
+
+	dbfx.Exec(t, "DELETE FROM doc_version WHERE doc_id = $1", foreign)
+	dbfx.Exec(t, "DELETE FROM doc_revision WHERE doc_id = $1", foreign)
+	dbfx.Exec(t, "DELETE FROM doc WHERE id = $1", foreign)
+	del().Want(http.StatusNoContent)
+	if count := dbfx.Count(t, "SELECT count(*) FROM doc WHERE id IN ($1, $2)", first, second); count != 0 {
+		t.Fatalf("folder delete left %d agent docs", count)
 	}
 }
 

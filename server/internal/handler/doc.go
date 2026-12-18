@@ -1379,33 +1379,54 @@ func (h *Handler) DeleteDocFolder(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		// A subtree is usually written by a handful of creators; decide each
+		// creator once instead of re-reading its agent for every item while
+		// the doc-tree lock is held.
+		allowed := map[string]bool{}
+		canDelete := func(creatorType string, creatorID pgtype.UUID) bool {
+			key := creatorType + ":" + uuidToString(creatorID)
+			if ok, seen := allowed[key]; seen {
+				return ok
+			}
+			ok := h.canDeleteDocItem(r, wsUUID, actorID, member, folder.Visibility, folder.OwnerID, creatorType, creatorID)
+			allowed[key] = ok
+			return ok
+		}
 		for _, sf := range subtreeFolders {
 			if sf.ID == folderUUID {
 				continue
 			}
-			if !h.canDeleteDocItem(r, wsUUID, actorID, member, folder.Visibility, folder.OwnerID, sf.CreatedByType, sf.CreatedByID) {
+			if !canDelete(sf.CreatedByType, sf.CreatedByID) {
 				writeError(w, http.StatusForbidden, "folder contains items its creator, the creating agent's owner, or a workspace owner or admin must delete")
 				return
 			}
 		}
 		for _, sd := range subtreeDocs {
-			if !h.canDeleteDocItem(r, wsUUID, actorID, member, folder.Visibility, folder.OwnerID, sd.CreatedByType, sd.CreatedByID) {
+			if !canDelete(sd.CreatedByType, sd.CreatedByID) {
 				writeError(w, http.StatusForbidden, "folder contains docs its creator, the creating agent's owner, or a workspace owner or admin must delete")
 				return
 			}
 		}
 	}
-	for _, sd := range subtreeDocs {
-		if err := qtx.DeleteDoc(ctx, db.DeleteDocParams{ID: sd.ID, WorkspaceID: wsUUID}); err != nil {
+	// Set-based deletes keep the doc-tree lock for two statements, however
+	// large the subtree is.
+	docIDs := make([]pgtype.UUID, len(subtreeDocs))
+	for i, sd := range subtreeDocs {
+		docIDs[i] = sd.ID
+	}
+	folderIDs := make([]pgtype.UUID, len(subtreeFolders))
+	for i, sf := range subtreeFolders {
+		folderIDs[i] = sf.ID
+	}
+	if len(docIDs) > 0 {
+		if err := qtx.DeleteDocsByIDs(ctx, db.DeleteDocsByIDsParams{Ids: docIDs, WorkspaceID: wsUUID}); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to delete folder")
 			return
 		}
 	}
-	for _, sf := range subtreeFolders {
-		if err := qtx.DeleteDocFolder(ctx, db.DeleteDocFolderParams{ID: sf.ID, WorkspaceID: wsUUID}); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to delete folder")
-			return
-		}
+	if err := qtx.DeleteDocFoldersByIDs(ctx, db.DeleteDocFoldersByIDsParams{Ids: folderIDs, WorkspaceID: wsUUID}); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete folder")
+		return
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete folder")
