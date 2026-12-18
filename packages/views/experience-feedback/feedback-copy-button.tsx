@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { useT } from "../i18n";
 import { toast } from "sonner";
 import { Check, Copy, ChevronDown } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -32,16 +33,19 @@ export function FeedbackCopyButton({
   className?: string;
   size?: "sm" | "xs";
 }) {
+  const { t } = useT("issues");
+  const referenceLabel = t(($) => $.feedback_board.copy_ref);
+  const moreLabel = t(($) => $.feedback_board.copy_more);
   const [copied, setCopied] = useState(false);
 
-  const copy = async (text: string, label: string) => {
+  const copy = async (text: string) => {
     const ok = await copyText(text);
     if (ok) {
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
-      toast.success(`已复制：${label}`);
+      toast.success(t(($) => $.feedback_board.copied));
     } else {
-      toast.error("复制失败，请手动选择");
+      toast.error(t(($) => $.feedback_board.copy_failed));
     }
   };
 
@@ -59,11 +63,11 @@ export function FeedbackCopyButton({
     >
       <button
         type="button"
-        aria-label="复制单号和标题"
-        title="复制单号和标题"
+        aria-label={referenceLabel}
+        title={referenceLabel}
         onClick={(event) => {
           event.stopPropagation();
-          void copy(fullRef, "单号 + 标题");
+          void copy(fullRef);
         }}
         className={cn(
           "inline-flex items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -81,8 +85,8 @@ export function FeedbackCopyButton({
           render={
             <button
               type="button"
-              aria-label="更多复制格式"
-              title="更多复制格式"
+              aria-label={moreLabel}
+              title={moreLabel}
               onClick={(event) => event.stopPropagation()}
               className={cn(
                 "inline-flex items-center justify-center rounded-sm text-muted-foreground transition-colors hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring",
@@ -94,14 +98,14 @@ export function FeedbackCopyButton({
           <ChevronDown className={size === "xs" ? "size-3" : "size-3.5"} aria-hidden />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" onClick={stop}>
-          <DropdownMenuItem onClick={() => void copy(fullRef, "单号 + 标题")}>
-            复制单号 + 标题
+          <DropdownMenuItem onClick={() => void copy(fullRef)}>
+            {referenceLabel}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void copy(target.display_id, "单号")}>
-            仅复制单号
+          <DropdownMenuItem onClick={() => void copy(target.display_id)}>
+            {t(($) => $.feedback_board.copy_id)}
           </DropdownMenuItem>
-          <DropdownMenuItem onClick={() => void copy(markdownLink, "Markdown 链接")}>
-            复制为 Markdown 链接
+          <DropdownMenuItem onClick={() => void copy(markdownLink)}>
+            {t(($) => $.feedback_board.copy_link)}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>

@@ -7,6 +7,8 @@ import {
   ME_FILTER,
   UNASSIGNED_FILTER,
 } from "@multica/core/experience-feedback/filters";
+import { humanMembers } from "@multica/core/workspace/members";
+import { useT } from "../i18n";
 import type { FeedbackFilterOption } from "./feedback-filter-controls";
 
 /**
@@ -15,6 +17,8 @@ import type { FeedbackFilterOption } from "./feedback-filter-controls";
  * first paint stays as light as before.
  */
 export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
+  const { t } = useT("issues");
+  const archived = t(($) => $.source_context.author_archived);
   const { data: members } = useQuery({
     ...memberListOptions(wsId),
     enabled: enabled && !!wsId,
@@ -24,11 +28,10 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     enabled: enabled && !!wsId,
   });
 
-  const memberRows = Array.isArray(members) ? members : [];
-  const agentRows = Array.isArray(agents) ? agents : [];
-
   return useMemo(() => {
-    const humans = memberRows.filter((m) => m.kind !== "service");
+    const memberRows = Array.isArray(members) ? members : [];
+    const agentRows = Array.isArray(agents) ? agents : [];
+    const humans = humanMembers(memberRows);
     const meOption: FeedbackFilterOption = { value: ME_FILTER, label: "我" };
     const submitterOptions: FeedbackFilterOption[] = [
       meOption,
@@ -45,11 +48,15 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
       ...agentRows
         .filter((a) => !a.archived_at)
         .map((a) => ({ value: a.id, label: a.name, group: "智能体" })),
+      // Historical feedback remains searchable after its handler is archived.
+      ...agentRows
+        .filter((a) => a.archived_at)
+        .map((a) => ({ value: a.id, label: a.name, group: archived })),
     ];
     const names = new Map<string, string>();
     for (const m of humans) names.set(m.user_id, m.name || m.email || m.user_id);
     for (const a of agentRows) names.set(a.id, a.name);
     const nameOf = (id: string) => names.get(id) ?? id;
     return { submitterOptions, assigneeOptions, nameOf };
-  }, [memberRows, agentRows]);
+  }, [members, agents, archived]);
 }

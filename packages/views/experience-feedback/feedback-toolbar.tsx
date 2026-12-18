@@ -104,7 +104,7 @@ export function FeedbackToolbar({
             aria-label={activeFilterCount > 0 ? `高级筛选（已选 ${activeFilterCount} 项）` : "高级筛选"}
           >
             <Filter className="size-3.5" aria-hidden />
-            筛选
+            {t(($) => $.filters.tooltip)}
             {activeFilterCount > 0 ? (
               <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
                 {activeFilterCount}

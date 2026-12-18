@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
@@ -61,7 +62,7 @@ function renderHub(search = "") {
       return Response.json([{ id: "m1", workspace_id: "ws", user_id: "u1", role: "member", name: "张三", email: "z@example.test", created_at: "" }]);
     }
     if (pathname.endsWith("/agents")) {
-      return Response.json([]);
+      return Response.json([{ id: "a1", name: "小明", archived_at: "2026-01-01T00:00:00Z" }]);
     }
     requests.push(searchParams);
     return Response.json({ items: [], total: 40 });
@@ -106,6 +107,32 @@ describe("Feedback hub filter model", () => {
     fireEvent.click(within(dialog).getByText("问题单"));
     fireEvent.click(screen.getByRole("button", { name: "应用" }));
     await waitFor(() => expect(last()).toMatchObject({ type_key: "problem" }));
+  });
+
+  it("finds historical handlers by pinyin alongside a submitter", async () => {
+    const { last } = renderHub();
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const sheet = within(await screen.findByRole("dialog"));
+    fireEvent.change(sheet.getByLabelText("搜索提交人"), { target: { value: "zhangsan" } });
+    fireEvent.change(sheet.getByLabelText("搜索处理人"), { target: { value: "xiaoming" } });
+    fireEvent.click(await sheet.findByText("张三"));
+    expect(sheet.getByText("已归档")).toBeInTheDocument();
+    fireEvent.click(sheet.getByText("小明"));
+    fireEvent.click(sheet.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "u1", assignee_ids: "a1" }));
+  });
+
+  it("keeps only the latest choice when a personal view and a column target the same person field", async () => {
+    const { last } = renderHub("submitter=u1&assignee=a1");
+    await waitFor(() => expect(last().submitter_ids).toBe("u1"));
+    await userEvent.click(screen.getByRole("combobox", { name: "只看" }));
+    await userEvent.click(await screen.findByRole("option", { name: "我提交的" }));
+    await waitFor(() => expect(last()).toMatchObject({ view: "mine_submitted", assignee_ids: "a1" }));
+    expect(last()).not.toHaveProperty("submitter_ids");
+    fireEvent.click(screen.getByRole("button", { name: "pick-me-submitter" }));
+    await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "me", assignee_ids: "a1" }));
+    expect(last()).not.toHaveProperty("view");
   });
 
   it("clears every filter from the active filter chips", async () => {
