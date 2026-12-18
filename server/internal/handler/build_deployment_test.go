@@ -2,6 +2,7 @@ package handler
 
 import (
 	"net/http"
+	"sort"
 	"strings"
 	"testing"
 	"time"
@@ -107,4 +108,42 @@ VALUES ($1, $2, 0, 1, $3, 'building', now() - $4::interval, now(), now())`,
 	if status[1] != buildDeploymentStatusFailed || status[2] != buildDeploymentStatusBuilding {
 		t.Fatalf("statuses = %v, want seq 1 failed and seq 2 building", status)
 	}
+}
+
+func TestListBuildDeploymentsFiltersByRepository(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build filter", "build-filter-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	repoA := repoactivity.Key(ws + "\x00https://github.com/acme/a")
+	repoB := repoactivity.Key(ws + "\x00https://github.com/acme/b")
+	insert := func(seq int, repo any) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, repository_id, version, year_offset, month, seq, status, started_at, created_at, updated_at)
+VALUES ($1, $2::uuid, $3, 0, 1, $4, 'succeeded', now(), now(), now())`,
+			ws, repo, deployment.FormatVersion(0, 1, seq), seq)
+	}
+	insert(1, repoA)
+	insert(2, repoB)
+	insert(3, nil)
+
+	list := func(query string) []int {
+		req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments"+query, nil), "workspaceId", ws)
+		var got struct {
+			BuildDeployments []BuildDeploymentResponse `json:"build_deployments"`
+		}
+		testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+		seqs := []int{}
+		for _, row := range got.BuildDeployments {
+			seqs = append(seqs, row.Seq)
+		}
+		sort.Ints(seqs)
+		return seqs
+	}
+	if got := list(""); len(got) != 3 {
+		t.Fatalf("unfiltered list = %v, want all three builds", got)
+	}
+	if got := list("?repository_id=" + repoB); len(got) != 1 || got[0] != 2 {
+		t.Fatalf("repository B list = %v, want [2]", got)
+	}
+	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments?repository_id=nope", nil), "workspaceId", ws)
+	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusBadRequest)
 }

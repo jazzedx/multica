@@ -228,11 +228,23 @@ func (h *Handler) ListBuildDeployments(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
+	// repository_id narrows the list to builds reported for one repository,
+	// matching the pipeline board's repository filter. Without it every build
+	// of the workspace is listed.
+	var repoUUID pgtype.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("repository_id")); raw != "" {
+		parsed, err := parseUUIDStrict(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid repository id")
+			return
+		}
+		repoUUID = parsed
+	}
 	rows, err := h.DB.Query(r.Context(), `SELECT `+buildDeploymentColumns+`
 FROM build_deployments
-WHERE workspace_id = $1
+WHERE workspace_id = $1 AND ($3::uuid IS NULL OR repository_id = $3)
 ORDER BY started_at DESC, id DESC
-LIMIT $2`, wsUUID, limit)
+LIMIT $2`, wsUUID, limit, repoUUID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
 		return

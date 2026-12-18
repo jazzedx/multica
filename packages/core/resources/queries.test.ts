@@ -1,7 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { expect, it, vi } from "vitest";
 import { api } from "../api";
-import { issueOwnersOptions, serverListOptions } from "./queries";
+import { buildDeploymentsOptions, issueOwnersOptions, serverListOptions } from "./queries";
 vi.mock("../api", () => ({ api: { request: vi.fn() } }));
 it("reads every server page and deduplicates IDs that move between pages", async () => {
   const row = (id: number) => ({
@@ -68,4 +68,19 @@ it("posts the identifiers for an owner lookup and survives a malformed answer", 
   expect(request.mock.calls[0]?.[0]).toBe("/api/workspaces/ws/issue-owners");
   expect(request.mock.calls[0]?.[1]).toMatchObject({ method: "POST", body: '{"identifiers":["VTX-1"]}' });
   expect(await new QueryClient().fetchQuery(issueOwnersOptions("ws", ["VTX-2"]))).toEqual([]);
+});
+
+it("scopes the build list to the selected repository", async () => {
+  const request = vi.mocked(api.request).mockReset().mockResolvedValue({ build_deployments: [] });
+  const client = new QueryClient();
+  await client.fetchQuery(buildDeploymentsOptions("ws"));
+  await client.fetchQuery(buildDeploymentsOptions("ws", 20, "repo-b"));
+  expect(request.mock.calls.map(([url]) => url)).toEqual([
+    "/api/workspaces/ws/build-deployments?limit=20",
+    "/api/workspaces/ws/build-deployments?limit=20&repository_id=repo-b",
+  ]);
+  expect(buildDeploymentsOptions("ws").queryKey).not.toEqual(
+    buildDeploymentsOptions("ws", 20, "repo-b").queryKey,
+  );
+  client.clear();
 });

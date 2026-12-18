@@ -88,7 +88,16 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     }
     return map;
   }, [membersQuery.data]);
-  const deploymentsQuery = useQuery({ ...buildDeploymentsOptions(wsId), enabled: !!wsId });
+  // Builds follow the repository filter once it names a known repository,
+  // like every other section of the board.
+  const buildRepositoryId =
+    repositoryId && scopedRepos.length === 1 && scopedRepos[0]!.id === repositoryId
+      ? repositoryId
+      : undefined;
+  const deploymentsQuery = useQuery({
+    ...buildDeploymentsOptions(wsId, 20, buildRepositoryId),
+    enabled: !!wsId,
+  });
 
   const openQuery = activityQueries[scopedRepos.findIndex((repo) => repo.id === openRepoId)];
   const repoRows = useMemo(

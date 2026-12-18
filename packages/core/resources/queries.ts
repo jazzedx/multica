@@ -173,11 +173,15 @@ export const activityWindowOptions = (
 });
 
 const buildDeployments = (ws: string) => `${base(ws)}/build-deployments`;
-export const buildDeploymentsOptions = (ws: string, limit = 20) =>
+/** Recent builds; `repositoryId` narrows them to one repository's builds. */
+export const buildDeploymentsOptions = (ws: string, limit = 20, repositoryId?: string) =>
   queryOptions({
-    queryKey: ["build-deployments", ws, limit],
-    queryFn: ({ signal }) =>
-      read(`${buildDeployments(ws)}?limit=${limit}`, buildDeploymentsSchema, signal),
+    queryKey: ["build-deployments", ws, limit, repositoryId ?? ""],
+    queryFn: ({ signal }) => {
+      const params = new URLSearchParams({ limit: String(limit) });
+      if (repositoryId) params.set("repository_id", repositoryId);
+      return read(`${buildDeployments(ws)}?${params.toString()}`, buildDeploymentsSchema, signal);
+    },
     enabled: !!ws,
     staleTime: 30_000,
     refetchInterval: 60_000,
