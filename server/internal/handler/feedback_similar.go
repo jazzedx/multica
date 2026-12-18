@@ -90,7 +90,7 @@ func rankFeedbackTitles(query, scene string, rows []db.ListFeedbackTitlesRow) []
 
 func (h *Handler) similarFeedback(w http.ResponseWriter, r *http.Request, acc experienceFeedbackAccess, title, scene string) {
 	var visibleWorkspaceID, visibleUserID pgtype.UUID
-	if !acc.canManage() {
+	if !acc.seesHub() {
 		visibleWorkspaceID = acc.requestWS
 		visibleUserID = parseUUID(acc.viewerID)
 	}

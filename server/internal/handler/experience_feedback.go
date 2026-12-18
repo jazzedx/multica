@@ -420,7 +420,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	}
 	// The link opens the feedback where the viewer can act on it: the hub for
 	// hub members, otherwise the workspace the request came from.
-	if !acc.canManage() {
+	if !acc.seesHub() {
 		if lws, err := h.Queries.GetWorkspace(r.Context(), acc.requestWS); err == nil {
 			slug = lws.Slug
 		}
@@ -444,7 +444,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	// Seeing a feedback in its submitting workspace grants no access to
 	// the hub's issues, even when those issues have no project.
 	var links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView
-	if acc.canManage() {
+	if acc.seesHub() {
 		links = h.feedbackLinks(r, rows, prefix)
 	}
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
@@ -586,12 +586,12 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	if !acc.hubEnabled {
 		admin = isExperienceFeedbackAdmin(member.Role)
 	}
-	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.canManage())
+	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin, acc.seesHub())
 	if !ok {
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	if !acc.canManage() {
+	if !acc.seesHub() {
 		filters.VisibleWorkspaceID = wsUUID
 		filters.VisibleUserID = parseUUID(viewerUserID)
 	}
@@ -710,7 +710,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	// Counts always cover what the viewer may see: the whole hub for hub
 	// members, their visible slice for everyone else.
 	var visibleWorkspaceID, visibleUserID pgtype.UUID
-	if !acc.canManage() {
+	if !acc.seesHub() {
 		visibleWorkspaceID = wsUUID
 		visibleUserID = userID
 	}
@@ -764,7 +764,7 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 		return
 	}
 	sources := []ExperienceFeedbackSourceView{}
-	if acc.canManage() && acc.hubEnabled {
+	if acc.seesHub() && acc.hubEnabled {
 		rows, err := h.Queries.ListExperienceFeedbackSources(r.Context(), acc.storageWS)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to summarize feedback")

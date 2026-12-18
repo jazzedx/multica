@@ -512,3 +512,62 @@ func TestExperienceFeedbackHubResolvedOnce(t *testing.T) {
 		t.Fatalf("hub lookups = %d, want 1", dbtx.lookups)
 	}
 }
+
+// A hub member browsing from another workspace reads the whole hub but
+// manages nothing there: the issues, assignees and projects those actions
+// pick from belong to the hub.
+func TestExperienceFeedbackHubMemberManagesOnlyFromTheHub(t *testing.T) {
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO member (workspace_id, user_id, role) VALUES ($1, $2, 'member')`, testWorkspaceID, hubMember,
+	); err != nil {
+		t.Fatalf("add hub member to source workspace: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = testPool.Exec(context.Background(), `DELETE FROM member WHERE workspace_id = $1 AND user_id = $2`, testWorkspaceID, hubMember)
+	})
+	created := createHubFeedbackFrom(t, hubID, hubMember, "Hub-only feedback")
+	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{"action": "accept"}).Want(http.StatusOK)
+
+	// From the source workspace: still visible, but no management.
+	outside := listFeedbackFrom(t, testWorkspaceID, hubMember, "")
+	var row *ExperienceFeedbackListItem
+	for i := range outside {
+		if outside[i].ID == created.ID {
+			row = &outside[i]
+		}
+	}
+	if row == nil {
+		t.Fatalf("hub member list from source workspace = %+v, want the hub feedback", outside)
+	}
+	if row.Permissions.CanAssign || row.Permissions.CanHandover || row.Permissions.CanAccept || len(row.Transitions) != 0 {
+		t.Fatalf("permissions outside the hub = %+v transitions=%+v, want none", row.Permissions, row.Transitions)
+	}
+	postFeedbackTransition(t, testWorkspaceID, hubMember, created.DisplayID, map[string]any{
+		"action": "set_handler", "handler_type": "member", "handler_id": hubMember,
+	}).Want(http.StatusForbidden)
+	postFeedbackTransition(t, testWorkspaceID, hubMember, created.DisplayID, map[string]any{
+		"action": "link_issue", "issue_id": "00000000-0000-4000-8000-000000000000",
+	}).Want(http.StatusForbidden)
+
+	// In the hub the same person keeps full rights.
+	inside := listFeedbackFrom(t, hubID, hubMember, "")
+	for _, it := range inside {
+		if it.ID == created.ID && (!it.Permissions.CanAssign || !it.Permissions.CanHandover) {
+			t.Fatalf("permissions in the hub = %+v, want assign and handover", it.Permissions)
+		}
+	}
+	postFeedbackTransition(t, hubID, hubMember, created.DisplayID, map[string]any{
+		"action": "set_handler", "handler_type": "member", "handler_id": hubMember,
+	}).Want(http.StatusOK)
+}
+
+func postFeedbackTransition(t *testing.T, wsID, actorID, ref string, body map[string]any) *testutil.Response {
+	t.Helper()
+	req := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+wsID+"/experience-feedback/"+ref+"/transitions", body), actorID),
+		"id", wsID, "ref", ref,
+	)
+	return testutil.Call(t, testHandler.TransitionExperienceFeedback, req)
+}

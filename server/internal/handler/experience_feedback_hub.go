@@ -153,8 +153,15 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 }
 
 // canManage reports whether the viewer may accept, assign, move, link or hand
-// over feedback. Only hub members may.
-func (a experienceFeedbackAccess) canManage() bool { return a.isHubMember }
+// over feedback. Only hub members may, and only from the hub itself: the
+// issues, members and projects those actions pick from belong to the hub, so
+// a hub member browsing from another workspace manages nothing there and is
+// pointed to the hub instead.
+func (a experienceFeedbackAccess) canManage() bool { return a.isHubMember && a.isHub }
+
+// seesHub reports whether the viewer reads every feedback in the hub. Hub
+// members do from any workspace; everyone else sees their visible slice.
+func (a experienceFeedbackAccess) seesHub() bool { return a.isHubMember }
 
 // canSee reports whether the viewer may read this row: hub members see every
 // feedback in the hub, everyone else sees feedback sourced from their own
@@ -169,17 +176,17 @@ func (a experienceFeedbackAccess) canSee(row db.ExperienceFeedback) bool {
 	return row.SourceWorkspaceID.Valid && row.SourceWorkspaceID == a.requestWS
 }
 
-// canEdit reports whether the viewer may edit or delete this row: hub members
+// canEdit reports whether the viewer may edit or delete this row: managers
 // any row, everyone else only what they reported.
 func (a experienceFeedbackAccess) canEdit(row db.ExperienceFeedback) bool {
-	if a.isHubMember {
+	if a.canManage() {
 		return true
 	}
 	return uuidToString(row.ReporterUserID) == a.viewerID
 }
 
 // canVerify reports whether the viewer may pass or reject this feedback at the
-// verification step: hub members any feedback, everyone else only their own.
+// verification step: managers any feedback, everyone else only their own.
 func (a experienceFeedbackAccess) canVerify(row db.ExperienceFeedback) bool {
 	return a.canEdit(row)
 }
