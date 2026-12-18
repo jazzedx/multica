@@ -761,7 +761,6 @@ export function InboxPage() {
       id: item.id,
       issueId: item.issue_id,
       prevStatus,
-      label,
       returnHref: wasSelected ? href : undefined,
     });
     advanceSelectionPast(id, listedItems, {

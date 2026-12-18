@@ -1113,7 +1113,6 @@ describe("useMarkDoneArchiveInbox & undoMarkDoneArchiveInbox", () => {
         id: "inbox-1",
         issueId: "issue-1",
         prevStatus: "in_review",
-        label: "MUL-1",
       });
     });
 
@@ -1163,7 +1162,6 @@ describe("useMarkDoneArchiveInbox & undoMarkDoneArchiveInbox", () => {
         id: "inbox-1",
         issueId: "issue-1",
         prevStatus: "in_review",
-        label: "MUL-1",
       });
     });
 
@@ -1208,7 +1206,6 @@ describe("useMarkDoneArchiveInbox & undoMarkDoneArchiveInbox", () => {
         id: "inbox-1",
         issueId: "issue-1",
         prevStatus: "in_review",
-        label: "MUL-1",
       });
     });
 
@@ -1252,7 +1249,6 @@ describe("useMarkDoneArchiveInbox & undoMarkDoneArchiveInbox", () => {
         id: "inbox-1",
         issueId: "issue-1",
         prevStatus: "in_review",
-        label: "MUL-1",
       });
     });
 
