@@ -325,6 +325,8 @@
     "queue_fallback": "Recordatorio"
   },
   "history": {
+    "load_failed": "Couldn't load chat history.",
+    "retry": "Retry",
     "title": "Historial de chats",
     "back_to_chat": "Volver al chat",
     "open": "Todo el historial de chats",

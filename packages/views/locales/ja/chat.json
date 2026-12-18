@@ -320,6 +320,8 @@
     "queue_fallback": "ウェイクアップ"
   },
   "history": {
+    "load_failed": "Couldn't load chat history.",
+    "retry": "Retry",
     "title": "チャット履歴",
     "back_to_chat": "チャットに戻る",
     "open": "すべてのチャット履歴",

@@ -294,6 +294,28 @@ describe("ChatHistoryPage", () => {
     expect(await screen.findByText(enChat.history.admin_only_title)).toBeTruthy();
   });
 
+  // A server failure is not an empty workspace: the list says it failed and
+  // offers a retry instead of "no conversations".
+  it("shows a load error with retry when the list request fails", async () => {
+    mockSessions.status = 500;
+    renderPage();
+    expect(await screen.findByText(enChat.history.load_failed)).toBeTruthy();
+    expect(screen.queryByText(enChat.history.empty)).toBeNull();
+    expect(screen.queryByText(enChat.history.admin_only_title)).toBeNull();
+
+    mockSessions.status = 200;
+    fireEvent.click(screen.getByRole("button", { name: enChat.history.retry }));
+    expect((await screen.findAllByText("Billing invoice export")).length).toBeGreaterThan(0);
+  });
+
+  it("shows a load error instead of 'no messages' when the transcript fails", async () => {
+    mockTranscript.mockReset();
+    mockTranscript.mockRejectedValue(new Error("boom"));
+    renderPage();
+    expect(await screen.findByText(enChat.history.load_failed)).toBeTruthy();
+    expect(screen.queryByText(enChat.history.no_messages)).toBeNull();
+  });
+
   // A conversation owner with no member row (someone who left) must still be
   // selectable, or their records are unreachable from the filter.
   it("offers a filter option for an owner the member list no longer carries", async () => {

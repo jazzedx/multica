@@ -325,6 +325,8 @@
     "queue_fallback": "Retomada"
   },
   "history": {
+    "load_failed": "Couldn't load chat history.",
+    "retry": "Retry",
     "title": "Histórico de chats",
     "back_to_chat": "Voltar ao chat",
     "open": "Todo o histórico de chats",

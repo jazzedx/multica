@@ -371,6 +371,10 @@ export function ChatHistoryPage() {
               <div className="flex items-center justify-center py-16">
                 <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
               </div>
+            ) : sessionsQuery.isError ? (
+              // Anything but the 403 handled above is a failure to load, not
+              // an empty workspace: say so and offer a retry.
+              <LoadFailed onRetry={() => void sessionsQuery.refetch()} />
             ) : sessions.length === 0 ? (
               <p className="px-3 py-10 text-center text-caption text-muted-foreground">
                 {t(($) => $.history.empty)}
@@ -438,6 +442,8 @@ export function ChatHistoryPage() {
                       <div className="flex flex-1 items-center justify-center py-16">
                         <Loader2 className="size-4 animate-spin motion-reduce:animate-none text-muted-foreground" />
                       </div>
+                    ) : transcriptQuery.isError && messages.length === 0 ? (
+                      <LoadFailed onRetry={() => void transcriptQuery.refetch()} />
                     ) : messages.length === 0 ? (
                       <p className="text-caption text-muted-foreground">
                         {t(($) => $.history.no_messages)}
@@ -493,6 +499,22 @@ function errorStatus(error: unknown): number | null {
   if (typeof error !== "object" || error === null) return null;
   const status = (error as { status?: unknown }).status;
   return typeof status === "number" ? status : null;
+}
+
+// A failed list or transcript load, kept apart from the empty states so a
+// server error never reads as "no conversations".
+function LoadFailed({ onRetry }: { onRetry: () => void }) {
+  const { t } = useT("chat");
+  return (
+    <div className="flex flex-col items-center gap-2 px-3 py-10 text-center">
+      <p role="alert" className="text-caption text-destructive">
+        {t(($) => $.history.load_failed)}
+      </p>
+      <Button variant="outline" size="sm" onClick={onRetry}>
+        {t(($) => $.history.retry)}
+      </Button>
+    </div>
+  );
 }
 
 // One row of the record list, styled after the chat surface's own conversation

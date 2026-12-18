@@ -320,6 +320,8 @@
     "queue_fallback": "웨이크업"
   },
   "history": {
+    "load_failed": "Couldn't load chat history.",
+    "retry": "Retry",
     "title": "채팅 기록",
     "back_to_chat": "채팅으로 돌아가기",
     "open": "전체 채팅 기록",

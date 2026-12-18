@@ -320,6 +320,8 @@
     "queue_fallback": "唤醒"
   },
   "history": {
+    "load_failed": "聊天记录加载失败。",
+    "retry": "重试",
     "title": "聊天记录",
     "back_to_chat": "返回聊天",
     "open": "全部聊天记录",
