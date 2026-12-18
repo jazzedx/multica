@@ -220,6 +220,15 @@ func TestExperienceFeedbackCreateIdempotencyReplayAndConflict(t *testing.T) {
 		"scene_key": "feedback.hub",
 	}
 	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, post(changed)).Want(http.StatusConflict)
+
+	// Another person, or an agent run, reusing the key with the same payload
+	// gets a conflict instead of the first reporter's feedback.
+	other := seedExperienceFeedbackMember(t, "member")
+	otherReq := post(payload)
+	otherReq.Header.Set("X-User-ID", other)
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, otherReq).Want(http.StatusConflict)
+	agentID := createHandlerTestAgent(t, "feedback-idempotency-agent", nil)
+	testutil.Call(t, testHandler.CreateExperienceFeedbackItem, withFeedbackTaskToken(post(payload), agentID, &testUserID)).Want(http.StatusConflict)
 }
 
 func TestExperienceFeedbackAgentCommentAndTransitionAreAttributed(t *testing.T) {

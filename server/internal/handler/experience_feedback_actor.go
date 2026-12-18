@@ -77,11 +77,14 @@ func (h *Handler) resolveFeedbackActor(w http.ResponseWriter, r *http.Request, w
 	return feedbackActor{Type: "member", ID: userID, ReporterID: userID}, true
 }
 
-// experienceFeedbackRequestHash fingerprints the create payload so one
-// idempotency key can be replayed only with the same request.
-func experienceFeedbackRequestHash(req CreateExperienceFeedbackRequest) string {
+// experienceFeedbackRequestHash fingerprints the create payload and who sends
+// it, so one idempotency key can be replayed only with the same request by the
+// same actor for the same reporter. Another person or agent run reusing a key
+// gets a conflict instead of someone else's feedback.
+func experienceFeedbackRequestHash(req CreateExperienceFeedbackRequest, actor feedbackActor) string {
 	sum := sha256.Sum256([]byte(strings.Join([]string{
 		req.TypeKey, req.Title, req.Body, req.SceneKey,
+		actor.Type, actor.ID, actor.ReporterID,
 	}, "\x00")))
 	return hex.EncodeToString(sum[:])
 }

@@ -887,7 +887,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 	}
 
 	idempotencyKey := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	requestHash := experienceFeedbackRequestHash(req)
+	requestHash := experienceFeedbackRequestHash(req, actor)
 
 	tx, err := h.TxStarter.Begin(r.Context())
 	if err != nil {
@@ -935,6 +935,12 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			})
 			if err != nil {
 				writeError(w, http.StatusInternalServerError, "failed to create feedback")
+				return
+			}
+			// The hash already binds the key to this actor; never replay a
+			// feedback the caller could not otherwise see.
+			if !acc.canSee(row) {
+				writeError(w, http.StatusConflict, "idempotency key already used with a different request")
 				return
 			}
 			duplicateURLs, ok := h.reconcileReplayAttachments(w, r, qtx, wsUUID, row.ID, attachmentIDs, actor)
