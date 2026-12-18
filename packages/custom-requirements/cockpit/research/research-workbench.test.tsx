@@ -1203,6 +1203,84 @@ describe("ResearchWorkbench delivery panel readability", () => {
   });
 });
 
+describe("ResearchWorkbench rail width constraints", () => {
+  it("keeps the left rail header, deliver panel and center column inside shrinkable tracks", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    openDeliverPanel();
+
+    const grid = document.querySelector("[data-workbench-grid]") as HTMLElement;
+    expect(grid.className).toContain("min-w-0");
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    expect(nav.className).toContain("min-w-0");
+    expect(nav.className).toContain("max-w-full");
+
+    const header = nav.querySelector("[data-nav-evidence-header]") as HTMLElement;
+    expect(header.className).toContain("min-w-0");
+    const title = header.querySelector("[data-nav-evidence-title]") as HTMLElement;
+    expect(title.className).toContain("min-w-0");
+    expect(title.className).toContain("flex-1");
+    expect(title.className).toContain("break-words");
+    const count = header.querySelector("[data-material-count]") as HTMLElement;
+    expect(count.className).toContain("shrink-0");
+    const plus = header.querySelector("[data-deliver-open]") as HTMLElement;
+    expect(plus.className).toContain("shrink-0");
+
+    const panel = document.getElementById("research-deliver-panel") as HTMLElement;
+    expect(panel.className).toContain("min-w-0");
+    expect(panel.className).toContain("grid-cols-1");
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect(dropBox.className).toContain("min-w-0");
+    expect(dropBox.className).toContain("grid-cols-1");
+    const modeGroup = dropBox.querySelector('[role="group"]') as HTMLElement;
+    expect(modeGroup.className).toContain("max-w-full");
+    expect(modeGroup.className).toContain("flex-wrap");
+    const hint = dropBox.querySelector("[data-drop-hint]") as HTMLElement;
+    expect(hint.className).toContain("min-w-0");
+    expect(hint.className).toContain("break-words");
+
+    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
+    const zone = dropBox.querySelector("[data-drop-zone]") as HTMLElement;
+    expect(zone.className).toContain("min-w-0");
+
+    const actions = dropBox.querySelector("[data-drop-actions]") as HTMLElement;
+    expect(actions.className).toContain("min-w-0");
+    expect(actions.className).toContain("flex-wrap");
+    const submit = within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend });
+    expect(submit.className).toContain("shrink-0");
+    const textarea = within(dropBox).getByRole("textbox");
+    expect(textarea.className).toContain("min-w-0");
+
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: {
+        files: [
+          new File(["a"], "一个非常非常长的文件名用于验证投递面板不会横向撑破左栏宽度.pdf", {
+            type: "application/pdf",
+          }),
+        ],
+      },
+    });
+    const staged = dropBox.querySelector("ul") as HTMLElement;
+    expect(staged.className).toContain("min-w-0");
+    expect(staged.className).toContain("max-w-full");
+    const chip = within(staged).getByText(/一个非常非常长的文件名/);
+    expect(chip.className).toContain("break-all");
+
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-surface="card"][aria-label="' + RESEARCH_COPY.materialDetailTitle + '"]')).toBeTruthy(),
+    );
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    expect(center.className).toContain("min-w-0");
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(detail.className).toContain("min-w-0");
+    const detailTitle = detail.querySelector("h3") as HTMLElement;
+    expect(detailTitle.className).toContain("break-words");
+    expect(detailTitle.className).toContain("min-w-0");
+  });
+});
+
 describe("ResearchWorkbench output zone", () => {
   it("lists the candidate slice, shows source trace and jumps to the docs analysis", async () => {
     renderWorkbench();

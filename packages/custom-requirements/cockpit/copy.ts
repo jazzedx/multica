@@ -10,6 +10,8 @@ export const COCKPIT_COPY = {
     docs: "文档工作台",
     dev: "研发工作台",
   },
+  workbenchCountLabel: (label: string, count: number) =>
+    count > 0 ? `${label}，${count} 条需求` : `${label}，暂无需求`,
   workbenchShortLabels: {
     research: "调研",
     docs: "文档",
@@ -21,13 +23,17 @@ export const COCKPIT_COPY = {
   stageCount: (count: number) => String(count),
 
   projectSelectorLabel: "项目选择器",
+  requirementSelectorLabel: "需求选择器",
+  projectFieldLabel: "项目",
+  requirementFieldLabel: "需求",
+  requirementOutsideSlice: "其他切片",
   projectPlaceholder: "选择项目",
   projectUnavailableOption: "项目不可访问，请重新选择",
   noVisibleProjectsOption: "暂无可见项目",
   loadingProjects: "正在加载项目…",
   projectsLoadFailed: "项目加载失败，请稍后重试",
   projectSelectTitle: "选择项目",
-  projectSelectHint: "选择项目后进入工作台；项目会保留在地址栏的 ?project= 中，便于分享与深链。",
+  projectSelectHint: "选择项目后即可进入调研、文档、研发工作台；当前项目会保留在页面地址中，便于分享给同事。",
   projectUnavailableTitle: "无法访问该项目",
   projectUnavailableHint: "该项目不存在，或你不在它的成员范围内。请重新选择可见项目。",
   noProjectsTitle: "还没有可见项目",
@@ -37,7 +43,6 @@ export const COCKPIT_COPY = {
   loadingRequirements: "正在加载需求…",
   loadRequirementsFailed: "需求加载失败，请稍后重试",
 
-  requirementSelectorLabel: "需求选择器",
   requirementPlaceholder: "选择需求",
 
   requirementsTitle: "项目需求池",
@@ -72,7 +77,10 @@ export const COCKPIT_COPY = {
   devEmptyTitle: "当前项目暂无研发交付需求",
   devEmptyHint: "分析通过的标准需求或工程师直接输入的需求会进入研发工作台，可在此拆分、开发、测试与发布复盘。",
   sliceEmptyTitle: "当前工作台切片暂无需求",
-  sliceEmptyHint: "可切换其他工作台查看同一项目需求池的其他切片。",
+  sliceEmptyHint: "同一项目的其他切片可能已在其他工作台推进，可直接切换查看。",
+  sliceGoWorkbench: (label: string, count: number) => `前往${label}（${count}）`,
+  sliceDirectInputHint: "没有可交付需求？工程师可直接输入一条轻量需求，跳过调研与分析，从研发阶段开始交付。",
+  sliceDirectInputAction: "工程师直接输入",
 
   detailTitle: "需求详情",
   detailProgressTitle: "汇总进度",
@@ -128,7 +136,7 @@ export const COCKPIT_COPY = {
   requirementChangePartPrd: "PRD 文档",
   requirementChangePartQuestions: "开放问题",
   requirementChangeConfirmEngineering: "前往研发工作台确认变更",
-  requirementChangeConfirmInDev: "请在下方蓝图与任务中确认变更",
+  requirementChangeConfirmInDev: "请在下方许愿台中确认变更",
 
   requirementActionsTitle: "工作台动作",
   actionGoDocs: "前往文档工作台分析",

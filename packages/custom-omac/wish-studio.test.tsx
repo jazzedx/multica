@@ -232,6 +232,44 @@ describe("WishStudio multi-turn planning", () => {
     });
   });
 
+  it("dispatches a direct wish without a parent Epic or requirement context", async () => {
+    const initial = makeBlueprint(1);
+    const planWish = vi.fn().mockResolvedValue(makeResult(
+      { blueprint: null, wish: "实现控制台", attachments: [], history: [] },
+      initial,
+      "已生成初版蓝图",
+    ));
+    const bridge = makeBridge(planWish);
+    vi.mocked(bridge.dispatch).mockResolvedValue({
+      contract: {
+        id: "contract-1",
+        version: 1,
+        wish: "实现控制台",
+        projectId: "p1",
+        attachments: [],
+        createdAt: 1,
+        contractPath: "/tmp/contract.json",
+        execution: "not_configured",
+        sync: "disabled",
+        tasks: [],
+      },
+    });
+    const onDispatched = vi.fn();
+    render(<WishStudio bridge={bridge} onDispatched={onDispatched} projectId="p1" />);
+
+    submitWish("实现控制台");
+    expect(await screen.findByText(/已生成初版蓝图/)).toBeTruthy();
+    expect(planWish.mock.calls[0]?.[0]).not.toHaveProperty("requirementContext");
+
+    fireEvent.click(screen.getByRole("button", { name: "锁定并真实派发" }));
+    await vi.waitFor(() => expect(bridge.dispatch).toHaveBeenCalledTimes(1));
+    const [blueprint, parentIssueId, projectId] = vi.mocked(bridge.dispatch).mock.calls[0]!;
+    expect(blueprint.wish).toBe("实现控制台");
+    expect(parentIssueId).toBeUndefined();
+    expect(projectId).toBe("p1");
+    expect(onDispatched).toHaveBeenCalledTimes(1);
+  });
+
   it("blocks dispatch on unclear items, unblocks after resolution and sends the parent Epic", async () => {
     const blockedBlueprint: WishBlueprint = {
       ...makeBlueprint(1),
