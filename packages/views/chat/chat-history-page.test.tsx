@@ -2,7 +2,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, it, expect, vi, beforeEach } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
@@ -19,6 +19,8 @@ const mockRole = vi.hoisted(() => ({
 const mockSessions = vi.hoisted(() => ({
   status: 200,
   departedOwner: false,
+  // The filters of the most recent sessions request.
+  lastFilters: null as null | Record<string, unknown>,
 }));
 
 vi.mock("@multica/core/permissions", () => ({
@@ -128,6 +130,7 @@ vi.mock("@multica/core/chat/queries", () => ({
       mockSessions.departedOwner,
     ],
     queryFn: async () => {
+      mockSessions.lastFilters = _filters as Record<string, unknown>;
       if (mockSessions.status !== 200) {
         throw Object.assign(new Error("forbidden"), {
           status: mockSessions.status,
@@ -197,6 +200,7 @@ describe("ChatHistoryPage", () => {
     mockRole.current = "owner";
     mockSessions.status = 200;
     mockSessions.departedOwner = false;
+    mockSessions.lastFilters = null;
     mockTranscript.mockReset();
     mockTranscript.mockResolvedValue({
       session: SESSION,
@@ -356,6 +360,25 @@ describe("ChatHistoryPage", () => {
     renderPage();
     expect(await screen.findByText("How does the invoice export work?")).toBeTruthy();
     expect(screen.queryByRole("button", { name: enChat.history.load_earlier })).toBeNull();
+  });
+
+  // The date inputs are the reader's local days: the request carries local
+  // midnight to local end-of-day as instants, not bare dates the server would
+  // read as UTC days.
+  it("sends the date range as local-day instants", async () => {
+    const { container } = renderPage();
+    await screen.findAllByText("Billing invoice export");
+    fireEvent.change(container.querySelector("#chat-history-from")!, {
+      target: { value: "2026-01-02" },
+    });
+    fireEvent.change(container.querySelector("#chat-history-to")!, {
+      target: { value: "2026-01-03" },
+    });
+    const expectedFrom = new Date(2026, 0, 2).toISOString();
+    const expectedTo = new Date(new Date(2026, 0, 4).getTime() - 1).toISOString();
+    await waitFor(() =>
+      expect(mockSessions.lastFilters).toMatchObject({ from: expectedFrom, to: expectedTo }),
+    );
   });
 
   it("shows each user option's conversation count", async () => {

@@ -119,10 +119,11 @@ export function ChatHistoryPage() {
           : userScope === "me"
             ? "me"
             : { userId: userScope },
-      from: from || undefined,
-      // A bare date as the upper bound means the whole day; the server widens
-      // it, so the field can stay a plain date input.
-      to: to || undefined,
+      // The date inputs are the reader's local calendar days; send them as
+      // instants so the window is that local day, not the UTC day the server
+      // would read from a bare date.
+      from: from ? localDayStartIso(from) : undefined,
+      to: to ? localDayEndIso(to) : undefined,
       q: debouncedKeyword || undefined,
       limit: 50,
     }),
@@ -470,6 +471,21 @@ function formatTimestamp(value: string, locale: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(date);
+}
+
+/** Local midnight that starts a YYYY-MM-DD day, as an ISO instant. */
+function localDayStartIso(day: string): string | undefined {
+  const start = new Date(`${day}T00:00:00`);
+  return Number.isNaN(start.getTime()) ? undefined : start.toISOString();
+}
+
+/** The last millisecond of a local YYYY-MM-DD day, as an ISO instant. */
+function localDayEndIso(day: string): string | undefined {
+  const next = new Date(`${day}T00:00:00`);
+  if (Number.isNaN(next.getTime())) return undefined;
+  // setDate keeps local wall time, so a DST day still ends at local midnight.
+  next.setDate(next.getDate() + 1);
+  return new Date(next.getTime() - 1).toISOString();
 }
 
 /** The HTTP status an API failure carries, or null for anything else. */
