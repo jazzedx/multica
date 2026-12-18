@@ -472,6 +472,18 @@ const workloadClosedCTE = `closed AS (
     WHERE c.category IN ('done', 'closed')
 )`
 
+// workloadLiveCTE keeps the tasks that can be open on some day of the window:
+// a task closed before the window start ($2) is closed on every day of it.
+// Dropping those before the per-day cross join keeps the backlog series from
+// scaling with every task the workspace ever finished. It needs the cat and
+// closed CTEs and exposes cat's columns plus closed_at.
+const workloadLiveCTE = `live AS (
+    SELECT c.*, x.closed_at
+    FROM cat c
+    LEFT JOIN closed x ON x.id = c.id
+    WHERE x.closed_at IS NULL OR x.closed_at >= $2::timestamptz
+)`
+
 // workloadTrendSQL counts each member's open backlog at the close of every day
 // in the window. It reads the tasks that exist now, so the series is a
 // reconstruction rather than a recorded snapshot: a task that was still open on
@@ -506,7 +518,7 @@ WITH win AS (
     FROM visible v CROSS JOIN win
     LEFT JOIN st s ON s.key = v.status
     WHERE v.user_id <> win.missing
-), ` + workloadClosedCTE + `, days AS (
+), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, days AS (
     SELECT day::date AS day
     FROM generate_series(
         (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
@@ -515,11 +527,10 @@ WITH win AS (
     ) AS day
 )
 SELECT c.user_id::text, d.day, count(*)::bigint
-FROM cat c
+FROM live c
 CROSS JOIN days d
-LEFT JOIN closed x ON x.id = c.id
 WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
+  AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
 GROUP BY 1, 2
 ORDER BY 1, 2
 `
@@ -845,12 +856,11 @@ WITH win AS (
 ), blocked AS (
     SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
     FROM events e WHERE e.blocked GROUP BY 1
-), ` + workloadClosedCTE + `, remaining AS (
+), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, remaining AS (
     SELECT d.day, count(*)::bigint AS n
-    FROM days d CROSS JOIN cat c
-    LEFT JOIN closed x ON x.id = c.id
+    FROM days d CROSS JOIN live c
     WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-      AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
+      AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
     GROUP BY d.day
 )
 SELECT d.day,
@@ -890,7 +900,7 @@ WITH win AS (
     SELECT v.id, v.project_id, v.created_at, v.updated_at,
            ` + issueCategorySQL("v.status", "s.category") + ` AS category
     FROM visible v LEFT JOIN st s ON s.key = v.status
-), ` + workloadClosedCTE + `, days AS (
+), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, days AS (
     SELECT day::date AS day
     FROM generate_series(
         (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
@@ -900,10 +910,9 @@ WITH win AS (
 )
 SELECT c.project_id::text, d.day, count(*)::bigint
 FROM days d
-CROSS JOIN cat c
-LEFT JOIN closed x ON x.id = c.id
+CROSS JOIN live c
 WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT COALESCE(x.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
+  AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
 GROUP BY 1, 2
 ORDER BY 1, 2
 `

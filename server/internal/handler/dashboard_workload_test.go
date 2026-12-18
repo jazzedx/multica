@@ -530,3 +530,50 @@ func TestWorkloadSQLFragmentsMatchGo(t *testing.T) {
 		t.Errorf("catalog category = %q, want the catalog's started", catalog)
 	}
 }
+
+// Tasks finished before the window are dropped before the per-day backlog
+// count, and that must not change any series: a task closed earlier is never
+// open in the window, one closed inside it still counts until it closes, and
+// the project series still add up to the workspace total.
+func TestDashboardWorkloadRemainingSkipsTasksClosedBeforeWindow(t *testing.T) {
+	project := newDeliveryProject(t, "Long closed project", nil, "workspace")
+	transition := func(id, from, to, at string) {
+		dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": id,
+			"action": "status_changed", "created_at": at, "details": `{"from":"` + from + `","to":"` + to + `"}`})
+	}
+	old := dbfx.Issue(t, "Closed long ago", testutil.Cols{"project_id": project, "status": "done",
+		"created_at": "2023-01-01T00:00:00Z", "updated_at": "2023-01-02T00:00:00Z"})
+	transition(old, "todo", "done", "2023-01-02T00:00:00Z")
+	// Closed before the window but edited inside it: the close time decides.
+	edited := dbfx.Issue(t, "Closed before, edited during", testutil.Cols{"project_id": project, "status": "done",
+		"created_at": "2023-06-01T00:00:00Z", "updated_at": "2024-02-28T00:00:00Z"})
+	transition(edited, "todo", "done", "2024-02-01T00:00:00Z")
+	during := dbfx.Issue(t, "Closed during window", testutil.Cols{"project_id": project, "status": "done",
+		"created_at": "2024-01-01T00:00:00Z", "updated_at": "2024-02-28T12:00:00Z"})
+	transition(during, "todo", "done", "2024-02-28T12:00:00Z")
+	dbfx.Issue(t, "Still open", testutil.Cols{"project_id": project, "status": "todo",
+		"created_at": "2024-01-01T00:00:00Z"})
+
+	resp := readWorkloadPeriod(t, testUserID, project)
+	if len(resp.Daily) == 0 {
+		t.Fatal("no daily series")
+	}
+	for _, point := range resp.Daily {
+		want := int64(1)
+		if point.Date < "2024-02-28" {
+			want = 2
+		}
+		if point.Remaining != want {
+			t.Errorf("daily remaining on %s = %d, want %d", point.Date, point.Remaining, want)
+		}
+	}
+	for i, point := range resp.Daily {
+		var sum int64
+		for _, trend := range resp.ProjectTrends {
+			sum += trend.RemainingTrend[i].Remaining
+		}
+		if sum != point.Remaining {
+			t.Errorf("project series sum on %s = %d, daily total = %d", point.Date, sum, point.Remaining)
+		}
+	}
+}
