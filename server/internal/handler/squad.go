@@ -54,12 +54,13 @@ type squadMemberSummary struct {
 }
 
 type SquadMemberResponse struct {
-	ID         string `json:"id"`
-	SquadID    string `json:"squad_id"`
-	MemberType string `json:"member_type"`
-	MemberID   string `json:"member_id"`
-	Role       string `json:"role"`
-	CreatedAt  string `json:"created_at"`
+	UsePersonalRuntime bool   `json:"use_personal_runtime"`
+	ID                 string `json:"id"`
+	SquadID            string `json:"squad_id"`
+	MemberType         string `json:"member_type"`
+	MemberID           string `json:"member_id"`
+	Role               string `json:"role"`
+	CreatedAt          string `json:"created_at"`
 }
 
 // ── Converters ──────────────────────────────────────────────────────────────
@@ -85,12 +86,13 @@ func (h *Handler) squadToResponse(s db.Squad) SquadResponse {
 
 func squadMemberToResponse(m db.SquadMember) SquadMemberResponse {
 	return SquadMemberResponse{
-		ID:         uuidToString(m.ID),
-		SquadID:    uuidToString(m.SquadID),
-		MemberType: m.MemberType,
-		MemberID:   uuidToString(m.MemberID),
-		Role:       m.Role,
-		CreatedAt:  timestampToString(m.CreatedAt),
+		UsePersonalRuntime: m.UsePersonalRuntime,
+		ID:                 uuidToString(m.ID),
+		SquadID:            uuidToString(m.SquadID),
+		MemberType:         m.MemberType,
+		MemberID:           uuidToString(m.MemberID),
+		Role:               m.Role,
+		CreatedAt:          timestampToString(m.CreatedAt),
 	}
 }
 
@@ -485,6 +487,11 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusForbidden, "you can only use an agent you have access to as leader")
 			return
 		}
+		shared, err := qtx.HasSquadDefinition(r.Context(), db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: squad.WorkspaceID, MemberID: lid})
+		if err != nil || shared {
+			writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
+			return
+		}
 		// Ensure new leader is a squad member; auto-add if not.
 		isMember, err := qtx.IsSquadMember(r.Context(), db.IsSquadMemberParams{
 			SquadID: squad.ID, MemberType: "agent", MemberID: lid,
@@ -873,15 +880,16 @@ func (h *Handler) AddSquadMember(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		MemberType string `json:"member_type"`
-		MemberID   string `json:"member_id"`
-		Role       string `json:"role"`
+		UsePersonalRuntime bool   `json:"use_personal_runtime"`
+		MemberType         string `json:"member_type"`
+		MemberID           string `json:"member_id"`
+		Role               string `json:"role"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.MemberType != "agent" && req.MemberType != "member" {
+	if req.MemberType != "agent" && (req.MemberType != "member" || req.UsePersonalRuntime) {
 		writeError(w, http.StatusBadRequest, "member_type must be 'agent' or 'member'")
 		return
 	}
@@ -911,14 +919,22 @@ func (h *Handler) AddSquadMember(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "agent not found in this workspace")
 			return
 		}
-		// A non-admin creator may only add agents they can @-trigger (public
-		// or their own / allow-listed agents); admins may add any workspace
-		// agent (MUL-4223).
-		if !h.memberCanWireAgent(r, member, agent, workspaceID) {
-			writeError(w, http.StatusForbidden, "you can only add an agent you have access to")
-			return
+		if req.UsePersonalRuntime {
+			if !h.requestIsUser(r, member.UserID) || isMachineCredentialActor(r) || !h.canUseSquadDefinition(r.Context(), agent, member.UserID) {
+				writeError(w, http.StatusForbidden, "shared definition unavailable")
+				return
+			}
+			sm, err = h.Queries.AddSquadDefinition(r.Context(), db.AddSquadDefinitionParams{SquadID: squad.ID, MemberID: agent.ID, Role: req.Role})
+		} else {
+			// A non-admin creator may only add agents they can @-trigger (public
+			// or their own / allow-listed agents); admins may add any workspace
+			// agent (MUL-4223).
+			if !h.memberCanWireAgent(r, member, agent, workspaceID) {
+				writeError(w, http.StatusForbidden, "you can only add an agent you have access to")
+				return
+			}
+			sm, err = h.Queries.AddSquadMember(r.Context(), params)
 		}
-		sm, err = h.Queries.AddSquadMember(r.Context(), params)
 	} else {
 		sm, err = h.addHumanSquadMember(r.Context(), wsUUID, params)
 	}

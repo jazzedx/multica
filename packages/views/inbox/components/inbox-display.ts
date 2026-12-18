@@ -37,6 +37,7 @@ function currentTitle(item: InboxItem): string {
 export function getInboxDisplayTitle(item: InboxItem): string {
   const details = item.details ?? {};
 
+  if (item.type === "task_failed" && details.reason === "squad_definition_setup") return item.title;
   if (item.type === "quick_create_done") {
     // The live issue title never carries the "Created MUL-1:" wrapper; only
     // the notification snapshot does, so clean just the fallback.

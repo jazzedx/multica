@@ -431,6 +431,10 @@ SELECT
         THEN '{"fresh_rerun":true}'::jsonb
         ELSE '{}'::jsonb
     END || CASE
+        WHEN sqlc.narg(squad_definition_id)::uuid IS NOT NULL
+        THEN jsonb_build_object('squad_definition_id', sqlc.narg(squad_definition_id)::uuid)
+        ELSE '{}'::jsonb
+    END || CASE
         WHEN sqlc.narg(workflow_handoff_revision)::bigint IS NOT NULL
         THEN jsonb_build_object('workflow_handoff_revision', sqlc.narg(workflow_handoff_revision)::bigint)
         ELSE '{}'::jsonb
@@ -2032,7 +2036,10 @@ SET coalesced_comment_ids = (
     ),
     is_leader_task = CASE WHEN sqlc.narg('new_leader_squad_id')::uuid IS NOT NULL
         THEN TRUE ELSE is_leader_task END,
-    squad_id = COALESCE(sqlc.narg('new_leader_squad_id')::uuid, squad_id),
+    context = CASE WHEN sqlc.narg(new_definition_id)::uuid IS NOT NULL
+        THEN COALESCE(context, '{}'::jsonb) || jsonb_build_object('squad_definition_id', sqlc.narg(new_definition_id)::uuid)
+        ELSE context END,
+    squad_id = COALESCE(sqlc.narg('new_leader_squad_id')::uuid, sqlc.narg('new_worker_squad_id')::uuid, squad_id),
     trigger_comment_id = @new_trigger_comment_id::uuid,
     trigger_summary = COALESCE(sqlc.narg('new_trigger_summary'), trigger_summary),
     -- Re-attribution is ATOMIC (MUL-4302): folding a newly-arrived comment moves the
@@ -2056,6 +2063,12 @@ WHERE id = (
     SELECT t.id FROM agent_task_queue t
     WHERE t.context->>'wakeup_id' IS NULL AND t.issue_id = @issue_id
       AND t.agent_id = @agent_id
+      AND (sqlc.narg('new_worker_squad_id')::uuid IS NULL OR
+           (NOT t.is_leader_task AND (t.squad_id IS NULL OR t.squad_id = sqlc.narg('new_worker_squad_id')::uuid)
+            AND t.originator_user_id = sqlc.narg('new_originator_user_id')::uuid))
+      AND (t.context->>'squad_definition_id' IS NULL OR (
+           t.originator_user_id = sqlc.narg('new_originator_user_id')::uuid
+           AND (sqlc.narg(new_definition_id)::uuid IS NULL OR t.context->>'squad_definition_id' = sqlc.narg(new_definition_id)::uuid::text)))
       -- An unclaimed generic turn can become a leader turn. Never overwrite
       -- a worker obligation or a different squad's leader context.
       AND (

@@ -3386,6 +3386,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 			"error_runtime_access_denied", http.StatusForbidden, "private runtime does not permit task agent",
 		)
 	}
+	if service.SquadDefinitionSource(*task).Valid && !h.squadDefinitionClaimAllowed(r.Context(), *task, agent, runtime.OwnerID) {
+		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
+			"Shared definition unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
+			"error_definition_access", http.StatusForbidden, "shared squad definition unavailable")
+	}
 	definitionID := agent.ID
 	if agent.ShareDefinition || agent.DefinitionSourceID.Valid {
 		source, allowed := h.sharedDefinition(r.Context(), agent)

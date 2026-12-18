@@ -58,7 +58,7 @@ func squadDirectHandoffLeader(ctx context.Context, q *db.Queries, issue db.Issue
 		squad.LeaderID == source.AgentID || squad.LeaderID == failed.AgentID {
 		return nil
 	}
-	isMember, err := q.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: source.AgentID})
+	isMember, err := q.IsSquadWorker(ctx, db.IsSquadWorkerParams{SquadID: squad.ID, AgentID: source.AgentID})
 	if err != nil || !isMember {
 		return nil
 	}

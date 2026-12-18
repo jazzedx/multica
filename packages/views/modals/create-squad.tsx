@@ -5,6 +5,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, UserPlus, X } from "@multica/ui/icons";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
+import { squadMemberAgents } from "../squads/member-agents";
 import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -48,6 +49,7 @@ import { useT } from "../i18n";
 import { humanMembers } from "@multica/core/workspace/members";
 
 type SelectedMember = {
+  definition?: boolean;
   type: "agent" | "member";
   id: string;
   name: string;
@@ -90,8 +92,9 @@ export function CreateSquadModal({
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [leaderId, setLeaderId] = useState("");
   const [picks, setPicks] = useState<SelectedMember[]>([]);
+  const memberAgents = squadMemberAgents(agents, currentUserId, role).filter((a) => a.share_definition || a.runtime_id);
   const selectedMembers = picks.filter((m) =>
-    m.type === "member" || activeAgents.some((a) => a.id === m.id),
+    m.type === "member" || memberAgents.some((a) => a.id === m.id && !!a.share_definition === !!m.definition),
   );
   const [creating, setCreating] = useState(false);
 
@@ -128,6 +131,7 @@ export function CreateSquadModal({
               await api.addSquadMember(squad.id, {
                 member_type: m.type,
                 member_id: m.id,
+                ...(m.definition && { use_personal_runtime: true }),
               });
             } catch (err) {
               toast.warning(
@@ -232,7 +236,7 @@ export function CreateSquadModal({
             />
 
             <AdditionalMembersPicker
-              agents={activeAgents}
+              agents={memberAgents}
               members={wsMembers}
               currentUserId={currentUserId}
               leaderId={leaderId}
@@ -421,6 +425,7 @@ function AdditionalMembersPicker({
   onChange: (next: SelectedMember[]) => void;
 }) {
   const { t } = useT("modals");
+  const { t: squadT } = useT("squads");
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
 
@@ -554,11 +559,12 @@ function AdditionalMembersPicker({
                     key={a.id}
                     selected={isSelected("agent", a.id)}
                     onClick={() =>
-                      toggle({ type: "agent", id: a.id, name: a.name })
+                      toggle({ type: "agent", id: a.id, name: a.name, definition: a.share_definition })
                     }
                   >
-                    <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
+                    <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
                     <span className="truncate">{a.name}</span>
+                    {a.share_definition && <span className="text-caption text-muted-foreground">{squadT(($) => $.personal_runtime)}</span>}
                   </PickerItem>
                 ))}
               </PickerSection>
@@ -570,11 +576,12 @@ function AdditionalMembersPicker({
                     key={a.id}
                     selected={isSelected("agent", a.id)}
                     onClick={() =>
-                      toggle({ type: "agent", id: a.id, name: a.name })
+                      toggle({ type: "agent", id: a.id, name: a.name, definition: a.share_definition })
                     }
                   >
-                    <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
+                    <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
                     <span className="truncate">{a.name}</span>
+                    {a.share_definition && <span className="text-caption text-muted-foreground">{squadT(($) => $.personal_runtime)}</span>}
                   </PickerItem>
                 ))}
               </PickerSection>

@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
-import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
+import { squadMemberAgents } from "../member-agents";
 import { useCurrentWorkspace, useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
@@ -201,10 +201,11 @@ export function SquadDetailPage() {
   });
 
   const addMemberMut = useMutation({
-    mutationFn: (input: { type: "agent" | "member"; id: string; role?: string }) =>
+    mutationFn: (input: { type: "agent" | "member"; id: string; definition?: boolean; role?: string }) =>
       api.addSquadMember(squadId, {
         member_type: input.type,
         member_id: input.id,
+        ...(input.definition && { use_personal_runtime: true }),
         role: input.role?.trim() || undefined,
       }),
     onSuccess: () => { refetchMembers(); refreshBriefs(); toast.success(t(($) => $.toasts.member_added)); },
@@ -300,10 +301,7 @@ export function SquadDetailPage() {
     );
   }
 
-  const availableAgents = agents.filter((agent) =>
-    !agent.archived_at &&
-    myRole !== null &&
-    canAssignAgentToIssue(agent, { userId: currentUser?.id ?? null, role: myRole }).allowed &&
+  const availableAgents = squadMemberAgents(agents, currentUser?.id ?? null, myRole).filter((agent) =>
     !members.some((m) => m.member_type === "agent" && m.member_id === agent.id),
   );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
@@ -671,7 +669,7 @@ function SquadMembersSection({
             const activeIssues = status?.active_issues ?? [];
             const primaryIssue = activeIssues[0];
             const extraIssueCount = Math.max(0, activeIssues.length - 1);
-            const canMakeLeader = canManage && m.member_type === "agent" && !leader && !isArchived(m);
+            const canMakeLeader = canManage && m.member_type === "agent" && !m.use_personal_runtime && !leader && !isArchived(m);
             const canRemove = canManage && !leader;
             const hasMenu = m.member_type === "agent" || canMakeLeader || canRemove;
             return (
@@ -693,7 +691,7 @@ function SquadMembersSection({
                     </span>
                   )}
                   <span className="shrink-0 text-caption text-muted-foreground">
-                    {t(($) => $.member_type[m.member_type])}
+                    {m.use_personal_runtime ? t(($) => $.personal_runtime) : t(($) => $.member_type[m.member_type])}
                   </span>
                   {canManage ? (
                     <RoleEditor
@@ -704,7 +702,7 @@ function SquadMembersSection({
                     <span className="min-w-0 truncate text-caption text-muted-foreground">· {m.role}</span>
                   ) : null}
                 </div>
-                {m.member_type === "agent" && (
+                {m.member_type === "agent" && !m.use_personal_runtime && (
                   <div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 text-caption text-muted-foreground">
                     {statusValue === "working" && primaryIssue ? (
                       <>
@@ -968,7 +966,7 @@ function SquadProperties({
   const locale = useLocale();
   const timeAgo = useTimeAgo();
   const leaderName = getEntityName("agent", squad.leader_id);
-  const leaderCandidates = members.filter((m) => m.member_type === "agent" && !isArchived(m));
+  const leaderCandidates = members.filter((m) => m.member_type === "agent" && !m.use_personal_runtime && !isArchived(m));
   const leaderValue = (
     <>
       <ActorAvatar actorType="agent" actorId={squad.leader_id} size="xs" />
@@ -1065,12 +1063,12 @@ function AddMemberDialog({
   availableMembers: MemberWithUser[];
   availableAgents: Agent[];
   onClose: () => void;
-  onSubmit: (input: { type: "agent" | "member"; id: string; role?: string }) => Promise<void>;
+  onSubmit: (input: { type: "agent" | "member"; id: string; definition?: boolean; role?: string }) => Promise<void>;
 }) {
   const { t } = useT("squads");
-  const [selection, setSelection] = useState<{ type: "agent" | "member"; id: string; name: string } | null>(null);
+  const [selection, setSelection] = useState<{ type: "agent" | "member"; id: string; definition?: boolean; name: string } | null>(null);
   // A permissions refresh can remove the selection while the dialog is open.
-  const target = selection?.type === "agent" && !availableAgents.some((a) => a.id === selection.id)
+  const target = selection?.type === "agent" && !availableAgents.some((a) => a.id === selection.id && !!a.share_definition === !!selection.definition)
     ? null
     : selection;
   const [role, setRole] = useState("");
@@ -1088,7 +1086,7 @@ function AddMemberDialog({
     if (!target) return;
     setSubmitting(true);
     try {
-      await onSubmit({ type: target.type, id: target.id, role });
+      await onSubmit({ type: target.type, id: target.id, definition: target.definition, role });
       onClose();
     } catch {
       setSubmitting(false);
@@ -1119,7 +1117,7 @@ function AddMemberDialog({
                   </div>
                   {target && (
                     <div className="truncate text-caption text-muted-foreground">
-                      {t(($) => $.member_type[target.type])}
+                      {target.definition ? t(($) => $.personal_runtime) : t(($) => $.member_type[target.type])}
                     </div>
                   )}
                 </div>
@@ -1162,13 +1160,14 @@ function AddMemberDialog({
                           key={a.id}
                           selected={target?.type === "agent" && target.id === a.id}
                           onClick={() => {
-                            setSelection({ type: "agent", id: a.id, name: a.name });
+                            setSelection({ type: "agent", id: a.id, name: a.name, definition: a.share_definition });
                             setPickerOpen(false);
                             setPickerFilter("");
                           }}
                         >
-                          <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
+                          <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
                           <span>{a.name}</span>
+                          {a.share_definition && <span className="text-caption text-muted-foreground">{t(($) => $.personal_runtime)}</span>}
                         </PickerItem>
                       ))}
                     </PickerSection>

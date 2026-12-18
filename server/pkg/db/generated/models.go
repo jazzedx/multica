@@ -2328,12 +2328,13 @@ type Squad struct {
 }
 
 type SquadMember struct {
-	ID         pgtype.UUID        `json:"id"`
-	SquadID    pgtype.UUID        `json:"squad_id"`
-	MemberType string             `json:"member_type"`
-	MemberID   pgtype.UUID        `json:"member_id"`
-	Role       string             `json:"role"`
-	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+	ID                 pgtype.UUID        `json:"id"`
+	SquadID            pgtype.UUID        `json:"squad_id"`
+	MemberType         string             `json:"member_type"`
+	MemberID           pgtype.UUID        `json:"member_id"`
+	Role               string             `json:"role"`
+	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	UsePersonalRuntime bool               `json:"use_personal_runtime"`
 }
 
 type SysCronExecution struct {

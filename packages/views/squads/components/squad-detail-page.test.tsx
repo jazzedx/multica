@@ -305,7 +305,7 @@ describe("SquadDetailPage", () => {
     expect(within(recent).getByRole("link", { name: /Fix login/ })).toHaveAttribute("href", "/acme/issues/ARIE-2");
   });
 
-  it.each(["member", "admin"])("only offers agents the %s can run when adding a member", async (role) => {
+  it.each(["member", "admin"])("offers one shared definition and authorized agents for a %s", async (role) => {
     const user = userEvent.setup();
     const shared = {
       owner_id: "viewer",
@@ -331,15 +331,15 @@ describe("SquadDetailPage", () => {
     await user.click(await screen.findByText("Select a member or agent"));
     const search = await screen.findByPlaceholderText("Search members or agents...");
     const picker = within(search.closest<HTMLElement>('[data-slot="popover-content"]')!);
-    for (const name of ["Workspace helper", "My personal copy", "Explicit grant", "Viewer"]) {
+    for (const name of ["Workspace helper", "Definition only", "Explicit grant", "Viewer"]) {
       expect(picker.getByText(name)).toBeInTheDocument();
     }
-    for (const name of ["Definition only", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
+    for (const name of ["My personal copy", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
       expect(picker.queryByText(name)).toBeNull();
     }
-    await user.click(picker.getByText("My personal copy"));
+    await user.click(picker.getByText("Definition only"));
     await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "mine", role: undefined });
+    expect(mocks.api.addSquadMember).toHaveBeenCalledWith("sq-1", { member_type: "agent", member_id: "source", use_personal_runtime: true, role: undefined });
   });
 
   it("discards a selected agent when its run permission is revoked", async () => {

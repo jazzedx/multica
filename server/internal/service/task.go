@@ -1606,6 +1606,27 @@ func (s *TaskService) EnqueueTaskForMention(ctx context.Context, issue db.Issue,
 	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, false, "", pgtype.UUID{}, pgtype.UUID{}, origin)
 }
 
+// SquadDefinitionSource identifies a shared roster slot independently of
+// ordinary worker tasks that also carry a squad ID.
+func SquadDefinitionSource(task db.AgentTaskQueue) pgtype.UUID {
+	if task.IsLeaderTask || !task.SquadID.Valid {
+		return pgtype.UUID{}
+	}
+	var meta struct {
+		ID string `json:"squad_definition_id"`
+	}
+	if json.Unmarshal(task.Context, &meta) != nil || meta.ID == "" {
+		return pgtype.UUID{}
+	}
+	id, _ := util.ParseUUID(meta.ID)
+	return id
+}
+
+// EnqueueTaskForSquadDefinition preserves the roster context through claim and retry.
+func (s *TaskService) EnqueueTaskForSquadDefinition(ctx context.Context, issue db.Issue, agentID, squadID, commentID pgtype.UUID) (db.AgentTaskQueue, error) {
+	return s.enqueueMentionTask(ctx, issue, agentID, commentID, false, squadID, false, "", pgtype.UUID{}, pgtype.UUID{}, OriginNamed)
+}
+
 // EnqueueTaskForThreadParent creates a queued task for the agent who authored
 // the direct parent comment a member replied to.
 func (s *TaskService) EnqueueTaskForThreadParent(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
@@ -1669,6 +1690,23 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 	// copied); a member mention is direct_human. attr.UserID matches the
 	// pre-MUL-4302 value, so authorization is unchanged.
 	attr := s.attributionForIssueTask(ctx, issue, triggerCommentID, attribution.SourceDelegation, actorUserID)
+	var definitionID pgtype.UUID
+	if !isLeader && squadID.Valid {
+		definitionID = agent.DefinitionSourceID
+		if !definitionID.Valid {
+			definitionID = agent.ID
+		}
+		if rerunOfTaskID.Valid {
+			original, err := s.Queries.GetAgentTask(ctx, rerunOfTaskID)
+			if err != nil {
+				return db.AgentTaskQueue{}, err
+			}
+			definitionID = SquadDefinitionSource(original)
+		}
+	}
+	if definitionID.Valid && (!attr.UserID.Valid || attr.UserID != agent.OwnerID) {
+		return db.AgentTaskQueue{}, fmt.Errorf("shared definition requires the original member")
+	}
 	// No precise human resolved → owner_fallback (accountable = agent owner), or
 	// refuse the enqueue if the workspace is fail-closed (MUL-4302 §3.5).
 	attr, err = s.applyAttributionFallback(ctx, attr, agent)
@@ -1700,6 +1738,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		SquadID:              squadID,
 		UsageSquadID:         resolvedSquadID,
+		SquadDefinitionID:    definitionID,
 		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
@@ -7660,8 +7699,10 @@ func (s *TaskService) dispatchDelegatedFailureRecovery(ctx context.Context, targ
 			return delegatedFailureRecoveryCovered, err
 		}
 		isLeader, squadID := target.source.IsLeaderTask, target.source.SquadID
+		definitionID := SquadDefinitionSource(target.source)
 		if target.leaderSquad != nil {
 			isLeader, squadID = true, target.leaderSquad.ID
+			definitionID = pgtype.UUID{}
 		}
 		// The recovery run continues the coordinator's run, so it keeps that
 		// run's squad usage attribution.
@@ -7677,6 +7718,7 @@ func (s *TaskService) dispatchDelegatedFailureRecovery(ctx context.Context, targ
 			IsLeaderTask:         pgtype.Bool{Bool: isLeader, Valid: isLeader},
 			SquadID:              squadID,
 			UsageSquadID:         usageSquadID,
+			SquadDefinitionID:    definitionID,
 			OriginatorUserID:     originator,
 			AccountableUserID:    accountable,
 			RuntimeMcpOverlay:    overlay.Overlay,

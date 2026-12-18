@@ -277,13 +277,13 @@ describe("CreateSquadModal", () => {
     mocks.members = [makeMember(ME, "Myself"), wsMember];
   });
 
-  it("omits shared definitions and private agents from both squad pickers", () => {
+  it("offers the shared definition only as a member and hides private agents", () => {
     mocks.agents.push(
       { ...otherAgent, id: "source", name: "Shared definition", share_definition: true },
       { ...otherAgent, id: "private", name: "Private agent", permission_mode: "private" },
     );
     renderModal();
-    expect(screen.queryByText("Shared definition")).toBeNull();
+    expect(screen.getAllByText("Shared definition")).toHaveLength(1);
     expect(screen.queryByText("Private agent")).toBeNull();
     expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
   });

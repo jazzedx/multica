@@ -110,7 +110,7 @@ func (h *Handler) isSquadAgentMember(ctx context.Context, squad db.Squad, agentI
 	if agentID == squad.LeaderID {
 		return false
 	}
-	ok, err := h.Queries.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: agentID})
+	ok, err := h.Queries.IsSquadWorker(ctx, db.IsSquadWorkerParams{SquadID: squad.ID, AgentID: agentID})
 	return err == nil && ok
 }
 

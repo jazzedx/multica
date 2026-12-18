@@ -38,6 +38,7 @@ export interface Squad {
 }
 
 export interface SquadMember {
+  use_personal_runtime?: boolean;
   id: string;
   squad_id: string;
   member_type: SquadMemberType;
@@ -74,6 +75,7 @@ export interface UpdateSquadRequest {
 }
 
 export interface AddSquadMemberRequest {
+  use_personal_runtime?: boolean;
   member_type: SquadMemberType;
   member_id: string;
   role?: string;

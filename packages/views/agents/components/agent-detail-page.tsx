@@ -753,7 +753,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                     <p className="text-body text-muted-foreground">{t(($) => $.definition.choose)}</p>
                     <RuntimePicker value="" variant="field" currentUserId={currentUserId}
                       members={members} canEdit={!binding} onChange={bindDefinition}
-                      runtimes={runtimes.filter((item) => isRuntimeUsableForUser(item, currentUserId))} />
+                      runtimes={runtimes.filter((item) => item.owner_id === currentUserId && isRuntimeUsableForUser(item, currentUserId))} />
                   </div>
                 )
               ) : null

@@ -1148,6 +1148,14 @@ export function InboxPage() {
         </div>
       ) : undefined}
     >
+      {detailItem?.type === "task_failed" && detailItem.details?.reason === "squad_definition_setup" && detailItem.details.definition_id && (
+        <div className="border-b px-4 py-2 text-body">
+          <AppLink className="font-medium underline" href={wsPaths.agentDetail(detailItem.details.definition_id)}>
+            {detailItem.title}
+          </AppLink>
+          <p className="text-muted-foreground">{detailItem.body}</p>
+        </div>
+      )}
       {/* Shift+Click on an issue mention peeks it over the detail pane. */}
       <IssuePeekHost key={detailIssueId}>
         <IssueDetail

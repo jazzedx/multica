@@ -436,6 +436,12 @@ func renderMemberRow(ctx context.Context, q *db.Queries, m db.SquadMember, skill
 		if ag.ArchivedAt.Valid {
 			return ""
 		}
+		if m.UsePersonalRuntime {
+			if !ag.ShareDefinition || ag.PermissionMode != "public_to" {
+				return ""
+			}
+			role = strings.TrimSpace(role + " (shared definition; mention this ID to run on the original requester's computer)")
+		}
 		// Agents carry skills; surfacing them lets the leader delegate by
 		// capability instead of guessing from the free-text role label.
 		return formatRosterRow(ag.Name, "agent", role, agentSkillsRosterSegment(skillNamesByAgentID, skillsLoaded, id), formatMention(ag.Name, "agent", id))
@@ -628,6 +634,15 @@ func squadMemberBriefingForClaim(ctx context.Context, q *db.Queries, issue db.Is
 	squad, err := q.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
 		return ""
+	}
+	if agent.DefinitionSourceID.Valid {
+		shared, err := q.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: issue.WorkspaceID, MemberID: agent.DefinitionSourceID})
+		if err == nil && shared {
+			agent, err = q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: agent.DefinitionSourceID, WorkspaceID: issue.WorkspaceID})
+			if err != nil || !agent.ShareDefinition || agent.ArchivedAt.Valid {
+				return ""
+			}
+		}
 	}
 	isMember, err := q.IsSquadMember(ctx, db.IsSquadMemberParams{SquadID: squad.ID, MemberType: "agent", MemberID: agent.ID})
 	if err != nil || !isMember {
