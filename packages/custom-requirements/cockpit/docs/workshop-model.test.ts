@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { ContractRecord } from "@multica/custom-omac/model";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { parseDocsCatalog } from "./model";
+import { STAGE_DOC_CATEGORIES, parseDocsCatalog } from "./model";
 import {
   WORKSHOP_TEMPLATES,
   assembleWorkshopContext,
@@ -124,6 +125,16 @@ function catalog() {
         source_knowledge_ids: [],
       },
       {
+        doc_id: "doc-training",
+        doc_title: "用户操作手册 - 项目一",
+        revision: 1,
+        category: "交付与培训",
+        project: "项目一",
+        related_requirements: [],
+        version_note: "v1",
+        source_knowledge_ids: [],
+      },
+      {
         doc_id: "doc-archive",
         doc_title: "复盘归档",
         revision: 1,
@@ -177,16 +188,26 @@ const ROWS: readonly WorkbenchRequirement[] = [
 ];
 
 describe("workshop templates and params", () => {
-  it("exposes only the three P0 templates and no research/minutes templates", () => {
+  it("exposes the P0 templates and five P1 templates without research/minutes templates", () => {
     expect(WORKSHOP_TEMPLATES.map((entry) => entry.key)).toEqual([
       "progress_report",
       "requirement_confirmation",
       "review_decision",
+      "change_notice",
+      "solution_report",
+      "user_manual",
+      "acceptance_checklist",
+      "release_announcement",
     ]);
     expect(WORKSHOP_TEMPLATES.map((entry) => entry.category)).toEqual([
       "阶段交流材料",
       "业务沟通材料",
       "其他",
+      "业务沟通材料",
+      "阶段交流材料",
+      "交付与培训",
+      "交付与培训",
+      "业务沟通材料",
     ]);
     for (const template of WORKSHOP_TEMPLATES) {
       const text = `${template.label}${template.shortLabel}${template.description}`;
@@ -196,10 +217,19 @@ describe("workshop templates and params", () => {
     }
   });
 
+  it("exposes the new 交付与培训 category in the stage category list", () => {
+    expect(STAGE_DOC_CATEGORIES).toContain("交付与培训");
+  });
+
   it("infers a template from free-form instructions", () => {
     expect(inferWorkshopTemplate("生成本周阶段进展周报")).toBe("progress_report");
     expect(inferWorkshopTemplate("起草需求范围确认单")).toBe("requirement_confirmation");
     expect(inferWorkshopTemplate("记录评审结论与关键决策")).toBe("review_decision");
+    expect(inferWorkshopTemplate("写一份变更说明与影响告知")).toBe("change_notice");
+    expect(inferWorkshopTemplate("生成方案汇报材料")).toBe("solution_report");
+    expect(inferWorkshopTemplate("生成用户操作手册与培训 FAQ")).toBe("user_manual");
+    expect(inferWorkshopTemplate("整理验收清单和交付确认单")).toBe("acceptance_checklist");
+    expect(inferWorkshopTemplate("起草上线公告")).toBe("release_announcement");
     expect(inferWorkshopTemplate("随便写点东西")).toBeNull();
   });
 
@@ -497,8 +527,271 @@ describe("workshop diff and assistant prompt", () => {
     expect(reviseMessage).toContain("补充风险");
   });
 
-  it("lists workshop docs from the three communication categories", () => {
+  it("lists workshop docs from the communication and delivery categories", () => {
     const docs = workshopDocsFromCatalog(catalog());
-    expect(docs.map((doc) => doc.docId)).toEqual(["doc-weekly"]);
+    expect(docs.map((doc) => doc.docId)).toEqual(["doc-weekly", "doc-training"]);
+  });
+});
+
+const P1_PRD_CONTENT = [
+  "### REQ-001 超期退货特批申请",
+  "- 优先级：P0",
+  "- 关联规则：BR-001",
+  "- 说明：超期 VIP 客户可申请特批",
+  "- 字段：",
+  "  - 申请金额 | 数值输入 | 必填，>0 | BR-001",
+  "- 交互规则：",
+  "  - IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限",
+  "- 验收标准：",
+  "  - 输入 6000 元时按钮置灰并提示超期金额超限",
+  "",
+].join("\n");
+
+const P1_PRD_PREVIOUS = P1_PRD_CONTENT.replace(
+  "输入 6000 元时按钮置灰并提示超期金额超限",
+  "旧标准：输入 6000 元时可提交",
+);
+
+function p1Snapshot() {
+  return {
+    docId: "doc-prd",
+    title: "PRD - REQ-0241 补货",
+    category: "PRD",
+    revision: 2,
+    content: P1_PRD_CONTENT,
+    previousRevision: 1,
+    previousContent: P1_PRD_PREVIOUS,
+  };
+}
+
+function p1Contract(overrides: Partial<ContractRecord> = {}): ContractRecord {
+  return {
+    id: "cta",
+    version: 1,
+    wish: "实现补货特批",
+    attachments: [],
+    createdAt: 1,
+    contractPath: "/tmp/contract.json",
+    execution: "not_configured",
+    sync: "disabled",
+    parentIssueId: "issue-1",
+    tasks: [
+      {
+        id: "TASK-1",
+        title: "特批验收任务",
+        role: "Worker",
+        deps: [],
+        stage: "review",
+        acceptance: [
+          {
+            text: "超期特批验收",
+            status: "passed",
+            evidence: "https://cdn.example.com/demo.mp4",
+          },
+        ],
+        logs: [],
+      },
+    ],
+    ...overrides,
+  };
+}
+
+function deliveredRows(): WorkbenchRequirement[] {
+  return [
+    {
+      ...ROWS[0]!,
+      statusKey: "released",
+      status: "已发布",
+      lifecycle: "released",
+      lifecycleLabel: "已发布",
+    },
+    ROWS[1]!,
+  ];
+}
+
+function p1Context(
+  templateKey: Parameters<typeof defaultWorkshopParams>[0],
+  overrides: Partial<Parameters<typeof assembleWorkshopContext>[0]> = {},
+  params = defaultWorkshopParams(templateKey, { relatedRequirements: ["REQ-0241"] }),
+) {
+  return assembleWorkshopContext({
+    projectName: "项目一",
+    catalog: catalog(),
+    requirements: deliveredRows(),
+    templateKey,
+    params,
+    contracts: [p1Contract()],
+    docSnapshots: [p1Snapshot()],
+    ...overrides,
+  });
+}
+
+function p1Content(templateKey: Parameters<typeof workshopTemplate>[0], context: ReturnType<typeof p1Context>) {
+  const body = buildLocalWorkshopBody(context, buildLocalWorkshopOutline(context));
+  const content = buildWorkshopDocContent({
+    projectName: "项目一",
+    template: workshopTemplate(templateKey),
+    params: context.params,
+    context,
+    body,
+    status: "AI 草稿",
+  });
+  return { body, content, meta: parseWorkshopDocMeta(content) };
+}
+
+describe("MULT-106 P1 delivery and communication templates", () => {
+  it("assembles change diffs, scope/exclusions and generates a change notice", () => {
+    const params = defaultWorkshopParams("change_notice", {
+      relatedRequirements: ["REQ-0241"],
+      scopeItems: ["新增超期特批申请"],
+      exclusionItems: ["不含结算模块"],
+    });
+    const context = p1Context("change_notice", {}, params);
+    expect(context.scopeItems).toEqual(["新增超期特批申请"]);
+    expect(context.exclusionItems).toEqual(["不含结算模块"]);
+    expect(context.changeDiffs).toHaveLength(1);
+    expect(context.changeDiffs[0]).toMatchObject({
+      docId: "doc-prd",
+      fromRevision: 1,
+      toRevision: 2,
+    });
+    expect(context.changeDiffs[0]?.addedLines.join(" ")).toContain("按钮置灰");
+    expect(context.changeDiffs[0]?.removedLines.join(" ")).toContain("旧标准");
+
+    const { body, content, meta } = p1Content("change_notice", context);
+    expect(body).toContain("新增：");
+    expect(body).toContain("移除：");
+    expect(body).toContain("新增超期特批申请");
+    expect(body).toContain("不含结算模块");
+    expect(body).toContain("BR-001");
+    expect(body).toContain("待确认");
+    expect(content).toContain("- 文档类型：业务沟通材料");
+    expect(content).toContain("- 变更差异：doc-prd@1→2");
+    expect(meta.template).toBe("变更说明与影响告知");
+    const check = checkWorkshopDocument({ meta, content, catalog: catalog(), context });
+    expect(check.ok).toBe(true);
+
+    const message = buildWorkshopAssistantMessage({ mode: "body", context, outline: buildLocalWorkshopOutline(context) });
+    expect(message).toContain("【新旧版本差异】");
+    expect(message).toContain("revision 1 → 2");
+    expect(message).toContain("【范围与排除项】");
+    expect(message).toContain("不得编造");
+  });
+
+  it("generates an internal solution report and hides internal pending items in the external version", () => {
+    const internalParams = defaultWorkshopParams("solution_report", {
+      relatedRequirements: ["REQ-0241"],
+      scope: "内部",
+    });
+    const internal = p1Context("solution_report", {}, internalParams);
+    const internalDoc = p1Content("solution_report", internal);
+    expect(internalDoc.body).toContain("BP-001");
+    expect(internalDoc.body).toContain("待确认");
+    expect(internalDoc.content).toContain("- 文档类型：阶段交流材料");
+    expect(
+      checkWorkshopDocument({
+        meta: internalDoc.meta,
+        content: internalDoc.content,
+        catalog: catalog(),
+        context: internal,
+      }).ok,
+    ).toBe(true);
+
+    const externalParams = defaultWorkshopParams("solution_report", {
+      relatedRequirements: ["REQ-0241"],
+      scope: "对外",
+    });
+    const external = p1Context("solution_report", {}, externalParams);
+    const externalDoc = p1Content("solution_report", external);
+    expect(externalDoc.body).toContain("对外版提示");
+    expect(externalDoc.body).toContain("待确认");
+    expect(externalDoc.body).not.toContain("BP-001");
+    expect(externalDoc.body).not.toContain("OQ-001");
+    expect(
+      checkWorkshopDocument({
+        meta: externalDoc.meta,
+        content: externalDoc.content,
+        catalog: catalog(),
+        context: external,
+      }).ok,
+    ).toBe(true);
+    const message = buildWorkshopAssistantMessage({ mode: "outline", context: external });
+    expect(message).toContain("对外版不得泄露内部未决项");
+  });
+
+  it("generates a user manual/FAQ with steps traceable to REQ and rules", () => {
+    const context = p1Context("user_manual");
+    expect(context.knowledge.map((entry) => entry.id)).toEqual(["BR-001", "BP-001"]);
+    expect(context.prdRequirements).toHaveLength(1);
+    expect(context.prdRequirements[0]).toMatchObject({
+      reqId: "REQ-001",
+      title: "超期退货特批申请",
+      sourceRef: "doc-prd@2",
+    });
+    expect(context.prdRequirements[0]?.fields[0]?.name).toBe("申请金额");
+
+    const { body, content, meta } = p1Content("user_manual", context);
+    expect(body).toContain("步骤：超期退货特批申请（需求：REQ-001；来源：doc-prd@2）");
+    expect(body).toContain("字段「申请金额」");
+    expect(body).toContain("BR-001");
+    expect(body).toContain("FAQ");
+    expect(body).toContain("异常处理");
+    expect(body).toContain("待确认");
+    expect(content).toContain("- 文档类型：交付与培训");
+    expect(meta.category).toBe("交付与培训");
+    const check = checkWorkshopDocument({ meta, content, catalog: catalog(), context });
+    expect(check.issues.filter((issue) => issue.kind === "unknown_source")).toEqual([]);
+    expect(check.ok).toBe(true);
+    const message = buildWorkshopAssistantMessage({ mode: "body", context });
+    expect(message).toContain("【PRD REQ 与验收标准】");
+    expect(message).toContain("REQ-001");
+    expect(message).toContain("面向非技术受众");
+  });
+
+  it("assembles delivery evidence and release facts for the acceptance checklist", () => {
+    const context = p1Context("acceptance_checklist");
+    expect(context.deliveryEvidence).toHaveLength(1);
+    expect(context.deliveryEvidence[0]).toMatchObject({
+      requirementId: "REQ-0241",
+      contractId: "cta",
+      contractVersion: 1,
+      evidenceKind: "video",
+      evidenceUrl: "https://cdn.example.com/demo.mp4",
+      ref: "cta@v1",
+    });
+    expect(context.releaseFacts[0]).toMatchObject({
+      requirementId: "REQ-0241",
+      released: true,
+    });
+
+    const { body, content, meta } = p1Content("acceptance_checklist", context);
+    expect(body).toContain("验收标准：输入 6000 元时按钮置灰并提示超期金额超限");
+    expect(body).toContain("https://cdn.example.com/demo.mp4");
+    expect(body).toContain("已发布");
+    expect(body).toContain("验收人 / 日期：（待确认）");
+    expect(content).toContain("- 文档类型：交付与培训");
+    const check = checkWorkshopDocument({ meta, content, catalog: catalog(), context });
+    expect(check.issues.filter((issue) => issue.kind === "unknown_source")).toEqual([]);
+    expect(check.ok).toBe(true);
+    const message = buildWorkshopAssistantMessage({ mode: "body", context });
+    expect(message).toContain("【交付证据与发布事实（研发工作台，只读引用）】");
+    expect(message).toContain("https://cdn.example.com/demo.mp4");
+    expect(message).toContain("不得复制或编造证据");
+  });
+
+  it("generates a release/delivery announcement leaving missing facts as 待补充", () => {
+    const context = p1Context("release_announcement");
+    expect(context.releaseFacts.some((fact) => fact.released)).toBe(true);
+    const { body, content, meta } = p1Content("release_announcement", context);
+    expect(body).toContain("上线/交付时间：（待补充");
+    expect(body).toContain("支持渠道：（待补充");
+    expect(body).toContain("已发布");
+    expect(body).toContain("待确认");
+    expect(content).toContain("- 文档类型：业务沟通材料");
+    const check = checkWorkshopDocument({ meta, content, catalog: catalog(), context });
+    expect(check.ok).toBe(true);
+    const message = buildWorkshopAssistantMessage({ mode: "body", context });
+    expect(message).toContain("上线 / 交付公告");
+    expect(message).toContain("不得编造日期或渠道");
   });
 });

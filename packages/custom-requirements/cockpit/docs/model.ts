@@ -16,6 +16,7 @@ export const STAGE_DOC_CATEGORIES = [
   "契约与决策",
   "阶段交流材料",
   "业务沟通材料",
+  "交付与培训",
   "其他",
 ] as const;
 export type StageDocCategory = (typeof STAGE_DOC_CATEGORIES)[number];

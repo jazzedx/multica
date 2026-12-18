@@ -10,6 +10,7 @@ import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
 import type { IssuePriority, Project } from "@multica/core/types";
+import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -151,6 +152,10 @@ export interface DocsWorkbenchProps {
   project: Project;
   /** Standard requirements in the docs slice (待分析 / 分析中). */
   requirements: readonly WorkbenchRequirement[];
+  /** Optional full project requirement pool for delivery/training docs. */
+  projectRequirements?: readonly WorkbenchRequirement[];
+  /** Optional dev-workbench contracts cited by delivery/acceptance docs. */
+  contracts?: readonly ContractRecord[];
   selected: WorkbenchRequirement | null;
   prd: RequirementPrdSource | null;
   onSelectRequirement: (requirementId: string) => void;
@@ -170,6 +175,8 @@ export function DocsWorkbench({
   wsId,
   project,
   requirements,
+  projectRequirements,
+  contracts,
   selected,
   prd,
   onSelectRequirement,
@@ -311,6 +318,8 @@ export function DocsWorkbench({
                     project={project}
                     catalog={catalog!}
                     requirements={requirements}
+                    projectRequirements={projectRequirements}
+                    contracts={contracts}
                     onRefreshCatalog={knowledgeBase.refresh}
                     onChanged={onChanged}
                     onOpenStageDoc={(docId) => {

@@ -2415,7 +2415,7 @@ describe("MULT-104 docs workshop", () => {
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
     expect(screen.queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
-    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(3);
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(8);
     fireEvent.click(
       container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
     );
@@ -2597,6 +2597,78 @@ describe("MULT-104 docs workshop", () => {
     await waitFor(() => expect(screen.getByText(/未覆盖人工修改/)).toBeTruthy());
     expect(mocks.docs["doc-ws"]?.content).toContain("修订后内容");
     expect(mocks.docs["doc-ws"]?.content).not.toContain("冲突修订内容");
+  });
+});
+
+describe("MULT-106 P1 delivery and communication templates", () => {
+  it("selects P1 templates, confirms scope/exclusions and creates a 交付与培训 document", async () => {
+    mocks.assistantReplies = [
+      { available: true, reply: "# 用户手册大纲\n1. 一、适用角色与权限\n2. 二、操作步骤" },
+      {
+        available: true,
+        reply:
+          "## 一、适用角色与权限\n- 门店店长负责提交补货（来源：BIZ-001，待确认）\n## 二、操作步骤\n- 步骤：提交补货单（需求：REQ-001；来源：doc-prd@2）",
+      },
+    ];
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(8);
+    expect(container.querySelector('[data-workshop-template="acceptance_checklist"]')).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-template="change_notice"]') as HTMLElement,
+    );
+    expect(screen.getByLabelText("变更范围（每行一条，可选）")).toBeTruthy();
+    expect(screen.getByLabelText("排除项（每行一条，可选）")).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-template="user_manual"]') as HTMLElement,
+    );
+    fireEvent.click(screen.getByLabelText(/REQ-0241/));
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+    const outline = (await screen.findByLabelText("文档大纲")) as HTMLTextAreaElement;
+    await waitFor(() => expect(outline.value).toContain("用户手册大纲"));
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-req="REQ-001"]')).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    const body = (await screen.findByLabelText("文档正文")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("步骤：提交补货单"));
+    fireEvent.change(screen.getByLabelText("文档标题"), {
+      target: { value: "用户操作手册 - 项目一" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "创建文档" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as { content: string; folderId: string };
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 文档类型：交付与培训");
+    expect(created.content).toContain("- 文档模板：用户操作手册 / 培训材料 / FAQ");
+    expect(created.content).toContain("- 来源知识条目：OQ-001");
+    expect(created.content).toContain("- 依据阶段文档：doc-prd@2、doc-ued@1");
+    const review = await screen.findByRole("region", { name: "审阅与定稿" });
+    await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("AI 草稿"));
+  });
+
+  it("supports the 交付与培训 stage doc category in filtering and creation", async () => {
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "阶段文档" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-stage-filter="交付与培训"]')).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "新建阶段文档" }));
+    const form = screen.getByRole("form", { name: "新建阶段文档表单" });
+    fireEvent.change(within(form).getByLabelText("文档标题"), {
+      target: { value: "培训 FAQ - 项目一" },
+    });
+    fireEvent.change(within(form).getByLabelText("文档类型"), {
+      target: { value: "交付与培训" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "创建阶段文档" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as { content: string; folderId: string };
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 文档类型：交付与培训");
   });
 });
 

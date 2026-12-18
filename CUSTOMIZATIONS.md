@@ -1232,6 +1232,36 @@ Seams in upstream files:
 | --- | --- | --- |
 | `server/internal/custom/workbench/workshop.go` | 新增 `ArchitectureStageID` 与固定 4A 架构系统提示词，并在 `projectSystemPromptForStage` 增加一个分支 | Low. Own custom package; other stage prompts unchanged. |
 
+### MULT-106 交付与沟通材料模板扩展（变更说明/方案汇报/手册 FAQ/验收交付/上线公告）
+
+`03 阶段文档` 分类新增 `交付与培训`（前端 `STAGE_DOC_CATEGORIES` 与服务端
+`knowledgebase.StageCategories` 同步更新，解析/筛选/新建/编辑与既有分类回归通过，旧文档不受影响）。
+文档工坊在 P0 模板外新增五类 P1 模板：`变更说明与影响告知`（业务沟通材料）、`方案汇报材料`
+（阶段交流材料）、`用户操作手册 / 培训材料 / FAQ`（交付与培训）、`验收清单 / 交付确认单`
+（交付与培训）、`上线 / 交付公告`（业务沟通材料），不提供调研成稿/会议纪要/会议总结模板。
+上下文按模板有界装配：`变更说明`读取阶段文档当前/上一版本内容生成 `docId@rev` 差异并携带范围/排除项；
+`方案汇报`在对外版隐藏内部未决项与内部追踪号并显式提示；`用户手册`解析 PRD REQ/字段/交互并只引用
+`BR/TM/BP` 知识，步骤标注 `REQ`/规则 ID；`验收清单`解析 PRD 验收标准矩阵并引用研发工作台契约任务的
+真实交付证据链接与发布状态（不复制、不伪造证据）；`上线公告`只写范围/时间/影响/支持渠道，缺失事实
+保持「待补充/待确认」。生成/修订/定稿、元信息头、来源标注、定稿前自检与版本历史沿用文档工坊底座，
+不新增表、存储、路由或 G2–G5 门禁逻辑；研发/测试/发布证据仍归研发工作台，仅只读引用。服务端
+`docs.workshop` 固定提示词补充 P1 模板的引用/脱敏/不编造约束，响应 JSON 形状不变。
+
+- 前端（现有定制包内）：`cockpit/docs/model.ts`（分类扩展）、`workshop-model.ts`（五类模板/上下文
+  装配/本地草稿/自检/助手消息）、`workshop.tsx`（模板卡、范围/排除项参数、阶段文档历史版本快照加载、
+  上下文展示）、`copy.ts`、`docs-workbench.tsx` 与 `cockpit-page.tsx`（将项目需求池与研发工作台
+  contracts 传入工坊，仅只读引用交付证据/发布事实）。
+- 服务端：`server/internal/custom/knowledgebase/conventions.go` 新增 `交付与培训` 分类；
+  `server/internal/custom/workbench/workshop.go` 固定提示词补充 P1 约束并更新测试。
+- 新增/更新单测：`cockpit/docs/workshop-model.test.ts`（五类模板的上下文装配/生成/自检/差异/证据）、
+  `cockpit/docs/model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`、
+  `server/internal/custom/knowledgebase/delivery_category_test.go`、`server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryDeliveryTraining = "交付与培训"` | Low. Own custom package; existing categories and parsing unchanged. |
+| `server/internal/custom/workbench/workshop.go` | `docs.workshop` 固定系统提示词补充 P1 模板引用/脱敏/不编造约束 | Low. Own custom package; stage dispatch and JSON response shape unchanged. |
+
 ## server/internal/custom/runfast (CUST-16, run context observability and aggregated context read)
 
 MULT-117 adds two small, additive capabilities without touching prompt
