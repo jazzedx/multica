@@ -982,7 +982,7 @@ export function ResearchWorkbench({
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
 
       {knowledgeGate(
-        <div className="grid min-h-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
+        <div data-workbench-grid className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 lg:grid-cols-[240px_minmax(0,1fr)] xl:grid-cols-[240px_minmax(0,1fr)_360px]">
           <NavTree
             catalog={catalog!}
             stats={stats}
@@ -1011,15 +1011,15 @@ export function ResearchWorkbench({
               <div
                 id="research-deliver-panel"
                 hidden={!deliverOpen}
-                className="grid gap-2 rounded-lg border bg-background p-2"
+                className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border bg-background p-2"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <h4 className="min-w-0 flex-1 break-words text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
                   <button
                     type="button"
                     aria-label={RESEARCH_COPY.deliverClose}
                     onClick={() => setDeliverOpen(false)}
-                    className={cn("rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
+                    className={cn("shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
                   >
                     <X className="size-3.5" aria-hidden="true" />
                   </button>
@@ -1040,8 +1040,8 @@ export function ResearchWorkbench({
           />
 
           {canvasMode === "deliverable" ? (
-            <div className="grid min-w-0 gap-3">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+            <div className="grid min-w-0 grid-cols-1 gap-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <ResearchDeliverablePanel
                 project={project}
                 catalog={catalog!}
@@ -1049,8 +1049,8 @@ export function ResearchWorkbench({
               />
             </div>
           ) : canvasMode === "output" ? (
-            <div className="grid min-w-0 gap-3">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+            <div className="grid min-w-0 grid-cols-1 gap-3">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
                 wsId={wsId}
                 project={project}
@@ -1234,7 +1234,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex w-full min-w-0 max-w-full flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1256,10 +1256,10 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid gap-1">
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.navEvidenceTitle}
-          <Badge variant="outline" className="ml-auto tabular-nums">{stats.materials}</Badge>
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-1">
+        <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
+          <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
             <button
               type="button"
@@ -1278,9 +1278,9 @@ function NavTree({
             </button>
           ) : null}
         </h3>
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
+        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
         {deliverPanel}
-        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
+        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
           {[
             { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
             { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
@@ -1305,8 +1305,8 @@ function NavTree({
           ))}
         </div>
         {catalog.materials.length > 0 ? (
-          <div className="grid gap-1 rounded-md border bg-background/60 px-2 py-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <div className="grid min-w-0 grid-cols-1 gap-1 rounded-md border bg-background/60 px-2 py-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <div className="flex items-center gap-1.5">
                 <Checkbox
                   id="research-material-select-all"
@@ -1338,10 +1338,10 @@ function NavTree({
                 </span>
               ) : null}
             </div>
-            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
+            <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
           </div>
         ) : null}
-        <ul className="grid gap-0.5">
+        <ul className="grid min-w-0 grid-cols-1 gap-0.5">
           {materials.length === 0 ? (
             <li className="text-caption text-muted-foreground">
               {catalog.materials.length === 0
@@ -1416,11 +1416,11 @@ function NavTree({
         </ul>
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid gap-1 border-t pt-3">
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.navOutputsTitle}
+      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 grid-cols-1 gap-1 border-t pt-3">
+        <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
-        <ul className="grid gap-0.5">
+        <ul className="grid min-w-0 grid-cols-1 gap-0.5">
           <li>
             <button
               type="button"
@@ -1622,8 +1622,8 @@ function StructuredCanvas({
   ];
 
   return (
-    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
+    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex w-full min-w-0 max-w-full flex-col gap-3">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
           <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
@@ -1632,8 +1632,8 @@ function StructuredCanvas({
             <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.navEntryCount(focusLinkedCount)}</Badge>
           ) : null}
         </nav>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1">
             <button type="button" aria-pressed={view === "cards"} onClick={() => onView("cards")} className={cn(viewButtonClass, view === "cards" && viewButtonActive)}>
               <LayoutGrid className="size-3.5" aria-hidden="true" />
               {RESEARCH_COPY.viewCards}
@@ -1647,7 +1647,7 @@ function StructuredCanvas({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         {diffEnabled ? (
           <Badge variant="secondary" className="shrink-0">
             {RESEARCH_COPY.diffChangedCount(changedCount)}
@@ -1757,11 +1757,11 @@ function StructuredCanvas({
       ) : view === "graph" ? (
         <GraphView groups={groups} selectedEntryId={selectedEntryId} onSelectEntry={onSelectEntry} />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
             return (
-              <section key={group.key} data-group={group.key} data-surface="canvas" className="rounded-xl border border-surface-border bg-background p-3">
+              <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
@@ -2333,11 +2333,11 @@ function EvidencePanel({
       data-surface="rail"
       className="relative flex min-h-[420px] min-w-0 flex-col gap-3 rounded-xl border border-sidebar-border bg-app-shell p-3"
     >
-      <div className="grid gap-1">
-        <h2 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.agentRailTitle}
+      <div className="grid min-w-0 grid-cols-1 gap-1">
+        <h2 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.agentRailTitle}</span>
         </h2>
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
+        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
       </div>
       <AssistantPanel
         wsId={wsId}
@@ -4542,11 +4542,11 @@ function StagedFiles({
 }) {
   if (files.length === 0) return null;
   return (
-    <ul aria-label={RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <ul aria-label={RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {files.map((selected, index) => (
-        <li key={`${selected.name}:${selected.size}:${selected.lastModified}:${index}`}>
-          <Badge variant="secondary" className="max-w-52 gap-1 pr-1">
-            <span className="min-w-0 truncate">{selected.name}</span>
+        <li key={`${selected.name}:${selected.size}:${selected.lastModified}:${index}`} className="min-w-0 max-w-full">
+          <Badge variant="secondary" className="h-auto max-w-full min-w-0 shrink gap-1 whitespace-normal py-0.5 pr-1">
+            <span className="min-w-0 break-all">{selected.name}</span>
             <button
               type="button"
               aria-label={RESEARCH_COPY.attachRemove(selected.name)}
@@ -4702,7 +4702,7 @@ function DropBox({
       onSubmit={submit}
       aria-label={RESEARCH_COPY.dropTitle}
       className={cn(
-        "grid gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
+        "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
         dragActive && "bg-primary/5 ring-1 ring-primary/40",
       )}
       onDragOver={(event) => {
@@ -4724,7 +4724,7 @@ function DropBox({
       <div
         role="group"
         aria-label={RESEARCH_COPY.dropModeLabel}
-        className="flex w-fit items-center gap-1 rounded-lg border bg-muted/40 p-0.5"
+        className="flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-0.5"
       >
         {[
           { key: "text" as const, label: RESEARCH_COPY.dropModeText },
@@ -4751,18 +4751,18 @@ function DropBox({
           );
         })}
       </div>
-      <p className="text-caption text-muted-foreground">
+      <p data-drop-hint className="min-w-0 break-words text-caption text-muted-foreground">
         {entryMode === "file" ? RESEARCH_COPY.dropFileModeHint : RESEARCH_COPY.dropHint}
       </p>
       {entryMode === "file" ? (
         <div
           data-drop-zone
           className={cn(
-            "flex flex-col items-center gap-1.5 rounded-lg border border-dashed px-3 py-3 text-center transition-colors duration-150 motion-reduce:transition-none",
+            "flex min-w-0 max-w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-3 py-3 text-center transition-colors duration-150 motion-reduce:transition-none",
             dragActive ? "border-primary bg-primary/5" : "border-border bg-muted/20",
           )}
         >
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.dropDropzoneHint}</p>
+          <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.dropDropzoneHint}</p>
           <AttachmentPicker
             buttonId="research-drop-attachment"
             label={RESEARCH_COPY.dropChooseFile}
@@ -4782,10 +4782,10 @@ function DropBox({
           setEmptyError(false);
         }}
         rows={3}
-        className={cn(inputClass, "max-h-44 min-h-20 resize-none overflow-hidden")}
+        className={cn(inputClass, "max-h-44 min-h-20 min-w-0 max-w-full resize-none overflow-hidden")}
         placeholder={entryMode === "file" ? RESEARCH_COPY.dropFilePlaceholder : RESEARCH_COPY.dropPlaceholder}
       />
-      <div className="flex flex-wrap items-center gap-2">
+      <div data-drop-actions className="flex min-w-0 flex-wrap items-center gap-2">
         {entryMode === "text" ? (
           <AttachmentPicker
             buttonId="research-drop-attachment"
@@ -4796,13 +4796,13 @@ function DropBox({
           />
         ) : null}
         <StagedFiles files={files} onRemove={removeFile} disabled={sending} />
-        <Button type="submit" size="xs" className="ml-auto" disabled={sending}>
+        <Button type="submit" size="xs" className="ml-auto shrink-0" disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
-      {done ? <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
+      {done ? <p role="status" className="min-w-0 break-words rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
       <span className="sr-only">{wsId} {projectId}</span>
     </form>
   );
@@ -4910,16 +4910,16 @@ function MaterialDetail({
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
-        <h3 className="font-heading text-title-sm font-semibold">
+        <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
           <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
           {material.name || material.docTitle}
         </h3>
         <p className="mt-1 break-words text-caption text-muted-foreground">{RESEARCH_COPY.canvasVerify(material.name || material.materialId)}</p>
       </div>
-      <section className="grid gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="grid min-w-0 grid-cols-1 gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -4950,14 +4950,14 @@ function MaterialDetail({
             </div>
           </div>
         ) : (
-          <p className="whitespace-pre-wrap break-words rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
+          <p className="min-w-0 break-words whitespace-pre-wrap rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
         )}
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
+        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
       </section>
       <section
         aria-label={RESEARCH_COPY.materialAttachmentsTitle}
         className={cn(
-          "grid gap-2 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
+          "grid min-w-0 grid-cols-1 gap-2 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
           dragActive && "bg-primary/5 ring-1 ring-primary/40",
         )}
         onDragOver={(event) => {
@@ -4976,8 +4976,8 @@ function MaterialDetail({
           void uploadFiles(Array.from(event.dataTransfer?.files ?? []));
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
           <AttachmentPicker
             label={uploading ? RESEARCH_COPY.materialUploading : RESEARCH_COPY.attachFiles}
             inputLabel={RESEARCH_COPY.materialUpload}
@@ -4999,21 +4999,21 @@ function MaterialDetail({
         ) : attachments.length === 0 ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialAttachmentsEmpty}</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid min-w-0 grid-cols-1 gap-1">
             {attachments.map((attachment) => (
-              <li key={`${attachment.name}:${attachment.url}`}>
+              <li key={`${attachment.name}:${attachment.url}`} className="min-w-0">
                 <a href={materialAttachmentHref(attachment.url)} target="_blank" rel="noreferrer" className={cn("break-words text-label text-primary hover:underline", focusRing())}>{attachment.name}</a>
               </li>
             ))}
           </ul>
         )}
       </section>
-      <section aria-label={RESEARCH_COPY.materialLinkedKnowledgeTitle} className="grid gap-2">
-        <h4 className="text-label font-semibold">{RESEARCH_COPY.materialLinkedKnowledgeTitle}</h4>
+      <section aria-label={RESEARCH_COPY.materialLinkedKnowledgeTitle} className="grid min-w-0 grid-cols-1 gap-2">
+        <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialLinkedKnowledgeTitle}</h4>
         {linkedKnowledge.length === 0 ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid min-w-0 grid-cols-1 gap-1">
             {linkedKnowledge.map((entry) => (
               <li key={entry.id}>
                 <button
