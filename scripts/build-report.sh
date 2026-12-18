@@ -12,7 +12,7 @@
 # Optional environment:
 #   MULTICA_BUILD_IMAGE, MULTICA_BUILD_ENVIRONMENT, MULTICA_BUILD_TRIGGERED_BY,
 #   MULTICA_BUILD_COMMIT_SHA, MULTICA_BUILD_COMMIT_SUBJECT, MULTICA_BUILD_BRANCH,
-#   MULTICA_BUILD_REPOSITORY_ID
+#   MULTICA_BUILD_REPOSITORY_ID (a repository configured in the workspace)
 #
 # When any required variable is missing the script prints a notice to stderr and
 # exits 0, so deploys without reporting configured keep working. Reporting

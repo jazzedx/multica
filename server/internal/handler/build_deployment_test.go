@@ -2,12 +2,14 @@ package handler
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
 
 	"github.com/multica-ai/multica/server/internal/deployment"
+	"github.com/multica-ai/multica/server/internal/repoactivity"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
@@ -48,4 +50,34 @@ func TestCreateBuildDeploymentAllocatesVersions(t *testing.T) {
 	// The suggested version is accepted.
 	testutil.Call(t, testHandler.CreateBuildDeployment, start(map[string]string{"version": version(4)})).
 		Want(http.StatusCreated)
+}
+
+func TestCreateBuildDeploymentChecksRepository(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build repos", "build-repos-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	dbfx.Exec(t, `UPDATE workspace SET repos = $1 WHERE id = $2`,
+		`[{"url":"https://github.com/acme/app"}]`, ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	start := func(repositoryID string) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments",
+			map[string]string{"repository_id": repositoryID})
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+
+	// The id the repository endpoints return for this workspace's repository.
+	configured := repoactivity.Key(ws + "\x00https://github.com/acme/app")
+	var got BuildDeploymentResponse
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(configured)).Want(http.StatusCreated).JSON(&got)
+	if got.RepositoryID == nil || strings.ReplaceAll(*got.RepositoryID, "-", "") != configured {
+		t.Fatalf("repository_id = %v, want %s", got.RepositoryID, configured)
+	}
+
+	// Another workspace's repository, or an unknown id, is rejected.
+	other := dbfx.Workspace(t, "Build repos other", "build-repos-other-"+uuid.NewString())
+	foreign := repoactivity.Key(other + "\x00https://github.com/acme/app")
+	for _, id := range []string{foreign, uuid.NewString()} {
+		testutil.Call(t, testHandler.CreateBuildDeployment, start(id)).Want(http.StatusBadRequest)
+	}
 }

@@ -69,6 +69,26 @@ func TestBuildReportTokenGate(t *testing.T) {
 		}
 	})
 
+	t.Run("workspace allow-list", func(t *testing.T) {
+		t.Setenv(buildReportTokenEnv, token)
+		auth := map[string]string{"Authorization": "Bearer " + token}
+		t.Setenv(buildReportWorkspacesEnv, "not-a-uuid, 33333333-3333-4333-8333-333333333333")
+		for _, path := range []string{startPath, finishPath} {
+			w := do(http.MethodPost, path, `{"version":"v1.20","status":"bogus"}`, auth)
+			if w.Code != http.StatusForbidden {
+				t.Fatalf("%s status = %d, want 403; body=%s", path, w.Code, w.Body.String())
+			}
+		}
+		// A listed workspace reaches validation (400) without touching the DB.
+		t.Setenv(buildReportWorkspacesEnv, "33333333-3333-4333-8333-333333333333,"+workspaceID)
+		for _, path := range []string{startPath, finishPath} {
+			w := do(http.MethodPost, path, `{"version":"v1.20","status":"bogus"}`, auth)
+			if w.Code != http.StatusBadRequest {
+				t.Fatalf("%s status = %d, want 400; body=%s", path, w.Code, w.Body.String())
+			}
+		}
+	})
+
 	t.Run("correct token passes the gate", func(t *testing.T) {
 		t.Setenv(buildReportTokenEnv, "  "+token+"  ")
 		accepts := []struct {

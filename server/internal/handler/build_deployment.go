@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"os"
@@ -31,7 +32,10 @@ const (
 )
 
 const (
-	buildReportTokenEnv          = "MULTICA_BUILD_REPORT_TOKEN"
+	buildReportTokenEnv = "MULTICA_BUILD_REPORT_TOKEN"
+	// buildReportWorkspacesEnv optionally limits the shared token to a
+	// comma-separated list of workspace ids. Unset keeps every workspace open.
+	buildReportWorkspacesEnv     = "MULTICA_BUILD_REPORT_WORKSPACE_IDS"
 	buildDeploymentsDefaultLimit = 20
 	buildDeploymentsMaxLimit     = 100
 	// buildDeploymentAllocateAttempts bounds the retries of a server-allocated
@@ -146,6 +150,54 @@ func (h *Handler) requireBuildReportToken(w http.ResponseWriter, r *http.Request
 	return true
 }
 
+// buildReportWorkspaceAllowed applies MULTICA_BUILD_REPORT_WORKSPACE_IDS. The
+// report token is one instance-wide secret; the allow-list keeps a token
+// leaked from one team's CI from writing builds into every other workspace.
+// An entry that is not a UUID matches nothing.
+func buildReportWorkspaceAllowed(w http.ResponseWriter, wsUUID pgtype.UUID) bool {
+	raw := strings.TrimSpace(os.Getenv(buildReportWorkspacesEnv))
+	if raw == "" {
+		return true
+	}
+	for _, entry := range strings.Split(raw, ",") {
+		allowed, err := parseUUIDStrict(strings.TrimSpace(entry))
+		if err == nil && allowed == wsUUID {
+			return true
+		}
+	}
+	writeError(w, http.StatusForbidden, "workspace not allowed for build reports")
+	return false
+}
+
+// buildRepositoryConfigured reports whether repoUUID names one of the
+// workspace's configured repositories. A repository's id is the 32-hex key the
+// repository endpoints return, which repository_id carries as a UUID.
+func (h *Handler) buildRepositoryConfigured(ctx context.Context, wsUUID, repoUUID pgtype.UUID) (bool, error) {
+	ws, err := h.Queries.GetWorkspace(ctx, wsUUID)
+	if err != nil {
+		return false, err
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, wsUUID)
+	if err != nil {
+		return false, err
+	}
+	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(ctx, wsUUID)
+	if err != nil {
+		return false, err
+	}
+	sources, err := repositorySources(ws, conns, insts, false)
+	if err != nil {
+		return false, err
+	}
+	key := hex.EncodeToString(repoUUID.Bytes[:])
+	for _, source := range sources {
+		if source.ID == key {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func workspaceIDFromRequest(r *http.Request) string {
 	if id := chi.URLParam(r, "workspaceId"); id != "" {
 		return id
@@ -214,7 +266,7 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	wsUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workspaceId"), "workspace id")
-	if !ok {
+	if !ok || !buildReportWorkspaceAllowed(w, wsUUID) {
 		return
 	}
 	var req createBuildDeploymentRequest
@@ -242,6 +294,21 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		version = parsed
+	}
+	if repoUUID.Valid {
+		configured, err := h.buildRepositoryConfigured(r.Context(), wsUUID, repoUUID)
+		if err != nil {
+			if isNotFound(err) {
+				writeError(w, http.StatusNotFound, "workspace not found")
+			} else {
+				writeError(w, http.StatusInternalServerError, "failed to load workspace repositories")
+			}
+			return
+		}
+		if !configured {
+			writeError(w, http.StatusBadRequest, "repository is not configured in this workspace")
+			return
+		}
 	}
 
 	// A server-allocated version can collide with a concurrent report that
@@ -340,7 +407,7 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	wsUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workspaceId"), "workspace id")
-	if !ok {
+	if !ok || !buildReportWorkspaceAllowed(w, wsUUID) {
 		return
 	}
 	idUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "build deployment id")
