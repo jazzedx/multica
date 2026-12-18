@@ -857,3 +857,86 @@ func TestExperienceFeedbackMultipleLinks(t *testing.T) {
 		t.Fatal("not cleared")
 	}
 }
+
+func TestExperienceFeedbackListMultiValueFilters(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	memberA := seedExperienceFeedbackMember(t, "member")
+	memberB := seedExperienceFeedbackMember(t, "member")
+
+	createAs := func(actorID, typeKey, title string) ExperienceFeedbackListItem {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback", map[string]any{
+				"type_key":  typeKey,
+				"title":     title,
+				"body":      "body",
+				"scene_key": "boards.task",
+			}), actorID),
+			"id", testWorkspaceID,
+		)
+		var created ExperienceFeedbackListItem
+		testutil.Call(t, testHandler.CreateExperienceFeedbackItem, req).Want(http.StatusCreated).JSON(&created)
+		return created
+	}
+	fbA := createAs(memberA, "problem", "multi filter A")
+	fbB := createAs(memberB, "optimization", "multi filter B")
+	fbC := createAs(testUserID, "requirement", "multi filter C")
+
+	assignReq := withURLParams(
+		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+fbA.DisplayID+"/transitions", map[string]any{
+			"action":       "set_handler",
+			"handler_type": "member",
+			"handler_id":   memberA,
+		}), testUserID),
+		"id", testWorkspaceID, "ref", fbA.DisplayID,
+	)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignReq).Want(http.StatusOK)
+
+	listIDs := func(query string) map[string]bool {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50&"+query, nil), testUserID),
+			"id", testWorkspaceID,
+		)
+		var resp struct {
+			Items []ExperienceFeedbackListItem `json:"items"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&resp)
+		got := map[string]bool{}
+		for _, item := range resp.Items {
+			got[item.DisplayID] = true
+		}
+		return got
+	}
+
+	one := listIDs("submitter_ids=" + memberA)
+	if !one[fbA.DisplayID] || one[fbB.DisplayID] || one[fbC.DisplayID] {
+		t.Fatalf("submitter_ids=%s = %v, want only %s", memberA, one, fbA.DisplayID)
+	}
+	two := listIDs("submitter_ids=" + memberA + "," + memberB)
+	if !two[fbA.DisplayID] || !two[fbB.DisplayID] || two[fbC.DisplayID] {
+		t.Fatalf("submitter_ids multi = %v, want A and B", two)
+	}
+	unassigned := listIDs("assignee_ids=unassigned")
+	if unassigned[fbA.DisplayID] || !unassigned[fbB.DisplayID] || !unassigned[fbC.DisplayID] {
+		t.Fatalf("assignee_ids=unassigned = %v, want B and C", unassigned)
+	}
+	assigned := listIDs("assignee_ids=" + memberA)
+	if !assigned[fbA.DisplayID] || assigned[fbB.DisplayID] {
+		t.Fatalf("assignee_ids=%s = %v, want only A", memberA, assigned)
+	}
+	me := listIDs("submitter_ids=me")
+	if !me[fbC.DisplayID] || me[fbA.DisplayID] {
+		t.Fatalf("submitter_ids=me = %v, want only viewer's C", me)
+	}
+	types := listIDs("type_keys=problem,requirement")
+	if !types[fbA.DisplayID] || types[fbB.DisplayID] || !types[fbC.DisplayID] {
+		t.Fatalf("type_keys multi = %v, want A and C", types)
+	}
+	if future := listIDs("created_from=2099-01-01"); len(future) != 0 {
+		t.Fatalf("created_from future = %v, want empty", future)
+	}
+	if past := listIDs("created_to=2099-01-01"); !past[fbA.DisplayID] || !past[fbB.DisplayID] {
+		t.Fatalf("created_to past = %v, want all", past)
+	}
+}

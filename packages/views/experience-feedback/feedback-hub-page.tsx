@@ -2,7 +2,7 @@
 
 import type { LinkedIssueChoice } from "./feedback-linked-issue-cell";
 
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
@@ -32,6 +32,35 @@ import { openExperienceFeedbackHandover } from "./feedback-handover";
 import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
+import {
+  EMPTY_EXPERIENCE_FEEDBACK_FILTER,
+  experienceFeedbackFilterApiParams,
+  experienceFeedbackFilterCount,
+  experienceFeedbackFilterIsActive,
+  parseExperienceFeedbackFilter,
+  serializeExperienceFeedbackFilter,
+  type ExperienceFeedbackFilter,
+} from "@multica/core/experience-feedback/filters";
+import {
+  FeedbackAdvancedFilterSheet,
+  FeedbackFilterChips,
+} from "./feedback-filter-controls";
+import { useFeedbackFilterOptions } from "./feedback-filter-options";
+
+const STATUS_OPTIONS = [
+  { value: "pending", label: "待受理" },
+  { value: "accepted", label: "已受理" },
+  { value: "in_progress", label: "处理中" },
+  { value: "awaiting_verification", label: "待验证" },
+  { value: "closed", label: "已闭环" },
+  { value: "declined", label: "已拒绝" },
+];
+
+const TYPE_FILTER_OPTIONS = [
+  { value: "problem", label: "问题单" },
+  { value: "optimization", label: "优化单" },
+  { value: "requirement", label: "需求单" },
+];
 
 export function FeedbackHubPage() {
   const { t } = useT("issues");
@@ -46,11 +75,15 @@ export function FeedbackHubPage() {
   const [bucket, setBucket] = useState<FeedbackBucket>("all");
   const [selectedView, setView] = useState<FeedbackView>("all");
   const view = selectedView === "pending_admin" && !isAdmin ? "all" : selectedView;
-  const [typeKey, setTypeKey] = useState("all");
+  const [filter, setFilter] = useState<ExperienceFeedbackFilter>(() =>
+    parseExperienceFeedbackFilter(searchParams),
+  );
+  const typeKey = filter.types.length === 1 ? filter.types[0]! : "all";
+  const titleSearch = filter.keyword;
   const [page, setPage] = useState(1);
-  const [titleSearch, setTitleSearch] = useState("");
   const debouncedTitle = useDebouncedValue(titleSearch.trim(), 250);
   const titleQuery = titleSearch.trim() ? debouncedTitle : "";
+  const [filterOpen, setFilterOpen] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [detailRef, setDetailRef] = useState<string | null>(null);
   // A feedback link opens the item directly: /{workspace}/feedback?ref=VERT-BUG-12.
@@ -77,6 +110,11 @@ export function FeedbackHubPage() {
     ...experienceFeedbackSummaryOptions(wsId),
     enabled: enabled && !!wsId,
   });
+  const apiFilter: ExperienceFeedbackFilter = {
+    ...filter,
+    keyword: titleQuery,
+  };
+  const filterApiParams = experienceFeedbackFilterApiParams(apiFilter);
   const listQuery = useQuery({
     ...experienceFeedbackListOptions(wsId, {
       page,
@@ -85,7 +123,7 @@ export function FeedbackHubPage() {
       // Every view name is defined server-side (including pending_admin, the
       // admins' intake queue); the page only picks one.
       view: view !== "all" ? view : undefined,
-      type_key: typeKey === "all" ? undefined : typeKey,
+      ...filterApiParams,
       q: titleQuery || undefined,
       sort: sortField,
       order: sortDir,
@@ -95,20 +133,51 @@ export function FeedbackHubPage() {
 
   useEffect(() => {
     setPage(1);
-  }, [titleQuery, view, bucket, typeKey]);
+  }, [titleQuery, view, bucket, filter]);
+
+  // Keep the filter and the quick view in the URL so a copied link reopens
+  // the same list. `ref` (an open detail) is preserved.
+  const urlSignature = `${serializeExperienceFeedbackFilter(filter).toString()}|${view}|${bucket}`;
+  const lastUrlSignature = useRef<string>("");
+  useEffect(() => {
+    if (!replaceSearch) return;
+    if (lastUrlSignature.current === urlSignature) return;
+    lastUrlSignature.current = urlSignature;
+    const next = new URLSearchParams();
+    const serialized = serializeExperienceFeedbackFilter(filter);
+    serialized.forEach((value, key) => next.set(key, value));
+    if (view !== "all") next.set("view", view);
+    if (bucket !== "all") next.set("bucket", bucket);
+    const ref = searchParams.get("ref");
+    if (ref) next.set("ref", ref);
+    replaceSearch(next);
+    // searchParams is read only for `ref`; re-running on every searchParams
+    // identity change would fight the URL update itself.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlSignature, replaceSearch]);
 
   // Every filter the list can narrow with, cleared in one go for the
   // no-matches empty state.
   const clearFilters = useCallback(() => {
     setBucket("all");
     setView("all");
-    setTypeKey("all");
-    setTitleSearch("");
+    setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
     setPage(1);
   }, []);
 
+  const updateFilter = useCallback((next: ExperienceFeedbackFilter) => {
+    setFilter(next);
+    setPage(1);
+  }, []);
+
+  const { nameOf } = useFeedbackFilterOptions(
+    wsId,
+    filter.submitterIds.some((id) => id !== "me" && id !== "unassigned") ||
+      filter.assigneeIds.some((id) => id !== "me" && id !== "unassigned"),
+  );
+
   const filtered =
-    bucket !== "all" || view !== "all" || typeKey !== "all" || titleSearch.trim() !== "";
+    bucket !== "all" || view !== "all" || experienceFeedbackFilterIsActive(filter);
 
   const handleToggleSort = useCallback((field: string) => {
     setSortField((prevField) => {
@@ -300,8 +369,7 @@ export function FeedbackHubPage() {
           if (next === "pending_admin" || next === "needs_verify") {
             setBucket("all");
             setView(next);
-            setTypeKey("all");
-            setTitleSearch("");
+            setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
           } else {
             setBucket(next);
             setView("all");
@@ -315,17 +383,25 @@ export function FeedbackHubPage() {
         isAdmin={isAdmin}
         typeKey={typeKey}
         titleSearch={titleSearch}
-        onTitleSearchChange={setTitleSearch}
+        onTitleSearchChange={(keyword) => updateFilter({ ...filter, keyword })}
         onViewChange={(next) => {
           setBucket("all");
           setView(next);
           setPage(1);
         }}
         onTypeChange={(next) => {
-          setTypeKey(next);
-          setPage(1);
+          updateFilter({ ...filter, types: next === "all" ? [] : [next] });
         }}
         onCreate={() => setCreateOpen(true)}
+        onOpenFilter={() => setFilterOpen(true)}
+        activeFilterCount={experienceFeedbackFilterCount(filter)}
+      />
+
+      <FeedbackFilterChips
+        filter={filter}
+        memberName={nameOf}
+        onChange={updateFilter}
+        onClearAll={() => updateFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER)}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
@@ -348,6 +424,16 @@ export function FeedbackHubPage() {
           statusPending={transitionStatusMutation.isPending}
           handoverPending={false}
           deletePending={deleteMutation.isPending}
+          submitterFilter={{
+            wsId,
+            selected: filter.submitterIds,
+            onChange: (submitterIds) => updateFilter({ ...filter, submitterIds }),
+          }}
+          assigneeFilter={{
+            wsId,
+            selected: filter.assigneeIds,
+            onChange: (assigneeIds) => updateFilter({ ...filter, assigneeIds }),
+          }}
           sort={{
             field: sortField,
             direction: sortDir,
@@ -398,6 +484,17 @@ export function FeedbackHubPage() {
           if (!workflowRow) return;
           handleTransitionStatus(workflowRow, choice);
         }}
+      />
+      <FeedbackAdvancedFilterSheet
+        wsId={wsId}
+        open={filterOpen}
+        onOpenChange={setFilterOpen}
+        filter={filter}
+        total={list?.total ?? 0}
+        statusOptions={STATUS_OPTIONS}
+        typeOptions={TYPE_FILTER_OPTIONS}
+        onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
+        onReset={() => updateFilter({ ...filter, submitterIds: [], assigneeIds: [], statuses: [], types: [], createdFrom: "", createdTo: "" })}
       />
       <FeedbackDeclineConfirmDialog
         target={declineTarget}

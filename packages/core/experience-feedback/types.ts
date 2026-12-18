@@ -53,6 +53,7 @@ export const ExperienceFeedbackListItemSchema = z.object({
     .catch(null),
   linked_issue: feedbackIssueSchema.nullable().catch(null),
   linked_issues: z.array(feedbackIssueSchema).optional().catch(undefined),
+  url: z.string().optional().catch(undefined),
   permissions: ExperienceFeedbackPermissionsSchema.catch(EXPERIENCE_FEEDBACK_EMPTY_PERMISSIONS),
   transitions: z.array(z.unknown()).catch([]),
 });

@@ -17,28 +17,51 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR reporter_user_id = $4)
-  AND ($5::uuid IS NULL OR (handler_id = $5 AND handler_type = 'member'))
   AND (
-    cardinality($6::text[]) = 0
-    OR status = ANY ($6::text[])
+    cardinality($4::text[]) = 0
+    OR type_key = ANY ($4::text[])
   )
   AND (
-    $7::text IS NULL
-    OR ($8::text IN ('title', 'all') AND title ILIKE $7)
-    OR ($8::text IN ('body', 'all') AND body ILIKE $7)
+    cardinality($5::uuid[]) = 0
+    OR reporter_user_id = ANY ($5::uuid[])
+  )
+  AND (
+    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
+    OR handler_id = ANY ($6::uuid[])
+    OR ($7::bool AND handler_id IS NULL)
+  )
+  AND (
+    cardinality($8::text[]) = 0
+    OR status = ANY ($8::text[])
+  )
+  AND (
+    $9::timestamptz IS NULL
+    OR created_at >= $9::timestamptz
+  )
+  AND (
+    $10::timestamptz IS NULL
+    OR created_at < $10::timestamptz
+  )
+  AND (
+    $11::text IS NULL
+    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
+    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
   )
 `
 
 type CountExperienceFeedbackParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	TypeKey        pgtype.Text `json:"type_key"`
-	SceneKey       pgtype.Text `json:"scene_key"`
-	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
-	HandlerID      pgtype.UUID `json:"handler_id"`
-	StatusIn       []string    `json:"status_in"`
-	SearchQuery    pgtype.Text `json:"search_query"`
-	SearchIn       string      `json:"search_in"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	TypeKey           pgtype.Text        `json:"type_key"`
+	SceneKey          pgtype.Text        `json:"scene_key"`
+	TypeKeys          []string           `json:"type_keys"`
+	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned bool               `json:"include_unassigned"`
+	StatusIn          []string           `json:"status_in"`
+	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
+	CreatedTo         pgtype.Timestamptz `json:"created_to"`
+	SearchQuery       pgtype.Text        `json:"search_query"`
+	SearchIn          string             `json:"search_in"`
 }
 
 func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperienceFeedbackParams) (int64, error) {
@@ -46,9 +69,13 @@ func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperien
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
-		arg.ReporterUserID,
-		arg.HandlerID,
+		arg.TypeKeys,
+		arg.SubmitterIds,
+		arg.AssigneeIds,
+		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.CreatedFrom,
+		arg.CreatedTo,
 		arg.SearchQuery,
 		arg.SearchIn,
 	)
@@ -493,54 +520,77 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR reporter_user_id = $4)
-  AND ($5::uuid IS NULL OR (handler_id = $5 AND handler_type = 'member'))
   AND (
-    cardinality($6::text[]) = 0
-    OR status = ANY ($6::text[])
+    cardinality($4::text[]) = 0
+    OR type_key = ANY ($4::text[])
   )
   AND (
-    $7::text IS NULL
-    OR ($8::text IN ('title', 'all') AND title ILIKE $7)
-    OR ($8::text IN ('body', 'all') AND body ILIKE $7)
+    cardinality($5::uuid[]) = 0
+    OR reporter_user_id = ANY ($5::uuid[])
+  )
+  AND (
+    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
+    OR handler_id = ANY ($6::uuid[])
+    OR ($7::bool AND handler_id IS NULL)
+  )
+  AND (
+    cardinality($8::text[]) = 0
+    OR status = ANY ($8::text[])
+  )
+  AND (
+    $9::timestamptz IS NULL
+    OR created_at >= $9::timestamptz
+  )
+  AND (
+    $10::timestamptz IS NULL
+    OR created_at < $10::timestamptz
+  )
+  AND (
+    $11::text IS NULL
+    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
+    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
   )
 ORDER BY
-  CASE WHEN $9::text = 'display_id' AND $10::text = 'asc'
+  CASE WHEN $13::text = 'display_id' AND $14::text = 'asc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
-  CASE WHEN $9::text = 'display_id' AND $10::text = 'desc'
+  CASE WHEN $13::text = 'display_id' AND $14::text = 'desc'
     THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $9::text = 'type_key' AND $10::text = 'asc' THEN type_key END ASC NULLS LAST,
-  CASE WHEN $9::text = 'type_key' AND $10::text = 'desc' THEN type_key END DESC NULLS LAST,
-  CASE WHEN $9::text = 'title' AND $10::text = 'asc' THEN lower(title) END ASC NULLS LAST,
-  CASE WHEN $9::text = 'title' AND $10::text = 'desc' THEN lower(title) END DESC NULLS LAST,
-  CASE WHEN $9::text = 'status' AND $10::text = 'asc' THEN
+  CASE WHEN $13::text = 'type_key' AND $14::text = 'asc' THEN type_key END ASC NULLS LAST,
+  CASE WHEN $13::text = 'type_key' AND $14::text = 'desc' THEN type_key END DESC NULLS LAST,
+  CASE WHEN $13::text = 'title' AND $14::text = 'asc' THEN lower(title) END ASC NULLS LAST,
+  CASE WHEN $13::text = 'title' AND $14::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+  CASE WHEN $13::text = 'status' AND $14::text = 'asc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
-  CASE WHEN $9::text = 'status' AND $10::text = 'desc' THEN
+  CASE WHEN $13::text = 'status' AND $14::text = 'desc' THEN
     CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN $9::text = 'created_at' AND $10::text = 'asc' THEN created_at END ASC NULLS LAST,
-  CASE WHEN $9::text = 'created_at' AND $10::text = 'desc' THEN created_at END DESC NULLS LAST,
-  CASE WHEN $9::text = 'updated_at' AND $10::text = 'asc' THEN updated_at END ASC NULLS LAST,
-  CASE WHEN $9::text = 'updated_at' AND $10::text = 'desc' THEN updated_at END DESC NULLS LAST,
+  CASE WHEN $13::text = 'created_at' AND $14::text = 'asc' THEN created_at END ASC NULLS LAST,
+  CASE WHEN $13::text = 'created_at' AND $14::text = 'desc' THEN created_at END DESC NULLS LAST,
+  CASE WHEN $13::text = 'updated_at' AND $14::text = 'asc' THEN updated_at END ASC NULLS LAST,
+  CASE WHEN $13::text = 'updated_at' AND $14::text = 'desc' THEN updated_at END DESC NULLS LAST,
   created_at DESC,
   id DESC
-LIMIT $12 OFFSET $11
+LIMIT $16 OFFSET $15
 `
 
 type ListExperienceFeedbackParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	TypeKey        pgtype.Text `json:"type_key"`
-	SceneKey       pgtype.Text `json:"scene_key"`
-	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
-	HandlerID      pgtype.UUID `json:"handler_id"`
-	StatusIn       []string    `json:"status_in"`
-	SearchQuery    pgtype.Text `json:"search_query"`
-	SearchIn       string      `json:"search_in"`
-	SortField      string      `json:"sort_field"`
-	SortDir        string      `json:"sort_dir"`
-	PageOffset     int32       `json:"page_offset"`
-	PageLimit      int32       `json:"page_limit"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	TypeKey           pgtype.Text        `json:"type_key"`
+	SceneKey          pgtype.Text        `json:"scene_key"`
+	TypeKeys          []string           `json:"type_keys"`
+	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned bool               `json:"include_unassigned"`
+	StatusIn          []string           `json:"status_in"`
+	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
+	CreatedTo         pgtype.Timestamptz `json:"created_to"`
+	SearchQuery       pgtype.Text        `json:"search_query"`
+	SearchIn          string             `json:"search_in"`
+	SortField         string             `json:"sort_field"`
+	SortDir           string             `json:"sort_dir"`
+	PageOffset        int32              `json:"page_offset"`
+	PageLimit         int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperienceFeedbackParams) ([]ExperienceFeedback, error) {
@@ -548,9 +598,13 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
-		arg.ReporterUserID,
-		arg.HandlerID,
+		arg.TypeKeys,
+		arg.SubmitterIds,
+		arg.AssigneeIds,
+		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.CreatedFrom,
+		arg.CreatedTo,
 		arg.SearchQuery,
 		arg.SearchIn,
 		arg.SortField,
@@ -685,16 +739,35 @@ FROM experience_feedback
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR type_key = $2)
   AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR reporter_user_id = $4)
-  AND ($5::uuid IS NULL OR (handler_id = $5 AND handler_type = 'member'))
   AND (
-    cardinality($6::text[]) = 0
-    OR status = ANY ($6::text[])
+    cardinality($4::text[]) = 0
+    OR type_key = ANY ($4::text[])
   )
   AND (
-    $7::text IS NULL
-    OR ($8::text IN ('title', 'all') AND title ILIKE $7)
-    OR ($8::text IN ('body', 'all') AND body ILIKE $7)
+    cardinality($5::uuid[]) = 0
+    OR reporter_user_id = ANY ($5::uuid[])
+  )
+  AND (
+    (cardinality($6::uuid[]) = 0 AND NOT $7::bool)
+    OR handler_id = ANY ($6::uuid[])
+    OR ($7::bool AND handler_id IS NULL)
+  )
+  AND (
+    cardinality($8::text[]) = 0
+    OR status = ANY ($8::text[])
+  )
+  AND (
+    $9::timestamptz IS NULL
+    OR created_at >= $9::timestamptz
+  )
+  AND (
+    $10::timestamptz IS NULL
+    OR created_at < $10::timestamptz
+  )
+  AND (
+    $11::text IS NULL
+    OR ($12::text IN ('title', 'all') AND title ILIKE $11)
+    OR ($12::text IN ('body', 'all') AND body ILIKE $11)
   )
 ORDER BY
   CASE status
@@ -707,20 +780,24 @@ ORDER BY
     ELSE 99
   END,
   updated_at DESC
-LIMIT $10 OFFSET $9
+LIMIT $14 OFFSET $13
 `
 
 type ListExperienceFeedbackWorkflowOrderParams struct {
-	WorkspaceID    pgtype.UUID `json:"workspace_id"`
-	TypeKey        pgtype.Text `json:"type_key"`
-	SceneKey       pgtype.Text `json:"scene_key"`
-	ReporterUserID pgtype.UUID `json:"reporter_user_id"`
-	HandlerID      pgtype.UUID `json:"handler_id"`
-	StatusIn       []string    `json:"status_in"`
-	SearchQuery    pgtype.Text `json:"search_query"`
-	SearchIn       string      `json:"search_in"`
-	PageOffset     int32       `json:"page_offset"`
-	PageLimit      int32       `json:"page_limit"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	TypeKey           pgtype.Text        `json:"type_key"`
+	SceneKey          pgtype.Text        `json:"scene_key"`
+	TypeKeys          []string           `json:"type_keys"`
+	SubmitterIds      []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds       []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned bool               `json:"include_unassigned"`
+	StatusIn          []string           `json:"status_in"`
+	CreatedFrom       pgtype.Timestamptz `json:"created_from"`
+	CreatedTo         pgtype.Timestamptz `json:"created_to"`
+	SearchQuery       pgtype.Text        `json:"search_query"`
+	SearchIn          string             `json:"search_in"`
+	PageOffset        int32              `json:"page_offset"`
+	PageLimit         int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg ListExperienceFeedbackWorkflowOrderParams) ([]ExperienceFeedback, error) {
@@ -728,9 +805,13 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		arg.WorkspaceID,
 		arg.TypeKey,
 		arg.SceneKey,
-		arg.ReporterUserID,
-		arg.HandlerID,
+		arg.TypeKeys,
+		arg.SubmitterIds,
+		arg.AssigneeIds,
+		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.CreatedFrom,
+		arg.CreatedTo,
 		arg.SearchQuery,
 		arg.SearchIn,
 		arg.PageOffset,

@@ -57,6 +57,11 @@ export function experienceFeedbackListOptions(
     bucket?: string;
     statuses?: string;
     type_key?: string;
+    type_keys?: string;
+    submitter_ids?: string;
+    assignee_ids?: string;
+    created_from?: string;
+    created_to?: string;
     q?: string;
     sort?: string;
     order?: string;

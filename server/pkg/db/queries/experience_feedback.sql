@@ -54,11 +54,30 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
-  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
+  AND (
+    cardinality(sqlc.narg(type_keys)::text[]) = 0
+    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+  )
+  AND (
+    cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
+    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+  )
+  AND (
+    (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
+    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+  )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (
+    sqlc.narg(created_from)::timestamptz IS NULL
+    OR created_at >= sqlc.narg(created_from)::timestamptz
+  )
+  AND (
+    sqlc.narg(created_to)::timestamptz IS NULL
+    OR created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL
@@ -94,11 +113,30 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
-  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
+  AND (
+    cardinality(sqlc.narg(type_keys)::text[]) = 0
+    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+  )
+  AND (
+    cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
+    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+  )
+  AND (
+    (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
+    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+  )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (
+    sqlc.narg(created_from)::timestamptz IS NULL
+    OR created_at >= sqlc.narg(created_from)::timestamptz
+  )
+  AND (
+    sqlc.narg(created_to)::timestamptz IS NULL
+    OR created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL
@@ -124,11 +162,30 @@ FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(reporter_user_id)::uuid IS NULL OR reporter_user_id = sqlc.narg(reporter_user_id))
-  AND (sqlc.narg(handler_id)::uuid IS NULL OR (handler_id = sqlc.narg(handler_id) AND handler_type = 'member'))
+  AND (
+    cardinality(sqlc.narg(type_keys)::text[]) = 0
+    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+  )
+  AND (
+    cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
+    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+  )
+  AND (
+    (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
+    OR handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+    OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+  )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
     OR status = ANY (sqlc.narg(status_in)::text[])
+  )
+  AND (
+    sqlc.narg(created_from)::timestamptz IS NULL
+    OR created_at >= sqlc.narg(created_from)::timestamptz
+  )
+  AND (
+    sqlc.narg(created_to)::timestamptz IS NULL
+    OR created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL

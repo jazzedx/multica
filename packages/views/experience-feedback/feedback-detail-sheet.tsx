@@ -36,6 +36,7 @@ import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm"
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
 import { FeedbackRichTextField } from "./feedback-rich-text-field";
+import { FeedbackCopyButton } from "./feedback-copy-button";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
 
 const SECTION_TITLE = "mb-2 text-label font-semibold text-muted-foreground";
@@ -229,7 +230,13 @@ export function FeedbackDetailSheet({
               <div className="flex items-start gap-3">
                 <div className="min-w-0 flex-1">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-[11px] text-faint-foreground">{detail.display_id}</span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="font-mono text-[11px] text-faint-foreground">{detail.display_id}</span>
+                      <FeedbackCopyButton
+                        target={{ display_id: detail.display_id, title: detail.title, url: detail.url }}
+                        size="xs"
+                      />
+                    </span>
                     <FeedbackTypeTag typeKey={detail.type_key} />
                     <FeedbackStatusBadge status={detail.status} typeKey={detail.type_key} />
                     <FeedbackLinkedIssueCell

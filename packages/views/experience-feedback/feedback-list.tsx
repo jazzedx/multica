@@ -25,6 +25,14 @@ import { FeedbackHandlerCell } from "./feedback-handler-cell";
 import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
+import { FeedbackCopyButton } from "./feedback-copy-button";
+import { FeedbackColumnFilter } from "./feedback-filter-controls";
+
+export interface FeedbackColumnFilterConfig {
+  wsId: string;
+  selected: readonly string[];
+  onChange: (next: string[]) => void;
+}
 
 type StatusChoice = { to_status: string; action: string };
 
@@ -39,7 +47,11 @@ function buildFeedbackColumns({
   statusPending,
   handoverPending,
   deletePending,
+  submitterFilter,
+  assigneeFilter,
 }: {
+  submitterFilter?: FeedbackColumnFilterConfig;
+  assigneeFilter?: FeedbackColumnFilterConfig;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
@@ -62,9 +74,12 @@ function buildFeedbackColumns({
       width: "w-[9.5rem]",
       sortKey: "display_id",
       cell: (row) => (
-        <TruncatedTooltip content={row.display_id}>
-          <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
-        </TruncatedTooltip>
+        <span className="flex min-w-0 items-center gap-1">
+          <TruncatedTooltip content={row.display_id}>
+            <span className="block truncate font-mono text-caption tabular-nums">{row.display_id}</span>
+          </TruncatedTooltip>
+          <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
+        </span>
       ),
     },
     {
@@ -120,7 +135,19 @@ function buildFeedbackColumns({
     },
     {
       key: "reporter",
-      header: "提交人",
+      header: submitterFilter ? (
+        <FeedbackColumnFilter
+          wsId={submitterFilter.wsId}
+          kind="submitter"
+          label="提交人"
+          ariaLabel="筛选提交人"
+          selected={submitterFilter.selected}
+          onChange={submitterFilter.onChange}
+          searchPlaceholder="搜索提交人"
+        />
+      ) : (
+        "提交人"
+      ),
       width: "w-[7.5rem]",
       cell: (row) =>
         row.reporter.name?.trim() ? (
@@ -133,7 +160,19 @@ function buildFeedbackColumns({
     },
     {
       key: "handler",
-      header: "当前处理人",
+      header: assigneeFilter ? (
+        <FeedbackColumnFilter
+          wsId={assigneeFilter.wsId}
+          kind="assignee"
+          label="当前处理人"
+          ariaLabel="筛选处理人"
+          selected={assigneeFilter.selected}
+          onChange={assigneeFilter.onChange}
+          searchPlaceholder="搜索处理人"
+        />
+      ) : (
+        "当前处理人"
+      ),
       width: "w-[7.5rem]",
       cellClassName: "relative p-0",
       // Mostly empty for members; below `xl` nine columns do not fit, so it
@@ -252,6 +291,8 @@ export interface ExperienceFeedbackListProps {
   statusPending?: boolean;
   handoverPending?: boolean;
   deletePending?: boolean;
+  submitterFilter?: FeedbackColumnFilterConfig;
+  assigneeFilter?: FeedbackColumnFilterConfig;
   sort?: CollectionDataTableSort;
   footer?: ReactNode;
 }
@@ -275,6 +316,8 @@ export function ExperienceFeedbackList({
   statusPending,
   handoverPending,
   deletePending,
+  submitterFilter,
+  assigneeFilter,
   sort,
   footer,
 }: ExperienceFeedbackListProps) {
@@ -292,6 +335,8 @@ export function ExperienceFeedbackList({
         statusPending,
         handoverPending,
         deletePending,
+        submitterFilter,
+        assigneeFilter,
       }),
     [
       onTransitionStatus,
@@ -304,6 +349,8 @@ export function ExperienceFeedbackList({
       statusPending,
       handoverPending,
       deletePending,
+      submitterFilter,
+      assigneeFilter,
     ],
   );
 
@@ -421,6 +468,7 @@ function FeedbackCardList({
                 <span className="font-mono text-caption tabular-nums text-muted-foreground">
                   {row.display_id}
                 </span>
+                <FeedbackCopyButton target={{ display_id: row.display_id, title: row.title, url: row.url }} size="xs" />
                 <FeedbackTypeTag typeKey={row.type_key} />
                 <span className="ml-auto">
                   <FeedbackWorkflowCell

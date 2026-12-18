@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
@@ -160,73 +161,149 @@ type ExperienceFeedbackSummaryResponse struct {
 	NeedsVerifyMine int64 `json:"needs_verify_for_reporter"`
 }
 
-// experienceFeedbackListFilters resolves the list's view into column filters.
+// experienceFeedbackListFilters resolves the list query into column filters.
 // ok is false when the caller asked for a view their role may not use, so the
 // handler can answer 403 instead of silently falling back to the whole list.
-func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (typeKey pgtype.Text, sceneKey pgtype.Text, statusIn []string, reporterID pgtype.UUID, handlerID pgtype.UUID, ok bool) {
+type experienceFeedbackFilter struct {
+	TypeKey           pgtype.Text
+	SceneKey          pgtype.Text
+	TypeKeys          []string
+	SubmitterIDs      []pgtype.UUID
+	AssigneeIDs       []pgtype.UUID
+	IncludeUnassigned bool
+	StatusIn          []string
+	CreatedFrom       pgtype.Timestamptz
+	CreatedTo         pgtype.Timestamptz
+}
+
+func splitCSV(raw string) []string {
+	var out []string
+	for _, part := range strings.Split(raw, ",") {
+		if v := strings.TrimSpace(part); v != "" {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+func parseFeedbackTime(raw string, endOfDay bool) pgtype.Timestamptz {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return pgtype.Timestamptz{}
+	}
+	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05"} {
+		if t, err := time.Parse(layout, raw); err == nil {
+			return pgtype.Timestamptz{Time: t, Valid: true}
+		}
+	}
+	if t, err := time.Parse("2006-01-02", raw); err == nil {
+		if endOfDay {
+			t = t.AddDate(0, 0, 1)
+		}
+		return pgtype.Timestamptz{Time: t, Valid: true}
+	}
+	return pgtype.Timestamptz{}
+}
+
+func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin bool) (experienceFeedbackFilter, bool) {
 	q := r.URL.Query()
+	f := experienceFeedbackFilter{}
 	if tk := strings.TrimSpace(q.Get("type_key")); tk != "" {
-		typeKey = pgtype.Text{String: tk, Valid: true}
+		f.TypeKey = pgtype.Text{String: tk, Valid: true}
 	}
 	if sk := strings.TrimSpace(q.Get("scene_key")); sk != "" {
-		sceneKey = pgtype.Text{String: sk, Valid: true}
+		f.SceneKey = pgtype.Text{String: sk, Valid: true}
+	}
+	f.TypeKeys = splitCSV(q.Get("type_keys"))
+	f.CreatedFrom = parseFeedbackTime(q.Get("created_from"), false)
+	f.CreatedTo = parseFeedbackTime(q.Get("created_to"), true)
+
+	appendUUID := func(list []pgtype.UUID, raw string) []pgtype.UUID {
+		if id, err := util.ParseUUID(raw); err == nil {
+			list = append(list, id)
+		}
+		return list
+	}
+	for _, raw := range splitCSV(q.Get("submitter_ids")) {
+		if strings.EqualFold(raw, "me") {
+			if viewerUserID != "" {
+				f.SubmitterIDs = appendUUID(f.SubmitterIDs, viewerUserID)
+			}
+			continue
+		}
+		f.SubmitterIDs = appendUUID(f.SubmitterIDs, raw)
 	}
 	if rid := strings.TrimSpace(q.Get("reporter_user_id")); rid != "" {
-		if id, err := util.ParseUUID(rid); err == nil {
-			reporterID = id
+		f.SubmitterIDs = appendUUID(f.SubmitterIDs, rid)
+	}
+	for _, raw := range splitCSV(q.Get("assignee_ids")) {
+		switch {
+		case strings.EqualFold(raw, "me"):
+			if viewerUserID != "" {
+				f.AssigneeIDs = appendUUID(f.AssigneeIDs, viewerUserID)
+			}
+		case strings.EqualFold(raw, "unassigned"), strings.EqualFold(raw, "none"):
+			f.IncludeUnassigned = true
+		default:
+			f.AssigneeIDs = appendUUID(f.AssigneeIDs, raw)
 		}
 	}
 	if hid := strings.TrimSpace(q.Get("handler_id")); hid != "" {
-		if id, err := util.ParseUUID(hid); err == nil {
-			handlerID = id
-		}
+		f.AssigneeIDs = appendUUID(f.AssigneeIDs, hid)
 	}
-	if raw := strings.TrimSpace(q.Get("statuses")); raw != "" {
-		for _, part := range strings.Split(raw, ",") {
-			if s := strings.TrimSpace(part); s != "" {
-				statusIn = append(statusIn, s)
-			}
-		}
-	}
+	f.StatusIn = splitCSV(q.Get("statuses"))
+
 	view := strings.TrimSpace(q.Get("view"))
 	switch view {
 	case "mine_submitted":
 		if viewerUserID != "" {
-			reporterID = parseUUID(viewerUserID)
+			f.SubmitterIDs = appendUUID(f.SubmitterIDs, viewerUserID)
 		}
 	case "pending_admin":
 		// 「待受理」: every feedback still awaiting acceptance, whoever handles
 		// it. Admins only — the summary only counts it for them, and the web
 		// hides the option for everyone else.
 		if !admin {
-			return typeKey, sceneKey, statusIn, reporterID, handlerID, false
+			return f, false
 		}
-		statusIn = []string{"pending"}
+		f.StatusIn = append(f.StatusIn, "pending")
 	case "pending":
 		// 「待我处理」: feedback whose current handler (当前处理人) is the
 		// viewer — the same rule for admins and ordinary members alike.
 		if viewerUserID != "" {
-			handlerID = parseUUID(viewerUserID)
+			f.AssigneeIDs = appendUUID(f.AssigneeIDs, viewerUserID)
 		}
 	case "needs_verify":
-		statusIn = []string{"awaiting_verification"}
+		f.StatusIn = append(f.StatusIn, "awaiting_verification")
 		if viewerUserID != "" {
-			reporterID = parseUUID(viewerUserID)
+			f.SubmitterIDs = appendUUID(f.SubmitterIDs, viewerUserID)
 		}
 	case "closed":
-		statusIn = []string{"closed"}
+		f.StatusIn = append(f.StatusIn, "closed")
 	case "open":
-		statusIn = []string{"accepted", "in_progress", "awaiting_verification"}
+		f.StatusIn = append(f.StatusIn, "accepted", "in_progress", "awaiting_verification")
 	default:
 		bucket := strings.TrimSpace(q.Get("bucket"))
 		switch bucket {
 		case "accepted":
-			statusIn = []string{"accepted", "in_progress", "awaiting_verification"}
+			f.StatusIn = append(f.StatusIn, "accepted", "in_progress", "awaiting_verification")
 		case "closed":
-			statusIn = []string{"closed", "declined"}
+			f.StatusIn = append(f.StatusIn, "closed", "declined")
 		}
 	}
-	return typeKey, sceneKey, statusIn, reporterID, handlerID, true
+	if f.TypeKeys == nil {
+		f.TypeKeys = []string{}
+	}
+	if f.SubmitterIDs == nil {
+		f.SubmitterIDs = []pgtype.UUID{}
+	}
+	if f.AssigneeIDs == nil {
+		f.AssigneeIDs = []pgtype.UUID{}
+	}
+	if f.StatusIn == nil {
+		f.StatusIn = []string{}
+	}
+	return f, true
 }
 
 // experienceFeedbackSearchDirs reads the keyword search. `search_in` selects
@@ -422,13 +499,10 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	admin := isExperienceFeedbackAdmin(member.Role)
-	typeKey, sceneKey, statusIn, reporterID, handlerID, ok := experienceFeedbackListFilters(r, viewerUserID, admin)
+	filters, ok := experienceFeedbackListFilters(r, viewerUserID, admin)
 	if !ok {
 		writeError(w, http.StatusForbidden, "admin role required")
 		return
-	}
-	if statusIn == nil {
-		statusIn = []string{}
 	}
 	page := queryIntDefault(r, "page", 1)
 	pageSize := queryIntDefault(r, "page_size", 20)
@@ -443,14 +517,18 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
 
 	countParams := db.CountExperienceFeedbackParams{
-		WorkspaceID:    wsUUID,
-		TypeKey:        typeKey,
-		SceneKey:       sceneKey,
-		ReporterUserID: reporterID,
-		HandlerID:      handlerID,
-		StatusIn:       statusIn,
-		SearchQuery:    searchQuery,
-		SearchIn:       searchIn,
+		WorkspaceID:       wsUUID,
+		TypeKey:           filters.TypeKey,
+		SceneKey:          filters.SceneKey,
+		TypeKeys:          filters.TypeKeys,
+		SubmitterIds:      filters.SubmitterIDs,
+		AssigneeIds:       filters.AssigneeIDs,
+		IncludeUnassigned: filters.IncludeUnassigned,
+		StatusIn:          filters.StatusIn,
+		CreatedFrom:       filters.CreatedFrom,
+		CreatedTo:         filters.CreatedTo,
+		SearchQuery:       searchQuery,
+		SearchIn:          searchIn,
 	}
 	total, err := h.Queries.CountExperienceFeedback(r.Context(), countParams)
 	if err != nil {
@@ -460,31 +538,39 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	var rows []db.ExperienceFeedback
 	if workflowSort {
 		rows, err = h.Queries.ListExperienceFeedbackWorkflowOrder(r.Context(), db.ListExperienceFeedbackWorkflowOrderParams{
-			WorkspaceID:    wsUUID,
-			TypeKey:        typeKey,
-			SceneKey:       sceneKey,
-			ReporterUserID: reporterID,
-			HandlerID:      handlerID,
-			StatusIn:       statusIn,
-			SearchQuery:    searchQuery,
-			SearchIn:       searchIn,
-			PageLimit:      int32(pageSize),
-			PageOffset:     int32(offset),
+			WorkspaceID:       wsUUID,
+			TypeKey:           filters.TypeKey,
+			SceneKey:          filters.SceneKey,
+			TypeKeys:          filters.TypeKeys,
+			SubmitterIds:      filters.SubmitterIDs,
+			AssigneeIds:       filters.AssigneeIDs,
+			IncludeUnassigned: filters.IncludeUnassigned,
+			StatusIn:          filters.StatusIn,
+			CreatedFrom:       filters.CreatedFrom,
+			CreatedTo:         filters.CreatedTo,
+			SearchQuery:       searchQuery,
+			SearchIn:          searchIn,
+			PageLimit:         int32(pageSize),
+			PageOffset:        int32(offset),
 		})
 	} else {
 		rows, err = h.Queries.ListExperienceFeedback(r.Context(), db.ListExperienceFeedbackParams{
-			WorkspaceID:    wsUUID,
-			TypeKey:        typeKey,
-			SceneKey:       sceneKey,
-			ReporterUserID: reporterID,
-			HandlerID:      handlerID,
-			StatusIn:       statusIn,
-			SearchQuery:    searchQuery,
-			SearchIn:       searchIn,
-			SortField:      sortField,
-			SortDir:        sortDir,
-			PageLimit:      int32(pageSize),
-			PageOffset:     int32(offset),
+			WorkspaceID:       wsUUID,
+			TypeKey:           filters.TypeKey,
+			SceneKey:          filters.SceneKey,
+			TypeKeys:          filters.TypeKeys,
+			SubmitterIds:      filters.SubmitterIDs,
+			AssigneeIds:       filters.AssigneeIDs,
+			IncludeUnassigned: filters.IncludeUnassigned,
+			StatusIn:          filters.StatusIn,
+			CreatedFrom:       filters.CreatedFrom,
+			CreatedTo:         filters.CreatedTo,
+			SearchQuery:       searchQuery,
+			SearchIn:          searchIn,
+			SortField:         sortField,
+			SortDir:           sortDir,
+			PageLimit:         int32(pageSize),
+			PageOffset:        int32(offset),
 		})
 	}
 	if err != nil {
@@ -517,24 +603,33 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	userID := parseUUID(uuidToString(member.UserID))
 
 	all, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID: wsUUID,
-		StatusIn:    []string{},
+		WorkspaceID:  wsUUID,
+		TypeKeys:     []string{},
+		SubmitterIds: []pgtype.UUID{},
+		AssigneeIds:  []pgtype.UUID{},
+		StatusIn:     []string{},
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
 	accepted, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID: wsUUID,
-		StatusIn:    []string{"accepted", "in_progress", "awaiting_verification"},
+		WorkspaceID:  wsUUID,
+		TypeKeys:     []string{},
+		SubmitterIds: []pgtype.UUID{},
+		AssigneeIds:  []pgtype.UUID{},
+		StatusIn:     []string{"accepted", "in_progress", "awaiting_verification"},
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")
 		return
 	}
 	closed, err := h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-		WorkspaceID: wsUUID,
-		StatusIn:    []string{"closed", "declined"},
+		WorkspaceID:  wsUUID,
+		TypeKeys:     []string{},
+		SubmitterIds: []pgtype.UUID{},
+		AssigneeIds:  []pgtype.UUID{},
+		StatusIn:     []string{"closed", "declined"},
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to summarize feedback")

@@ -130,6 +130,7 @@
     "./search-index": "./search-index/index.ts",
     "./delivery": "./delivery/index.ts",
     "./delivery/queries": "./delivery/queries.ts",
+    "./experience-feedback/filters": "./experience-feedback/filters.ts",
     "./experience-feedback/queries": "./experience-feedback/queries.ts",
     "./experience-feedback/scenes": "./experience-feedback/scenes.ts",
     "./experience-feedback/types": "./experience-feedback/types.ts",
