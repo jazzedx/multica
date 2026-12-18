@@ -2,7 +2,7 @@
 
 import type { LinkedIssueChoice } from "./feedback-linked-issue-cell";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useMemo, useRef } from "react";
 import { useDebouncedValue } from "../common/use-debounced-value";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
@@ -246,6 +246,7 @@ export function FeedbackHubPage() {
     },
     onError: () => toast.error("状态流转失败"),
   });
+  const { mutate: transitionStatus } = transitionStatusMutation;
 
   const assignMutation = useMutation({
     mutationFn: ({
@@ -263,6 +264,7 @@ export function FeedbackHubPage() {
     },
     onError: () => toast.error("指派失败"),
   });
+  const { mutate: assignHandler } = assignMutation;
 
   const linkMutation = useMutation({
     mutationFn: ({
@@ -282,6 +284,7 @@ export function FeedbackHubPage() {
     },
     onError: () => toast.error("关联任务失败"),
   });
+  const { mutate: linkIssue } = linkMutation;
 
   const deleteMutation = useMutation({
     mutationFn: (row: ExperienceFeedbackListItem) => api.deleteExperienceFeedback(wsId, row.display_id),
@@ -292,6 +295,7 @@ export function FeedbackHubPage() {
     },
     onError: () => toast.error("删除失败"),
   });
+  const { mutate: deleteFeedback } = deleteMutation;
 
   // A handover reads the detail and projects before the create-issue modal
   // opens; the ref drops repeat clicks before the disabled state renders.
@@ -339,9 +343,9 @@ export function FeedbackHubPage() {
         openDetail(row, false, "comments");
         return;
       }
-      transitionStatusMutation.mutate({ row, choice });
+      transitionStatus({ row, choice });
     },
-    [transitionStatusMutation, openDetail],
+    [transitionStatus, openDetail],
   );
 
   // A row that left the list (deleted, or moved out of the current view)
@@ -357,23 +361,51 @@ export function FeedbackHubPage() {
 
   const handleDelete = useCallback(
     (row: ExperienceFeedbackListItem, onDone?: () => void) => {
-      deleteMutation.mutate(row, { onSettled: () => onDone?.() });
+      deleteFeedback(row, { onSettled: () => onDone?.() });
     },
-    [deleteMutation],
+    [deleteFeedback],
   );
 
   const handleLink = useCallback(
     (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => {
-      linkMutation.mutate({ row, issue });
+      linkIssue({ row, issue });
     },
-    [linkMutation],
+    [linkIssue],
   );
 
   const handleAssign = useCallback(
     (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => {
-      assignMutation.mutate({ row, handler });
+      assignHandler({ row, handler });
     },
-    [assignMutation],
+    [assignHandler],
+  );
+
+  // The list memoizes its columns on these props; inline objects and
+  // closures would rebuild every row on each keystroke or refetch.
+  const handleCreate = useCallback(() => setCreateOpen(true), []);
+  const handleEditRow = useCallback(
+    (row: ExperienceFeedbackListItem) => openDetail(row, true),
+    [openDetail],
+  );
+  const submitterFilter = useMemo(
+    () => ({
+      wsId,
+      selected: filter.submitterIds,
+      onChange: (submitterIds: string[]) => updateFilter({ ...filter, submitterIds }),
+    }),
+    [wsId, filter, updateFilter],
+  );
+  const assigneeFilter = useMemo(
+    () => ({
+      wsId,
+      selected: filter.assigneeIds,
+      onChange: (assigneeIds: string[]) => updateFilter({ ...filter, assigneeIds }),
+    }),
+    [wsId, filter, updateFilter],
+  );
+  const listSort = useMemo(
+    () => ({ field: sortField, direction: sortDir, onToggle: handleToggleSort }),
+    [sortField, sortDir, handleToggleSort],
   );
 
   if (!enabled) {
@@ -530,9 +562,9 @@ export function FeedbackHubPage() {
             filtered={filtered}
             hasSearch={titleSearch.trim() !== ""}
             onClearFilters={clearFilters}
-            onCreate={() => setCreateOpen(true)}
+            onCreate={handleCreate}
             onOpenRow={openDetail}
-            onEditRow={(row) => openDetail(row, true)}
+            onEditRow={handleEditRow}
             onDeleteRow={handleDelete}
             onAssignRow={handleAssign}
             onLinkRow={handleLink}
@@ -542,21 +574,9 @@ export function FeedbackHubPage() {
             statusPending={transitionStatusMutation.isPending}
             handoverPending={handoverPending}
             deletePending={deleteMutation.isPending}
-            submitterFilter={{
-              wsId,
-              selected: filter.submitterIds,
-              onChange: (submitterIds) => updateFilter({ ...filter, submitterIds }),
-            }}
-            assigneeFilter={{
-              wsId,
-              selected: filter.assigneeIds,
-              onChange: (assigneeIds) => updateFilter({ ...filter, assigneeIds }),
-            }}
-            sort={{
-              field: sortField,
-              direction: sortDir,
-              onToggle: handleToggleSort,
-            }}
+            submitterFilter={submitterFilter}
+            assigneeFilter={assigneeFilter}
+            sort={listSort}
             footer={
               list && list.total > 0 ? (
                 <TablePager

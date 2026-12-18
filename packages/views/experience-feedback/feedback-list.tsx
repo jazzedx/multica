@@ -9,6 +9,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { MessageSquare, Plus } from "@multica/ui/icons";
 import type { IconComponent } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { useSmBreakpoint } from "@multica/ui/hooks/use-mobile";
 import { RelativeTime } from "../common/relative-time";
 import {
   CollectionDataTable,
@@ -403,38 +404,47 @@ export function ExperienceFeedbackList({
     [totalInWorkspace, filtered, hasSearch, onClearFilters, onCreate, t],
   );
 
+  // Mount only the layout the viewport shows: every row carries pickers and
+  // menus, so the hidden layout would double their cost. Until the width is
+  // known (hydration) both render and CSS picks one.
+  const narrow = useSmBreakpoint();
+
   return (
     <>
-    <CollectionDataTable
-      label="体验反馈列表"
-      columns={columns}
-      rows={rows}
-      loading={loading}
-      getRowId={(row) => row.id}
-      empty={empty}
-      footer={footer}
-      onRowClick={onOpenRow && openUnlessSelecting}
-      sort={sort}
-      tableClassName="min-w-[64rem] xl:min-w-[72rem] 2xl:min-w-[78rem]"
-      className="hidden sm:flex"
-    />
-    <FeedbackCardList
-      rows={rows}
-      loading={loading}
-      empty={empty}
-      footer={footer}
-      onOpenRow={onOpenRow && openUnlessSelecting}
-      onEditRow={onEditRow}
-      onDeleteRow={onDeleteRow}
-      onAssignRow={onAssignRow}
-      onLinkRow={onLinkRow}
-      onTransitionStatus={onTransitionStatus}
-      onViewWorkflow={onViewWorkflow}
-      onHandover={onHandover}
-      statusPending={statusPending}
-      handoverPending={handoverPending}
-      deletePending={deletePending}
-    />
+    {narrow !== true ? (
+      <CollectionDataTable
+        label="体验反馈列表"
+        columns={columns}
+        rows={rows}
+        loading={loading}
+        getRowId={(row) => row.id}
+        empty={empty}
+        footer={footer}
+        onRowClick={onOpenRow && openUnlessSelecting}
+        sort={sort}
+        tableClassName="min-w-[64rem] xl:min-w-[72rem] 2xl:min-w-[78rem]"
+        className="hidden sm:flex"
+      />
+    ) : null}
+    {narrow !== false ? (
+      <FeedbackCardList
+        rows={rows}
+        loading={loading}
+        empty={empty}
+        footer={footer}
+        onOpenRow={onOpenRow && openUnlessSelecting}
+        onEditRow={onEditRow}
+        onDeleteRow={onDeleteRow}
+        onAssignRow={onAssignRow}
+        onLinkRow={onLinkRow}
+        onTransitionStatus={onTransitionStatus}
+        onViewWorkflow={onViewWorkflow}
+        onHandover={onHandover}
+        statusPending={statusPending}
+        handoverPending={handoverPending}
+        deletePending={deletePending}
+      />
+    ) : null}
     </>
   );
 }

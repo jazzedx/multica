@@ -41,6 +41,26 @@ export function useMobileBreakpoint(): boolean | undefined {
   )
 }
 
+// Tailwind `sm`: below it dense tables fold into card lists.
+const SM_BREAKPOINT = 640
+
+function subscribeToSmBreakpoint(onChange: () => void) {
+  const mql = window.matchMedia(`(max-width: ${SM_BREAKPOINT - 1}px)`)
+  mql.addEventListener("change", onChange)
+  return () => mql.removeEventListener("change", onChange)
+}
+
+/** Whether the viewport is below Tailwind `sm`, read during render on the
+ *  client. `undefined` only while hydrating server HTML; mount both layouts
+ *  (CSS-gated) in that window so the first client render matches the server. */
+export function useSmBreakpoint(): boolean | undefined {
+  return React.useSyncExternalStore(
+    subscribeToSmBreakpoint,
+    () => window.innerWidth < SM_BREAKPOINT,
+    () => undefined,
+  )
+}
+
 export function useIsMobile() {
   return useIsBelow(MOBILE_BREAKPOINT)
 }

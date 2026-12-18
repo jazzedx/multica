@@ -13,7 +13,13 @@ vi.mock("@multica/ui/lib/clipboard", () => ({ copyText: vi.fn() }));
 vi.mock("./feedback-linked-issue-cell", () => ({ FeedbackLinkedIssueCell: () => null }));
 vi.mock("./feedback-handler-cell", () => ({ FeedbackHandlerCell: () => null }));
 
+const initialWidth = window.innerWidth;
+function setViewportWidth(width: number) {
+  Object.defineProperty(window, "innerWidth", { configurable: true, writable: true, value: width });
+}
+
 afterEach(() => {
+  setViewportWidth(initialWidth);
   window.getSelection()?.removeAllRanges();
   cleanup();
   vi.clearAllMocks();
@@ -49,18 +55,30 @@ function renderList() {
 }
 
 describe("Feedback references", () => {
-  it("copies the full reference from both layouts without opening the detail sheet", async () => {
+  it.each([1024, 375])("copies the full reference at width %ipx without opening the detail sheet", async (width) => {
+    setViewportWidth(width);
     vi.mocked(copyText).mockResolvedValue(true);
     const open = renderList();
-    const buttons = screen.getAllByRole("button", { name: "复制单号和标题" });
-    expect(buttons).toHaveLength(2);
-    await userEvent.click(buttons[0]!);
-    buttons[1]!.focus();
+    const button = screen.getByRole("button", { name: "复制单号和标题" });
+    await userEvent.click(button);
+    button.focus();
     await userEvent.keyboard("{Enter}");
     expect(copyText).toHaveBeenCalledTimes(2);
     expect(copyText).toHaveBeenCalledWith("TEST-BUG-42 Sample feedback");
     expect(toast.success).toHaveBeenCalledTimes(2);
     expect(open).not.toHaveBeenCalled();
+  });
+
+  it("mounts only the layout the viewport shows", () => {
+    setViewportWidth(1024);
+    renderList();
+    expect(screen.queryAllByRole("table").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(row.title)).toHaveLength(1);
+    cleanup();
+    setViewportWidth(375);
+    renderList();
+    expect(screen.queryAllByRole("table")).toHaveLength(0);
+    expect(screen.getAllByText(row.title)).toHaveLength(1);
   });
 
   it("reports blocked clipboard access without opening the row", async () => {
