@@ -56,4 +56,9 @@ run_start '409 {}' '409 {}' '409 {}' '409 {}' '409 {}' '409 {}'
 [[ ! -s output ]]
 grep -q 'start failed with HTTP 409' errors
 
+# A server without a report token says so instead of a bare HTTP failure.
+run_start '503 {"error":"build_report_disabled"}'
+[[ ! -s output ]]
+grep -q 'build reporting disabled; set MULTICA_BUILD_REPORT_TOKEN on the backend' errors
+
 echo "build-report tests passed"

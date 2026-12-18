@@ -58,6 +58,43 @@ run_deploy() {
   COMPOSE_PROFILES="$1" fail_at="${2:-}" bash scripts/vertex-harness-deploy.sh >output
 }
 
+# Build reporting: the token comes from the backend settings Compose resolves,
+# the URL, workspace and repository from .env, and a shell value wins. Compose
+# is stubbed here so only the deploy script's own pickup is under test.
+(
+  docker() {
+    [[ "$1" == compose ]] || return 1
+    shift
+    while [[ "$1" == -f ]]; do shift 2; done
+    case "$1 ${2:-} ${3:-}" in
+      "config --format json")
+        echo '{"services":{"backend":{"environment":{"MULTICA_BUILD_REPORT_TOKEN":"backend-token"}}}}' ;;
+      "config --services ") printf 'backend\nfrontend\n' ;;
+      build*|up*) ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f docker
+  cat >scripts/build-report.sh <<'REPORT'
+#!/usr/bin/env bash
+[[ $1 == start ]] || exit 0
+env | grep '^MULTICA_BUILD_' | sort >report.env
+REPORT
+  chmod +x scripts/build-report.sh
+  printf '%s\n' 'MULTICA_BUILD_WORKSPACE_ID="ws-env"' "MULTICA_BUILD_REPOSITORY_ID='repo-env'" >.env
+  unset MULTICA_BUILD_REPORT_TOKEN MULTICA_BUILD_REPORT_URL MULTICA_BUILD_WORKSPACE_ID MULTICA_BUILD_REPOSITORY_ID
+  run_deploy ""
+  grep -qx 'MULTICA_BUILD_REPORT_TOKEN=backend-token' report.env
+  grep -qx 'MULTICA_BUILD_REPORT_URL=http://127.0.0.1:13080' report.env
+  grep -qx 'MULTICA_BUILD_WORKSPACE_ID=ws-env' report.env
+  grep -qx 'MULTICA_BUILD_REPOSITORY_ID=repo-env' report.env
+  echo 'MULTICA_BUILD_REPORT_URL=http://report.test' >>.env
+  MULTICA_BUILD_REPOSITORY_ID=repo-shell run_deploy ""
+  grep -qx 'MULTICA_BUILD_REPORT_URL=http://report.test' report.env
+  grep -qx 'MULTICA_BUILD_REPOSITORY_ID=repo-shell' report.env
+  rm scripts/build-report.sh .env report.env
+)
+
 run_deploy ""
 grep -qx 'build backend frontend' calls
 grep -q '^up .* --no-deps .* --wait .* backend frontend$' calls

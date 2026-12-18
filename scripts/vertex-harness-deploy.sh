@@ -51,14 +51,15 @@ fi
 runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
 # Read the effective settings through Compose, including .env overrides. Do
 # not load a secret mount on installations without an enrolled query host.
-VERTEX_PERSONAL_QUERY=$(docker compose "${runtime[@]}" config --format json | jq -er '
+runtime_config=$(docker compose "${runtime[@]}" config --format json)
+VERTEX_PERSONAL_QUERY=$(jq -er '
   .services.backend.environment
   | (.MULTICA_POISSON_RUNTIME_ID // "") as $id
   | (.MULTICA_POISSON_RUNTIME_KEY_FILE // "") as $file
   | if $id == "" and $file == "" then "disabled"
     elif $id != "" and $file == "/run/secrets/multica-poisson-runtime-key" then "enabled"
     else error("Incomplete personal query enrollment or unexpected key destination")
-    end')
+    end' <<<"$runtime_config")
 export VERTEX_PERSONAL_QUERY
 if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
   runtime+=(-f docker-compose.vertex-harness.personal.yml)
@@ -78,6 +79,23 @@ if grep -qx collab <<<"$enabled"; then
 fi
 
 if [[ -x scripts/build-report.sh ]]; then
+  # The report token is a backend setting: reuse it so the operator sets it
+  # once, and report to the local backend unless told otherwise.
+  if [[ -z ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
+    MULTICA_BUILD_REPORT_TOKEN=$(jq -r '.services.backend.environment.MULTICA_BUILD_REPORT_TOKEN // ""' <<<"$runtime_config")
+  fi
+  # The other report settings are client-side only, so Compose does not hand
+  # them to the backend; read them from .env unless the shell already set them.
+  for name in MULTICA_BUILD_REPORT_URL MULTICA_BUILD_WORKSPACE_ID MULTICA_BUILD_REPOSITORY_ID; do
+    if [[ -z ${!name:-} && -f .env ]]; then
+      printf -v "$name" '%s' "$(sed -n "s/^${name}=//p" .env | tail -n 1 | tr -d "\"'")"
+    fi
+  done
+  if [[ -n $MULTICA_BUILD_REPORT_TOKEN ]]; then
+    MULTICA_BUILD_REPORT_URL=${MULTICA_BUILD_REPORT_URL:-http://127.0.0.1:13080}
+  fi
+  export MULTICA_BUILD_REPORT_TOKEN MULTICA_BUILD_REPORT_URL MULTICA_BUILD_WORKSPACE_ID \
+    MULTICA_BUILD_REPOSITORY_ID
   report_output=$(MULTICA_BUILD_COMMIT_SHA="${MULTICA_BUILD_COMMIT_SHA:-$COMMIT}" \
     scripts/build-report.sh start || true)
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)

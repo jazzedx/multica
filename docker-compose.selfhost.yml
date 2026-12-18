@@ -288,6 +288,12 @@ services:
       FF_LOCAL_SEARCH_INDEX:
       FF_DASHBOARD_HISTORY_365D:
       FF_EXPERIENCE_FEEDBACK_V1:
+      # Workspace slug that collects every experience feedback; empty keeps
+      # the built-in default.
+      EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG: ${EXPERIENCE_FEEDBACK_HUB_WORKSPACE_SLUG:-}
+      # Shared token for scripts/build-report.sh. Unset disables the build
+      # report endpoints (503 build_report_disabled).
+      MULTICA_BUILD_REPORT_TOKEN: ${MULTICA_BUILD_REPORT_TOKEN:-}
       # Live co-editing for Workspace Docs, served by the optional collab
       # service below. Setting COLLAB_SECRET turns it on and points the API at
       # that service; enable the service with COMPOSE_PROFILES=collab.

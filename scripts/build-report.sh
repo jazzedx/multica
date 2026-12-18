@@ -127,6 +127,10 @@ cmd_start() {
     [[ $code == "409" ]] || break
   done
 
+  if [[ $code == "503" && $(json_string_field "$response_file" error) == "build_report_disabled" ]]; then
+    echo "build-report: the server has build reporting disabled; set MULTICA_BUILD_REPORT_TOKEN on the backend" >&2
+    return 0
+  fi
   if [[ $code != "201" && $code != "200" ]]; then
     echo "build-report: start failed with HTTP ${code}: $(trim_file "$response_file")" >&2
     return 0
