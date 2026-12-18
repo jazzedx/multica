@@ -97,6 +97,10 @@ export function FeedbackDetailSheet({
     setTab(initialTab);
     setEditing(false);
     setVerifyNote("");
+    // An unsent comment belongs to the feedback it was typed on; never carry
+    // it over to the next one.
+    setComment("");
+    setVerifyPassConfirmOpen(false);
     setDeclineConfirmOpen(false);
     editOnLoadRef.current = open && initialEditing;
   }, [refId, open, initialEditing, initialTab]);
