@@ -1,0 +1,2 @@
+-- Irreversible: the cleared tokens cannot be restored, and nothing reads the
+-- sources any more, so there is nothing to undo.
