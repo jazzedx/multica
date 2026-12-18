@@ -51,7 +51,7 @@ import {
 } from "../service-account/schema";
 import type { IssueWakeup, IssueWakeupInput, IssueWakeupSummaryRow, PausedWakeup, SystemWakeup, WakeupRun, WorkspaceSystemWakeup } from "../types/issue-wakeup";
 import type { WorkspaceWakeupPage, WorkspaceWakeupFilters } from "../types/issue-wakeup";
-import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema } from "./schemas";
+import { WorkspaceWakeupPageSchema, IssueWakeupSchema, IssueWakeupSummaryRowSchema, PausedWakeupSchema, SystemWakeupSchema, WakeupRunSchema, WorkspaceSystemWakeupSchema, PinProjectIssueResponseSchema, MoveProjectIssueResponseSchema } from "./schemas";
 import { archivedInboxQuery, type ArchivedInboxFilters } from "../inbox/filters";
 import type { ArchivedInboxPage, ArchivedInboxFacets } from "../types/inbox";
 import { parseQoderConnection, parseQoderCatalog, type QoderInput } from "../runtimes/qoder-schema";
@@ -2560,6 +2560,35 @@ export class ApiClient {
     return this.fetch(`/api/issues/${id}/move`, {
       method: "POST",
       body: JSON.stringify(data),
+    });
+  }
+
+  // Project-scoped task order. Pin/unpin return the new pinned rank (null
+  // when unpinned); move returns the issue's new manual rank.
+  async pinProjectIssue(projectId: string, issueId: string): Promise<{ pinned_rank: number | null }> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/issues/${issueId}/pin`, {
+      method: "POST",
+    });
+    return parseWithFallback(raw, PinProjectIssueResponseSchema, { pinned_rank: null }, {
+      endpoint: "POST /api/projects/:id/issues/:issueId/pin",
+    });
+  }
+
+  async unpinProjectIssue(projectId: string, issueId: string): Promise<void> {
+    await this.fetch(`/api/projects/${projectId}/issues/${issueId}/pin`, { method: "DELETE" });
+  }
+
+  async moveProjectIssue(
+    projectId: string,
+    issueId: string,
+    anchor: { before_issue_id?: string; after_issue_id?: string },
+  ): Promise<{ manual_rank: number | null }> {
+    const raw = await this.fetch<unknown>(`/api/projects/${projectId}/issues/${issueId}/move`, {
+      method: "POST",
+      body: JSON.stringify(anchor),
+    });
+    return parseWithFallback(raw, MoveProjectIssueResponseSchema, { manual_rank: null }, {
+      endpoint: "POST /api/projects/:id/issues/:issueId/move",
     });
   }
 

@@ -850,6 +850,9 @@ deleted_project_folders AS (
 deleted_workflow_reuse AS (
     DELETE FROM workflow_reuse WHERE workflow_reuse.workspace_id = $1
 ),
+deleted_project_issue_orders AS (
+    DELETE FROM project_issue_order WHERE project_issue_order.workspace_id = $1
+),
 deleted_experience_feedback_comments AS (
     DELETE FROM experience_feedback_comment WHERE experience_feedback_comment.workspace_id = $1
 ),

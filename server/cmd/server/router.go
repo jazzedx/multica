@@ -2900,6 +2900,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Post("/resources", h.CreateProjectResource)
 					r.Put("/resources/{resourceId}", h.UpdateProjectResource)
 					r.Delete("/resources/{resourceId}", h.DeleteProjectResource)
+					// Project-scoped task order: shared by every member, read by the
+					// project tree and the delivery board drill-down.
+					r.Post("/issues/{issueId}/pin", h.PinProjectIssue)
+					r.Delete("/issues/{issueId}/pin", h.UnpinProjectIssue)
+					r.Post("/issues/{issueId}/move", h.MoveProjectIssue)
 				})
 			})
 
