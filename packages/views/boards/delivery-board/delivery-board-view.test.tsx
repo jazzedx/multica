@@ -190,6 +190,22 @@ describe("DeliveryBoardView header sync", () => {
     expect(settled).toBeLessThanOrEqual(3);
   });
 
+  it("refreshes the risk list with a single request", async () => {
+    let header: BoardHeaderSyncState | null = null;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeliveryBoardView onHeaderSync={(next) => (header = next)} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(header).not.toBeNull());
+    await waitFor(() => expect(mocks.risks.calls).toBe(1));
+    await act(async () => {
+      await header!.onRefresh();
+    });
+    expect(mocks.risks.calls).toBe(2);
+  });
+
   it("tells the table when the risk list failed instead of passing no risks", async () => {
     mocks.risks.fail = true;
     const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });

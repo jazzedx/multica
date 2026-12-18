@@ -64,10 +64,7 @@ export function DeliveryBoardView({
   const workspace = useCurrentWorkspace();
   const workspaceName = workspace?.name ?? "";
   const { calendar, today, refresh: refreshDay } = useBoardDay();
-  // Memoed so its query key keeps its identity across renders: `handleRefresh`
-  // depends on that key, and the header-sync effect below depends on
-  // `handleRefresh`. A fresh key on every render would rebuild the refresh
-  // callback, push a new header state, re-render, and loop (React #185).
+  // Memoed so the options keep their identity across renders.
   const risksOptions = useMemo(
     () => deliveryRisksOptions(wsId, today, calendar.timeZone),
     [wsId, today, calendar.timeZone],
@@ -123,14 +120,15 @@ export function DeliveryBoardView({
     refreshDay();
     try {
       await Promise.all([
+        // The delivery prefix covers the risk list too; refetching its key
+        // again would cancel this fetch and send a second request.
         client.refetchQueries({ queryKey: deliveryKeys.all(wsId), type: "active" }),
-        client.refetchQueries({ queryKey: risksOptions.queryKey, type: "active" }),
         client.refetchQueries({ queryKey: collaborationOptions(wsId, 168).queryKey, type: "active" }),
       ]);
     } finally {
       setSyncing(false);
     }
-  }, [client, refreshDay, risksOptions.queryKey, wsId]);
+  }, [client, refreshDay, wsId]);
 
   useEffect(() => {
     if (!onHeaderSync) return;
