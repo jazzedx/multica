@@ -292,6 +292,38 @@ it("keeps follow-up uploads in their original workspace and refreshes after clos
   ]);
 });
 
+it("deletes an uploaded file whose bind the server rejects", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    requests.push(`${init.method ?? "GET"} ${path}`);
+    if (path.endsWith("/feedback/attachments")) {
+      return Response.json({ error: "cannot edit this feedback" }, { status: 403 });
+    }
+    if (path.startsWith("/api/attachments/")) return new Response(null, { status: 204 });
+    return attachmentResponse("new", "more.md");
+  });
+  renderDetail(true);
+  await pickFiles([new File(["note"], "more.md")]);
+  await waitFor(() => expect(requests).toContain("DELETE /api/attachments/new"));
+});
+
+it("keeps an uploaded file when the bind fails ambiguously", async () => {
+  const requests: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    requests.push(`${init.method ?? "GET"} ${path}`);
+    if (path.endsWith("/feedback/attachments")) {
+      return Response.json({ error: "boom" }, { status: 500 });
+    }
+    return attachmentResponse("new", "more.md");
+  });
+  const { invalidate } = renderDetail(true);
+  await pickFiles([new File(["note"], "more.md")]);
+  await waitFor(() => expect(invalidate).toHaveBeenCalled());
+  expect(requests.some((r) => r.startsWith("DELETE"))).toBe(false);
+});
+
 it("requires confirmation before deleting an uploaded file", async () => {
   const request = vi.fn(async () => new Response(null, { status: 204 }));
   vi.stubGlobal("fetch", request);

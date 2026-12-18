@@ -4,7 +4,7 @@ import { useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
-import { api } from "@multica/core/api";
+import { api, ApiError } from "@multica/core/api";
 import { refreshExperienceFeedback } from "@multica/core/experience-feedback/queries";
 import type { ExperienceFeedbackAttachment } from "@multica/core/experience-feedback/types";
 import { useFileUpload } from "@multica/core/hooks/use-file-upload";
@@ -26,6 +26,18 @@ import { toast } from "sonner";
 import { formatBytes } from "../common/format-bytes";
 import { useT } from "../i18n";
 
+// A 4xx answer means the server decided and did not bind the attachment.
+// Timeouts and rate limits are retryable, so they stay ambiguous.
+function isDefinitiveRejection(err: unknown): boolean {
+  return (
+    err instanceof ApiError &&
+    err.status >= 400 &&
+    err.status < 500 &&
+    err.status !== 408 &&
+    err.status !== 429
+  );
+}
+
 export function FeedbackDetailAttachments({
   workspaceId, feedbackId, canEdit, attachments,
 }: {
@@ -44,14 +56,21 @@ export function FeedbackDetailAttachments({
   const add = useMutation({
     mutationFn: async (files: File[]) => {
       for (const file of files) {
+        let uploadedId: string | undefined;
         try {
           const result = await upload(file, { workspaceId });
-          if (!result?.id || !await api.addExperienceFeedbackAttachment(workspaceId, feedbackId, result.id)) {
+          uploadedId = result?.id;
+          if (!uploadedId || !await api.addExperienceFeedbackAttachment(workspaceId, feedbackId, uploadedId)) {
             throw new Error("Missing attachment");
           }
-        } catch {
-          // A lost response may hide a successful bind. Re-read before
-          // offering removal and continue with the other selected files.
+        } catch (err) {
+          // A definitive rejection of the bind (e.g. 403 after a permission
+          // change, 404 after the feedback was deleted) leaves the uploaded
+          // file unbound for good, so delete it. A lost response or a server
+          // error may hide a successful bind: re-read instead of deleting.
+          if (uploadedId && isDefinitiveRejection(err)) {
+            await api.deleteAttachment(uploadedId, { workspaceId }).catch(() => {});
+          }
           toast.error(`${t(($) => $.feedback_board.upload_failed)} · ${file.name}`);
         }
       }
