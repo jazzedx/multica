@@ -6,11 +6,18 @@ import { checkRefs, summarize } from "./check-migration-numbers.mjs";
 
 const context = "Migration numbers vs latest main";
 
+// A PR pushed while the sweep runs is re-checked by its own pull_request job.
+export class HeadMovedError extends Error {
+  code = "PR_HEAD_MOVED";
+}
+
 // Only the trusted base branch runs code. A PR contributes a commit id and
 // a tree, never a checkout, a command line, or a URL for the job token.
-export async function sweep({ request, inspect, base, runUrl }) {
+export async function sweep({ request, inspect, base, runUrl, warn = (line) => console.log(line) }) {
   let checked = 0;
   let posted = 0;
+  let skipped = 0;
+  const failed = [];
   for (let page = 1; ; page++) {
     const pulls = await request(`pulls?state=open&limit=50&page=${page}`);
     if (!Array.isArray(pulls)) throw new Error("Invalid pull request list");
@@ -21,20 +28,29 @@ export async function sweep({ request, inspect, base, runUrl }) {
       if (!Number.isSafeInteger(pr.number) || pr.number <= 0 || !/^[a-f0-9]{40}$/.test(head)) {
         throw new Error("Invalid pull request identity");
       }
-      const result = inspect(pr.number, head);
-      if (!result?.added.length) continue;
-      checked++;
-      const state = result.collisions.length ? "failure" : "success";
-      const description = summarize(result.collisions, `origin/${base}`).slice(0, 140);
-      const { statuses } = await request(`commits/${head}/status`);
-      const current = (statuses ?? []).find((s) => s.context === context);
-      if (!current && state === "success") continue;
-      if (current?.state === state && current.description === description) continue;
-      await request(`statuses/${head}`, { state, context, description, target_url: runUrl });
-      posted++;
+      // One PR must not leave every later PR with a stale status.
+      try {
+        const result = inspect(pr.number, head);
+        if (!result?.added.length) continue;
+        checked++;
+        const state = result.collisions.length ? "failure" : "success";
+        const description = summarize(result.collisions, `origin/${base}`).slice(0, 140);
+        const { statuses } = await request(`commits/${head}/status`);
+        const current = (statuses ?? []).find((s) => s.context === context);
+        if (!current && state === "success") continue;
+        if (current?.state === state && current.description === description) continue;
+        await request(`statuses/${head}`, { state, context, description, target_url: runUrl });
+        posted++;
+      } catch (error) {
+        warn(`::warning::PR #${pr.number} skipped: ${error.message}`);
+        if (error?.code === "PR_HEAD_MOVED") skipped++;
+        else failed.push(pr.number);
+      }
     }
   }
-  return `Checked ${checked} open PR(s) adding migrations, posted ${posted} status change(s).`;
+  const message = `Checked ${checked} open PR(s) adding migrations, posted ${posted} status change(s), skipped ${skipped} updated PR(s).`;
+  if (failed.length) throw new Error(`${message} Could not check PR(s) ${failed.map((n) => `#${n}`).join(", ")}.`);
+  return message;
 }
 
 async function main() {
@@ -58,7 +74,7 @@ async function main() {
   function inspect(number, head) {
     const ref = `refs/remotes/pull/${number}`;
     git("fetch", "--no-tags", "--filter=blob:none", "origin", `+refs/pull/${number}/head:${ref}`);
-    if (git("rev-parse", ref) !== head) throw new Error(`PR #${number} changed during the check`);
+    if (git("rev-parse", ref) !== head) throw new HeadMovedError(`PR #${number} changed during the check`);
     if (!git("diff", "--name-only", "--no-renames", `${target}...${head}`, "--", "server/migrations/")) return;
     return checkRefs({ base: target, head });
   }
