@@ -332,7 +332,9 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version: "~1.27.4"
-          check-latest: true
+          # Keep the 25-minute browser job within budget on a pre-provisioned
+          # runner. The security scan still resolves the latest patch on every run.
+          check-latest: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
           cache: false
 
       # Restore only: backend-tests owns publishing this entry.
