@@ -820,6 +820,11 @@ func (s *Service) handleListMembers(ctx context.Context, cc *callContext, ws wor
 
 	matched := make([]map[string]any, 0, len(raw))
 	for _, m := range raw {
+		// The workspace service account cannot be assigned or mentioned as a
+		// person, and its synthetic email is internal.
+		if stringVal(m["kind"]) == "service" {
+			continue
+		}
 		if query != "" {
 			nameMatch := strings.Contains(strings.ToLower(stringVal(m["name"])), query)
 			emailMatch := strings.Contains(strings.ToLower(stringVal(m["email"])), query)

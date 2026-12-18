@@ -54,6 +54,14 @@ func TestListMembersFilteringPaginationAndLogging(t *testing.T) {
 			wantSummary:   "0 members",
 		},
 		{
+			name:          "workspace service account is not a member",
+			args:          map[string]any{"query": "service"},
+			wantCount:     0,
+			wantTotal:     0,
+			wantTruncated: false,
+			wantSummary:   "0 members",
+		},
+		{
 			name:          "limit truncates and reports total",
 			args:          map[string]any{"limit": 2},
 			wantCount:     2,
@@ -87,6 +95,7 @@ func TestListMembersFilteringPaginationAndLogging(t *testing.T) {
 						{"id": "row-1", "user_id": "user-1", "name": "Alice Smith", "email": "alice@example.test", "role": "owner", "project_ids": []string{"priv-1"}, "avatar_url": "https://cdn.example/a.png"},
 						{"id": "row-2", "user_id": "user-2", "name": "Bob Jones", "email": "bob@example.test", "role": "member"},
 						{"id": "row-3", "user_id": "user-3", "name": "Carol Guest", "email": "carol@example.test", "role": "guest", "project_ids": []string{"shared-1"}},
+						{"id": "row-4", "user_id": "user-svc", "name": "Self-hosted cloud · acme", "email": "svc-ws-1@service.multica.invalid", "role": "member", "kind": "service"},
 					})
 				}),
 				OnCallLogged: func(entry db.InsertMCPCallLogParams) {
