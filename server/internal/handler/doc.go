@@ -1265,8 +1265,11 @@ func (h *Handler) MoveDocFolder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// DeleteDocFolder removes an empty folder. Non-empty folders are refused so a
-// misclick can never take docs and their history with it.
+// DeleteDocFolder removes a folder together with every subfolder and doc
+// inside it. A workspace owner or admin may delete any subtree; a member may
+// only delete a subtree whose folders and docs they created (or an agent they
+// currently own created). Refusing when any descendant is not the caller's
+// keeps a shared folder from taking someone else's docs and history with it.
 func (h *Handler) DeleteDocFolder(w http.ResponseWriter, r *http.Request) {
 	userID, wsUUID, workspaceID, ok := h.docWorkspace(w, r)
 	if !ok {
@@ -1304,25 +1307,64 @@ func (h *Handler) DeleteDocFolder(w http.ResponseWriter, r *http.Request) {
 	if !h.requireDocFolderDeletionFor(w, r, folder) {
 		return
 	}
-	children, err := qtx.CountDocFolderChildren(ctx, db.CountDocFolderChildrenParams{WorkspaceID: wsUUID, FolderID: folderUUID})
+	subtreeFolders, err := qtx.ListDocFolderSubtreeFolders(ctx, db.ListDocFolderSubtreeFoldersParams{FolderID: folderUUID, WorkspaceID: wsUUID})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete folder")
 		return
 	}
-	if children > 0 {
-		writeErrorCode(w, http.StatusConflict, "folder_not_empty", "move or delete the folder's contents first")
-		return
-	}
-	if err := qtx.DeleteDocFolder(ctx, db.DeleteDocFolderParams{ID: folderUUID, WorkspaceID: wsUUID}); err != nil {
+	subtreeDocs, err := qtx.ListDocFolderSubtreeDocs(ctx, db.ListDocFolderSubtreeDocsParams{FolderID: folderUUID, WorkspaceID: wsUUID})
+	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete folder")
 		return
+	}
+	actorType, actorID := h.resolveActor(r, userID, workspaceID)
+	if folder.Visibility != docVisibilityPrivate {
+		member, ok := h.workspaceMember(w, r, workspaceID)
+		if !ok {
+			return
+		}
+		for _, sf := range subtreeFolders {
+			if sf.ID == folderUUID {
+				continue
+			}
+			if !h.canDeleteDocItem(r, wsUUID, actorID, member, folder.Visibility, folder.OwnerID, sf.CreatedByType, sf.CreatedByID) {
+				writeError(w, http.StatusForbidden, "folder contains items its creator, the creating agent's owner, or a workspace owner or admin must delete")
+				return
+			}
+		}
+		for _, sd := range subtreeDocs {
+			if !h.canDeleteDocItem(r, wsUUID, actorID, member, folder.Visibility, folder.OwnerID, sd.CreatedByType, sd.CreatedByID) {
+				writeError(w, http.StatusForbidden, "folder contains docs its creator, the creating agent's owner, or a workspace owner or admin must delete")
+				return
+			}
+		}
+	}
+	for _, sd := range subtreeDocs {
+		if err := qtx.DeleteDoc(ctx, db.DeleteDocParams{ID: sd.ID, WorkspaceID: wsUUID}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to delete folder")
+			return
+		}
+	}
+	for _, sf := range subtreeFolders {
+		if err := qtx.DeleteDocFolder(ctx, db.DeleteDocFolderParams{ID: sf.ID, WorkspaceID: wsUUID}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to delete folder")
+			return
+		}
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to delete folder")
 		return
 	}
-	actorType, actorID := h.resolveActor(r, userID, workspaceID)
-	h.publishDocEvent(protocol.EventDocFolderDeleted, workspaceID, actorType, actorID, folder.Visibility, folder.OwnerID, map[string]any{"folder_id": uuidToString(folderUUID)})
+	// Runs answering deleted docs' discussions have nothing left to answer.
+	for _, sd := range subtreeDocs {
+		if err := h.TaskService.CancelTasksForDoc(ctx, sd.ID); err != nil {
+			slog.Warn("delete folder: cancel doc runs failed", "doc_id", uuidToString(sd.ID), "error", err)
+		}
+		h.publishDocEvent(protocol.EventDocDeleted, workspaceID, actorType, actorID, folder.Visibility, folder.OwnerID, map[string]any{"doc_id": uuidToString(sd.ID)})
+	}
+	for _, sf := range subtreeFolders {
+		h.publishDocEvent(protocol.EventDocFolderDeleted, workspaceID, actorType, actorID, folder.Visibility, folder.OwnerID, map[string]any{"folder_id": uuidToString(sf.ID)})
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

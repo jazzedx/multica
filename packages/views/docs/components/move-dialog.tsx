@@ -65,9 +65,11 @@ function sameDestination(a: Destination, b: Destination): boolean {
 
 export function MoveDialog({
   target,
+  targets,
   onOpenChange,
 }: {
-  target: MoveTarget | null;
+  target?: MoveTarget | null;
+  targets?: MoveTarget[];
   onOpenChange: (open: boolean) => void;
 }) {
   const { t } = useT("docs");
@@ -77,6 +79,11 @@ export function MoveDialog({
   const moveFolder = useMoveDocFolder();
   const canReclaim = useCanReclaimDoc();
   const [selected, setSelected] = useState<Destination | undefined>(undefined);
+
+  const allTargets = useMemo(
+    () => targets ?? (target ? [target] : []),
+    [targets, target],
+  );
 
   const folders = useMemo(() => tree?.folders ?? [], [tree]);
   const workspaceRows = useMemo(
@@ -88,37 +95,42 @@ export function MoveDialog({
     [folders],
   );
 
-  const currentItem = useMemo(() => {
-    if (!target || !tree) return null;
-    return target.kind === "doc"
-      ? (tree.docs.find((d) => d.id === target.id) ?? null)
-      : (tree.folders.find((f) => f.id === target.id) ?? null);
-  }, [target, tree]);
+  const itemOf = (moveTarget: MoveTarget) => {
+    if (!tree) return null;
+    return moveTarget.kind === "doc"
+      ? (tree.docs.find((d) => d.id === moveTarget.id) ?? null)
+      : (tree.folders.find((f) => f.id === moveTarget.id) ?? null);
+  };
 
-  const current: Destination = useMemo(() => {
-    if (!currentItem || !target) {
-      return { folderId: null, visibility: "workspace" };
-    }
+  const currentOf = (moveTarget: MoveTarget): Destination => {
+    const item = itemOf(moveTarget);
+    if (!item) return { folderId: null, visibility: "workspace" };
     const vis: DocVisibility =
-      currentItem.visibility === "private" ? "private" : "workspace";
+      item.visibility === "private" ? "private" : "workspace";
     const parentId =
-      target.kind === "doc"
-        ? (currentItem as { folderId: string | null }).folderId
-        : (currentItem as { parentId: string | null }).parentId;
+      moveTarget.kind === "doc"
+        ? (item as { folderId: string | null }).folderId
+        : (item as { parentId: string | null }).parentId;
     return { folderId: parentId, visibility: vis };
-  }, [currentItem, target]);
+  };
+
+  const currents = allTargets.map((moveTarget) => currentOf(moveTarget));
 
   const canMoveToPrivate =
-    current.visibility === "private" ||
-    (currentItem ? canReclaim(currentItem) : false);
+    allTargets.length > 0 &&
+    allTargets.every((moveTarget) => {
+      const item = itemOf(moveTarget);
+      return !!item && (item.visibility === "private" || canReclaim(item));
+    });
 
   const allowed = (dest: Destination) => {
-    if (!target) return true;
+    if (allTargets.length === 0) return false;
     if (dest.visibility === "private" && !canMoveToPrivate) return false;
-    if (target.kind === "doc") return true;
-    return (
-      dest.folderId !== target.id &&
-      canMoveFolder(folders, target.id, dest.folderId)
+    return allTargets.every(
+      (moveTarget) =>
+        moveTarget.kind === "doc" ||
+        (dest.folderId !== moveTarget.id &&
+          canMoveFolder(folders, moveTarget.id, dest.folderId)),
     );
   };
 
@@ -127,32 +139,51 @@ export function MoveDialog({
     onOpenChange(false);
   };
 
-  const choice = selected ?? current;
-  const unchanged = selected === undefined || sameDestination(selected, current);
-  const visibilityChanges = choice.visibility !== current.visibility;
+  const firstCurrent = currents[0];
+  const allSameCurrent =
+    firstCurrent !== undefined &&
+    currents.every((current) => sameDestination(current, firstCurrent));
+  const choice = selected ?? (allSameCurrent ? firstCurrent : selected);
+  const unchanged =
+    choice === undefined ||
+    currents.every((current) => sameDestination(current, choice));
+  const visibilityChanges =
+    choice !== undefined &&
+    currents.some((current) => current.visibility !== choice.visibility);
 
   const submit = () => {
-    if (!target || unchanged) return close();
+    if (allTargets.length === 0 || choice === undefined || unchanged) return close();
     const moveFailedMessage = t(($) => $.errors.move);
-    const onError = (error: unknown) =>
+    const onFailure = (error: unknown) =>
       toast.error(
         error instanceof Error && error.message ? error.message : moveFailedMessage,
       );
-    const visibility = visibilityChanges ? choice.visibility : undefined;
-    const request =
-      target.kind === "doc"
+    const requests = allTargets.map((moveTarget, index) => {
+      const visibility =
+        choice.visibility !== currents[index]?.visibility ? choice.visibility : undefined;
+      return moveTarget.kind === "doc"
         ? moveDoc.mutateAsync({
-            id: target.id,
+            id: moveTarget.id,
             folderId: choice.folderId,
             visibility,
           })
         : moveFolder.mutateAsync({
-            id: target.id,
+            id: moveTarget.id,
             parentId: choice.folderId,
             visibility,
           });
+    });
     close();
-    void request.catch(onError);
+    if (requests.length === 1) {
+      void requests[0]!.catch(onFailure);
+      return;
+    }
+    void Promise.allSettled(requests).then((settled) => {
+      const failed = settled.filter((result) => result.status === "rejected");
+      if (failed.length > 0) {
+        onFailure((failed[0] as PromiseRejectedResult).reason);
+      }
+    });
   };
 
   const option = (
@@ -162,8 +193,9 @@ export function MoveDialog({
     depth = 0,
   ) => {
     const disabled = !allowed(dest);
-    const isCurrent = sameDestination(dest, current);
-    const isSelected = sameDestination(dest, choice);
+    const isCurrent =
+      currents.length > 0 && currents.every((cur) => sameDestination(dest, cur));
+    const isSelected = choice !== undefined && sameDestination(dest, choice);
     return (
       <button
         key={`${dest.visibility}:${dest.folderId ?? "root"}`}
@@ -193,19 +225,21 @@ export function MoveDialog({
 
   const confirmLabel = !visibilityChanges
     ? t(($) => $.move.confirm)
-    : choice.visibility === "workspace"
+    : choice?.visibility === "workspace"
       ? t(($) => $.move.confirm_publish)
       : t(($) => $.move.confirm_private);
 
   return (
     <Dialog
-      open={!!target}
+      open={allTargets.length > 0}
       onOpenChange={(open) => (open ? onOpenChange(true) : close())}
     >
       <DialogContent className="sm:max-w-md">
         <DialogHeader className="min-w-0 pr-8">
           <DialogTitle className="min-w-0 truncate">
-            {t(($) => $.move.title, { title: target?.title || t(($) => $.untitled) })}
+            {allTargets.length > 1
+              ? t(($) => $.bulk.move_title, { count: allTargets.length })
+              : t(($) => $.move.title, { title: target?.title || t(($) => $.untitled) })}
           </DialogTitle>
         </DialogHeader>
         <div
@@ -252,7 +286,7 @@ export function MoveDialog({
             </>
           )}
         </div>
-        {visibilityChanges && (
+        {visibilityChanges && choice && (
           <p className="text-caption text-muted-foreground">
             {choice.visibility === "workspace"
               ? t(($) => $.move.hint_publish)

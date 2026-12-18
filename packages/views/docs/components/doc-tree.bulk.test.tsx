@@ -1,0 +1,110 @@
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@multica/core/i18n/react";
+import { docKeys } from "@multica/core/docs";
+import { workspaceKeys } from "@multica/core/workspace/queries";
+import { DocTree } from "./doc-tree";
+import enDocs from "../../locales/en/docs.json";
+
+const apiMock = vi.hoisted(() => ({
+  listDocTree: vi.fn(),
+  listMembers: vi.fn(),
+  listAgents: vi.fn(),
+  deleteDoc: vi.fn(),
+  deleteDocFolder: vi.fn(),
+  moveDoc: vi.fn(),
+  moveDocFolder: vi.fn(),
+}));
+vi.mock("@multica/core/api", () => ({ api: apiMock }));
+vi.mock("@multica/core/hooks", async (original) => ({
+  ...await original<object>(), useWorkspaceId: () => "ws",
+}));
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (select: (s: { user: { id: string } }) => unknown) => select({ user: { id: "me" } }),
+}));
+vi.mock("@multica/core/paths", async (original) => ({
+  ...await original<object>(), useWorkspacePaths: () => ({
+    docs: () => "/docs", docDetail: (id: string) => `/docs/${id}`, docFolder: (id: string) => `/docs/folders/${id}`,
+  }),
+}));
+vi.mock("../../navigation", () => ({
+  useNavigation: () => ({ pathname: "/docs", push: vi.fn() }),
+  AppLink: ({ children, href }: { children: React.ReactNode; href: string }) => <a href={href}>{children}</a>,
+}));
+vi.mock("./use-prefetch-doc", () => ({ usePrefetchDoc: () => () => ({}), useWarmDocPage: () => undefined }));
+
+const tree = {
+  folders: [],
+  docs: [
+    { id: "one", title: "One", folderId: null, visibility: "workspace", createdByType: "member", createdById: "me", updatedAt: "2026-11-18T00:00:00Z" },
+    { id: "two", title: "Two", folderId: null, visibility: "workspace", createdByType: "member", createdById: "me", updatedAt: "2026-11-18T00:00:00Z" },
+    { id: "three", title: "Three", folderId: null, visibility: "workspace", createdByType: "member", createdById: "other", updatedAt: "2026-11-18T00:00:00Z" },
+  ],
+};
+let qc: QueryClient;
+beforeEach(() => {
+  vi.clearAllMocks();
+  apiMock.listDocTree.mockResolvedValue(tree);
+  apiMock.deleteDoc.mockResolvedValue(undefined);
+  apiMock.moveDoc.mockResolvedValue({});
+  qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(docKeys.tree("ws"), tree);
+  qc.setQueryData(workspaceKeys.agents("ws"), []);
+  qc.setQueryData(workspaceKeys.members("ws"), [{ user_id: "me", role: "admin" }]);
+});
+afterEach(() => { cleanup(); qc.clear(); });
+
+function mount() {
+  render(<QueryClientProvider client={qc}><I18nProvider locale="en" resources={{ en: { docs: enDocs } }}><DocTree /></I18nProvider></QueryClientProvider>);
+}
+
+function enterSelection() {
+  fireEvent.click(screen.getByRole("button", { name: "Select items" }));
+}
+
+it("batch deletes selected docs after confirmation", async () => {
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  expect(screen.getByText("2 selected")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(apiMock.deleteDoc).toHaveBeenCalledTimes(2));
+  expect(apiMock.deleteDoc).toHaveBeenCalledWith("one");
+  expect(apiMock.deleteDoc).toHaveBeenCalledWith("two");
+});
+
+it("keeps failed bulk-delete items selected", async () => {
+  apiMock.deleteDoc.mockImplementation((id: string) =>
+    id === "two" ? Promise.reject(new Error("forbidden")) : Promise.resolve(),
+  );
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(apiMock.deleteDoc).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByText("1 selected")).toBeTruthy());
+});
+
+it("moves multiple selected docs through the move dialog", async () => {
+  apiMock.moveDoc.mockResolvedValue({});
+  qc.setQueryData(docKeys.tree("ws"), {
+    ...tree,
+    folders: [{ id: "specs", title: "Specs", parentId: null, visibility: "workspace", ownerId: null, createdByType: "member", createdById: "me", createdAt: "", updatedAt: "" }],
+  });
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move to..." }));
+  expect(screen.getByRole("heading", { name: "Move 2 items" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("option", { name: "Specs" }));
+  fireEvent.click(screen.getByRole("button", { name: "Move" }));
+  await waitFor(() => expect(apiMock.moveDoc).toHaveBeenCalledTimes(2));
+  expect(apiMock.moveDoc).toHaveBeenCalledWith("one", "specs");
+  expect(apiMock.moveDoc).toHaveBeenCalledWith("two", "specs");
+});
