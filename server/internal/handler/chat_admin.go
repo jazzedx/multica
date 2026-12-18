@@ -84,6 +84,7 @@ type AdminChatSessionListResponse struct {
 	Offset   int                        `json:"offset"`
 	// UserCounts is the per-user facet for the dropdown; empty when the facet
 	// query failed, which leaves the filter usable and only loses the counts.
+	// Only the first page (offset 0) carries it.
 	UserCounts []AdminChatUserCount `json:"user_counts"`
 }
 
@@ -153,7 +154,11 @@ func (h *Handler) ListAdminChatSessions(w http.ResponseWriter, r *http.Request) 
 		}
 		resp.Sessions = append(resp.Sessions, session)
 	}
-	resp.UserCounts = h.adminChatUserCounts(r, workspaceID, filter)
+	// The facet describes the whole filter, not a page, and repeats the full
+	// keyword scan; clients read it from the first page, so later pages skip it.
+	if filter.offset == 0 {
+		resp.UserCounts = h.adminChatUserCounts(r, workspaceID, filter)
+	}
 	writeJSON(w, http.StatusOK, resp)
 }
 

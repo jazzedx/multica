@@ -66,16 +66,12 @@ WHERE cs.workspace_id = sqlc.arg('workspace_id')::uuid
        OR COALESCE(lm.created_at, cs.updated_at) >= sqlc.narg('from_time')::timestamptz)
   AND (sqlc.narg('to_time')::timestamptz IS NULL
        OR COALESCE(lm.created_at, cs.updated_at) <= sqlc.narg('to_time')::timestamptz)
+  -- The match lateral already finds the first body hit, so it doubles as
+  -- the keyword filter; a separate EXISTS would scan the bodies again.
   AND (
     sqlc.narg('search_pattern')::text IS NULL
     OR cs.title ILIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-    OR EXISTS (
-      SELECT 1
-        FROM chat_message hit
-       WHERE hit.chat_session_id = cs.id
-         AND hit.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
-         AND hit.content ILIKE sqlc.narg('search_pattern')::text ESCAPE '\'
-    )
+    OR match.created_at IS NOT NULL
   )
 ORDER BY COALESCE(lm.created_at, cs.updated_at) DESC, cs.id DESC
 LIMIT sqlc.arg('page_limit')::int OFFSET sqlc.arg('page_offset')::int;

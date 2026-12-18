@@ -244,16 +244,12 @@ WHERE cs.workspace_id = $2::uuid
        OR COALESCE(lm.created_at, cs.updated_at) >= $4::timestamptz)
   AND ($5::timestamptz IS NULL
        OR COALESCE(lm.created_at, cs.updated_at) <= $5::timestamptz)
+  -- The match lateral already finds the first body hit, so it doubles as
+  -- the keyword filter; a separate EXISTS would scan the bodies again.
   AND (
     $1::text IS NULL
     OR cs.title ILIKE $1::text ESCAPE '\'
-    OR EXISTS (
-      SELECT 1
-        FROM chat_message hit
-       WHERE hit.chat_session_id = cs.id
-         AND hit.message_kind NOT IN ('channel_command', 'onboarding_kickoff')
-         AND hit.content ILIKE $1::text ESCAPE '\'
-    )
+    OR match.created_at IS NOT NULL
   )
 ORDER BY COALESCE(lm.created_at, cs.updated_at) DESC, cs.id DESC
 LIMIT $7::int OFFSET $6::int

@@ -256,6 +256,51 @@ func TestListAdminChatSessions_UserCountsFacet(t *testing.T) {
 	}
 }
 
+// TestListAdminChatSessions_KeywordPagingAndFacet pins the keyword filter
+// after it was folded into the match lateral: title hits, body hits and
+// non-hits stay where they were, and only the first page carries the facet.
+func TestListAdminChatSessions_KeywordPagingAndFacet(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	f := newAdminChatFixture(t)
+	titleOnly := dbfx.ChatSession(t, f.agentID, testutil.Cols{"title": "Quarterly zebra review"})
+	insertAdminChatMessage(t, titleOnly, "user", "Nothing to see in the body.")
+	bodyOnly := dbfx.ChatSession(t, f.agentID, testutil.Cols{"title": "Unrelated title"})
+	insertAdminChatMessage(t, bodyOnly, "user", "first message")
+	insertAdminChatMessage(t, bodyOnly, "assistant", "The ZEBRA crossing is closed.")
+
+	hits := f.sessionsByID(f.list(t, url.Values{"q": {"zebra"}}))
+	if _, ok := hits[titleOnly]; !ok {
+		t.Fatal("a title-only match must be listed")
+	}
+	body, ok := hits[bodyOnly]
+	if !ok {
+		t.Fatal("a body-only match must be listed")
+	}
+	if body.MatchSnippet == nil || body.MatchRole != "assistant" {
+		t.Fatalf("a body match must carry its snippet and role, got %+v", body)
+	}
+	if _, ok := hits[f.ownerSession]; ok {
+		t.Fatal("a non-matching session must not be listed")
+	}
+
+	first := f.list(t, url.Values{"q": {"zebra"}, "limit": {"1"}})
+	if len(first.Sessions) != 1 || first.Total < 2 {
+		t.Fatalf("expected one row of a larger total, got %d rows of %d", len(first.Sessions), first.Total)
+	}
+	if len(first.UserCounts) == 0 {
+		t.Fatal("the first page must carry the user facet")
+	}
+	second := f.list(t, url.Values{"q": {"zebra"}, "limit": {"1"}, "offset": {"1"}})
+	if len(second.Sessions) != 1 || second.Sessions[0].ID == first.Sessions[0].ID {
+		t.Fatalf("the second page must hold the next row, got %+v", second.Sessions)
+	}
+	if len(second.UserCounts) != 0 {
+		t.Fatalf("later pages must skip the facet, got %d entries", len(second.UserCounts))
+	}
+}
+
 // TestListAdminChatSessions_RejectsPlainMember keeps the surface admin-only.
 func TestListAdminChatSessions_RejectsPlainMember(t *testing.T) {
 	if testHandler == nil {
