@@ -52,7 +52,10 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 				return poissonRun{}, false
 			}
 			runtime, err := h.Queries.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: task.RuntimeID, WorkspaceID: ws})
-			if err != nil || !h.squadDefinitionClaimAllowed(ctx, task, agent, runtime.OwnerID) {
+			if err != nil {
+				return poissonRun{}, false
+			}
+			if _, ok := h.squadDefinitionClaimAllowed(ctx, task, agent, runtime.OwnerID); !ok {
 				return poissonRun{}, false
 			}
 		} else if task.AgentID == leader || task.OriginatorSource.String != "delegation" {

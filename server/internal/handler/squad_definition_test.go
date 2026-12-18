@@ -105,11 +105,18 @@ func TestSquadSharedDefinition(t *testing.T) {
 		t.Fatalf("second member queue: %v, %d", err, count)
 	}
 	task, err := h.Queries.GetAgentTask(ctx, parseUUID(id))
-	if err != nil || !h.squadDefinitionClaimAllowed(ctx, task, triggers[0].Agent, parseUUID(testUserID)) || h.squadDefinitionClaimAllowed(ctx, task, triggers[0].Agent, parseUUID(author)) {
+	claimAllowed := func(runtimeOwner string) bool {
+		got, ok := h.squadDefinitionClaimAllowed(ctx, task, triggers[0].Agent, parseUUID(runtimeOwner))
+		if ok && uuidToString(got.ID) != source {
+			t.Fatalf("claim resolved definition %s, want %s", uuidToString(got.ID), source)
+		}
+		return ok
+	}
+	if err != nil || !claimAllowed(testUserID) || claimAllowed(author) {
 		t.Fatal("claim owner mismatch")
 	}
 	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", source)
-	if h.squadDefinitionClaimAllowed(ctx, task, triggers[0].Agent, parseUUID(testUserID)) {
+	if claimAllowed(testUserID) {
 		t.Fatal("revoked definition accepted")
 	}
 	if bad, _ := resolve(testUserID); len(bad) != 0 {

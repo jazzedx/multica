@@ -94,25 +94,39 @@ func (h *Handler) personalSquadAgent(ctx context.Context, source db.Agent, user 
 	return worker, err == nil && runtime.OwnerID == user, err
 }
 
-func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.AgentTaskQueue, agent db.Agent, runtimeOwner pgtype.UUID) bool {
+// squadDefinitionClaimAllowed reports whether the task may run the shared
+// definition on this runtime, and returns that definition. runtimeOwner is the
+// owner of task.RuntimeID as the caller already resolved it.
+func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.AgentTaskQueue, agent db.Agent, runtimeOwner pgtype.UUID) (db.Agent, bool) {
 	user := task.OriginatorUserID
-	if !user.Valid || user != runtimeOwner || user != agent.OwnerID || task.RuntimeID != agent.RuntimeID {
-		return false
+	if !user.Valid || user != runtimeOwner || user != agent.OwnerID || !agent.RuntimeID.Valid || task.RuntimeID != agent.RuntimeID {
+		return db.Agent{}, false
 	}
 	source, ok := h.sharedDefinition(ctx, agent)
-	if !ok || source.ID != service.SquadDefinitionSource(task) || !h.canUseSquadDefinition(ctx, source, user) {
-		return false
+	// For a personal copy sharedDefinition already applied the definition
+	// grant to its owner; the owner running their own definition gets the
+	// sharing checks here.
+	if !ok || source.ID != service.SquadDefinitionSource(task) || (!agent.DefinitionSourceID.Valid && !h.canUseSquadDefinition(ctx, source, user)) {
+		return db.Agent{}, false
 	}
 	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: task.SquadID, WorkspaceID: agent.WorkspaceID})
 	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
-		return false
+		return db.Agent{}, false
 	}
 	shared, err := h.Queries.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: agent.WorkspaceID, MemberID: source.ID})
 	if err != nil || !shared {
-		return false
+		return db.Agent{}, false
 	}
-	current, ok, err := h.personalSquadAgent(ctx, source, user)
-	return err == nil && ok && current.ID == agent.ID && current.RuntimeID == task.RuntimeID
+	// personalSquadAgent without its runtime lookup: the runtime is the
+	// caller's, already known to belong to user. The owner's own definition
+	// is its own executor; a copy must be the owner's only active one.
+	if agent.DefinitionSourceID.Valid {
+		copies, err := h.Queries.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{OwnerID: user, WorkspaceID: source.WorkspaceID, SourceID: source.ID})
+		if err != nil || len(copies) != 1 || copies[0].ID != agent.ID || copies[0].PermissionMode != "private" || copies[0].RuntimeID != task.RuntimeID {
+			return db.Agent{}, false
+		}
+	}
+	return source, true
 }
 
 type definitionSetup struct {
