@@ -980,6 +980,32 @@ export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status"
   return status === "" || status === "待处理" || status === "处理中";
 }
 
+export interface MaterialTypeGroup {
+  type: MaterialType;
+  materials: KnowledgeBaseMaterial[];
+}
+
+/**
+ * Groups materials into the canonical MATERIAL_TYPES order for the sidebar
+ * tree; unknown or empty types fall into 其他 and empty groups are omitted.
+ */
+export function groupResearchMaterials(
+  materials: readonly KnowledgeBaseMaterial[],
+): MaterialTypeGroup[] {
+  const buckets = new Map<MaterialType, KnowledgeBaseMaterial[]>();
+  for (const material of materials) {
+    const raw = material.materialType.trim();
+    const type = (MATERIAL_TYPES as readonly string[]).includes(raw) ? (raw as MaterialType) : "其他";
+    const bucket = buckets.get(type);
+    if (bucket) bucket.push(material);
+    else buckets.set(type, [material]);
+  }
+  return MATERIAL_TYPES.flatMap((type) => {
+    const group = buckets.get(type);
+    return group && group.length > 0 ? [{ type, materials: group }] : [];
+  });
+}
+
 export type ResearchMaterialFilter = "all" | "pending";
 
 /** Materials visible for the current sidebar filter and search query. */

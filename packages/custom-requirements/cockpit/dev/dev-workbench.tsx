@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { paths } from "@multica/core/paths";
 import { childIssuesOptions, issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
@@ -109,6 +109,25 @@ export function DevWorkbench({
   );
   const [bucket, setBucket] = useState<DeliveryBucket>("ready");
   const [directInputNotice, setDirectInputNotice] = useState<string | null>(null);
+  const [wishLinkedId, setWishLinkedId] = useState<string | null>(() => selected?.id ?? null);
+
+  useEffect(() => {
+    setWishLinkedId(selected?.id ?? null);
+  }, [selected?.id]);
+
+  const wishLinked = useMemo(() => {
+    if (!wishLinkedId) return null;
+    return (
+      requirements.find((row) => row.id === wishLinkedId) ??
+      (selected?.id === wishLinkedId ? selected : null)
+    );
+  }, [wishLinkedId, requirements, selected]);
+
+  const selectWishRequirement = (requirementId: string) => {
+    const next = requirementId || null;
+    setWishLinkedId(next);
+    onSelectRequirement(next ?? "");
+  };
 
   const openHref = (href: string | undefined) => {
     if (href && navigation) navigation.push(href);
@@ -180,17 +199,22 @@ export function DevWorkbench({
             onSelectRequirement={onSelectRequirement}
             onChanged={onChanged}
             onOpenCollab={() => setZone("collab")}
+            onOpenWish={() => setZone("blueprint")}
           />
         ) : zone === "collab" ? (
           <CollabZone selected={selected} />
         ) : zone === "blueprint" ? (
           <BlueprintZone
             project={project}
-            selected={selected}
+            requirements={requirements}
+            linked={wishLinked}
             contracts={contracts}
-            requirementContext={requirementContext}
+            requirementContext={
+              wishLinked && selected?.id === wishLinked.id ? requirementContext : null
+            }
             bridge={bridge}
             omac={omac}
+            onSelectRequirement={selectWishRequirement}
           />
         ) : (
           <ReleaseZone
@@ -386,6 +410,7 @@ function DeliveryZone({
   onSelectRequirement,
   onChanged,
   onOpenCollab,
+  onOpenWish,
 }: {
   wsId: string;
   projectId: string;
@@ -401,6 +426,7 @@ function DeliveryZone({
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenCollab: () => void;
+  onOpenWish: () => void;
 }) {
   const groups = useMemo(() => groupDeliveryRequirements(requirements), [requirements]);
   const [formOpen, setFormOpen] = useState(initialFormOpen);
@@ -540,6 +566,7 @@ function DeliveryZone({
           properties={properties}
           onChanged={onChanged}
           onOpenCollab={onOpenCollab}
+          onOpenWish={onOpenWish}
         />
       ) : (
         <p className="text-caption text-muted-foreground">{DEV_COPY.noSelectedHint}</p>
@@ -663,6 +690,7 @@ function SelectedRequirementView({
   properties,
   onChanged,
   onOpenCollab,
+  onOpenWish,
 }: {
   wsId: string;
   requirement: WorkbenchRequirement;
@@ -670,6 +698,7 @@ function SelectedRequirementView({
   properties: readonly IssueProperty[];
   onChanged: () => void;
   onOpenCollab: () => void;
+  onOpenWish: () => void;
 }) {
   const issueId = requirement.issueId ?? requirement.id;
   const children = useQuery({
@@ -715,6 +744,14 @@ function SelectedRequirementView({
           onClick={onOpenCollab}
         >
           {DEV_COPY.openDelivery}
+        </Button>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={onOpenWish}
+        >
+          {DEV_COPY.openWish}
         </Button>
       </div>
 
@@ -1069,27 +1106,33 @@ function UpgradeToStandardButton({
 
 function BlueprintZone({
   project,
-  selected,
+  requirements,
+  linked,
   contracts,
   requirementContext,
   bridge,
   omac,
+  onSelectRequirement,
 }: {
   project: Project;
-  selected: WorkbenchRequirement | null;
+  requirements: readonly WorkbenchRequirement[];
+  linked: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   requirementContext: OmacRequirementContext | null;
   bridge: OmacBridge;
   omac: OmacBridgeStateHandle;
+  onSelectRequirement: (requirementId: string) => void;
 }) {
-  if (!selected) {
-    return (
-      <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-body text-muted-foreground">
-        {DEV_COPY.blueprintsNoSelected}
-      </div>
-    );
-  }
-  const linkedCount = linkedContractsForRequirement(selected, contracts).length;
+  const linkedCount = linked
+    ? linkedContractsForRequirement(linked, contracts).length
+    : 0;
+  const options = useMemo(
+    () =>
+      linked && !requirements.some((row) => row.id === linked.id)
+        ? [linked, ...requirements]
+        : requirements,
+    [linked, requirements],
+  );
   const connectionLabel =
     omac.connection === "connected"
       ? DEV_COPY.bridgeConnected
@@ -1105,15 +1148,38 @@ function BlueprintZone({
       </div>
 
       <div className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-card px-4 py-3">
-        <Badge variant="secondary" className="shrink-0">
-          {DEV_COPY.linkedRequirementChip(selected.id)}
-        </Badge>
-        <span className="min-w-0 flex-1 truncate text-label font-medium">{selected.title}</span>
-        {linkedCount > 0 ? (
-          <Badge variant="outline" className="shrink-0">
-            {DEV_COPY.linkedContractsCount(linkedCount)}
-          </Badge>
-        ) : null}
+        <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <select
+            aria-label={DEV_COPY.wishRequirementLabel}
+            value={linked?.id ?? ""}
+            onChange={(event) => onSelectRequirement(event.target.value)}
+            className="h-8 max-w-56 min-w-0 truncate rounded-md border bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <option value="">{DEV_COPY.wishRequirementDirect}</option>
+            {options.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.id} {row.title}
+              </option>
+            ))}
+          </select>
+        </label>
+        {linked ? (
+          <>
+            <Badge variant="secondary" className="shrink-0">
+              {DEV_COPY.linkedRequirementChip(linked.id)}
+            </Badge>
+            <span className="min-w-0 flex-1 truncate text-label font-medium">{linked.title}</span>
+            {linkedCount > 0 ? (
+              <Badge variant="outline" className="shrink-0">
+                {DEV_COPY.linkedContractsCount(linkedCount)}
+              </Badge>
+            ) : null}
+          </>
+        ) : (
+          <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">
+            {DEV_COPY.directWishHint}
+          </span>
+        )}
         <Badge
           variant={omac.connection === "error" ? "destructive" : "outline"}
           className="shrink-0"
@@ -1143,17 +1209,13 @@ function BlueprintZone({
 
       <div className="flex h-[560px] min-h-[420px] shrink-0 flex-col overflow-hidden rounded-xl border bg-background">
         <OmacWorkspace
-          key={selected.id}
+          key={linked?.id ?? "direct"}
           bridge={bridge}
           state={omac.state}
           onState={omac.setState}
-          initialParentIssueId={selected.issueId ?? selected.id}
-          projectId={selected.projectId ?? project.id}
-          requirementContext={requirementContext}
-          linkedRequirement={{
-            id: selected.id,
-            label: `${selected.id} ${selected.title}`,
-          }}
+          initialParentIssueId={linked ? (linked.issueId ?? linked.id) : undefined}
+          projectId={linked?.projectId ?? project.id}
+          requirementContext={linked ? requirementContext : null}
         />
       </div>
     </div>

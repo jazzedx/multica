@@ -10,7 +10,7 @@ import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issu
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { IssuePriority, Project } from "@multica/core/types";
+import type { CreateDocRequest, IssuePriority, Project } from "@multica/core/types";
 import {
   AlertCircle,
   AlertTriangle,
@@ -91,6 +91,7 @@ import {
   evidenceForEntry,
   filterResearchMaterials,
   flowStepsForEntry,
+  groupResearchMaterials,
   hasKnowledgeEntry,
   isLockedEntry,
   isMaterialExtracted,
@@ -228,6 +229,17 @@ function errorText(error: unknown): string {
 
 function oversizedFileName(files: File[]): string | null {
   return files.find((file) => file.size > MAX_FILE_SIZE)?.name ?? null;
+}
+
+function clipboardFiles(data: DataTransfer | null): File[] {
+  if (!data) return [];
+  const direct = Array.from(data.files ?? []);
+  if (direct.length > 0) return direct;
+  const items = Array.from(data.items ?? []);
+  return items
+    .filter((item) => item.kind === "file")
+    .map((item) => item.getAsFile())
+    .filter((file): file is File => Boolean(file));
 }
 
 function focusRing() {
@@ -987,7 +999,8 @@ export function ResearchWorkbench({
       {knowledgeGate(
         <div
           data-research-layout
-          className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          data-workbench-grid
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1017,15 +1030,15 @@ export function ResearchWorkbench({
               <div
                 id="research-deliver-panel"
                 hidden={!deliverOpen}
-                className="grid gap-2 rounded-lg border bg-background p-2"
+                className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border bg-background p-2"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <h4 className="text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
+                <div className="flex min-w-0 items-center justify-between gap-2">
+                  <h4 className="min-w-0 flex-1 break-words text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
                   <button
                     type="button"
                     aria-label={RESEARCH_COPY.deliverClose}
                     onClick={() => setDeliverOpen(false)}
-                    className={cn("rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
+                    className={cn("shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
                   >
                     <X className="size-3.5" aria-hidden="true" />
                   </button>
@@ -1046,8 +1059,8 @@ export function ResearchWorkbench({
           />
 
           {canvasMode === "deliverable" ? (
-            <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto pr-0.5">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+            <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <ResearchDeliverablePanel
                 project={project}
                 catalog={catalog!}
@@ -1055,8 +1068,8 @@ export function ResearchWorkbench({
               />
             </div>
           ) : canvasMode === "output" ? (
-            <div className="grid min-h-0 min-w-0 gap-3 overflow-y-auto pr-0.5">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
+            <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
+              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
                 wsId={wsId}
                 project={project}
@@ -1134,6 +1147,7 @@ export function ResearchWorkbench({
             resolvedContext={resolvedContext}
             onRemoveContextMaterial={removeContextMaterial}
             onAddContextMaterial={addContextMaterial}
+            onMaterialCreated={handleMaterialCreated}
             refreshKnowledgeBase={knowledgeBase.refresh}
             onOpenEvidenceMaterial={openEvidenceMaterial}
             onOpenEvidenceCitation={openEvidenceCitation}
@@ -1217,19 +1231,26 @@ function NavTree({
   onOpenDeliver: () => void;
   deliverPanel: React.ReactNode;
 }) {
+  const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const query = navQuery.trim();
   const pendingMaterialsCount = catalog.materials.filter((material) =>
     isPendingMaterial(material),
   ).length;
   const materials = filterResearchMaterials(catalog.materials, materialFilter, navQuery);
-  const visibleMaterialIds = materials.map((material) => material.materialId).filter(Boolean);
+  const groups = groupResearchMaterials(materials);
+  // Searching keeps every matching group expanded so hits stay visible.
+  const effectiveCollapsed = query ? {} : collapsedGroups;
+  const visibleMaterials = groups
+    .filter((group) => !effectiveCollapsed[group.type])
+    .flatMap((group) => group.materials);
+  const visibleMaterialIds = visibleMaterials.map((material) => material.materialId).filter(Boolean);
   const selectedVisibleCount = visibleMaterialIds.filter((materialId) =>
     selectedMaterialIds.includes(materialId),
   ).length;
   const allVisibleSelected =
     visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
-  const visibleUnextractedIds = materials
+  const visibleUnextractedIds = visibleMaterials
     .filter((material) => !isMaterialExtracted(material, catalog))
     .map((material) => material.materialId)
     .filter(Boolean);
@@ -1240,7 +1261,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1262,10 +1283,10 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.navEvidenceTitle}
-          <Badge variant="outline" className="ml-auto tabular-nums">{stats.materials}</Badge>
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
+        <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
+          <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
             <button
               type="button"
@@ -1284,35 +1305,39 @@ function NavTree({
             </button>
           ) : null}
         </h3>
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
-        {deliverPanel}
-        <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
-          {[
-            { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
-            { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
-          ].map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              data-material-filter={item.key}
-              aria-pressed={materialFilter === item.key}
-              onClick={() => onMaterialFilter(item.key)}
-              className={cn(
-                "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
-                focusRing(),
-                materialFilter === item.key
-                  ? "bg-surface font-medium text-foreground shadow-sm"
-                  : "text-muted-foreground",
-              )}
-            >
-              {item.label}
-              <span className="ml-1 tabular-nums opacity-70">{item.count}</span>
-            </button>
-          ))}
-        </div>
         {catalog.materials.length > 0 ? (
-          <div className="grid gap-1 rounded-md border bg-background/60 px-2 py-1.5">
-            <div className="flex flex-wrap items-center gap-1.5">
+          <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
+        ) : null}
+        {deliverPanel}
+        {catalog.materials.length > 0 ? (
+          <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
+            {[
+              { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
+              { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
+            ].map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                data-material-filter={item.key}
+                aria-pressed={materialFilter === item.key}
+                onClick={() => onMaterialFilter(item.key)}
+                className={cn(
+                  "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
+                  focusRing(),
+                  materialFilter === item.key
+                    ? "bg-surface font-medium text-foreground shadow-sm"
+                    : "text-muted-foreground",
+                )}
+              >
+                {item.label}
+                <span className="ml-1 tabular-nums opacity-70">{item.count}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
+        {catalog.materials.length > 0 ? (
+          <div className="grid min-w-0 grid-cols-1 gap-1 rounded-md border bg-background/60 px-2 py-1.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
               <div className="flex items-center gap-1.5">
                 <Checkbox
                   id="research-material-select-all"
@@ -1344,89 +1369,136 @@ function NavTree({
                 </span>
               ) : null}
             </div>
-            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
+            <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
           </div>
         ) : null}
-        <ul className="grid gap-0.5">
-          {materials.length === 0 ? (
-            <li className="text-caption text-muted-foreground">
-              {catalog.materials.length === 0
-                ? RESEARCH_COPY.navMaterialsEmpty
-                : materialFilter === "pending" && !query
-                  ? RESEARCH_COPY.navPendingMaterialsEmpty
-                  : RESEARCH_COPY.materialEmpty}
-            </li>
-          ) : (
-            materials.map((material) => {
-              const active = focusMaterialId === material.materialId && canvasMode === "research";
-              const pending = isPendingMaterial(material);
-              const extracted = isMaterialExtracted(material, catalog);
-              const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
+        {catalog.materials.length === 0 ? (
+          <p data-materials-empty className="text-caption text-muted-foreground">
+            {RESEARCH_COPY.navMaterialsEmpty}
+          </p>
+        ) : groups.length === 0 ? (
+          <p data-materials-empty className="text-caption text-muted-foreground">
+            {materialFilter === "pending" && !query
+              ? RESEARCH_COPY.navPendingMaterialsEmpty
+              : RESEARCH_COPY.materialEmpty}
+          </p>
+        ) : (
+          <div role="tree" aria-label={RESEARCH_COPY.materialTypeGroupsLabel} className="grid gap-1">
+            {groups.map((group) => {
+              const expanded = !effectiveCollapsed[group.type];
+              const listId = `research-material-group-${group.type}`;
               return (
-                <li key={material.docId ?? material.materialId}>
-                  <div className="flex min-w-0 items-start gap-1">
-                    <Checkbox
-                      className="ml-1 mt-1.5"
-                      checked={selected}
-                      disabled={!material.materialId}
-                      onCheckedChange={(checked) =>
-                        onToggleMaterialSelection(material.materialId, checked === true)
-                      }
-                      aria-label={RESEARCH_COPY.materialSelectLabel(
-                        material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                <div
+                  key={group.type}
+                  role="group"
+                  aria-label={`${group.type}（${group.materials.length}）`}
+                  className="grid gap-0.5"
+                >
+                  <button
+                    type="button"
+                    data-material-group={group.type}
+                    aria-expanded={expanded}
+                    aria-controls={listId}
+                    onClick={() =>
+                      setCollapsedGroups((current) => ({
+                        ...current,
+                        [group.type]: !current[group.type],
+                      }))
+                    }
+                    className={cn(navRowClass, focusRing(), "justify-between")}
+                  >
+                    <span className="flex min-w-0 items-center gap-1">
+                      {expanded ? (
+                        <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        <ChevronRight className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       )}
-                    />
-                    <button
-                      type="button"
-                      data-material={material.materialId}
-                      aria-pressed={active}
-                      onClick={() => onSelectMaterial(material)}
-                      className={cn(navRowClass, "min-w-0 flex-1 items-start", active && navRowActive)}
+                      <span className="truncate font-medium">{group.type}</span>
+                    </span>
+                    <span
+                      data-material-group-count
+                      className="shrink-0 tabular-nums text-caption text-muted-foreground"
                     >
-                      <span className="min-w-0 flex-1">
-                        <span className="block truncate">
-                          <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                          {material.name || RESEARCH_COPY.navMaterialUntitled}
-                        </span>
-                        <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                          <Badge
-                            variant="outline"
-                            data-extraction-state={extracted ? "extracted" : "unextracted"}
-                            className={cn(
-                              "shrink-0",
-                              extracted
-                                ? "border-success/30 bg-success/10 text-success"
-                                : "border-info/30 bg-info/10 text-info",
-                            )}
-                          >
-                            {extracted ? (
-                              <Check className="size-3" aria-hidden="true" />
-                            ) : (
-                              <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
-                            )}
-                            {extracted
-                              ? RESEARCH_COPY.materialExtractedBadge
-                              : RESEARCH_COPY.materialUnextractedBadge}
-                          </Badge>
-                          {pending ? (
-                            <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
-                          ) : null}
-                        </span>
-                      </span>
-                    </button>
-                  </div>
-                </li>
+                      {group.materials.length}
+                    </span>
+                  </button>
+                  {expanded ? (
+                    <ul id={listId} role="group" aria-label={group.type} className="grid gap-0.5 pl-2">
+                      {group.materials.map((material) => {
+                        const active = focusMaterialId === material.materialId && canvasMode === "research";
+                        const pending = isPendingMaterial(material);
+                        const extracted = isMaterialExtracted(material, catalog);
+                        const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
+                        return (
+                          <li key={material.docId ?? material.materialId}>
+                            <div className="flex min-w-0 items-start gap-1">
+                              <Checkbox
+                                className="ml-1 mt-1.5"
+                                checked={selected}
+                                disabled={!material.materialId}
+                                onCheckedChange={(checked) =>
+                                  onToggleMaterialSelection(material.materialId, checked === true)
+                                }
+                                aria-label={RESEARCH_COPY.materialSelectLabel(
+                                  material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                                )}
+                              />
+                              <button
+                                type="button"
+                                data-material={material.materialId}
+                                aria-pressed={active}
+                                onClick={() => onSelectMaterial(material)}
+                                className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
+                              >
+                                <span className="min-w-0 flex-1">
+                                  <span className="block truncate">
+                                    <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                                    {material.name || RESEARCH_COPY.navMaterialUntitled}
+                                  </span>
+                                  <span className="mt-0.5 flex flex-wrap items-center gap-1">
+                                    <Badge
+                                      variant="outline"
+                                      data-extraction-state={extracted ? "extracted" : "unextracted"}
+                                      className={cn(
+                                        "shrink-0",
+                                        extracted
+                                          ? "border-success/30 bg-success/10 text-success"
+                                          : "border-info/30 bg-info/10 text-info",
+                                      )}
+                                    >
+                                      {extracted ? (
+                                        <Check className="size-3" aria-hidden="true" />
+                                      ) : (
+                                        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                                      )}
+                                      {extracted
+                                        ? RESEARCH_COPY.materialExtractedBadge
+                                        : RESEARCH_COPY.materialUnextractedBadge}
+                                    </Badge>
+                                    {pending ? (
+                                      <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
+                                    ) : null}
+                                  </span>
+                                </span>
+                              </button>
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : null}
+                </div>
               );
-            })
-          )}
-        </ul>
+            })}
+          </div>
+        )}
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid shrink-0 gap-1 border-t pt-3">
-        <h3 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.navOutputsTitle}
+      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 shrink-0 grid-cols-1 gap-1 border-t pt-3">
+        <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
-        <ul className="grid gap-0.5">
+        <ul className="grid min-w-0 grid-cols-1 gap-0.5">
           <li>
             <button
               type="button"
@@ -1628,8 +1700,8 @@ function StructuredCanvas({
   ];
 
   return (
-    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-h-0 min-w-0 flex-col gap-3 overflow-y-auto pr-0.5">
-      <div className="flex flex-wrap items-center justify-between gap-1.5">
+    <section aria-label={RESEARCH_COPY.overviewTitle} className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-y-auto pr-0.5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-1.5">
         <nav aria-label={RESEARCH_COPY.overviewTitle} className="flex min-w-0 items-center gap-1 text-caption text-muted-foreground">
           <span className="shrink-0">{RESEARCH_COPY.canvasAll}</span>
           <ChevronRight className="size-3 shrink-0" aria-hidden="true" />
@@ -1638,8 +1710,8 @@ function StructuredCanvas({
             <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.navEntryCount(focusLinkedCount)}</Badge>
           ) : null}
         </nav>
-        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex items-center gap-1 rounded-lg bg-muted/60 p-1">
+        <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
+          <div role="group" aria-label={RESEARCH_COPY.viewSwitchLabel} className="flex max-w-full flex-wrap items-center gap-1 rounded-lg bg-muted/60 p-1">
             <button type="button" aria-pressed={view === "cards"} onClick={() => onView("cards")} className={cn(viewButtonClass, view === "cards" && viewButtonActive)}>
               <LayoutGrid className="size-3.5" aria-hidden="true" />
               {RESEARCH_COPY.viewCards}
@@ -1653,7 +1725,7 @@ function StructuredCanvas({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
         {diffEnabled ? (
           <Badge variant="secondary" className="shrink-0">
             {RESEARCH_COPY.diffChangedCount(changedCount)}
@@ -1763,11 +1835,11 @@ function StructuredCanvas({
       ) : view === "graph" ? (
         <GraphView groups={groups} selectedEntryId={selectedEntryId} onSelectEntry={onSelectEntry} />
       ) : (
-        <div className="grid gap-3">
+        <div className="grid min-w-0 grid-cols-1 gap-3">
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
             return (
-              <section key={group.key} data-group={group.key} data-surface="canvas" className="rounded-xl border border-surface-border bg-background p-3">
+              <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <button
                     type="button"
@@ -2278,6 +2350,7 @@ interface EvidencePanelProps {
   resolvedContext: ResolvedResearchContext;
   onRemoveContextMaterial: (materialId: string) => void;
   onAddContextMaterial: (materialId: string) => void;
+  onMaterialCreated: (materialId: string) => void;
   refreshKnowledgeBase: () => void;
   onOpenEvidenceMaterial: (
     materialId: string,
@@ -2297,6 +2370,7 @@ function EvidencePanel({
   resolvedContext,
   onRemoveContextMaterial,
   onAddContextMaterial,
+  onMaterialCreated,
   refreshKnowledgeBase,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
@@ -2340,11 +2414,11 @@ function EvidencePanel({
       data-agent-rail
       className="relative flex h-[75vh] max-h-[620px] min-h-0 min-w-0 flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3 lg:h-auto lg:max-h-none"
     >
-      <div className="grid shrink-0 gap-1">
-        <h2 className="flex items-center gap-1.5 text-label font-semibold">
-          {RESEARCH_COPY.agentRailTitle}
+      <div className="grid min-w-0 shrink-0 grid-cols-1 gap-1">
+        <h2 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+          <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.agentRailTitle}</span>
         </h2>
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
+        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
       </div>
       <AssistantPanel
         wsId={wsId}
@@ -2357,6 +2431,7 @@ function EvidencePanel({
         previewMaterialName={previewMaterialName}
         onRemoveContextMaterial={onRemoveContextMaterial}
         onAddContextMaterial={onAddContextMaterial}
+        onMaterialCreated={onMaterialCreated}
         onOpenEvidenceMaterial={onOpenEvidenceMaterial}
         onOpenEvidenceCitation={onOpenEvidenceCitation}
       />
@@ -2688,6 +2763,7 @@ function AssistantPanel({
   previewMaterialName,
   onRemoveContextMaterial,
   onAddContextMaterial,
+  onMaterialCreated,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
 }: {
@@ -2701,6 +2777,7 @@ function AssistantPanel({
   previewMaterialName: string | null;
   onRemoveContextMaterial: (materialId: string) => void;
   onAddContextMaterial: (materialId: string) => void;
+  onMaterialCreated: (materialId: string) => void;
   onOpenEvidenceMaterial: (
     materialId: string,
     options?: { quote?: string; start?: number; end?: number; label?: string },
@@ -2708,9 +2785,13 @@ function AssistantPanel({
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
 }) {
   const queryClient = useQueryClient();
+  const createDoc = useCreateDoc();
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
   const [prompt, setPrompt] = useState("");
+  const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [composerDragActive, setComposerDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
   const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>([]);
@@ -3076,9 +3157,73 @@ function AssistantPanel({
     }
   };
 
+  const addComposerFiles = (incoming: File[]) => {
+    if (incoming.length === 0) return;
+    const oversized = oversizedFileName(incoming);
+    setAttachments((current) => [...current, ...incoming]);
+    setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
+  };
+
+  const removeComposerFile = (index: number) => {
+    setAttachments((current) => current.filter((_, itemIndex) => itemIndex !== index));
+  };
+
+  const archiveComposerMaterial = async () => {
+    if (sending || archiving) return;
+    const note = prompt.trim();
+    if (!note && attachments.length === 0) {
+      setError(RESEARCH_COPY.agentArchiveRequired);
+      return;
+    }
+    const oversized = oversizedFileName(attachments);
+    if (oversized) {
+      setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
+      return;
+    }
+    setArchiving(true);
+    setError(null);
+    let archived: ArchivedMaterial | null = null;
+    try {
+      archived = await archiveMaterial({
+        catalog,
+        note,
+        files: attachments,
+        createDoc: createDoc.mutateAsync,
+      });
+      setPrompt("");
+      setAttachments([]);
+      onAddContextMaterial(archived.materialId);
+      onMaterialCreated(archived.materialId);
+      refreshKnowledgeBase();
+    } catch (failure) {
+      setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
+    } finally {
+      setArchiving(false);
+    }
+    if (!archived) return;
+    const userMessage = RESEARCH_COPY.agentArchiveUserMessage(archived.materialId);
+    if (archived.searchableText) {
+      void executeRequest(
+        {
+          intent: "extract_drafts",
+          message: userMessage,
+          context: { scope: "selection", materialIds: [archived.materialId], entryId: contextRef },
+        },
+        { userText: userMessage },
+      );
+    } else {
+      setTurns((current) => [...current, { id: nextId("user"), role: "user", text: userMessage }]);
+      appendNotice(RESEARCH_COPY.agentArchiveNoText(archived.materialId));
+    }
+  };
+
   const handleSubmit = (event: FormEvent) => {
     event.preventDefault();
-    if (sending) return;
+    if (sending || archiving) return;
+    if (attachments.length > 0) {
+      void archiveComposerMaterial();
+      return;
+    }
     const message = prompt.trim();
     if (!message) {
       setError(RESEARCH_COPY.assistantQuestionRequired);
@@ -4403,7 +4548,29 @@ function AssistantPanel({
         {traceError ? <ErrorLine>{traceError}</ErrorLine> : null}
       </div>
 
-      <form data-agent-composer onSubmit={handleSubmit} className="grid shrink-0 gap-2 rounded-lg border bg-background p-2.5">
+      <form
+        data-agent-composer
+        onSubmit={handleSubmit}
+        className={cn(
+          "grid shrink-0 gap-2 rounded-lg border bg-background p-2.5 transition-colors duration-150 motion-reduce:transition-none",
+          composerDragActive && "bg-primary/5 ring-1 ring-primary/40",
+        )}
+        onDragOver={(event) => {
+          if (!event.dataTransfer?.types?.includes("Files")) return;
+          event.preventDefault();
+          if (!sending && !archiving) setComposerDragActive(true);
+        }}
+        onDragLeave={(event) => {
+          if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+          setComposerDragActive(false);
+        }}
+        onDrop={(event) => {
+          event.preventDefault();
+          setComposerDragActive(false);
+          if (sending || archiving) return;
+          addComposerFiles(Array.from(event.dataTransfer?.files ?? []));
+        }}
+      >
         <div data-context-capsule className="grid gap-1.5 rounded-md border bg-muted/20 p-2">
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="text-caption font-medium text-muted-foreground">
@@ -4469,6 +4636,12 @@ function AssistantPanel({
           rows={2}
           className={inputClass}
           placeholder={RESEARCH_COPY.agentInputPlaceholder}
+          onPaste={(event) => {
+            const pasted = clipboardFiles(event.clipboardData);
+            if (pasted.length === 0) return;
+            event.preventDefault();
+            addComposerFiles(pasted);
+          }}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault();
@@ -4476,8 +4649,30 @@ function AssistantPanel({
             }
           }}
         />
+        <StagedFiles
+          files={attachments}
+          onRemove={removeComposerFile}
+          disabled={sending || archiving}
+          label={RESEARCH_COPY.agentStagedFilesLabel}
+        />
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="submit" size="sm" variant="outline" disabled={sending} data-agent-send>
+          <AttachmentPicker
+            label={RESEARCH_COPY.agentAttachFiles}
+            inputLabel={RESEARCH_COPY.agentAttachFiles}
+            onFiles={addComposerFiles}
+            disabled={sending || archiving}
+          />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-agent-archive
+            disabled={sending || archiving}
+            onClick={() => void archiveComposerMaterial()}
+          >
+            {archiving ? RESEARCH_COPY.agentArchiving : RESEARCH_COPY.agentArchive}
+          </Button>
+          <Button type="submit" size="sm" variant="outline" disabled={sending || archiving} data-agent-send>
             {sending ? (
               <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
             ) : null}
@@ -4546,22 +4741,81 @@ function AttachmentPicker({
   );
 }
 
+interface ArchivedMaterial {
+  materialId: string;
+  name: string;
+  searchableText: string;
+}
+
+/**
+ * Shared material archive flow used by the left delivery panel and the right
+ * composer: uploads attachments, creates the MAT-NNN material doc in 01 原始素材
+ * and returns the assigned id.
+ */
+async function archiveMaterial({
+  catalog,
+  note,
+  files,
+  createDoc,
+}: {
+  catalog: ProjectKnowledgeBase;
+  note: string;
+  files: readonly File[];
+  createDoc: (input: CreateDocRequest) => Promise<unknown>;
+}): Promise<ArchivedMaterial> {
+  const materialsFolderId = catalog.tree.folders.materials.id;
+  if (!materialsFolderId || !catalog.exists) {
+    throw new Error(RESEARCH_COPY.knowledgeBaseMissing);
+  }
+  const materialId = nextMaterialId(catalog.materials);
+  const searchableText = note.trim();
+  const primaryFile = files[0];
+  const name = primaryFile?.name ? primaryFile.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
+  const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
+  let content = renderMaterialDoc({
+    materialId,
+    name,
+    materialType,
+    source: RESEARCH_COPY.evidenceCapsuleNote,
+    collectedAt: todayISO(),
+    relatedRequirements: [],
+    status: "待处理",
+    searchableText,
+  });
+  for (const selected of files) {
+    const attachment = await api.uploadFile(selected);
+    content = appendMaterialAttachment(content, {
+      name: attachment.filename || selected.name,
+      url: attachment.markdown_url || attachment.download_url || attachment.url,
+    });
+  }
+  await createDoc({
+    title: materialDocTitle(materialId, name),
+    content,
+    folderId: materialsFolderId,
+    message: RESEARCH_COPY.dropTitle,
+  });
+  return { materialId, name, searchableText };
+}
+
 function StagedFiles({
   files,
   onRemove,
   disabled,
+  label,
 }: {
   files: File[];
   onRemove: (index: number) => void;
   disabled?: boolean;
+  label?: string;
 }) {
   if (files.length === 0) return null;
   return (
-    <ul aria-label={RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
+    <ul aria-label={label ?? RESEARCH_COPY.stagedFilesLabel} className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5">
       {files.map((selected, index) => (
-        <li key={`${selected.name}:${selected.size}:${selected.lastModified}:${index}`}>
-          <Badge variant="secondary" className="max-w-52 gap-1 pr-1">
-            <span className="min-w-0 truncate">{selected.name}</span>
+        <li key={`${selected.name}:${selected.size}:${selected.lastModified}:${index}`} className="min-w-0 max-w-full">
+          <Badge variant="secondary" className="h-auto max-w-full min-w-0 shrink gap-1 whitespace-normal py-0.5 pr-1">
+            <span className="min-w-0 break-all">{selected.name}</span>
             <button
               type="button"
               aria-label={RESEARCH_COPY.attachRemove(selected.name)}
@@ -4655,55 +4909,28 @@ function DropBox({
       setError(`${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}`);
       return;
     }
-    const materialsFolderId = catalog.tree.folders.materials.id;
-    if (!materialsFolderId || !catalog.exists) {
-      setError(RESEARCH_COPY.knowledgeBaseMissing);
-      return;
-    }
     setSending(true);
     setError(null);
     setEmptyError(false);
     setDone(null);
     try {
-      const materialId = nextMaterialId(catalog.materials);
-      const searchableText = note.trim();
-      const primaryFile = files[0];
-      const name = primaryFile?.name ? primaryFile.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
-      const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
-      let content = renderMaterialDoc({
-        materialId,
-        name,
-        materialType,
-        source: RESEARCH_COPY.evidenceCapsuleNote,
-        collectedAt: todayISO(),
-        relatedRequirements: [],
-        status: "待处理",
-        searchableText,
-      });
-      for (const selected of files) {
-        const attachment = await api.uploadFile(selected);
-        content = appendMaterialAttachment(content, {
-          name: attachment.filename || selected.name,
-          url: attachment.markdown_url || attachment.download_url || attachment.url,
-        });
-      }
-      await createDoc.mutateAsync({
-        title: materialDocTitle(materialId, name),
-        content,
-        folderId: materialsFolderId,
-        message: RESEARCH_COPY.dropTitle,
+      const archived = await archiveMaterial({
+        catalog,
+        note,
+        files,
+        createDoc: createDoc.mutateAsync,
       });
       setNote("");
       setFiles([]);
       setDone(
-        searchableText
-          ? RESEARCH_COPY.dropDone(materialId)
-          : RESEARCH_COPY.dropDoneNeedsText(materialId),
+        archived.searchableText
+          ? RESEARCH_COPY.dropDone(archived.materialId)
+          : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
       refreshKnowledgeBase();
-      onMaterialCreated(materialId);
-      if (searchableText) {
-        onGenerateDrafts({ materialId, searchableText, relatedRequirements: [] });
+      onMaterialCreated(archived.materialId);
+      if (archived.searchableText) {
+        onGenerateDrafts({ materialId: archived.materialId, searchableText: archived.searchableText, relatedRequirements: [] });
       }
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
@@ -4717,7 +4944,7 @@ function DropBox({
       onSubmit={submit}
       aria-label={RESEARCH_COPY.dropTitle}
       className={cn(
-        "grid gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
+        "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
         dragActive && "bg-primary/5 ring-1 ring-primary/40",
       )}
       onDragOver={(event) => {
@@ -4739,7 +4966,7 @@ function DropBox({
       <div
         role="group"
         aria-label={RESEARCH_COPY.dropModeLabel}
-        className="flex w-fit items-center gap-1 rounded-lg border bg-muted/40 p-0.5"
+        className="flex w-fit max-w-full flex-wrap items-center gap-1 rounded-lg border bg-muted/40 p-0.5"
       >
         {[
           { key: "text" as const, label: RESEARCH_COPY.dropModeText },
@@ -4766,18 +4993,18 @@ function DropBox({
           );
         })}
       </div>
-      <p className="text-caption text-muted-foreground">
+      <p data-drop-hint className="min-w-0 break-words text-caption text-muted-foreground">
         {entryMode === "file" ? RESEARCH_COPY.dropFileModeHint : RESEARCH_COPY.dropHint}
       </p>
       {entryMode === "file" ? (
         <div
           data-drop-zone
           className={cn(
-            "flex flex-col items-center gap-1.5 rounded-lg border border-dashed px-3 py-3 text-center transition-colors duration-150 motion-reduce:transition-none",
+            "flex min-w-0 max-w-full flex-col items-center gap-1.5 rounded-lg border border-dashed px-3 py-3 text-center transition-colors duration-150 motion-reduce:transition-none",
             dragActive ? "border-primary bg-primary/5" : "border-border bg-muted/20",
           )}
         >
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.dropDropzoneHint}</p>
+          <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.dropDropzoneHint}</p>
           <AttachmentPicker
             buttonId="research-drop-attachment"
             label={RESEARCH_COPY.dropChooseFile}
@@ -4797,10 +5024,10 @@ function DropBox({
           setEmptyError(false);
         }}
         rows={3}
-        className={cn(inputClass, "max-h-44 min-h-20 resize-none overflow-hidden")}
+        className={cn(inputClass, "max-h-44 min-h-20 min-w-0 max-w-full resize-none overflow-hidden")}
         placeholder={entryMode === "file" ? RESEARCH_COPY.dropFilePlaceholder : RESEARCH_COPY.dropPlaceholder}
       />
-      <div className="flex flex-wrap items-center gap-2">
+      <div data-drop-actions className="flex min-w-0 flex-wrap items-center gap-2">
         {entryMode === "text" ? (
           <AttachmentPicker
             buttonId="research-drop-attachment"
@@ -4811,13 +5038,13 @@ function DropBox({
           />
         ) : null}
         <StagedFiles files={files} onRemove={removeFile} disabled={sending} />
-        <Button type="submit" size="xs" className="ml-auto" disabled={sending}>
+        <Button type="submit" size="xs" className="ml-auto shrink-0" disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
-      {done ? <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
+      {done ? <p role="status" className="min-w-0 break-words rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
       <span className="sr-only">{wsId} {projectId}</span>
     </form>
   );
@@ -4925,16 +5152,16 @@ function MaterialDetail({
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
-        <h3 className="font-heading text-title-sm font-semibold">
+        <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
           <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
           {material.name || material.docTitle}
         </h3>
         <p className="mt-1 break-words text-caption text-muted-foreground">{RESEARCH_COPY.canvasVerify(material.name || material.materialId)}</p>
       </div>
-      <section className="grid gap-2">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <section className="grid min-w-0 grid-cols-1 gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{RESEARCH_COPY.materialBodyTitle}</h4>
           <div className="flex flex-wrap items-center gap-2">
             <Button
@@ -4965,14 +5192,14 @@ function MaterialDetail({
             </div>
           </div>
         ) : (
-          <p className="whitespace-pre-wrap break-words rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
+          <p className="min-w-0 break-words whitespace-pre-wrap rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
         )}
-        <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
+        <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
       </section>
       <section
         aria-label={RESEARCH_COPY.materialAttachmentsTitle}
         className={cn(
-          "grid gap-2 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
+          "grid min-w-0 grid-cols-1 gap-2 rounded-lg transition-colors duration-150 motion-reduce:transition-none",
           dragActive && "bg-primary/5 ring-1 ring-primary/40",
         )}
         onDragOver={(event) => {
@@ -4991,8 +5218,8 @@ function MaterialDetail({
           void uploadFiles(Array.from(event.dataTransfer?.files ?? []));
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialAttachmentsTitle}</h4>
           <AttachmentPicker
             label={uploading ? RESEARCH_COPY.materialUploading : RESEARCH_COPY.attachFiles}
             inputLabel={RESEARCH_COPY.materialUpload}
@@ -5014,21 +5241,21 @@ function MaterialDetail({
         ) : attachments.length === 0 ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialAttachmentsEmpty}</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid min-w-0 grid-cols-1 gap-1">
             {attachments.map((attachment) => (
-              <li key={`${attachment.name}:${attachment.url}`}>
+              <li key={`${attachment.name}:${attachment.url}`} className="min-w-0">
                 <a href={materialAttachmentHref(attachment.url)} target="_blank" rel="noreferrer" className={cn("break-words text-label text-primary hover:underline", focusRing())}>{attachment.name}</a>
               </li>
             ))}
           </ul>
         )}
       </section>
-      <section aria-label={RESEARCH_COPY.materialLinkedKnowledgeTitle} className="grid gap-2">
-        <h4 className="text-label font-semibold">{RESEARCH_COPY.materialLinkedKnowledgeTitle}</h4>
+      <section aria-label={RESEARCH_COPY.materialLinkedKnowledgeTitle} className="grid min-w-0 grid-cols-1 gap-2">
+        <h4 className="min-w-0 break-words text-label font-semibold">{RESEARCH_COPY.materialLinkedKnowledgeTitle}</h4>
         {linkedKnowledge.length === 0 ? (
           <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialLinkedKnowledgeEmpty}</p>
         ) : (
-          <ul className="grid gap-1">
+          <ul className="grid min-w-0 grid-cols-1 gap-1">
             {linkedKnowledge.map((entry) => (
               <li key={entry.id}>
                 <button
