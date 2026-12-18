@@ -52,21 +52,13 @@ type DeliveryRiskItem struct {
 //
 // $1 workspace, $2 today (viewer zone), $3 due-soon days, $4 terminal status
 // keys, $5 hidden project ids.
-const deliveryRiskSQL = `
+var deliveryRiskSQL = `
 WITH st AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), base AS MATERIALIZED (
     SELECT i.id, i.workspace_id, i.number, i.title, i.status, i.priority, i.due_date,
            i.project_id, i.assignee_type, i.assignee_id,
-           COALESCE(s.category,
-               CASE i.status
-                   WHEN 'done' THEN 'done'
-                   WHEN 'cancelled' THEN 'closed'
-                   WHEN 'in_progress' THEN 'started'
-                   WHEN 'in_review' THEN 'started'
-                   WHEN 'blocked' THEN 'started'
-                   ELSE 'unstarted'
-               END) AS category,
+           ` + issueCategorySQL("i.status", "s.category") + ` AS category,
            (i.status = 'blocked') AS explicit_blocked
     FROM issue i
     LEFT JOIN st s ON s.key = i.status

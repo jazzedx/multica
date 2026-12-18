@@ -107,6 +107,29 @@ func workloadPriorityWeight(priority string) int64 {
 	}
 }
 
+// priorityWeightSQL is workloadPriorityWeight as a SQL expression over col,
+// shared by every query that scores tasks so the weights live in one place.
+func priorityWeightSQL(col string) string {
+	return `CASE ` + col + ` WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
+                           WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END`
+}
+
+// issueCategorySQL is a task's status category: the workspace catalog's
+// category (catalogCol, NULL when the catalog lacks the key), else the
+// built-in category of the status in statusCol. The board queries share it so
+// a new built-in status is mapped in one place.
+func issueCategorySQL(statusCol, catalogCol string) string {
+	return `COALESCE(` + catalogCol + `,
+               CASE ` + statusCol + `
+                   WHEN 'done' THEN 'done'
+                   WHEN 'cancelled' THEN 'closed'
+                   WHEN 'in_progress' THEN 'started'
+                   WHEN 'in_review' THEN 'started'
+                   WHEN 'blocked' THEN 'started'
+                   ELSE 'unstarted'
+               END)`
+}
+
 // DashboardWorkloadTrendPoint is one day of a member's open backlog, counted at
 // the end of that day in the viewer's zone. It is reconstructed from the tasks
 // that exist now, so it is a faithful history of what is still on the books and
@@ -381,7 +404,7 @@ const workloadRecentIssueLimit = 10
 //
 // $1 workspace, $2 window start, $3 window end, $4 limit, $5 project filter,
 // $6 hidden project ids.
-const workloadRecentIssuesSQL = `
+var workloadRecentIssuesSQL = `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -405,15 +428,7 @@ WITH win AS (
     SELECT v.user_id, v.id,
            COALESCE(NULLIF(w.issue_prefix, ''), '') || '-' || v.number::text AS identifier,
            v.title, v.status, v.priority,
-           COALESCE(s.category,
-               CASE v.status
-                   WHEN 'done' THEN 'done'
-                   WHEN 'cancelled' THEN 'closed'
-                   WHEN 'in_progress' THEN 'started'
-                   WHEN 'in_review' THEN 'started'
-                   WHEN 'blocked' THEN 'started'
-                   ELSE 'unstarted'
-               END) AS category,
+           ` + issueCategorySQL("v.status", "s.category") + ` AS category,
            v.created_at, v.updated_at,
            row_number() OVER (
                PARTITION BY v.user_id
@@ -465,7 +480,7 @@ const workloadClosedCTE = `closed AS (
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone, $5 project
 // filter, $6 hidden project ids.
-const workloadTrendSQL = `
+var workloadTrendSQL = `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -487,15 +502,7 @@ WITH win AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), cat AS (
     SELECT v.id, v.user_id, v.created_at, v.updated_at,
-           COALESCE(s.category,
-               CASE v.status
-                   WHEN 'done' THEN 'done'
-                   WHEN 'cancelled' THEN 'closed'
-                   WHEN 'in_progress' THEN 'started'
-                   WHEN 'in_review' THEN 'started'
-                   WHEN 'blocked' THEN 'started'
-                   ELSE 'unstarted'
-               END) AS category
+           ` + issueCategorySQL("v.status", "s.category") + ` AS category
     FROM visible v CROSS JOIN win
     LEFT JOIN st s ON s.key = v.status
     WHERE v.user_id <> win.missing
@@ -710,7 +717,7 @@ func (h *Handler) attachWorkloadCode(
 //
 // $1 workspace, $2 window start, $3 window end, $4 project filter,
 // $5 hidden project ids.
-const workloadPrioritySQL = `
+var workloadPrioritySQL = `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -751,8 +758,7 @@ WITH win AS (
     GROUP BY e.issue_id
 ), outcomes AS (
     SELECT i.user_id,
-           CASE i.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
-                           WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END AS weight,
+           ` + priorityWeightSQL("i.priority") + ` AS weight,
            i.created_at >= win.since AS created,
            COALESCE(s.category, CASE COALESCE(h.at_cutoff, i.status)
                WHEN 'done' THEN 'done' WHEN 'cancelled' THEN 'closed' ELSE 'open' END) AS state,
@@ -781,7 +787,7 @@ GROUP BY user_id
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone,
 // $5 project filter, $6 hidden project ids.
-const workloadDailySQL = `
+var workloadDailySQL = `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -797,15 +803,7 @@ WITH win AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), cat AS (
     SELECT v.id, v.status, v.priority, v.created_at, v.updated_at,
-           COALESCE(s.category,
-               CASE v.status
-                   WHEN 'done' THEN 'done'
-                   WHEN 'cancelled' THEN 'closed'
-                   WHEN 'in_progress' THEN 'started'
-                   WHEN 'in_review' THEN 'started'
-                   WHEN 'blocked' THEN 'started'
-                   ELSE 'unstarted'
-               END) AS category
+           ` + issueCategorySQL("v.status", "s.category") + ` AS category
     FROM visible v LEFT JOIN st s ON s.key = v.status
 ), moves AS (
     SELECT a.issue_id, a.created_at, a.details->>'from' AS old_key, a.details->>'to' AS new_key
@@ -819,8 +817,7 @@ WITH win AS (
            ((m.old_key = 'done' OR os.category = 'done')
              AND NOT COALESCE(m.new_key = 'done' OR ns.category = 'done', false)) AS reopened,
            (m.new_key = 'blocked') AS blocked,
-           CASE v.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
-                           WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END AS weight
+           ` + priorityWeightSQL("v.priority") + ` AS weight
     FROM moves m JOIN visible v ON v.id = m.issue_id
     LEFT JOIN st ns ON ns.key = m.new_key
     LEFT JOIN st os ON os.key = m.old_key
@@ -834,8 +831,7 @@ WITH win AS (
 ), created AS (
     SELECT ((v.created_at AT TIME ZONE $4::text)::date) AS day,
            count(*)::bigint AS n,
-           sum(CASE v.priority WHEN 'urgent' THEN 5 WHEN 'high' THEN 4
-                               WHEN 'medium' THEN 3 WHEN 'low' THEN 2 ELSE 1 END)::bigint AS score
+           sum(` + priorityWeightSQL("v.priority") + `)::bigint AS score
     FROM visible v CROSS JOIN win
     WHERE v.created_at >= win.since AND v.created_at < win.until
     GROUP BY 1
@@ -877,7 +873,7 @@ ORDER BY d.day
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone,
 // $5 project filter, $6 hidden project ids.
-const workloadProjectTrendSQL = `
+var workloadProjectTrendSQL = `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -892,15 +888,7 @@ WITH win AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
 ), cat AS (
     SELECT v.id, v.project_id, v.created_at, v.updated_at,
-           COALESCE(s.category,
-               CASE v.status
-                   WHEN 'done' THEN 'done'
-                   WHEN 'cancelled' THEN 'closed'
-                   WHEN 'in_progress' THEN 'started'
-                   WHEN 'in_review' THEN 'started'
-                   WHEN 'blocked' THEN 'started'
-                   ELSE 'unstarted'
-               END) AS category
+           ` + issueCategorySQL("v.status", "s.category") + ` AS category
     FROM visible v LEFT JOIN st s ON s.key = v.status
 ), ` + workloadClosedCTE + `, days AS (
     SELECT day::date AS day

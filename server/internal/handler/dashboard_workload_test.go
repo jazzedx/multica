@@ -489,3 +489,44 @@ func TestDashboardWorkloadRemainingUsesCloseTime(t *testing.T) {
 		t.Fatalf("missing member (%v) or project (%v) series", member, projectSeen)
 	}
 }
+
+// The board queries share one SQL priority-weight and one status-category
+// expression. The weight must agree with workloadPriorityWeight, which the
+// risk list and the weekly report use in Go.
+func TestWorkloadSQLFragmentsMatchGo(t *testing.T) {
+	if testPool == nil {
+		t.Skip("database not available")
+	}
+	for _, priority := range []string{"urgent", "high", "medium", "low", "none", "unknown", ""} {
+		var got int64
+		if err := testPool.QueryRow(t.Context(),
+			`SELECT (`+priorityWeightSQL("$1::text")+`)::bigint`, priority).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if want := workloadPriorityWeight(priority); got != want {
+			t.Errorf("SQL weight of %q = %d, Go weight = %d", priority, got, want)
+		}
+	}
+	categories := map[string]string{
+		"done": "done", "cancelled": "closed", "in_progress": "started", "in_review": "started",
+		"blocked": "started", "todo": "unstarted", "backlog": "unstarted",
+	}
+	for status, want := range categories {
+		var got string
+		if err := testPool.QueryRow(t.Context(),
+			`SELECT `+issueCategorySQL("$1::text", "NULL::text"), status).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("category of %q = %q, want %q", status, got, want)
+		}
+	}
+	var catalog string
+	if err := testPool.QueryRow(t.Context(),
+		`SELECT `+issueCategorySQL("'todo'::text", "'started'::text")).Scan(&catalog); err != nil {
+		t.Fatal(err)
+	}
+	if catalog != "started" {
+		t.Errorf("catalog category = %q, want the catalog's started", catalog)
+	}
+}
