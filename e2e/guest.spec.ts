@@ -160,7 +160,6 @@ async function expectGuestProjectMenu(page: Page, seen: PageWatch, title: string
 /** A guest's whole issue menu: the server lets it change nothing about the issue. */
 const GUEST_ISSUE_MENU = [
   "Open in new tab",
-  "Open in Desktop",
   "Pin to sidebar",
   "Snooze",
   "Copy link",
