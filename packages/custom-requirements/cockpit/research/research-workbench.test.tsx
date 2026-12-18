@@ -1241,9 +1241,7 @@ describe("ResearchWorkbench review fixes", () => {
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta }));
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
-    expect(
-      (document.querySelector("[data-deliver-open]") as HTMLElement).getAttribute("aria-expanded"),
-    ).toBe("true");
+    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
   });
 
   it("renders cold-start entries with a static extraction preview and presets the delivery mode", async () => {
@@ -1301,9 +1299,8 @@ describe("ResearchWorkbench review fixes", () => {
     expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewEvidence })).toBeNull();
 
     const requestCount = mocks.request.mock.calls.length;
-    fireEvent.click(within(emptyGuide).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver }));
-    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
-    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect(within(emptyGuide).queryByRole("button")).toBeNull();
+    expect(emptyGuide.textContent).toContain(RESEARCH_COPY.emptyDropCta);
     expect(mocks.request.mock.calls.length).toBe(requestCount);
   });
 
@@ -1373,6 +1370,63 @@ describe("ResearchWorkbench review fixes", () => {
       (await within(createForm).findByRole("checkbox", { name: /MAT-001/ }) as HTMLInputElement).checked,
     ).toBe(true);
     expect((within(createForm).getByRole("checkbox", { name: /BR-001/ }) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("ResearchWorkbench empty-state deliver convergence", () => {
+  it("keeps one primary deliver CTA and hides filter noise in the zero-material empty state", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const deliverButtons = screen.getAllByRole("button", { name: /投递素材|投递第一份素材/ });
+    expect(deliverButtons).toHaveLength(1);
+    const primary = screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta });
+    expect(primary.getAttribute("data-primary-deliver")).toBeTruthy();
+    expect(primary).toBe(deliverButtons[0]);
+    expect(screen.queryByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeNull();
+    expect(document.querySelector("[data-deliver-open]")).toBeNull();
+    expect(screen.queryByRole("group", { name: RESEARCH_COPY.filterLabel })).toBeNull();
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    const emptyGuide = panel.querySelector("[data-agent-empty]") as HTMLElement;
+    expect(emptyGuide).toBeTruthy();
+    expect(emptyGuide.textContent).toContain(RESEARCH_COPY.agentEmptyGuide);
+    expect(within(emptyGuide).queryByRole("button")).toBeNull();
+
+    fireEvent.click(primary);
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect(dropBox).toBeTruthy();
+
+    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
+  });
+
+  it("restores the topbar deliver entry and full change filters once materials exist", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    expect(document.querySelector("[data-deliver-open]")).toBeTruthy();
+    const filterGroup = screen.getByRole("group", { name: RESEARCH_COPY.filterLabel });
+    for (const key of ["all", "pending", "added", "revised", "conflict", "locked"]) {
+      expect(filterGroup.querySelector(`[data-filter="${key}"]`)).toBeTruthy();
+    }
+    expect(filterGroup.querySelector('[data-filter="all"]')?.getAttribute("aria-pressed")).toBe("true");
   });
 });
 
@@ -1776,7 +1830,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
       if (!node?.textContent?.includes(RESEARCH_COPY.agentFriendlyNoMaterial)) throw new Error("notice missing");
       return node;
     });
-    expect(within(notice).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver })).toBeTruthy();
+    expect(within(notice).queryByRole("button")).toBeNull();
     expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
   });
 
@@ -2105,8 +2159,7 @@ describe("ResearchWorkbench assistant gap questions", () => {
       return node;
     });
     expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
-    fireEvent.click(within(notice).getByRole("button", { name: RESEARCH_COPY.agentEmptyDeliver }));
-    expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+    expect(within(notice).queryByRole("button")).toBeNull();
     cleanup();
 
     resetFixtures();

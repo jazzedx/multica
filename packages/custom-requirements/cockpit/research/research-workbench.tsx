@@ -937,21 +937,23 @@ export function ResearchWorkbench({
     return content;
   };
 
-  const topActions = (
+  const topActions = (includeDeliver = true) => (
     <>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        onClick={() => openDeliver()}
-        aria-label={RESEARCH_COPY.topDeliverOpen}
-        aria-expanded={deliverOpen}
-        aria-controls="research-deliver-panel"
-        data-top-deliver
-      >
-        <Plus aria-hidden="true" />
-        {RESEARCH_COPY.deliverOpen}
-      </Button>
+      {includeDeliver ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          onClick={() => openDeliver()}
+          aria-label={RESEARCH_COPY.topDeliverOpen}
+          aria-expanded={deliverOpen}
+          aria-controls="research-deliver-panel"
+          data-top-deliver
+        >
+          <Plus aria-hidden="true" />
+          {RESEARCH_COPY.deliverOpen}
+        </Button>
+      ) : null}
       <label className="flex cursor-pointer items-center gap-2 text-caption" title={RESEARCH_COPY.diffToggleHint}>
         <Switch checked={diffEnabled} onCheckedChange={setDiffEnabled} size="sm" aria-label={RESEARCH_COPY.diffToggle} />
         {RESEARCH_COPY.diffToggle}
@@ -1046,7 +1048,7 @@ export function ResearchWorkbench({
 
           {canvasMode === "deliverable" ? (
             <div className="grid min-w-0 gap-3">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions}</div>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <ResearchDeliverablePanel
                 project={project}
                 catalog={catalog!}
@@ -1055,7 +1057,7 @@ export function ResearchWorkbench({
             </div>
           ) : canvasMode === "output" ? (
             <div className="grid min-w-0 gap-3">
-              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions}</div>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
                 wsId={wsId}
                 project={project}
@@ -1120,7 +1122,7 @@ export function ResearchWorkbench({
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
-              topActions={topActions}
+              topActions={topActions(Boolean(catalog && catalog.materials.length > 0))}
             />
           )}
 
@@ -1138,7 +1140,6 @@ export function ResearchWorkbench({
             onOpenEvidenceCitation={openEvidenceCitation}
             evidenceTarget={evidenceTarget}
             onCloseEvidence={() => setEvidenceTarget(null)}
-            onOpenDeliver={() => openDeliver()}
           />
         </div>,
       )}
@@ -1267,21 +1268,23 @@ function NavTree({
           <FolderOpen className="size-3.5 text-muted-foreground" aria-hidden="true" />
           {RESEARCH_COPY.navEvidenceTitle}
           <Badge variant="outline" className="ml-auto tabular-nums">{stats.materials}</Badge>
-          <button
-            type="button"
-            data-deliver-open
-            aria-label={RESEARCH_COPY.deliverOpen}
-            aria-expanded={deliverOpen}
-            aria-controls="research-deliver-panel"
-            title={RESEARCH_COPY.deliverOpen}
-            onClick={onOpenDeliver}
-            className={cn(
-              "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
-              focusRing(),
-            )}
-          >
-            <Plus className="size-3" aria-hidden="true" />
-          </button>
+          {catalog.materials.length > 0 ? (
+            <button
+              type="button"
+              data-deliver-open
+              aria-label={RESEARCH_COPY.deliverOpen}
+              aria-expanded={deliverOpen}
+              aria-controls="research-deliver-panel"
+              title={RESEARCH_COPY.deliverOpen}
+              onClick={onOpenDeliver}
+              className={cn(
+                "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
+                focusRing(),
+              )}
+            >
+              <Plus className="size-3" aria-hidden="true" />
+            </button>
+          ) : null}
         </h3>
         <p className="text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
         {deliverPanel}
@@ -1684,26 +1687,28 @@ function StructuredCanvas({
             {RESEARCH_COPY.diffChangedCount(changedCount)}
           </Badge>
         ) : null}
-        <div role="group" aria-label={RESEARCH_COPY.filterLabel} className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5">
-          {filters.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              data-filter={item.key}
-              aria-label={filterLabel(item.label, filterCounts[item.key])}
-              aria-pressed={filter === item.key}
-              onClick={() => onFilter(item.key)}
-              className={cn(
-                filterPillClass,
-                focusRing(),
-                filter === item.key ? filterPillActive : "text-muted-foreground",
-              )}
-            >
-              {item.label}
-              <span className="ml-1 tabular-nums opacity-70">{filterCounts[item.key]}</span>
-            </button>
-          ))}
-        </div>
+        {catalog.materials.length > 0 ? (
+          <div role="group" aria-label={RESEARCH_COPY.filterLabel} className="inline-flex flex-wrap items-center gap-0.5 rounded-lg bg-muted/50 p-0.5">
+            {filters.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                data-filter={item.key}
+                aria-label={filterLabel(item.label, filterCounts[item.key])}
+                aria-pressed={filter === item.key}
+                onClick={() => onFilter(item.key)}
+                className={cn(
+                  filterPillClass,
+                  focusRing(),
+                  filter === item.key ? filterPillActive : "text-muted-foreground",
+                )}
+              >
+                {item.label}
+                <span className="ml-1 tabular-nums opacity-70">{filterCounts[item.key]}</span>
+              </button>
+            ))}
+          </div>
+        ) : null}
       </div>
 
       {groups.length === 0 ? (
@@ -1804,7 +1809,7 @@ function StructuredCanvas({
                 </div>
               </div>
               <div className="flex justify-center">
-                <Button type="button" size="sm" onClick={() => onFocusDrop()}>
+                <Button type="button" size="sm" data-primary-deliver onClick={() => onFocusDrop()}>
                   {RESEARCH_COPY.emptyDropCta}
                 </Button>
               </div>
@@ -2357,7 +2362,6 @@ interface EvidencePanelProps {
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
-  onOpenDeliver: () => void;
 }
 
 function EvidencePanel({
@@ -2374,7 +2378,6 @@ function EvidencePanel({
   onOpenEvidenceCitation,
   evidenceTarget,
   onCloseEvidence,
-  onOpenDeliver,
 }: EvidencePanelProps) {
   const entryDocId = selectedRow
     ? selectedRow.category.documents.find((doc) => selectedRow.entry.sourceDocIds.includes(doc.id))?.id ??
@@ -2432,7 +2435,6 @@ function EvidencePanel({
         onAddContextMaterial={onAddContextMaterial}
         onOpenEvidenceMaterial={onOpenEvidenceMaterial}
         onOpenEvidenceCitation={onOpenEvidenceCitation}
-        onOpenDeliver={onOpenDeliver}
       />
       {evidenceTarget ? (
         <EvidenceDrawer
@@ -2740,7 +2742,7 @@ type ConversationTurn =
   | { id: string; role: "user"; text: string }
   | { id: string; role: "agent"; kind: "loading"; text: string }
   | { id: string; role: "agent"; kind: "error"; text: string; spec: ChatRequestSpec }
-  | { id: string; role: "agent"; kind: "notice"; text: string; showDeliver?: boolean }
+  | { id: string; role: "agent"; kind: "notice"; text: string }
   | {
       id: string;
       role: "agent";
@@ -2767,7 +2769,6 @@ function AssistantPanel({
   onAddContextMaterial,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
-  onOpenDeliver,
 }: {
   wsId: string;
   projectId: string;
@@ -2784,7 +2785,6 @@ function AssistantPanel({
     options?: { quote?: string; start?: number; end?: number; label?: string },
   ) => void;
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
-  onOpenDeliver: () => void;
 }) {
   const queryClient = useQueryClient();
   const [turns, setTurns] = useState<ConversationTurn[]>([]);
@@ -2847,8 +2847,8 @@ function AssistantPanel({
             )
           : RESEARCH_COPY.contextGlobal;
 
-  const appendNotice = (text: string, showDeliver = false) => {
-    setTurns((current) => [...current, { id: nextId("notice"), role: "agent", kind: "notice", text, showDeliver }]);
+  const appendNotice = (text: string) => {
+    setTurns((current) => [...current, { id: nextId("notice"), role: "agent", kind: "notice", text }]);
   };
 
   const replaceTurn = (turnId: string, replacement: ConversationTurn[]) => {
@@ -3166,7 +3166,7 @@ function AssistantPanel({
   const sendExtractSelectedChip = () => {
     if (sending) return;
     if (catalog.materials.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial, true);
+      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
       return;
     }
     if (resolvedContext.materialIds.length === 0) {
@@ -3199,7 +3199,7 @@ function AssistantPanel({
   const sendExtractUnextractedChip = () => {
     if (sending) return;
     if (catalog.materials.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial, true);
+      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
       return;
     }
     const unextracted = catalog.materials
@@ -3222,7 +3222,7 @@ function AssistantPanel({
   const sendGapChip = () => {
     if (sending) return;
     if (catalog.materials.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial, true);
+      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
       return;
     }
     const scopedMaterials =
@@ -4307,12 +4307,6 @@ function AssistantPanel({
       return (
         <div key={turn.id} data-agent-notice role="status" className="grid gap-1.5 rounded-lg border bg-muted/20 px-2.5 py-2 text-caption text-muted-foreground">
           <p className="break-words">{turn.text}</p>
-          {turn.showDeliver ? (
-            <Button type="button" size="xs" variant="outline" onClick={onOpenDeliver}>
-              <Plus aria-hidden="true" />
-              {RESEARCH_COPY.agentEmptyDeliver}
-            </Button>
-          ) : null}
         </div>
       );
     }
@@ -4448,10 +4442,6 @@ function AssistantPanel({
               {RESEARCH_COPY.agentRailTitle}
             </p>
             <p className="text-caption text-muted-foreground">{RESEARCH_COPY.agentEmptyGuide}</p>
-            <Button type="button" size="sm" variant="outline" data-agent-empty-deliver onClick={onOpenDeliver}>
-              <Plus aria-hidden="true" />
-              {RESEARCH_COPY.agentEmptyDeliver}
-            </Button>
           </section>
         ) : null}
         <div role="group" aria-label={RESEARCH_COPY.agentChipsLabel} className="flex flex-wrap gap-1.5">
