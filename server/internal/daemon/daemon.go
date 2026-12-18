@@ -9818,6 +9818,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		InlineBrief:          execOpts.SystemPrompt != "",
 		BriefWritten:         runtimeBriefWritten,
 		ResumedSession:       execOpts.ResumeSessionID != "",
+		EnvReused:            envReused,
 		MCPConfig:            mcpConfig,
 		TaskCtx:              taskCtx,
 		Skills:               env.SkillReceipts(provider, taskCtx.AgentSkills),
