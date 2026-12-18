@@ -1019,6 +1019,7 @@ function CollectionRow<T>({
           clickable && "cursor-pointer",
           "data-selected:bg-surface-selected data-selected:hover:bg-surface-selected",
           "data-active:ring-1 data-active:ring-ring data-active:ring-inset",
+          stackedRows && "data-active:ring-2 data-active:ring-brand",
           className,
         )}
         onPointerDown={(e) => {

@@ -672,7 +672,19 @@ export function WorkspaceWakeups() {
       />
     );
   } else if (query.isPending) {
-    body = <CollectionPageState icon={Clock3} title={t(($) => $.wakeups.loading)} />;
+    body = (
+      <CollectionList
+        scrollKey="wakeups"
+        label={t(($) => $.wakeups.loading)}
+        columns={columns}
+        columnGroups={columnGroups}
+        stackedRows
+        rowHeight={60}
+        rows={[]}
+        getRowId={rowId}
+        loading
+      />
+    );
   } else if (!rows.length && (page?.counts.all ?? 0) === 0 && filterCount === 0) {
     body = <WakeupsIntro onCreate={() => setCreateOpen(true)} />;
   } else if (!rows.length) {
