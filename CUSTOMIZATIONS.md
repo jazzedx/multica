@@ -1262,6 +1262,50 @@ Seams in upstream files:
 | `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryDeliveryTraining = "交付与培训"` | Low. Own custom package; existing categories and parsing unchanged. |
 | `server/internal/custom/workbench/workshop.go` | `docs.workshop` 固定系统提示词补充 P1 模板引用/脱敏/不编造约束 | Low. Own custom package; stage dispatch and JSON response shape unchanged. |
 
+### MULT-107 多版本脱敏、自动起草与对外项目总结
+
+文档工坊新增第三个视图「多版本与草稿」（`data-workshop-panel="variants"`，不新增路由/Zone），
+并从同一母版派生 `对内版 / 客户版 / 精简汇报版`：各版本为独立 `03 阶段文档`，元信息头记录
+`变体类型`、`来源母版 docId@revision`、受众、可见范围、依据阶段文档/归档与 `需求状态快照`，
+保留独立 revision 与人工编辑。母版/依据文档 revision 或关联需求状态变化后，版本与草稿箱条目
+显示「依据已变更」及原因；重新生成仅产出待应用差异，按最新 revision 写入，冲突时不覆盖人工修改，
+并支持查看母版/版本差异。
+
+对外版（`可见范围：对外`）定稿前执行脱敏检查：识别内部 Issue 标识（`MULT-*`）、内部风险/未决项、
+内部评论/批注/人员信息、未确认知识/OQ 与 `待确认/待补充` 标注；可一键脱敏处理（移除相关内容并重置
+`脱敏确认`），人工确认检查结果（写入 `脱敏确认：已确认`）后才允许从 `待审` 定稿为 `已定稿`。
+内部版保留内部信息，但未确认知识/OQ 逐行标注 `待确认`，不得写成结论。
+
+新增模板 `retro_summary`「对外项目总结 / 复盘摘要」：项目知识库目录解析补充 `04 复盘归档`
+`archive_docs`（只读摘要），上下文只引用归档标题与 `docId@revision`、需求交付/发布事实，不复制
+归档正文、不修改归档目录约定；缺失归档时明确标注缺口与「待补充」。模板按工坊既有参数→大纲→正文→
+审阅→定稿流程生成，不套 G2–G5 门禁。
+
+「按节奏起草」不新增后台调度器/队列/表：由人在面板点击「按节奏起草周报 / 阶段汇报」按需生成，
+定时/事件触发复用现有多任务平台按需调用同一生成入口；草稿仅进入草稿箱（`AI 草稿`，不自动发送、
+不自动定稿），元信息头记录起草节奏/生成方式，关联文档或需求事实变化时提示过期并支持查看差异后
+一键更新。助手不可用时显示明确不可用态并回退本地确定性草稿；对话仍复用项目级
+`POST /api/workbench/assistant`（`stageId=docs.workshop`），服务端仅在自定义 workbench 包内
+补充对外项目总结与脱敏约束，无新增表、存储、路由或上游接缝。
+
+- 前端（均在现有定制包 `packages/custom-requirements/cockpit/docs/` 内）：新增
+  `variant-model.ts`（多版本生成/对外脱敏检查与处理/确认门禁/来源与依据过期检测/差异重建）、
+  `variant-panel.tsx`（多版本生成、差异、草稿箱与按节奏起草）、`draft-model.ts`（节奏预设/
+  草稿箱/过期刷新）、对应 `variant-model.test.ts`、`draft-model.test.ts`；修改 `model.ts`
+  （解析 `archive_docs` 为 `archiveDocs`）、`workshop-model.ts`（新增 `retro_summary` 模板与
+  归档引用/缺口/自检/助手消息、元信息头扩展、定稿门禁字段、`excludeStageDocIds`）、`workshop.tsx`
+  （多版本面板挂载、来源展示、对外脱敏确认卡与定稿门禁）、`copy.ts`、`index.ts`、
+  `docs-workbench.test.tsx`、`workshop-model.test.ts`。
+- 服务端：修改 `server/internal/custom/workbench/workshop.go` 固定提示词补充对外脱敏与
+  `04 复盘归档` 只读引用约束，并同步 `workshop_test.go` 断言。
+- 新增/更新单测：`cockpit/docs/variant-model.test.ts`、`cockpit/docs/draft-model.test.ts`、
+  `cockpit/docs/workshop-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`、
+  `server/internal/custom/workbench/workshop_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/workbench/workshop.go` | `docs.workshop` 固定系统提示词补充对外脱敏与对外项目总结/`04 复盘归档` 只读引用约束 | Low. Own custom package; stage dispatch and JSON response shape unchanged. |
+
 ## server/internal/custom/runfast (CUST-16, run context observability and aggregated context read)
 
 MULT-117 adds two small, additive capabilities without touching prompt

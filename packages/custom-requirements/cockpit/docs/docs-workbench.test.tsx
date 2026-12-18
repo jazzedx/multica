@@ -2415,7 +2415,7 @@ describe("MULT-104 docs workshop", () => {
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
     expect(screen.queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
-    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(8);
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
     fireEvent.click(
       container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
     );
@@ -2474,14 +2474,34 @@ describe("MULT-104 docs workshop", () => {
     await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("AI 草稿"));
     expect(review.querySelector('[data-check-kind="sensitive_info"]')).toBeTruthy();
     expect(within(review).getByText("需求确认单 / 范围与排除确认")).toBeTruthy();
+    const desensitize = within(review).getByRole("region", { name: "对外脱敏检查" });
+    expect(desensitize.getAttribute("data-desensitize-ack")).toBe("false");
+    expect(desensitize.querySelector('[data-redaction-kind="internal_id"]')).toBeTruthy();
+    expect(within(desensitize).getByText(/内部风险\/未决信息/)).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: "提交待审" }));
     await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("待审"));
+    const blockedFinalize = screen.getByRole("button", { name: "定稿" }) as HTMLButtonElement;
+    expect(blockedFinalize.disabled).toBe(true);
+    expect(review.querySelector("[data-finalize-blocked]")).toBeTruthy();
+
+    fireEvent.click(within(review).getByRole("button", { name: "应用脱敏处理" }));
+    await waitFor(() =>
+      expect(review.querySelector('[data-redaction-kind="internal_id"]')).toBeNull(),
+    );
+    expect(Object.values(mocks.docs).find((doc) => doc.title === "需求确认单 - 项目一")?.content).not.toContain("MULT-123");
+
+    const confirmRedaction = within(review).getByRole("button", { name: "确认脱敏检查结果" }) as HTMLButtonElement;
+    await waitFor(() => expect(confirmRedaction.disabled).toBe(false));
+    fireEvent.click(confirmRedaction);
+    await waitFor(() => expect(within(review).getByRole("region", { name: "对外脱敏检查" }).getAttribute("data-desensitize-ack")).toBe("true"));
+
     fireEvent.click(screen.getByRole("button", { name: "定稿" }));
     await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("已定稿"));
     const saved = Object.values(mocks.docs).find((doc) => doc.title === "需求确认单 - 项目一");
     expect(saved?.content).toContain("- 文档状态：已定稿");
     expect(saved?.content).toContain("- 状态/版本说明：已定稿 · v1");
+    expect(saved?.content).not.toContain("MULT-123");
   });
 
   it("shows an explicit unavailable state and allows manual outline/body creation", async () => {
@@ -2613,7 +2633,7 @@ describe("MULT-106 P1 delivery and communication templates", () => {
     const { container } = renderWorkbench();
     fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
-    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(8);
+    expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
     expect(container.querySelector('[data-workshop-template="acceptance_checklist"]')).toBeTruthy();
 
     fireEvent.click(
@@ -3048,5 +3068,292 @@ describe("MULT-105 4A architecture baseline", () => {
     expect(writebackCall!.message).toContain("4A 架构基线知识回写");
     expect(writebackCall!.content).toContain("4A 架构基线");
     expect(writebackCall!.content).toContain("- 状态：待确认");
+  });
+});
+
+describe("MULT-107 multi-version, external summary and rhythmic drafts", () => {
+  it("generates the external retro summary template by citing 04 archive docs without copying them", async () => {
+    const raw = mocks.catalogRaw as { archive_docs: unknown[] };
+    raw.archive_docs.push(
+      { id: "doc-archive-biz", title: "业务知识归档 - 项目一", revision: 2, folder_id: "folder-archive" },
+      { id: "doc-archive-eng", title: "工程实践归档 - 项目一", revision: 1, folder_id: "folder-archive" },
+    );
+    mocks.assistantReplies = [
+      { available: true, reply: "# 对外项目总结大纲\n1. 一、目标达成\n2. 二、范围与交付\n3. 三、关键变更\n4. 四、遗留问题与建议" },
+      {
+        available: true,
+        reply:
+          "## 一、目标达成\n- 交付达成（依据：doc-archive-biz@2）\n## 二、范围与交付\n- 已交付需求（来源：REQ-0241；依据：doc-archive-eng@1）\n## 三、关键变更\n- 关键变更说明（依据：doc-archive-biz@2）\n## 四、遗留问题与建议\n- 建议（依据：doc-archive-eng@1）",
+      },
+    ];
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    const templateButton = container.querySelector(
+      '[data-workshop-template="retro_summary"]',
+    ) as HTMLElement;
+    expect(templateButton).toBeTruthy();
+    fireEvent.click(templateButton);
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-source="doc-archive-biz"]')?.textContent).toContain(
+        "doc-archive-biz@2",
+      ),
+    );
+    expect(screen.getByText(/只引用 04 复盘归档 与交付事实/)).toBeTruthy();
+    fireEvent.click(screen.getByLabelText(/REQ-0241/));
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+    const outline = (await screen.findByLabelText("文档大纲")) as HTMLTextAreaElement;
+    await waitFor(() => expect(outline.value).toContain("对外项目总结大纲"));
+    const request = mocks.assistantRequests[0] as { stageId: string; message: string };
+    expect(request.stageId).toBe("docs.workshop");
+    expect(request.message).toContain("04 复盘归档（只读引用，不复制归档正文）");
+    expect(request.message).toContain("doc-archive-biz@2");
+    expect(request.message).toContain("不得复制归档正文");
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    const body = (await screen.findByLabelText("文档正文")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("doc-archive-biz@2"));
+    fireEvent.click(screen.getByRole("button", { name: "创建文档" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as { content: string; folderId: string; title: string };
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 文档类型：业务沟通材料");
+    expect(created.content).toContain("- 文档模板：对外项目总结 / 复盘摘要");
+    expect(created.content).toContain("- 依据归档：doc-archive-biz@2、doc-archive-eng@1");
+    expect(created.content).toContain("- 依据阶段文档：doc-prd@2、doc-ued@1");
+  });
+
+  it("derives audience variants, shows 依据已变更 after master update and applies a reviewed diff", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push(
+      {
+        doc_id: "doc-master",
+        doc_title: "阶段进展周报 - 项目一",
+        revision: 2,
+        category: "阶段交流材料",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "待审 · v1",
+        source_knowledge_ids: ["BIZ-001"],
+      },
+      {
+        doc_id: "doc-variant",
+        doc_title: "阶段进展周报 - 项目一（客户版）",
+        revision: 1,
+        category: "阶段交流材料",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "AI 草稿 · v1",
+        source_knowledge_ids: ["BIZ-001"],
+      },
+    );
+    const masterContent = [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：阶段交流材料",
+      "- 状态/版本说明：待审 · v1",
+      "- 来源知识条目：BIZ-001",
+      "- 文档模板：阶段进展周报 / 里程碑汇报",
+      "- 受众：内部项目组 / 管理层",
+      "- 用途：同步阶段进展与里程碑状态",
+      "- 可见范围：内部",
+      "- 文档状态：待审",
+      "- 依据素材：M-001",
+      "- 依据阶段文档：doc-prd@2",
+      "- 生成方式：AI 对话生成",
+      "",
+      "## 正文",
+      "",
+      "## 一、阶段概览",
+      "- 新增里程碑（来源：REQ-0241）",
+      "- 见 MULT-999 内部风险",
+    ].join("\n");
+    const variantContent = [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：阶段交流材料",
+      "- 状态/版本说明：AI 草稿 · v1",
+      "- 来源知识条目：BIZ-001",
+      "- 文档模板：阶段进展周报 / 里程碑汇报",
+      "- 受众：客户 / 对外受众",
+      "- 用途：同步阶段进展与里程碑状态",
+      "- 可见范围：对外",
+      "- 文档状态：AI 草稿",
+      "- 依据素材：M-001",
+      "- 依据阶段文档：doc-prd@2",
+      "- 变体类型：客户版",
+      "- 来源母版：doc-master@1",
+      "- 脱敏确认：已确认",
+      "- 生成方式：基于母版生成（客户版）",
+      "",
+      "## 正文",
+      "",
+      "- 旧里程碑",
+    ].join("\n");
+    mocks.docs["doc-master"] = {
+      id: "doc-master",
+      title: "阶段进展周报 - 项目一",
+      revision: 2,
+      content: masterContent,
+    };
+    mocks.docs["doc-variant"] = {
+      id: "doc-variant",
+      title: "阶段进展周报 - 项目一（客户版）",
+      revision: 1,
+      content: variantContent,
+    };
+
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    fireEvent.click(container.querySelector('[data-workshop-panel="variants"]') as HTMLElement);
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-variant-item="doc-variant"]')).toBeTruthy(),
+    );
+    const staleItem = container.querySelector('[data-variant-item="doc-variant"]') as HTMLElement;
+    expect(staleItem.getAttribute("data-variant-stale")).toBe("true");
+    expect(staleItem.textContent).toContain("依据已变更");
+    expect(staleItem.textContent).toContain("来源母版已更新：doc-master@1 → @2");
+    expect(staleItem.textContent).toContain("客户版 · 对外 · AI 草稿");
+
+    fireEvent.click(screen.getByRole("button", { name: "生成客户版" }));
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]?.[0] as { title: string; content: string; folderId: string };
+    expect(created.title).toBe("阶段进展周报 - 项目一（客户版）");
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 变体类型：客户版");
+    expect(created.content).toContain("- 来源母版：doc-master@2");
+    expect(created.content).toContain("- 可见范围：对外");
+    expect(created.content).toContain("- 脱敏确认：未确认");
+    expect(created.content).toContain("新增里程碑");
+    expect(created.content).not.toContain("MULT-999");
+    expect(created.content).not.toContain("内部风险");
+    expect(created.content).toContain("对外版已脱敏处理");
+
+    fireEvent.click(within(staleItem).getByRole("button", { name: /查看母版\/版本差异/ }));
+    await waitFor(() => {
+      const group = staleItem.querySelector('[role="group"]');
+      expect(group?.textContent).toContain("新增里程碑");
+      expect(group?.textContent).toContain("旧里程碑");
+    });
+
+    fireEvent.click(within(staleItem).getByRole("button", { name: /按最新母版重新生成/ }));
+    const pending = await screen.findByRole("region", { name: "待应用母版更新差异" });
+    expect(pending.textContent).toContain("新增里程碑");
+    fireEvent.click(within(pending).getByRole("button", { name: "应用更新" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const updateCall = mocks.updateDoc.mock.calls[0]?.[0] as { id: string; baseRevision: number; content: string };
+    expect(updateCall.id).toBe("doc-variant");
+    expect(updateCall.baseRevision).toBe(1);
+    expect(updateCall.content).toContain("来源母版：doc-master@2");
+    expect(updateCall.content).toContain("新增里程碑");
+    expect(updateCall.content).not.toContain("旧里程碑");
+    expect(updateCall.content).not.toContain("MULT-999");
+    expect(mocks.docs["doc-variant"]?.content).toContain("新增里程碑");
+    await waitFor(() =>
+      expect(container.querySelector('[data-variant-item="doc-variant"]')?.getAttribute("data-variant-stale")).toBeNull(),
+    );
+  });
+
+  it("creates rhythmic drafts as AI 草稿 in the draft box and updates stale drafts through a diff", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push({
+      doc_id: "doc-draft",
+      doc_title: "阶段进展周报 - 项目一 - 第 11 周",
+      revision: 1,
+      category: "阶段交流材料",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿 · v1",
+      source_knowledge_ids: [],
+    });
+    const draftContent = [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：阶段交流材料",
+      "- 状态/版本说明：AI 草稿 · v1",
+      "- 来源知识条目：无",
+      "- 文档模板：阶段进展周报 / 里程碑汇报",
+      "- 受众：内部项目组 / 管理层",
+      "- 用途：同步本周阶段进展与里程碑状态（第 11 周）",
+      "- 可见范围：内部",
+      "- 文档状态：AI 草稿",
+      "- 依据素材：无",
+      "- 依据阶段文档：doc-prd@2",
+      "- 需求状态快照：REQ-0241=PRD 定稿",
+      "- 起草节奏：每周 · 第 11 周",
+      "- 生成方式：按节奏起草（人工点击触发，不自动发送/定稿）",
+      "",
+      "## 正文",
+      "",
+      "- 旧草稿内容",
+    ].join("\n");
+    mocks.docs["doc-draft"] = {
+      id: "doc-draft",
+      title: "阶段进展周报 - 项目一 - 第 11 周",
+      revision: 1,
+      content: draftContent,
+    };
+
+    const { container } = renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    fireEvent.click(container.querySelector('[data-workshop-panel="variants"]') as HTMLElement);
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-draft-item="doc-draft"]')).toBeTruthy(),
+    );
+    const draftItem = container.querySelector('[data-draft-item="doc-draft"]') as HTMLElement;
+    expect(draftItem.getAttribute("data-draft-stale")).toBe("true");
+    expect(draftItem.textContent).toContain("依据已变更");
+    expect(draftItem.textContent).toContain("关联需求状态已变化：REQ-0241 PRD 定稿 → 需求调研");
+    expect(draftItem.textContent).toContain("AI 草稿 · revision 1");
+
+    mocks.assistantReply = {
+      available: true,
+      reply: "## 一、阶段概览\n- 新草稿进展（来源：BIZ-001，待确认）",
+    };
+    fireEvent.click(within(draftItem).getByRole("button", { name: /一键更新/ }));
+    const pending = await screen.findByRole("region", { name: "待应用草稿更新差异" });
+    expect(pending.textContent).toContain("新草稿进展");
+    fireEvent.click(within(pending).getByRole("button", { name: "应用更新" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const updateCall = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+    };
+    expect(updateCall.id).toBe("doc-draft");
+    expect(updateCall.baseRevision).toBe(1);
+    expect(updateCall.content).toContain("新草稿进展");
+    expect(updateCall.content).not.toContain("旧草稿内容");
+    expect(updateCall.content).toContain("- 文档状态：AI 草稿");
+    expect(updateCall.content).toContain("- 需求状态快照：REQ-0241=需求调研");
+    expect(updateCall.content).toContain("- 起草节奏：每周 · 第 11 周");
+    expect(updateCall.content).toContain("- 生成方式：按节奏起草（人工点击触发，不自动发送/定稿）");
+
+    const periodInput = container.querySelector("#draft-period") as HTMLInputElement;
+    fireEvent.change(periodInput, { target: { value: "第 12 周" } });
+    mocks.assistantReply = {
+      available: true,
+      reply: "## 一、阶段概览\n- 本周进展（来源：BIZ-001，待确认）",
+    };
+    const weeklyButton = container.querySelector('[data-draft-trigger="weekly"]') as HTMLElement;
+    fireEvent.click(weeklyButton);
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+      message: string;
+    };
+    expect(created.title).toBe("阶段进展周报 - 项目一 - 第 12 周");
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.content).toContain("- 文档状态：AI 草稿");
+    expect(created.content).toContain("- 生成方式：按节奏起草（人工点击触发，不自动发送/定稿）");
+    expect(created.content).toContain("- 起草节奏：每周 · 第 12 周");
+    expect(created.content).not.toContain("- 文档状态：已定稿");
+    expect(created.message).toContain("仅 AI 草稿");
+    expect(container.querySelector('[data-draft-item="doc-created-1"]')).toBeTruthy();
   });
 });

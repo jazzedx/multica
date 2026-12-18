@@ -52,6 +52,7 @@ export const WORKSHOP_TEMPLATE_KEYS = [
   "user_manual",
   "acceptance_checklist",
   "release_announcement",
+  "retro_summary",
 ] as const;
 export type WorkshopTemplateKey = (typeof WORKSHOP_TEMPLATE_KEYS)[number];
 
@@ -239,6 +240,25 @@ export const WORKSHOP_TEMPLATES: readonly WorkshopTemplate[] = [
     ],
     stageCategories: ["阶段交流材料", "业务沟通材料", "交付与培训", "PRD", "契约与决策"],
   },
+  {
+    key: "retro_summary",
+    label: "对外项目总结 / 复盘摘要",
+    shortLabel: "对外项目总结",
+    category: "业务沟通材料",
+    description:
+      "基于 04 复盘归档（业务知识归档、工程实践归档）与需求交付结果生成面向客户/管理层的项目总结；只引用归档与交付证据链接/revision，不复制归档。",
+    defaultAudience: "客户 / 管理层",
+    defaultPurpose: "总结项目目标达成、交付范围、关键变更与遗留建议",
+    defaultScope: "对外",
+    defaultLength: "中等",
+    outline: [
+      "一、目标达成",
+      "二、范围与交付",
+      "三、关键变更",
+      "四、遗留问题与建议",
+    ],
+    stageCategories: ["PRD", "UED", "4A 架构", "契约与决策", "阶段交流材料", "业务沟通材料", "交付与培训"],
+  },
 ];
 
 export function workshopTemplate(key: WorkshopTemplateKey): WorkshopTemplate {
@@ -256,6 +276,7 @@ export function inferWorkshopTemplate(instruction: string): WorkshopTemplateKey 
   }
   if (/验收清单|验收确认|交付确认|交付清单|签认|验收/.test(text)) return "acceptance_checklist";
   if (/上线公告|交付公告|上线通知|发布公告|公告/.test(text)) return "release_announcement";
+  if (/对外项目总结|复盘摘要|复盘总结|项目总结|对外总结/.test(text)) return "retro_summary";
   if (/周报|进展|里程碑|阶段汇报/.test(text)) return "progress_report";
   if (/确认单|范围|排除项|范围确认/.test(text)) return "requirement_confirmation";
   if (/评审|决策|结论|退回|通过/.test(text)) return "review_decision";
@@ -307,7 +328,8 @@ export type WorkshopSourceKind =
   | "open_question"
   | "requirement"
   | "stage_doc"
-  | "material";
+  | "material"
+  | "archive_doc";
 
 export interface WorkshopSource {
   kind: WorkshopSourceKind;
@@ -401,6 +423,8 @@ export interface WorkshopContext {
   openQuestions: WorkshopSource[];
   stageDocs: WorkshopSource[];
   materials: WorkshopSource[];
+  /** Archive docs in `04 复盘归档` (cited only; never copied). */
+  archiveDocs: WorkshopSource[];
   gaps: string[];
   scopeItems: string[];
   exclusionItems: string[];
@@ -617,6 +641,8 @@ export function assembleWorkshopContext(input: {
   contracts?: readonly ContractRecord[];
   /** Current/previous revision contents of stage docs used for diffs/AC. */
   docSnapshots?: readonly WorkshopDocSnapshot[];
+  /** Stage docs excluded from the basis (for example the document being updated). */
+  excludeStageDocIds?: readonly string[];
 }): WorkshopContext {
   const template = workshopTemplate(input.templateKey);
   const wanted = upperSet(input.params.relatedRequirements);
@@ -673,6 +699,11 @@ export function assembleWorkshopContext(input: {
     ? [...input.catalog.stageDocs]
         .filter((doc) => template.stageCategories.includes(doc.category))
         .filter((doc) => stageDocRelevant(doc, wanted))
+        .filter(
+          (doc) =>
+            !doc.docId ||
+            !(input.excludeStageDocIds ?? []).includes(doc.docId),
+        )
         .sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0))
         .slice(0, 10)
         .map<WorkshopSource>((doc) => ({
@@ -727,8 +758,22 @@ export function assembleWorkshopContext(input: {
   const releaseFacts =
     template.key === "change_notice" ||
     template.key === "acceptance_checklist" ||
-    template.key === "release_announcement"
+    template.key === "release_announcement" ||
+    template.key === "retro_summary"
       ? releaseFactsFor(includedRows)
+      : [];
+  const archiveDocs: WorkshopSource[] =
+    template.key === "retro_summary"
+      ? (input.catalog?.archiveDocs ?? []).slice(0, 4).map<WorkshopSource>((doc) => ({
+          kind: "archive_doc",
+          id: doc.id,
+          title: doc.title,
+          status: "04 复盘归档",
+          confirmed: true,
+          ref: `${doc.id}@${doc.revision ?? 0}`,
+          docId: doc.id,
+          revision: doc.revision,
+        }))
       : [];
 
   if (knowledge.length === 0 && oqSources.length === 0) {
@@ -764,6 +809,12 @@ export function assembleWorkshopContext(input: {
       gaps.push("尚未检测到已发布需求事实（上线时间与范围待确认）");
     }
   }
+  if (template.key === "retro_summary") {
+    if (archiveDocs.length === 0) {
+      gaps.push("04 复盘归档 中暂无归档文档可引用（只引用不复制归档，请先完成研发工作台归档）");
+    }
+    if (releaseFacts.length === 0) gaps.push("未找到关联需求交付/发布结果可引用");
+  }
 
   return {
     projectName: input.projectName,
@@ -774,6 +825,7 @@ export function assembleWorkshopContext(input: {
     openQuestions: oqSources,
     stageDocs,
     materials,
+    archiveDocs,
     gaps,
     scopeItems,
     exclusionItems,
@@ -791,6 +843,7 @@ export function workshopContextSources(context: WorkshopContext): WorkshopSource
     ...context.requirements,
     ...context.stageDocs,
     ...context.materials,
+    ...context.archiveDocs,
   ];
 }
 
@@ -800,6 +853,14 @@ export function workshopPendingSources(context: WorkshopContext): WorkshopSource
 
 function splitRefList(value: string): string[] {
   return splitIdList(value).filter((entry) => entry !== "无");
+}
+
+/** Status snapshots contain spaces (`REQ-1=PRD 定稿`), so only split on list separators. */
+function splitSnapshotList(value: string): string[] {
+  return value
+    .split(/[、；;]+/)
+    .map((entry) => entry.trim())
+    .filter((entry) => entry !== "" && entry !== "无");
 }
 
 function joinRefList(values: readonly string[]): string {
@@ -820,6 +881,12 @@ export interface WorkshopDocMeta {
   status: WorkshopDocStatus;
   basisMaterials: string[];
   basisStageDocs: string[];
+  basisArchiveDocs?: string[];
+  requirementStatuses?: string[];
+  variantLabel?: string;
+  sourceMaster?: string;
+  redactionAck?: boolean;
+  draftRhythm?: string;
   generationMethod: string;
   body: string;
 }
@@ -883,6 +950,12 @@ export function parseWorkshopDocMeta(content: string): WorkshopDocMeta {
     status,
     basisMaterials: splitRefList(fieldOf(fields, "依据素材")),
     basisStageDocs: splitRefList(fieldOf(fields, "依据阶段文档")),
+    basisArchiveDocs: splitRefList(fieldOf(fields, "依据归档")),
+    requirementStatuses: splitSnapshotList(fieldOf(fields, "需求状态快照")),
+    variantLabel: fieldOf(fields, "变体类型"),
+    sourceMaster: fieldOf(fields, "来源母版"),
+    redactionAck: fieldOf(fields, "脱敏确认").includes("已确认"),
+    draftRhythm: fieldOf(fields, "起草节奏"),
     generationMethod: fieldOf(fields, "生成方式"),
     body: workshopDocBody(normalized),
   };
@@ -895,6 +968,14 @@ export function buildWorkshopDocContent(input: {
   context: WorkshopContext;
   body: string;
   status: WorkshopDocStatus;
+  /** Multi-version metadata (MULT-107): variant label and source master ref. */
+  variantLabel?: string;
+  sourceMaster?: string;
+  redactionAck?: boolean;
+  /** Overrides the default generation method text (auto-draft/variant). */
+  generationMethod?: string;
+  /** Rhythm note for auto-drafted documents. */
+  draftRhythm?: string;
 }): string {
   const related =
     input.params.relatedRequirements.length > 0
@@ -906,6 +987,10 @@ export function buildWorkshopDocContent(input: {
   ];
   const basisMaterials = input.context.materials.map((source) => source.id);
   const basisStageDocs = input.context.stageDocs.map((source) => source.ref);
+  const basisArchiveDocs = input.context.archiveDocs.map((source) => source.ref);
+  const requirementStatuses = input.context.requirements.map(
+    (source) => `${source.id}=${source.status}`,
+  );
   const lines = [
     `- 项目：${input.projectName.trim()}`,
     `- 关联需求：${joinRefList(related)}`,
@@ -919,6 +1004,12 @@ export function buildWorkshopDocContent(input: {
     `- 文档状态：${input.status}`,
     `- 依据素材：${joinRefList(basisMaterials)}`,
     `- 依据阶段文档：${joinRefList(basisStageDocs)}`,
+    ...(basisArchiveDocs.length > 0
+      ? [`- 依据归档：${joinRefList(basisArchiveDocs)}`]
+      : []),
+    ...(requirementStatuses.length > 0
+      ? [`- 需求状态快照：${joinRefList(requirementStatuses)}`]
+      : []),
     ...(input.context.changeDiffs.length > 0
       ? [
           `- 变更差异：${input.context.changeDiffs
@@ -929,7 +1020,15 @@ export function buildWorkshopDocContent(input: {
             .join("、")}`,
         ]
       : []),
-    "- 生成方式：AI 对话生成",
+    ...(input.variantLabel
+      ? [
+          `- 变体类型：${input.variantLabel}`,
+          `- 来源母版：${input.sourceMaster || "无"}`,
+          `- 脱敏确认：${input.redactionAck ? "已确认" : "未确认"}`,
+        ]
+      : []),
+    ...(input.draftRhythm ? [`- 起草节奏：${input.draftRhythm}`] : []),
+    `- 生成方式：${input.generationMethod ?? "AI 对话生成"}`,
     "",
     "## 正文",
     "",
@@ -1425,6 +1524,73 @@ function p1SectionLines(
     }
   }
 
+  if (templateKey === "retro_summary") {
+    const archiveLines = context.archiveDocs.map(
+      (source) => `- ${source.title}（依据：${source.ref}）`,
+    );
+    const archiveCite =
+      context.archiveDocs.length > 0
+        ? `- 复盘归档依据：${context.archiveDocs.map((source) => source.ref).join("、")}`
+        : "- 复盘归档依据：（待补充：04 复盘归档 中暂无归档文档可引用）";
+    if (heading.includes("目标达成") || heading.includes("目标")) {
+      const lines = [
+        `- 项目：${context.projectName}`,
+        `- 目标：${context.params.purpose}`,
+        ...parts.requirementLines,
+      ];
+      for (const fact of context.releaseFacts) {
+        lines.push(
+          `- ${fact.requirementId} ${fact.title}：${fact.status}${fact.released ? "（已发布）" : "（未发布）"}（来源：${fact.requirementId}）`,
+        );
+      }
+      if (lines.length <= 2) lines.push(`- 目标达成情况：（待补充）${parts.fallbackCite}`);
+      lines.push(archiveCite);
+      return lines;
+    }
+    if (heading.includes("范围与交付") || heading.includes("交付")) {
+      const lines = [...parts.requirementLines, ...parts.stageDocLines];
+      for (const fact of context.releaseFacts.filter((item) => item.released)) {
+        lines.push(`- 已交付/已发布：${fact.requirementId} ${fact.title}（来源：${fact.requirementId}）`);
+      }
+      for (const evidence of context.deliveryEvidence.slice(0, 8)) {
+        lines.push(
+          `- 交付证据：${evidence.requirementId} ${evidence.criterion} → ${evidence.evidenceLabel}（依据：${evidence.ref}；需求：${evidence.requirementId}）`,
+        );
+      }
+      if (context.deliveryEvidence.length === 0) {
+        lines.push("- 交付证据：（待补充：研发工作台未提供可引用的交付证据，不编造证据）");
+      }
+      lines.push(archiveCite);
+      return lines;
+    }
+    if (heading.includes("关键变更") || heading.includes("变更")) {
+      const lines = [...archiveLines];
+      if (context.changeDiffs.length > 0) {
+        for (const diff of context.changeDiffs) {
+          lines.push(
+            `- 变更：${diff.title}（${diff.docId}：revision ${diff.fromRevision ?? "?"} → ${diff.toRevision ?? "?"}）（依据：${diff.docId}@${diff.toRevision ?? 0}）`,
+          );
+        }
+      } else if (lines.length === 0) {
+        lines.push("- 关键变更：（待补充：04 复盘归档 中暂无归档文档，且未提供版本差异）");
+      } else {
+        lines.push("- 关键变更说明：（待补充：结合归档文档与需求变更记录由项目组确认）");
+      }
+      return lines;
+    }
+    if (heading.includes("遗留") || heading.includes("建议")) {
+      const lines = [...parts.pendingLines];
+      if (lines.length === 0) lines.push("- 遗留待确认项：暂无");
+      for (const source of context.archiveDocs) {
+        lines.push(`- 建议参考归档：${source.title}（依据：${source.ref}）`);
+      }
+      if (context.archiveDocs.length === 0) {
+        lines.push("- 遗留与建议：（待补充：缺少 04 复盘归档 引用）");
+      }
+      return lines;
+    }
+  }
+
   return null;
 }
 
@@ -1590,6 +1756,7 @@ export function checkWorkshopDocument(input: {
     ...meta.relatedRequirements,
     ...meta.basisStageDocs,
     ...meta.basisMaterials,
+    ...(meta.basisArchiveDocs ?? []),
   ]) {
     if (id.trim()) known.add(id.trim().toUpperCase());
   }
@@ -1619,6 +1786,10 @@ export function checkWorkshopDocument(input: {
     for (const entry of allKnowledgeEntries(input.catalog)) known.add(entry.id.toUpperCase());
     for (const doc of input.catalog.stageDocs) {
       if (doc.docId) known.add(`${doc.docId}@${doc.revision ?? 0}`.toUpperCase());
+    }
+    for (const doc of input.catalog.archiveDocs ?? []) {
+      known.add(doc.id.toUpperCase());
+      known.add(`${doc.id}@${doc.revision ?? 0}`.toUpperCase());
     }
     for (const material of input.catalog.materials) known.add(material.materialId.toUpperCase());
   }
@@ -1765,6 +1936,14 @@ export function buildWorkshopAssistantMessage(input: {
     lines.push("原始素材：");
     for (const source of context.materials) lines.push(`- ${source.title}（依据：${source.ref}）`);
   }
+  if (context.archiveDocs.length > 0) {
+    lines.push("04 复盘归档（只读引用，不复制归档正文）：");
+    for (const source of context.archiveDocs) {
+      lines.push(`- ${source.title}（依据：${source.ref}）`);
+    }
+  } else if (context.template.key === "retro_summary") {
+    lines.push("04 复盘归档：暂无归档文档可引用（缺失处写「待补充」，不得编造归档内容）。");
+  }
   if (isP1WorkshopTemplate(context.template.key)) {
     if (context.template.key === "change_notice" || context.template.key === "solution_report") {
       lines.push(
@@ -1842,6 +2021,25 @@ export function buildWorkshopAssistantMessage(input: {
       }
     }
   }
+  if (context.template.key === "retro_summary") {
+    lines.push("", "【交付证据与发布事实（研发工作台，只读引用）】");
+    for (const evidence of context.deliveryEvidence.slice(0, 20)) {
+      lines.push(
+        `- ${evidence.requirementId} ${evidence.criterion}：${evidence.evidenceLabel}（${evidence.evidenceKind}）${evidence.evidenceUrl}（依据：${evidence.ref}；需求：${evidence.requirementId}）`,
+      );
+    }
+    if (context.deliveryEvidence.length === 0) {
+      lines.push("- 研发工作台未提供交付证据；不得编造证据或验收通过结论。");
+    }
+    for (const fact of context.releaseFacts) {
+      lines.push(
+        `- ${fact.requirementId} ${fact.title}：状态 ${fact.status}（${fact.lifecycleLabel}）${fact.released ? "，已发布" : "，未发布"}（来源：${fact.requirementId}）`,
+      );
+    }
+    if (context.releaseFacts.length === 0) {
+      lines.push("- 未提供发布事实；缺失处写「待补充」或「待确认」。");
+    }
+  }
   if (context.gaps.length > 0) {
     lines.push("", `【已知缺口】${context.gaps.join("；")}`);
   }
@@ -1860,6 +2058,10 @@ export function buildWorkshopAssistantMessage(input: {
     ],
     release_announcement: [
       "- 只写范围、时间、影响与支持渠道；缺少发布记录、时间或渠道时留空并写「待补充」，不得编造日期或渠道。",
+    ],
+    retro_summary: [
+      "- 面向客户/管理层输出目标达成、范围与交付、关键变更、遗留与建议；只引用 04 复盘归档（业务知识归档、工程实践归档）与需求交付结果的标题、链接与 revision，不得复制归档正文或替代归档。",
+      "- 不得修改或声称写入 04 复盘归档；归档引用写成（依据：archiveDocId@revision）；缺少归档或交付事实时写「待补充」或「待确认」，不得编造。",
     ],
   };
   lines.push(

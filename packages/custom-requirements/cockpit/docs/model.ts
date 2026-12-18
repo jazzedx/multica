@@ -183,6 +183,8 @@ export interface DocsCatalog {
   materials: readonly DocsMaterial[];
   knowledge: readonly DocsKnowledgeCategory[];
   stageDocs: readonly DocsStageDoc[];
+  /** Archive docs under `04 复盘归档`; read-only summaries for citation. */
+  archiveDocs?: readonly DocsDocSummary[];
   validationIssues: readonly DocsCatalogIssue[];
 }
 
@@ -407,6 +409,7 @@ export function parseDocsCatalog(raw: unknown): DocsCatalog | null {
     materials,
     knowledge,
     stageDocs,
+    archiveDocs: parseDocSummaries(record.archive_docs),
     validationIssues,
   };
 }
