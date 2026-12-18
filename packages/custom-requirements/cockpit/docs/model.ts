@@ -486,6 +486,8 @@ export interface StageDocInput {
   versionNote: string;
   sourceKnowledgeIds: readonly string[];
   body?: string;
+  /** Optional upstream PRD REQ identifiers recorded in the metadata header. */
+  sourceRequirementIds?: readonly string[];
   /** Optional generation method recorded in the metadata header (e.g. AI 草稿). */
   generationMethod?: string;
   /** Optional upstream revision trail recorded in the metadata header. */
@@ -506,6 +508,9 @@ export function buildStageDocContent(input: StageDocInput): string {
     `- 状态/版本说明：${version}`,
     `- 来源知识条目：${joinIdList(input.sourceKnowledgeIds)}`,
   ];
+  if (input.sourceRequirementIds && input.sourceRequirementIds.length > 0) {
+    lines.push(`- 来源 REQ：${joinIdList(input.sourceRequirementIds)}`);
+  }
   if (input.upstreamRevision?.trim()) {
     lines.push(`- 上游 revision：${input.upstreamRevision.trim()}`);
   }

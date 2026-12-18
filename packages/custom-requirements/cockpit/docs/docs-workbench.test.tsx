@@ -489,7 +489,7 @@ beforeEach(() => {
         return {
           issueId: body.issueId,
           gateId: body.gateId,
-          gateTitle: "G3 PRD 确认",
+          gateTitle: body.gateId === "gate_4" ? "G4 设计确认" : "G3 PRD 确认",
           approvedGates: ["gate_2", body.gateId],
           recordedDocuments: [
             { kind: "prd", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
@@ -1284,6 +1284,353 @@ describe("G3 PRD generation and confirmation card", () => {
     expect(second.content).toContain("修订：补充超期禁用规则 BR-001");
     await waitFor(() => expect(card.querySelector('[data-prd-revision="4"]')).toBeTruthy());
     expect(await within(card).findByText("PRD 修订已应用并生成新 revision。")).toBeTruthy();
+  });
+});
+
+const G4_DESCRIPTION = G3_DESCRIPTION;
+
+const G4_PRD_CONTENT = [
+  "- 项目：项目一",
+  "- 关联需求：REQ-0241",
+  "- 文档类型：PRD",
+  "- 状态/版本说明：AI 草稿",
+  "- 来源知识条目：BR-001",
+  "",
+  "## 正文",
+  "",
+  "### REQ-001 列表导出",
+  "- 优先级：P1",
+  "- 关联规则：BR-001",
+  "- 字段：",
+  "  - 导出范围 | 下拉选择 | 必填；选项：全部、已审批 | BR-001",
+  "- 交互规则：",
+  "  - IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围",
+  "- 验收标准：",
+  "  - 导出列表仅包含已审批订单",
+  "",
+].join("\n");
+
+const G4_UED_HEADER = [
+  "- 项目：项目一",
+  "- 关联需求：REQ-0241",
+  "- 文档类型：UED",
+  "- 状态/版本说明：AI 草稿",
+  "- 来源知识条目：BR-001",
+  "- 来源 REQ：REQ-001",
+];
+
+function g4UedContent(options: {
+  upstreamRevision?: number;
+  loading?: string;
+  includeBoundary?: boolean;
+} = {}): string {
+  const lines = [
+    ...G4_UED_HEADER,
+    `- 上游 revision：PRD doc-prd@${options.upstreamRevision ?? 2}`,
+    "- 生成方式：AI 草稿",
+    "",
+    "## 正文",
+    "",
+    "## REQ-001 列表导出",
+    "- 字段：导出范围（下拉选择，必填；选项：全部、已审批） 关联 BR-001",
+    "- 交互：IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围",
+    "- 验收：导出列表仅包含已审批订单",
+    "- 状态覆盖：",
+    "  - 正常：导出列表仅包含已审批订单",
+    "  - 空状态：必填项为空时阻止提交并提示必填：导出范围",
+    `  - 加载中：${options.loading ?? "提交处理中禁用提交按钮并展示加载态，防止重复提交"}`,
+    "  - 异常：触发拦截时按交互规则提示：IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围",
+  ];
+  if (options.includeBoundary !== false) {
+    lines.push("  - 边界：按字段校验约束拦截：导出范围（必填；选项：全部、已审批）");
+  }
+  lines.push("");
+  return lines.join("\n");
+}
+
+function g4PrdDoc(revision = 2): DocRecord {
+  return {
+    id: "doc-prd",
+    title: "PRD - REQ-0241 跨端消息已读同步",
+    revision,
+    content: G4_PRD_CONTENT,
+  };
+}
+
+function g4UedDoc(
+  revision = 2,
+  content = g4UedContent(),
+): DocRecord {
+  return {
+    id: "doc-ued",
+    title: "UED - REQ-0241 跨端消息已读同步",
+    revision,
+    content,
+  };
+}
+
+function g4StageDocs(includeUed: boolean, prdRevision = 2): unknown[] {
+  const docs: unknown[] = [
+    {
+      doc_id: "doc-prd",
+      doc_title: "PRD - REQ-0241 跨端消息已读同步",
+      revision: prdRevision,
+      category: "PRD",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿",
+      source_knowledge_ids: ["BR-001"],
+    },
+  ];
+  if (includeUed) {
+    docs.push({
+      doc_id: "doc-ued",
+      doc_title: "UED - REQ-0241 跨端消息已读同步",
+      revision: 2,
+      category: "UED",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿",
+      source_knowledge_ids: ["BR-001"],
+    });
+  }
+  return docs;
+}
+
+const G4_GATE_COMMENTS = [
+  { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+  { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_3 -->", created_at: "2026-12-17T00:00:00Z" },
+];
+
+describe("G4 UED generation and confirmation card", () => {
+  it("auto-generates a UED draft after G3, auto-registers the artifact and approves G4", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(false));
+    mocks.docs = { ...baseDocs(), "doc-prd": g4PrdDoc(2) };
+    mocks.timelineComments = [...G4_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      folderId: string;
+      message: string;
+    };
+    expect(created.title).toBe("UED - REQ-0241 跨端消息已读同步");
+    expect(created.folderId).toBe("folder-stages");
+    expect(created.message).toBe("AI 生成 UED 草稿");
+    expect(created.content).toContain("- 项目：项目一");
+    expect(created.content).toContain("- 关联需求：REQ-0241");
+    expect(created.content).toContain("- 文档类型：UED");
+    expect(created.content).toContain("- 来源 REQ：REQ-001");
+    expect(created.content).toContain("- 上游 revision：PRD doc-prd@2");
+    expect(created.content).toContain("- 生成方式：AI 草稿");
+    expect(created.content).toContain("## REQ-001 列表导出");
+    expect(created.content).toContain("- 字段：导出范围（下拉选择，必填；选项：全部、已审批） 关联 BR-001");
+    expect(created.content).toContain(
+      "- 交互：IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围",
+    );
+    expect(created.content).toContain("- 状态覆盖：");
+    expect(created.content).toContain("  - 加载中：");
+
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_4 kind=ued -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+    const artifactCall = mocks.createComment.mock.calls.find((call) =>
+      String((call[0] as { content?: string }).content ?? "").includes(
+        "<!-- pipeline:artifact stage=station_4 kind=ued -->",
+      ),
+    );
+    expect((artifactCall?.[0] as { content: string }).content).toContain(
+      "[UED - REQ-0241 跨端消息已读同步](mention://doc/doc-created-1)",
+    );
+
+    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    await waitFor(() =>
+      expect(within(card).getByText("UED - REQ-0241 跨端消息已读同步")).toBeTruthy(),
+    );
+    expect(card.querySelector('[data-ued-revision="1"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(card.querySelector('[data-ued-metric="req"]')?.textContent).toContain("1/1"),
+    );
+    expect(card.querySelector('[data-ued-metric="states"]')?.textContent).toContain("5/5");
+    expect(card.querySelector('[data-ued-metric="pending"]')?.textContent).toContain("0");
+    expect(card.querySelector('[data-ued-upstream]')?.getAttribute("data-ued-upstream-revision")).toBe(
+      "2",
+    );
+    expect(card.textContent).toContain("UED 依据 PRD revision 2");
+    expect(card.querySelector('[data-ued-diff-summary]')?.textContent).toContain(
+      "首个版本，无上一版差异",
+    );
+    expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy();
+
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G4" }));
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toEqual({ issueId: "issue-REQ-0241", gateId: "gate_4" });
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_4",
+        suppress_run: true,
+      }),
+    );
+  });
+
+  it("shows G4 precheck problems, blocks G4 and refreshes the card after direct UED edits", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(true));
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": g4PrdDoc(2),
+      "doc-ued": g4UedDoc(
+        2,
+        g4UedContent({ loading: "待补充", includeBoundary: false }),
+      ),
+    };
+    mocks.timelineComments = [...G4_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    await waitFor(() =>
+      expect(card.querySelector('[data-ued-problems]')?.textContent).toContain(
+        "G4 预检：REQ-001 状态「加载中」待补充",
+      ),
+    );
+    const problems = card.querySelector('[data-ued-problems]')?.textContent ?? "";
+    expect(problems).toContain("G4 预检：REQ-001 缺少状态「边界」");
+    expect(card.querySelector('[data-ued-metric="pending"]')?.textContent).toContain("1");
+    expect(card.querySelector('[data-ued-pending]')?.textContent).toContain("REQ-001 加载中");
+    const approve = within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+
+    const uedCard = await screen.findByRole("article", { name: "UED" });
+    const editor = await within(uedCard).findByLabelText("文档正文");
+    fireEvent.change(editor, { target: { value: g4UedContent() } });
+    fireEvent.click(within(uedCard).getByRole("button", { name: "保存文档" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect((mocks.updateDoc.mock.calls[0]?.[0] as { baseRevision: number }).baseRevision).toBe(2);
+    await waitFor(() => expect(card.querySelector('[data-ued-revision="3"]')).toBeTruthy());
+    await waitFor(() =>
+      expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy(),
+    );
+    expect(
+      (within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement).disabled,
+    ).toBe(false);
+  });
+
+  it("continues modifying UED through a reviewable diff and never overwrites a concurrent human edit", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(true));
+    mocks.docs = { ...baseDocs(), "doc-prd": g4PrdDoc(2), "doc-ued": g4UedDoc(2) };
+    mocks.timelineComments = [...G4_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    await within(card).findByText("G4 预检通过，可提交人工确认。");
+    fireEvent.change(within(card).getByLabelText("修改意见"), {
+      target: { value: "REQ-001 加载中状态：提交时展示加载提示并禁用按钮" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "继续修改" }));
+
+    await waitFor(() =>
+      expect(card.querySelector('[data-ued-diff-summary]')?.textContent).toContain(
+        "修改 REQ-001",
+      ),
+    );
+    expect(card.textContent).toContain("待应用修订差异（基于 revision 2）");
+    expect(mocks.request).toHaveBeenCalledWith(
+      "/api/workbench/assistant",
+      expect.objectContaining({ method: "POST" }),
+    );
+
+    mocks.docs["doc-ued"] = g4UedDoc(
+      3,
+      `${g4UedContent().trimEnd()}\n- 说明：人工补充要求\n`,
+    );
+    mocks.updateDoc.mockImplementationOnce(async () => {
+      throw Object.assign(new Error("revision conflict"), {
+        status: 409,
+        body: { code: "revision_conflict" },
+      });
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "应用修订并重新预检" }));
+
+    await waitFor(() =>
+      expect(card.querySelector("[data-ued-diff]")?.textContent).toContain(
+        "检测到 UED 已被人工编辑（最新 revision 3）",
+      ),
+    );
+    expect(card.textContent).toContain("待应用修订差异（基于 revision 3）");
+    await waitFor(() => expect(card.querySelector('[data-ued-revision="3"]')).toBeTruthy());
+
+    fireEvent.click(within(card).getByRole("button", { name: "应用修订并重新预检" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(2));
+    const second = mocks.updateDoc.mock.calls[1]?.[0] as {
+      baseRevision: number;
+      content: string;
+    };
+    expect(second.baseRevision).toBe(3);
+    expect(second.content).toContain("人工补充要求");
+    expect(second.content).toContain("提交时展示加载提示并禁用按钮");
+    await waitFor(() => expect(card.querySelector('[data-ued-revision="4"]')).toBeTruthy());
+    expect(await within(card).findByText("UED 修订已应用并生成新 revision。")).toBeTruthy();
+  });
+
+  it("marks a stale upstream PRD revision and regenerates a reviewable revision", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(true, 3));
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": g4PrdDoc(3),
+      "doc-ued": g4UedDoc(2, g4UedContent({ upstreamRevision: 2 })),
+    };
+    mocks.timelineComments = [...G4_GATE_COMMENTS];
+    mocks.issueDescription = G4_DESCRIPTION;
+    renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+
+    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    await waitFor(() =>
+      expect(card.querySelector("[data-ued-stale]")?.textContent).toContain("上游已变更"),
+    );
+    expect(card.textContent).toContain(
+      "G4 预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或对比差异",
+    );
+    expect(
+      (within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(within(card).getByRole("button", { name: "按最新 PRD 重新生成" }));
+    await waitFor(() =>
+      expect(card.textContent).toContain("待应用修订差异（基于 revision 2）"),
+    );
+    expect(card.querySelector('[data-ued-diff-summary]')?.textContent).toContain(
+      "上游 PRD revision 2→3",
+    );
+
+    fireEvent.click(within(card).getByRole("button", { name: "应用修订并重新预检" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const applied = mocks.updateDoc.mock.calls[0]?.[0] as {
+      baseRevision: number;
+      content: string;
+    };
+    expect(applied.baseRevision).toBe(2);
+    expect(applied.content).toContain("- 上游 revision：PRD doc-prd@3");
+    await waitFor(() => expect(card.querySelector('[data-ued-revision="3"]')).toBeTruthy());
+    await waitFor(() => expect(card.querySelector("[data-ued-stale]")).toBeNull());
+    await waitFor(() =>
+      expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy(),
+    );
   });
 });
 

@@ -41,6 +41,13 @@ import {
   repairPrdContent,
   revisePrdFromFeedback,
 } from "./prd-model";
+import { G4ConfirmationCard, type UedPendingRevision } from "./ued-confirmation";
+import {
+  diffUedDocuments,
+  g4Precheck,
+  generateUedDraftForRequirement,
+  reviseUedFromFeedback,
+} from "./ued-model";
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
   allKnowledgeEntries,
@@ -911,6 +918,39 @@ export function RequirementAnalysis({
         : null,
     [previousPrdVersion.data?.content, prdContent],
   );
+  const registeredUed = artifactReport.current.ued;
+  const stageUed = useMemo(
+    () => stageDocForRequirement(catalog.stageDocs, requirement.id, "UED"),
+    [catalog.stageDocs, requirement.id],
+  );
+  const [autoUedDoc, setAutoUedDoc] = useState<{
+    docId: string;
+    title: string;
+    revision: number | null;
+  } | null>(null);
+  const uedDocId = registeredUed?.docId ?? stageUed?.docId ?? autoUedDoc?.docId ?? "";
+  const uedDetail = useQuery({
+    ...docDetailOptions(wsId, uedDocId),
+    enabled: Boolean(wsId && uedDocId),
+  });
+  const uedRevision =
+    uedDetail.data?.revision ?? stageUed?.revision ?? autoUedDoc?.revision ?? null;
+  const previousUedVersion = useQuery({
+    ...docVersionOptions(wsId, uedDocId, Math.max(0, (uedRevision ?? 0) - 1)),
+    enabled: Boolean(wsId && uedDocId) && (uedRevision ?? 0) > 1,
+  });
+  const uedContent = uedDetail.data?.content ?? "";
+  const g4PrecheckResult = useMemo(
+    () => g4Precheck({ uedContent, prdContent, prdDocId, prdRevision }),
+    [prdContent, prdDocId, prdRevision, uedContent],
+  );
+  const previousUedDiff = useMemo(
+    () =>
+      previousUedVersion.data?.content
+        ? diffUedDocuments(previousUedVersion.data.content, uedContent)
+        : null,
+    [previousUedVersion.data?.content, uedContent],
+  );
   const [assistantSuggestions, setAssistantSuggestions] =
     useState<AnalysisAssistantSuggestion | null>(null);
   const [chatBusy, setChatBusy] = useState(false);
@@ -930,6 +970,14 @@ export function RequirementAnalysis({
   const [pendingRevision, setPendingRevision] = useState<PrdPendingRevision | null>(null);
   const [autoRepairUsed, setAutoRepairUsed] = useState(false);
   const autoGenRef = useRef<string | null>(null);
+  const [autoUedBusy, setAutoUedBusy] = useState(false);
+  const [autoUedError, setAutoUedError] = useState<string | null>(null);
+  const [uedBusy, setUedBusy] = useState(false);
+  const [uedNotice, setUedNotice] = useState<string | null>(null);
+  const [uedError, setUedError] = useState<string | null>(null);
+  const [pendingUedRevision, setPendingUedRevision] = useState<UedPendingRevision | null>(null);
+  const [uedRegenerating, setUedRegenerating] = useState(false);
+  const autoUedGenRef = useRef<string | null>(null);
 
   useEffect(() => {
     setAssistantSuggestions(null);
@@ -950,6 +998,15 @@ export function RequirementAnalysis({
     setPendingRevision(null);
     setAutoRepairUsed(false);
     autoGenRef.current = null;
+    setAutoUedDoc(null);
+    setAutoUedBusy(false);
+    setAutoUedError(null);
+    setUedBusy(false);
+    setUedNotice(null);
+    setUedError(null);
+    setPendingUedRevision(null);
+    setUedRegenerating(false);
+    autoUedGenRef.current = null;
   }, [requirement.id]);
 
   useEffect(() => {
@@ -1015,6 +1072,82 @@ export function RequirementAnalysis({
     requirement.id,
     requirement.title,
     timeline.data,
+  ]);
+
+  useEffect(() => {
+    if (nextGate !== "gate_4") return;
+    if (uedDocId) return;
+    if (timeline.data === undefined) return;
+    if (!prdDocId || prdDetail.data === undefined) return;
+    if (prdRevision === null) return;
+    if (autoUedGenRef.current === requirement.id) return;
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoUedError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoUedGenRef.current = requirement.id;
+    setAutoUedBusy(true);
+    setAutoUedError(null);
+    const bundle = generateUedDraftForRequirement({
+      requirementId: requirement.id,
+      requirementTitle: requirement.title,
+      projectName: catalog.projectName || project.title,
+      catalog,
+      prd: {
+        docId: prdDocId,
+        title: prdDetail.data.title ?? stagePrd?.docTitle ?? "PRD",
+        revision: prdRevision,
+        content: prdContent,
+      },
+    });
+    void (async () => {
+      try {
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成 UED 草稿",
+        });
+        setAutoUedDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("ued", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setUedNotice(DOCS_COPY.uedGeneratedNotice);
+      } catch (error) {
+        setAutoUedError(`${DOCS_COPY.uedGenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoUedBusy(false);
+      }
+    })();
+  }, [
+    catalog,
+    createComment,
+    createDoc,
+    nextGate,
+    onChanged,
+    onRefreshCatalog,
+    prdContent,
+    prdDetail.data,
+    prdDocId,
+    prdRevision,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    stagePrd?.docTitle,
+    timeline.data,
+    uedDocId,
   ]);
 
   const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
@@ -1234,6 +1367,123 @@ export function RequirementAnalysis({
     }
   };
 
+  const getLatestDoc = async (docId: string): Promise<{ content: string; revision: number }> => {
+    const latest = (await api.getDoc(docId)) as { content?: string; revision?: number };
+    return {
+      content: latest?.content ?? "",
+      revision: typeof latest?.revision === "number" ? latest.revision : 0,
+    };
+  };
+
+  const requestUedChanges = async (raw: string): Promise<boolean> => {
+    const feedback = raw.trim();
+    if (!feedback || !uedDocId || uedBusy) return false;
+    setUedBusy(true);
+    setUedError(null);
+    setUedNotice(null);
+    try {
+      await sendAnalysisMessage(feedback);
+      const latest = await getLatestDoc(uedDocId);
+      const revised = reviseUedFromFeedback(latest.content, feedback);
+      setPendingUedRevision({
+        baseRevision: latest.revision,
+        content: revised.content,
+        feedback,
+        diff: diffUedDocuments(latest.content, revised.content),
+        conflict: false,
+      });
+      return true;
+    } catch (error) {
+      setUedError(`${DOCS_COPY.uedReviseFailed}${errorText(error)}`);
+      return false;
+    } finally {
+      setUedBusy(false);
+    }
+  };
+
+  const applyPendingUedRevision = async (): Promise<void> => {
+    if (!pendingUedRevision || !uedDocId || uedBusy) return;
+    setUedBusy(true);
+    setUedError(null);
+    setUedNotice(null);
+    try {
+      await updateDoc.mutateAsync({
+        id: uedDocId,
+        baseRevision: pendingUedRevision.baseRevision,
+        content: pendingUedRevision.content,
+        message: "UED 会话修订",
+      });
+      setPendingUedRevision(null);
+      setUedNotice(DOCS_COPY.uedRevisionApplied);
+      onRefreshCatalog();
+      onChanged();
+      await uedDetail.refetch();
+      void previousUedVersion.refetch();
+    } catch (error) {
+      if (isRevisionConflict(error)) {
+        try {
+          const latest = await getLatestDoc(uedDocId);
+          const revised = reviseUedFromFeedback(latest.content, pendingUedRevision.feedback);
+          setPendingUedRevision({
+            baseRevision: latest.revision,
+            content: revised.content,
+            feedback: pendingUedRevision.feedback,
+            diff: diffUedDocuments(latest.content, revised.content),
+            conflict: true,
+          });
+          await uedDetail.refetch();
+        } catch (reloadError) {
+          setUedError(`${DOCS_COPY.uedRevisionApplyFailed}${errorText(reloadError)}`);
+        }
+      } else {
+        setUedError(`${DOCS_COPY.uedRevisionApplyFailed}${errorText(error)}`);
+      }
+    } finally {
+      setUedBusy(false);
+    }
+  };
+
+  const regenerateUedFromPrd = async (): Promise<void> => {
+    if (!uedDocId || !prdDocId || uedBusy || uedRegenerating) return;
+    setUedRegenerating(true);
+    setUedError(null);
+    setUedNotice(null);
+    try {
+      const latestPrd = (await api.getDoc(prdDocId)) as {
+        content?: string;
+        revision?: number;
+        title?: string;
+      };
+      const latestUed = await getLatestDoc(uedDocId);
+      const currentPrdRevision =
+        typeof latestPrd?.revision === "number" ? latestPrd.revision : prdRevision ?? 0;
+      const bundle = generateUedDraftForRequirement({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        projectName: catalog.projectName || project.title,
+        catalog,
+        prd: {
+          docId: prdDocId,
+          title: latestPrd?.title ?? prdDetail.data?.title ?? "PRD",
+          revision: currentPrdRevision,
+          content: latestPrd?.content ?? prdContent,
+        },
+      });
+      setPendingUedRevision({
+        baseRevision: latestUed.revision,
+        content: bundle.content,
+        feedback: "按最新 PRD 重新生成",
+        diff: diffUedDocuments(latestUed.content, bundle.content),
+        conflict: false,
+      });
+      setUedNotice(DOCS_COPY.uedRegeneratedPending);
+    } catch (error) {
+      setUedError(`${DOCS_COPY.uedRegenerateFailed}${errorText(error)}`);
+    } finally {
+      setUedRegenerating(false);
+    }
+  };
+
   const openCollab = () => {
     const href =
       requirement.href ??
@@ -1366,6 +1616,52 @@ export function RequirementAnalysis({
               onDiscardRevision={() => setPendingRevision(null)}
               onAutoRepair={autoRepairPrd}
             />
+          ) : nextGate === "gate_4" ? (
+            <G4ConfirmationCard
+              requirementId={requirement.id}
+              doc={
+                uedDocId
+                  ? {
+                      docId: uedDocId,
+                      title:
+                        uedDetail.data?.title ??
+                        stageUed?.docTitle ??
+                        autoUedDoc?.title ??
+                        "UED",
+                      revision: uedRevision,
+                      content: uedContent,
+                    }
+                  : null
+              }
+              prd={
+                prdDocId
+                  ? {
+                      docId: prdDocId,
+                      title:
+                        prdDetail.data?.title ??
+                        stagePrd?.docTitle ??
+                        autoPrdDoc?.title ??
+                        "PRD",
+                      revision: prdRevision,
+                    }
+                  : null
+              }
+              precheck={g4PrecheckResult}
+              previousDiff={previousUedDiff}
+              pendingRevision={pendingUedRevision}
+              generating={autoUedBusy}
+              gateBusy={gateBusy}
+              busy={uedBusy || chatBusy}
+              regenerating={uedRegenerating}
+              notice={uedNotice}
+              error={uedError}
+              generateError={autoUedError}
+              onApproveG4={() => approveNextGate("gate_4")}
+              onRequestChanges={requestUedChanges}
+              onApplyRevision={applyPendingUedRevision}
+              onDiscardRevision={() => setPendingUedRevision(null)}
+              onRegenerate={regenerateUedFromPrd}
+            />
           ) : (
             <form
               aria-label={DOCS_COPY.gateApprove(ANALYSIS_GATE_TITLES[nextGate])}
@@ -1464,6 +1760,7 @@ export function RequirementAnalysis({
               onChanged={() => {
                 onChanged();
                 if (prdDocId) void prdDetail.refetch();
+                if (uedDocId) void uedDetail.refetch();
               }}
               onRefreshCatalog={onRefreshCatalog}
             />

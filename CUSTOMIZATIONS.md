@@ -863,6 +863,39 @@ PRD 文档后自动重算预检并刷新确认卡；无新增表、存储或路�
 | --- | --- | --- |
 | `server/internal/handler/requirement_flow.go` | 门禁入口在 G2/G3 时加载项目知识库状态与素材 ID；G3 文档校验改调 `requirementmgmt.G3PRDProblems`（内部先调用既有 `PRDApprovalProblems`） | Low. Extends the existing conditional catalog load and swaps one PRD check call; ordering/artifact checks unchanged. |
 
+### MULT-101 G4 UED 自动生成、自动登记产物与确认卡
+
+G3 通过后的标准需求进入 G4 时，前端基于当前 PRD 文档及其 revision 确定性生成 UED 交互稿
+（`cockpit/docs/ued-model.ts` 复用 `studio-model.ts` 的 `parsePrdSpec`/`buildUedModel`/
+`deriveAcceptance`/`generateUedDraft`），写入 `03 阶段文档` 的 `UED` 分类；元信息头记录项目、
+关联需求、文档类型、来源知识条目/规则 ID、`来源 REQ`、上游 `PRD docId@revision` 与生成方式
+（AI 草稿）。每个 PRD `REQ` 对应一个 `## REQ-xxx` UED 区块，含字段/控件规格、交互规则、
+验收标准与 `正常/空状态/加载中/异常/边界` 状态覆盖（缺失态显式标注 `待补充` 或 `不适用+理由`），
+结构可被现有 UED 槽预览复用。写入后自动追加 `pipeline:artifact stage=station_4 kind=ued`
+评论登记产物。G4 确认卡（`cockpit/docs/ued-confirmation.tsx`）展示覆盖 REQ 数、状态覆盖、
+待补充/不适用项、UED 文档链接与 revision、上游 PRD revision（PRD 修订后标出「上游已变更」
+并提示重新生成/diff）、相对上一版差异摘要；支持 `通过 G4`（调用既有
+`/api/requirements/gate`，`gateId=gate_4`，人工身份）、`继续修改`（会话反馈 → 可审阅差异 →
+基于最新 revision 应用，409 冲突时不覆盖人工编辑并重新生成差异）与 `按最新 PRD 重新生成`
+（生成待确认差异，不静默覆盖）。人直接编辑 UED 文档后自动重算预检并刷新确认卡。G4 预检在
+客户端与服务端共用口径：覆盖全部 PRD REQ、字段/交互规则逐条对应、五类状态齐全或显式标注
+不适用+理由、上游 PRD revision 与 UED 元信息头记录一致。无新增表、存储或路由。
+
+- 前端：`cockpit/docs/ued-model.ts`（生成/解析/预检/差异/修订纯模型）、
+  `cockpit/docs/ued-confirmation.tsx`（G4 确认卡）、`model.ts`（阶段文档元信息头可选
+  `来源 REQ` 字段）、`requirement-analysis.tsx`（G3 后自动生成与登记、G4 卡挂载、文档编辑后
+  刷新、会话修订与重新生成）、`copy.ts`、`index.ts`。
+- 服务端：`server/internal/custom/requirementmgmt/ued.go` 提供 `G4UEDProblems`（对照当前 PRD
+  校验 UED REQ/字段/交互/状态覆盖与上游 revision），G4 门禁在 `requirement_flow.go` 中加载
+  PRD/UED 文档后调用它；PRD 缺失时给出预检问题。
+- 新增单测：`cockpit/docs/ued-model.test.ts`、`cockpit/docs/docs-workbench.test.tsx`
+  自动生成/预检/直接编辑刷新/继续修改与 409 冲突/上游过期重生成用例、
+  `server/internal/custom/requirementmgmt/ued_test.go`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_flow.go` | G4 门禁分支捕获已加载的 PRD/UED 文档并调用 `requirementmgmt.G4UEDProblems` 追加预检 problems；缺少 PRD 产物时追加问题 | Low. Extends the existing GateDesign docs loop and adds one post-loop check; ordering/artifact/recording behavior unchanged. |
+
 ### MULT-93 调研工作台四 Zone
 
 `/cockpit/research` now renders `ResearchWorkbench`

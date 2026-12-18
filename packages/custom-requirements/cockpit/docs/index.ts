@@ -1,5 +1,7 @@
 export * from "./analysis-model";
 export * from "./prd-model";
+export * from "./ued-model";
+export { G4ConfirmationCard } from "./ued-confirmation";
 export { G3ConfirmationCard } from "./prd-confirmation";
 export { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
 export { DOCS_COPY } from "./copy";
