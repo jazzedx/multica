@@ -713,4 +713,18 @@ describe("CockpitPage workbench shell", () => {
     expect(mocks.devProps?.project.id).toBe("p1");
     expect(mocks.devProps?.selected?.id).toBe("REQ-0235");
   });
+
+  it("lets research own its scrolling while other workbenches keep the page scroll", async () => {
+    renderPage("research");
+    const research = await screen.findByRole("region", { name: "调研工作台" });
+    expect(research.className).toContain("overflow-hidden");
+    expect(research.className).not.toContain("overflow-y-auto");
+    cleanup();
+
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    const docs = await screen.findByRole("region", { name: "文档工作台" });
+    expect(docs.className).toContain("overflow-y-auto");
+    expect(docs.className).not.toContain("overflow-hidden");
+  });
 });
