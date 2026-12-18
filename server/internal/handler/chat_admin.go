@@ -300,7 +300,7 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 	}
 
 	writeJSON(w, http.StatusOK, AdminChatTranscriptResponse{
-		Session:     adminChatSessionDetail(session, creator, agent, total, beforeCreatedAt),
+		Session:     adminChatSessionDetail(session, creator, agent, total),
 		Messages:    out,
 		Total:       int(total),
 		HasMore:     hasMore,
@@ -494,9 +494,8 @@ func adminChatSessionResponse(row db.ListAdminChatSessionsRow) AdminChatSessionR
 }
 
 // adminChatSessionDetail hydrates the transcript header without re-running the
-// list query. beforeCreatedAt is the transcript's cursor, which says nothing
-// about counts; only the first page carries the true total.
-func adminChatSessionDetail(session db.ChatSession, creator db.User, agent db.Agent, total int32, _ pgtype.Timestamptz) AdminChatSessionResponse {
+// list query.
+func adminChatSessionDetail(session db.ChatSession, creator db.User, agent db.Agent, total int32) AdminChatSessionResponse {
 	return AdminChatSessionResponse{
 		ID:           uuidToString(session.ID),
 		WorkspaceID:  uuidToString(session.WorkspaceID),

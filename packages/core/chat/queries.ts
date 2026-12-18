@@ -161,30 +161,36 @@ export function adminChatSessionsInfiniteOptions(
 }
 
 /**
- * A conversation's transcript in the admin reader. `cursor` is "" for the
- * newest page and the previous page's `next_cursor` as `created_at|id` when
- * paging backwards; each page keeps its own cache entry so "load earlier" appends
- * without discarding what is already on screen.
+ * A conversation's transcript in the admin reader, paged backwards. Each page
+ * is oldest-first and pages arrive newest-first. The page param is "" for the
+ * newest page and then the previous page's `next_cursor` as `created_at|id`:
+ * the server's cursor carries the boundary row's full timestamp, while a
+ * message's created_at is whole seconds and would skip rows that share it.
  */
-export function adminChatTranscriptOptions(
+export function adminChatTranscriptInfiniteOptions(
   wsId: string,
   sessionId: string,
-  cursor: string,
   enabled = true,
 ) {
-  const [beforeCreatedAt, beforeId] = cursor.split("|");
-  return queryOptions({
-    queryKey: chatKeys.adminTranscript(wsId, sessionId, cursor),
-    queryFn: () =>
-      api.getAdminChatTranscript(
+  return infiniteQueryOptions({
+    queryKey: chatKeys.adminTranscript(wsId, sessionId, "pages"),
+    queryFn: ({ pageParam }) => {
+      const [beforeCreatedAt, beforeId] = pageParam.split("|");
+      return api.getAdminChatTranscript(
         sessionId,
-        cursor
+        pageParam
           ? { beforeCreatedAt, beforeId, limit: ADMIN_CHAT_TRANSCRIPT_PAGE }
           : { limit: ADMIN_CHAT_TRANSCRIPT_PAGE },
         { workspaceId: wsId },
-      ),
+      );
+    },
+    initialPageParam: "",
+    getNextPageParam: (last) => {
+      const cursor = last.next_cursor;
+      if (!last.has_more || !cursor) return undefined;
+      return `${cursor.created_at}|${cursor.id}`;
+    },
     enabled: enabled && sessionId.length > 0 && wsId.length > 0,
-    staleTime: 30_000,
   });
 }
 

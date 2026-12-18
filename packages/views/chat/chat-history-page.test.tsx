@@ -115,15 +115,8 @@ vi.mock("@multica/core/chat/queries", async (importOriginal) => {
   // first page's total); only the fetch is replaced by the fixture.
   const actual = await importOriginal<typeof import("@multica/core/chat/queries")>();
   return {
-    ADMIN_CHAT_TRANSCRIPT_PAGE: 200,
-    chatKeys: {
-      adminTranscript: (_wsId: string, sessionId: string, cursor: string) => [
-        "chat",
-        "admin-transcript",
-        sessionId,
-        cursor,
-      ],
-    },
+    // The real transcript options page through the mocked api below.
+    adminChatTranscriptInfiniteOptions: actual.adminChatTranscriptInfiniteOptions,
     adminChatSessionsInfiniteOptions: (
       wsId: string,
       filters: Record<string, unknown>,

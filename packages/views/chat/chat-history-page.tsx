@@ -39,11 +39,9 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { isWorkspaceOversightRole, useCurrentMember } from "@multica/core/permissions";
 import { memberListOptions } from "@multica/core/workspace/queries";
-import { api } from "@multica/core/api";
 import {
-  ADMIN_CHAT_TRANSCRIPT_PAGE,
   adminChatSessionsInfiniteOptions,
-  chatKeys,
+  adminChatTranscriptInfiniteOptions,
 } from "@multica/core/chat/queries";
 import type {
   AdminChatFilters,
@@ -152,28 +150,9 @@ export function ChatHistoryPage() {
   const activeId = selectedId ?? sessions[0]?.id ?? null;
   const activeSession = sessions.find((s) => s.id === activeId) ?? null;
 
-  const transcriptQuery = useInfiniteQuery({
-    queryKey: [...chatKeys.adminTranscript(wsId ?? "", activeId ?? "", "pages")],
-    enabled: !!wsId && !!activeId,
-    initialPageParam: "",
-    queryFn: ({ pageParam }) => {
-      const [beforeCreatedAt, beforeId] = pageParam.split("|");
-      return api.getAdminChatTranscript(
-        activeId!,
-        pageParam
-          ? { beforeCreatedAt, beforeId, limit: ADMIN_CHAT_TRANSCRIPT_PAGE }
-          : { limit: ADMIN_CHAT_TRANSCRIPT_PAGE },
-        { workspaceId: wsId ?? undefined },
-      );
-    },
-    // The server's cursor carries the boundary row's full timestamp; a
-    // message's created_at is whole seconds and would skip rows that share it.
-    getNextPageParam: (last) => {
-      const cursor = last.next_cursor;
-      if (!last.has_more || !cursor) return undefined;
-      return `${cursor.created_at}|${cursor.id}`;
-    },
-  });
+  const transcriptQuery = useInfiniteQuery(
+    adminChatTranscriptInfiniteOptions(wsId ?? "", activeId ?? "", !!wsId && !!activeId),
+  );
 
   const messages = useMemo(() => {
     const pages = transcriptQuery.data?.pages ?? [];
