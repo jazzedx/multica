@@ -79,7 +79,7 @@ const reply: TimelineEntry = {
   id: "reply-1",
   actor_type: "agent",
   actor_id: "agent-1",
-  content: "Agent report",
+  content: "Initial report body",
   parent_id: null,
   comment_type: "comment",
   reactions: [],
@@ -130,7 +130,7 @@ function renderRun() {
 describe("AgentRunComment memoization", () => {
   it("skips re-rendering when the rebuilt commentProps carry the same values", () => {
     const { update, getByText } = renderRun();
-    expect(getByText("Agent report")).toBeInTheDocument();
+    expect(getByText("Initial report body")).toBeInTheDocument();
     const rendered = runStateCalls.count;
 
     update(reply);
