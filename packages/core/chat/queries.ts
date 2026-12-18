@@ -143,8 +143,8 @@ export function adminChatSessionsOptions(
 
 /**
  * A conversation's transcript in the admin reader. `cursor` is "" for the
- * newest page and `created_at|id` of the oldest loaded message when paging
- * backwards; each page keeps its own cache entry so "load earlier" appends
+ * newest page and the previous page's `next_cursor` as `created_at|id` when
+ * paging backwards; each page keeps its own cache entry so "load earlier" appends
  * without discarding what is already on screen.
  */
 export function adminChatTranscriptOptions(

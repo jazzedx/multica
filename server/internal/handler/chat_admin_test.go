@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -319,6 +320,71 @@ func TestGetAdminChatSessionMessages_ReadsAnotherMembersTranscript(t *testing.T)
 	}
 	if resp.Total != 2 {
 		t.Fatalf("expected total 2, got %d", resp.Total)
+	}
+}
+
+// TestGetAdminChatSessionMessages_PagesWithinOneSecond pages a transcript
+// whose rows all share one wall-clock second. Message created_at is serialized
+// at whole seconds, so paging must follow the response's full-precision
+// next_cursor; every row has to come back exactly once.
+func TestGetAdminChatSessionMessages_PagesWithinOneSecond(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	agentID := createHandlerTestAgent(t, "AdminChatPagingAgent", []byte("[]"))
+	sessionID := dbfx.ChatSession(t, agentID, testutil.Cols{"title": "Same-second paging"})
+	base := time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC)
+	want := map[string]bool{}
+	for i := 0; i < 5; i++ {
+		id := dbfx.Insert(t, "chat_message", testutil.Cols{
+			"chat_session_id": sessionID,
+			"role":            "user",
+			"content":         "same second",
+			"created_at":      base.Add(time.Duration(100+i*150) * time.Millisecond),
+		})
+		want[id] = true
+	}
+
+	seen := map[string]int{}
+	query := url.Values{"limit": {"2"}}
+	for page := 0; page < 10; page++ {
+		req := newRequest("GET", "/api/chat/admin/sessions/"+sessionID+"/messages?"+query.Encode(), nil)
+		req = withURLParam(req, "sessionId", sessionID)
+		req = withChatTestWorkspaceCtx(t, req)
+		w := httptest.NewRecorder()
+		testHandler.GetAdminChatSessionMessages(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("page %d: expected 200, got %d: %s", page, w.Code, w.Body.String())
+		}
+		var resp AdminChatTranscriptResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode transcript: %v", err)
+		}
+		for _, m := range resp.Messages {
+			seen[m.ID]++
+		}
+		if !resp.HasMore {
+			if resp.NextCursor != nil {
+				t.Fatal("the last page must not carry a next cursor")
+			}
+			break
+		}
+		if resp.NextCursor == nil {
+			t.Fatal("a page with has_more must carry a next cursor")
+		}
+		query = url.Values{
+			"limit":             {"2"},
+			"before_created_at": {resp.NextCursor.CreatedAt},
+			"before_id":         {resp.NextCursor.ID},
+		}
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("expected %d distinct messages across pages, got %d", len(want), len(seen))
+	}
+	for id, n := range seen {
+		if !want[id] || n != 1 {
+			t.Fatalf("message %s returned %d times (known=%v)", id, n, want[id])
+		}
 	}
 }
 

@@ -438,6 +438,12 @@ export interface AdminChatTranscript {
   total: number;
   /** True when older messages exist beyond the page just returned. */
   has_more: boolean;
+  /**
+   * Full-precision cursor for the next (older) page, present only when
+   * `has_more`. Page with this, never with a message's `created_at`, which the
+   * server serializes at whole seconds.
+   */
+  next_cursor?: { created_at: string; id: string } | null;
 }
 
 /** Which conversations the admin browser lists. */

@@ -150,10 +150,12 @@ export function ChatHistoryPage() {
         { workspaceId: wsId ?? undefined },
       );
     },
+    // The server's cursor carries the boundary row's full timestamp; a
+    // message's created_at is whole seconds and would skip rows that share it.
     getNextPageParam: (last) => {
-      const oldest = last.messages[0];
-      if (!last.has_more || !oldest) return undefined;
-      return `${oldest.created_at}|${oldest.id}`;
+      const cursor = last.next_cursor;
+      if (!last.has_more || !cursor) return undefined;
+      return `${cursor.created_at}|${cursor.id}`;
     },
   });
 

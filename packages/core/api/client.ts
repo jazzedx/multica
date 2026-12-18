@@ -5481,8 +5481,8 @@ export class ApiClient {
 
   /**
    * One conversation's transcript as an admin reader sees it, oldest message
-   * first. Page backwards with the oldest message's `created_at` + `id` to
-   * load earlier messages.
+   * first. Page backwards with the response's `next_cursor` (`created_at` +
+   * `id`) to load earlier messages.
    */
   async getAdminChatTranscript(
     sessionId: string,

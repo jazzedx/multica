@@ -3149,6 +3149,13 @@ export const AdminChatTranscriptSchema = z.object({
   messages: z.array(ChatMessageSchema).default([]),
   total: z.number().default(0),
   has_more: z.boolean().default(false),
+  // An older server sends no cursor; the client then stops paging instead of
+  // guessing one from a second-precision created_at.
+  next_cursor: z
+    .object({ created_at: z.string(), id: z.string() })
+    .nullable()
+    .optional()
+    .catch(undefined),
 }).loose();
 
 // Deferred-cancellation draft restores

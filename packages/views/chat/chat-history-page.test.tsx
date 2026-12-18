@@ -307,6 +307,57 @@ describe("ChatHistoryPage", () => {
     expect(await screen.findByTestId("resize-handle")).toBeTruthy();
   });
 
+  // The transcript pages with the server's full-precision cursor: a message's
+  // created_at is whole seconds, and paging from it would skip older rows
+  // that share the boundary row's second.
+  it("loads earlier messages with the server's next_cursor", async () => {
+    const firstPage = await mockTranscript.getMockImplementation()?.();
+    mockTranscript.mockReset();
+    mockTranscript
+      .mockResolvedValueOnce({
+        ...firstPage,
+        has_more: true,
+        next_cursor: { created_at: "2026-01-02T03:00:00.123456789Z", id: "message-1" },
+      })
+      .mockResolvedValueOnce({
+        session: SESSION,
+        messages: [
+          {
+            id: "message-0",
+            chat_session_id: SESSION.id,
+            role: "user",
+            content: "An earlier question",
+            task_id: null,
+            created_at: "2026-01-02T03:00:00Z",
+          },
+        ],
+        total: 3,
+        has_more: false,
+      });
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enChat.history.load_earlier }));
+    expect(await screen.findByText("An earlier question")).toBeTruthy();
+    expect(mockTranscript).toHaveBeenLastCalledWith(
+      SESSION.id,
+      {
+        beforeCreatedAt: "2026-01-02T03:00:00.123456789Z",
+        beforeId: "message-1",
+        limit: 200,
+      },
+      { workspaceId: "ws-1" },
+    );
+  });
+
+  // Without a cursor (an older server) the page cannot page safely, so it
+  // offers no "load earlier" instead of guessing from created_at.
+  it("does not offer load earlier when the server sends no cursor", async () => {
+    const firstPage = await mockTranscript.getMockImplementation()?.();
+    mockTranscript.mockResolvedValue({ ...firstPage, has_more: true });
+    renderPage();
+    expect(await screen.findByText("How does the invoice export work?")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: enChat.history.load_earlier })).toBeNull();
+  });
+
   it("shows each user option's conversation count", async () => {
     const user = userEvent.setup();
     renderPage();

@@ -95,6 +95,11 @@ type AdminChatTranscriptResponse struct {
 	Total       int                      `json:"total"`
 	HasMore     bool                     `json:"has_more"`
 	OldestFirst bool                     `json:"oldest_first"`
+	// NextCursor is the oldest returned row at full precision, set only when
+	// HasMore. Clients must page with it rather than with a message's
+	// created_at, which is serialized at whole seconds and would skip older
+	// rows that share the boundary row's second.
+	NextCursor *ChatMessagesCursorResponse `json:"next_cursor,omitempty"`
 }
 
 // ListAdminChatSessions — GET /api/chat/admin/sessions
@@ -225,7 +230,9 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 		WorkspaceID:     workspaceUUID,
 		BeforeCreatedAt: beforeCreatedAt,
 		BeforeID:        beforeID,
-		PageLimit:       limit,
+		// One lookahead row tells a full last page from a page with more
+		// behind it.
+		PageLimit: limit + 1,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list chat messages")
@@ -238,6 +245,19 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to count chat messages")
 		return
+	}
+
+	hasMore := int32(len(messages)) > limit
+	if hasMore {
+		messages = messages[:limit]
+	}
+	var nextCursor *ChatMessagesCursorResponse
+	if hasMore && len(messages) > 0 {
+		oldest := messages[len(messages)-1]
+		nextCursor = &ChatMessagesCursorResponse{
+			CreatedAt: oldest.CreatedAt.Time.Format(time.RFC3339Nano),
+			ID:        uuidToString(oldest.ID),
+		}
 	}
 
 	// The query returns newest-first for stable cursor paging; the reader wants
@@ -259,8 +279,9 @@ func (h *Handler) GetAdminChatSessionMessages(w http.ResponseWriter, r *http.Req
 		Session:     adminChatSessionDetail(session, creator, agent, total, beforeCreatedAt),
 		Messages:    out,
 		Total:       int(total),
-		HasMore:     int32(len(messages)) == limit,
+		HasMore:     hasMore,
 		OldestFirst: true,
+		NextCursor:  nextCursor,
 	})
 }
 
