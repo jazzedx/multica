@@ -284,7 +284,7 @@
     },
     "auto_fold_comments": {
       "title": "Recolher comentários longos automaticamente",
-      "hint": "Recolhe comentários longos mais antigos para manter a linha do tempo fácil de percorrer. O comentário mais recente, os fixados e o comentário acessado por link permanecem expandidos."
+      "hint": "Recolhe comentários longos para manter a linha do tempo fácil de percorrer. Os comentários fixados e o comentário acessado por link permanecem expandidos."
     },
     "comments_title": "Comentários e chat",
     "region_title": "Idioma e região",

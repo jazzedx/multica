@@ -108,6 +108,10 @@ vi.mock("@multica/core/workspace/queries", () => ({
     queryKey: ["workspaces", "ws-1", "squads"],
     queryFn: () => Promise.resolve([]),
   }),
+  involvedSquadIdsOptions: () => ({
+    queryKey: ["workspaces", "ws-1", "squads", "involved"],
+    queryFn: () => mockApiObj.listInvolvedSquadIds(),
+  }),
   workspaceListOptions: () => ({
     queryKey: ["workspaces"],
     queryFn: () => Promise.resolve([{ id: "ws-1", name: "Test WS", slug: "test" }]),
@@ -367,6 +371,7 @@ const mockApiObj = vi.hoisted(() => ({
   removeCommentReaction: vi.fn(),
   listMembers: vi.fn().mockResolvedValue([{ user_id: "user-1", name: "Test User", email: "test@test.com", role: "admin" }]),
   listAgents: vi.fn().mockResolvedValue([]),
+  listInvolvedSquadIds: vi.fn().mockResolvedValue([]),
   getAgent: vi.fn().mockResolvedValue(null),
   listRuntimes: vi.fn().mockResolvedValue([]),
   getProject: vi.fn(),
@@ -4923,7 +4928,7 @@ describe("IssueDetail (shared)", () => {
     // Anchor on the heading, not on that control — the whole point of these
     // cases is that it is not rendered yet.
     async function openSubscriberPicker() {
-      const heading = await screen.findByText("Activity");
+      const heading = await screen.findByRole("heading", { name: "Activity" });
       const header = heading.parentElement?.parentElement;
       const trigger = header?.querySelector('[data-trigger="popover"]');
       if (!trigger) throw new Error("subscriber picker trigger not found");
@@ -5012,7 +5017,7 @@ describe("IssueDetail (shared)", () => {
     renderIssueDetail();
 
     expect(await screen.findByText("Subscribe")).toBeTruthy();
-    const header = (await screen.findByText("Activity")).parentElement?.parentElement;
+    const header = (await screen.findByRole("heading", { name: "Activity" })).parentElement?.parentElement;
     await waitFor(() => expect(header?.querySelector('[data-slot="avatar-group"]')).not.toBeNull());
     expect(header?.querySelector('[data-trigger="popover"]')).toBeNull();
     document.body.innerHTML = "";
@@ -5164,7 +5169,7 @@ describe("IssueDetail (shared)", () => {
     await waitFor(() => expect(container.querySelectorAll("[data-run-slot-id^='check-']")).toHaveLength(3));
   });
 
-  it("folds only older non-focus long comments when auto-fold preference is enabled (MUL-10733)", async () => {
+  it("folds long comments by default while keeping pinned and deep-linked focus comments open (MUL-10733)", async () => {
     const longMarkdown = (title: string) =>
       `## ${title}\n\n` + `${title} detailed analysis content. `.repeat(120);
     const entries: TimelineEntry[] = [
@@ -5209,7 +5214,7 @@ describe("IssueDetail (shared)", () => {
       expect(container.querySelector('[data-comment-body-collapsed="old-long"]')).not.toBeNull();
       expect(container.querySelector('[data-comment-body-collapsed="pinned-long"]')).toBeNull();
       expect(container.querySelector('[data-comment-body-collapsed="linked-long"]')).toBeNull();
-      expect(container.querySelector('[data-comment-body-collapsed="latest-long"]')).toBeNull();
+      expect(container.querySelector('[data-comment-body-collapsed="latest-long"]')).not.toBeNull();
     } finally {
       heightSpy.mockRestore();
     }
@@ -5530,6 +5535,150 @@ describe("IssueDetail (shared)", () => {
     await waitFor(() => expect(screen.getByRole("tab", { name: /^All$/i })).toHaveAttribute("aria-selected", "true"));
     await waitFor(() => expect(scrollToIndexSpy).toHaveBeenLastCalledWith({ index: 1, align: "start", offset: -16 }));
     await waitFor(() => expect(container.querySelector("#comment-c-reply")).not.toBeNull());
+  });
+
+  it("partitions human comments, agent reports, and system events into separate filter tabs", async () => {
+    mockApiObj.listTimeline.mockResolvedValue([
+      {
+        type: "activity", id: "a1", actor_type: "member", actor_id: "user-1",
+        action: "created", details: {}, created_at: "2026-01-17T00:00:00Z",
+      },
+      {
+        type: "comment", id: "h1", actor_type: "member", actor_id: "user-1",
+        content: "Human note", parent_id: null,
+        created_at: "2026-01-17T00:10:00Z", updated_at: "2026-01-17T00:10:00Z", comment_type: "comment",
+      },
+      {
+        type: "comment", id: "agent-rep", actor_type: "agent", actor_id: "agent-1",
+        content: "Agent report body", parent_id: null,
+        created_at: "2026-01-17T00:20:00Z", updated_at: "2026-01-17T00:20:00Z", comment_type: "comment",
+      },
+    ] as TimelineEntry[]);
+
+    const { container } = renderIssueDetail();
+    await waitFor(() => expect(container.querySelector("#comment-h1")).not.toBeNull());
+    // The agent-authored card carries the agent-report marker; the human one does not.
+    expect(container.querySelector("#comment-agent-rep [data-agent-report-badge]")).not.toBeNull();
+    expect(container.querySelector("#comment-h1 [data-agent-report-badge]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Comments/ }));
+    await waitFor(() => expect(container.querySelector("#comment-agent-rep")).toBeNull());
+    expect(container.querySelector("#comment-h1")).not.toBeNull();
+    expect(container.querySelector("[data-process-group]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^Agent reports/ }));
+    await waitFor(() => expect(container.querySelector("#comment-agent-rep")).not.toBeNull());
+    expect(container.querySelector("#comment-h1")).toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^System events/ }));
+    await waitFor(() => expect(container.querySelector("#comment-h1")).toBeNull());
+    expect(container.querySelector("#comment-agent-rep")).toBeNull();
+    expect(container.querySelector("[data-process-group]")).not.toBeNull();
+
+    fireEvent.click(screen.getByRole("tab", { name: /^All$/i }));
+    await waitFor(() => expect(container.querySelector("#comment-h1")).not.toBeNull());
+    expect(container.querySelector("#comment-agent-rep")).not.toBeNull();
+  });
+
+  it("filters timeline rows to mentions of the current user, @all, and their squads", async () => {
+    mockApiObj.listInvolvedSquadIds.mockResolvedValue(["squad-1"]);
+    mockApiObj.listTimeline.mockResolvedValue([
+      {
+        type: "activity", id: "a1", actor_type: "member", actor_id: "user-1",
+        action: "created", details: {}, created_at: "2026-01-17T00:00:00Z",
+      },
+      {
+        type: "comment", id: "m-direct", actor_type: "member", actor_id: "user-2",
+        content: "cc [@Test User](mention://member/user-1) please review", parent_id: null,
+        created_at: "2026-01-17T00:10:00Z", updated_at: "2026-01-17T00:10:00Z", comment_type: "comment",
+      },
+      {
+        type: "comment", id: "m-squad", actor_type: "member", actor_id: "user-2",
+        content: "[@Squad](mention://squad/squad-1) heads up", parent_id: null,
+        created_at: "2026-01-17T00:20:00Z", updated_at: "2026-01-17T00:20:00Z", comment_type: "comment",
+      },
+      {
+        type: "comment", id: "m-all", actor_type: "member", actor_id: "user-2",
+        content: "[@all](mention://all/all) release", parent_id: null,
+        created_at: "2026-01-17T00:30:00Z", updated_at: "2026-01-17T00:30:00Z", comment_type: "comment",
+      },
+      {
+        type: "comment", id: "m-other", actor_type: "member", actor_id: "user-2",
+        content: "[@Other](mention://member/user-9) unrelated", parent_id: null,
+        created_at: "2026-01-17T00:40:00Z", updated_at: "2026-01-17T00:40:00Z", comment_type: "comment",
+      },
+    ] as TimelineEntry[]);
+
+    const { container } = renderIssueDetail();
+    await waitFor(() => expect(container.querySelector("#comment-m-other")).not.toBeNull());
+
+    const toggle = await waitFor(() => {
+      const el = container.querySelector<HTMLButtonElement>("[data-mentions-only]");
+      if (!el) throw new Error("mentions toggle not rendered");
+      return el;
+    });
+    fireEvent.click(toggle);
+    await waitFor(() => expect(container.querySelector("#comment-m-other")).toBeNull());
+    expect(container.querySelector("#comment-m-direct")).not.toBeNull();
+    expect(container.querySelector("#comment-m-squad")).not.toBeNull();
+    expect(container.querySelector("#comment-m-all")).not.toBeNull();
+    expect(container.querySelector("[data-process-group]")).toBeNull();
+  });
+
+  it("shows a floating processing hint while an agent run is active and clears it when done", async () => {
+    const runningTask: AgentTask = {
+      id: "run-wait", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "running", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:01Z",
+      started_at: "2026-01-17T00:00:02Z", completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+    };
+    mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([runningTask]);
+
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+    expect(screen.getByText("Processing information, please wait for more")).toBeInTheDocument();
+    // Existing comments stay rendered and readable behind the floating hint.
+    expect(container.querySelector("#comment-comment-1")).not.toBeNull();
+
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+        { ...runningTask, status: "completed", completed_at: "2026-01-17T00:05:00Z" },
+      ]);
+    });
+    await waitFor(() => expect(container.querySelector("[data-issue-waiting-float]")).toBeNull());
+  });
+
+  it("turns the waiting hint into a failure reason with retry when the run fails", async () => {
+    const runningTask: AgentTask = {
+      id: "run-fail", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "running", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:01Z",
+      started_at: "2026-01-17T00:00:02Z", completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+    };
+    mockApiObj.listTimeline.mockResolvedValue([]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([runningTask]);
+
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+        { ...runningTask, status: "failed", completed_at: "2026-01-17T00:01:00Z", error: "policy blocked the run" },
+      ]);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="failed"]')).not.toBeNull(),
+    );
+    expect(screen.getByRole("alert")).toHaveTextContent("policy blocked the run");
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(mockApiObj.rerunIssue).toHaveBeenCalledWith("issue-1", "run-fail"));
   });
 
   function longActivityTimeline(): TimelineEntry[] {

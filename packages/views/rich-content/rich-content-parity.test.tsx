@@ -506,3 +506,24 @@ describe("semantic parity beyond Mermaid", () => {
     expect(mermaidRenderMock).not.toHaveBeenCalled();
   });
 });
+
+describe("member, agent, squad, and @all mention chips", () => {
+  const CONTENT = [
+    "[@Ada](mention://member/11111111-1111-4111-8111-111111111111)",
+    "[@Bot](mention://agent/22222222-2222-4222-8222-222222222222)",
+    "[@Team](mention://squad/33333333-3333-4333-8333-333333333333)",
+    "[@all](mention://all/all)",
+  ].join(" ");
+
+  it("renders every mention type as a highlighted chip with an avatar and its label", () => {
+    const container = render(<ReadonlyContent content={CONTENT} />).container;
+    const chips = Array.from(container.querySelectorAll<HTMLElement>("[data-mention-type]"));
+    expect(chips.map((chip) => chip.dataset.mentionType)).toEqual(["member", "agent", "squad", "all"]);
+    for (const chip of chips) {
+      expect(chip.classList.contains("mention-chip")).toBe(true);
+      expect(chip.querySelector(".mention-chip-label")).not.toBeNull();
+      expect(chip.querySelector(".mention-chip-avatar")).not.toBeNull();
+    }
+    expect(chips.map((chip) => chip.querySelector(".mention-chip-label")?.textContent)).toEqual(["@Ada", "@Bot", "@Team", "@all"]);
+  });
+});

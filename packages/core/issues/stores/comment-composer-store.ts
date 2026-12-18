@@ -24,7 +24,7 @@ export type CommentImageLayout = "thumbnails" | "full";
  * reachable while reading a long timeline. `runningAgentReply` picks the
  * default for a reply to a running agent. `imageLayout` picks how comment
  * images lay out. `autoFoldLongComments` controls whether older long comments
- * automatically fold in the timeline (off by default). All are personal habits
+ * automatically fold in the timeline (on by default). All are personal habits
  * (like theme), so they persist globally via `defaultStorage` rather than
  * per-workspace storage.
  */
@@ -45,7 +45,7 @@ export const useCommentComposerStore = create<CommentComposerStore>()(
       sticky: true,
       runningAgentReply: "steer",
       imageLayout: "thumbnails",
-      autoFoldLongComments: false,
+      autoFoldLongComments: true,
       toggleSticky: () => set((s) => ({ sticky: !s.sticky })),
       setRunningAgentReply: (runningAgentReply) => set({ runningAgentReply }),
       setImageLayout: (imageLayout) => set({ imageLayout }),
@@ -54,6 +54,14 @@ export const useCommentComposerStore = create<CommentComposerStore>()(
     {
       name: "multica_comment_composer",
       storage: createJSONStorage(() => defaultStorage),
+      // v1 flips auto-fold on for existing profiles too: older builds persisted
+      // the previous off-by-default value alongside unrelated preferences.
+      version: 1,
+      migrate: (persisted, version) => {
+        const state = (persisted ?? {}) as Partial<CommentComposerStore>;
+        if (version < 1) return { ...state, autoFoldLongComments: true } as CommentComposerStore;
+        return state as CommentComposerStore;
+      },
     },
   ),
 );

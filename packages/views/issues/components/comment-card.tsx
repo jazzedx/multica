@@ -185,8 +185,6 @@ interface CommentCardProps {
   onResolvedExpandChange?: (rootId: string, expand: boolean) => void;
   /** ID of the comment to highlight (flash animation). */
   highlightedCommentId?: string | null;
-  /** ID of the latest comment in this issue (only passed when inside this thread). */
-  latestCommentId?: string;
   /** ID of the deep-link / Inbox target comment (only passed when inside this thread). */
   deepLinkTargetId?: string;
 }
@@ -843,6 +841,20 @@ function FailedCommentRecoveryBar({
   );
 }
 
+/** Lightweight type marker so an agent report reads apart from a human comment. */
+function AgentReportBadge({ actorType }: { actorType: string }) {
+  const { t } = useT("issues");
+  if (actorType !== "agent") return null;
+  return (
+    <span
+      data-agent-report-badge
+      className="inline-flex shrink-0 items-center rounded-full bg-brand/10 px-1.5 py-0.5 text-micro font-medium leading-none text-brand"
+    >
+      {t(($) => $.comment.agent_report_badge)}
+    </span>
+  );
+}
+
 /** "Pinned" after a pinned comment's timestamp; the tooltip names who pinned it. */
 function PinnedMarker({ entry }: { entry: TimelineEntry }) {
   const { t } = useT("issues");
@@ -1018,6 +1030,7 @@ function CommentRow({
         <span className="cursor-pointer text-body font-medium">
           {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
         </span>
+        <AgentReportBadge actorType={entry.actor_type} />
         <CommentMcpBadge entry={entry} currentUserId={currentUserId} />
         {isPendingEntry ? (
           <span className="inline-flex items-center gap-1 text-caption text-muted-foreground">
@@ -1390,7 +1403,6 @@ function CommentCardImpl({
   expandedResolvedIds,
   onResolvedExpandChange,
   highlightedCommentId,
-  latestCommentId,
   deepLinkTargetId,
 }: CommentCardProps) {
   const { t } = useT("issues");
@@ -1417,8 +1429,11 @@ function CommentCardImpl({
   const isRootBodyManuallyCollapsed = useCommentBodyFoldStore((s) => s.manuallyCollapsedIds.has(entry.id));
   const collapseBody = useCommentBodyFoldStore((s) => s.collapse);
   const expandBody = useCommentBodyFoldStore((s) => s.expand);
+  // Pinned and deep-linked comments keep their full body; even the newest long
+  // report folds by default so one report cannot push the rest of the timeline
+  // several screens down.
   const isExemptFromAutoFold = (target: TimelineEntry) =>
-    Boolean(target.pinned_at) || target.id === latestCommentId || target.id === deepLinkTargetId;
+    Boolean(target.pinned_at) || target.id === deepLinkTargetId;
   const rootExemptFromAutoFold = isExemptFromAutoFold(entry);
   const rootHasDraftAnnotations = threadAnnotations.some((a) => a.sourceCommentId === entry.id);
 
@@ -1734,6 +1749,7 @@ function CommentCardImpl({
                   <span className="shrink-0 cursor-pointer text-body font-medium">
                     {entry.actor_name || getActorName(entry.actor_type, entry.actor_id)}
                   </span>
+                  <AgentReportBadge actorType={entry.actor_type} />
                   <CommentMcpBadge entry={entry} currentUserId={currentUserId} />
                   {isPendingEntry ? (
                     <span className="inline-flex shrink-0 items-center gap-1 text-caption text-muted-foreground">

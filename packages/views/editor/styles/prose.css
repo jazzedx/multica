@@ -665,6 +665,46 @@
   margin: 0 0.125rem;
 }
 
+/* Mention pill: tinted background + avatar so @mentions stand out in a long
+   comment. Kept inline-flex with max-width so a long name wraps the line
+   instead of forcing horizontal scroll on narrow viewports. */
+.rich-text-editor .mention.mention-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  max-width: 100%;
+  padding: 0.0625rem 0.375rem 0.0625rem 0.1875rem;
+  border-radius: 0.375rem;
+  background: color-mix(in srgb, var(--brand) 10%, transparent);
+  color: var(--brand);
+  font-weight: 500;
+  line-height: 1.4;
+  vertical-align: baseline;
+}
+.rich-text-editor .mention-chip-avatar {
+  flex-shrink: 0;
+}
+.rich-text-editor .mention-chip-avatar-all,
+.rich-text-editor .mention-chip-avatar-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--brand) 18%, transparent);
+  color: var(--brand);
+  font-size: 0.625rem;
+  font-weight: 600;
+  line-height: 1;
+}
+.rich-text-editor .mention-chip-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 /* Slash command pills */
 .rich-text-editor .slash-command {
   color: var(--primary);

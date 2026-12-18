@@ -284,7 +284,7 @@
     },
     "auto_fold_comments": {
       "title": "Plegar comentarios largos automáticamente",
-      "hint": "Contrae los comentarios largos anteriores para mantener la línea de tiempo legible. El último comentario, los fijados y el comentario enlazado permanecen expandidos."
+      "hint": "Contrae los comentarios largos para mantener la línea de tiempo legible. Los comentarios fijados y el comentario enlazado permanecen expandidos."
     },
     "comments_title": "Comentarios",
     "issue_fields": {

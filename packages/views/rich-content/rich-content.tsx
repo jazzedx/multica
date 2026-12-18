@@ -87,6 +87,7 @@ import { rendersAsPlainText } from "./markdown-limit";
 import { downloadBlob } from "../editor/utils/mermaid-export";
 import { useT } from "../i18n";
 import { Download, ChevronRight } from "@multica/ui/icons";
+import { MentionChip } from "../common/mention-chip";
 import { CALLOUT_TONE_ICONS } from "../editor/extensions/callout";
 import { isCalloutTone, type CalloutTone } from "../editor/schema/callout";
 import { remarkCallout } from "./remark-callout";
@@ -249,7 +250,7 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
   const isAttachmentLink = href ? !!attachmentLink.resolve(href) : false;
 
   if (isMentionHref(href)) {
-    const match = href.match(/^mention:\/\/(member|agent|issue|project|doc|all)\/(.+)$/);
+    const match = href.match(/^mention:\/\/(member|agent|squad|issue|project|doc|all)\/(.+)$/);
     if (match?.[1] === "issue" && match[2]) {
       // A bare identifier (from the autolink preprocessor) is carried as the id
       // segment; a real mention carries a UUID. Dispatch on the id shape.
@@ -269,7 +270,10 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
     if (match?.[1] === "doc" && match[2]) {
       return <DocMentionLink docId={match[2]} label={childrenToLabel(children)} />;
     }
-    // Member / agent / all mentions
+    // Member / agent / squad / all mentions
+    if (match?.[1] === "member" || match?.[1] === "agent" || match?.[1] === "squad" || match?.[1] === "all") {
+      return <MentionChip type={match[1]} id={match[2] ?? "all"}>{children}</MentionChip>;
+    }
     return <span className="mention">{children}</span>;
   }
 

@@ -284,7 +284,7 @@
     },
     "auto_fold_comments": {
       "title": "Auto-fold long comments",
-      "hint": "Collapse older long comments to keep timelines scannable. The latest, pinned, and linked comments stay expanded."
+      "hint": "Collapse long comments to keep timelines scannable. Pinned and linked comments stay expanded."
     },
     "comments_title": "Comments & chat",
     "region_title": "Language & region",

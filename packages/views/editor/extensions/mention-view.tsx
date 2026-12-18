@@ -3,7 +3,9 @@
 /**
  * MentionView — NodeView for rendering @mentions inline in the editor.
  *
- * Member/agent mentions: plain "@Name" text with .mention class styling.
+ * Member/agent/squad mentions render the shared MentionChip pill (same as
+ * readonly content) with a background and avatar, so the mention style is
+ * identical in editing and read views.
  * Issue/project mentions render the same navigable chips as readonly content
  * (IssueMentionCard / ProjectMentionCard), so click behavior — plain click,
  * modifier click, middle click — cannot drift between an editing and a
@@ -24,6 +26,7 @@ import type { NodeViewProps } from "@tiptap/react";
 import { IssueMentionCard } from "../../issues/components/issue-mention-card";
 import { ProjectMentionCard } from "../../projects/components/project-mention-card";
 import { DocMentionCard } from "../../docs/components/doc-mention-card";
+import { MentionChip } from "../../common/mention-chip";
 
 export function MentionView({ node }: NodeViewProps) {
   const { type, id, label } = node.attrs;
@@ -67,9 +70,12 @@ export function MentionView({ node }: NodeViewProps) {
     );
   }
 
+  const mentionType = type === "agent" || type === "squad" || type === "all" ? type : "member";
   return (
     <NodeViewWrapper as="span" className="inline">
-      <span className="mention">@{label ?? id}</span>
+      <MentionChip type={mentionType} id={id}>
+        @{label ?? id}
+      </MentionChip>
     </NodeViewWrapper>
   );
 }
