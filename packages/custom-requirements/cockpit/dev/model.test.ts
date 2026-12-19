@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import type { Issue, IssueProperty } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { COCKPIT_COPY } from "../copy";
+import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
   deliveryBucketOf,
@@ -52,6 +54,16 @@ function contract(overrides: Partial<ContractRecord>): ContractRecord {
     ...overrides,
   };
 }
+
+describe("dev workbench copy", () => {
+  it("renames the blueprint zone to 许愿台 and removes the old label", () => {
+    expect(DEV_COPY.zoneLabels.blueprint).toBe("许愿台");
+    expect(DEV_COPY.blueprintsTitle).toBe("许愿台");
+    expect(JSON.stringify(DEV_COPY)).not.toContain("蓝图与任务");
+    expect(JSON.stringify(COCKPIT_COPY)).not.toContain("蓝图与任务");
+    expect(COCKPIT_COPY.requirementChangeConfirmInDev).toContain("许愿台");
+  });
+});
 
 describe("dev workbench delivery slices", () => {
   it("maps lifecycle states to delivery buckets and groups requirements", () => {
