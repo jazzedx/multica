@@ -1971,6 +1971,14 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// a non-member.
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
+		// MULT-150 P3 AI-first entry and DoR precheck (custom). Auth-only for
+		// the same membership pattern; none of these approves a gate.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/channel-route", h.RequirementChannelRoute)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-draft", h.RequirementIntakeDraft)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-clarify", h.RequirementIntakeClarify)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-precheck", h.RequirementGatePrecheck)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/return-reason", h.RequirementReturnReason)
+		r.With(handler.RequireHumanActor).Get("/api/requirements/gate-metrics", h.RequirementGateMetrics)
 
 		// v1.1 pipeline guardrails (custom). Same auth-only membership pattern.
 		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)

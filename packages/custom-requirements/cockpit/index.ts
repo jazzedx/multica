@@ -39,6 +39,7 @@ export {
 } from "./model";
 export { RequirementDetail } from "./requirement-detail";
 export { RetroArchivePanel } from "./retro-archive";
+export * from "./p3";
 export {
   buildRequirementContext,
   type RequirementPrdSource,
