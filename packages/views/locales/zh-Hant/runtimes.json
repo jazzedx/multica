@@ -1,5 +1,7 @@
 {
   "machine_kind": {
+    "settings_link": "Service account & daemon login",
+    "settings_link_hint": "Managed in Settings > Self-hosted cloud",
     "kind_label": "類型",
     "labels_label": "標籤",
     "personal": "個人電腦",

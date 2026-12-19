@@ -9,7 +9,7 @@ import { chatSessionsOptions } from "@multica/core/chat/queries";
 import { runtimeProfileListOptions } from "@multica/core/runtimes";
 import { qoderOptions, type QoderConnection } from "@multica/core/runtimes/qoder";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
-import type { Agent, AgentRuntime } from "@multica/core/types";
+import type { Agent, AgentRuntime, MemberWithUser } from "@multica/core/types";
 import {
   agentListOptions,
   memberListOptions,
@@ -33,6 +33,7 @@ vi.mock("@multica/core/auth", () => ({
 }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
+    settings: () => "/settings",
     runtimeDetail: (id: string) => `/runtimes/${id}`,
     runtimeSettings: (machineId: string, id: string) =>
       `/runtimes/${machineId}/runtime/${id}`,
@@ -136,12 +137,15 @@ function renderPage({
   agents = [],
   connection = qoder(),
   desktop = false,
+  role = null,
 }: {
   /** `null` leaves the runtime list unseeded, so the page renders loading. */
   runtimes?: AgentRuntime[] | null;
   agents?: Agent[];
   connection?: QoderConnection;
   desktop?: boolean;
+  /** The current user's workspace role; `null` leaves them out of the member list. */
+  role?: MemberWithUser["role"] | null;
 } = {}) {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
@@ -149,7 +153,10 @@ function renderPage({
   if (runtimes) qc.setQueryData(runtimeListOptions(WS).queryKey, runtimes);
   qc.setQueryData(runtimeProfileListOptions(WS).queryKey, []);
   qc.setQueryData(agentListOptions(WS).queryKey, agents);
-  qc.setQueryData(memberListOptions(WS).queryKey, []);
+  qc.setQueryData(
+    memberListOptions(WS).queryKey,
+    role ? [{ user_id: "user-1", role } as MemberWithUser] : [],
+  );
   qc.setQueryData(agentTaskSnapshotOptions(WS).queryKey, []);
   qc.setQueryData(chatSessionsOptions(WS).queryKey, []);
   qc.setQueryData(qoderOptions(WS).queryKey, connection);
@@ -252,6 +259,52 @@ describe("RuntimesPage", () => {
     expect(follows(hosted, personal)).toBe(true);
     expect(follows(personal, laptop)).toBe(true);
     expect(screen.getByText("gpu")).toBeInTheDocument();
+  });
+
+  describe("link to Settings > Self-hosted cloud", () => {
+    const selfHostedRuntime = () =>
+      makeRuntime({
+        id: "rt-hosted",
+        daemon_id: "daemon-hosted",
+        name: "Claude (ci-runner)",
+        device_info: "ci-runner",
+        visibility: "public",
+        machine: { kind: "self_hosted", kind_source: "override", labels: [] },
+      });
+
+    it.each(["owner", "admin"] as const)(
+      "gives an %s the link from the group header and the add menu",
+      async (role) => {
+        renderPage({ runtimes: [makeRuntime(), selfHostedRuntime()], role });
+        const link = screen.getByRole("link", { name: /Service account & daemon login/ });
+        expect(link).toHaveAttribute("href", "/settings?tab=self-hosted");
+
+        await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+        const menu = await screen.findByRole("menu");
+        const item = within(menu)
+          .getAllByRole("menuitem")
+          .find((el) => el.textContent?.includes("Service account & daemon login"));
+        expect(item).toHaveAttribute("href", "/settings?tab=self-hosted");
+        expect(item).toHaveTextContent("Managed in Settings > Self-hosted cloud");
+      },
+    );
+
+    it("keeps the add menu entry before any self-hosted machine exists", async () => {
+      renderPage({ role: "admin" });
+      expect(screen.queryByRole("link", { name: /Service account/ })).toBeNull();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).getByText("Service account & daemon login")).toBeInTheDocument();
+    });
+
+    it("shows a member neither link", async () => {
+      renderPage({ runtimes: [makeRuntime(), selfHostedRuntime()], role: "member" });
+      expect(screen.getAllByText("Self-hosted cloud").length).toBeGreaterThan(0);
+      expect(screen.queryByText("Service account & daemon login")).toBeNull();
+      await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
+      const menu = await screen.findByRole("menu");
+      expect(within(menu).queryByText("Service account & daemon login")).toBeNull();
+    });
   });
 
   it("keeps the generic machines title while it holds vendor-hosted machines", () => {

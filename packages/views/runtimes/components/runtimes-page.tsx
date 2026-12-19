@@ -12,6 +12,7 @@ import {
   Check,
   Download,
   ExternalLink,
+  KeyRound,
   Laptop,
   Loader2,
   Plus,
@@ -59,6 +60,10 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
+import {
+  SelfHostedSettingsLink,
+  useSelfHostedSettingsHref,
+} from "./self-hosted-settings-link";
 import {
   MikaRuntimeChoice,
   type MikaRuntimeSelection,
@@ -486,6 +491,7 @@ export function RuntimesPage({
                 key: "self_hosted",
                 label: t(($) => $.machine_kind.group_self_hosted),
                 count: selfHostedCount,
+                actions: <SelfHostedSettingsLink />,
                 rows: selfHostedRows,
               },
             ]
@@ -643,6 +649,7 @@ function AddRuntimeMenu({
   align?: "start" | "end";
 }) {
   const { t } = useT("runtimes");
+  const selfHostedSettingsHref = useSelfHostedSettingsHref();
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -679,6 +686,14 @@ function AddRuntimeMenu({
             description={t(($) => $.page.add_menu.other_machine_hint)}
             onClick={onAddMachine}
           />
+          {selfHostedSettingsHref && (
+            <AddMenuItem
+              icon={<KeyRound className="size-4 text-muted-foreground" />}
+              title={t(($) => $.machine_kind.settings_link)}
+              description={t(($) => $.machine_kind.settings_link_hint)}
+              render={<AppLink href={selfHostedSettingsHref} />}
+            />
+          )}
         </DropdownMenuGroup>
         {deploymentOffers().hostedRuntimes && (
           <>
