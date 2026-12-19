@@ -10,13 +10,14 @@ import { createQueryClient } from "@multica/core/query-client";
 import { RESOURCES } from "../locales";
 import { SearchCommand } from "./search-command";
 
-// Fork palette behaviour: the registry-backed Go to group and the feedback
-// command's hub naming.
+// Fork palette behaviour: the registry-backed Go to group, the feature map
+// command and the feedback command's hub naming.
 
 const state = vi.hoisted(() => ({
   role: "member" as string,
   push: vi.fn(),
   openModal: vi.fn(),
+  featureMapOpen: vi.fn(),
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -80,6 +81,12 @@ vi.mock("@multica/ui/components/common/theme-provider", () => ({
   useTheme: () => ({ theme: "system", setTheme: vi.fn() }),
 }));
 vi.mock("./issue-shortcuts", () => ({ IssueShortcuts: () => null }));
+vi.mock("../feature-map/feature-map-dialog", () => ({
+  FeatureMapDialog: ({ open }: { open: boolean }) => {
+    if (open) state.featureMapOpen();
+    return open ? <div role="dialog" aria-label="feature-map" /> : null;
+  },
+}));
 
 function renderPalette(locale: "en" | "zh-Hans" = "en") {
   const qc = createQueryClient();
@@ -117,6 +124,7 @@ beforeEach(() => {
   state.role = "member";
   state.push.mockReset();
   state.openModal.mockReset();
+  state.featureMapOpen.mockReset();
 });
 
 afterEach(() => {
@@ -260,7 +268,30 @@ describe("palette Go to group", () => {
   });
 });
 
+describe("palette feature map command", () => {
+  it("opens the feature map by its name or a keyword", () => {
+    renderPalette("zh-Hans");
+    type("在哪");
+    act(() => fireEvent.click(screen.getByRole("option", { name: /^功能地图$/ })));
+    expect(state.featureMapOpen).toHaveBeenCalled();
+    expect(screen.getByRole("dialog", { name: "feature-map" })).toBeInTheDocument();
+  });
+
+  it("is found by English keywords", () => {
+    renderPalette();
+    type("where");
+    expect(screen.getByRole("option", { name: /^Feature map$/ })).toBeInTheDocument();
+  });
+});
+
 describe("palette for guests", () => {
+  it("still offers the feature map (it shows a guest's own pages)", () => {
+    state.role = "guest";
+    renderPalette();
+    type("feature map");
+    expect(screen.getByRole("option", { name: /^Feature map$/ })).toBeInTheDocument();
+  });
+
   it("keeps the upstream label for a guest even with the hub on", () => {
     state.role = "guest";
     configStore.getState().setFeatureFlags({ [EXPERIENCE_FEEDBACK_V1_FLAG]: true });

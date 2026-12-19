@@ -14,6 +14,7 @@ import {
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
 import { AutopilotDialog } from "../autopilots/components/autopilot-dialog";
+import { FeatureMapDialog } from "../feature-map/feature-map-dialog";
 import { TerminateTaskConfirmDialog } from "../issues/components/terminate-task-confirm-dialog";
 import { useT } from "../i18n";
 import type { PaletteHostDialog } from "./types";
@@ -83,6 +84,15 @@ export function PaletteHostDialogs({
         <AutopilotDialog
           key={sessionKey}
           mode="create"
+          open={isOpen}
+          onOpenChange={(open) => !open && onClose()}
+          onOpenChangeComplete={handleOpenChangeComplete}
+        />
+      );
+    case "feature-map":
+      return (
+        <FeatureMapDialog
+          key={sessionKey}
           open={isOpen}
           onOpenChange={(open) => !open && onClose()}
           onOpenChangeComplete={handleOpenChangeComplete}

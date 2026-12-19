@@ -1,4 +1,21 @@
 {
+  "dialog": {
+    "title": "Feature map",
+    "description": "Where each screen lives and what it is for. Pick one to go there.",
+    "filter_label": "Filter features",
+    "filter_placeholder": "Search by name, purpose or old name",
+    "empty": "No feature matches \"{{query}}\".",
+    "admin_tag": "Admin",
+    "first_use": {
+      "title": "First use in three steps",
+      "connect_title": "Connect a machine",
+      "connect_body": "Connect your computer or a cloud machine on the Runtimes page. Agents run their work there.",
+      "agent_title": "Create an agent",
+      "agent_body": "Pick a runtime, then give the agent a name and instructions.",
+      "issue_title": "Assign an issue to it",
+      "issue_body": "Create an issue and choose the agent as assignee. It starts working right away."
+    }
+  },
   "sections": {
     "boards_overview": "Overview",
     "boards_delivery": "Delivery",

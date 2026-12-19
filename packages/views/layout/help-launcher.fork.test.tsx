@@ -16,6 +16,19 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/paths")>()),
   useCurrentWorkspace: () => ({ id: "ws-1", slug: "acme", name: "Acme" }),
 }));
+vi.mock("../feature-map/feature-map-dialog", () => ({
+  FeatureMapDialog: ({ open, onNavigate }: { open: boolean; onNavigate?: () => void }) =>
+    open ? (
+      <div role="dialog" aria-label="feature-map">
+        <button type="button" onClick={onNavigate}>
+          pick-row
+        </button>
+      </div>
+    ) : null,
+}));
+
+const sidebar = vi.hoisted(() => ({ value: null as null | { setOpenMobile: (open: boolean) => void } }));
+vi.mock("@multica/ui/components/ui/sidebar", () => ({ useSidebarSafe: () => sidebar.value }));
 
 const authStore = vi.hoisted(() => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -71,6 +84,40 @@ afterEach(() => {
   configStore.getState().setFeatureFlags({});
   useModalStore.getState().close();
   viewer.guest = false;
+  sidebar.value = null;
+});
+
+describe("HelpLauncher feature map item", () => {
+  it("sits above Documentation near the top of the Help menu and opens the feature map", () => {
+    renderLauncher();
+    const items = Array.from(screen.getByTestId("help-menu").querySelectorAll("button, a")).map(
+      (node) => node.textContent ?? "",
+    );
+    const mapIndex = items.indexOf("Feature map");
+    expect(mapIndex).toBeGreaterThanOrEqual(0);
+    expect(mapIndex).toBeLessThan(items.findIndex((text) => text.startsWith("Documentation")));
+    expect(mapIndex).toBeLessThanOrEqual(1);
+    expect(screen.queryByRole("dialog", { name: "feature-map" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
+    expect(screen.getByRole("dialog", { name: "feature-map" })).toBeInTheDocument();
+  });
+
+  it("closes the compact nav sheet when a feature-map row is chosen", () => {
+    // The sheet closes itself only on a pathname change; a same-path row
+    // (/settings?tab=x) would otherwise leave it over the new page.
+    const setOpenMobile = vi.fn();
+    sidebar.value = { setOpenMobile };
+    renderLauncher();
+    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
+    fireEvent.click(screen.getByRole("button", { name: "pick-row" }));
+    expect(setOpenMobile).toHaveBeenCalledWith(false);
+  });
+
+  it("works without a sidebar provider", () => {
+    renderLauncher();
+    fireEvent.click(screen.getByRole("button", { name: "Feature map" }));
+    expect(() => fireEvent.click(screen.getByRole("button", { name: "pick-row" }))).not.toThrow();
+  });
 });
 
 describe("HelpLauncher feedback item", () => {

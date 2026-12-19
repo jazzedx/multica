@@ -1,4 +1,21 @@
 {
+  "dialog": {
+    "title": "功能地图",
+    "description": "每个页面在哪里、用来做什么。点击即可前往。",
+    "filter_label": "筛选功能",
+    "filter_placeholder": "按名称、用途或旧名称搜索",
+    "empty": "没有与\"{{query}}\"匹配的功能。",
+    "admin_tag": "管理员",
+    "first_use": {
+      "title": "三步开始使用",
+      "connect_title": "连接一台机器",
+      "connect_body": "在运行时页面接入你的电脑或一台云端机器，智能体在上面执行任务。",
+      "agent_title": "创建智能体",
+      "agent_body": "选择运行时，再给智能体起名并写好指令。",
+      "issue_title": "给它分配任务",
+      "issue_body": "新建任务并把负责人设为该智能体，它会立即开始处理。"
+    }
+  },
   "sections": {
     "boards_overview": "概览",
     "boards_delivery": "交付",

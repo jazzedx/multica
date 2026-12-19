@@ -39,6 +39,7 @@
     "docFolder": "Folder"
   },
   "help": {
+    "feature_map": "Feature map",
     "feedback_hub": "Send to Feedback hub",
     "trigger": "Help",
     "download_desktop": "Desktop app",

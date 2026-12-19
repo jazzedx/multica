@@ -36,6 +36,7 @@
     "current_chat": "Chat atual"
   },
   "commands": {
+    "feature_map": "Feature map",
     "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Tema atual",
     "current_mode_aria": "Modo atual",

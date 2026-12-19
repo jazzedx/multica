@@ -35,6 +35,7 @@
     "current_chat": "現在のチャット"
   },
   "commands": {
+    "feature_map": "Feature map",
     "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "現在のテーマ",
     "current_mode_aria": "現在のモード",

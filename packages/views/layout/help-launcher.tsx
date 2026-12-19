@@ -7,6 +7,7 @@ import {
   BookOpen,
   Check,
   CircleHelp,
+  Compass,
   Download,
   History,
   Loader2,
@@ -23,6 +24,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
+import { useSidebarSafe } from "@multica/ui/components/ui/sidebar";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { useAuthStore } from "@multica/core/auth";
 import { useModalStore } from "@multica/core/modals";
@@ -48,6 +50,7 @@ import { docsLocalePrefix } from "../common/docs-locale";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
 import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
 import { useWhatsNewMenuPanel, WhatsNewMenuPanel } from "../whats-new/whats-new-menu-panel";
+import { FeatureMapDialog } from "../feature-map/feature-map-dialog";
 import { useFeedbackHubEntry } from "../modals/feedback-hub-entry";
 
 const logger = createLogger("help-launcher");
@@ -72,6 +75,13 @@ export function HelpLauncher() {
   // create dialog instead (the modal registry routes it); its label then
   // asks who the viewer is (see FeedbackItemLabel).
   const feedbackHubFlag = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
+  // The feature map mounts on first open, so Help itself asks nothing about
+  // the workspace or the viewer's role.
+  const [featureMap, setFeatureMap] = useState({ mounted: false, open: false });
+  // Below `md` Help lives in the compact nav sheet, which closes itself only
+  // on a pathname change. Feature-map destinations often differ from the
+  // current page only in the query (/settings?tab=x), so close it here.
+  const sidebar = useSidebarSafe();
   const [open, setOpen] = useState(false);
   const [starring, setStarring] = useState(false);
   const [probeGrant, setProbeGrant] = useState<DirectGithubStarGrant | null>(null);
@@ -195,6 +205,10 @@ export function HelpLauncher() {
               <DropdownMenuSeparator />
             </>
           )}
+          <DropdownMenuItem onClick={() => setFeatureMap({ mounted: true, open: true })}>
+            <Compass className="h-3.5 w-3.5" />
+            {t(($) => $.help.feature_map)}
+          </DropdownMenuItem>
           <DropdownMenuItem
             render={
               <a
@@ -328,6 +342,13 @@ export function HelpLauncher() {
         </DropdownMenuContent>
       </DropdownMenu>
       <WhatsNewMenuPanel panel={whatsNew} anchor={triggerRef} />
+      {featureMap.mounted && (
+        <FeatureMapDialog
+          open={featureMap.open}
+          onOpenChange={(next) => setFeatureMap((prev) => ({ ...prev, open: next }))}
+          onNavigate={() => sidebar?.setOpenMobile(false)}
+        />
+      )}
     </>
   );
 }

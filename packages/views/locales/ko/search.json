@@ -35,6 +35,7 @@
     "current_chat": "현재 채팅"
   },
   "commands": {
+    "feature_map": "Feature map",
     "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "현재 테마",
     "current_mode_aria": "현재 모드",

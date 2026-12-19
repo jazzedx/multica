@@ -6,6 +6,7 @@ import {
   Archive,
   ArrowLeftRight,
   CheckCheck,
+  Compass,
   FolderPlus,
   MessageCircleQuestion,
   MessageSquare,
@@ -179,6 +180,13 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
           ...(feedbackHub ? ["feedback hub", "suggestion", "体验反馈", "建议"] : []),
         ],
         run: () => useModalStore.getState().open("feedback"),
+      },
+      {
+        id: "feature-map",
+        label: t(($) => $.commands.feature_map),
+        icon: Compass,
+        keywords: ["feature map", "map", "where", "find", "features", "navigation", "功能地图", "功能", "在哪", "导航", "地图"],
+        run: () => palette.openHostDialog({ type: "feature-map" }),
       },
     ];
     return guest ? commands.filter((command) => !MEMBER_ONLY_COMMAND_IDS.has(command.id)) : commands;

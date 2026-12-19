@@ -479,6 +479,7 @@ describe("SearchCommand", () => {
         "command:theme",
         "command:cycle-page-width",
         "command:feedback",
+        "command:feature-map",
       ]);
     });
 

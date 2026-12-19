@@ -61,4 +61,5 @@ export interface PaletteCommandGroup {
 export type PaletteHostDialog =
   | { type: "cancel-run"; issueId: string; taskId: string; running: boolean }
   | { type: "batch-delete"; issues: Issue[]; clearSelection: () => void }
-  | { type: "new-autopilot" };
+  | { type: "new-autopilot" }
+  | { type: "feature-map" };

@@ -35,6 +35,7 @@
     "current_chat": "当前对话"
   },
   "commands": {
+    "feature_map": "功能地图",
     "send_hub_feedback": "提交体验反馈",
     "current_theme_aria": "当前主题",
     "current_mode_aria": "当前模式",

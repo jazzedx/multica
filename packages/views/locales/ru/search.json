@@ -38,6 +38,7 @@
     "selected_issues_many": "{{count}} выбранных задач"
   },
   "commands": {
+    "feature_map": "Feature map",
     "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Текущая тема",
     "current_mode_aria": "Текущий режим",

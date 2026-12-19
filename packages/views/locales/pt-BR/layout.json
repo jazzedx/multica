@@ -39,6 +39,7 @@
     "docFolder": "Pasta"
   },
   "help": {
+    "feature_map": "Feature map",
     "feedback_hub": "Send to Feedback hub",
     "trigger": "Ajuda",
     "download_desktop": "App para desktop",

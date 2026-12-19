@@ -39,6 +39,7 @@
     "docFolder": "Carpeta"
   },
   "help": {
+    "feature_map": "Feature map",
     "feedback_hub": "Send to Feedback hub",
     "trigger": "Ayuda",
     "download_desktop": "App de escritorio",
