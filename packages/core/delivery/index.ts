@@ -4,8 +4,8 @@ export {
   deliveryKeys,
   deliveryRisksOptions,
   deliveryRowsOptions,
-  noProjectDeliveryCountOptions,
   noProjectDeliveryIssuesOptions,
+  noProjectDeliveryProgressOptions,
   projectDeliveryIssuesOptions,
   useUpdateDeliveryPackage,
 } from "./queries";

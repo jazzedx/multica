@@ -243,14 +243,26 @@ describe("DeliveryTable", () => {
       priority: "none",
       priority_weight: 1,
     };
+    const progress = {
+      unit: "issues" as const,
+      scope: 25,
+      completed: 5,
+      started: 3,
+      unstarted: 17,
+      cancelled: 0,
+      percent: 20,
+    };
     const { onToggle, onOpenIssue, onEdit } = renderTable({
-      noProject: { total: 25, risks: [risk], isLoading: false, isError: false },
+      noProject: { total: 25, progress, risks: [risk], isLoading: false, isError: false },
     });
     // Same card as the projects, not a separate section.
     const table = screen.getByRole("region", { name: "Project delivery" });
     const toggle = screen.getByRole("button", { name: "No project" });
     expect(table).toContainElement(toggle);
-    expect(screen.getByText("25 tasks")).toBeInTheDocument();
+    // The no-project group shows the same done/scope caption and progress bar
+    // as a project row.
+    expect(screen.getByText("5/25 done")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Project progress 20%" })).toBeInTheDocument();
     await userEvent.click(toggle);
     expect(onToggle).toHaveBeenCalledWith("__no_project__");
     expect(onEdit).not.toHaveBeenCalled();
@@ -260,7 +272,7 @@ describe("DeliveryTable", () => {
     cleanup();
     renderTable({
       expandedId: "__no_project__",
-      noProject: { total: 25, risks: [risk], isLoading: false, isError: false },
+      noProject: { total: 25, progress, risks: [risk], isLoading: false, isError: false },
     });
     expect(screen.getByTestId("drilldown")).toHaveTextContent("no-project");
   });

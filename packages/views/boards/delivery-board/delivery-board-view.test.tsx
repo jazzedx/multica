@@ -85,9 +85,9 @@ vi.mock("@multica/core/delivery", () => {
         return risks;
       },
     }),
-    noProjectDeliveryCountOptions: () => ({
-      queryKey: ["project", "ws", "delivery", "issues", "__no_project__", "count"],
-      queryFn: async () => 0,
+    noProjectDeliveryProgressOptions: () => ({
+      queryKey: ["project", "ws", "delivery", "issues", "__no_project__", "progress"],
+      queryFn: async () => ({ total: 0, progress: undefined }),
     }),
   };
 });
