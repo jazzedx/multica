@@ -407,6 +407,8 @@ export function ResearchWorkbench({
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
   const deliverTriggerRef = useRef<HTMLElement | null>(null);
   const deliverWasOpenRef = useRef(false);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
@@ -1036,13 +1038,29 @@ export function ResearchWorkbench({
     return content;
   };
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: globalThis.MouseEvent) => {
+      if (!moreMenuRef.current) return;
+      if (event.target instanceof Node && !moreMenuRef.current.contains(event.target)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
   const topActions = (includeDeliver = true) => (
     <>
       {includeDeliver ? (
         <Button
           type="button"
           size="xs"
-          variant="outline"
           onClick={(event) => openDeliver("text", event.currentTarget)}
           aria-label={RESEARCH_COPY.topDeliverOpen}
           aria-expanded={deliverOpen}
@@ -1058,27 +1076,68 @@ export function ResearchWorkbench({
         {RESEARCH_COPY.diffToggle}
       </label>
       {hasAnyEntries ? (
-        <>
+        <div ref={moreMenuRef} className="relative" data-toolbar-more>
           <Button
             type="button"
             size="xs"
             variant="outline"
-            onClick={() => void exportSheet()}
-            disabled={busy || !catalog}
-            title={RESEARCH_COPY.exportSheetHint}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((value) => !value)}
+            data-more-actions
           >
-            {RESEARCH_COPY.exportSheet}
+            {RESEARCH_COPY.toolbarMore}
+            <ChevronDown
+              className={cn(
+                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                moreOpen && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
           </Button>
-          <Button
-            type="button"
-            size="xs"
-            onClick={() => void lockAndPush()}
-            disabled={busy || !catalog || stats.locked === 0}
-            title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
-          >
-            {RESEARCH_COPY.lockAndPush}
-          </Button>
-        </>
+          {moreOpen ? (
+            <div
+              role="menu"
+              aria-label={RESEARCH_COPY.toolbarMoreLabel}
+              className="absolute right-0 top-full z-20 mt-1 grid min-w-44 gap-0.5 rounded-lg border border-surface-border bg-background p-1 shadow-[var(--surface-shadow)]"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void exportSheet();
+                }}
+                disabled={busy || !catalog}
+                title={RESEARCH_COPY.exportSheetHint}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                  focusRing(),
+                )}
+              >
+                <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                {RESEARCH_COPY.exportSheet}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void lockAndPush();
+                }}
+                disabled={busy || !catalog || stats.locked === 0}
+                title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                  focusRing(),
+                )}
+              >
+                <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+                {RESEARCH_COPY.lockAndPush}
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </>
   );
@@ -1199,6 +1258,7 @@ export function ResearchWorkbench({
               }}
               onStartEdit={(row) => setEditing({ category: row.category, entry: row.entry })}
               onSelectEntryId={selectEntryById}
+              onLocateEntry={locateEntry}
               onOpenEvidence={(row) => openEvidenceEntry(row.entry)}
               onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
               onCreateCandidate={createCandidateFromEntry}
@@ -1732,6 +1792,7 @@ function StructuredCanvas({
   onStartCreateOpenQuestion,
   onStartEdit,
   onSelectEntryId,
+  onLocateEntry,
   onOpenEvidence,
   onGoDocsAnalysis,
   onCreateCandidate,
@@ -1767,6 +1828,7 @@ function StructuredCanvas({
   onStartCreateOpenQuestion: () => void;
   onStartEdit: (row: CanvasEntry) => void;
   onSelectEntryId: (entryId: string) => void;
+  onLocateEntry: (entryId: string) => void;
   onOpenEvidence: (row: CanvasEntry) => void;
   onGoDocsAnalysis: () => void;
   onCreateCandidate: (row: CanvasEntry) => void;
@@ -1785,6 +1847,7 @@ function StructuredCanvas({
       : RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain)?.title ?? RESEARCH_COPY.scopeAll;
   const trimmedQuery = query.trim();
   const activeDomainMeta = RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain) ?? null;
+  const [expandedDeprecatedGroups, setExpandedDeprecatedGroups] = useState<Record<string, boolean>>({});
 
   const filters: { key: ChangeFilter; label: string }[] = [
     { key: "all", label: RESEARCH_COPY.filterAll },
@@ -1957,11 +2020,42 @@ function StructuredCanvas({
           )}
         </div>
       ) : view === "graph" ? (
-        <GraphView groups={groups} selectedEntryId={selectedEntryId} onSelectEntry={onSelectEntry} />
+        <GraphView
+          groups={groups}
+          changes={changes}
+          selectedEntryId={selectedEntryId}
+          onLocateEntry={onLocateEntry}
+        />
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-3">
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
+            const deprecatedRows = group.rows.filter((row) => row.entry.status === "已废弃");
+            const activeRows = group.rows.filter((row) => row.entry.status !== "已废弃");
+            const foldDeprecated = filter === "all" && !trimmedQuery && deprecatedRows.length > 0;
+            const deprecatedExpanded =
+              expandedDeprecatedGroups[group.key] === true ||
+              deprecatedRows.some((row) => row.entry.id === selectedEntryId);
+            const primaryRows = foldDeprecated ? activeRows : group.rows;
+            const renderCard = (row: CanvasEntry) => (
+              <li key={row.entry.id}>
+                <KnowledgeCard
+                  row={row}
+                  catalog={catalog}
+                  change={changes[row.entry.id] ?? null}
+                  diffEnabled={diffEnabled}
+                  selected={selectedEntryId === row.entry.id}
+                  onSelect={() => onSelectEntry(row)}
+                  onToggleLock={() => onToggleLock(row)}
+                  onArbitrate={(input) => onArbitrate(row, input)}
+                  onIgnore={() => onIgnore(row)}
+                  onEdit={() => onStartEdit(row)}
+                  onOpenEvidence={() => onOpenEvidence(row)}
+                  onGoDocsAnalysis={onGoDocsAnalysis}
+                  onCreateCandidate={() => onCreateCandidate(row)}
+                />
+              </li>
+            );
             return (
               <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1992,27 +2086,48 @@ function StructuredCanvas({
                   )}
                 </div>
                 {!isCollapsed ? (
-                  <ul className="mt-3 grid gap-2">
-                    {group.rows.map((row) => (
-                      <li key={row.entry.id}>
-                        <KnowledgeCard
-                          row={row}
-                          catalog={catalog}
-                          change={changes[row.entry.id] ?? null}
-                          diffEnabled={diffEnabled}
-                          selected={selectedEntryId === row.entry.id}
-                          onSelect={() => onSelectEntry(row)}
-                          onToggleLock={() => onToggleLock(row)}
-                          onArbitrate={(input) => onArbitrate(row, input)}
-                          onIgnore={() => onIgnore(row)}
-                          onEdit={() => onStartEdit(row)}
-                          onOpenEvidence={() => onOpenEvidence(row)}
-                          onGoDocsAnalysis={onGoDocsAnalysis}
-                          onCreateCandidate={() => onCreateCandidate(row)}
-                        />
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    {primaryRows.length > 0 ? (
+                      <ul className="mt-3 grid gap-2">{primaryRows.map(renderCard)}</ul>
+                    ) : null}
+                    {foldDeprecated ? (
+                      <div className={cn("grid gap-2", primaryRows.length > 0 && "mt-3")}>
+                        <button
+                          type="button"
+                          data-deprecated-fold={group.key}
+                          aria-expanded={deprecatedExpanded}
+                          aria-label={RESEARCH_COPY.deprecatedFoldLabel(deprecatedRows.length, deprecatedExpanded)}
+                          onClick={() =>
+                            setExpandedDeprecatedGroups((current) => ({
+                              ...current,
+                              [group.key]: !deprecatedExpanded,
+                            }))
+                          }
+                          className={cn(
+                            "flex w-fit items-center gap-1.5 rounded-md border border-dashed border-surface-border px-2.5 py-1.5 text-caption text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
+                            focusRing(),
+                          )}
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                              !deprecatedExpanded && "-rotate-90",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>{RESEARCH_COPY.deprecatedFold(deprecatedRows.length)}</span>
+                          <span className="font-medium text-foreground">
+                            {deprecatedExpanded ? RESEARCH_COPY.deprecatedFoldCollapse : RESEARCH_COPY.deprecatedFoldExpand}
+                          </span>
+                        </button>
+                        {deprecatedExpanded ? (
+                          <ul data-deprecated-rows={group.key} className="grid gap-2">
+                            {deprecatedRows.map(renderCard)}
+                          </ul>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
                 ) : null}
               </section>
             );
@@ -2023,14 +2138,26 @@ function StructuredCanvas({
   );
 }
 
+function graphStatusMeta(
+  entry: KnowledgeBaseEntry,
+  state: EntryReviewState,
+): { key: EntryReviewState | "pending"; label: string } {
+  if (state === "conflict") return { key: "conflict", label: RESEARCH_COPY.conflictBadge };
+  if (entry.status === "已废弃") return { key: "deprecated", label: RESEARCH_COPY.knowledgeDeprecatedBadge };
+  if (state === "confirmed") return { key: "confirmed", label: RESEARCH_COPY.lockedBadge };
+  return { key: "pending", label: RESEARCH_COPY.knowledgePendingBadge };
+}
+
 function GraphView({
   groups,
+  changes,
   selectedEntryId,
-  onSelectEntry,
+  onLocateEntry,
 }: {
   groups: EntryGroup[];
+  changes: Readonly<Record<string, EntryChangeInfo>>;
   selectedEntryId: string | null;
-  onSelectEntry: (row: CanvasEntry) => void;
+  onLocateEntry: (entryId: string) => void;
 }) {
   return (
     <div data-graph-view className="grid gap-3 rounded-xl border border-surface-border bg-page-canvas p-4">
@@ -2038,34 +2165,74 @@ function GraphView({
         <Workflow className="size-4" aria-hidden="true" />
         {RESEARCH_COPY.viewGraph}
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((group) => (
-          <section key={group.key} className="grid content-start gap-2 rounded-lg border border-surface-border bg-muted/20 p-2">
-            <h3 className="flex items-center gap-1.5 text-caption font-semibold">
-              <span className="font-mono text-muted-foreground">{group.domain.code}</span>
-              {group.domain.title}
+          <section
+            key={group.key}
+            data-graph-domain={group.domain.key}
+            className="grid content-start gap-2 rounded-lg border border-surface-border bg-background p-2.5"
+          >
+            <h3 className="flex min-w-0 items-center justify-between gap-2 text-label font-semibold">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 font-mono text-caption text-muted-foreground">{group.domain.code}</span>
+                <span className="min-w-0 break-words">{group.domain.title}</span>
+              </span>
+              <Badge variant="outline" data-graph-domain-count={group.domain.key} className="shrink-0 tabular-nums">
+                {RESEARCH_COPY.expandedCount(group.rows.length)}
+              </Badge>
             </h3>
             <ul className="grid gap-1.5">
-              {group.rows.map((row) => (
-                <li key={row.entry.id}>
-                  <button
-                    type="button"
-                    data-graph-node={row.entry.id}
-                    aria-pressed={selectedEntryId === row.entry.id}
-                    onClick={() => onSelectEntry(row)}
-                    className={cn(
-                      "flex w-full min-w-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
-                      focusRing(),
-                      selectedEntryId === row.entry.id
-                        ? "border-primary/60 border-l-2 border-l-primary bg-primary/10 font-medium text-primary"
-                        : "border-surface-border bg-surface",
-                    )}
-                  >
-                    <span className="shrink-0 font-mono text-muted-foreground">{row.entry.id}</span>
-                    <span className="min-w-0 flex-1 truncate">{row.entry.title}</span>
-                  </button>
-                </li>
-              ))}
+              {group.rows.map((row) => {
+                const state = entryReviewState(row.entry, changes[row.entry.id] ?? null);
+                const status = graphStatusMeta(row.entry, state);
+                const changeLabel = reviewStateLabel(state);
+                const selected = selectedEntryId === row.entry.id;
+                return (
+                  <li key={row.entry.id}>
+                    <button
+                      type="button"
+                      data-graph-node={row.entry.id}
+                      data-graph-status={status.key}
+                      aria-pressed={selected}
+                      onClick={() => onLocateEntry(row.entry.id)}
+                      className={cn(
+                        "grid w-full min-w-0 gap-1.5 rounded-md border px-2 py-2 text-left transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
+                        focusRing(),
+                        selected
+                          ? "border-primary/60 border-l-2 border-l-primary bg-primary/10 text-primary"
+                          : "border-surface-border bg-surface hover:bg-muted/30",
+                        status.key === "deprecated" && !selected && "opacity-70",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-start gap-1.5">
+                        <span className="shrink-0 font-mono text-caption text-muted-foreground">{row.entry.id}</span>
+                        <span className={cn("min-w-0 break-words text-caption", selected ? "font-medium" : "font-medium text-foreground")}>
+                          {row.entry.title}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1">
+                        <Badge
+                          variant="outline"
+                          data-graph-status-badge={status.key}
+                          className={cn(
+                            "shrink-0 text-caption",
+                            status.key === "pending" && "border-warning/50 bg-warning/10 text-foreground",
+                            status.key === "conflict" && "border-warning/60 bg-warning/15 text-foreground",
+                            status.key === "deprecated" && "text-muted-foreground",
+                          )}
+                        >
+                          {status.label}
+                        </Badge>
+                        {changeLabel && status.key !== "conflict" ? (
+                          <Badge variant="secondary" data-graph-change-badge={state} className="shrink-0 text-caption">
+                            {changeLabel}
+                          </Badge>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}
@@ -2151,11 +2318,21 @@ function KnowledgeCard({
   const categoryCode = domain.code === "OQ" ? "RULE" : domain.code;
   const reviewLabel = reviewStateLabel(review);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const collapsible = shouldCollapseEntryBody(entry, domain.key);
   const showBody = !collapsible || detailsOpen;
 
+  useEffect(() => {
+    if (!selected) return;
+    const node = cardRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [selected]);
+
   return (
     <article
+      ref={cardRef}
       data-entry={entry.id}
       data-kind={kind}
       data-review-state={review}
@@ -3014,7 +3191,11 @@ function AssistantPanel({
           : RESEARCH_COPY.contextGlobal;
 
   const appendNotice = (text: string) => {
-    setTurns((current) => [...current, { id: nextId("notice"), role: "agent", kind: "notice", text }]);
+    setTurns((current) => {
+      const last = current[current.length - 1];
+      if (last && "kind" in last && last.kind === "notice" && last.text === text) return current;
+      return [...current, { id: nextId("notice"), role: "agent", kind: "notice", text }];
+    });
   };
 
   const replaceTurn = (turnId: string, replacement: ConversationTurn[]) => {
@@ -4799,13 +4980,37 @@ function AssistantPanel({
           </section>
         ) : null}
         <div role="group" aria-label={RESEARCH_COPY.agentChipsLabel} className="flex flex-wrap gap-1.5">
-          <Button type="button" size="xs" variant="outline" data-agent-chip="extract_selected" onClick={sendExtractSelectedChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="extract_selected"
+            onClick={sendExtractSelectedChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipExtractSelected}
           </Button>
-          <Button type="button" size="xs" variant="outline" data-agent-chip="extract_unextracted" onClick={sendExtractUnextractedChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="extract_unextracted"
+            onClick={sendExtractUnextractedChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipExtractUnextracted}
           </Button>
-          <Button type="button" size="xs" variant="outline" data-agent-chip="gap_scan" onClick={sendGapChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="gap_scan"
+            onClick={sendGapChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipGapScan}
           </Button>
           <Button type="button" size="xs" variant="outline" data-agent-chip="ask" onClick={focusAskInput}>
