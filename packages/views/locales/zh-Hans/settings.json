@@ -115,6 +115,7 @@
     "token_keep_hint": "留空则保留当前令牌。"
   },
   "poisson": {
+    "description": "你的公司域账号。私聊里的个人工具用它以你的身份操作；经中转站的 GitLab 连接在你未绑定下方令牌时也会回退使用它。",
     "title": "泊松域账号",
     "loading": "正在加载账号状态...",
     "connected": "已配置",
@@ -802,6 +803,7 @@
     }
   },
   "mcp": {
+    "direction_description": "智能体可以使用的工具：在这里添加 MCP 服务器，再到智能体的 MCP 页面分配。反方向（外部 AI 客户端连接到 Multica）请看 Multica MCP。",
     "description": "添加后需在智能体的 MCP 页面分配。",
     "servers_title": "共享 MCP 服务器",
     "write_only_note": "为保护敏感信息，配置保存后不会再次显示。需要调整时，请填写一份完整的新配置；只修改名称不会影响当前配置和智能体分配。",
@@ -2717,6 +2719,7 @@
     "toast_failed": "加入项目失败。"
   },
   "multica_mcp": {
+    "direction_description": "让外部 AI 客户端（OpenCode、Claude Code、Codex、Cursor、Claude.ai 或自建 harness）连接到 Multica，在当前工作区中工作。给智能体用的工具在 MCP 服务器中添加。",
     "description": "将任意 MCP 客户端（OpenCode、Claude Code、Codex、Cursor、Claude.ai 或自建 harness）连接到当前工作区。",
     "connect_title": "连接客户端",
     "connected_title": "已连接的客户端",

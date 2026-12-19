@@ -115,6 +115,7 @@
     "token_keep_hint": "空欄のままにすると現在のトークンを保持します。"
   },
   "poisson": {
+    "description": "Your company domain account. Personal tools in private chats act as you with it, and GitLab connections through a relay fall back to it when you have no token bound below.",
     "title": "Poisson アカウント",
     "loading": "状態を読み込み中…",
     "connected": "設定済み",
@@ -802,6 +803,7 @@
     }
   },
   "mcp": {
+    "direction_description": "Tools your agents can use: add an MCP server here, then assign it from an agent's MCP tab. For the other direction, AI clients connecting to Multica, see Multica MCP.",
     "description": "追加後、エージェントの MCP タブで割り当てます。",
     "servers_title": "共有サーバー",
     "write_only_note": "機密情報を保護するため、保存した URL、コマンド、ヘッダー、環境変数は再表示されません。変更する場合は、新しい設定をすべて入力してください。名前だけを変更しても、現在の設定とエージェントへの割り当ては維持されます。",
@@ -2717,6 +2719,7 @@
     "toast_failed": "プロジェクトに参加できませんでした。"
   },
   "multica_mcp": {
+    "direction_description": "Connect an outside AI client (OpenCode, Claude Code, Codex, Cursor, Claude.ai, or custom harnesses) to Multica so it can work in this workspace. Tools for your agents are added under MCP servers.",
     "description": "任意の MCP クライアント（OpenCode、Claude Code、Codex、Cursor、Claude.ai など）をこのワークスペースに接続します。",
     "connect_title": "接続",
     "connected_title": "接続済みクライアント",

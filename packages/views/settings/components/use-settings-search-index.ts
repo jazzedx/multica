@@ -434,12 +434,12 @@ export function useSettingsSearchIndex(
       {
         tab: "mcp",
         title: t(($) => $.page.tabs.mcp),
-        description: t(($) => $.mcp.description),
+        description: t(($) => $.mcp.direction_description),
       },
       {
         tab: "multica-mcp",
         title: t(($) => $.page.tabs.multica_mcp),
-        description: t(($) => $.multica_mcp.description),
+        description: t(($) => $.multica_mcp.direction_description),
       },
     ];
     // Rows without an anchor describe a whole page: fold their copy into the

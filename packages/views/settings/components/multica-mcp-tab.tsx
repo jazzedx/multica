@@ -452,7 +452,7 @@ export function MulticaMcpTab() {
   return (
     <SettingsTab
       title={t(($) => $.page.tabs.multica_mcp)}
-      description={t(($) => $.multica_mcp.description)}
+      description={t(($) => $.multica_mcp.direction_description)}
       scope={workspace ? "workspace-only" : "account"}
     >
       {workspace ? (

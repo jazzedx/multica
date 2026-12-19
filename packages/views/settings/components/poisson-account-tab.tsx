@@ -96,7 +96,7 @@ function AccountForm({ userID }: { userID?: string }) {
   if (status.isError || (!userID && signedOut)) {
     const message = !userID ? "session_required" : accountErrorKey(status.error, "load_failed");
     return (
-      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
+      <SettingsSection title={t(($) => $.poisson.title)} description={t(($) => $.poisson.description)} anchor="poisson-status">
         <div className="space-y-3">
           <p role="alert" className="text-body text-destructive">{t(($) => $.poisson[message])}</p>
           {userID && (
@@ -111,7 +111,7 @@ function AccountForm({ userID }: { userID?: string }) {
 
   if (!userID || status.isPending) {
     return (
-      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
+      <SettingsSection title={t(($) => $.poisson.title)} description={t(($) => $.poisson.description)} anchor="poisson-status">
         <p role="status" className="text-body text-muted-foreground">
           {t(($) => $.poisson.loading)}
         </p>
@@ -125,7 +125,7 @@ function AccountForm({ userID }: { userID?: string }) {
   return (
     <>
       {/* ── Status card ── */}
-      <SettingsSection title={t(($) => $.poisson.title)} anchor="poisson-status">
+      <SettingsSection title={t(($) => $.poisson.title)} description={t(($) => $.poisson.description)} anchor="poisson-status">
         <SettingsCard>
           <SettingsRow
             label={t(($) => $.poisson.title)}

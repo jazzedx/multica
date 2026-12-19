@@ -114,6 +114,8 @@ describe("MulticaMcpTab", () => {
   it("pins the universal MCP endpoint URL, defaults quick setup to Generic JSON, and merges OAuth + MCP PAT connections", async () => {
     renderTab();
 
+    // The description names the direction: outside clients into Multica.
+    expect(screen.getByText(/^Connect an outside AI client .* to Multica/)).toBeInTheDocument();
     expect(
       screen.getByText("https://api.multica.ai/w/acme/mcp"),
     ).toBeInTheDocument();

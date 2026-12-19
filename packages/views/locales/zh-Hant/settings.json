@@ -115,6 +115,7 @@
     "token_keep_hint": "留空則保留目前的權杖。"
   },
   "poisson": {
+    "description": "Your company domain account. Personal tools in private chats act as you with it, and GitLab connections through a relay fall back to it when you have no token bound below.",
     "title": "泊松域帳號",
     "loading": "正在載入帳號狀態…",
     "connected": "已設定",
@@ -802,6 +803,7 @@
     }
   },
   "mcp": {
+    "direction_description": "Tools your agents can use: add an MCP server here, then assign it from an agent's MCP tab. For the other direction, AI clients connecting to Multica, see Multica MCP.",
     "description": "新增後需在 AI 代理的 MCP 頁面分配。",
     "servers_title": "共享 MCP Server",
     "write_only_note": "為保護敏感資訊，配置儲存後不會再次顯示。需要調整時，請填寫一份完整的新配置；只修改名稱不會影響當前配置和 AI 代理分配。",
@@ -2717,6 +2719,7 @@
     "toast_failed": "加入專案失敗。"
   },
   "multica_mcp": {
+    "direction_description": "Connect an outside AI client (OpenCode, Claude Code, Codex, Cursor, Claude.ai, or custom harnesses) to Multica so it can work in this workspace. Tools for your agents are added under MCP servers.",
     "description": "將任意 MCP 用戶端（OpenCode、Claude Code、Codex、Cursor、Claude.ai 或自建 harness）連接到目前工作區。",
     "connect_title": "連線用戶端",
     "connected_title": "已連線的用戶端",

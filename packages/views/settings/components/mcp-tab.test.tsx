@@ -210,6 +210,8 @@ describe("McpTab", () => {
     data.servers = [server({ id: "resource", name: "wiki", relay_id: "r1", transport: "relay-adapter" })];
     render(<McpTab />, { wrapper: Wrapper });
     expect(screen.getByText("wiki")).toBeVisible();
+    // The description names the direction: tools for agents, not clients.
+    expect(screen.getByText(/^Tools your agents can use/)).toBeVisible();
     expect(screen.queryByRole("button", { name: /Copy resource ID/ })).toBeNull();
     expect(screen.queryByText(/Workshop/)).toBeNull();
     expect(screen.queryByRole("button", { name: /Access settings/ })).toBeNull();

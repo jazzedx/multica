@@ -115,6 +115,7 @@
     "token_keep_hint": "Deixe vazio para manter o token atual."
   },
   "poisson": {
+    "description": "Your company domain account. Personal tools in private chats act as you with it, and GitLab connections through a relay fall back to it when you have no token bound below.",
     "title": "Conta Poisson",
     "loading": "Carregando status…",
     "connected": "Configurada",
@@ -808,6 +809,7 @@
     }
   },
   "mcp": {
+    "direction_description": "Tools your agents can use: add an MCP server here, then assign it from an agent's MCP tab. For the other direction, AI clients connecting to Multica, see Multica MCP.",
     "description": "Depois de adicionar um servidor, atribua-o na aba MCP de um agente.",
     "servers_title": "Servidores compartilhados",
     "write_only_note": "Por segurança, URLs, comandos, cabeçalhos e valores de ambiente salvos não são exibidos novamente. Para alterá-los, insira uma nova configuração completa. Renomear mantém a configuração atual e as atribuições de agentes.",
@@ -2740,6 +2742,7 @@
     "toast_failed": "Não foi possível entrar no projeto."
   },
   "multica_mcp": {
+    "direction_description": "Connect an outside AI client (OpenCode, Claude Code, Codex, Cursor, Claude.ai, or custom harnesses) to Multica so it can work in this workspace. Tools for your agents are added under MCP servers.",
     "description": "Conecte qualquer cliente MCP (OpenCode, Claude Code, Codex, Cursor, Claude.ai ou harnesses personalizados) a este workspace.",
     "connect_title": "Conectar",
     "connected_title": "Clientes conectados",

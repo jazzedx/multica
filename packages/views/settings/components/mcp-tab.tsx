@@ -243,7 +243,7 @@ export function McpTab() {
   return (
     <SettingsTab
       title={t(($) => $.page.tabs.mcp)}
-      description={t(($) => $.mcp.description)}
+      description={t(($) => $.mcp.direction_description)}
       scope="workspace"
     >
       {!canManage && !currentMember.isLoading ? (

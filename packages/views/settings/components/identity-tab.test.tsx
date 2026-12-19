@@ -53,6 +53,7 @@ it("binds the member's own code host token without displaying it", async () => {
   setup();
   expect(await screen.findByText("Gitea · https://git.example.test")).toBeVisible();
   expect(screen.getByText(enSettings.identity.not_bound)).toBeVisible();
+  expect(screen.getByText(enSettings.poisson.description)).toBeVisible();
   expect(screen.queryByText("hidden-station")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: enSettings.identity.bind }));
