@@ -168,7 +168,7 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if len(added) > 0 {
-			config, e := h.workspaceMcpServerConfig(ws, resource, server.Config, server.ConfigSealed)
+			config, e := h.storedWorkspaceMcpConfig(server)
 			req, reqErr := relayMCPRequest(config, in.Resource, true)
 			if e != nil || reqErr != nil || !server.PersonalAuth {
 				writeError(w, 400, "invalid tool binding")
