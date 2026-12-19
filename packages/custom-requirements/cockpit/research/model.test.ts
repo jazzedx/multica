@@ -24,6 +24,7 @@ import {
   entryEvidenceQuote,
   entryReviewState,
   entrySourceAnchor,
+  entrySourceCapsule,
   evidenceForEntry,
   filterResearchMaterials,
   groupResearchMaterials,
@@ -51,6 +52,7 @@ import {
   parseKnowledgeDraftReply,
   parseGapQuestionsReply,
   parseMaterialAttachments,
+  parseModuleContent,
   parseResearchAssistantReply,
   parseStoredDraftEntries,
   parseWorkbenchAssistantReply,
@@ -942,6 +944,30 @@ describe("research visibility helpers", () => {
     const longRule = entry({ condition: "条件".repeat(90), action: "动作" });
     expect(shouldCollapseEntryBody(longRule, "rule")).toBe(true);
   });
+
+  it("splits module bodies into a summary and numbered items without duplicating the enumeration", () => {
+    const sentence = parseModuleContent(
+      "依据技术协议书V4.1第3章，平台包含六个模块：模块1 采购管理、模块2 库存管理、模块3 销售管理、模块4 生产管理、模块5 财务管理、模块6 报表分析。",
+    );
+    expect(sentence.summary).toBe("依据技术协议书V4.1第3章，平台包含六个模块");
+    expect(sentence.items).toEqual([
+      "采购管理",
+      "库存管理",
+      "销售管理",
+      "生产管理",
+      "财务管理",
+      "报表分析",
+    ]);
+
+    const list = parseModuleContent(
+      "背景说明：系统由以下模块组成。\n- 模块一：采购管理\n- 模块二：库存管理\n- 模块三：销售管理",
+    );
+    expect(list.summary).toBe("背景说明：系统由以下模块组成。");
+    expect(list.items).toEqual(["采购管理", "库存管理", "销售管理"]);
+
+    const prose = parseModuleContent("依据技术协议书V4.1，系统支持多仓库盘点。");
+    expect(prose).toEqual({ summary: "依据技术协议书V4.1，系统支持多仓库盘点。", items: [] });
+  });
 });
 
 describe("assistant gap questions", () => {
@@ -1750,9 +1776,21 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
       materialId: "MAT-001",
       label: "来源: 客户访谈 · 客户现场",
     });
+    expect(entrySourceCapsule(catalog, br)).toMatchObject({
+      materialId: "MAT-001",
+      display: "客户访谈",
+      meta: "客户现场",
+      evidenceCount: 1,
+      label: "客户访谈 · 客户现场",
+    });
     expect(entrySourceAnchor(null, { ...br, source: "MAT-009" })).toEqual({
       materialId: null,
       label: "来源: MAT-009",
+    });
+    expect(entrySourceCapsule(null, { ...br, source: "MAT-009" })).toMatchObject({
+      materialId: null,
+      evidenceCount: 0,
+      label: "MAT-009",
     });
 
     const previous = { ...br, content: "7 天内可退款", source: "MAT-001" };
