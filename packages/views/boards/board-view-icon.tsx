@@ -1,18 +1,18 @@
 "use client";
 
-import { ChartGantt, GitMerge, ListChecks, Package, Server } from "@multica/ui/icons";
+import { Activity, ChartGantt, GitMerge, ListChecks, Package } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import type { BoardView } from "./board-views";
 
 const BOARD_VIEW_ICON = {
   task: ChartGantt,
   pipeline: GitMerge,
-  ops: Server,
+  ops: Activity,
   delivery: Package,
   workbench: ListChecks,
 } as const;
 
-/** Same icon as the boards item in the space sidebar (`CollabBoardLinks`). */
+/** Same icon as the board's row in the Boards panel (the feature registry). */
 export function BoardViewIcon({ view, className }: { view: BoardView; className?: string }) {
   const Icon = BOARD_VIEW_ICON[view];
   return <Icon aria-hidden="true" className={cn("size-4 shrink-0", className)} />;
