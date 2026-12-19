@@ -363,7 +363,7 @@ multica: ## Run the multica CLI entrypoint directly from the Go source tree
 
 # CLI_VERSION is what the daemon registers as cli_version. It stays a semver
 # so quick-create does not treat an unstamped build as a missing version.
-CLI_VERSION ?= 0.16.0
+CLI_VERSION ?= 0.17.0
 VERSION ?= $(shell git describe --tags --match 'v[0-9]*' --always --dirty 2>/dev/null || echo dev)
 COMMIT  ?= $(shell git rev-parse --short HEAD 2>/dev/null || echo unknown)
 BUILD_COMMIT ?= $(shell git rev-parse HEAD 2>/dev/null || echo unknown)

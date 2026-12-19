@@ -22,7 +22,7 @@ COPY server/ ./server/
 # Build binaries. The daemon reports CLI_VERSION. VERSION still stamps the
 # server binary; leaving it at dev must not make the CLI report dev.
 ARG VERSION=dev
-ARG CLI_VERSION=0.16.0
+ARG CLI_VERSION=0.17.0
 ARG COMMIT=unknown
 ARG DATE=unknown
 RUN --mount=type=cache,target=/root/.cache/go-build \

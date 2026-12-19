@@ -2,6 +2,11 @@
 # Resolve real Compose profiles and tags, but never start or replace a service.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+release=$(jq -er .version apps/web/package.json)
+grep -Fxq "ARG CLI_VERSION=$release" Dockerfile
+grep -Fxq "CLI_VERSION ?= $release" Makefile
+grep -Fq 'CLI_VERSION: ${CLI_VERSION:-'"$release"'}' docker-compose.selfhost.build.yml
+grep -Fq "version = \"$release\"" server/cmd/multica/main.go
 fixture=$(mktemp -d)
 trap 'rm -r -- "$fixture"' EXIT
 mkdir "$fixture/scripts"
@@ -99,6 +104,11 @@ REPORT
 )
 
 run_deploy ""
+jq -e --arg version "$release-vtx.123456789" '
+  .services.backend.build.args.VERSION == $version and
+  .services.backend.build.args.CLI_VERSION == $version and
+  .services.frontend.build.args.NEXT_PUBLIC_APP_VERSION == $version
+' build.json >/dev/null
 grep -qx 'build backend frontend' calls
 grep -q '^up .* --no-deps .* --wait .* backend frontend$' calls
 if grep -q 'collab' calls; then exit 1; fi

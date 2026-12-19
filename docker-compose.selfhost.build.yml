@@ -15,7 +15,7 @@ services:
         VERSION: ${VERSION:-dev}
         # Runtimes and relays follow the server only when CLI_VERSION equals
         # VERSION and COMMIT names a real commit.
-        CLI_VERSION: ${CLI_VERSION:-0.16.0}
+        CLI_VERSION: ${CLI_VERSION:-0.17.0}
         COMMIT: ${COMMIT:-unknown}
         DATE: ${DATE:-unknown}
 
