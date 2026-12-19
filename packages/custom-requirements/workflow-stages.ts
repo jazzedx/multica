@@ -187,7 +187,13 @@ export const GATE_CHECKLISTS: Readonly<Record<number, GateChecklistDef>> = {
     number: 2,
     label: "G2",
     title: "G2 范围确认",
-    checklist: ["需求范围与排除项明确", "验收标准可验证", "未决问题已有结论或豁免"],
+    checklist: [
+      "需求范围与排除项明确",
+      "验收标准可验证",
+      "未决问题已有结论或豁免",
+      "L0 拆分清单已签认（L1 子 Issue 均可独立验收、可独立交付，禁止按技术层拆分）",
+      "INVEST 检查结果已记录，NFR 六项已记录并在 L1 标注受影响质量属性",
+    ],
   },
   3: {
     number: 3,
@@ -631,7 +637,17 @@ export const STANDARD_CHANNEL_WORKFLOW: ChannelWorkflowConfig = {
       step("todo", "待开始", noneHandler(), "生命周期状态：待开始，不占用阶段位。"),
       step("station_1", "需求调研", agentHandler("agent-mika")),
       step("gate_1", "G1 材料确认", memberHandler("member-reviewer")),
-      step("station_2", "产品分析", agentHandler("agent-analyst")),
+      step(
+        "station_2",
+        "产品分析",
+        agentHandler("agent-analyst"),
+        [
+          "输出 L0 包需求拆分清单：范围、排除项、NFR 六项与 INVEST 检查结果。",
+          "- 每个 L1 子 Issue 必须是可独立验收、可独立交付的垂直切片",
+          "- 禁止按前端/后端/数据库等技术层拆分",
+          "- L1 继承标注受影响质量属性，G2 在 L0 层人工签认",
+        ].join("\n"),
+      ),
       step("gate_2", "G2 范围确认", memberHandler("member-reviewer")),
       step("station_3", "PRD 定稿", agentHandler("agent-architect")),
       step("gate_3", "G3 PRD 确认", memberHandler("member-reviewer")),
@@ -667,7 +683,16 @@ export const LIGHTWEIGHT_CHANNEL_WORKFLOW: ChannelWorkflowConfig = {
     name: LIGHTWEIGHT_CHANNEL_WORKFLOW_NAME,
     steps: [
       step("todo", "Story 级入口（待办）", noneHandler(), "生命周期状态：Story 入口，不占用阶段位。"),
-      step("station_1", "Story 需求分析/拆分", agentHandler("agent-mika")),
+      step(
+        "station_1",
+        "Story 需求分析/拆分",
+        agentHandler("agent-mika"),
+        [
+          "输出轻量 Story 拆分的 L1 Story 与 L2 任务卡，使用合并设计稿模板（PRD + 关键态 + 内嵌契约字段）。",
+          "- 合并一次人工确认（gate_4 覆盖 G3 PRD + G4 UED），跳过 G2/G3/G5",
+          "- 每条 L2 任务卡引用其承接的 L1 GWT 条目与契约版本",
+        ].join("\n"),
+      ),
       step(
         "gate_4",
         "合并设计确认（G3 PRD + G4 UED）",
