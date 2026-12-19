@@ -1,7 +1,6 @@
 // @vitest-environment node
 import { afterEach, expect, it, vi } from "vitest";
 import { BoardsApi } from "./api";
-import { injectSnapshot } from "./inject";
 
 const setup = () => {
   const fetch = vi.fn<typeof globalThis.fetch>();
@@ -13,7 +12,6 @@ const setup = () => {
       token: null,
       sessionCookie: "test",
       serverUrl: "https://example.invalid",
-      refreshSeconds: 0,
     },
     warnings,
   );
@@ -67,15 +65,6 @@ it("omits deleted comments and flags incomplete history without exposing error r
   expect(warnings).toHaveLength(1);
   await expect(api.timeline("two")).rejects.toThrow(/^Board query failed \(403\)$/);
 });
-it("keeps user-provided text in the JSON block and rejects a missing template", () => {
-  const marker = '<script id="snapshot" type="application/json">';
-  const data = { title: "Closing </script> and " + String.fromCharCode(96) };
-  const result = injectSnapshot(marker + "null</script>", data);
-  expect(result.match(/<\/script>/g)).toHaveLength(1);
-  expect(JSON.parse(result.slice(marker.length, -9))).toEqual(data);
-  expect(() => injectSnapshot("", data)).toThrow("snapshot marker");
-});
-
 it("combines pages and falls back only for the requested long history", async () => {
   const { api, fetch, warnings } = setup();
   const ids = Array.from({ length: 33 }, (_, i) => "id-" + i);

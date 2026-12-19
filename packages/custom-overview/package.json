@@ -12,7 +12,6 @@
     "./overview": "./overview/index.ts",
     "./queries": "./queries.ts",
     "./server/boards/store": "./server/boards/store.ts",
-    "./server/boards/inject": "./server/boards/inject.ts",
     "./server/boards/config": "./server/boards/config.ts"
   },
   "dependencies": {
