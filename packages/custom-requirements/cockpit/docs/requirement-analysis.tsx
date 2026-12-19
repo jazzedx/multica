@@ -109,6 +109,7 @@ import {
   type StaleRevisionDraft,
 } from "./review-model";
 import { AnalysisReviewPanel, type WritebackSelection } from "./analysis-review";
+import { GatePrecheckPanel } from "../p3";
 import type { RequirementPrdSource } from "../requirement-context";
 
 const REVIEW_MODE_COPY = {
@@ -2903,6 +2904,20 @@ export function RequirementAnalysis({
               ))}
             </ul>
           </section>
+        ) : null}
+
+        {nextGate ? (
+          <GatePrecheckPanel
+            issueId={issueId}
+            gateId={nextGate}
+            requirementType={requirement.requirementType}
+            requirementId={requirement.id}
+            architectureChanged={architectureChanged}
+            onApplyDescription={async (nextDescription) => {
+              await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
+              await timeline.refetch();
+            }}
+          />
         ) : null}
 
         {nextGate ? (

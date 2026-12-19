@@ -1403,3 +1403,22 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `server/internal/handler/requirement_flow.go` | Gate decision 接入通道门禁规则（轻量仅 `gate_4` 合并确认）、轻量合并设计稿校验、G2 拆分包预检，以及通过后按 `PlanGateSync` 同步根/子 Issue 状态并在响应返回 `statusSync` | **Medium.** Upstream handler body seam; gate handler 仍为 member（`RequireHumanActor`），标准 G2→G5 顺序不变。Re-apply on merges touching `requirement_flow.go`. |
 | `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts`、`*.test.ts`、`index.ts` | 新增前端纯模型、单测与导出 | Low. Own custom package. |
 | `packages/custom-requirements/workflow-stages.ts` | G2 清单与双通道拆分 instructions 补齐 | Low. Additive copy/config in own custom package. |
+
+## 需求管理 P3：AI 优先入口、分流器与 G1–G9 DoR 预检（MULT-150）
+
+`server/internal/custom/requirementmgmt` 新增 P3 纯模型与规则（不新增表、不做历史迁移，测试不依赖外部 LLM）：
+
+- `p3_intake.go`：AI 可用/降级契约（降级态不返回草稿或通道结论）、四信号分流器（影响面 / 数据模型或外部契约 / 是否需要 UED / 风险等级；不确定默认标准通道并给出「按轻量处理」建议，人工可覆盖一次）、自然语言输入生成 L0 与 L1 Story 草稿（缺失字段一律标「待确认」）、自动选项目/标签/通道、逐字段澄清。
+- `p3_precheck.go`：G1–G9 DoR 预检报告（通过/缺项/风险/争议 + 证据链接）；签认界面仅返回缺项与争议项；一键澄清补稿并重算预检，不改门禁 handler 的 member 限制。
+- `p3_metrics.go`：打回原因结构化标记（`analysis:return categories=`）与门禁度量（耗时、打回率、缺项类型分布），沿用时间线评论，不新增存储。
+- `p3_lightweight.go`：轻量通道端到端计划与校验，只使用既有状态脊柱（`todo → station_1 → gate_4 → station_7 → station_8 → gate_8 → station_9 → archive_confirm`），到上线人工签认 2 次 + 澄清 1 次 ≤ 3 次。
+- `packages/custom-requirements/cockpit/p3/`：统一 AI 入口面板、DoR 预检/澄清/打回/度量面板与客户端纯模型、API 解析和单测；由 cockpit 页面与需求分析/研发门禁区域挂载。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
+| `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |

@@ -40,6 +40,7 @@ import {
   type WorkbenchRequirement,
 } from "../workbench-model";
 import { approveRequirementGate, createDirectRequirement, gateErrorMessage, setRequirementProperty } from "./api";
+import { GatePrecheckPanel } from "../p3";
 import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
@@ -999,6 +1000,18 @@ function GatePanel({
         <p role="alert" className="text-caption text-destructive">
           {`${DEV_COPY.gateBlocked}${problems.join("；")}`}
         </p>
+      ) : null}
+      {nextGate ? (
+        <GatePrecheckPanel
+          issueId={issueId}
+          gateId={nextGate}
+          requirementType={requirementType}
+          requirementId={requirement.id}
+          onApplyDescription={async (nextDescription) => {
+            await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
+            await timeline.refetch();
+          }}
+        />
       ) : null}
       {nextGate ? (
         <>
