@@ -167,6 +167,9 @@ test("the check rejects the fields Composio does not return", async () => {
 
   const { auth_config_details: _, ...withoutDetails } = details;
   assert.deepEqual(check(spec, detailSchema, withoutDetails), [], "auth_config_details is optional in the spec");
+  const missingScopes = structuredClone(details);
+  delete missingScopes.auth_config_details[0].all_scopes;
+  assert.match(check(spec, detailSchema, missingScopes).join("\n"), /\$\.auth_config_details\[0\]: misses required field all_scopes/);
   const missingMeta = { ...details, meta: { ...details.meta, categories: undefined } };
   assert.match(check(spec, detailSchema, JSON.parse(JSON.stringify(missingMeta))).join("\n"), /\$\.meta: misses required field categories/);
 });

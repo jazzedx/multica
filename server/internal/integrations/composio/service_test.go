@@ -577,27 +577,32 @@ func TestCompleteCallback_BadState(t *testing.T) {
 	}
 }
 
-// TestCompleteCallback_TamperedAccountRejected covers the PR 4608 blocker:
-// a valid, un-expired state paired with a connected_account_id that Composio
-// reports as belonging to a DIFFERENT user must be rejected, and no row written.
+// A valid state and matching auth config still require a verified owner.
+// Composio may omit user_id from a listed account.
 func TestCompleteCallback_TamperedAccountRejected(t *testing.T) {
 	t.Parallel()
-	store := newFakeStore()
 	userID := mintUUID(20)
-	// Composio says ca_evil belongs to someone else, not our state's user.
-	sdkFake := &fakeSDK{acctUserID: util.UUIDToString(mintUUID(99)), acctAuthConfigID: "ac_notion"}
-	svc := newTestService(t, sdkFake, store)
 	state, _ := signState(testSecret, stateClaims{
 		UserID:       util.UUIDToString(userID),
 		ToolkitSlug:  "notion",
 		AuthConfigID: "ac_notion",
 		Exp:          time.Unix(1_700_000_000, 0).Add(time.Minute).Unix(),
 	})
-	if _, err := svc.CompleteCallback(context.Background(), state, "success", "ca_evil"); !errors.Is(err, ErrAccountVerification) {
-		t.Fatalf("expected ErrAccountVerification for foreign account, got %v", err)
-	}
-	if len(store.rows) != 0 {
-		t.Fatalf("no row should be written when ownership fails, got %d", len(store.rows))
+	for name, owner := range map[string]string{
+		"foreign owner": util.UUIDToString(mintUUID(99)),
+		"missing owner": "",
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := newFakeStore()
+			sdkFake := &fakeSDK{acctUserID: owner, acctAuthConfigID: "ac_notion"}
+			svc := newTestService(t, sdkFake, store)
+			if _, err := svc.CompleteCallback(t.Context(), state, "success", "ca_evil"); !errors.Is(err, ErrAccountVerification) {
+				t.Fatalf("expected ErrAccountVerification, got %v", err)
+			}
+			if len(store.rows) != 0 {
+				t.Fatalf("no row should be written when ownership fails, got %d", len(store.rows))
+			}
+		})
 	}
 }
 
