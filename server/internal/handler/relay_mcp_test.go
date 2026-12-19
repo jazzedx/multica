@@ -380,6 +380,9 @@ func TestRelayMCPPrivateClaim(t *testing.T) {
 			t.Fatal("rebinding the account kept its service tokens")
 		}
 	})
+	t.Run("routed personal calls", func(t *testing.T) {
+		testMCPRelayFallback(t, station, hash, adapter, servers["adapter"].Headers["Authorization"])
+	})
 	if err := testHandler.PoissonAccounts.Delete(ctx, testUserID); err != nil {
 		t.Fatal(err)
 	}

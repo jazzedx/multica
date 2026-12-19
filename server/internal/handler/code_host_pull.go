@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -76,6 +76,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var user string
+	var recheck func(context.Context) bool
 	if isMachineCredentialActor(r) {
 		taskID := r.Header.Get("X-Task-ID")
 		run, task, ok := h.relayGitRun(ctx, taskID, conn.AuthMode == "personal")
@@ -88,18 +89,23 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 403, "task project unavailable")
 			return
 		}
-		inProject := false
-		for _, repo := range project.Repos {
-			c, p, ok := codeHostRepo(conns, repo.URL)
-			if ok && c.ID == conn.ID && p == path {
-				inProject = true
-				break
+		inProject := func(project claimProjectContext, conns []db.VcsConnection) bool {
+			for _, repo := range project.Repos {
+				c, p, ok := codeHostRepo(conns, repo.URL)
+				if ok && c.ID == conn.ID && p == path {
+					return true
+				}
 			}
+			return false
 		}
-		if !inProject {
+		if !inProject(project, conns) {
 			writeError(w, 403, "repository is not in this task's project")
 			return
 		}
+		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
+			live, err := h.currentGitProject(ctx, run, task)
+			return err == nil && live.ProjectID == project.ProjectID && inProject(live, current)
+		})
 		user = run.User
 	} else if member, ok := middleware.MemberFromContext(ctx); ok {
 		user = member.UserID.String()
@@ -110,7 +116,7 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.RelayID.Valid {
-		h.relayPullRequest(w, r, conn, user, path, auth, in.Request)
+		h.relayPullRequest(w, r, conn, gitRelayCall{user: user, recheck: recheck}, path, auth, in.Request)
 		return
 	}
 	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))
@@ -147,15 +153,19 @@ func pullStatus(status int) int {
 	return 502
 }
 
-func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, path string, auth relay.Auth, in pullrequest.Request) {
+func (h *Handler) relayPullRequest(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, call gitRelayCall, path string, auth relay.Auth, in pullrequest.Request) {
 	if h.RelaySessions == nil {
 		writeError(w, 503, "relay unavailable")
 		return
 	}
 	body, _ := json.Marshal(in)
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "merge_requests", Repository: path, ContentLength: int64(len(body)), Auth: auth}
-	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
-	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	req := relay.Request{Operation: "merge_requests", Repository: path, ContentLength: int64(len(body)), Auth: auth}
+	call.readOnly, call.payload = in.Action == "list" || in.Action == "view", body
+	res, err := h.dispatchGitRelay(r.Context(), conn, req, call)
+	if errors.Is(err, errGitRelayGrantChanged) {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, 502, "GitLab relay unavailable")
 		return

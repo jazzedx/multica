@@ -2655,6 +2655,7 @@ type VcsConnection struct {
 	AuthMode               string             `json:"auth_mode"`
 	BoardTokenEncrypted    string             `json:"board_token_encrypted"`
 	BoardAccountLogin      string             `json:"board_account_login"`
+	RelayFallbackIds       []pgtype.UUID      `json:"relay_fallback_ids"`
 }
 
 type VcsPullRequest struct {
@@ -2858,9 +2859,10 @@ type WorkspaceMcpServer struct {
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
 	// AES-256-GCM sealed config JSON (agentsecret v1). Authoritative when non-NULL; config then holds NULL.
-	ConfigSealed []byte      `json:"config_sealed"`
-	RelayID      pgtype.UUID `json:"relay_id"`
-	PersonalAuth bool        `json:"personal_auth"`
+	ConfigSealed     []byte        `json:"config_sealed"`
+	RelayID          pgtype.UUID   `json:"relay_id"`
+	PersonalAuth     bool          `json:"personal_auth"`
+	RelayFallbackIds []pgtype.UUID `json:"relay_fallback_ids"`
 }
 
 type WorkspaceObjectPurge struct {
@@ -2889,14 +2891,15 @@ type WorkspaceRelay struct {
 }
 
 type WorkspaceServer struct {
-	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
-	ID           pgtype.UUID        `json:"id"`
-	Target       []byte             `json:"target"`
-	Credential   []byte             `json:"credential"`
-	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
-	Sample       []byte             `json:"sample"`
-	NextSampleAt pgtype.Timestamptz `json:"next_sample_at"`
-	RelayID      pgtype.UUID        `json:"relay_id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ID               pgtype.UUID        `json:"id"`
+	Target           []byte             `json:"target"`
+	Credential       []byte             `json:"credential"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	Sample           []byte             `json:"sample"`
+	NextSampleAt     pgtype.Timestamptz `json:"next_sample_at"`
+	RelayID          pgtype.UUID        `json:"relay_id"`
+	RelayFallbackIds []pgtype.UUID      `json:"relay_fallback_ids"`
 }
 
 type WorkspaceServiceAccount struct {

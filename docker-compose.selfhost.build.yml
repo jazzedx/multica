@@ -6,6 +6,7 @@ services:
     image: ${MULTICA_BACKEND_IMAGE:-multica-backend:dev}
     environment:
       MULTICA_RELAY_PERSONAL_TARGETS: ${MULTICA_RELAY_PERSONAL_TARGETS:-}
+      MULTICA_RELAY_GIT_TOKEN_TARGETS: ${MULTICA_RELAY_GIT_TOKEN_TARGETS:-}
     # Deployments using MULTICA_POISSON_ACCOUNT_KEY_FILE mount the key read-only
     # at that container path in their site-specific Compose override.
     build:

@@ -32,12 +32,13 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	h := &Handler{DB: testPool, Queries: testHandler.Queries, VCSSecretBox: box, RelaySessions: sessions}
+	h := &Handler{DB: testPool, TxStarter: testPool, Queries: testHandler.Queries, VCSSecretBox: box, RelaySessions: sessions}
 	router := chi.NewRouter()
 	router.Get("/control", func(w http.ResponseWriter, r *http.Request) { sessions.Connect(w, r, wsID, id, "fixture") })
 	router.Get("/call/{id}", func(w http.ResponseWriter, r *http.Request) {
 		sessions.AcceptCall(w, r, wsID, id, chi.URLParam(r, "id"))
 	})
+	router.Put("/workspaces/{id}/relay-routing", h.RelayRouting)
 	router.Route("/workspaces/{id}/servers", func(r chi.Router) {
 		r.Post("/test", h.TestWorkspaceServer)
 		r.Post("/", h.SaveWorkspaceServer)
@@ -187,6 +188,68 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 			t.Fatalf("%s returned %v: %v", op, value, err)
 		}
 	}
+	// Saving a backup requires a fresh proof and the same verified host.
+	// Use the connected station above as the backup of an offline primary.
+	t.Run("trusted backup", func(t *testing.T) {
+		offline := uuid.NewString()
+		dbfx.Insert(t, "workspace_relay", testutil.Cols{"id": offline, "workspace_id": testWorkspaceID, "name": "offline", "platform": "linux", "credential_hash": "test"})
+		saved := savedServer{serverSummary: summary}
+		saved.ID = uuid.NewString()
+		saved.RelayID = parseUUID(offline)
+		data, err := box.SealWithAAD([]byte(credential), saved.aad())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := testPool.QueryRow(ctx, `INSERT INTO workspace_server (workspace_id,id,target,credential,relay_id) VALUES ($1,$2,$3,$4,$5) RETURNING updated_at`, testWorkspaceID, saved.ID, target, data, saved.RelayID).Scan(&saved.UpdatedAt); err != nil {
+			t.Fatal(err)
+		}
+		dbfx.Cleanup(t, "DELETE FROM workspace_server WHERE workspace_id=$1 AND id=$2", testWorkspaceID, saved.ID)
+		update := func(ids []string, secret string, want int) {
+			t.Helper()
+			req := newRequest("PUT", "/workspaces/"+testWorkspaceID+"/relay-routing", map[string]any{"kind": "server", "resource_id": saved.ID, "relay_id": offline, "fallback_ids": ids, "revision": saved.UpdatedAt.UTC().Format(time.RFC3339Nano), "server_credential": secret})
+			req.TLS = httptest.NewRequest("GET", "https://example.test/", nil).TLS
+			req.Header.Set("X-User-ID", testUserID)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != want || bytes.Contains(rec.Body.Bytes(), []byte(credential)) {
+				t.Fatalf("server route got %d want %d", rec.Code, want)
+			}
+		}
+		refresh := func() {
+			if err := testPool.QueryRow(ctx, `SELECT credential,updated_at,relay_fallback_ids FROM workspace_server WHERE workspace_id=$1 AND id=$2`, testWorkspaceID, saved.ID).Scan(&saved.cipher, &saved.UpdatedAt, &saved.fallbacks); err != nil {
+				t.Fatal(err)
+			}
+			if got, ok := h.openServer(httptest.NewRecorder(), saved); !ok || got != credential {
+				t.Fatal("invalid sealed server credential")
+			}
+		}
+		update([]string{station}, "incorrect", 422)
+		finish := answer("test", credential, 403, map[string]string{"error": "ssh_host_untrusted"})
+		update([]string{station}, credential, 422)
+		finish()
+		finish = answer("test", credential, 200, map[string]string{"status": "connected"})
+		update([]string{station}, credential, 200)
+		finish()
+		refresh()
+		if len(saved.fallbacks) != 1 || saved.fallbacks[0] != id {
+			t.Fatal("missing server backup")
+		}
+		forged := saved
+		forged.fallbacks = nil
+		if _, err := box.OpenWithAAD(saved.cipher, forged.aad()); err == nil {
+			t.Fatal("backup missing from credential binding")
+		}
+		finish = answer("read", credential, 200, serverconn.File{Content: []byte("fixture")})
+		if _, err := h.runServer(ctx, saved, credential, serverconn.Operation{Operation: "read", Path: "/uptime"}); err != nil {
+			t.Fatal(err)
+		}
+		finish()
+		update([]string{}, "", 200)
+		refresh()
+		if len(saved.fallbacks) != 0 {
+			t.Fatal("backup grant survived removal")
+		}
+	})
 	foreign := savedServer{serverSummary: summary}
 	foreign.Workspace = uuid.NewString()
 	if _, err := h.runServer(ctx, foreign, credential, serverconn.Operation{Operation: "test"}); !errors.Is(err, relay.ErrOffline) {

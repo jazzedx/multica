@@ -69,11 +69,12 @@ func (h *Handler) activityRelayClient(ctx context.Context, source repositorySour
 		auth = memberAuth
 	}
 	c.ReadProject = func(ctx context.Context, path string) (*http.Response, error) {
-		req := relay.Request{Kind: "gitlab", Operation: "repository_activity", Target: conn.InstanceUrl, ResourceID: conn.ID.String(), Repository: source.Name, ActivityPath: path, Auth: auth}
-		ctx = h.withRelayToken(ctx, conn.RelayID.String(), source.relayMember, &req)
-		res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, nil)
+		req := relay.Request{Operation: "repository_activity", Repository: source.Name, ActivityPath: path, Auth: auth}
+		res, err := h.dispatchGitRelay(ctx, *conn, req, gitRelayCall{user: source.relayMember, readOnly: true, boardToken: source.boardToken != ""})
 		if err != nil {
 			switch {
+			case errors.Is(err, errGitRelayGrantChanged):
+				return nil, repoactivity.ErrDenied
 			case errors.Is(err, context.DeadlineExceeded), errors.Is(ctx.Err(), context.DeadlineExceeded):
 				return nil, errActivityRelayTimeout
 			case errors.Is(err, relay.ErrOffline):

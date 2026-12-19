@@ -95,9 +95,9 @@ Workspace connections are on as soon as the relay registers: in workspace settin
 
 If a personal ONES connection asks for a CAPTCHA, sign in on the secure website with your domain account linked. Open the ONES tool count in workspace MCP settings. Save an ONES MCP token issued to your email for this relay and connection. Test reads one assigned issue and checks its details. Remove the grant here to stop using it in Multica. Changing the domain account clears saved grants.
 
-For knowledge base sync over a relay, select a compatible workspace service. Each sync uses the relay currently assigned to that service. Changing the relay preserves the source, credentials and page selection. If the service is unavailable or no longer authorized, sync stops.
+Workspace owners and admins can approve trusted backups per service under **Settings → Relays**. Members use the service without choosing a station. Without a backup the connection stays pinned. With backups, Multica considers availability, response time and load for that service. A failed read may switch stations. Permission denials and writes are never retried on another station. Station-specific authorizations stay on their original station.
 
-In **Settings → Servers**, choose an online relay for each SSH, SFTP, FTP, or Telnet connection. Connection tests, sampling, and the read-only operations supported by that protocol go through the selected relay.
+In **Settings → Servers**, admins can select a primary relay for SSH, SFTP, FTP and Telnet. Adding a backup for SSH or SFTP requires re-entering the credential and verifying the saved host key through the new station. After editing the connection, review the backups again.
 
 When using the separate SSH known_hosts mode, the relay operator can set `"trust_ssh_known_hosts": true` at the top level of `relay/resources.json`. When no explicit server resource matches, the relay accepts only an ordinary host public key recorded for the exact host and port in the relay service account’s `~/.ssh/known_hosts`. Verify the key independently before recording it. For a nondefault port, use `[host]:port`.
 

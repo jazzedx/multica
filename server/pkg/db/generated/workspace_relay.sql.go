@@ -56,9 +56,9 @@ func (q *Queries) ClaimWorkspaceRelaySession(ctx context.Context, arg ClaimWorks
 
 const countWorkspaceRelayReferences = `-- name: CountWorkspaceRelayReferences :one
 SELECT
-    (SELECT count(*) FROM vcs_connection v WHERE v.workspace_id = $1::uuid AND v.relay_id = $2::uuid) AS git,
-    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = $1::uuid AND m.relay_id = $2::uuid) AS mcp,
-    (SELECT count(*) FROM workspace_server s WHERE s.workspace_id = $1::uuid AND s.relay_id = $2::uuid) AS servers
+    (SELECT count(*) FROM vcs_connection v WHERE v.workspace_id = $1::uuid AND (v.relay_id = $2::uuid OR $2::uuid = ANY(v.relay_fallback_ids))) AS git,
+    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = $1::uuid AND (m.relay_id = $2::uuid OR $2::uuid = ANY(m.relay_fallback_ids))) AS mcp,
+    (SELECT count(*) FROM workspace_server s WHERE s.workspace_id = $1::uuid AND (s.relay_id = $2::uuid OR $2::uuid = ANY(s.relay_fallback_ids))) AS servers
 `
 
 type CountWorkspaceRelayReferencesParams struct {

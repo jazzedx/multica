@@ -194,15 +194,25 @@ describe("McpTab", () => {
     expect(mockUpdate).toHaveBeenCalledWith({ serverId: "srv-1", relay_id: "r1", personal_auth: false });
   });
 
-  it("copies a relay-bound workspace server ID alongside direct servers", async () => {
+  it("lets admins copy a relay-bound workspace server ID alongside direct servers", async () => {
     const id = "59a111f3-90e8-41eb-9b48-f261eb3ba475";
     data.servers.push(server({ id, name: "wiki", relay_id: "r1", transport: "relay-adapter" }));
-    data.role = "member";
+    data.role = "admin";
     const user = userEvent.setup();
     render(<McpTab />, { wrapper: Wrapper });
     expect(screen.getAllByRole("button", { name: /Copy resource ID/ })).toHaveLength(1);
     await user.click(screen.getByRole("button", { name: "Copy resource ID for wiki" }));
     expect(await navigator.clipboard.readText()).toBe(id);
+  });
+
+  it("keeps member tools visible without relay controls or names", () => {
+    data.role = "member";
+    data.servers = [server({ id: "resource", name: "wiki", relay_id: "r1", transport: "relay-adapter" })];
+    render(<McpTab />, { wrapper: Wrapper });
+    expect(screen.getByText("wiki")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Copy resource ID/ })).toBeNull();
+    expect(screen.queryByText(/Workshop/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Access settings/ })).toBeNull();
   });
 
   it("adds a server to the library", async () => {

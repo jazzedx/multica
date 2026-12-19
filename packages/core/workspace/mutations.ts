@@ -1,5 +1,6 @@
 import { useCallback } from "react";
 import type { McpRouting } from "../types/workspace";
+import type { RelayRoutingUpdate } from "./relay-schemas";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import type { Workspace } from "../types";
@@ -94,6 +95,18 @@ export function useDeleteWorkspace() {
       qc.invalidateQueries({ queryKey: workspaceKeys.list() });
     },
   });
+}
+
+export function useUpdateRelayRouting(wsId: string) {
+  const client = useQueryClient();
+  // Re-entered server credentials must never be retained in the mutation cache.
+  return useCallback(async (route: RelayRoutingUpdate, serverCredential?: string) => {
+    try {
+      await api.updateWorkspaceRelayRouting(wsId, route, serverCredential);
+    } finally {
+      await client.invalidateQueries({ queryKey: workspaceKeys.relayRouting(wsId) });
+    }
+  }, [client, wsId]);
 }
 
 // Keep the one-time enrollment code in the caller's dialog only. A mutation

@@ -8,9 +8,12 @@ import { useOpsBoard } from "./use-ops-board";
 import { assessOpsServer, buildAlertGroups } from "./ops-board-model";
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+const access = vi.hoisted(() => ({ role: "member" }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => access }));
 vi.mock("@multica/core/api", () => ({ api: { request: vi.fn() } }));
 
 afterEach(() => {
+  access.role = "member";
   cleanup();
   vi.resetAllMocks();
 });
@@ -22,6 +25,18 @@ function renderOps() {
       <QueryClientProvider client={client}>{children}</QueryClientProvider>,
   });
 }
+
+it.each(["member", "owner"])("only shows relay details to administrators (%s)", async (role) => {
+  access.role = role;
+  const sample = { status: "available", cpu_percent: 12 };
+  const host = { protocol: "ssh", host: "host", port: 22, relay_id: "station" };
+  vi.mocked(api.request).mockImplementation(async (path) => path.includes("servers?")
+    ? [{ ...host, id: "a", name: "A", sample }, { ...host, id: "b", name: "B" }]
+    : sample);
+  const { result } = renderOps();
+  await waitFor(() => expect(result.current.servers).toHaveLength(2));
+  expect(result.current.servers.map((server) => server.relay)).toEqual([role === "owner", role === "owner"]);
+});
 
 it("retains alerts while a single host fails, retries and fails again", async () => {
   const stamp = "2026-08-01T00:00:00Z";

@@ -3,6 +3,7 @@
 import { useCallback, useMemo } from "react";
 import { useQueries, useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentMember } from "@multica/core/permissions";
 import { sampleOptions, serverListOptions, type ServerSample } from "@multica/core/resources";
 import type { OpsServerInput } from "./ops-board-model";
 
@@ -15,6 +16,8 @@ type SampleFailure = {
 
 export function useOpsBoard() {
   const wsId = useWorkspaceId() ?? "";
+  const { role } = useCurrentMember(wsId);
+  const manage = role === "owner" || role === "admin";
   const client = useQueryClient();
   const listQuery = useQuery(serverListOptions(wsId, true));
   const { data: inventory, refetch: reloadList } = listQuery;
@@ -26,10 +29,10 @@ export function useOpsBoard() {
         pending.push(row);
         continue;
       }
-      cached.push({ id: row.id, name: row.name, relay: row.relay_id != null, sample: row.sample });
+      cached.push({ id: row.id, name: row.name, relay: manage && row.relay_id != null, sample: row.sample });
     }
     return { cached, pending };
-  }, [inventory]);
+  }, [inventory, manage]);
 
   const combine = useCallback((samples: UseQueryResult<ServerSample>[]) => {
     const servers: OpsServerInput[] = [];
@@ -51,10 +54,10 @@ export function useOpsBoard() {
         continue;
       }
       updatedAt = Math.max(updatedAt, query.dataUpdatedAt);
-      servers.push({ id, name, relay: row.relay_id != null, sample: query.data });
+      servers.push({ id, name, relay: manage && row.relay_id != null, sample: query.data });
     }
     return { servers, failures, updatedAt };
-  }, [pending]);
+  }, [pending, manage]);
 
   const { servers: fetched, failures, updatedAt } = useQueries({
     queries: pending.map((row) => ({

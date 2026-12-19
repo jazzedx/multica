@@ -35,7 +35,10 @@ func (h *Handler) relayServerCall(ctx context.Context, s savedServer, secret str
 	}
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
-	resp, err := h.RelaySessions.Dispatch(ctx, s.Workspace, s.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	route := relayRoute{Workspace: s.Workspace, Kind: "server", Resource: s.ID, Primary: s.RelayID.String(), UpdatedAt: s.UpdatedAt, Fallbacks: s.fallbacks, ReadOnly: op.Operation == "read" || op.Operation == "list" || op.Operation == "sample" || op.Operation == "test"}
+	resp, err := h.dispatchRouted(ctx, route, func(ctx context.Context, station string) (*http.Response, error) {
+		return h.RelaySessions.Dispatch(ctx, s.Workspace, station, req, io.NopCloser(bytes.NewReader(body)))
+	})
 	if err != nil {
 		return nil, relay.ErrOffline
 	}

@@ -40,6 +40,54 @@ export type WorkspaceRelay = z.infer<typeof WorkspaceRelaySchema>;
 export type WorkspaceRelays = z.infer<typeof WorkspaceRelaysSchema>;
 export type RelayRegistration = z.infer<typeof RelayRegistrationSchema>;
 
+const relayId = z.string().min(1);
+const RelayHealthSchema = z.object({
+  relay_id: relayId,
+  status: z.enum(["healthy", "unavailable", "offline", "unknown"]).catch("unknown"),
+  latency_ms: z.number().nonnegative().catch(0),
+  in_flight: z.number().int().nonnegative().catch(0),
+  checked_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
+}).transform((row) => ({
+  relayId: row.relay_id,
+  status: row.status,
+  latencyMs: row.latency_ms,
+  inFlight: row.in_flight,
+  checkedAt: row.checked_at,
+}));
+const RelayRouteSchema = z.object({
+  kind: z.enum(["vcs", "mcp", "server"]),
+  revision: z.string().min(1),
+  resource_id: z.string().min(1),
+  name: z.string().min(1),
+  relay_id: relayId,
+  auth_type: z.enum(["password", "private_key"]).optional().catch(undefined),
+  fallback_ids: z.array(relayId).nullish(),
+  health: z.array(RelayHealthSchema).catch([]),
+  last_switch: z.object({
+    from: relayId,
+    to: relayId,
+    at: z.iso.datetime({ offset: true }),
+  }).optional().catch(undefined),
+}).transform((row) => ({
+  kind: row.kind,
+  revision: row.revision,
+  resourceId: row.resource_id,
+  name: row.name,
+  authType: row.auth_type,
+  relayId: row.relay_id,
+  fallbackIds: row.fallback_ids ?? [],
+  health: row.health,
+  lastSwitch: row.last_switch,
+}));
+export const RelayRoutingSchema = z.object({
+  resources: z.array(RelayRouteSchema.nullable().catch(null))
+    .transform((rows) => rows.filter((row) => row !== null)),
+});
+export const RelayRoutingSavedSchema = z.object({ ok: z.literal(true) });
+export type RelayRouting = z.infer<typeof RelayRoutingSchema>;
+export type RelayRoute = RelayRouting["resources"][number];
+export type RelayRoutingUpdate = Pick<RelayRoute, "kind" | "revision" | "resourceId" | "relayId" | "fallbackIds">;
+
 export const VcsConnectionSchema = z.object({
   id: z.string().min(1),
   workspace_id: z.string().default(""),

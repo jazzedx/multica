@@ -1,4 +1,9 @@
-import { type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema, WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration } from "../workspace/relay-schemas";
+import {
+  type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema,
+  WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema,
+  VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration, RelayRoutingSchema,
+  RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
+} from "../workspace/relay-schemas";
 import type { McpRouting } from "../types/workspace";
 import type { CodeHostIdentity, VCSConnection, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
@@ -7449,6 +7454,35 @@ export class ApiClient {
     const result = parseWithFallback<WorkspaceRelays | null>(await this.fetch(endpoint), WorkspaceRelaysSchema, null, { endpoint, sensitive: true });
     if (!result) throw new Error("Invalid relay list");
     return result;
+  }
+
+  async getWorkspaceRelayRouting(wsId: string): Promise<RelayRouting> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-routing`;
+    const result = parseWithFallback<RelayRouting | null>(
+      await this.fetch(endpoint), RelayRoutingSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay routing response");
+    return result;
+  }
+
+  async updateWorkspaceRelayRouting(wsId: string, route: RelayRoutingUpdate, serverCredential?: string): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relay-routing`;
+    const raw = await this.fetch(endpoint, {
+      method: "PUT",
+      sensitiveBody: true,
+      body: JSON.stringify({
+        kind: route.kind,
+        revision: route.revision,
+        resource_id: route.resourceId,
+        relay_id: route.relayId,
+        fallback_ids: route.fallbackIds,
+        ...(route.kind === "server" && serverCredential ? { server_credential: serverCredential } : {}),
+      }),
+    });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay routing confirmation");
   }
 
   async registerWorkspaceRelay(wsId: string, name: string): Promise<RelayRegistration> {

@@ -13,30 +13,12 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/auth"
-	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/relayprotocol"
 )
 
 func onesService(station, resource string) string {
 	return "ones-mcp:" + station + ":" + resource
-}
-
-// Personal ONES grants are independent of automatic station token refresh.
-// A failed lookup must not quietly start a new domain sign-in.
-func (h *Handler) personalMCPContext(ctx context.Context, station, user string, req *relay.Request) (context.Context, error) {
-	if req.Adapter != "ones" {
-		return h.withRelayToken(ctx, station, user, req), nil
-	}
-	token, err := h.PoissonAccounts.Token(ctx, user, onesService(station, req.ResourceID), req.Auth.Username)
-	if err != nil {
-		return ctx, err
-	}
-	if token == "" {
-		return h.withRelayToken(ctx, station, user, req), nil
-	}
-	req.Auth = relay.Auth{Mode: "personal", PAT: token}
-	return ctx, nil
 }
 
 // PersonalOnesAuthorization never accepts a URL, arbitrary tool or query. The

@@ -58,6 +58,9 @@ func (h *Handler) SetVCSBoardToken(w http.ResponseWriter, r *http.Request) {
 		// The token must work against this exact code host (directly or through
 		// its relay station) before it is stored: a rejected token would leave
 		// every board empty and look like a data problem.
+		// A new token invalidates prior backup approvals. Only the configured
+		// primary station may validate the replacement before it is saved.
+		conn.RelayFallbackIds = nil
 		login, err = h.codeHostTokenLogin(r.Context(), conn, token)
 		switch {
 		case errors.Is(err, errCodeHostTokenRejected):

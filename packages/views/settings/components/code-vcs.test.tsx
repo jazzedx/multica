@@ -245,6 +245,15 @@ describe("VCSConnectionRows", () => {
     ).toBeInTheDocument();
   });
 
+  it("hides relay names and links from members without hiding the code host", () => {
+    listing.current.can_manage = false;
+    listing.current.connections = [{ ...CONNECTION, relay_id: "r1" }];
+    renderWithI18n(<VCSConnectionRows />);
+    expect(screen.getByText(/git.acme.dev/)).toBeVisible();
+    expect(screen.queryByText(/Workshop/)).toBeNull();
+    expect(screen.queryByRole("button", { name: /Access settings/ })).toBeNull();
+  });
+
   it("asks members to contact an admin when nothing is connected", () => {
     listing.current.can_manage = false;
     renderWithI18n(<VCSConnectionRows />);

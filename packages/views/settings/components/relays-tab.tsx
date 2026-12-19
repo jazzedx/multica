@@ -52,6 +52,7 @@ import {
   SettingsReadOnlyNotice,
 } from "./settings-layout";
 import { SettingsCopyButton } from "./settings-copy-button";
+import { RelayRoutingSection } from "./relay-routing";
 import { settingsHref } from "./settings-navigation";
 import {
   relayForegroundCommand,
@@ -81,9 +82,9 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
   const [confirm, setConfirm] = useState<{ site: WorkspaceRelay; remove: boolean } | null>(null);
   const busy = revocation.isPending || deletion.isPending;
   const [error, setError] = useState("");
-  const relays = list.data?.relays ?? [];
-  const site = relays.find((r) => r.id === selected);
   const canManage = !list.isError && list.data?.can_manage === true;
+  const relays = canManage ? list.data?.relays ?? [] : [];
+  const site = relays.find((r) => r.id === selected);
   function ask(site: WorkspaceRelay) {
     setError("");
     setConfirm({ site, remove: site.status === "revoked" });
@@ -182,7 +183,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
           )}
         </>
       ) : (
-        list.data && (
+        canManage && (
           <SettingsSection title={t(($) => $.relays.sites)}>
             <SettingsCard>
               {relays.length === 0 && (
@@ -217,6 +218,9 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
             </SettingsCard>
           </SettingsSection>
         )
+      )}
+      {canManage && relays.length > 0 && (
+        <RelayRoutingSection wsId={wsId} relays={relays} siteId={site?.id} />
       )}
       {canManage && (
         <AlertDialog open={Boolean(confirm)} onOpenChange={(open) => { if (!open && !busy) setConfirm(null); }}>

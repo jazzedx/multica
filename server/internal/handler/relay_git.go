@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -144,7 +145,7 @@ func (h *Handler) MemberRelayGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/projects") && chi.URLParam(r, "*") == "" {
-		h.serveRelayGit(w, r, conn, member.UserID.String(), "list_projects", "", "application/json")
+		h.serveRelayGit(w, r, conn, member.UserID.String(), "list_projects", "", "application/json", nil)
 		return
 	}
 	op, repo, media := gitExchange(r, chi.URLParam(r, "*"))
@@ -152,7 +153,7 @@ func (h *Handler) MemberRelayGit(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 400, "invalid Git request")
 		return
 	}
-	h.serveRelayGit(w, r, conn, member.UserID.String(), op, repo, media)
+	h.serveRelayGit(w, r, conn, member.UserID.String(), op, repo, media, nil)
 }
 
 // relayGitPersonalAllowed reports whether a relay GitLab may sign user in with
@@ -305,7 +306,78 @@ func (h *Handler) serveDirectGit(w http.ResponseWriter, r *http.Request, conn db
 	}
 }
 
-func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, op, repo, media string) {
+// A request with a stream can be routed before dispatch but cannot be replayed.
+// Buffered reads get an independent reader for each attempt.
+type gitRelayCall struct {
+	user       string
+	boardToken bool
+	readOnly   bool
+	payload    []byte
+	stream     io.ReadCloser
+	recheck    func(context.Context) bool
+}
+
+func (h *Handler) dispatchGitRelay(ctx context.Context, conn db.VcsConnection, request relay.Request, call gitRelayCall) (*http.Response, error) {
+	request.Kind = "gitlab"
+	request.Provider = relayProvider(conn.Provider)
+	request.Target = conn.InstanceUrl
+	request.ResourceID = conn.ID.String()
+	primary := conn.RelayID.String()
+	route := relayRoute{
+		Workspace: conn.WorkspaceID.String(), Kind: "vcs", Resource: conn.ID.String(), Primary: primary,
+		UpdatedAt: conn.UpdatedAt.Time, Fallbacks: conn.RelayFallbackIds,
+		ReadOnly: call.readOnly && call.stream == nil,
+		Allowed: func(station string) bool {
+			switch request.Auth.Mode {
+			case "fixed":
+				// A station-local credential file can override a fixed identity.
+				return station == primary
+			case "personal":
+				return h.relayPersonalAllowed(station, conn.InstanceUrl, "")
+			case "token":
+				// The board has its own workspace read token. A member's host
+				// token requires an approved destination on any alternate.
+				return station == primary || (call.boardToken && request.Operation == "repository_activity") || h.relayGitTokenAllowed(station, conn.Provider, conn.InstanceUrl)
+			default:
+				return false
+			}
+		},
+	}
+	retry := false
+	return h.dispatchRouted(ctx, route, func(attempt context.Context, station string) (*http.Response, error) {
+		if retry {
+			if call.recheck != nil && !call.recheck(attempt) {
+				return nil, errGitRelayGrantChanged
+			}
+			if call.user != "" {
+				member, err := h.Queries.GetMemberByUserAndWorkspace(attempt, db.GetMemberByUserAndWorkspaceParams{UserID: parseUUID(call.user), WorkspaceID: conn.WorkspaceID})
+				if err != nil || !roleAllowed(member.Role, "member", "owner", "admin") {
+					return nil, errGitRelayGrantChanged
+				}
+			}
+			if call.user != "" && !call.boardToken && conn.AuthMode == "personal" {
+				live, err := h.relayGitAuth(attempt, conn, call.user)
+				if err != nil || live.Mode != request.Auth.Mode || live.Username != request.Auth.Username || live.Secret != request.Auth.Secret {
+					return nil, errGitRelayGrantChanged
+				}
+			}
+		}
+		retry = true
+		// A service token issued by one station must never reach another.
+		req := request
+		req.Auth.Token = ""
+		attempt = h.withRelayToken(attempt, station, call.user, &req)
+		body := call.stream
+		if call.payload != nil {
+			body = io.NopCloser(bytes.NewReader(call.payload))
+		}
+		return h.RelaySessions.Dispatch(attempt, route.Workspace, station, req, body)
+	})
+}
+
+var errGitRelayGrantChanged = errors.New("Git access changed while retrying a read")
+
+func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user, op, repo, media string, recheck func(context.Context) bool) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	if h.RelaySessions == nil || !h.PoissonRequestHTTPS(r) {
@@ -318,12 +390,22 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 		writeError(w, 403, err.Error())
 		return
 	}
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: op, Repository: repo, VersionTwo: r.Header.Get("Git-Protocol") == "version=2", Auth: auth}
-	var body io.ReadCloser
+	req := relay.Request{Operation: op, Repository: repo, VersionTwo: r.Header.Get("Git-Protocol") == "version=2", Auth: auth}
+	call := gitRelayCall{user: user, recheck: recheck, readOnly: op == "discover_fetch" || op == "discover_push" || op == "list_projects" || op == "fetch"}
 	if r.Method == http.MethodPost {
-		body = r.Body
 		req.ContentLength = r.ContentLength
 		_ = http.NewResponseController(w).EnableFullDuplex()
+		// Small upload-pack negotiations are read-only. Keep pushes, large
+		// requests and requests without a declared length streaming.
+		if op == "fetch" && len(conn.RelayFallbackIds) > 0 && r.ContentLength >= 0 && r.ContentLength <= 64<<10 {
+			call.payload, err = io.ReadAll(io.LimitReader(r.Body, r.ContentLength+1))
+			if err != nil || int64(len(call.payload)) != r.ContentLength {
+				writeError(w, http.StatusBadRequest, "invalid Git request body")
+				return
+			}
+		} else {
+			call.stream = r.Body
+		}
 	}
 	if op == "list_projects" {
 		req.Query = r.URL.Query().Get("query")
@@ -332,8 +414,11 @@ func (h *Handler) serveRelayGit(w http.ResponseWriter, r *http.Request, conn db.
 			return
 		}
 	}
-	ctx = h.withRelayToken(ctx, conn.RelayID.String(), user, &req)
-	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, body)
+	res, err := h.dispatchGitRelay(ctx, conn, req, call)
+	if errors.Is(err, errGitRelayGrantChanged) {
+		writeRelayGitDenied(w)
+		return
+	}
 	if err != nil {
 		writeError(w, 502, "GitLab relay unavailable")
 		return

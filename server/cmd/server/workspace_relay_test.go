@@ -73,6 +73,12 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	call(s, "POST", path, memberToken, `{"name":"x"}`, 403)
 	created := call(s, "POST", path, testToken, `{"name":"Relay one"}`, 201)
 	id := created["id"].(string)
+	call(s, "GET", path, memberToken, "", 403)
+	call(s, "GET", path+"/"+id, memberToken, "", 403)
+	routing := "/api/workspaces/" + ws + "/relay-routing"
+	call(s, "GET", routing, memberToken, "", 403)
+	call(s, "PUT", routing, memberToken, "{}", 403)
+	call(s, "GET", routing, testToken, "", 200)
 	code := created["enrollment_token"].(string)
 	if _, err := time.Parse(time.RFC3339Nano, created["expires_at"].(string)); err != nil {
 		t.Fatal(err)
@@ -92,9 +98,9 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(3 * time.Second)
 		for {
-			out := call(s, "GET", path, memberToken, "", 200)
-			if out["can_manage"] != false {
-				t.Fatal("member can manage")
+			out := call(s, "GET", path, testToken, "", 200)
+			if out["can_manage"] != true {
+				t.Fatal("owner cannot manage")
 			}
 			rows := out["relays"].([]any)
 			if len(rows) != 1 {
@@ -231,7 +237,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	checkStatus("online")
 	checkUpgrade := func(want string) {
 		t.Helper()
-		row := call(s, "GET", path+"/"+id, memberToken, "", 200)
+		row := call(s, "GET", path+"/"+id, testToken, "", 200)
 		upgrade := row["upgrade"].(map[string]any)
 		if upgrade["status"] != want {
 			t.Fatalf("detail upgrade = %v", upgrade)
@@ -242,7 +248,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 		if want == "unknown" && len(upgrade) != 1 {
 			t.Fatalf("stale runtime = %v", upgrade)
 		}
-		list := call(s, "GET", path, memberToken, "", 200)["relays"].([]any)
+		list := call(s, "GET", path, testToken, "", 200)["relays"].([]any)
 		if list[0].(map[string]any)["upgrade"].(map[string]any)["status"] != want {
 			t.Fatalf("list disagrees with detail")
 		}
@@ -295,7 +301,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	}
 	call(s, "DELETE", record, testToken, "", 204)
 	call(s, "DELETE", record, testToken, "", 404)
-	if n := len(call(s, "GET", path, memberToken, "", 200)["relays"].([]any)); n != 0 {
+	if n := len(call(s, "GET", path, testToken, "", 200)["relays"].([]any)); n != 0 {
 		t.Fatalf("listed %d relays after deletion", n)
 	}
 }

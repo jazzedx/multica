@@ -298,7 +298,7 @@ export function McpTab() {
                         : t(($) => $.mcp_usage.none)
                   }
                   accessAction={<>
-                    {server.relay_id && (
+                    {canManage && server.relay_id && (
                       <SettingsCopyButton value={server.id} label={t(($) => $.relays.copy_resource_id, { name: server.name })} />
                     )}
                     {canManage && !renamePending && (
@@ -327,7 +327,7 @@ export function McpTab() {
                       onOpen={() => setToolsServer(server)}
                     />
                     {server.adapter && <span className="text-caption">{adapterLabels[server.adapter]}</span>}
-                    <AccessSummary wsId={wsId} service="mcp" relayId={server.relay_id} personal={server.personal_auth === true} />
+                    <AccessSummary wsId={wsId} service="mcp" canManage={canManage} relayId={server.relay_id} personal={server.personal_auth === true} />
                     {server.enabled === false ? (
                       <Badge variant="secondary">
                         {t(($) => $.mcp.disabled_badge)}

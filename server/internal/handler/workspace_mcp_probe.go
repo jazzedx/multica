@@ -6,7 +6,6 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -76,10 +75,14 @@ func writeProbeFailure(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, errProbeLocalOnly):
 		writeError(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, errRelayMCPDenied):
+		writeError(w, http.StatusForbidden, "relay access denied")
 	case errors.Is(err, errProbePersonalUnauthorized):
 		writeError(w, http.StatusForbidden, err.Error())
 	case errors.Is(err, errProbeRelayRefused):
 		writeError(w, http.StatusBadGateway, err.Error())
+	case errors.Is(err, poissonaccount.ErrNotConfigured):
+		writeError(w, http.StatusForbidden, "a personal Poisson account is required for this server")
 	case errors.Is(err, mcpprobe.ErrRejected):
 		writeError(w, http.StatusBadGateway, err.Error())
 	case errors.Is(err, relay.ErrOffline):
@@ -126,30 +129,9 @@ func (h *Handler) probeWorkspaceMcpServer(ctx context.Context, r *http.Request, 
 	if err != nil {
 		return "", mcpprobe.ErrRejected
 	}
-	if server.PersonalAuth {
-		if !h.relayPersonalAllowed(uuidToString(server.RelayID), request.Target, request.Adapter) {
-			return "", errProbePersonalUnauthorized
-		}
-		if h.PoissonAccounts == nil {
-			return "", mcpprobe.ErrRejected
-		}
-		username, secret, err := h.PoissonAccounts.Get(ctx, requestUserID(r))
-		if errors.Is(err, poissonaccount.ErrNotConfigured) {
-			return "", errors.New("a personal Poisson account is required for this server")
-		}
-		if err != nil {
-			return "", err
-		}
-		request.Auth.Username, request.Auth.Secret = username, secret
-		if request.Adapter == "ones" {
-			ctx, err = h.personalMCPContext(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
-			if err != nil {
-				return "", err
-			}
-		}
-	}
-	request.ContentLength = int64(len(mcpprobe.Request))
-	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(strings.NewReader(mcpprobe.Request)))
+	res, err := h.dispatchMCPRelay(ctx, server, request, mcpRelayCall{
+		user: requestUserID(r), method: "initialize", payload: []byte(mcpprobe.Request),
+	})
 	if err != nil {
 		return "", err
 	}

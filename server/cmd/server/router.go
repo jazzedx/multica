@@ -2258,8 +2258,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Machine kind is owner/admin-only; labels also accept the
 					// machine's runtime owner. The handler enforces both.
 					r.With(handler.RequireHumanActor).Put("/machines/{daemonId}", h.UpdateWorkspaceMachine)
-					r.Get("/relays", h.ListWorkspaceRelays)
-					r.Get("/relays/{relayID}", h.GetWorkspaceRelay)
 					r.Get("/qoder", h.GetQoderConnection)
 					r.Get("/qoder/agents", h.ListQoderAgents)
 					// Custom runtime profiles — listing/reading is member-visible
@@ -2319,6 +2317,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// Curating the shared MCP library is an admin action.
 					// Creating an entry binds it to no agent; an agent owner
 					// adds it to their own agent through the agent routes.
+					r.With(handler.RequireHumanActor).Get("/relays", h.ListWorkspaceRelays)
+					r.With(handler.RequireHumanActor).Get("/relays/{relayID}", h.GetWorkspaceRelay)
+					r.With(handler.RequireHumanActor).Get("/relay-routing", h.RelayRouting)
+					r.With(handler.RequireHumanActor).Put("/relay-routing", h.RelayRouting)
 					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}/record", h.DeleteWorkspaceRelayRecord)

@@ -55,9 +55,9 @@ WHERE id = $1 AND workspace_id = $2 FOR UPDATE;
 
 -- name: CountWorkspaceRelayReferences :one
 SELECT
-    (SELECT count(*) FROM vcs_connection v WHERE v.workspace_id = sqlc.arg(workspace_id)::uuid AND v.relay_id = sqlc.arg(relay_id)::uuid) AS git,
-    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = sqlc.arg(workspace_id)::uuid AND m.relay_id = sqlc.arg(relay_id)::uuid) AS mcp,
-    (SELECT count(*) FROM workspace_server s WHERE s.workspace_id = sqlc.arg(workspace_id)::uuid AND s.relay_id = sqlc.arg(relay_id)::uuid) AS servers;
+    (SELECT count(*) FROM vcs_connection v WHERE v.workspace_id = sqlc.arg(workspace_id)::uuid AND (v.relay_id = sqlc.arg(relay_id)::uuid OR sqlc.arg(relay_id)::uuid = ANY(v.relay_fallback_ids))) AS git,
+    (SELECT count(*) FROM workspace_mcp_server m WHERE m.workspace_id = sqlc.arg(workspace_id)::uuid AND (m.relay_id = sqlc.arg(relay_id)::uuid OR sqlc.arg(relay_id)::uuid = ANY(m.relay_fallback_ids))) AS mcp,
+    (SELECT count(*) FROM workspace_server s WHERE s.workspace_id = sqlc.arg(workspace_id)::uuid AND (s.relay_id = sqlc.arg(relay_id)::uuid OR sqlc.arg(relay_id)::uuid = ANY(s.relay_fallback_ids))) AS servers;
 
 -- name: DeleteRevokedWorkspaceRelayRecord :exec
 DELETE FROM workspace_relay WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NOT NULL;

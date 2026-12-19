@@ -270,7 +270,7 @@ export function VCSConnectionRows() {
           description={
             <span className="block break-all pl-12">
               {c.account_login && t(($) => $.vcs.connected_as, { login: c.account_login })}
-              <AccessSummary wsId={wsId} service="vcs" relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />
+              <AccessSummary wsId={wsId} service="vcs" canManage={canManage} relayId={c.relay_id} personal={c.auth_mode === "personal"} unknown={!!c.auth_mode && !["fixed", "personal"].includes(c.auth_mode)} />
               <span className="block text-caption text-muted-foreground">
                 {c.board_token_set
                   ? t(($) => $.vcs.board_token_state_set)

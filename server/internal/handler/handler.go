@@ -236,6 +236,7 @@ type RuntimeRecoveryNotifier interface {
 }
 
 type Handler struct {
+	relayMonitor       *relayMonitor
 	RelaySessions      *relay.Sessions
 	RelayUpgradeStatus func(wire.RuntimeReport) (status, target string)
 	// RelayUpgradeArchive returns the server's CLI archive for a platform.
@@ -591,6 +592,7 @@ func New(queries *db.Queries, txStarter txStarter, hub *realtime.Hub, bus *event
 	// a disabled client, which turns the feature off rather than failing.
 	taskSvc.QuickActions = llmClient
 	h := &Handler{
+		relayMonitor:                 &relayMonitor{},
 		feedbackHub:                  &feedbackHubCache{},
 		Queries:                      queries,
 		ReadSelector:                 dbreader.NewPrimaryOnly(queries),

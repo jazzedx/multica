@@ -23,6 +23,7 @@ vi.mock("@multica/core/auth", () => {
   return { useAuthStore: (select: (s: typeof state) => unknown) => select(state) };
 });
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({role: "member"}) }));
 vi.mock("./relay-access", () => ({ RelayRouteName: ({ relayId }: { relayId?: string }) => relayId ?? "Direct connection" }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 
@@ -41,7 +42,7 @@ function setup() {
   });
 }
 
-const GITEA = { connection_id: "conn-1", provider: "gitea" as const, instance_url: "https://git.example.test", bound: false };
+const GITEA = { connection_id: "conn-1", relay_id: "hidden-station", provider: "gitea" as const, instance_url: "https://git.example.test", bound: false };
 
 it("binds the member's own code host token without displaying it", async () => {
   vi.mocked(api.poissonAccountConfigured).mockResolvedValue(false);
@@ -52,6 +53,7 @@ it("binds the member's own code host token without displaying it", async () => {
   setup();
   expect(await screen.findByText("Gitea · https://git.example.test")).toBeVisible();
   expect(screen.getByText(enSettings.identity.not_bound)).toBeVisible();
+  expect(screen.queryByText("hidden-station")).toBeNull();
 
   fireEvent.click(screen.getByRole("button", { name: enSettings.identity.bind }));
   const dialog = await screen.findByRole("dialog");

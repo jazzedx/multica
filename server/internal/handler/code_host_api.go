@@ -1,7 +1,7 @@
 package handler
 
 import (
-	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -98,6 +98,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var user string
+	var recheck func(context.Context) bool
 	if isMachineCredentialActor(r) {
 		run, task, ok := h.relayGitRun(ctx, r.Header.Get("X-Task-ID"), conn.AuthMode == "personal")
 		if !ok || run.Workspace != ws {
@@ -112,6 +113,9 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 403, "this code host uses a shared token; a task may only call paths under its project's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…)")
 			return
 		}
+		recheck = h.recheckCodeHostTask(run, func(ctx context.Context, task db.AgentTaskQueue, current []db.VcsConnection) bool {
+			return (run.Squad == "" && conn.AuthMode == "personal") || h.codeHostAPIInProject(r.WithContext(ctx), run, task, current, conn, in.APIRequest)
+		})
 		user = run.User
 	} else if member, ok := middleware.MemberFromContext(ctx); ok {
 		user = member.UserID.String()
@@ -126,7 +130,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.RelayID.Valid {
-		h.relayCodeHostAPI(w, r, conn, user, auth, in.APIRequest)
+		h.relayCodeHostAPI(w, r, conn, gitRelayCall{user: user, recheck: recheck}, auth, in.APIRequest)
 		return
 	}
 	if auth.Mode != "fixed" && auth.Mode != "token" {
@@ -164,15 +168,19 @@ func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, task db.
 	return false
 }
 
-func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, user string, auth relay.Auth, in pullrequest.APIRequest) {
+func (h *Handler) relayCodeHostAPI(w http.ResponseWriter, r *http.Request, conn db.VcsConnection, call gitRelayCall, auth relay.Auth, in pullrequest.APIRequest) {
 	if h.RelaySessions == nil {
 		writeError(w, 503, "relay unavailable")
 		return
 	}
 	body, _ := json.Marshal(in)
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "api", ContentLength: int64(len(body)), Auth: auth}
-	ctx := h.withRelayToken(r.Context(), conn.RelayID.String(), user, &req)
-	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, io.NopCloser(bytes.NewReader(body)))
+	req := relay.Request{Operation: "api", ContentLength: int64(len(body)), Auth: auth}
+	call.readOnly, call.payload = in.Method == http.MethodGet, body
+	res, err := h.dispatchGitRelay(r.Context(), conn, req, call)
+	if errors.Is(err, errGitRelayGrantChanged) {
+		writeError(w, http.StatusForbidden, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, 502, "code host relay unavailable")
 		return

@@ -1,7 +1,6 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -139,6 +138,43 @@ func relayMCPAuthorize(bearer, resource string, key []byte) (relayMCPClaims, boo
 	return claims, err == nil && claims.Resource == resource
 }
 
+var errRelayMCPDenied = errors.New("relay MCP access denied")
+
+func (h *Handler) activeRelayMCP(ctx context.Context, claims relayMCPClaims) (*db.WorkspaceMcpServer, error) {
+	id := claims.Resource
+	var ok bool
+	var run poissonRun
+	if claims.Run.User != "" {
+		run, ok = h.relayPersonalPrincipalForBroker(ctx, claims.Run.Task)
+	} else {
+		run, ok = h.relayMCPTask(ctx, claims.Run.Task)
+	}
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
+		slog.Warn("relay MCP broker denied",
+			"resource_id", id,
+			"task_id", claims.Run.Task,
+			"personal", claims.Run.User != "",
+			"principal_ok", ok,
+		)
+		return nil, errRelayMCPDenied
+	}
+	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: parseUUID(run.Agent)})
+	if err != nil {
+		return nil, err
+	}
+	var selected *db.WorkspaceMcpServer
+	for i := range resources {
+		if uuidToString(resources[i].ID) == id && uuidToString(resources[i].RelayID) == claims.Relay {
+			selected = &resources[i]
+			break
+		}
+	}
+	if selected == nil || selected.PersonalAuth != (run.User != "") {
+		return nil, errRelayMCPDenied
+	}
+	return selected, nil
+}
+
 // RelayMCP revalidates the task and assignment before resolving the member credential.
 func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -159,36 +195,13 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	var run poissonRun
-	if claims.Run.User != "" {
-		run, ok = h.relayPersonalPrincipalForBroker(ctx, claims.Run.Task)
-	} else {
-		run, ok = h.relayMCPTask(ctx, claims.Run.Task)
-	}
-	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
-		slog.Warn("relay MCP broker denied",
-			"resource_id", id,
-			"task_id", claims.Run.Task,
-			"personal", claims.Run.User != "",
-			"principal_ok", ok,
-		)
+	selected, err := h.activeRelayMCP(ctx, claims)
+	if errors.Is(err, errRelayMCPDenied) {
 		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
 		return
 	}
-	resources, err := h.Queries.ListEnabledAgentRelayMcpServers(ctx, db.ListEnabledAgentRelayMcpServersParams{WorkspaceID: parseUUID(run.Workspace), AgentID: parseUUID(run.Agent)})
 	if err != nil {
 		w.WriteHeader(http.StatusServiceUnavailable)
-		return
-	}
-	var selected *db.WorkspaceMcpServer
-	for i := range resources {
-		if uuidToString(resources[i].ID) == id && uuidToString(resources[i].RelayID) == claims.Relay {
-			selected = &resources[i]
-			break
-		}
-	}
-	if selected == nil || selected.PersonalAuth != (run.User != "") {
-		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
 		return
 	}
 	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
@@ -199,7 +212,7 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 	var rpc struct {
 		JSONRPC, Method string
 		ID              json.RawMessage
-		Params          struct{ ProtocolVersion string }
+		Params          struct{ ProtocolVersion, Name string }
 	}
 	if json.Unmarshal(raw, &rpc) != nil || rpc.JSONRPC != "2.0" {
 		w.WriteHeader(http.StatusBadRequest)
@@ -221,40 +234,27 @@ func (h *Handler) RelayMCP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadRequest)
 		return
 	}
-	request.ContentLength = int64(len(raw))
-	if selected.PersonalAuth {
-		if !h.relayPersonalAllowed(claims.Relay, request.Target, request.Adapter) {
-			writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
-			return
-		}
-		request.Auth.Username, request.Auth.Secret, err = h.PoissonAccounts.Get(ctx, run.User)
-		if errors.Is(err, poissonaccount.ErrNotConfigured) {
-			writeErrorCode(w, http.StatusForbidden, "personal_account_required", "personal account required")
-			return
-		}
-		if err != nil {
-			writeError(w, http.StatusServiceUnavailable, "personal accounts unavailable")
-			return
-		}
-	}
-	if selected.PersonalAuth {
-		ctx, err = h.personalMCPContext(ctx, claims.Relay, run.User, &request)
-		if err != nil {
-			writeError(w, 503, "personal authorization unavailable")
-			return
-		}
-	}
-	// Discovery is optional for a run. Keep actual calls single-shot and
-	// preserve authorization failures even when a station goes away.
+	// Discovery is optional for a run. Authorization errors still surface.
 	discovery := rpc.Method != "tools/call"
 	if discovery {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, 15*time.Second)
 		defer cancel()
 	}
-	res, err := dispatchRelayMCP(ctx, rpc.Method, func() (*http.Response, error) {
-		return h.RelaySessions.Dispatch(ctx, run.Workspace, claims.Relay, request, io.NopCloser(bytes.NewReader(raw)))
+	res, err := h.dispatchMCPRelay(ctx, *selected, request, mcpRelayCall{
+		user: claims.Run.User, claims: &claims, method: rpc.Method, tool: rpc.Params.Name, payload: raw,
 	})
+	switch {
+	case errors.Is(err, errRelayMCPDenied), errors.Is(err, errProbePersonalUnauthorized):
+		writeErrorCode(w, http.StatusForbidden, "relay_access_denied", "relay access denied")
+		return
+	case errors.Is(err, poissonaccount.ErrNotConfigured):
+		writeErrorCode(w, http.StatusForbidden, "personal_account_required", "personal account required")
+		return
+	case errors.Is(err, poissonaccount.ErrUnavailable):
+		writeError(w, http.StatusServiceUnavailable, "personal authorization unavailable")
+		return
+	}
 	unavailable := func() {
 		if discovery && !errors.Is(err, relay.ErrInvalidOperation) && request.Adapter != "" && r.Context().Err() == nil && (len(rpc.ID) > 0 || rpc.Method == "notifications/initialized") {
 			slog.Warn("relay discovery unavailable", "resource_id", id, "method", rpc.Method)

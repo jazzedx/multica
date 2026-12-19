@@ -218,8 +218,8 @@ export function ServersPage() {
                         {s.name}
                       </strong>
                       <span className="text-caption text-muted-foreground">
-                        {s.protocol.toUpperCase()} · {s.host}:{s.port} ·{" "}
-                        <RelayRouteName wsId={ws} relayId={s.relay_id} />
+                        {s.protocol.toUpperCase()} · {s.host}:{s.port}
+                        {manage && <> · <RelayRouteName wsId={ws} relayId={s.relay_id} /></>}
                       </span>
                     </div>
                     {q.data && (
@@ -245,6 +245,7 @@ export function ServersPage() {
 }
 export function ServerDetailPage({ connectionId }: { connectionId: string }) {
   const ws = useWorkspaceId();
+  const { role } = useCurrentMember(ws);
   const paths = useWorkspacePaths();
   const t = useResourceText();
   const server = useQuery(serverOptions(ws, connectionId));
@@ -265,8 +266,8 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
         {server.data && (
           <p className="break-all text-body text-muted-foreground">
             {server.data.host} · {server.data.protocol.toUpperCase()} /{" "}
-            {server.data.port} · {t("all_agents")} ·{" "}
-            <RelayRouteName wsId={ws} relayId={server.data.relay_id} />
+            {server.data.port} · {t("all_agents")}
+            {(role === "admin" || role === "owner") && <> · <RelayRouteName wsId={ws} relayId={server.data.relay_id} /></>}
           </p>
         )}
         <QueryState

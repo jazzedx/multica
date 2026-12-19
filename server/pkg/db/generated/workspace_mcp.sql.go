@@ -67,7 +67,7 @@ func (q *Queries) CountWorkspaceMcpServerAgents(ctx context.Context, workspaceID
 const createWorkspaceMcpServer = `-- name: CreateWorkspaceMcpServer :one
 INSERT INTO workspace_mcp_server (workspace_id, name, config, created_by, config_sealed, relay_id, personal_auth)
 VALUES ($1, $2, $3, $4, $5::bytea, $6::uuid, $7)
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth, relay_fallback_ids
 `
 
 type CreateWorkspaceMcpServerParams struct {
@@ -102,6 +102,7 @@ func (q *Queries) CreateWorkspaceMcpServer(ctx context.Context, arg CreateWorksp
 		&i.ConfigSealed,
 		&i.RelayID,
 		&i.PersonalAuth,
+		&i.RelayFallbackIds,
 	)
 	return i, err
 }
@@ -136,7 +137,7 @@ func (q *Queries) DeleteWorkspaceMcpServer(ctx context.Context, arg DeleteWorksp
 }
 
 const getWorkspaceMcpServer = `-- name: GetWorkspaceMcpServer :one
-SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth FROM workspace_mcp_server
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth, relay_fallback_ids FROM workspace_mcp_server
 WHERE id = $1 AND workspace_id = $2
 `
 
@@ -159,6 +160,7 @@ func (q *Queries) GetWorkspaceMcpServer(ctx context.Context, arg GetWorkspaceMcp
 		&i.ConfigSealed,
 		&i.RelayID,
 		&i.PersonalAuth,
+		&i.RelayFallbackIds,
 	)
 	return i, err
 }
@@ -261,7 +263,7 @@ func (q *Queries) ListEnabledAgentMcpServers(ctx context.Context, agentID pgtype
 }
 
 const listEnabledAgentRelayMcpServers = `-- name: ListEnabledAgentRelayMcpServers :many
-SELECT s.id, s.workspace_id, s.name, s.config, s.created_by, s.created_at, s.updated_at, s.config_sealed, s.relay_id, s.personal_auth FROM workspace_mcp_server s
+SELECT s.id, s.workspace_id, s.name, s.config, s.created_by, s.created_at, s.updated_at, s.config_sealed, s.relay_id, s.personal_auth, s.relay_fallback_ids FROM workspace_mcp_server s
 JOIN agent_mcp_server ams ON ams.server_id = s.id AND ams.enabled
 JOIN agent a ON a.id = ams.agent_id AND a.workspace_id = s.workspace_id AND a.archived_at IS NULL
 JOIN workspace_relay r ON r.id = s.relay_id AND r.workspace_id = s.workspace_id AND r.revoked_at IS NULL
@@ -294,6 +296,7 @@ func (q *Queries) ListEnabledAgentRelayMcpServers(ctx context.Context, arg ListE
 			&i.ConfigSealed,
 			&i.RelayID,
 			&i.PersonalAuth,
+			&i.RelayFallbackIds,
 		); err != nil {
 			return nil, err
 		}
@@ -306,7 +309,7 @@ func (q *Queries) ListEnabledAgentRelayMcpServers(ctx context.Context, arg ListE
 }
 
 const listWorkspaceMcpServers = `-- name: ListWorkspaceMcpServers :many
-SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth FROM workspace_mcp_server
+SELECT id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth, relay_fallback_ids FROM workspace_mcp_server
 WHERE workspace_id = $1
 ORDER BY name ASC
 `
@@ -334,6 +337,7 @@ func (q *Queries) ListWorkspaceMcpServers(ctx context.Context, workspaceID pgtyp
 			&i.ConfigSealed,
 			&i.RelayID,
 			&i.PersonalAuth,
+			&i.RelayFallbackIds,
 		); err != nil {
 			return nil, err
 		}
@@ -428,6 +432,7 @@ func (q *Queries) SetAgentMcpServerEnabled(ctx context.Context, arg SetAgentMcpS
 
 const updateWorkspaceMcpServer = `-- name: UpdateWorkspaceMcpServer :one
 UPDATE workspace_mcp_server SET
+    relay_fallback_ids = '{}',
     name = COALESCE($3, name),
     relay_id = CASE WHEN $4::bool THEN $5::uuid ELSE relay_id END,
     personal_auth = COALESCE($6::bool, personal_auth),
@@ -437,7 +442,7 @@ UPDATE workspace_mcp_server SET
     config_sealed = CASE WHEN $7::bool THEN $9::bytea ELSE config_sealed END,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2
-RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth
+RETURNING id, workspace_id, name, config, created_by, created_at, updated_at, config_sealed, relay_id, personal_auth, relay_fallback_ids
 `
 
 type UpdateWorkspaceMcpServerParams struct {
@@ -479,6 +484,7 @@ func (q *Queries) UpdateWorkspaceMcpServer(ctx context.Context, arg UpdateWorksp
 		&i.ConfigSealed,
 		&i.RelayID,
 		&i.PersonalAuth,
+		&i.RelayFallbackIds,
 	)
 	return i, err
 }

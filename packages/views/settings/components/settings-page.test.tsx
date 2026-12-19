@@ -495,6 +495,22 @@ describe("SettingsPage information architecture", () => {
     expect(replace).toHaveBeenLastCalledWith("/acme/apps?tab=accounts&connected=notion");
   });
 
+  it("limits relay navigation and direct links to workspace administrators", () => {
+    navigationState.search = "tab=relays&relay=selected";
+    shell.role = null;
+    shell.roleLoading = true;
+    const { rerender } = renderWithI18n(<SettingsPage />);
+    expect(screen.queryByText("RelaysTab")).toBeNull();
+    shell.roleLoading = false;
+    for (const role of ["member", "guest", "admin", "owner", "member"] as const) {
+      shell.role = role;
+      rerender(<SettingsPage />);
+      const admin = role === "admin" || role === "owner";
+      expect(Boolean(screen.queryByRole("link", { name: "Relays" }))).toBe(admin);
+      expect(Boolean(screen.queryByText("RelaysTab"))).toBe(admin);
+    }
+  });
+
   it("marks pages a member can only view", () => {
     shell.role = "member";
     renderWithI18n(<SettingsPage />);

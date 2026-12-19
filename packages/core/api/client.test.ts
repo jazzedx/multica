@@ -62,6 +62,51 @@ it("sends server credentials to the endpoint and redacts the recording", async (
 describe("workspace relay contract", () => {
   const client = new ApiClient("https://api.example.test");
 
+  it("isolates unsupported relay routes and tolerates unknown health reports", async () => {
+    const route = { kind: "mcp", resource_id: "a", name: "Search", relay_id: "one", revision: "v1" };
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ resources: [
+        { ...route, last_switch: { at: "invalid" }, health: [{ relay_id: "one", status: "future", latency_ms: -1 }] },
+        { ...route, kind: "future" }, { ...route, revision: null }, { ...route, fallback_ids: [42] },
+      ] }))
+      .mockResolvedValueOnce(Response.json({ resources: {} })));
+    expect((await client.getWorkspaceRelayRouting("ws-1")).resources).toEqual([{
+      kind: "mcp", name: "Search", relayId: "one", resourceId: "a", revision: "v1", fallbackIds: [],
+      health: [{ relayId: "one", status: "unknown", inFlight: 0, latencyMs: 0 }],
+    }]);
+    await expect(client.getWorkspaceRelayRouting("ws-1")).rejects.toThrow("Invalid relay routing response");
+  });
+
+  it("saves only approved relay IDs with the reviewed revision and checks the confirmation", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: "yes" }));
+    vi.stubGlobal("fetch", fetchMock);
+    const update = { kind: "vcs" as const, resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1" };
+    await client.updateWorkspaceRelayRouting("ws/1", update);
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relay-routing", expect.objectContaining({
+      method: "PUT",
+      body: JSON.stringify({ kind: "vcs", revision: "v1", resource_id: "a", relay_id: "primary", fallback_ids: ["backup"] }),
+    }));
+    await expect(client.updateWorkspaceRelayRouting("ws-1", update)).rejects.toThrow("Invalid relay routing confirmation");
+  });
+
+  it("keeps the re-entered server credential out of the request recording", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    vi.stubGlobal("fetch", fetchMock);
+    const observer = { onStart: vi.fn(), onEnd: vi.fn() };
+    setApiRequestObserver(observer);
+    try {
+      await client.updateWorkspaceRelayRouting("ws-1", {
+        kind: "server", resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1",
+      }, "test credential");
+      expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toMatchObject({ server_credential: "test credential" });
+      expect(observer.onStart).toHaveBeenCalledWith(expect.objectContaining({ body: null }));
+    } finally {
+      setApiRequestObserver(null);
+    }
+  });
+
   it("preserves a relay with an unfamiliar status and defaults missing permissions to read-only", async () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ relays: [
       { id: "relay-1", name: "Lab", status: "upgrading", enrollment_token: "private" },

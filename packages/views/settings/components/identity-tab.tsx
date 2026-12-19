@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { api, ApiError } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentMember } from "@multica/core/permissions";
 import type { CodeHostIdentity } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -40,6 +41,8 @@ export function IdentityTab() {
 function CodeHostIdentitySection() {
   const userID = useAuthStore((s) => s.user?.id);
   const wsId = useWorkspaceId();
+  const { role } = useCurrentMember(wsId);
+  const canManage = role === "owner" || role === "admin";
   const { t } = useT("settings");
   const client = useQueryClient();
   const key = ["code-host-identities", wsId, userID] as const;
@@ -151,10 +154,10 @@ function CodeHostIdentitySection() {
                   </span>
                 }
                 description={
-                  <span className="block break-all">
-                    {identity.bound && identity.login ? `${t(($) => $.identity.bound_as, { login: identity.login })} · ` : ""}
+                  <span className="flex flex-wrap gap-x-2 break-all">
+                    {identity.bound && identity.login && <span>{t(($) => $.identity.bound_as, { login: identity.login })}</span>}
                     {identity.connection_id ? (
-                      <RelayRouteName wsId={wsId} relayId={identity.relay_id} />
+                      canManage && <RelayRouteName wsId={wsId} relayId={identity.relay_id} />
                     ) : (
                       t(($) => $.identity.other_workspace)
                     )}

@@ -248,8 +248,8 @@ func (h *Handler) codeHostTokenLogin(ctx context.Context, conn db.VcsConnection,
 	if h.RelaySessions == nil {
 		return "", errors.New("relay unavailable")
 	}
-	req := relay.Request{ResourceID: conn.ID.String(), Kind: "gitlab", Provider: relayProvider(conn.Provider), Target: conn.InstanceUrl, Operation: "whoami", Auth: relay.Auth{Mode: "token", Username: "oauth2", Secret: token}}
-	res, err := h.RelaySessions.Dispatch(ctx, conn.WorkspaceID.String(), conn.RelayID.String(), req, nil)
+	req := relay.Request{Operation: "whoami", Auth: relay.Auth{Mode: "token", Username: "oauth2", Secret: token}}
+	res, err := h.dispatchGitRelay(ctx, conn, req, gitRelayCall{readOnly: true})
 	if err != nil {
 		return "", errors.New("the relay station is unavailable")
 	}

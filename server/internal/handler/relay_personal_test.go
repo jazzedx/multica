@@ -84,3 +84,16 @@ func TestPersonalAuthorityRefusesMalformedDestinations(t *testing.T) {
 		t.Fatal("an invalid relay id was allowed")
 	}
 }
+
+func TestRelayGitTokenGrantIsNarrow(t *testing.T) {
+	const target = "https://forge.example.org"
+	id := uuid.NewString()
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "")
+	t.Setenv("MULTICA_RELAY_GIT_TOKEN_TARGETS", `{"`+id+`":["`+target+`"],"*":["`+target+`"]}`)
+	if !testHandler.relayGitTokenAllowed(id, "gitea", target) {
+		t.Fatal("approved backup refused")
+	}
+	if testHandler.relayGitTokenAllowed(uuid.NewString(), "gitea", target) || testHandler.relayGitTokenAllowed(id, "gitea", target+"/other") || testHandler.relayGitTokenAllowed(id, "gitlab", target) || testHandler.relayPersonalAllowed(id, target, "") {
+		t.Fatal("grant leaked across station, target or credential type")
+	}
+}

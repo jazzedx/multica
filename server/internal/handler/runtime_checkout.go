@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -112,7 +113,14 @@ func (h *Handler) RuntimeCheckoutGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if conn.RelayID.Valid {
-		h.serveRelayGit(w, r, conn, job.UserID.String(), op, repo, media)
+		h.serveRelayGit(w, r, conn, job.UserID.String(), op, repo, media, func(ctx context.Context) bool {
+			live, err := h.RuntimeDirectoryStore.Get(ctx, chi.URLParam(r, "requestId"))
+			if err != nil || !checkoutAllows(live, rt, op, repo) || *live.Checkout != *job {
+				return false
+			}
+			current, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: job.UserID, WorkspaceID: rt.WorkspaceID})
+			return err == nil && roleAllowed(current.Role, "member", "owner", "admin") && h.managesRuntimeAsOwner(ctx, current, true, rt)
+		})
 		return
 	}
 	h.serveDirectGit(w, r, conn, job.UserID.String(), op, repo, media)

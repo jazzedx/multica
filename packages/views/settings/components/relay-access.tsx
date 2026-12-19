@@ -102,11 +102,13 @@ export function RelayRouteName({
 export function AccessSummary({
   wsId,
   relayId,
+  canManage,
   personal,
   service,
   unknown,
 }: AccessProps & {
   relayId?: string | null;
+  canManage: boolean;
   personal: boolean;
   unknown?: boolean;
 }) {
@@ -123,17 +125,19 @@ export function AccessSummary({
       : t(($) => $.relays.personal);
   return (
     <span className="block break-all text-caption text-muted-foreground">
-      {nav ? (
-        <AppLink
-          className="underline"
-          href={settingsHref(nav.pathname, nav.searchParams, "relays")}
-        >
-          {route}
-        </AppLink>
-      ) : (
-        route
+      {canManage && (
+        <>
+          {nav ? (
+            <AppLink
+              className="underline"
+              href={settingsHref(nav.pathname, nav.searchParams, "relays")}
+            >
+              {route}
+            </AppLink>
+          ) : route}
+          {" · "}
+        </>
       )}
-      {" · "}
       {unknown
         ? t(($) => $.relays.unknown)
         : personal

@@ -1,19 +1,16 @@
 package handler
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/mcpprobe"
-	"github.com/multica-ai/multica/server/internal/poissonaccount"
 	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -137,28 +134,6 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 	if err != nil {
 		return nil, mcpprobe.ErrRejected
 	}
-	if server.PersonalAuth {
-		if !h.relayPersonalAllowed(uuidToString(server.RelayID), request.Target, request.Adapter) {
-			return nil, errProbePersonalUnauthorized
-		}
-		if h.PoissonAccounts == nil {
-			return nil, mcpprobe.ErrRejected
-		}
-		username, secret, err := h.PoissonAccounts.Get(ctx, requestUserID(r))
-		if errors.Is(err, poissonaccount.ErrNotConfigured) {
-			return nil, errors.New("a personal Poisson account is required for this server")
-		}
-		if err != nil {
-			return nil, err
-		}
-		request.Auth.Username, request.Auth.Secret = username, secret
-		if request.Adapter != "" {
-			ctx, err = h.personalMCPContext(ctx, uuidToString(server.RelayID), requestUserID(r), &request)
-			if err != nil {
-				return nil, err
-			}
-		}
-	}
 	return mcpprobe.CollectToolPages(func(page int, cursor string) ([]mcpprobe.Tool, string, error) {
 		params := map[string]string{}
 		if cursor != "" {
@@ -168,9 +143,8 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 		if err != nil {
 			return nil, "", err
 		}
-		request.ContentLength = int64(len(body))
-		res, err := dispatchRelayMCP(ctx, "tools/list", func() (*http.Response, error) {
-			return h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(bytes.NewReader(body)))
+		res, err := h.dispatchMCPRelay(ctx, server, request, mcpRelayCall{
+			user: requestUserID(r), method: "tools/list", payload: body,
 		})
 		if err != nil {
 			return nil, "", err

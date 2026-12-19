@@ -95,9 +95,9 @@ As conexões do espaço de trabalho ficam ativas assim que o relé é registrado
 
 Se o ONES pedir CAPTCHA, entre pelo site seguro e vincule a conta de domínio. Clique na contagem de ferramentas ONES nas configurações de MCP e salve o token MCP do ONES emitido para seu e-mail. Vale apenas para essa conexão e esse relay. O teste verifica os detalhes de uma tarefa atribuída a você. Revogue o acesso aqui ou atualize a conta de domínio para limpar as autorizações.
 
-Para sincronizar uma base de conhecimento por relé, selecione um serviço compatível do espaço de trabalho. A próxima sincronização usa o relé atual desse serviço e mantém a origem, as credenciais e as páginas selecionadas. A sincronização para se o serviço ficar indisponível ou perder a autorização.
+Proprietários e administradores do espaço de trabalho podem aprovar relés de reserva confiáveis por serviço em **Configurações → Relés**. Os membros usam o serviço sem escolher um relé. Sem reservas, a conexão continua fixa. Com reservas, o Multica considera a disponibilidade do serviço, o tempo de resposta e a carga. Uma falha de rede durante a leitura pode levar a uma nova tentativa em outro relé. Não há nova tentativa em caso de acesso negado ou gravação. Autorizações restritas a um relé continuam vinculadas a ele.
 
-Em **Configurações → Servidores**, escolha um relé online para cada conexão SSH, SFTP, FTP ou Telnet. Os testes de conexão, a amostragem e as operações de somente leitura compatíveis com o protocolo passam pelo relé selecionado.
+Em **Configurações → Servidores**, administradores escolhem o relé principal para SSH, SFTP, FTP e Telnet. Para adicionar um relé de reserva para SSH ou SFTP, informe novamente a credencial e verifique a chave de host salva pelo novo relé. Revise os relés de reserva após editar a conexão.
 
 No modo SSH known_hosts independente, o operador pode definir `"trust_ssh_known_hosts": true` no nível superior de `relay/resources.json`. Quando nenhum recurso de servidor explícito corresponde à conexão, o relé aceita apenas uma chave pública comum de host registrada para o host e a porta exatos no arquivo `~/.ssh/known_hosts` da conta que executa o relé. Verifique a chave por um canal independente antes de registrá-la. Para portas diferentes da padrão, use `[host]:port`.
 

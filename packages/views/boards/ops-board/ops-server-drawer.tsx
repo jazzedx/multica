@@ -8,6 +8,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/components/ui/sheet";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentMember } from "@multica/core/permissions";
 import { serverOptions } from "@multica/core/resources";
 import { RelayRouteName } from "../../settings/components/relay-access";
 import { useBoardsT } from "../i18n";
@@ -47,6 +48,8 @@ export function OpsServerDrawer({
   const { t } = useBoardsT();
   const clock = useBoardClock();
   const wsId = useWorkspaceId() ?? "";
+  const { role } = useCurrentMember(wsId);
+  const manage = role === "admin" || role === "owner";
   const connection = useQuery({
     ...serverOptions(wsId, server?.id ?? ""),
     enabled: open && !!server?.id && !!wsId,
@@ -110,10 +113,10 @@ export function OpsServerDrawer({
             <div className="space-y-1 text-caption text-muted-foreground">
               {conn ? (
                 <p className="break-all">
-                  {conn.protocol.toUpperCase()} · {conn.host}:{conn.port} ·{" "}
-                  <RelayRouteName wsId={wsId} relayId={conn.relay_id} />
+                  {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
+                  {manage && <> · <RelayRouteName wsId={wsId} relayId={conn.relay_id} /></>}
                 </p>
-              ) : server.relay ? (
+              ) : manage && server.relay ? (
                 <p>{t(($) => $.ops.drawer_ssh_relay)}</p>
               ) : (
                 <p>{t(($) => $.ops.drawer_ssh)}</p>

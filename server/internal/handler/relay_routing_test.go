@@ -1,0 +1,216 @@
+package handler
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/internal/relay"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+func TestRelayRouteAdministration(t *testing.T) {
+	ws := dbfx.Workspace(t, "Routing", "routing-"+uuid.NewString())
+	other := dbfx.Workspace(t, "Other", "routing-"+uuid.NewString())
+	dbfx.Member(t, ws, testUserID, "admin")
+	member := dbfx.User(t, "Reader", "reader-"+uuid.NewString()+"@example.test")
+	dbfx.Member(t, ws, member, "member")
+	station := func(workspace string) string {
+		return dbfx.Insert(t, "workspace_relay", testutil.Cols{"workspace_id": workspace, "id": uuid.NewString(), "name": "test", "credential_hash": "fixture", "platform": "linux", "last_seen_at": testutil.Raw("now()"), "session_id": uuid.NewString()})
+	}
+	a, b, foreign := station(ws), station(ws), station(other)
+	resource := dbfx.Insert(t, "vcs_connection", testutil.Cols{"workspace_id": ws, "relay_id": a, "provider": "gitlab", "instance_url": "https://code.example.test", "auth_mode": "personal", "access_token_encrypted": "", "board_token_encrypted": "fixture", "webhook_secret_encrypted": "fixture", "account_login": "", "connected_by_id": testUserID})
+	h := &Handler{relayMonitor: &relayMonitor{}, DB: testPool, TxStarter: testPool, Queries: testHandler.Queries}
+	mux := chi.NewRouter()
+	mux.Handle("/workspaces/{id}/relay-routing", http.HandlerFunc(h.RelayRouting))
+	call := func(user, method string, input any, want int) routeView {
+		t.Helper()
+		req := newRequest(method, "/workspaces/"+ws+"/relay-routing", input)
+		req.TLS = httptest.NewRequest("GET", "https://example.test/", nil).TLS
+		req.Header.Set("X-User-ID", user)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Fatalf("%s: want %d got %d: %s", method, want, w.Code, w.Body.String())
+		}
+		if method == "GET" && want == 200 {
+			var got struct {
+				Resources []routeView `json:"resources"`
+			}
+			if json.Unmarshal(w.Body.Bytes(), &got) != nil || len(got.Resources) != 1 {
+				t.Fatalf("unexpected inventory %s", w.Body.String())
+			}
+			return got.Resources[0]
+		}
+		return routeView{}
+	}
+	call(member, "GET", nil, 403)
+	call(member, "PUT", nil, 403)
+	current := call(testUserID, "GET", nil, 200)
+	if current.Primary != a || current.Resource != resource || len(current.Fallbacks) > 0 || current.Revision == "" {
+		t.Fatal("existing station not pinned")
+	}
+	for _, ids := range [][]string{{foreign}, {b, b}, {a}, nil} {
+		input := current.routeSettings
+		input.Fallbacks = ids
+		call(testUserID, "PUT", input, 400)
+	}
+	input := current.routeSettings
+	input.Fallbacks = []string{b}
+	call(testUserID, "PUT", input, 200)
+	call(testUserID, "PUT", input, 409)
+	active := call(testUserID, "GET", nil, 200)
+	if !slices.Equal(active.Fallbacks, input.Fallbacks) || len(active.Health) != 2 {
+		t.Fatal("backup not saved")
+	}
+	refs, err := h.Queries.CountWorkspaceRelayReferences(t.Context(), db.CountWorkspaceRelayReferencesParams{WorkspaceID: parseUUID(ws), RelayID: parseUUID(b)})
+	if err != nil || refs.Git != 1 {
+		t.Fatal("backup not protected from record deletion", err)
+	}
+	host, err := h.Queries.GetVCSConnectionByID(t.Context(), parseUUID(resource))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := relayRoute{Workspace: ws, Kind: "vcs", Resource: resource, Primary: a, ReadOnly: true, UpdatedAt: host.UpdatedAt.Time, Fallbacks: host.RelayFallbackIds}
+	// A transport failure on an online station must switch over on this read.
+	var attempts []string
+	send := func(ctx context.Context, id string) (*http.Response, error) {
+		attempts = append(attempts, id)
+		if id == a {
+			return &http.Response{StatusCode: 502, Body: http.NoBody}, nil
+		}
+		return &http.Response{StatusCode: 200, Body: http.NoBody}, nil
+	}
+	res, err := h.dispatchRouted(t.Context(), r, send)
+	if err != nil || res.StatusCode != 200 || !slices.Equal(attempts, []string{a, b}) {
+		t.Fatalf("read: %v %v", attempts, err)
+	}
+	res.Body.Close()
+	active = call(testUserID, "GET", nil, 200)
+	if active.LastSwitch == nil || active.LastSwitch.From != a || active.LastSwitch.To != b || active.Health[0].Status != "unavailable" || active.Health[1].Status != "healthy" {
+		t.Fatalf("missing health: %+v", active)
+	}
+	attempts = nil
+	res, err = h.dispatchRouted(t.Context(), r, send)
+	if err != nil || !slices.Equal(attempts, []string{b}) {
+		t.Fatal("failed path not cooled down", attempts, err)
+	}
+	res.Body.Close()
+
+	// Changing the policy while a request is outstanding fences its retry.
+	h2 := &Handler{DB: testPool}
+	attempts = nil
+	_, err = h2.dispatchRouted(t.Context(), r, func(ctx context.Context, id string) (*http.Response, error) {
+		attempts = append(attempts, id)
+		active.Fallbacks = []string{}
+		call(testUserID, "PUT", active.routeSettings, 200)
+		return nil, relay.ErrOffline
+	})
+	if !errors.Is(err, relay.ErrOffline) || len(attempts) != 1 {
+		t.Fatalf("stale grant: %v %v", attempts, err)
+	}
+	active = call(testUserID, "GET", nil, 200)
+	if active.LastSwitch != nil || len(active.Fallbacks) != 0 {
+		t.Fatal("old configuration survived")
+	}
+	active.Fallbacks = []string{b}
+	call(testUserID, "PUT", active.routeSettings, 200)
+	host, err = h.Queries.GetVCSConnectionByID(t.Context(), parseUUID(resource))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r.UpdatedAt = host.UpdatedAt.Time
+	for _, status := range []int{400, 401, 403, 404, 409, 422, 429, 500, 501, 502, 503, 504} {
+		r.ReadOnly = status < 502
+		attempts = nil
+		res, err = h.dispatchRouted(t.Context(), r, func(ctx context.Context, id string) (*http.Response, error) {
+			attempts = append(attempts, id)
+			return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+		})
+		if err != nil || res.StatusCode != status || len(attempts) != 1 {
+			t.Fatalf("replayed %d: %v %v", status, attempts, err)
+		}
+		res.Body.Close()
+	}
+	if _, err := testPool.Exec(t.Context(), "UPDATE workspace_relay SET session_id=NULL WHERE workspace_id=$1 AND id=$2", ws, a); err != nil {
+		t.Fatal(err)
+	}
+	attempts = nil
+	res, err = h.dispatchRouted(t.Context(), r, send)
+	if err != nil || !slices.Equal(attempts, []string{b}) {
+		t.Fatal("offline primary", attempts, err)
+	}
+	res.Body.Close()
+	r.Allowed = func(id string) bool { return id == a }
+	if _, err := h.dispatchRouted(t.Context(), r, send); !errors.Is(err, relay.ErrOffline) {
+		t.Fatal("credential escaped primary", err)
+	}
+	r.Allowed = nil
+	if _, err := h.Queries.RevokeWorkspaceRelay(t.Context(), db.RevokeWorkspaceRelayParams{ID: parseUUID(a), WorkspaceID: parseUUID(ws)}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.dispatchRouted(t.Context(), r, send); !errors.Is(err, relay.ErrOffline) {
+		t.Fatal("revocation failed", err)
+	}
+}
+
+func TestRelayRouteHealthIsolationAndRecovery(t *testing.T) {
+	monitor := &relayMonitor{}
+	r := relayRoute{Workspace: "one", Kind: "mcp", Resource: "service", Primary: "a", ReadOnly: true}
+	ids := []string{"a", "b"}
+	now := time.Now()
+	if monitor.begin(r, ids, now) != "a" || monitor.begin(r, ids, now) != "b" {
+		t.Fatal("idle route not preferred")
+	}
+	monitor.finish(t.Context(), r, "a", now, true, false)
+	monitor.finish(t.Context(), r, "b", now, false, true)
+	for _, other := range []relayRoute{{Workspace: "two", Kind: "mcp", Resource: "service"}, {Workspace: "one", Kind: "mcp", Resource: "other"}} {
+		if monitor.begin(other, ids, now) != "a" {
+			t.Fatal("unrelated route affected")
+		}
+	}
+	later := now.Add(2 * relayRetryDelay)
+	r.ReadOnly = false
+	if monitor.begin(r, ids, later) != "b" {
+		t.Fatal("write used as recovery probe")
+	}
+	r.ReadOnly = true
+	if monitor.begin(r, ids, later) != "a" {
+		t.Fatal("no recovery attempt")
+	}
+	monitor.finish(t.Context(), r, "a", time.Now(), false, true)
+	health, change := monitor.snapshot(r, ids, map[string]bool{"a": true, "b": true})
+	if change == nil || change.To != "a" || health[0].Status != "healthy" {
+		t.Fatal("route failed to recover")
+	}
+}
+
+func TestRelayAttemptTimeoutDoesNotOverrideDenial(t *testing.T) {
+	for _, denied := range []bool{true, false} {
+		ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+		res, err := relayAttempt(ctx, "station", true, func(child context.Context, station string) (*http.Response, error) {
+			<-child.Done()
+			if denied {
+				return &http.Response{StatusCode: http.StatusForbidden, Body: http.NoBody}, nil
+			}
+			return nil, child.Err()
+		})
+		cancel()
+		if denied {
+			if err != nil || res.StatusCode != http.StatusForbidden || relayTransportFailure(res, err) {
+				t.Fatalf("late denial changed to %v", err)
+			}
+			res.Body.Close()
+		} else if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("missing transport timeout: %v", err)
+		}
+	}
+}

@@ -210,6 +210,19 @@ func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool)
 	return run, task, ok
 }
 
+// API and pull request reads may be retried after a network failure. Refresh
+// the initiating task and its repository access before forwarding the retry.
+func (h *Handler) recheckCodeHostTask(run poissonRun, allowed func(context.Context, db.AgentTaskQueue, []db.VcsConnection) bool) func(context.Context) bool {
+	return func(ctx context.Context) bool {
+		current, task, ok := h.relayGitRun(ctx, run.Task, run.User != "")
+		if !ok || !relayBrokerPrincipalMatches(run, current) {
+			return false
+		}
+		conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(run.Workspace))
+		return err == nil && allowed(ctx, task, conns)
+	}
+}
+
 // currentGitProject resolves the project of the run's task. The task must be
 // the row relayGitRun returned for the same run.
 func (h *Handler) currentGitProject(ctx context.Context, run poissonRun, task db.AgentTaskQueue) (claimProjectContext, error) {
@@ -316,20 +329,9 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	ctx := r.Context()
-	run, task, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
-	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
-		w.WriteHeader(403)
-		return
-	}
-	project, err := h.currentGitProject(ctx, run, task)
-	if err != nil || project.ProjectID != claims.Project {
-		w.WriteHeader(403)
-		return
-	}
-	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(run.Workspace))
-	if err != nil {
-		w.WriteHeader(503)
+	conn, status := h.taskGitConnection(r.Context(), claims)
+	if status != http.StatusOK {
+		w.WriteHeader(status)
 		return
 	}
 	// Git gzips upload-pack requests over 1 KiB; the code host receives the
@@ -355,16 +357,39 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if !conn.RelayID.Valid {
+		h.serveDirectGit(w, r, conn, claims.Run.User, op, path, media)
+		return
+	}
+	h.serveRelayGit(w, r, conn, claims.Run.User, op, path, media, func(ctx context.Context) bool {
+		current, status := h.taskGitConnection(ctx, claims)
+		return status == http.StatusOK && current.UpdatedAt.Time.Equal(conn.UpdatedAt.Time)
+	})
+}
+
+// Recheck the signed grant against live task, project and connection state on
+// every request and again before a second station can receive a failed read.
+func (h *Handler) taskGitConnection(ctx context.Context, claims relayGitClaims) (db.VcsConnection, int) {
+	if claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now()) {
+		return db.VcsConnection{}, http.StatusForbidden
+	}
+	run, task, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
+	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
+		return db.VcsConnection{}, http.StatusForbidden
+	}
+	project, err := h.currentGitProject(ctx, run, task)
+	if err != nil || project.ProjectID != claims.Project {
+		return db.VcsConnection{}, http.StatusForbidden
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, parseUUID(run.Workspace))
+	if err != nil {
+		return db.VcsConnection{}, http.StatusServiceUnavailable
+	}
 	for _, repo := range project.Repos {
 		conn, name, ok := boundGitRepo(conns, repo.URL)
-		if ok && (conn.AuthMode == "personal") == (run.User != "") && name == path && conn.ID.String() == claims.Connection && conn.RelayID.String() == claims.Relay {
-			if conn.RelayID.Valid {
-				h.serveRelayGit(w, r, conn, run.User, op, path, media)
-			} else {
-				h.serveDirectGit(w, r, conn, run.User, op, path, media)
-			}
-			return
+		if ok && (conn.AuthMode == "personal") == (run.User != "") && name == claims.Repository && conn.ID.String() == claims.Connection && conn.RelayID.String() == claims.Relay {
+			return conn, http.StatusOK
 		}
 	}
-	w.WriteHeader(403)
+	return db.VcsConnection{}, http.StatusForbidden
 }

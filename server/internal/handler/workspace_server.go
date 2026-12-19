@@ -61,6 +61,7 @@ func listedSample(raw []byte, now time.Time) *serverconn.Sample {
 }
 
 type savedServer struct {
+	fallbacks []pgtype.UUID
 	serverSummary
 	cipher         []byte
 	rotation       bool
@@ -134,7 +135,7 @@ func (h *Handler) loadServer(w http.ResponseWriter, r *http.Request, ws string) 
 	}
 	s.ID = uuidToString(id)
 	s.Workspace = ws
-	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID)
+	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id,relay_fallback_ids FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks)
 	if e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			writeError(w, 404, "server not found")
@@ -227,6 +228,9 @@ func (s savedServer) aad() []byte {
 	binding := []any{"workspace_server", s.Workspace, s.ID, s.Protocol, s.Host, s.Port, s.Username, s.AuthType, s.Fingerprint}
 	if s.RelayID.Valid {
 		binding = append(binding, s.RelayID.String(), s.Root)
+		if len(s.fallbacks) > 0 {
+			binding = append(binding, s.fallbacks)
+		}
 	}
 	data, _ := json.Marshal(binding)
 	return data
@@ -299,6 +303,7 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 		writeError(w, 400, "invalid credential format")
 		return s, "", false
 	}
+	s.fallbacks = nil // An edited target needs a fresh grant for every backup.
 	s.verifyIdentity = route.Valid || in.Target.Secure() && (!editing || !sameBinding)
 	s.RelayID = route
 	s.Target = in.Target
@@ -401,7 +406,7 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 			SELECT live.id,$2,$3,$4,$5 FROM live WHERE `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID).Scan(&s.UpdatedAt)
 	} else {
 		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
-			SET target=$3,credential=$4,relay_id=$5,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
+			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
 			WHERE workspace_id=$1 AND id=$2 AND updated_at=$6 AND `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID, s.UpdatedAt).Scan(&s.UpdatedAt)
 	}
 	if errors.Is(e, pgx.ErrNoRows) {
@@ -598,14 +603,14 @@ func (h *Handler) RunWorkspaceServerSampler(ctx context.Context) {
 	}
 }
 func (h *Handler) refreshDueServers(ctx context.Context) error {
-	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id`)
+	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id,s.relay_fallback_ids`)
 	if e != nil {
 		return e
 	}
 	var targets []savedServer
 	for rows.Next() {
 		var s savedServer
-		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID); e != nil {
+		if e = rows.Scan(&s.Workspace, &s.ID, &s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks); e != nil {
 			rows.Close()
 			return e
 		}

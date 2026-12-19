@@ -132,6 +132,16 @@ func tokenAAD(userID, service string) []byte { return []byte(userID + "\x00" + s
 // Token returns the service token a relay station issued for this user's
 // current account, or "" when none is cached.
 func (s *Store) Token(ctx context.Context, userID, service, username string) (string, error) {
+	return s.token(ctx, userID, service, username, false)
+}
+
+// StrictToken distinguishes a missing grant from an unreadable or stale grant.
+// Treating the latter as a cache miss could send a password to another station.
+func (s *Store) StrictToken(ctx context.Context, userID, service, username string) (string, error) {
+	return s.token(ctx, userID, service, username, true)
+}
+
+func (s *Store) token(ctx context.Context, userID, service, username string, strict bool) (string, error) {
 	if s == nil {
 		return "", ErrUnavailable
 	}
@@ -145,7 +155,10 @@ func (s *Store) Token(ctx context.Context, userID, service, username string) (st
 	}
 	plain, err := s.box.OpenWithAAD(sealed, tokenAAD(userID, service))
 	var cached serviceToken
-	if err != nil || json.Unmarshal(plain, &cached) != nil || cached.Username != username {
+	if err != nil || json.Unmarshal(plain, &cached) != nil || cached.Username != username || cached.Token == "" {
+		if strict {
+			return "", ErrUnavailable
+		}
 		return "", nil
 	}
 	return cached.Token, nil

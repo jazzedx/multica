@@ -48,6 +48,7 @@ RETURNING *;
 -- document model) because bindings key off the id, so a rename cannot orphan
 -- the agents that use it.
 UPDATE workspace_mcp_server SET
+    relay_fallback_ids = '{}',
     name = COALESCE(sqlc.narg('name'), name),
     relay_id = CASE WHEN sqlc.arg(set_relay)::bool THEN sqlc.narg(relay_id)::uuid ELSE relay_id END,
     personal_auth = COALESCE(sqlc.narg(personal_auth)::bool, personal_auth),

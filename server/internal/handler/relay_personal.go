@@ -50,3 +50,24 @@ func (h *Handler) relayPersonalAllowed(relayID, target, adapter string) bool {
 	}
 	return adapter != "" && !explicit
 }
+
+// A host token can be approved for one backup without granting that station
+// access to domain passwords or enabling a custom MCP destination. This list
+// deliberately has no wildcard. Both the resource grant and this policy apply.
+func (h *Handler) relayGitTokenAllowed(station, provider, target string) bool {
+	if h.relayPersonalAllowed(station, target, "") {
+		return true
+	}
+	if provider != "gitea" && provider != "forgejo" || !relayHTTPS(target) {
+		return false
+	}
+	id, err := uuid.Parse(station)
+	if err != nil {
+		return false
+	}
+	var targets map[string][]string
+	if json.Unmarshal([]byte(os.Getenv("MULTICA_RELAY_GIT_TOKEN_TARGETS")), &targets) != nil {
+		return false
+	}
+	return slices.Contains(targets[id.String()], target)
+}

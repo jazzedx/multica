@@ -10,6 +10,8 @@ import { ServerDetailPage } from "./servers";
 vi.mock("@multica/core/api", () => ({
   api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
 }));
+const access = vi.hoisted(() => ({ role: "member" }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => access }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("../common/use-viewing-timezone", () => ({
   useViewingTimezone: () => "UTC",
@@ -161,9 +163,11 @@ describe("workspace resource details", () => {
       "/acme/repositories?days=3&type=commit&focus=ref",
     );
   });
-  it("shows the configured relay on the server detail page even when its sample fails", async () => {
+  it.each(["member", "admin"])("limits server relay details by role (%s) even when its sample fails", async (role) => {
+    access.role = role;
+    vi.mocked(api.listWorkspaceRelays).mockClear();
     vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
-      can_manage: false,
+      can_manage: role === "admin",
       relays: [
         {
           id: "r1",
@@ -190,7 +194,13 @@ describe("workspace resource details", () => {
         <ServerDetailPage connectionId="s" />
       </Page>,
     );
-    expect(await screen.findByText(/Workshop · Offline/)).toBeVisible();
+    if (role === "admin") {
+      expect(await screen.findByText(/Workshop · Offline/)).toBeVisible();
+    } else {
+      expect(await screen.findByText(/host · SSH/)).toBeVisible();
+      expect(screen.queryByText(/Workshop|r1/)).toBeNull();
+      expect(api.listWorkspaceRelays).not.toHaveBeenCalled();
+    }
   });
   it("displays load independently of CPU and distinguishes unsampled services from a known empty port list", async () => {
     vi.spyOn(api, "request").mockImplementation(async (path) =>

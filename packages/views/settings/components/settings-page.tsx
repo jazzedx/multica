@@ -264,7 +264,9 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
             entry("self-hosted", t(($) => $.self_hosted.title), Server, <SelfHostedTab />, {
               adminOnly: true,
             }),
-            entry("relays", t(($) => $.relays.title), Server, <RelaysTab />, { adminOnly: true }),
+            ...(role === "owner" || role === "admin"
+              ? [entry("relays", t(($) => $.relays.title), Server, <RelaysTab />, { adminOnly: true })]
+              : []),
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
             }),
