@@ -1191,6 +1191,12 @@
       "projects": "Proyectos a los que te suscribes",
       "agents": "Agentes"
     },
+    "blocked_alerts": {
+      "label": "Avisarme solo cuando una tarea pase al estado Bloqueado",
+      "description": "Activa Cambios de estado. Para recibir correos se necesita un servicio de correo configurado. Los mensajes de Lark solo llegan a tu cuenta vinculada a este espacio de trabajo.",
+      "blocked_email": "Mi correo registrado",
+      "blocked_lark": "Mensaje directo de Lark"
+    },
     "others_issues": {
       "label": "Tareas de otras personas",
       "description": "Tareas asignadas a otra persona o a su agente que sigues porque las creaste, comentaste en ellas o te mencionaron. Las actualizaciones clave incluyen @menciones, respuestas en hilos en los que participaste y, con Cambios de estado activado, los estados que requieren atención (En revisión, Bloqueado, Hecho).",

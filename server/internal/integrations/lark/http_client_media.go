@@ -281,6 +281,10 @@ func (c *httpAPIClient) SendFileMessage(ctx context.Context, p SendFileParams) (
 // senders do not add a fourth and fifth.
 func (c *httpAPIClient) sendTypedMessage(ctx context.Context, creds InstallationCredentials, chatID ChatID, msgType, content string, target ReplyTarget, idempotencyKey, op string) (string, error) {
 	path, body := outboundMessageRequest(chatID, msgType, content, target)
+	return c.sendMessageRequest(ctx, creds, path, body, idempotencyKey, op)
+}
+
+func (c *httpAPIClient) sendMessageRequest(ctx context.Context, creds InstallationCredentials, path string, body map[string]any, idempotencyKey, op string) (string, error) {
 	if len(idempotencyKey) > 50 {
 		return "", errors.New("lark message uuid exceeds limit")
 	}

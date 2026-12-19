@@ -1565,11 +1565,15 @@ export const StoreThemeListSchema = z.object({
 
 export const EMPTY_STORE_THEME_LIST: { themes: StoreTheme[] } = { themes: [] };
 
-// Preference keys may grow over time, so keep both the key and value spaces
-// forward-compatible while still rejecting non-string persisted data.
+// Unknown values never count as permission to forward notifications. Keep
+// all other keys open for settings introduced by newer servers.
+const BlockedChannelPreferenceSchema = z.enum(["all", "muted"]).catch("muted").optional();
 export const NotificationPreferenceResponseSchema = z.object({
   workspace_id: z.string(),
-  preferences: z.record(z.string(), z.string()).default({}),
+  preferences: z.object({
+    blocked_email: BlockedChannelPreferenceSchema,
+    blocked_lark: BlockedChannelPreferenceSchema,
+  }).catchall(z.string()).default({}),
   auto_archive_prompt: z.boolean().optional(),
 }).loose();
 

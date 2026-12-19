@@ -1191,6 +1191,12 @@
       "projects": "Projets que vous suivez",
       "agents": "Agents"
     },
+    "blocked_alerts": {
+      "label": "Me prévenir uniquement quand une tâche passe au statut Bloqué",
+      "description": "Activez les changements de statut. Les e-mails nécessitent un service de messagerie configuré. Les messages Lark sont envoyés uniquement à votre compte associé à cet espace de travail.",
+      "blocked_email": "Mon adresse e-mail enregistrée",
+      "blocked_lark": "Message privé sur Lark"
+    },
     "others_issues": {
       "label": "Tâches des autres",
       "description": "Tâches assignées à quelqu'un d'autre ou à son agent que vous suivez parce que vous les avez créées, commentées ou y avez été mentionné. Les mises à jour clés incluent les @mentions, les réponses dans les fils auxquels vous avez participé et — lorsque Changements de statut est activé — les statuts qui nécessitent votre attention (En relecture, Bloqué, Terminé).",

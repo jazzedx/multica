@@ -86,21 +86,28 @@ func TestStatusChangesMutedByDefault(t *testing.T) {
 // The preferences API reports the default-muted groups so a client that
 // predates the default renders their switches off.
 func TestWithDefaults(t *testing.T) {
-	if got := WithDefaults(nil); len(got) != 2 || got["status_changes"] != "muted" || got[SquadHandoffsPref] != "muted" {
-		t.Fatalf("WithDefaults(nil) = %v, want status_changes and squad_handoffs muted", got)
+	defaults := WithDefaults(nil)
+	for _, key := range []string{GroupStatusChanges, SquadHandoffsPref, BlockedEmailPref, BlockedLarkPref} {
+		if defaults[key] != "muted" {
+			t.Errorf("WithDefaults(nil)[%q] = %q, want muted", key, defaults[key])
+		}
 	}
-	stored := map[string]string{"status_changes": "all", SquadHandoffsPref: "all", "comments": "muted"}
+	stored := map[string]string{"status_changes": "all", SquadHandoffsPref: "all", "comments": "muted", BlockedEmailPref: "all"}
 	got := WithDefaults(stored)
-	if got["status_changes"] != "all" || got[SquadHandoffsPref] != "all" || got["comments"] != "muted" || len(got) != 3 {
-		t.Fatalf("WithDefaults(%v) = %v, stored values must win", stored, got)
+	for key, value := range stored {
+		if got[key] != value {
+			t.Errorf("WithDefaults(%v)[%q] = %q, want %q", stored, key, got[key], value)
+		}
 	}
-	if len(stored) != 3 {
+	if got[BlockedLarkPref] != "muted" {
+		t.Fatalf("WithDefaults(%v) = %v, expected Lark muted", stored, got)
+	}
+	if len(stored) != 4 {
 		t.Fatalf("WithDefaults modified its argument: %v", stored)
 	}
 }
 
-// The replace-all write path keeps an omitted default-muted group on, as the
-// clients that use it mean, and leaves explicit values alone.
+// Replace-all keeps the historical defaults without enabling new channels.
 func TestWithLegacyDefaults(t *testing.T) {
 	if got := WithLegacyDefaults(map[string]string{}); len(got) != 2 || got["status_changes"] != "all" || got[SquadHandoffsPref] != "all" {
 		t.Fatalf("WithLegacyDefaults({}) = %v, want status_changes and squad_handoffs all", got)
@@ -112,6 +119,10 @@ func TestWithLegacyDefaults(t *testing.T) {
 	}
 	if len(sent) != 3 {
 		t.Fatalf("WithLegacyDefaults modified its argument: %v", sent)
+	}
+	got = WithDefaults(WithLegacyDefaults(map[string]string{BlockedLarkPref: "all"}))
+	if got[BlockedLarkPref] != "all" || got[BlockedEmailPref] != "muted" {
+		t.Fatalf("legacy write must only opt in to an explicit channel: %v", got)
 	}
 }
 

@@ -106,7 +106,7 @@ func (h *Handler) feedbackSourceIssues(r *http.Request, row db.ExperienceFeedbac
 	if err != nil || source.Slug == "" {
 		return nil
 	}
-	prefix := issuePrefixForWorkspace(source)
+	prefix := IssuePrefixForWorkspace(source)
 	if prefix == "" {
 		return nil
 	}

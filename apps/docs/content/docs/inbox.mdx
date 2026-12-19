@@ -175,7 +175,11 @@ Below them, **Notify me about** turns each kind of notification on or off. These
 | **Projects you subscribe to** | New issues |
 | **Agents** | Agent activity (failed runs) |
 
-**Status changes** and **Include squad handoffs** start off; every other kind starts on. A kind that's turned off creates no notification, and turning it back on doesn't bring back what you missed; the changes are still recorded on the issue. A few types, such as quick-create results and autopilot pauses, sit outside these groups and are always delivered. System and browser notifications control desktop banners and don't change the inbox itself.
+**Status changes** and **Include squad handoffs** are off by default in the Inbox. A kind that's turned off creates no notification, and turning it back on doesn't bring back what you missed. The changes are still recorded on the issue. A few types, such as quick-create results and autopilot pauses, sit outside these groups and are always delivered. System and browser notifications control desktop banners and don't change the inbox itself.
+
+On the web or desktop, open **Settings → Notifications** and turn on **Status changes**. You can then select **My registered email**, **Lark direct message**, or both. These extra alerts are off by default in each workspace. They go only to you when you receive a status notification for an issue moving to **Blocked**. Adding a dependency alone does not trigger them.
+
+Email requires a configured mail service. Lark messages require your own account to be linked in this workspace. Turning off **Status changes** pauses both channels without clearing your choices.
 
 Under **Comments**, **Include squad handoffs** controls whether intermediate agent and squad handoff comments (as well as delegated worker failures already handed back to a leader for automatic recovery) arrive live while work is still in flight. It starts off so an issue stays quiet while agents work through handoffs, retries, or waiting wakeups; turn it on to follow every intermediate step live. Comments that @-mention you or anyone else, agent comments posted outside a task, unrecovered failed runs, and the final settled report delivered once active work on the issue finishes still arrive by default. Status changes follow the **Status changes** switch.
 

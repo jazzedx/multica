@@ -5,13 +5,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { notificationPreferenceKeys } from "@multica/core/notification-preferences/queries";
 import enSettings from "../../locales/en/settings.json";
+import { searchSettings } from "./settings-search";
 import { useSettingsSearchIndex } from "./use-settings-search-index";
 
 vi.mock("@multica/core/paths", () => ({
   useCurrentWorkspace: () => ({ id: "ws-a", name: "Acme" }),
 }));
 
-function squadHandoffsAnchor(preferences?: Record<string, string>) {
+function notificationSettings(preferences?: Record<string, string>) {
   const qc = new QueryClient();
   if (preferences) {
     qc.setQueryData(notificationPreferenceKeys.all("ws-a"), {
@@ -31,10 +32,23 @@ function squadHandoffsAnchor(preferences?: Record<string, string>) {
     () => useSettingsSearchIndex([{ value: "notifications", label: "Notifications" }]),
     { wrapper },
   );
-  return result.current.find((entry) => entry.title === "Include squad handoffs")?.anchor;
+  return result.current;
 }
 
+it("finds blocked alerts by status or channel even before status changes are enabled", () => {
+  const entries = notificationSettings({ status_changes: "muted" });
+  for (const query of ["blocked", "registered email", "Lark"]) {
+    expect(searchSettings(entries, query)).toContainEqual(
+      expect.objectContaining({ tab: "notifications", anchor: "blocked_alerts" }),
+    );
+  }
+});
+
 describe("squad handoffs in settings search", () => {
+  function squadHandoffsAnchor(preferences?: Record<string, string>) {
+    return notificationSettings(preferences).find((entry) => entry.title === "Include squad handoffs")?.anchor;
+  }
+
   it("lands on its own row while comments are on", () => {
     expect(squadHandoffsAnchor({})).toBe("squad_handoffs");
     expect(squadHandoffsAnchor()).toBe("squad_handoffs");

@@ -218,6 +218,15 @@ export function useSettingsSearchIndex(
         title: t(($) => $.notifications.groups[group].label),
         description: t(($) => $.notifications.groups[group].description),
       })),
+      {
+        tab: "notifications",
+        anchor: "blocked_alerts",
+        title: t(($) => $.notifications.blocked_alerts.label),
+        description: [
+          t(($) => $.notifications.blocked_alerts.blocked_email),
+          t(($) => $.notifications.blocked_alerts.blocked_lark),
+        ].join(" · "),
+      },
       // The row is hidden while comments are off; Comments is the closest spot.
       {
         tab: "notifications",

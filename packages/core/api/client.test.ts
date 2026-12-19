@@ -1093,6 +1093,30 @@ describe("ApiClient agent builder runtime switch", () => {
 });
 
 describe("ApiClient notification preferences", () => {
+  it("keeps blocked alert channels opt-in across older and malformed preference responses", async () => {
+    const fetchMock = vi.fn();
+    for (const preferences of [
+      { status_changes: "all" },
+      { status_changes: "all", blocked_email: true, blocked_lark: "unknown" },
+      { status_changes: "all", blocked_email: "all", blocked_lark: "muted" },
+    ]) {
+      fetchMock.mockResolvedValueOnce(Response.json({ workspace_id: "ws-a", preferences }));
+    }
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+    expect((await client.getNotificationPreferences()).preferences).toEqual({ status_changes: "all" });
+    expect((await client.getNotificationPreferences()).preferences).toEqual({
+      status_changes: "all", blocked_email: "muted", blocked_lark: "muted",
+    });
+    expect((await client.updateNotificationPreferences({ blocked_email: "all" }, "acme")).preferences)
+      .toEqual({ status_changes: "all", blocked_email: "all", blocked_lark: "muted" });
+    expect(fetchMock.mock.calls[2]?.[1]).toMatchObject({
+      method: "PATCH",
+      headers: { "X-Workspace-Slug": "acme" },
+      body: JSON.stringify({ preferences: { blocked_email: "all" } }),
+    });
+  });
+
   it("sends atomic preference updates with PATCH", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

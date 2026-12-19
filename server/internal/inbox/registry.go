@@ -65,7 +65,7 @@ var typeGroups = map[string]string{
 	"blockers_done":                 "",
 	"project_owner_joined":          "",
 	// The agent is stopped until the person answers these.
-	"app_action_requested":  "",
+	"app_action_requested": "",
 	// An agent asked this person a question on an issue (MUL-7067) and
 	// ended its turn waiting for the answer.
 	"agent_question":        "",
@@ -100,6 +100,13 @@ func Group(notifType string) (group string, ok bool) {
 	return group, ok
 }
 
+// Blocked issue alerts are per-member, per-workspace delivery choices. Each
+// channel requires an explicit "all" in addition to a status notification.
+const (
+	BlockedEmailPref = "blocked_email"
+	BlockedLarkPref  = "blocked_lark"
+)
+
 // mutedByDefault are the groups/preferences a member hears nothing from until
 // they turn them on. Every other group defaults to "all". Preferences are
 // stored sparse, so a missing key means its group's default.
@@ -111,18 +118,18 @@ func Group(notifType string) (group string, ok bool) {
 // "all" is how a member opts back in.
 var mutedByDefault = map[string]bool{
 	GroupStatusChanges: true,
+	BlockedEmailPref:   true,
+	BlockedLarkPref:    true,
 	SquadHandoffsPref:  true,
 }
 
-// WithLegacyDefaults returns prefs with every group that is muted by default
-// and absent from prefs set to "all". A full replacement from a client built
-// before those defaults changed omits a group to mean "on", so the
-// replace-all write path stores that meaning explicitly. prefs is not
-// modified.
+// WithLegacyDefaults preserves the defaults of replace-all clients. Only
+// these two preferences used to default to "all". Omitting an external
+// delivery channel must never authorize it.
 func WithLegacyDefaults(prefs map[string]string) map[string]string {
-	result := make(map[string]string, len(prefs)+len(mutedByDefault))
-	for group := range mutedByDefault {
-		result[group] = "all"
+	result := map[string]string{
+		GroupStatusChanges: "all",
+		SquadHandoffsPref:  "all",
 	}
 	for k, v := range prefs {
 		result[k] = v

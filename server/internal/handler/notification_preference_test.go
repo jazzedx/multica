@@ -40,6 +40,70 @@ func notificationPreferenceRequest(
 	)
 }
 
+func TestBlockedNotificationPreferences(t *testing.T) {
+	workspace := dbfx.Workspace(t, "Alert preferences", "alert-preferences")
+	dbfx.Member(t, workspace, testUserID, "member")
+	teammate := dbfx.User(t, "Subscriber", "subscriber-alerts@multica.test")
+	dbfx.Member(t, workspace, teammate, "member")
+	dbfx.Cleanup(t, "DELETE FROM notification_preference WHERE workspace_id = $1", workspace)
+	call := func(method, wsID, userID, source string, preferences map[string]string, want int) map[string]string {
+		t.Helper()
+		member, err := testHandler.Queries.GetMemberByUserAndWorkspace(t.Context(), db.GetMemberByUserAndWorkspaceParams{
+			UserID: parseUUID(userID), WorkspaceID: parseUUID(wsID),
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		req := newRequestAs(userID, method, "/api/notification-preferences", map[string]any{"preferences": preferences})
+		req.Header.Set("X-Workspace-ID", wsID)
+		req.Header.Set("X-Actor-Source", source)
+		req = req.WithContext(middleware.SetMemberContext(req.Context(), wsID, member))
+		handler := testHandler.PatchNotificationPreferences
+		switch method {
+		case http.MethodGet:
+			handler = testHandler.GetNotificationPreferences
+		case http.MethodPut:
+			handler = testHandler.UpdateNotificationPreferences
+		}
+		res := testutil.Call(t, handler, req).Want(want)
+		if want != http.StatusOK {
+			return nil
+		}
+		var got struct {
+			Preferences map[string]string `json:"preferences"`
+		}
+		res.JSON(&got)
+		return got.Preferences
+	}
+
+	for _, key := range []string{"blocked_email", "blocked_lark"} {
+		call(http.MethodPatch, workspace, testUserID, "", map[string]string{key: "key_updates"}, http.StatusBadRequest)
+		for _, source := range []string{"task_token", "mcp"} {
+			for _, method := range []string{http.MethodPatch, http.MethodPut} {
+				call(method, workspace, testUserID, source, map[string]string{key: "all"}, http.StatusForbidden)
+			}
+		}
+	}
+	call(http.MethodPatch, workspace, testUserID, "task_token", map[string]string{"comments": "muted"}, http.StatusOK)
+	patch := func(prefs map[string]string) map[string]string {
+		t.Helper()
+		return call(http.MethodPatch, workspace, testUserID, "", prefs, http.StatusOK)
+	}
+	if got := patch(map[string]string{"status_changes": "all", "blocked_email": "all"}); got["blocked_email"] != "all" || got["blocked_lark"] != "muted" {
+		t.Fatalf("email opt-in changed another channel: %v", got)
+	}
+	patch(map[string]string{"blocked_lark": "all"})
+	patch(map[string]string{"blocked_email": "muted"})
+	if got := call(http.MethodGet, workspace, testUserID, "", nil, http.StatusOK); got["blocked_email"] != "muted" || got["blocked_lark"] != "all" || got["comments"] != "muted" {
+		t.Fatalf("unexpected preferences after independent changes: %v", got)
+	}
+	for _, other := range [][2]string{{workspace, teammate}, {testWorkspaceID, testUserID}} {
+		if got := call(http.MethodGet, other[0], other[1], "", nil, http.StatusOK); got["blocked_email"] != "muted" || got["blocked_lark"] != "muted" {
+			t.Fatalf("another member or workspace inherited opt-in: %v", got)
+		}
+	}
+}
+
 func TestPatchNotificationPreferencesMergesWithoutReplacing(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")
@@ -173,8 +237,11 @@ func TestNotificationPreferencesReportStatusChangesMutedByDefault(t *testing.T) 
 		return response.Preferences
 	}
 
-	if got := call(http.MethodGet, nil); len(got) != 2 || got["status_changes"] != "muted" || got["squad_handoffs"] != "muted" {
-		t.Fatalf("GET without a row = %#v, want status_changes and squad_handoffs muted", got)
+	defaults := call(http.MethodGet, nil)
+	for _, key := range []string{"status_changes", "squad_handoffs", "blocked_email", "blocked_lark"} {
+		if defaults[key] != "muted" {
+			t.Errorf("GET without a row: %s = %q, want muted", key, defaults[key])
+		}
 	}
 
 	if got := call(http.MethodPatch, map[string]string{"comments": "muted"}); got["status_changes"] != "muted" || got["comments"] != "muted" {
@@ -268,6 +335,11 @@ func TestLegacyPutKeepsOmittedStatusChangesOn(t *testing.T) {
 			}
 			if response.Preferences["status_changes"] != tc.stored {
 				t.Fatalf("GET = %#v, want status_changes %q", response.Preferences, tc.stored)
+			}
+			for _, key := range []string{"blocked_email", "blocked_lark"} {
+				if stored[key] == "all" || response.Preferences[key] != "muted" {
+					t.Errorf("legacy PUT opted in to %s: stored=%v GET=%v", key, stored, response.Preferences)
+				}
 			}
 
 			issueID := dbfx.Issue(t, "Legacy PUT status change", testutil.Cols{"workspace_id": testWorkspaceID})
@@ -514,6 +586,8 @@ func TestAutoArchivePromptResolvesEveryPendingWorkspace(t *testing.T) {
 
 	for _, invalid := range []map[string]string{
 		{"updates": "all"},
+		{"blocked_email": "all"},
+		{"blocked_lark": "all"},
 		{"after_auto_archive": "next"},
 		{"auto_archive_prompt": "pending"},
 	} {

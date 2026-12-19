@@ -1332,7 +1332,7 @@ func (h *Handler) resolveIssueByIdentifierWithDescription(ctx context.Context, i
 	if err != nil {
 		return db.Issue{}, false, err
 	}
-	prefix := issuePrefixForWorkspace(workspace)
+	prefix := IssuePrefixForWorkspace(workspace)
 	if prefix == "" || !strings.EqualFold(parts.prefix, prefix) {
 		return db.Issue{}, false, nil
 	}
@@ -1427,7 +1427,7 @@ func splitIdentifier(id string) *identifierParts {
 	return &identifierParts{prefix: id[:idx], number: int32(num)}
 }
 
-// issuePrefixForWorkspace resolves a workspace row's effective issue prefix:
+// IssuePrefixForWorkspace resolves a workspace row's effective issue prefix:
 // the configured value, or one generated from the workspace name when the
 // stored prefix is empty (e.g. workspaces created before the prefix was
 // introduced). Split out from getIssuePrefix so callers that already hold the
@@ -1439,7 +1439,7 @@ func splitIdentifier(id string) *identifierParts {
 // read time, so switching this path would rewrite the identifier of every
 // issue in those legacy workspaces. New workspaces always persist a prefix at
 // creation, so they never reach this branch.
-func issuePrefixForWorkspace(ws db.Workspace) string {
+func IssuePrefixForWorkspace(ws db.Workspace) string {
 	if ws.IssuePrefix != "" {
 		return ws.IssuePrefix
 	}
@@ -1453,7 +1453,7 @@ func (h *Handler) getIssuePrefix(ctx context.Context, workspaceID pgtype.UUID) s
 	if err != nil {
 		return ""
 	}
-	return issuePrefixForWorkspace(ws)
+	return IssuePrefixForWorkspace(ws)
 }
 
 func (h *Handler) loadAgentForUser(w http.ResponseWriter, r *http.Request, agentID string) (db.Agent, bool) {

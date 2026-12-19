@@ -492,7 +492,7 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	ws, err := h.Queries.GetWorkspace(r.Context(), wsID)
 	var prefix, slug string
 	if err == nil {
-		prefix = issuePrefixForWorkspace(ws)
+		prefix = IssuePrefixForWorkspace(ws)
 		slug = ws.Slug
 	}
 	// The link opens the feedback where the viewer can act on it: the hub for

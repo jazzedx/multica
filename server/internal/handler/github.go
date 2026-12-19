@@ -1258,7 +1258,7 @@ func (h *Handler) ListPullRequestsForIssue(w http.ResponseWriter, r *http.Reques
 		writeError(w, http.StatusInternalServerError, "failed to list pull requests")
 		return
 	}
-	identifier := fmt.Sprintf("%s-%d", issuePrefixForWorkspace(ws), issue.Number)
+	identifier := fmt.Sprintf("%s-%d", IssuePrefixForWorkspace(ws), issue.Number)
 	rows, err := h.Queries.ListPullRequestsByIssue(r.Context(), issue.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list pull requests")
@@ -1761,7 +1761,7 @@ func (h *Handler) resolvePRLinkPolicy(ctx context.Context, insts []db.GithubInst
 		if !githubFeaturesEnabled(ws) {
 			continue
 		}
-		prefix := issuePrefixForWorkspace(ws)
+		prefix := IssuePrefixForWorkspace(ws)
 		for _, id := range idents {
 			number, ok := issueNumberForPrefix(id, prefix)
 			if !ok {
@@ -2063,7 +2063,7 @@ func (h *Handler) reconcileAutoLinks(ctx context.Context, ws db.Workspace, prID 
 	linked := make([]string, 0)
 	claimed := map[pgtype.UUID]struct{}{}
 	ambiguousIssues := map[pgtype.UUID]struct{}{}
-	prefix := issuePrefixForWorkspace(ws)
+	prefix := IssuePrefixForWorkspace(ws)
 	for _, id := range in.idents {
 		issue, ok := h.lookupIssueByIdentifier(ctx, ws.ID, prefix, id)
 		if !ok {

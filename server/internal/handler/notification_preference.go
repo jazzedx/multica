@@ -30,6 +30,8 @@ import (
 var validNotifGroups = map[string]bool{
 	"assignments":                   true,
 	"status_changes":                true,
+	inbox.BlockedEmailPref:          true,
+	inbox.BlockedLarkPref:           true,
 	"comments":                      true,
 	"squad_handoffs":                true,
 	"chat_replies":                  true,
@@ -141,6 +143,13 @@ func decodeNotificationPreferenceRequest(w http.ResponseWriter, r *http.Request)
 		}
 	}
 
+	// Permission to handle a member's inbox does not grant permission to
+	// start forwarding its contents outside Multica.
+	if isMachineCredentialActor(r) && (req.Preferences[inbox.BlockedEmailPref] == "all" || req.Preferences[inbox.BlockedLarkPref] == "all") {
+		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
+		return nil, false
+	}
+
 	return req.Preferences, true
 }
 
@@ -187,8 +196,7 @@ func (h *Handler) UpdateNotificationPreferences(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	// Only clients built before PATCH existed send this full replacement, and
-	// they leave a group out to mean "on".
+	// Legacy clients omit preferences that used to be on by default.
 	prefsJSON, ok := marshalNotificationPreferences(w, inbox.WithLegacyDefaults(prefs))
 	if !ok {
 		return

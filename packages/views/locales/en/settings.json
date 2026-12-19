@@ -1191,6 +1191,12 @@
       "projects": "Projects you subscribe to",
       "agents": "Agents"
     },
+    "blocked_alerts": {
+      "label": "Notify me only when an issue changes to Blocked",
+      "description": "Turn on Status changes first. Email requires a configured mail service. Lark messages go only to your account linked in this workspace.",
+      "blocked_email": "My registered email",
+      "blocked_lark": "Lark direct message"
+    },
     "others_issues": {
       "label": "Other people's issues",
       "description": "Issues assigned to someone else or their agent that you follow because you created, commented on, or were mentioned in them. Key updates include @mentions, replies in threads you joined, and—when Status changes is on—statuses that need attention (In Review, Blocked, Done).",

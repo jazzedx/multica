@@ -1191,6 +1191,12 @@
       "projects": "Projetos que você acompanha",
       "agents": "Agentes"
     },
+    "blocked_alerts": {
+      "label": "Avisar apenas quando uma tarefa passar para Bloqueada",
+      "description": "Ative Mudanças de status. O envio de e-mails requer um serviço de e-mail configurado. As mensagens do Lark vão apenas para a sua conta vinculada a este espaço de trabalho.",
+      "blocked_email": "Meu e-mail cadastrado",
+      "blocked_lark": "Mensagem direta no Lark"
+    },
     "others_issues": {
       "label": "Tarefas de outras pessoas",
       "description": "Tarefas atribuídas a outra pessoa ou ao agente dela que você acompanha porque criou, comentou ou foi mencionado nelas. Atualizações importantes incluem @menções, respostas em tópicos dos quais você participou e — quando Mudanças de status está ativado — status que exigem atenção (Em revisão, Bloqueada, Concluída).",

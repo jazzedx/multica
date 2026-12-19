@@ -382,7 +382,11 @@ func (c *httpAPIClient) SendInteractiveCard(ctx context.Context, p SendCardParam
 // content envelope Lark expects is a JSON-encoded `{"text": "..."}`
 // blob; we encode it here so callers pass raw text.
 func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (string, error) {
-	if p.ChatID == "" {
+	if p.OpenID != "" {
+		if p.ChatID != "" || p.ReplyTarget.IsSet() || !strings.HasPrefix(string(p.OpenID), "ou_") || p.UUID == "" {
+			return "", errors.New("lark http client: invalid direct text destination")
+		}
+	} else if p.ChatID == "" {
 		return "", errors.New("lark http client: missing chat_id")
 	}
 	if p.Text == "" {
@@ -394,6 +398,11 @@ func (c *httpAPIClient) SendTextMessage(ctx context.Context, p SendTextParams) (
 	contentBytes, err := json.Marshal(map[string]string{"text": p.Text})
 	if err != nil {
 		return "", fmt.Errorf("lark http client: encode text content: %w", err)
+	}
+	if p.OpenID != "" {
+		return c.sendMessageRequest(ctx, p.InstallationID, "/open-apis/im/v1/messages?receive_id_type=open_id", map[string]any{
+			"receive_id": string(p.OpenID), "msg_type": "text", "content": string(contentBytes),
+		}, p.UUID, "send direct text")
 	}
 	path, body := outboundMessageRequest(p.ChatID, "text", string(contentBytes), p.ReplyTarget)
 	var resp struct {

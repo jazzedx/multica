@@ -1,6 +1,8 @@
 export type NotificationGroupKey =
   | "assignments"
   | "status_changes"
+  | "blocked_email"
+  | "blocked_lark"
   | "comments"
   | "squad_handoffs"
   | "chat_replies"

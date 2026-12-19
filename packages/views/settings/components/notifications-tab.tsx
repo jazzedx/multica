@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -83,6 +83,7 @@ const AUTO_ARCHIVE_GROUPS = [
 ] as const satisfies readonly { key: string; actions: readonly { key: AutoArchiveKey; label: string }[] }[];
 
 const AUTO_ARCHIVE_PRESET_ORDER: readonly AutoArchivePreset[] = ["never", "completed", "handled"];
+const BLOCKED_CHANNELS = ["blocked_email", "blocked_lark"] as const;
 
 export function NotificationsTab() {
   const { t } = useT("settings");
@@ -92,8 +93,10 @@ export function NotificationsTab() {
   const mutation = useUpdateNotificationPreferences();
   const resolvePrompt = useResolveAutoArchivePrompt();
   const [autoArchiveCustom, setAutoArchiveCustom] = useState(false);
+  const blockedHintId = useId();
 
   const preferences = data?.preferences ?? {};
+  const statusChangesOn = data?.workspace_id === wsId && preferences.status_changes === "all";
 
   const onSaveError = (err: unknown) =>
     toast.error(
@@ -199,7 +202,9 @@ export function NotificationsTab() {
                 </SettingsRow>
               )}
               {category.groups.map((key) => {
-                const enabled = notificationPreferenceValue(preferences, key) !== "muted";
+                const enabled = key === "status_changes"
+                  ? statusChangesOn
+                  : notificationPreferenceValue(preferences, key) !== "muted";
                 return (
                   <Fragment key={key}>
                     <SettingsRow
@@ -213,6 +218,41 @@ export function NotificationsTab() {
                         onCheckedChange={(checked) => handleToggle(key, checked)}
                       />
                     </SettingsRow>
+                    {key === "status_changes" && (
+                      <SettingsRow
+                        anchor="blocked_alerts"
+                        size="select"
+                        className="pl-8"
+                        label={t(($) => $.notifications.blocked_alerts.label)}
+                        description={
+                          <span id={blockedHintId}>{t(($) => $.notifications.blocked_alerts.description)}</span>
+                        }
+                      >
+                        <div
+                          role="group"
+                          aria-label={t(($) => $.notifications.blocked_alerts.label)}
+                          aria-describedby={blockedHintId}
+                          className="flex flex-col gap-3"
+                        >
+                          {BLOCKED_CHANNELS.map((channel) => (
+                            <label
+                              key={channel}
+                              className={cn(
+                                "inline-flex items-center gap-2 text-label",
+                                enabled ? "cursor-pointer" : "text-muted-foreground",
+                              )}
+                            >
+                              <Checkbox
+                                disabled={!enabled}
+                                checked={data?.workspace_id === wsId && preferences[channel] === "all"}
+                                onCheckedChange={(checked) => handleToggle(channel, checked)}
+                              />
+                              {t(($) => $.notifications.blocked_alerts[channel])}
+                            </label>
+                          ))}
+                        </div>
+                      </SettingsRow>
+                    )}
                     {key === "comments" && enabled && (
                       <SettingsRow
                         anchor="squad_handoffs"
