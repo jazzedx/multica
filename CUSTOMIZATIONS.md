@@ -1395,3 +1395,22 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 | --- | --- | --- |
 | `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryResearchReport = "调研成稿"` / `StageCategoryMeetingNotes = "会议纪要"` | Low. Own custom package; existing categories and parsing unchanged. |
 | `server/internal/custom/workbench/workshop.go` | 新增 `ResearchReportStageID` / `ResearchMeetingStageID` 固定系统提示词与 stage dispatch；4A 架构提示词补充保留人工编辑说明 | Low. Own custom package; existing docs prompts/JSON shape unchanged. |
+
+## 需求管理 P2：L0→L1 拆分、门禁状态同步与 GWT 可追溯（MULT-149）
+
+`server/internal/custom/requirementmgmt` 新增 P2 纯模型与校验：
+
+- `p2_level_split.go`：新增「需求层级」属性（L0 包需求 / L1 Feature/Story / L2 Task），L0→L1 拆分硬规则（INVEST 可独立验收+可独立交付、禁止按前端/后端/数据库等技术层拆分、NFR 六项前移到 L0 且 L1 继承标注受影响质量属性），G2 拆分签认项与 `G2SplitPackageProblems`。
+- `p2_channel.go`：按需求类型/标签自动选择标准/轻量通道；轻量通道跳过 G2/G5，仅保留 `gate_4` 合并一次人工确认（覆盖 G3/G4）；轻量合并设计稿模板与内嵌契约字段自动校验；`PlanGateSync` 计算门禁通过后的根/子 Issue 状态同步（标准 G2–G4 → `gate_2…gate_4`，G5 根 `gate_5` / L1 → `station_6`；轻量合并确认 → `station_7`）。
+- `p2_gwt.go`：解析可验证 Given-When-Then 条目；校验 L2 任务卡必须引用 L1 GWT 与当前契约版本，并提供 G8 前未覆盖 GWT 清单。
+- `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts` 及单测：与后端一致的纯前端模型并导出到 `cockpit/docs/index.ts`。
+- `packages/custom-requirements/workflow-stages.ts`：标准通道 `station_2` 与轻量通道 `station_1` 补充拆分/合并设计稿 instructions，G2 清单补充拆分清单、INVEST、NFR 继承签认项。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p2_{level_split,channel,gwt}.go` | 新增 P2 纯模型：需求层级与拆分校验、双通道门禁/同步计划、GWT 追溯与未覆盖清单 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/seed.go` | 新增「需求层级」属性种子（L0/L1/L2 固定 option id） | Low. Additive property seed; idempotent seeding unchanged. |
+| `server/internal/custom/requirementmgmt/p2_*_test.go`、`seed_test.go` | 新增 P2 单测并更新属性种子断言 | Low. Tests only. |
+| `server/internal/handler/requirement_flow.go` | Gate decision 接入通道门禁规则（轻量仅 `gate_4` 合并确认）、轻量合并设计稿校验、G2 拆分包预检，以及通过后按 `PlanGateSync` 同步根/子 Issue 状态并在响应返回 `statusSync` | **Medium.** Upstream handler body seam; gate handler 仍为 member（`RequireHumanActor`），标准 G2→G5 顺序不变。Re-apply on merges touching `requirement_flow.go`. |
+| `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts`、`*.test.ts`、`index.ts` | 新增前端纯模型、单测与导出 | Low. Own custom package. |
+| `packages/custom-requirements/workflow-stages.ts` | G2 清单与双通道拆分 instructions 补齐 | Low. Additive copy/config in own custom package. |
