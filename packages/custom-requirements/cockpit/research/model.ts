@@ -129,13 +129,19 @@ export interface KnowledgeBaseEntry {
 }
 
 export interface EntryChangeInfo {
-  change: "added" | "revised" | "unchanged";
+  change: "added" | "revised" | "unchanged" | "conflict";
   docId: string;
   revision: number;
   versionNumber: number;
   previousVersion: number;
   changedFields: readonly string[];
-  /** Previous-version entry snapshot for revised entries (absent on old servers). */
+  /**
+   * Explicit server conflict signal. Either `change === "conflict"` or
+   * `conflict: true` means a real conflict; a revision alone never does.
+   */
+  conflict?: boolean;
+  conflictReason?: string;
+  /** Previous-version entry snapshot for revised/conflict entries (absent on old servers). */
   previous?: KnowledgeBaseEntry | null;
 }
 
@@ -316,11 +322,12 @@ export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | 
       const item = asRecord(value);
       if (!item || !id) continue;
       const change = asString(item.change);
-      if (change !== "added" && change !== "revised" && change !== "unchanged") continue;
+      if (change !== "added" && change !== "revised" && change !== "unchanged" && change !== "conflict") continue;
       const previousRecord = asRecord(item.previous);
       const previous = previousRecord
         ? parseEntry({ ...previousRecord, id: asString(previousRecord.id, id) })
         : null;
+      const conflict = change === "conflict" || item.conflict === true;
       const info: EntryChangeInfo = {
         change,
         docId: asString(item.doc_id),
@@ -329,6 +336,11 @@ export function parseKnowledgeBaseChanges(raw: unknown): KnowledgeBaseChanges | 
         previousVersion: asNumber(item.previous_version),
         changedFields: asStringArray(item.changed_fields),
       };
+      if (conflict) {
+        info.conflict = true;
+        const reason = (asString(item.conflict_reason) || asString(item.conflictReason)).trim();
+        if (reason) info.conflictReason = reason;
+      }
       if (previous) info.previous = previous;
       entries[id] = info;
     }
@@ -867,8 +879,11 @@ export interface ResearchStats {
   locked: number;
 }
 
-/** Capsule counts for the workbench header. Conflicts are pending OQ entries. */
-export function researchStats(catalog: ProjectKnowledgeBase | null): ResearchStats {
+/** Capsule counts for the workbench header. Conflicts are entries with an explicit conflict signal. */
+export function researchStats(
+  catalog: ProjectKnowledgeBase | null,
+  changes?: Readonly<Record<string, EntryChangeInfo>>,
+): ResearchStats {
   if (!catalog) {
     return { modules: 0, flows: 0, rules: 0, conflicts: 0, materials: 0, locked: 0 };
   }
@@ -877,13 +892,19 @@ export function researchStats(catalog: ProjectKnowledgeBase | null): ResearchSta
       total + category.entries.filter((entry) => isLockedEntry(entry)).length,
     0,
   );
+  const conflicts = catalog.knowledge.reduce(
+    (total, category) =>
+      total +
+      category.entries.filter(
+        (entry) => researchEntryChangeKind(entry, changes?.[entry.id] ?? null) === "conflict",
+      ).length,
+    0,
+  );
   return {
     modules: domainEntries(catalog, "mod").length,
     flows: domainEntries(catalog, "flow").length,
     rules: domainEntries(catalog, "rule").length,
-    conflicts: openQuestions(catalog).filter(
-      (entry) => entry.status === "待确认" || entry.status === "",
-    ).length,
+    conflicts,
     materials: catalog.materials.length,
     locked,
   };
@@ -961,23 +982,57 @@ export function evidenceForEntry(
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
-export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending";
+export type ResearchChangeFilter = "all" | "added" | "revised" | "conflict" | "locked" | "pending" | "deprecated";
 
 /**
- * An entry still waiting for a human decision: not an open question, not
- * confirmed and not deprecated. Open questions are tracked by the conflict
- * filter instead, so the two lists never double-count.
+ * An entry still waiting for a human decision: not confirmed and not
+ * deprecated. Open questions count as pending too; the filter buckets below
+ * assign every entry to exactly one category.
  */
 export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
-  if (isOpenQuestion(entry)) return false;
   if (isLockedEntry(entry)) return false;
   return entry.status !== "已废弃";
 }
 
-/** A material still waiting to be processed/classified; shown as 待归类, never hidden. */
-export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status">): boolean {
-  const status = material.status.trim();
-  return status === "" || status === "待处理" || status === "处理中";
+const MATERIAL_PENDING_STATUSES = new Set(["", "待处理", "处理中"]);
+
+/**
+ * A material still waiting to be processed/classified; shown as 待归类, never hidden.
+ * Once its server-derived extraction flag is true, or any knowledge entry (even a
+ * deprecated one) cites it, or an unconfirmed draft targets it, it is no longer
+ * 待归类.
+ */
+export function isPendingMaterial(
+  material: Pick<KnowledgeBaseMaterial, "status"> &
+    Partial<Pick<KnowledgeBaseMaterial, "materialId" | "extracted">>,
+  catalog: ProjectKnowledgeBase | null = null,
+  draftMaterialIds: readonly string[] = [],
+): boolean {
+  if (!MATERIAL_PENDING_STATUSES.has(material.status.trim())) return false;
+  const materialId = material.materialId?.trim() ?? "";
+  if (typeof material.extracted === "boolean" && material.extracted) return false;
+  if (materialId && isMaterialExtracted(
+    { materialId, status: material.status, extracted: material.extracted ?? null },
+    catalog,
+  )) {
+    return false;
+  }
+  if (materialId && catalog) {
+    const wanted = materialId.toUpperCase();
+    const cited = catalog.knowledge.some((category) =>
+      category.entries.some(
+        (entry) =>
+          entry.sourceMaterialIds.some((id) => id.trim().toUpperCase() === wanted) ||
+          entry.source.toUpperCase().includes(wanted),
+      ),
+    );
+    if (cited) return false;
+  }
+  if (materialId) {
+    const wanted = materialId.toUpperCase();
+    if (draftMaterialIds.some((id) => id.trim().toUpperCase() === wanted)) return false;
+  }
+  return true;
 }
 
 export interface MaterialTypeGroup {
@@ -1013,10 +1068,17 @@ export function filterResearchMaterials(
   materials: readonly KnowledgeBaseMaterial[],
   filter: ResearchMaterialFilter,
   query: string,
+  catalog: ProjectKnowledgeBase | null = null,
+  draftMaterialIds: readonly string[] = [],
 ): KnowledgeBaseMaterial[] {
   const needle = query.trim().toLowerCase();
   return materials.filter((material) => {
-    if (filter === "pending" && !isPendingMaterial(material)) return false;
+    if (
+      filter === "pending" &&
+      !isPendingMaterial(material, catalog, draftMaterialIds)
+    ) {
+      return false;
+    }
     if (!needle) return true;
     return [material.materialId, material.name, material.materialType, material.source]
       .join(" ")
@@ -1127,10 +1189,15 @@ export function shouldCollapseEntryBody(
   return entryBodyText(entry, domainKey).trim().length > ENTRY_BODY_COLLAPSE_THRESHOLD;
 }
 
+function hasConflictSignal(change?: EntryChangeInfo | null): boolean {
+  return Boolean(change && (change.change === "conflict" || change.conflict === true));
+}
+
 /**
- * View classification for the Diff lens. Open questions stay "conflict" until
- * a human confirms or deprecates them; field issues alone do not turn an
- * entry into a conflict. added/revised come from the server's doc-version
+ * View classification for the Diff lens. A conflict is only reported when the
+ * server sends an explicit conflict signal (`change === "conflict"` or
+ * `conflict: true`); pending open questions otherwise follow their normal
+ * added/revised/stable state. added/revised come from the doc-version
  * comparison (`GET /api/projects/{id}/knowledge-base/changes`), never from
  * guessed evidence counts. Missing change history is treated as stable.
  */
@@ -1138,12 +1205,9 @@ export function researchEntryChangeKind(
   entry: KnowledgeBaseEntry,
   change?: EntryChangeInfo | null,
 ): ResearchChangeKind {
-  if (isOpenQuestion(entry)) {
-    if (entry.status === "已废弃") return "stable";
-    return isLockedEntry(entry) ? "locked" : "conflict";
-  }
-  if (isLockedEntry(entry)) return "locked";
   if (entry.status === "已废弃") return "stable";
+  if (isLockedEntry(entry)) return "locked";
+  if (hasConflictSignal(change)) return "conflict";
   if (change?.change === "revised") return "revised";
   if (change?.change === "added") return "added";
   return "stable";
@@ -1320,6 +1384,27 @@ export function buildDraftConflictDiff(
   };
 }
 
+type ResearchFilterBucket = Exclude<ResearchChangeFilter, "all">;
+
+/**
+ * Mutually exclusive bucket every entry belongs to, so `researchFilterCounts`
+ * and `matchesResearchFilter` agree and the per-filter counts sum to `all`.
+ * Status wins over change: deprecated entries stay deprecated, confirmed
+ * entries stay locked, and real conflicts come before added/revised.
+ */
+function researchEntryFilterBucket(
+  entry: KnowledgeBaseEntry,
+  change: EntryChangeInfo | null | undefined,
+): ResearchFilterBucket {
+  if (entry.status === "已废弃") return "deprecated";
+  if (isLockedEntry(entry)) return "locked";
+  const kind = researchEntryChangeKind(entry, change);
+  if (kind === "conflict") return "conflict";
+  if (kind === "added") return "added";
+  if (kind === "revised") return "revised";
+  return "pending";
+}
+
 /**
  * Single predicate shared by the canvas filter and the filter counts so the
  * capsule numbers always match the visible rows.
@@ -1330,15 +1415,13 @@ export function matchesResearchFilter(
   filter: ResearchChangeFilter,
 ): boolean {
   if (filter === "all") return true;
-  if (filter === "pending") return isPendingEntry(entry);
-  return researchEntryChangeKind(entry, change) === filter;
+  return researchEntryFilterBucket(entry, change) === filter;
 }
 
 /**
- * Capsule counts for the change filters. `all` is every visible entry; the
- * other keys count entries matching that filter. `stable` entries are
- * deliberately excluded from every change filter: they carry no change
- * signal, so no filter should claim them (the Diff lens dims them instead).
+ * Capsule counts for the change filters. `all` is every visible entry and the
+ * other keys are mutually exclusive buckets, so all remaining keys sum to
+ * `all`. Every entry lands in exactly one bucket (including deprecated ones).
  */
 export function researchFilterCounts(
   entries: readonly KnowledgeBaseEntry[],
@@ -1351,12 +1434,11 @@ export function researchFilterCounts(
     conflict: 0,
     locked: 0,
     pending: 0,
+    deprecated: 0,
   };
   for (const entry of entries) {
-    if (isPendingEntry(entry)) counts.pending += 1;
-    const kind = researchEntryChangeKind(entry, changes?.[entry.id] ?? null);
-    if (kind === "stable") continue;
-    counts[kind] += 1;
+    const bucket = researchEntryFilterBucket(entry, changes?.[entry.id] ?? null);
+    counts[bucket] += 1;
   }
   return counts;
 }
@@ -1503,6 +1585,70 @@ export interface DraftKnowledgeEntry {
   status: string;
   conflictWith?: string;
   conflictReason?: string;
+}
+
+export const RESEARCH_DRAFTS_STORAGE_PREFIX = "multica.custom-requirements.research.drafts";
+
+/** Per-workspace, per-project storage key so drafts never leak across projects. */
+export function researchDraftStorageKey(wsId: string, projectId: string): string {
+  return `${RESEARCH_DRAFTS_STORAGE_PREFIX}:${wsId.trim()}:${projectId.trim()}`;
+}
+
+/** Serializes only the pending draft shape; outcomes are never persisted. */
+export function serializeDraftEntries(drafts: readonly DraftKnowledgeEntry[]): string {
+  return JSON.stringify(
+    drafts.map((draft) => ({
+      categoryKey: draft.categoryKey,
+      id: draft.id,
+      title: draft.title,
+      content: draft.content,
+      source: draft.source,
+      relatedRequirements: [...draft.relatedRequirements],
+      status: draft.status,
+      ...(draft.conflictWith ? { conflictWith: draft.conflictWith } : {}),
+      ...(draft.conflictReason ? { conflictReason: draft.conflictReason } : {}),
+    })),
+  );
+}
+
+/** Defensively reads persisted pending drafts; malformed entries are dropped. */
+export function parseStoredDraftEntries(raw: string | null | undefined): DraftKnowledgeEntry[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const drafts: DraftKnowledgeEntry[] = [];
+  for (const value of parsed) {
+    const record = asRecord(value);
+    if (!record) continue;
+    const categoryKey = asString(record.categoryKey).trim();
+    const id = asString(record.id).trim();
+    const title = asString(record.title).trim();
+    const content = asString(record.content).trim();
+    if (!categoryKey || !id || !title || !content) continue;
+    const key = id.toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const conflictWith = asString(record.conflictWith).trim();
+    const conflictReason = asString(record.conflictReason).trim();
+    drafts.push({
+      categoryKey,
+      id,
+      title,
+      content,
+      source: asString(record.source).trim(),
+      relatedRequirements: asStringArray(record.relatedRequirements),
+      status: asString(record.status).trim() || "待确认",
+      ...(conflictWith ? { conflictWith } : {}),
+      ...(conflictWith && conflictReason ? { conflictReason } : {}),
+    });
+  }
+  return drafts;
 }
 
 /**

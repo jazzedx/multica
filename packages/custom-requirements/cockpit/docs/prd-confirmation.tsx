@@ -110,7 +110,13 @@ export function G3ConfirmationCard({
   };
 
   const errorCount = precheck.problems.length;
+  const riskCount = precheck.risks.length;
   const approveDisabled = gateBusy || busy || !doc || errorCount > 0;
+  const approveLabel = gateBusy
+    ? DOCS_COPY.prdApproving
+    : riskCount > 0
+      ? DOCS_COPY.prdApproveWithRisks(riskCount)
+      : DOCS_COPY.prdApprove;
 
   return (
     <section
@@ -385,7 +391,7 @@ export function G3ConfirmationCard({
                   aria-hidden="true"
                 />
               ) : null}
-              {gateBusy ? DOCS_COPY.prdApproving : DOCS_COPY.prdApprove}
+              {approveLabel}
             </Button>
             <Button
               type="button"

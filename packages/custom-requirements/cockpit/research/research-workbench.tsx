@@ -34,6 +34,7 @@ import {
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
@@ -108,10 +109,13 @@ import {
   normalizeMaterialIdList,
   orderEntriesPendingFirst,
   parseMaterialAttachments,
+  parseStoredDraftEntries,
   replaceMaterialSearchableText,
   renderMaterialDoc,
+  researchDraftStorageKey,
   researchEntryChangeKind,
   researchFilterCounts,
+  serializeDraftEntries,
   researchStats,
   resolveGapQuestionWriteTarget,
   resolveResearchContext,
@@ -214,7 +218,7 @@ interface CandidateSeed {
 const CONFLICT_DOMAIN: ResearchDomain = {
   key: "mod",
   code: "OQ",
-  title: RESEARCH_COPY.navConflicts,
+  title: RESEARCH_COPY.oqGroupTitle,
   categoryKeys: [],
 };
 
@@ -240,6 +244,28 @@ function clipboardFiles(data: DataTransfer | null): File[] {
     .filter((item) => item.kind === "file")
     .map((item) => item.getAsFile())
     .filter((file): file is File => Boolean(file));
+}
+
+function readStoredPendingDrafts(storageKey: string): DraftKnowledgeEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return parseStoredDraftEntries(window.localStorage.getItem(storageKey));
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredPendingDrafts(
+  storageKey: string,
+  drafts: readonly DraftKnowledgeEntry[],
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (drafts.length === 0) window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, serializeDraftEntries(drafts));
+  } catch {
+    // Storage unavailable (private mode/quota): keep drafts in memory.
+  }
 }
 
 function focusRing() {
@@ -380,13 +406,43 @@ export function ResearchWorkbench({
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
+  const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreMenuRef = useRef<HTMLDivElement>(null);
+  const deliverTriggerRef = useRef<HTMLElement | null>(null);
+  const deliverWasOpenRef = useRef(false);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
   const [referencedMaterialIds, setReferencedMaterialIds] = useState<string[]>([]);
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget | null>(null);
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const draftBusyRef = useRef(false);
 
-  const stats = useMemo(() => researchStats(catalog), [catalog]);
+  const draftStorageKey = researchDraftStorageKey(wsId, project.id);
+  const [draftStorageKeyState, setDraftStorageKeyState] = useState(draftStorageKey);
+  const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>(() =>
+    readStoredPendingDrafts(draftStorageKey),
+  );
+  if (draftStorageKeyState !== draftStorageKey) {
+    setDraftStorageKeyState(draftStorageKey);
+    setPendingDrafts(readStoredPendingDrafts(draftStorageKey));
+  }
+  useEffect(() => {
+    writeStoredPendingDrafts(draftStorageKey, pendingDrafts);
+  }, [draftStorageKey, pendingDrafts]);
+  useEffect(() => {
+    if (!catalog) return;
+    const knownIds = new Set<string>();
+    for (const category of catalog.knowledge) {
+      for (const entry of category.entries) knownIds.add(entry.id.trim().toUpperCase());
+    }
+    if (knownIds.size === 0) return;
+    setPendingDrafts((current) => {
+      const next = current.filter((draft) => !knownIds.has(draft.id.trim().toUpperCase()));
+      return next.length === current.length ? current : next;
+    });
+  }, [catalog]);
+
+  const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
     if (!catalog) return [];
     const result: CanvasEntry[] = [];
@@ -576,6 +632,13 @@ export function ResearchWorkbench({
     const materialId = material.materialId.trim();
     if (!materialId) {
       setNotice(RESEARCH_COPY.materialDraftMissing);
+      return;
+    }
+    const existingDrafts = pendingDrafts.filter(
+      (draft) => draft.source.trim().toUpperCase() === materialId.toUpperCase(),
+    ).length;
+    if (existingDrafts > 0) {
+      setNotice(RESEARCH_COPY.draftPendingExisting(existingDrafts));
       return;
     }
     if (!material.searchableText.trim()) {
@@ -775,11 +838,26 @@ export function ResearchWorkbench({
     }
   };
 
-  const openDeliver = (mode: DeliverMode | MouseEvent = "text") => {
+  const openDeliver = (mode: DeliverMode = "text", trigger?: HTMLElement | null) => {
+    if (deliverOpen) {
+      if (trigger) deliverTriggerRef.current = trigger;
+      setDeliverOpen(false);
+      return;
+    }
+    deliverTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setDeliverMode(mode === "file" ? "file" : "text");
     setDeliverOpen(true);
     setFocusDropTick((tick) => tick + 1);
   };
+
+  useEffect(() => {
+    if (deliverWasOpenRef.current && !deliverOpen) {
+      const trigger = deliverTriggerRef.current;
+      if (trigger && document.contains(trigger)) trigger.focus();
+    }
+    deliverWasOpenRef.current = deliverOpen;
+  }, [deliverOpen]);
 
   const toggleMaterialSelected = (materialId: string, selected: boolean) => {
     setSelectedMaterialIds((current) => toggleMaterialSelection(current, materialId, selected));
@@ -898,6 +976,24 @@ export function ResearchWorkbench({
     if (row) selectEntry(row);
   };
 
+  const locateEntry = (entryId: string) => {
+    const wanted = entryId.trim().toUpperCase();
+    const row = [...canvasEntries, ...openQuestionRows].find(
+      (item) => item.entry.id.trim().toUpperCase() === wanted,
+    );
+    setCanvasMode("research");
+    setView("cards");
+    setActiveDomain("all");
+    setFocusMaterialId(null);
+    setFilter("all");
+    setNavQuery("");
+    setSelectedEntryId(row?.entry.id ?? entryId.trim());
+    if (row) {
+      const evidence = catalog ? evidenceForEntry(catalog, row.entry) : [];
+      setPreviewMaterialId(evidence[0]?.docId ?? null);
+    }
+  };
+
   const handleMaterialCreated = (materialId: string) => {
     setFocusMaterialId(materialId);
     setActiveDomain("all");
@@ -942,14 +1038,30 @@ export function ResearchWorkbench({
     return content;
   };
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (event: globalThis.MouseEvent) => {
+      if (!moreMenuRef.current) return;
+      if (event.target instanceof Node && !moreMenuRef.current.contains(event.target)) setMoreOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [moreOpen]);
+
   const topActions = (includeDeliver = true) => (
     <>
       {includeDeliver ? (
         <Button
           type="button"
           size="xs"
-          variant="outline"
-          onClick={() => openDeliver()}
+          onClick={(event) => openDeliver("text", event.currentTarget)}
           aria-label={RESEARCH_COPY.topDeliverOpen}
           aria-expanded={deliverOpen}
           aria-controls="research-deliver-panel"
@@ -964,27 +1076,68 @@ export function ResearchWorkbench({
         {RESEARCH_COPY.diffToggle}
       </label>
       {hasAnyEntries ? (
-        <>
+        <div ref={moreMenuRef} className="relative" data-toolbar-more>
           <Button
             type="button"
             size="xs"
             variant="outline"
-            onClick={() => void exportSheet()}
-            disabled={busy || !catalog}
-            title={RESEARCH_COPY.exportSheetHint}
+            aria-haspopup="menu"
+            aria-expanded={moreOpen}
+            onClick={() => setMoreOpen((value) => !value)}
+            data-more-actions
           >
-            {RESEARCH_COPY.exportSheet}
+            {RESEARCH_COPY.toolbarMore}
+            <ChevronDown
+              className={cn(
+                "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                moreOpen && "rotate-180",
+              )}
+              aria-hidden="true"
+            />
           </Button>
-          <Button
-            type="button"
-            size="xs"
-            onClick={() => void lockAndPush()}
-            disabled={busy || !catalog || stats.locked === 0}
-            title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
-          >
-            {RESEARCH_COPY.lockAndPush}
-          </Button>
-        </>
+          {moreOpen ? (
+            <div
+              role="menu"
+              aria-label={RESEARCH_COPY.toolbarMoreLabel}
+              className="absolute right-0 top-full z-20 mt-1 grid min-w-44 gap-0.5 rounded-lg border border-surface-border bg-background p-1 shadow-[var(--surface-shadow)]"
+            >
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void exportSheet();
+                }}
+                disabled={busy || !catalog}
+                title={RESEARCH_COPY.exportSheetHint}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                  focusRing(),
+                )}
+              >
+                <FileText className="size-3.5 shrink-0" aria-hidden="true" />
+                {RESEARCH_COPY.exportSheet}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setMoreOpen(false);
+                  void lockAndPush();
+                }}
+                disabled={busy || !catalog || stats.locked === 0}
+                title={stats.locked === 0 ? RESEARCH_COPY.lockAndPushEmpty : RESEARCH_COPY.lockAndPushHint}
+                className={cn(
+                  "flex w-full items-center gap-1.5 rounded-md px-2 py-1.5 text-left text-caption text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                  focusRing(),
+                )}
+              >
+                <Lock className="size-3.5 shrink-0" aria-hidden="true" />
+                {RESEARCH_COPY.lockAndPush}
+              </button>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </>
   );
@@ -995,12 +1148,21 @@ export function ResearchWorkbench({
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
     >
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
+      {deliverStatus ? (
+        <p
+          role="status"
+          data-deliver-status
+          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          {deliverStatus}
+        </p>
+      ) : null}
 
       {knowledgeGate(
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1025,37 +1187,8 @@ export function ResearchWorkbench({
             candidateCount={candidates.length}
             selectedEntryId={selectedEntryId}
             deliverOpen={deliverOpen}
-            onOpenDeliver={openDeliver}
-            deliverPanel={
-              <div
-                id="research-deliver-panel"
-                hidden={!deliverOpen}
-                className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border bg-background p-2"
-              >
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <h4 className="min-w-0 flex-1 break-words text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
-                  <button
-                    type="button"
-                    aria-label={RESEARCH_COPY.deliverClose}
-                    onClick={() => setDeliverOpen(false)}
-                    className={cn("shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <DropBox
-                  wsId={wsId}
-                  projectId={project.id}
-                  catalog={catalog!}
-                  refreshKnowledgeBase={knowledgeBase.refresh}
-                  onMaterialCreated={handleMaterialCreated}
-                  onGenerateDrafts={(material) => void generateDrafts(material)}
-                  focusTick={deliverOpen ? focusDropTick : 0}
-                  entryMode={deliverMode}
-                  onModeChange={setDeliverMode}
-                />
-              </div>
-            }
+            onOpenDeliver={(trigger) => openDeliver("text", trigger)}
+            pendingDrafts={pendingDrafts}
           />
 
           {canvasMode === "deliverable" ? (
@@ -1125,6 +1258,7 @@ export function ResearchWorkbench({
               }}
               onStartEdit={(row) => setEditing({ category: row.category, entry: row.entry })}
               onSelectEntryId={selectEntryById}
+              onLocateEntry={locateEntry}
               onOpenEvidence={(row) => openEvidenceEntry(row.entry)}
               onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
               onCreateCandidate={createCandidateFromEntry}
@@ -1151,6 +1285,9 @@ export function ResearchWorkbench({
             refreshKnowledgeBase={knowledgeBase.refresh}
             onOpenEvidenceMaterial={openEvidenceMaterial}
             onOpenEvidenceCitation={openEvidenceCitation}
+            pendingDrafts={pendingDrafts}
+            setPendingDrafts={setPendingDrafts}
+            onLocateEntry={locateEntry}
             evidenceTarget={evidenceTarget}
             onCloseEvidence={() => setEvidenceTarget(null)}
           />
@@ -1166,6 +1303,23 @@ export function ResearchWorkbench({
           busy={busy}
           onSave={(draft) => void saveEntry(draft)}
           onCancel={() => setEditing(null)}
+        />
+      ) : null}
+
+      {catalog ? (
+        <DeliverDialog
+          open={deliverOpen}
+          onOpenChange={setDeliverOpen}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          refreshKnowledgeBase={knowledgeBase.refresh}
+          onMaterialCreated={handleMaterialCreated}
+          onGenerateDrafts={(material) => void generateDrafts(material)}
+          onArchived={setDeliverStatus}
+          focusTick={deliverOpen ? focusDropTick : 0}
+          entryMode={deliverMode}
+          onModeChange={setDeliverMode}
         />
       ) : null}
     </div>
@@ -1204,7 +1358,7 @@ function NavTree({
   selectedEntryId,
   deliverOpen,
   onOpenDeliver,
-  deliverPanel,
+  pendingDrafts,
 }: {
   catalog: ProjectKnowledgeBase;
   stats: ReturnType<typeof researchStats>;
@@ -1228,15 +1382,28 @@ function NavTree({
   candidateCount: number;
   selectedEntryId: string | null;
   deliverOpen: boolean;
-  onOpenDeliver: () => void;
-  deliverPanel: React.ReactNode;
+  onOpenDeliver: (trigger?: HTMLElement | null) => void;
+  pendingDrafts: readonly DraftKnowledgeEntry[];
 }) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const query = navQuery.trim();
+  const pendingDraftCountByMaterial = new Map<string, number>();
+  for (const draft of pendingDrafts) {
+    const key = draft.source.trim().toUpperCase();
+    if (!key) continue;
+    pendingDraftCountByMaterial.set(key, (pendingDraftCountByMaterial.get(key) ?? 0) + 1);
+  }
+  const pendingDraftMaterialIds = Array.from(pendingDraftCountByMaterial.keys());
   const pendingMaterialsCount = catalog.materials.filter((material) =>
-    isPendingMaterial(material),
+    isPendingMaterial(material, catalog, pendingDraftMaterialIds),
   ).length;
-  const materials = filterResearchMaterials(catalog.materials, materialFilter, navQuery);
+  const materials = filterResearchMaterials(
+    catalog.materials,
+    materialFilter,
+    navQuery,
+    catalog,
+    pendingDraftMaterialIds,
+  );
   const groups = groupResearchMaterials(materials);
   // Searching keeps every matching group expanded so hits stay visible.
   const effectiveCollapsed = query ? {} : collapsedGroups;
@@ -1251,7 +1418,11 @@ function NavTree({
     visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
   const visibleUnextractedIds = visibleMaterials
-    .filter((material) => !isMaterialExtracted(material, catalog))
+    .filter(
+      (material) =>
+        !isMaterialExtracted(material, catalog) &&
+        !pendingDraftCountByMaterial.has(material.materialId.trim().toUpperCase()),
+    )
     .map((material) => material.materialId)
     .filter(Boolean);
   const conflictsActive =
@@ -1295,7 +1466,7 @@ function NavTree({
               aria-expanded={deliverOpen}
               aria-controls="research-deliver-panel"
               title={RESEARCH_COPY.deliverOpen}
-              onClick={onOpenDeliver}
+              onClick={(event) => onOpenDeliver(event.currentTarget)}
               className={cn(
                 "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
                 focusRing(),
@@ -1308,7 +1479,6 @@ function NavTree({
         {catalog.materials.length > 0 ? (
           <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
         ) : null}
-        {deliverPanel}
         {catalog.materials.length > 0 ? (
           <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
             {[
@@ -1426,8 +1596,16 @@ function NavTree({
                     <ul id={listId} role="group" aria-label={group.type} className="grid gap-0.5 pl-2">
                       {group.materials.map((material) => {
                         const active = focusMaterialId === material.materialId && canvasMode === "research";
-                        const pending = isPendingMaterial(material);
+                        const draftPendingCount =
+                          pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
+                        const draftPending = draftPendingCount > 0;
+                        const pending = isPendingMaterial(material, catalog, pendingDraftMaterialIds);
                         const extracted = isMaterialExtracted(material, catalog);
+                        const extractionState = draftPending
+                          ? "draft-pending"
+                          : extracted
+                            ? "extracted"
+                            : "unextracted";
                         const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
                         return (
                           <li key={material.docId ?? material.materialId}>
@@ -1458,22 +1636,27 @@ function NavTree({
                                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                                     <Badge
                                       variant="outline"
-                                      data-extraction-state={extracted ? "extracted" : "unextracted"}
+                                      data-extraction-state={extractionState}
+                                      data-draft-pending-count={draftPending ? draftPendingCount : undefined}
                                       className={cn(
                                         "shrink-0",
-                                        extracted
-                                          ? "border-success/30 bg-success/10 text-success"
-                                          : "border-info/30 bg-info/10 text-info",
+                                        draftPending
+                                          ? "border-warning/30 bg-warning/10 text-warning"
+                                          : extracted
+                                            ? "border-success/30 bg-success/10 text-success"
+                                            : "border-info/30 bg-info/10 text-info",
                                       )}
                                     >
-                                      {extracted ? (
+                                      {extracted || draftPending ? (
                                         <Check className="size-3" aria-hidden="true" />
                                       ) : (
                                         <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
                                       )}
-                                      {extracted
-                                        ? RESEARCH_COPY.materialExtractedBadge
-                                        : RESEARCH_COPY.materialUnextractedBadge}
+                                      {draftPending
+                                        ? RESEARCH_COPY.materialDraftPendingBadge
+                                        : extracted
+                                          ? RESEARCH_COPY.materialExtractedBadge
+                                          : RESEARCH_COPY.materialUnextractedBadge}
                                     </Badge>
                                     {pending ? (
                                       <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
@@ -1609,6 +1792,7 @@ function StructuredCanvas({
   onStartCreateOpenQuestion,
   onStartEdit,
   onSelectEntryId,
+  onLocateEntry,
   onOpenEvidence,
   onGoDocsAnalysis,
   onCreateCandidate,
@@ -1644,6 +1828,7 @@ function StructuredCanvas({
   onStartCreateOpenQuestion: () => void;
   onStartEdit: (row: CanvasEntry) => void;
   onSelectEntryId: (entryId: string) => void;
+  onLocateEntry: (entryId: string) => void;
   onOpenEvidence: (row: CanvasEntry) => void;
   onGoDocsAnalysis: () => void;
   onCreateCandidate: (row: CanvasEntry) => void;
@@ -1652,7 +1837,7 @@ function StructuredCanvas({
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   query: string;
   onClearQuery: () => void;
-  onFocusDrop: (mode?: DeliverMode) => void;
+  onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
   topActions: React.ReactNode;
 }) {
   const domainTitle = focusMaterial
@@ -1662,6 +1847,7 @@ function StructuredCanvas({
       : RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain)?.title ?? RESEARCH_COPY.scopeAll;
   const trimmedQuery = query.trim();
   const activeDomainMeta = RESEARCH_DOMAINS.find((domain) => domain.key === activeDomain) ?? null;
+  const [expandedDeprecatedGroups, setExpandedDeprecatedGroups] = useState<Record<string, boolean>>({});
 
   const filters: { key: ChangeFilter; label: string }[] = [
     { key: "all", label: RESEARCH_COPY.filterAll },
@@ -1670,6 +1856,7 @@ function StructuredCanvas({
     { key: "revised", label: RESEARCH_COPY.filterRevised },
     { key: "conflict", label: RESEARCH_COPY.filterConflict },
     { key: "locked", label: RESEARCH_COPY.filterLocked },
+    { key: "deprecated", label: RESEARCH_COPY.filterDeprecated },
   ];
   const filterLabel = (label: string, count: number) => `${label}（${count}）`;
 
@@ -1803,7 +1990,7 @@ function StructuredCanvas({
                     type="button"
                     data-coldstart-entry={entry.key}
                     aria-label={entry.title}
-                    onClick={() => onFocusDrop(entry.mode)}
+                    onClick={(event) => onFocusDrop(entry.mode, event.currentTarget)}
                     className={cn(
                       "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
                       focusRing(),
@@ -1815,7 +2002,7 @@ function StructuredCanvas({
                 ))}
               </div>
               <div className="flex justify-center">
-                <Button type="button" size="sm" data-primary-deliver onClick={() => onFocusDrop()}>
+                <Button type="button" size="sm" data-primary-deliver onClick={(event) => onFocusDrop("text", event.currentTarget)}>
                   {RESEARCH_COPY.emptyDropCta}
                 </Button>
               </div>
@@ -1833,11 +2020,42 @@ function StructuredCanvas({
           )}
         </div>
       ) : view === "graph" ? (
-        <GraphView groups={groups} selectedEntryId={selectedEntryId} onSelectEntry={onSelectEntry} />
+        <GraphView
+          groups={groups}
+          changes={changes}
+          selectedEntryId={selectedEntryId}
+          onLocateEntry={onLocateEntry}
+        />
       ) : (
         <div className="grid min-w-0 grid-cols-1 gap-3">
           {groups.map((group) => {
             const isCollapsed = collapsed[group.key] ?? false;
+            const deprecatedRows = group.rows.filter((row) => row.entry.status === "已废弃");
+            const activeRows = group.rows.filter((row) => row.entry.status !== "已废弃");
+            const foldDeprecated = filter === "all" && !trimmedQuery && deprecatedRows.length > 0;
+            const deprecatedExpanded =
+              expandedDeprecatedGroups[group.key] === true ||
+              deprecatedRows.some((row) => row.entry.id === selectedEntryId);
+            const primaryRows = foldDeprecated ? activeRows : group.rows;
+            const renderCard = (row: CanvasEntry) => (
+              <li key={row.entry.id}>
+                <KnowledgeCard
+                  row={row}
+                  catalog={catalog}
+                  change={changes[row.entry.id] ?? null}
+                  diffEnabled={diffEnabled}
+                  selected={selectedEntryId === row.entry.id}
+                  onSelect={() => onSelectEntry(row)}
+                  onToggleLock={() => onToggleLock(row)}
+                  onArbitrate={(input) => onArbitrate(row, input)}
+                  onIgnore={() => onIgnore(row)}
+                  onEdit={() => onStartEdit(row)}
+                  onOpenEvidence={() => onOpenEvidence(row)}
+                  onGoDocsAnalysis={onGoDocsAnalysis}
+                  onCreateCandidate={() => onCreateCandidate(row)}
+                />
+              </li>
+            );
             return (
               <section key={group.key} data-group={group.key} data-surface="canvas" className="min-w-0 rounded-xl border border-surface-border bg-background p-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1868,27 +2086,48 @@ function StructuredCanvas({
                   )}
                 </div>
                 {!isCollapsed ? (
-                  <ul className="mt-3 grid gap-2">
-                    {group.rows.map((row) => (
-                      <li key={row.entry.id}>
-                        <KnowledgeCard
-                          row={row}
-                          catalog={catalog}
-                          change={changes[row.entry.id] ?? null}
-                          diffEnabled={diffEnabled}
-                          selected={selectedEntryId === row.entry.id}
-                          onSelect={() => onSelectEntry(row)}
-                          onToggleLock={() => onToggleLock(row)}
-                          onArbitrate={(input) => onArbitrate(row, input)}
-                          onIgnore={() => onIgnore(row)}
-                          onEdit={() => onStartEdit(row)}
-                          onOpenEvidence={() => onOpenEvidence(row)}
-                          onGoDocsAnalysis={onGoDocsAnalysis}
-                          onCreateCandidate={() => onCreateCandidate(row)}
-                        />
-                      </li>
-                    ))}
-                  </ul>
+                  <>
+                    {primaryRows.length > 0 ? (
+                      <ul className="mt-3 grid gap-2">{primaryRows.map(renderCard)}</ul>
+                    ) : null}
+                    {foldDeprecated ? (
+                      <div className={cn("grid gap-2", primaryRows.length > 0 && "mt-3")}>
+                        <button
+                          type="button"
+                          data-deprecated-fold={group.key}
+                          aria-expanded={deprecatedExpanded}
+                          aria-label={RESEARCH_COPY.deprecatedFoldLabel(deprecatedRows.length, deprecatedExpanded)}
+                          onClick={() =>
+                            setExpandedDeprecatedGroups((current) => ({
+                              ...current,
+                              [group.key]: !deprecatedExpanded,
+                            }))
+                          }
+                          className={cn(
+                            "flex w-fit items-center gap-1.5 rounded-md border border-dashed border-surface-border px-2.5 py-1.5 text-caption text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
+                            focusRing(),
+                          )}
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "size-3.5 shrink-0 transition-transform duration-150 motion-reduce:transition-none",
+                              !deprecatedExpanded && "-rotate-90",
+                            )}
+                            aria-hidden="true"
+                          />
+                          <span>{RESEARCH_COPY.deprecatedFold(deprecatedRows.length)}</span>
+                          <span className="font-medium text-foreground">
+                            {deprecatedExpanded ? RESEARCH_COPY.deprecatedFoldCollapse : RESEARCH_COPY.deprecatedFoldExpand}
+                          </span>
+                        </button>
+                        {deprecatedExpanded ? (
+                          <ul data-deprecated-rows={group.key} className="grid gap-2">
+                            {deprecatedRows.map(renderCard)}
+                          </ul>
+                        ) : null}
+                      </div>
+                    ) : null}
+                  </>
                 ) : null}
               </section>
             );
@@ -1899,14 +2138,26 @@ function StructuredCanvas({
   );
 }
 
+function graphStatusMeta(
+  entry: KnowledgeBaseEntry,
+  state: EntryReviewState,
+): { key: EntryReviewState | "pending"; label: string } {
+  if (state === "conflict") return { key: "conflict", label: RESEARCH_COPY.conflictBadge };
+  if (entry.status === "已废弃") return { key: "deprecated", label: RESEARCH_COPY.knowledgeDeprecatedBadge };
+  if (state === "confirmed") return { key: "confirmed", label: RESEARCH_COPY.lockedBadge };
+  return { key: "pending", label: RESEARCH_COPY.knowledgePendingBadge };
+}
+
 function GraphView({
   groups,
+  changes,
   selectedEntryId,
-  onSelectEntry,
+  onLocateEntry,
 }: {
   groups: EntryGroup[];
+  changes: Readonly<Record<string, EntryChangeInfo>>;
   selectedEntryId: string | null;
-  onSelectEntry: (row: CanvasEntry) => void;
+  onLocateEntry: (entryId: string) => void;
 }) {
   return (
     <div data-graph-view className="grid gap-3 rounded-xl border border-surface-border bg-page-canvas p-4">
@@ -1914,34 +2165,74 @@ function GraphView({
         <Workflow className="size-4" aria-hidden="true" />
         {RESEARCH_COPY.viewGraph}
       </div>
-      <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-4">
+      <div className="grid items-start gap-3 md:grid-cols-2 xl:grid-cols-3">
         {groups.map((group) => (
-          <section key={group.key} className="grid content-start gap-2 rounded-lg border border-surface-border bg-muted/20 p-2">
-            <h3 className="flex items-center gap-1.5 text-caption font-semibold">
-              <span className="font-mono text-muted-foreground">{group.domain.code}</span>
-              {group.domain.title}
+          <section
+            key={group.key}
+            data-graph-domain={group.domain.key}
+            className="grid content-start gap-2 rounded-lg border border-surface-border bg-background p-2.5"
+          >
+            <h3 className="flex min-w-0 items-center justify-between gap-2 text-label font-semibold">
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className="shrink-0 font-mono text-caption text-muted-foreground">{group.domain.code}</span>
+                <span className="min-w-0 break-words">{group.domain.title}</span>
+              </span>
+              <Badge variant="outline" data-graph-domain-count={group.domain.key} className="shrink-0 tabular-nums">
+                {RESEARCH_COPY.expandedCount(group.rows.length)}
+              </Badge>
             </h3>
             <ul className="grid gap-1.5">
-              {group.rows.map((row) => (
-                <li key={row.entry.id}>
-                  <button
-                    type="button"
-                    data-graph-node={row.entry.id}
-                    aria-pressed={selectedEntryId === row.entry.id}
-                    onClick={() => onSelectEntry(row)}
-                    className={cn(
-                      "flex w-full min-w-0 items-center gap-1.5 rounded-md border px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
-                      focusRing(),
-                      selectedEntryId === row.entry.id
-                        ? "border-primary/60 border-l-2 border-l-primary bg-primary/10 font-medium text-primary"
-                        : "border-surface-border bg-surface",
-                    )}
-                  >
-                    <span className="shrink-0 font-mono text-muted-foreground">{row.entry.id}</span>
-                    <span className="min-w-0 flex-1 truncate">{row.entry.title}</span>
-                  </button>
-                </li>
-              ))}
+              {group.rows.map((row) => {
+                const state = entryReviewState(row.entry, changes[row.entry.id] ?? null);
+                const status = graphStatusMeta(row.entry, state);
+                const changeLabel = reviewStateLabel(state);
+                const selected = selectedEntryId === row.entry.id;
+                return (
+                  <li key={row.entry.id}>
+                    <button
+                      type="button"
+                      data-graph-node={row.entry.id}
+                      data-graph-status={status.key}
+                      aria-pressed={selected}
+                      onClick={() => onLocateEntry(row.entry.id)}
+                      className={cn(
+                        "grid w-full min-w-0 gap-1.5 rounded-md border px-2 py-2 text-left transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
+                        focusRing(),
+                        selected
+                          ? "border-primary/60 border-l-2 border-l-primary bg-primary/10 text-primary"
+                          : "border-surface-border bg-surface hover:bg-muted/30",
+                        status.key === "deprecated" && !selected && "opacity-70",
+                      )}
+                    >
+                      <span className="flex min-w-0 items-start gap-1.5">
+                        <span className="shrink-0 font-mono text-caption text-muted-foreground">{row.entry.id}</span>
+                        <span className={cn("min-w-0 break-words text-caption", selected ? "font-medium" : "font-medium text-foreground")}>
+                          {row.entry.title}
+                        </span>
+                      </span>
+                      <span className="flex flex-wrap items-center gap-1">
+                        <Badge
+                          variant="outline"
+                          data-graph-status-badge={status.key}
+                          className={cn(
+                            "shrink-0 text-caption",
+                            status.key === "pending" && "border-warning/50 bg-warning/10 text-foreground",
+                            status.key === "conflict" && "border-warning/60 bg-warning/15 text-foreground",
+                            status.key === "deprecated" && "text-muted-foreground",
+                          )}
+                        >
+                          {status.label}
+                        </Badge>
+                        {changeLabel && status.key !== "conflict" ? (
+                          <Badge variant="secondary" data-graph-change-badge={state} className="shrink-0 text-caption">
+                            {changeLabel}
+                          </Badge>
+                        ) : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         ))}
@@ -2027,11 +2318,21 @@ function KnowledgeCard({
   const categoryCode = domain.code === "OQ" ? "RULE" : domain.code;
   const reviewLabel = reviewStateLabel(review);
   const [detailsOpen, setDetailsOpen] = useState(false);
+  const cardRef = useRef<HTMLElement>(null);
   const collapsible = shouldCollapseEntryBody(entry, domain.key);
   const showBody = !collapsible || detailsOpen;
 
+  useEffect(() => {
+    if (!selected) return;
+    const node = cardRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [selected]);
+
   return (
     <article
+      ref={cardRef}
       data-entry={entry.id}
       data-kind={kind}
       data-review-state={review}
@@ -2150,42 +2451,45 @@ function KnowledgeCard({
             <p data-conflict-degraded className="text-caption text-muted-foreground">
               {RESEARCH_COPY.conflictOldMissing}
             </p>
-          ) : null}
-          <ConflictDiffColumns diff={conflictDiff} />
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              type="button"
-              size="xs"
-              data-arbitrate="adopt_new"
-              onClick={() =>
-                onArbitrate({
-                  decision: RESEARCH_COPY.conflictAdoptNew,
-                  decisionCode: "adopt_new",
-                  entry: entryToDraft(entry),
-                })
-              }
-            >
-              <Check aria-hidden="true" />
-              {RESEARCH_COPY.conflictAdoptNew}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-arbitrate="keep_existing"
-              onClick={() =>
-                onArbitrate({
-                  decision: RESEARCH_COPY.conflictKeepExisting,
-                  decisionCode: "keep_existing",
-                })
-              }
-            >
-              {RESEARCH_COPY.conflictKeepExisting}
-            </Button>
-            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>
-              {RESEARCH_COPY.conflictMerge}
-            </Button>
-          </div>
+          ) : (
+            <>
+              <ConflictDiffColumns diff={conflictDiff} />
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  data-arbitrate="adopt_new"
+                  onClick={() =>
+                    onArbitrate({
+                      decision: RESEARCH_COPY.conflictAdoptNew,
+                      decisionCode: "adopt_new",
+                      entry: entryToDraft(entry),
+                    })
+                  }
+                >
+                  <Check aria-hidden="true" />
+                  {RESEARCH_COPY.conflictAdoptNew}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-arbitrate="keep_existing"
+                  onClick={() =>
+                    onArbitrate({
+                      decision: RESEARCH_COPY.conflictKeepExisting,
+                      decisionCode: "keep_existing",
+                    })
+                  }
+                >
+                  {RESEARCH_COPY.conflictKeepExisting}
+                </Button>
+                <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>
+                  {RESEARCH_COPY.conflictMerge}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
 
@@ -2357,6 +2661,9 @@ interface EvidencePanelProps {
     options?: { quote?: string; start?: number; end?: number; label?: string },
   ) => void;
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
+  pendingDrafts: DraftKnowledgeEntry[];
+  setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
+  onLocateEntry: (entryId: string) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
 }
@@ -2374,6 +2681,9 @@ function EvidencePanel({
   refreshKnowledgeBase,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
+  pendingDrafts,
+  setPendingDrafts,
+  onLocateEntry,
   evidenceTarget,
   onCloseEvidence,
 }: EvidencePanelProps) {
@@ -2421,6 +2731,7 @@ function EvidencePanel({
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
       </div>
       <AssistantPanel
+        key={projectId}
         wsId={wsId}
         projectId={projectId}
         catalog={catalog}
@@ -2434,6 +2745,9 @@ function EvidencePanel({
         onMaterialCreated={onMaterialCreated}
         onOpenEvidenceMaterial={onOpenEvidenceMaterial}
         onOpenEvidenceCitation={onOpenEvidenceCitation}
+        pendingDrafts={pendingDrafts}
+        setPendingDrafts={setPendingDrafts}
+        onLocateEntry={onLocateEntry}
       />
       {evidenceTarget ? (
         <EvidenceDrawer
@@ -2752,6 +3066,8 @@ type ConversationTurn =
   | { id: string; role: "agent"; kind: "drafts"; draftIds: string[]; notice: string }
   | { id: string; role: "agent"; kind: "gaps"; questions: GapQuestion[]; notice: string };
 
+type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
+
 function AssistantPanel({
   wsId,
   projectId,
@@ -2766,6 +3082,9 @@ function AssistantPanel({
   onMaterialCreated,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
+  pendingDrafts,
+  setPendingDrafts,
+  onLocateEntry,
 }: {
   wsId: string;
   projectId: string;
@@ -2783,10 +3102,25 @@ function AssistantPanel({
     options?: { quote?: string; start?: number; end?: number; label?: string },
   ) => void;
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
+  pendingDrafts: DraftKnowledgeEntry[];
+  setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
+  onLocateEntry: (entryId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const createDoc = useCreateDoc();
-  const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const [turns, setTurns] = useState<ConversationTurn[]>(() =>
+    pendingDrafts.length > 0
+      ? [
+          {
+            id: "restored-drafts",
+            role: "agent",
+            kind: "drafts",
+            draftIds: pendingDrafts.map((draft) => draft.id),
+            notice: RESEARCH_COPY.draftCardRestoredNotice,
+          },
+        ]
+      : [],
+  );
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
@@ -2794,7 +3128,6 @@ function AssistantPanel({
   const [composerDragActive, setComposerDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
-  const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>([]);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -2802,6 +3135,7 @@ function AssistantPanel({
   const [adoptingDraftId, setAdoptingDraftId] = useState<string | null>(null);
   const [batchAdopting, setBatchAdopting] = useState(false);
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+  const [draftOutcomes, setDraftOutcomes] = useState<Record<string, DraftOutcome>>({});
   const [draftConflictBusy, setDraftConflictBusy] = useState<string | null>(null);
   const [draftConflictErrors, setDraftConflictErrors] = useState<Record<string, string>>({});
   const [gapNotice, setGapNotice] = useState<string | null>(null);
@@ -2820,7 +3154,7 @@ function AssistantPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const idSeqRef = useRef(0);
-  const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>([]);
+  const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>(pendingDrafts);
   useEffect(() => {
     pendingDraftsRef.current = pendingDrafts;
   }, [pendingDrafts]);
@@ -2857,7 +3191,11 @@ function AssistantPanel({
           : RESEARCH_COPY.contextGlobal;
 
   const appendNotice = (text: string) => {
-    setTurns((current) => [...current, { id: nextId("notice"), role: "agent", kind: "notice", text }]);
+    setTurns((current) => {
+      const last = current[current.length - 1];
+      if (last && "kind" in last && last.kind === "notice" && last.text === text) return current;
+      return [...current, { id: nextId("notice"), role: "agent", kind: "notice", text }];
+    });
   };
 
   const replaceTurn = (turnId: string, replacement: ConversationTurn[]) => {
@@ -3246,6 +3584,16 @@ function AssistantPanel({
       appendNotice(RESEARCH_COPY.agentFriendlyNoSelection);
       return;
     }
+    const scopeIds = new Set(
+      resolvedContext.materialIds.map((id) => id.trim().toUpperCase()),
+    );
+    const pendingCount = pendingDrafts.filter((draft) =>
+      scopeIds.has(draft.source.trim().toUpperCase()),
+    ).length;
+    if (pendingCount > 0) {
+      appendNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
+      return;
+    }
     const scopedMaterials = resolvedContext.materialIds
       .map((id) => materialsByKey.get(id))
       .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
@@ -3276,10 +3624,26 @@ function AssistantPanel({
       return;
     }
     const unextractedAll = catalog.materials.filter((material) => !isMaterialExtracted(material, catalog));
-    const unextracted = unextractedAll
+    const pendingDraftMaterialIds = new Set(
+      pendingDrafts.map((draft) => draft.source.trim().toUpperCase()).filter(Boolean),
+    );
+    const unextractedIds = new Set(
+      unextractedAll.map((material) => material.materialId.trim().toUpperCase()),
+    );
+    const pendingInScope = pendingDrafts.filter((draft) =>
+      unextractedIds.has(draft.source.trim().toUpperCase()),
+    ).length;
+    const withoutPending = unextractedAll.filter(
+      (material) => !pendingDraftMaterialIds.has(material.materialId.trim().toUpperCase()),
+    );
+    const unextracted = withoutPending
       .filter((material) => material.searchableText.trim().length > 0)
       .map((material) => material.materialId);
     if (unextracted.length === 0) {
+      if (pendingInScope > 0) {
+        appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
+        return;
+      }
       appendNotice(
         unextractedAll.length > 0
           ? RESEARCH_COPY.assistantDraftNoSearchableText
@@ -3287,6 +3651,7 @@ function AssistantPanel({
       );
       return;
     }
+    if (pendingInScope > 0) appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
     void executeRequest(
       {
         intent: "extract_drafts",
@@ -3358,8 +3723,13 @@ function AssistantPanel({
     if (editingDraftId && remove.has(editingDraftId)) setEditingDraftId(null);
   };
 
+  const recordDraftOutcome = (draftId: string, outcome: DraftOutcome) => {
+    setDraftOutcomes((current) => ({ ...current, [draftId]: outcome }));
+  };
+
   const deleteDraft = (draftId: string) => {
     removePendingDrafts([draftId]);
+    recordDraftOutcome(draftId, { kind: "ignored" });
     setDraftErrors((current) => {
       const next = { ...current };
       delete next[draftId];
@@ -3417,6 +3787,7 @@ function AssistantPanel({
         message: `助手整理素材 ${draft.source} 写入知识草稿`,
       });
       removePendingDrafts([draft.id]);
+      recordDraftOutcome(draft.id, { kind: "written", entryId: draft.id });
       setDraftErrors((current) => {
         const next = { ...current };
         delete next[draft.id];
@@ -3500,6 +3871,11 @@ function AssistantPanel({
       }
       if (writtenIds.length > 0) {
         removePendingDrafts(writtenIds);
+        setDraftOutcomes((current) => {
+          const next = { ...current };
+          for (const id of writtenIds) next[id] = { kind: "written", entryId: id };
+          return next;
+        });
         setDraftNotice(RESEARCH_COPY.assistantDraftBatchAdopted(writtenIds.length));
         refreshKnowledgeBase();
       }
@@ -3584,6 +3960,7 @@ function AssistantPanel({
         message: `裁决知识草稿冲突 ${existing.id}：${decision}`,
       });
       removePendingDrafts([draft.id]);
+      recordDraftOutcome(draft.id, { kind: "written", entryId: existing.id });
       setDraftNotice(RESEARCH_COPY.assistantDraftConflictResolved(decision, existing.id));
       refreshKnowledgeBase();
     } catch (failure) {
@@ -3882,7 +4259,38 @@ function AssistantPanel({
         : RESEARCH_COPY.assistantCitationKnowledge;
 
   const renderDraftsCard = (turn: Extract<ConversationTurn, { kind: "drafts" }>) => {
-    const items = pendingDrafts.filter((draft) => turn.draftIds.includes(draft.id));
+    const catalogEntryIds = new Map<string, string>();
+    for (const category of catalog.knowledge) {
+      for (const entry of category.entries) {
+        catalogEntryIds.set(entry.id.trim().toUpperCase(), entry.id);
+      }
+    }
+    const items = pendingDrafts.filter(
+      (draft) =>
+        turn.draftIds.includes(draft.id) &&
+        !catalogEntryIds.has(draft.id.trim().toUpperCase()),
+    );
+    const writtenIds: string[] = [];
+    const ignoredIds: string[] = [];
+    const seenWritten = new Set<string>();
+    for (const id of turn.draftIds) {
+      const outcome = draftOutcomes[id];
+      if (outcome?.kind === "ignored") {
+        ignoredIds.push(id);
+        continue;
+      }
+      const resolvedId =
+        outcome?.kind === "written"
+          ? outcome.entryId
+          : catalogEntryIds.get(id.trim().toUpperCase());
+      if (!resolvedId) continue;
+      const key = resolvedId.trim().toUpperCase();
+      if (seenWritten.has(key)) continue;
+      seenWritten.add(key);
+      writtenIds.push(resolvedId);
+    }
+    const hasResults = writtenIds.length > 0 || ignoredIds.length > 0;
+    if (items.length === 0 && !hasResults && !turn.notice) return null;
     const groups = catalog.knowledge
       .map((category) => ({
         category,
@@ -3890,6 +4298,12 @@ function AssistantPanel({
       }))
       .filter((group) => group.items.length > 0);
     const draftBusy = adoptingDraftId !== null || batchAdopting || draftConflictBusy !== null;
+    const title =
+      items.length > 0
+        ? RESEARCH_COPY.draftCardTitle(items.length)
+        : hasResults
+          ? RESEARCH_COPY.draftCardResultTitle(writtenIds.length, ignoredIds.length)
+          : RESEARCH_COPY.draftCardTitle(0);
     return (
       <article
         key={turn.id}
@@ -3898,7 +4312,7 @@ function AssistantPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-            {RESEARCH_COPY.draftCardTitle(items.length)}
+            {title}
           </h4>
           {items.length > 0 ? (
             <Button
@@ -3925,11 +4339,56 @@ function AssistantPanel({
             </Button>
           ) : null}
         </div>
-        {items.length === 0 ? (
-          <p role="status" className="text-caption text-muted-foreground">
-            {turn.notice || RESEARCH_COPY.draftCardEmpty}
+        {turn.notice && (items.length > 0 || !hasResults) ? (
+          <p role="status" data-draft-restored-notice className="text-caption text-muted-foreground">
+            {turn.notice}
           </p>
-        ) : (
+        ) : null}
+        {hasResults ? (
+          <div
+            data-draft-results
+            role="status"
+            className="grid gap-1 rounded-md border bg-muted/20 p-2 text-caption"
+          >
+            {writtenIds.length > 0 ? (
+              <p className="flex flex-wrap items-center gap-1">
+                <span className="text-muted-foreground">
+                  {RESEARCH_COPY.draftCardWrittenPrefix(writtenIds.length)}
+                </span>
+                {writtenIds.map((entryId, index) => (
+                  <span key={entryId} className="inline-flex items-center gap-1">
+                    {index > 0 ? (
+                      <span className="text-muted-foreground" aria-hidden="true">
+                        {RESEARCH_COPY.draftCardIdSeparator}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      data-draft-result-entry={entryId}
+                      title={RESEARCH_COPY.draftCardResultLocateHint}
+                      onClick={() => onLocateEntry(entryId)}
+                      className={cn(
+                        "rounded-sm font-mono text-primary hover:underline",
+                        focusRing(),
+                      )}
+                    >
+                      {entryId}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            ) : null}
+            {ignoredIds.length > 0 ? (
+              <p data-draft-ignored className="break-words text-muted-foreground">
+                {`${RESEARCH_COPY.draftCardIgnoredPrefix(ignoredIds.length)}${ignoredIds.join("、")}`}
+              </p>
+            ) : null}
+            {writtenIds.length > 0 ? (
+              <p className="text-muted-foreground">{RESEARCH_COPY.draftCardResultLocateHint}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {items.length > 0 ? (
           groups.map(({ category, items: groupItems }) => (
             <section key={category.key} data-draft-group={category.key} className="grid gap-1.5">
               <h5 className="flex items-center gap-1.5 text-caption font-semibold">
@@ -4125,7 +4584,7 @@ function AssistantPanel({
               </ul>
             </section>
           ))
-        )}
+        ) : null}
       </article>
     );
   };
@@ -4521,13 +4980,37 @@ function AssistantPanel({
           </section>
         ) : null}
         <div role="group" aria-label={RESEARCH_COPY.agentChipsLabel} className="flex flex-wrap gap-1.5">
-          <Button type="button" size="xs" variant="outline" data-agent-chip="extract_selected" onClick={sendExtractSelectedChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="extract_selected"
+            onClick={sendExtractSelectedChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipExtractSelected}
           </Button>
-          <Button type="button" size="xs" variant="outline" data-agent-chip="extract_unextracted" onClick={sendExtractUnextractedChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="extract_unextracted"
+            onClick={sendExtractUnextractedChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipExtractUnextracted}
           </Button>
-          <Button type="button" size="xs" variant="outline" data-agent-chip="gap_scan" onClick={sendGapChip} disabled={sending}>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-chip="gap_scan"
+            onClick={sendGapChip}
+            disabled={sending || catalog.materials.length === 0}
+            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
+          >
             {RESEARCH_COPY.chipGapScan}
           </Button>
           <Button type="button" size="xs" variant="outline" data-agent-chip="ask" onClick={focusAskInput}>
@@ -4832,23 +5315,29 @@ function StagedFiles({
   );
 }
 
-function DropBox({
+function DeliverDialog({
+  open,
+  onOpenChange,
   wsId,
   projectId,
   catalog,
   refreshKnowledgeBase,
   onMaterialCreated,
   onGenerateDrafts,
+  onArchived,
   focusTick,
   entryMode,
   onModeChange,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   wsId: string;
   projectId: string;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
   onGenerateDrafts: (material: DraftMaterialInput) => void;
+  onArchived: (message: string) => void;
   focusTick: number;
   entryMode: DeliverMode;
   onModeChange: (mode: DeliverMode) => void;
@@ -4860,10 +5349,19 @@ function DropBox({
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emptyError, setEmptyError] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
+
+  const requestClose = () => {
+    if (sending) return;
+    onOpenChange(false);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && sending) return;
+    onOpenChange(next);
+  };
 
   useEffect(() => {
     const textarea = noteRef.current;
@@ -4872,17 +5370,17 @@ function DropBox({
     if (textarea.scrollHeight > 0) {
       textarea.style.height = `${Math.min(textarea.scrollHeight, 176)}px`;
     }
-  }, [note]);
+  }, [note, open]);
 
   useEffect(() => {
-    if (focusTick <= 0) return;
+    if (!open || focusTick <= 0) return;
     if (modeRef.current === "file") {
       document.getElementById("research-drop-attachment")?.focus();
       return;
     }
     noteRef.current?.scrollIntoView?.({ block: "center" });
     noteRef.current?.focus();
-  }, [focusTick]);
+  }, [focusTick, open]);
 
   const addFiles = (incoming: File[]) => {
     if (incoming.length === 0) return;
@@ -4890,7 +5388,6 @@ function DropBox({
     setFiles((current) => [...current, ...incoming]);
     setEmptyError(false);
     setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
-    setDone(null);
   };
 
   const removeFile = (index: number) => {
@@ -4912,7 +5409,6 @@ function DropBox({
     setSending(true);
     setError(null);
     setEmptyError(false);
-    setDone(null);
     try {
       const archived = await archiveMaterial({
         catalog,
@@ -4922,13 +5418,14 @@ function DropBox({
       });
       setNote("");
       setFiles([]);
-      setDone(
+      refreshKnowledgeBase();
+      onMaterialCreated(archived.materialId);
+      onArchived(
         archived.searchableText
           ? RESEARCH_COPY.dropDone(archived.materialId)
           : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
-      refreshKnowledgeBase();
-      onMaterialCreated(archived.materialId);
+      onOpenChange(false);
       if (archived.searchableText) {
         onGenerateDrafts({ materialId: archived.materialId, searchableText: archived.searchableText, relatedRequirements: [] });
       }
@@ -4940,29 +5437,58 @@ function DropBox({
   };
 
   return (
-    <form
-      onSubmit={submit}
-      aria-label={RESEARCH_COPY.dropTitle}
-      className={cn(
-        "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
-        dragActive && "bg-primary/5 ring-1 ring-primary/40",
-      )}
-      onDragOver={(event) => {
-        if (!event.dataTransfer?.types?.includes("Files")) return;
-        event.preventDefault();
-        setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setDragActive(false);
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        setDragActive(false);
-        if (sending) return;
-        addFiles(Array.from(event.dataTransfer?.files ?? []));
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        id="research-deliver-panel"
+        data-deliver-dialog
+        showCloseButton={false}
+        initialFocus={() =>
+          modeRef.current === "file" ? document.getElementById("research-drop-attachment") : noteRef.current
+        }
+        className="min-w-0 grid-cols-1 gap-3 sm:max-w-[480px]"
+      >
+        <DialogHeader className="min-w-0 gap-0">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <DialogTitle className="min-w-0 flex-1 break-words text-caption font-semibold">
+              {RESEARCH_COPY.dropTitle}
+            </DialogTitle>
+            <button
+              type="button"
+              aria-label={RESEARCH_COPY.deliverClose}
+              onClick={requestClose}
+              disabled={sending}
+              className={cn(
+                "shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                focusRing(),
+              )}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </DialogHeader>
+        <form
+          onSubmit={submit}
+          aria-label={RESEARCH_COPY.dropTitle}
+          className={cn(
+            "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
+            dragActive && "bg-primary/5 ring-1 ring-primary/40",
+          )}
+          onDragOver={(event) => {
+            if (!event.dataTransfer?.types?.includes("Files")) return;
+            event.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDragActive(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragActive(false);
+            if (sending) return;
+            addFiles(Array.from(event.dataTransfer?.files ?? []));
+          }}
+        >
       <div
         role="group"
         aria-label={RESEARCH_COPY.dropModeLabel}
@@ -5038,15 +5564,26 @@ function DropBox({
           />
         ) : null}
         <StagedFiles files={files} onRemove={removeFile} disabled={sending} />
-        <Button type="submit" size="xs" className="ml-auto shrink-0" disabled={sending}>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="ml-auto shrink-0"
+          disabled={sending}
+          onClick={requestClose}
+        >
+          {RESEARCH_COPY.materialCancelEdit}
+        </Button>
+        <Button type="submit" size="xs" className="shrink-0" disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
-      {done ? <p role="status" className="min-w-0 break-words rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
       <span className="sr-only">{wsId} {projectId}</span>
-    </form>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

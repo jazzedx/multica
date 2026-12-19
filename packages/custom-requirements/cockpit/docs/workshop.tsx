@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { docDetailOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
@@ -53,6 +53,14 @@ import {
   type WorkshopSource,
   type WorkshopTemplateKey,
 } from "./workshop-model";
+import {
+  buildWorkshopCapsules,
+  buildWorkshopSteps,
+  type WorkshopEntryRequest,
+  type WorkshopFlowStep,
+  type WorkshopSessionSeed,
+  type WorkshopWorkspaceSnapshot,
+} from "./workshop-workspace-model";
 
 export interface WorkshopZoneProps {
   wsId: string;
@@ -66,9 +74,15 @@ export interface WorkshopZoneProps {
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
+  /** Restores a previously opened workshop session when the workspace remounts. */
+  initialSession?: WorkshopSessionSeed | null;
+  /** Entry context from the library "让 AI 生成一份" action. */
+  entryRequest?: WorkshopEntryRequest | null;
+  /** Reports live workshop state for the shared right rail header and panels. */
+  onWorkspaceStateChange?: (snapshot: WorkshopWorkspaceSnapshot) => void;
 }
 
-type WorkshopStep = "params" | "outline" | "body" | "review";
+type WorkshopStep = WorkshopFlowStep;
 
 const EMPTY_CONTRACTS: readonly ContractRecord[] = [];
 
@@ -398,30 +412,43 @@ export function WorkshopZone({
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
+  initialSession,
+  entryRequest,
+  onWorkspaceStateChange,
 }: WorkshopZoneProps) {
   const createDoc = useCreateDoc();
   const projectName = catalog.projectName || project.title;
   const requirementOptions =
     projectRequirements && projectRequirements.length > 0 ? projectRequirements : requirements;
   const contractList = contracts ?? EMPTY_CONTRACTS;
-  const [templateKey, setTemplateKey] = useState<WorkshopTemplateKey>("progress_report");
+  const initialTemplateKey = initialSession?.templateKey ?? "progress_report";
+  const [templateKey, setTemplateKey] = useState<WorkshopTemplateKey>(initialTemplateKey);
   const [params, setParams] = useState<WorkshopParams>(() =>
-    defaultWorkshopParams("progress_report"),
+    initialSession?.params ?? defaultWorkshopParams(initialTemplateKey),
   );
-  const [step, setStep] = useState<WorkshopStep>("params");
-  const [outline, setOutline] = useState("");
-  const [body, setBody] = useState("");
+  const [step, setStep] = useState<WorkshopStep>(initialSession?.step ?? "params");
+  const [outline, setOutline] = useState(() => initialSession?.outline ?? "");
+  const [body, setBody] = useState(() => initialSession?.body ?? "");
   const [title, setTitle] = useState(() =>
-    workshopDocTitle(workshopTemplate("progress_report"), project.title),
+    initialSession?.title ??
+    workshopDocTitle(workshopTemplate(initialTemplateKey), projectName),
   );
   const [busy, setBusy] = useState<"outline" | "body" | null>(null);
   const [assistantNotice, setAssistantNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [selectedDocId, setSelectedDocId] = useState<string | null>(
+    initialSession?.selectedDocId ?? null,
+  );
   const [panel, setPanel] = useState<"workshop" | "architecture" | "variants">("workshop");
   const [snapshots, setSnapshots] = useState<WorkshopDocSnapshot[]>([]);
+  const [seedCategory, setSeedCategory] = useState<string | null>(
+    initialSession?.seedCategory ?? null,
+  );
+  const [seedRequirementId, setSeedRequirementId] = useState<string | null>(
+    initialSession?.seedRequirementId ?? null,
+  );
 
   const template = workshopTemplate(templateKey);
   const assemblyInput = useMemo(
@@ -449,6 +476,106 @@ export function WorkshopZone({
     });
   };
   const existingDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
+  const selectedDetail = useQuery({
+    ...docDetailOptions(wsId, selectedDocId ?? ""),
+    enabled: Boolean(selectedDocId),
+  });
+  const selectedMeta = useMemo(
+    () =>
+      selectedDocId && selectedDetail.data
+        ? parseWorkshopDocMeta(selectedDetail.data.content)
+        : null,
+    [selectedDocId, selectedDetail.data],
+  );
+  const catalogDocTitle = selectedDocId
+    ? (catalog.stageDocs.find((doc) => doc.docId === selectedDocId)?.docTitle ?? null)
+    : null;
+  const selectedDocTitle = selectedDetail.data?.title ?? catalogDocTitle;
+  const headerTitle = selectedDocId ? (selectedDocTitle ?? title) : title;
+
+  const workspaceSnapshot = useMemo<WorkshopWorkspaceSnapshot>(() => {
+    const docStatus = selectedMeta?.status ?? null;
+    return {
+      panel,
+      templateKey,
+      templateLabel: template.label,
+      title: headerTitle,
+      step,
+      selectedDocId,
+      docStatus,
+      revision: selectedDetail.data?.revision ?? null,
+      outline,
+      body,
+      params,
+      context,
+      meta: selectedMeta,
+      docContent: selectedDetail.data?.content ?? null,
+      docLoading: Boolean(selectedDocId) && selectedDetail.isLoading,
+      docError: Boolean(selectedDocId) && selectedDetail.isError,
+      docTitle: selectedDocTitle,
+      steps: buildWorkshopSteps({ step, docStatus }),
+      capsules: buildWorkshopCapsules({ params, context, meta: selectedMeta }),
+      seedCategory,
+      seedRequirementId,
+    };
+  }, [
+    panel,
+    templateKey,
+    template.label,
+    headerTitle,
+    step,
+    selectedDocId,
+    selectedMeta,
+    selectedDetail.data,
+    selectedDetail.isLoading,
+    selectedDetail.isError,
+    selectedDocTitle,
+    outline,
+    body,
+    params,
+    context,
+    seedCategory,
+    seedRequirementId,
+  ]);
+  useEffect(() => {
+    onWorkspaceStateChange?.(workspaceSnapshot);
+  }, [workspaceSnapshot, onWorkspaceStateChange]);
+
+  const lastEntryNonceRef = useRef<number | null>(null);
+  useEffect(() => {
+    if (!entryRequest || lastEntryNonceRef.current === entryRequest.nonce) return;
+    lastEntryNonceRef.current = entryRequest.nonce;
+    setPanel("workshop");
+    if (entryRequest.docId) {
+      setSelectedDocId(entryRequest.docId);
+      setStep("review");
+      setAssistantNotice(null);
+      setError(null);
+      setNotice(null);
+      return;
+    }
+    setSelectedDocId(null);
+    setStep("params");
+    setOutline("");
+    setBody("");
+    setSnapshots([]);
+    setAssistantNotice(null);
+    setError(null);
+    setNotice(null);
+    const nextRequirement =
+      entryRequest.requirementId &&
+      requirementOptions.some((row) => row.id === entryRequest.requirementId)
+        ? entryRequest.requirementId
+        : null;
+    setSeedCategory(entryRequest.stageCategory ?? null);
+    setSeedRequirementId(nextRequirement);
+    setParams(
+      defaultWorkshopParams(templateKey, {
+        relatedRequirements: nextRequirement ? [nextRequirement] : [],
+      }),
+    );
+    setTitle(workshopDocTitle(template, projectName));
+  }, [entryRequest, requirementOptions, template, templateKey, projectName]);
 
   const selectTemplate = (key: WorkshopTemplateKey) => {
     setTemplateKey(key);
@@ -718,20 +845,113 @@ export function WorkshopZone({
     );
   }
 
+  const capsuleScopeLabel =
+    workspaceSnapshot.capsules.redaction === "external_confirmed"
+      ? DOCS_COPY.workshop.capsuleScopeExternalConfirmed
+      : workspaceSnapshot.capsules.redaction === "external_unconfirmed"
+        ? DOCS_COPY.workshop.capsuleScopeExternalPending
+        : DOCS_COPY.workshop.capsuleScopeInternal;
+
   return (
     <div data-workshop className="grid min-h-0 gap-4">
       {viewSwitch}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.workshop.title}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.workshop.hint}</p>
+      <header data-workshop-header className="grid gap-3 rounded-xl border bg-card p-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.workshop}</p>
+            <h2
+              data-workshop-title
+              className="mt-0.5 break-words font-heading text-title-sm font-semibold"
+            >
+              {headerTitle}
+            </h2>
+            <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.workshop.hint}</p>
+            {seedCategory ? (
+              <p data-workshop-seed-category className="mt-1 text-caption text-muted-foreground">
+                {DOCS_COPY.workshop.seedCategory(seedCategory)}
+              </p>
+            ) : null}
+          </div>
+          {selectedDocId ? (
+            <Button type="button" size="sm" variant="outline" onClick={startNew}>
+              {DOCS_COPY.workshop.backToNew}
+            </Button>
+          ) : null}
         </div>
-        {selectedDocId ? (
-          <Button type="button" size="sm" variant="outline" onClick={startNew}>
-            {DOCS_COPY.workshop.backToNew}
-          </Button>
-        ) : null}
-      </div>
+
+        <ol
+          role="list"
+          aria-label={DOCS_COPY.workshop.stepsLabel}
+          data-workshop-steps
+          className="grid gap-1.5 sm:grid-cols-4"
+        >
+          {workspaceSnapshot.steps.map((item, index) => (
+            <li
+              key={item.key}
+              role="listitem"
+              data-workshop-step={item.key}
+              data-step-state={item.state}
+              aria-current={item.state === "now" ? "step" : undefined}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-1.5 text-caption",
+                item.state === "now"
+                  ? "border-primary/40 bg-primary/5 text-foreground"
+                  : item.state === "done"
+                    ? "bg-muted/20 text-foreground"
+                    : "text-muted-foreground",
+              )}
+            >
+              <span className="grid size-5 shrink-0 place-items-center rounded-full border text-caption font-medium tabular-nums">
+                {index + 1}
+              </span>
+              <span className="min-w-0 flex-1 break-words text-label font-medium">
+                {DOCS_COPY.workshop.stepLabels[item.key]}
+              </span>
+              <span className="shrink-0 text-caption text-muted-foreground">
+                {DOCS_COPY.workshop.stepStates[item.state]}
+              </span>
+            </li>
+          ))}
+        </ol>
+
+        <div
+          role="group"
+          aria-label={DOCS_COPY.workshop.capsulesLabel}
+          data-workshop-capsules
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          <span data-workshop-capsule="audience">
+            <Badge variant="outline">
+              {DOCS_COPY.workshop.capsuleAudience(
+                workspaceSnapshot.capsules.audience || DOCS_COPY.workshop.capsuleEmpty,
+              )}
+            </Badge>
+          </span>
+          <span data-workshop-capsule="purpose">
+            <Badge variant="outline">
+              {DOCS_COPY.workshop.capsulePurpose(
+                workspaceSnapshot.capsules.purpose || DOCS_COPY.workshop.capsuleEmpty,
+              )}
+            </Badge>
+          </span>
+          <span data-workshop-capsule="scope">
+            <Badge variant="outline">{capsuleScopeLabel}</Badge>
+          </span>
+          <span data-workshop-capsule="related">
+            <Badge variant="outline">
+              {DOCS_COPY.workshop.capsuleRelated(workspaceSnapshot.capsules.relatedCount)}
+            </Badge>
+          </span>
+          <span data-workshop-capsule="basis-docs">
+            <Badge variant="outline">
+              {DOCS_COPY.workshop.capsuleBasisDocs(
+                workspaceSnapshot.capsules.stageDocCount,
+                workspaceSnapshot.capsules.archiveDocCount,
+              )}
+            </Badge>
+          </span>
+        </div>
+      </header>
 
       {notice ? (
         <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
