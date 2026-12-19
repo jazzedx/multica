@@ -7,7 +7,7 @@ import { indexCollaboration } from "../boards-model";
 
 const labels = {
   columnLabel: () => "开发",
-  unlinkedRepo: "未关联任务 / 仅代码仓",
+  unlinkedRepo: "未关联任务 / 仅代码仓库",
   taskNotInWindow: (task: string) => `off-window:${task}`,
   stallFromProduct: (key: string) => `stall:${key}`,
 };
@@ -82,7 +82,7 @@ const snapshot: Collaboration = {
 describe("openBlockCopy", () => {
   it("marks repo-only merges", () => {
     const copy = openBlockCopy(baseRow({}), null, labels);
-    expect(copy.stageTitle).toBe("未关联任务 / 仅代码仓");
+    expect(copy.stageTitle).toBe("未关联任务 / 仅代码仓库");
   });
 
   it("uses demo stall text when collaboration is missing", () => {

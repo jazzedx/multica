@@ -246,6 +246,9 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     deployments: deploymentsQuery.data?.build_deployments,
     deploymentsError: deploymentsQuery.isError,
     deploymentsLoading: deploymentsQuery.isPending,
+    // An empty list under a repository filter says nothing about whether
+    // build reporting is set up, so the CI/CD panel must tell the two apart.
+    deploymentsFiltered: buildRepositoryId !== undefined,
     openRepository: scopedRepos.find((repo) => repo.id === openRepoId)?.name,
     commitsTotal: summary.commits,
     mergeTotal: summary.merges,

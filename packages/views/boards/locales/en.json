@@ -392,7 +392,7 @@
     "sync_auto_hint": "Repository activity refreshes every {{minutes}} min; click to refresh now",
     "footer_data_as_of": "On-screen data as of {{time}} (auto-refresh every minute).",
     "no_ready_title": "No connected repository yet",
-    "no_ready_desc": "Code pipeline shows commits and merges from connected repositories. Connect one in code settings and its activity will appear here.",
+    "no_ready_desc": "Code pipeline shows commits and merges from connected repositories. Their activity appears here once a repository is connected.",
     "current_version": "Current version",
     "agent_commit_ratio": "Agent commit share",
     "agent_commit_ratio_sub": "{{agent}} / {{total}} commits",
@@ -432,7 +432,19 @@
       "building": "Building",
       "succeeded": "Succeeded",
       "failed": "Failed"
-    }
+    },
+    "cicd_empty_desc": "Each build appears here with its version, source commit, image and environment once the deploy process reports it with scripts/build-report.sh.",
+    "cicd_empty_admin": "Prerequisite: the server sets MULTICA_BUILD_REPORT_TOKEN, and the deploy environment passes the same token, this server's URL and this workspace's ID to the script.",
+    "cicd_empty_member": "A workspace owner or admin sets up build reporting in the deploy process.",
+    "cicd_copy_workspace_id": "Copy workspace ID",
+    "cicd_workspace_id_copied": "Workspace ID copied",
+    "no_ready_member": "Ask a workspace owner or admin to connect repositories in Settings.",
+    "no_ready_pending_title": "No repository is ready yet",
+    "no_ready_pending_desc": "Code pipeline shows commits and merges from ready repositories. The repositories below are connected but not ready; their activity appears here once their setup is finished in Settings.",
+    "no_ready_pending_member": "Ask a workspace owner or admin to finish setting up the repositories listed below in Settings.",
+    "cicd_empty_filtered": "No build reported for this repository yet",
+    "cicd_empty_filtered_hint": "Builds are matched to a repository by the MULTICA_BUILD_REPOSITORY_ID they were reported with. Clear the repository filter to see every build.",
+    "cicd_workspace_id_copy_failed": "Could not copy the workspace ID"
   },
   "ops": {
     "title": "Ops board",

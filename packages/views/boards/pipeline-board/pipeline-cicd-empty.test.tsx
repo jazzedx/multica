@@ -1,0 +1,113 @@
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { renderWithI18n } from "../../test/i18n";
+import en from "../locales/en.json";
+import zhHans from "../locales/zh-Hans.json";
+import { PipelineCicdPanel } from "./pipeline-cicd-panel";
+
+const access = vi.hoisted(() => ({ role: "member" as string | null, isLoading: false }));
+vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => access }));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-123" }));
+const toastSuccess = vi.hoisted(() => vi.fn());
+const toastError = vi.hoisted(() => vi.fn());
+vi.mock("sonner", () => ({ toast: { success: toastSuccess, error: toastError } }));
+
+afterEach(() => {
+  access.role = "member";
+  toastSuccess.mockClear();
+  toastError.mockClear();
+  vi.unstubAllGlobals();
+  // Undo the per-test clipboard stub so cases do not leak into each other.
+  Reflect.deleteProperty(navigator, "clipboard");
+  document.execCommand = originalExecCommand;
+});
+const originalExecCommand = document.execCommand;
+
+function renderEmpty(locale: "en" | "zh-Hans" = "en") {
+  return renderWithI18n(<PipelineCicdPanel deployments={[]} tz="UTC" />, { locale });
+}
+
+describe("PipelineCicdPanel with no build reported", () => {
+  it("says what reports builds and gives an admin the prerequisite and the workspace ID", async () => {
+    access.role = "admin";
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.assign(navigator, { clipboard: { writeText } });
+    renderEmpty();
+
+    expect(screen.getByText(en.pipeline.cicd_empty)).toBeInTheDocument();
+    expect(screen.getByText(en.pipeline.cicd_empty_desc)).toHaveTextContent(
+      "scripts/build-report.sh",
+    );
+    expect(screen.getByText(en.pipeline.cicd_empty_admin)).toHaveTextContent(
+      "MULTICA_BUILD_REPORT_TOKEN",
+    );
+    expect(screen.queryByText(en.pipeline.cicd_empty_member)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: en.pipeline.cicd_copy_workspace_id }));
+    expect(writeText).toHaveBeenCalledWith("ws-123");
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(en.pipeline.cicd_workspace_id_copied),
+    );
+  });
+
+  it("copies the workspace ID on a plain-http instance without the Clipboard API", async () => {
+    access.role = "admin";
+    expect(navigator.clipboard).toBeUndefined();
+    const execCommand = vi.fn().mockReturnValue(true);
+    document.execCommand = execCommand;
+    renderEmpty();
+
+    fireEvent.click(screen.getByRole("button", { name: en.pipeline.cicd_copy_workspace_id }));
+    await waitFor(() =>
+      expect(toastSuccess).toHaveBeenCalledWith(en.pipeline.cicd_workspace_id_copied),
+    );
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  });
+
+  it("says so when the workspace ID could not be copied", async () => {
+    access.role = "admin";
+    document.execCommand = vi.fn().mockReturnValue(false);
+    renderEmpty();
+
+    fireEvent.click(screen.getByRole("button", { name: en.pipeline.cicd_copy_workspace_id }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(en.pipeline.cicd_workspace_id_copy_failed),
+    );
+    expect(toastSuccess).not.toHaveBeenCalled();
+  });
+
+  it("tells a member who sets it up, without the admin's setup details", () => {
+    renderEmpty();
+    expect(screen.getByText(en.pipeline.cicd_empty_member)).toBeInTheDocument();
+    expect(screen.queryByText(en.pipeline.cicd_empty_admin)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("reads in Simplified Chinese", () => {
+    renderEmpty("zh-Hans");
+    expect(screen.getByText(zhHans.pipeline.cicd_empty_desc)).toBeInTheDocument();
+    expect(screen.getByText(zhHans.pipeline.cicd_empty_member)).toBeInTheDocument();
+  });
+});
+
+describe("PipelineCicdPanel filtered to one repository with no build", () => {
+  it("does not claim reporting is missing, and explains how builds match a repository", () => {
+    access.role = "admin";
+    renderWithI18n(<PipelineCicdPanel deployments={[]} filtered tz="UTC" />);
+    expect(screen.getByText(en.pipeline.cicd_empty_filtered)).toBeInTheDocument();
+    expect(screen.getByText(en.pipeline.cicd_empty_filtered_hint)).toHaveTextContent(
+      "MULTICA_BUILD_REPOSITORY_ID",
+    );
+    expect(screen.queryByText(en.pipeline.cicd_empty)).toBeNull();
+    expect(screen.queryByText(en.pipeline.cicd_empty_admin)).toBeNull();
+    expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("shows a member no setup note either", () => {
+    renderWithI18n(<PipelineCicdPanel deployments={[]} filtered tz="UTC" />, {
+      locale: "zh-Hans",
+    });
+    expect(screen.getByText(zhHans.pipeline.cicd_empty_filtered)).toBeInTheDocument();
+    expect(screen.queryByText(zhHans.pipeline.cicd_empty_member)).toBeNull();
+  });
+});

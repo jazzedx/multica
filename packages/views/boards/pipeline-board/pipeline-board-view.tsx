@@ -8,6 +8,7 @@ import { GitMerge } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { AppLink } from "../../navigation";
 import { CollectionPageState } from "../../layout/collection-page";
+import { TeachingEmptyState } from "../../explain";
 import { useBoardsT } from "../i18n";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
 import { PipelineMergeTable } from "./pipeline-merge-table";
@@ -160,12 +161,28 @@ export function PipelineBoardView({
   }
 
   if (activity.noReadyRepos) {
+    // Repositories that are connected but not ready are listed below the
+    // state, so the copy asks to finish their setup rather than to connect one.
+    const pending = activity.allRepos.length > 0;
     return (
-      <CollectionPageState
+      <TeachingEmptyState
         icon={GitMerge}
-        title={t(($) => $.pipeline.no_ready_title)}
-        description={t(($) => $.pipeline.no_ready_desc)}
-        actions={
+        title={
+          pending
+            ? t(($) => $.pipeline.no_ready_pending_title)
+            : t(($) => $.pipeline.no_ready_title)
+        }
+        description={
+          pending
+            ? t(($) => $.pipeline.no_ready_pending_desc)
+            : t(($) => $.pipeline.no_ready_desc)
+        }
+        memberNote={
+          pending
+            ? t(($) => $.pipeline.no_ready_pending_member)
+            : t(($) => $.pipeline.no_ready_member)
+        }
+        adminAction={
           <Button
             variant="outline"
             size="sm"
@@ -177,7 +194,7 @@ export function PipelineBoardView({
         }
       >
         <PipelineNoReadyPanel repositories={activity.allRepos} />
-      </CollectionPageState>
+      </TeachingEmptyState>
     );
   }
 
@@ -239,6 +256,7 @@ export function PipelineBoardView({
         deployments={activity.deployments}
         isError={activity.deploymentsError}
         isLoading={activity.deploymentsLoading}
+        filtered={activity.deploymentsFiltered}
         tz={activity.tz}
       />
 

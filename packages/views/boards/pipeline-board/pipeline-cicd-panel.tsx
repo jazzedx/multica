@@ -1,7 +1,13 @@
 "use client";
 
+import { toast } from "sonner";
 import type { BuildDeployment } from "@multica/core/resources";
+import { useWorkspaceId } from "@multica/core/hooks";
+import { Copy, Rocket } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { copyText } from "@multica/ui/lib/clipboard";
+import { TeachingEmptyState } from "../../explain";
 import { useBoardsT } from "../i18n";
 import { useLocale } from "../../i18n/use-locale";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
@@ -32,11 +38,14 @@ export function PipelineCicdPanel({
   deployments,
   isError,
   isLoading,
+  filtered,
   tz,
 }: {
   deployments: BuildDeployment[] | undefined;
   isError?: boolean;
   isLoading?: boolean;
+  /** The list is narrowed to one repository by the board's filter. */
+  filtered?: boolean;
   tz: string;
 }) {
   const { t } = useBoardsT();
@@ -66,10 +75,13 @@ export function PipelineCicdPanel({
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">
           {t(($) => $.pipeline.cicd_loading)}
         </p>
+      ) : records.length === 0 && filtered ? (
+        <div className="space-y-1 px-4 py-8 text-center text-caption text-muted-foreground">
+          <p>{t(($) => $.pipeline.cicd_empty_filtered)}</p>
+          <p>{t(($) => $.pipeline.cicd_empty_filtered_hint)}</p>
+        </div>
       ) : records.length === 0 ? (
-        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
-          {t(($) => $.pipeline.cicd_empty)}
-        </p>
+        <NoBuildsState />
       ) : (
         <>
           <dl className="grid grid-cols-2 gap-px border-y border-border bg-border sm:grid-cols-3 lg:grid-cols-5">
@@ -145,6 +157,45 @@ export function PipelineCicdPanel({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * No build has been reported at all (the list is not narrowed to one
+ * repository). Records come only from the deploy process
+ * calling scripts/build-report.sh with the server's shared report token, so
+ * there is no settings page to send anyone to: an admin gets the
+ * prerequisite and the workspace ID the script needs, a member is told who
+ * sets it up.
+ */
+function NoBuildsState() {
+  const { t } = useBoardsT();
+  const wsId = useWorkspaceId();
+  // copyText falls back to execCommand on plain-http instances, where
+  // navigator.clipboard does not exist.
+  const copyWorkspaceId = () => {
+    void copyText(wsId).then((ok) =>
+      ok
+        ? toast.success(t(($) => $.pipeline.cicd_workspace_id_copied))
+        : toast.error(t(($) => $.pipeline.cicd_workspace_id_copy_failed)),
+    );
+  };
+  return (
+    <TeachingEmptyState
+      size="compact"
+      className="py-8"
+      icon={Rocket}
+      title={t(($) => $.pipeline.cicd_empty)}
+      description={t(($) => $.pipeline.cicd_empty_desc)}
+      adminNote={t(($) => $.pipeline.cicd_empty_admin)}
+      adminAction={
+        <Button variant="outline" size="sm" onClick={copyWorkspaceId}>
+          <Copy aria-hidden="true" />
+          {t(($) => $.pipeline.cicd_copy_workspace_id)}
+        </Button>
+      }
+      memberNote={t(($) => $.pipeline.cicd_empty_member)}
+    />
   );
 }
 
