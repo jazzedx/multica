@@ -1,19 +1,35 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 import type { RunFacts, RunTaskFact } from "./contract";
 import { flowFromWorkflow } from "./workflow";
 import { projectCollabGraph } from "./projection";
 import { fixedHandoffTarget } from "./handoff";
 import { analysisFingerprint, type AnalysisFinding, type AnalysisPackage } from "./mika-analysis";
-import { MikaWorkbench, type MikaChatModelView, type MikaHandoffModel, type MikaWorkbenchProps } from "./mika-workbench";
+import {
+  MikaWorkbench,
+  type MikaChatModelView,
+  type MikaHandoffModel,
+  type MikaReviewModel,
+  type MikaStageProductModel,
+  type MikaWorkbenchProps,
+} from "./mika-workbench";
 import { initialWorkbenchState } from "./workbench-state";
+import type { StageProduct } from "./stage-products";
 import type { WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
 
 vi.mock("@multica/views/navigation", () => ({
   AppLink: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
+}));
+
+vi.mock("@multica/core/docs", () => ({
+  docDetailOptions: (wsId: string, id: string) => ({
+    queryKey: ["doc-preview", wsId, id],
+    queryFn: () => Promise.resolve({ id, title: "架构设计文档", content: "## 架构设计\n真实文档内容" }),
+  }),
 }));
 
 const NAMES = {
@@ -36,11 +52,8 @@ const workflow = {
   owner_id: "user-1",
   steps: [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
     status_key: `stage_${number}`,
-    handler:
-      number === 6
-        ? { type: "member", id: "user-1" }
-        : { type: "agent", id: `agent-${number}` },
-    instructions: `${NAMES[`stage_${number}` as keyof typeof NAMES]}说明`,
+    handler: number === 6 ? { type: "member", id: "user-1" } : { type: "agent", id: `agent-${number}` },
+    instructions: "",
   })),
   project_ids: ["p1"],
   created_at: "2026-12-19T00:00:00Z",
@@ -57,6 +70,7 @@ const DIRECTORY: WorkbenchDirectory = {
     { id: "agent-4", name: "Tester" },
     { id: "agent-5", name: "Archivist" },
     { id: "agent-7", name: "Releaser" },
+    { id: "agent-8", name: "Archivist" },
   ],
   members: [{ id: "member-1", name: "张三", userId: "user-1" }],
   squads: [{ id: "squad-1", name: "需求小队", leaderId: "agent-1", members: [] }],
@@ -146,7 +160,7 @@ function chatModel(patch: Partial<MikaChatModelView> = {}): MikaChatModelView {
 
 function handoffModel(patch: Partial<MikaHandoffModel> = {}): MikaHandoffModel {
   return {
-    target: fixedHandoffTarget(CONFIG, DIRECTORY).target,
+    target: fixedHandoffTarget(CONFIG, DIRECTORY, "Mika").target,
     problem: null,
     handedOff: false,
     busy: false,
@@ -154,6 +168,45 @@ function handoffModel(patch: Partial<MikaHandoffModel> = {}): MikaHandoffModel {
     onHandoff: vi.fn(),
     ...patch,
   };
+}
+
+function productsModel(patch: Partial<MikaStageProductModel> = {}): MikaStageProductModel {
+  return {
+    tasks: [],
+    products: [],
+    loading: false,
+    error: null,
+    retry: vi.fn(),
+    ...patch,
+  };
+}
+
+function reviewModel(patch: Partial<MikaReviewModel> = {}): MikaReviewModel {
+  return {
+    busy: false,
+    error: null,
+    notice: null,
+    onApprove: vi.fn(),
+    onReturn: vi.fn(),
+    onCompleteRelease: vi.fn(),
+    ...patch,
+  };
+}
+
+function product(patch: Partial<StageProduct> & Pick<StageProduct, "id" | "stageId" | "kind" | "title">): StageProduct {
+  return {
+    taskId: null,
+    taskLabel: null,
+    versionOrTime: null,
+    href: null,
+    source: "doc",
+    ...patch,
+  };
+}
+
+function renderWithClient(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
+  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
 }
 
 function setup(overrides: Partial<MikaWorkbenchProps> = {}, factsPatch: Partial<RunFacts> = {}) {
@@ -168,10 +221,14 @@ function setup(overrides: Partial<MikaWorkbenchProps> = {}, factsPatch: Partial<
     analysisConfirmed: false,
     onConfirmAnalysis: vi.fn(),
     handoff: handoffModel(),
+    products: productsModel(),
+    review: reviewModel(),
+    mikaName: "Mika",
+    wsId: "ws-1",
     requirement: { title: "协同工作台改造", identifier: "MULT-144" },
     ...overrides,
   };
-  const view = render(<MikaWorkbench {...props} />);
+  const view = renderWithClient(<MikaWorkbench {...props} />);
   return { ...view, props };
 }
 
@@ -179,54 +236,66 @@ afterEach(() => {
   cleanup();
 });
 
-describe("MikaWorkbench stage strip", () => {
-  it("顶部按真实工作流顺序列出八个阶段，当前阶段高亮并标出真实状态", () => {
-    const { props } = setup();
+describe("MikaWorkbench fixed seven-stage strip", () => {
+  it("顶部严格呈现固定 7 阶段与真实处理者、状态小角标和当前阶段，无旧阶段名称残留", () => {
+    setup();
     const strip = screen.getByRole("region", { name: "流程阶段" });
     const buttons = within(strip).getAllByRole("button");
-    expect(buttons).toHaveLength(8);
     expect(buttons.map((button) => button.getAttribute("aria-label"))).toEqual([
-      "第 1 阶段，需求澄清/拆分(UED按需)",
+      "第 1 阶段，需求分析/拆分",
       "第 2 阶段，开发方案设计",
-      "第 3 阶段，开发/单元测试",
+      "第 3 阶段，开发",
       "第 4 阶段，业务测试",
-      "第 5 阶段，产物汇总（测试截图/修改文件清单/遗留问题）",
-      "第 6 阶段，人工审核",
-      "第 7 阶段，合并/上线",
-      "第 8 阶段，复盘(知识沉淀)",
+      "第 5 阶段，人工审核",
+      "第 6 阶段，打回或者合并上线",
+      "第 7 阶段，复盘",
     ]);
     const current = buttons.filter((button) => button.getAttribute("aria-current") === "step");
     expect(current).toHaveLength(1);
-    expect(current[0]?.getAttribute("aria-label")).toBe("第 3 阶段，开发/单元测试");
+    expect(current[0]?.getAttribute("aria-label")).toBe("第 3 阶段，开发");
     expect(within(current[0]!).getByText("当前阶段")).toBeTruthy();
-    expect(within(current[0]!).getByText("运行中")).toBeTruthy();
-    // Real handlers from the same workflow config are visible on each stage.
-    expect(within(strip).getByText("处理者：Clarifier（智能体）")).toBeTruthy();
-    expect(within(strip).getByText("处理者：张三（人员）")).toBeTruthy();
-    // The human gate is recognisable on its own stage.
-    const gateStation = buttons[5]!;
-    expect(within(gateStation).getByText("人工门禁：人工审核")).toBeTruthy();
-    // The chat is present below the strip, not the old graph-first layout.
+    expect(within(current[0]!).getByText("进行中")).toBeTruthy();
+    expect(within(current[0]!).getByText("处理者：Engineer（智能体）")).toBeTruthy();
+    expect(within(buttons[0]!).getByText("处理者：Mika")).toBeTruthy();
+    expect(within(buttons[1]!).getByText("处理者：Architect（智能体）")).toBeTruthy();
+    expect(within(buttons[4]!).getByText("处理者：张三（人员）")).toBeTruthy();
+    expect(within(buttons[4]!).getByText("人工门禁")).toBeTruthy();
+    expect(within(buttons[5]!).getByText("处理者：Releaser（智能体）")).toBeTruthy();
+    expect(within(buttons[6]!).getByText("处理者：Archivist（智能体）")).toBeTruthy();
+
+    expect(screen.getByRole("region", { name: "阶段产物" })).toBeTruthy();
     expect(screen.getByRole("region", { name: "Mika 对话" })).toBeTruthy();
-    expect(props.dispatch).not.toHaveBeenCalled();
+    for (const old of [
+      "需求澄清/拆分(UED按需)",
+      "开发/单元测试",
+      "产物汇总（测试截图/修改文件清单/遗留问题）",
+      "复盘(知识沉淀)",
+    ]) {
+      expect(document.body.textContent).not.toContain(old);
+    }
   });
 
-  it("流程未启动时不伪造当前阶段，提示交给小队后从第一阶段开始推进", () => {
+  it("流程未启动时不伪造当前阶段，提示交给小队后从需求分析/拆分开始推进", () => {
     setup({}, { currentStep: null, tasks: [], approvedGates: [] });
     const strip = screen.getByRole("region", { name: "流程阶段" });
-    const current = within(strip)
-      .getAllByRole("button")
-      .filter((button) => button.getAttribute("aria-current") === "step");
-    expect(current).toHaveLength(0);
-    expect(screen.getByText("流程尚未启动；交给小队后从「需求澄清/拆分(UED按需)」开始推进。")).toBeTruthy();
+    expect(
+      within(strip)
+        .getAllByRole("button")
+        .filter((button) => button.getAttribute("aria-current") === "step"),
+    ).toHaveLength(0);
+    expect(screen.getByText("流程尚未启动；交给小队后从「需求分析/拆分」开始推进。")).toBeTruthy();
+    const products = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(products).getAllByText(/待产出/).length).toBeGreaterThan(0);
+    expect(within(products).getAllByText("处理者：Mika").length).toBeGreaterThan(0);
   });
 
-  it("阶段推进后高亮与门禁卡片跟随真实事实刷新", () => {
-    const { rerender, ...rest } = setup({}, { currentStep: "stage_3" });
-    const next = world({ currentStep: "stage_6", approvedGates: [] });
-    rerender(
+  it("阶段推进后当前阶段、状态小角标与门禁卡片跟随真实事实刷新", () => {
+    const { props, unmount } = setup({}, { currentStep: "stage_3" });
+    unmount();
+    const next = world({ currentStep: "stage_6", approvedGates: [], tasks: [] });
+    renderWithClient(
       <MikaWorkbench
-        {...rest.props}
+        {...props}
         state={next.state}
         graph={next.graph}
         snapshot={next.snapshot}
@@ -238,11 +307,191 @@ describe("MikaWorkbench stage strip", () => {
       .getAllByRole("button")
       .filter((button) => button.getAttribute("aria-current") === "step");
     expect(current).toHaveLength(1);
-    expect(current[0]?.getAttribute("aria-label")).toBe("第 6 阶段，人工审核");
-    expect(within(current[0]!).getAllByText("等待人工确认").length).toBeGreaterThan(0);
-    const gateCard = screen.getByText("门禁确认").closest("div");
-    expect(gateCard?.textContent).toContain("阶段「人工审核」正在等待人工确认。");
-    expect(screen.getByRole("button", { name: "打开门禁表单" })).toBeTruthy();
+    expect(current[0]?.getAttribute("aria-label")).toBe("第 5 阶段，人工审核");
+    expect(within(current[0]!).getByText("待审核")).toBeTruthy();
+    expect(within(current[0]!).getByText("人工门禁")).toBeTruthy();
+    expect(screen.getByText("门禁确认")).toBeTruthy();
+    expect(screen.getByText("阶段「人工审核」正在等待人工确认。")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "查看人工审核" })).toBeTruthy();
+  });
+});
+
+describe("MikaWorkbench stage product areas", () => {
+  const TASKS = [
+    { id: "child-1", identifier: "MULT-101", title: "登录", status: "in_progress", href: "/issues/child-1" },
+    { id: "child-2", identifier: "MULT-102", title: "导出", status: "done", href: "/issues/child-2" },
+  ];
+  const PRODUCTS: StageProduct[] = [
+    product({
+      id: "doc:stage_2:doc-1",
+      stageId: "design",
+      kind: "document",
+      title: "架构设计文档",
+      docId: "doc-1",
+      href: "/docs/doc-1",
+      source: "doc",
+    }),
+    product({
+      id: "attachment:child-1:a2",
+      stageId: "develop",
+      kind: "attachment",
+      title: "自测记录.md",
+      taskId: "child-1",
+      taskLabel: "MULT-101 登录",
+      href: "/att/a2",
+      source: "attachment",
+    }),
+    product({
+      id: "attachment:child-2:a3",
+      stageId: "develop",
+      kind: "test_report",
+      title: "登录测试报告.xlsx",
+      taskId: "child-2",
+      taskLabel: "MULT-102 导出",
+      href: "/att/a3",
+      source: "attachment",
+    }),
+    product({
+      id: "mr:child-1:pr1:release",
+      stageId: "release",
+      kind: "mr",
+      title: "!12 登录实现",
+      taskId: "child-1",
+      taskLabel: "MULT-101 登录",
+      href: "https://gl/mr/12",
+      source: "mr",
+      meta: "已合并",
+    }),
+    product({
+      id: "return:0",
+      stageId: "release",
+      kind: "record",
+      title: "打回记录：人工审核 → 开发",
+      source: "return",
+      meta: "修改中",
+    }),
+  ];
+
+  it("点击阶段切换产物区，按拆分任务分组展示并可切换全部任务/单任务", () => {
+    setup({
+      products: productsModel({ tasks: TASKS, products: PRODUCTS }),
+      chat: chatModel({ items: [{ id: "m1", role: "assistant", text: "请查看产物", at: "10:02" }] }),
+    });
+    const strip = screen.getByRole("region", { name: "流程阶段" });
+    fireEvent.click(within(strip).getByRole("button", { name: "第 3 阶段，开发" }));
+    const area = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(area).getByRole("heading", { name: "3. 开发" })).toBeTruthy();
+    expect(within(area).getByText("按拆分任务查看")).toBeTruthy();
+    expect(within(area).getByText("MULT-101 登录")).toBeTruthy();
+    expect(within(area).getByText("MULT-102 导出")).toBeTruthy();
+    expect(within(area).getByRole("button", { name: "预览：自测记录.md" })).toBeTruthy();
+    expect(within(area).getByRole("button", { name: "预览：登录测试报告.xlsx" })).toBeTruthy();
+
+    fireEvent.click(within(area).getByRole("button", { name: "MULT-101" }));
+    expect(within(area).getByRole("button", { name: "预览：自测记录.md" })).toBeTruthy();
+    expect(within(area).queryByRole("button", { name: "预览：登录测试报告.xlsx" })).toBeNull();
+    fireEvent.click(within(area).getByRole("button", { name: "全部任务" }));
+    expect(within(area).getByRole("button", { name: "预览：登录测试报告.xlsx" })).toBeTruthy();
+  });
+
+  it("点击产物卡片在右侧预览面板打开原链接与真实文档内容", async () => {
+    setup({ products: productsModel({ tasks: TASKS, products: PRODUCTS }) });
+    fireEvent.click(screen.getByRole("button", { name: "第 2 阶段，开发方案设计" }));
+    fireEvent.click(screen.getByRole("button", { name: "预览：架构设计文档" }));
+    const preview = screen.getByRole("complementary", { name: "产物预览" });
+    expect(within(preview).getByText("架构设计文档")).toBeTruthy();
+    expect(within(preview).getByText("文档")).toBeTruthy();
+    expect(within(preview).getByRole("link", { name: "打开原链接" }).getAttribute("href")).toBe("/docs/doc-1");
+    await waitFor(() => expect(within(preview).getByText(/真实文档内容/)).toBeTruthy());
+    fireEvent.click(within(preview).getByRole("button", { name: "关闭预览" }));
+    expect(screen.queryByRole("complementary", { name: "产物预览" })).toBeNull();
+  });
+
+  it("阶段产物加载中、加载失败可重试，未产出时显示待产出与处理者", () => {
+    const retry = vi.fn();
+    const { rerender, props } = setup({ products: productsModel({ loading: true, retry }) });
+    expect(screen.getByText("正在加载阶段产物…")).toBeTruthy();
+
+    const client = new QueryClient();
+    rerender(
+      <QueryClientProvider client={client}>
+        <MikaWorkbench {...props} products={productsModel({ error: "阶段产物加载失败：网络不可用", retry })} />
+      </QueryClientProvider>,
+    );
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("阶段产物加载失败：网络不可用");
+    fireEvent.click(within(alert).getByRole("button", { name: "重试" }));
+    expect(retry).toHaveBeenCalledTimes(1);
+
+    cleanup();
+    setup({}, { currentStep: "stage_4", tasks: [] });
+    const area = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(area).getAllByText(/待产出/).length).toBeGreaterThan(0);
+    expect(within(area).getAllByText("处理者：Tester（智能体）").length).toBeGreaterThan(0);
+    expect(within(area).getByText("该阶段还没有产出；处理者可继续推进后在右侧产物区展示。")).toBeTruthy();
+  });
+
+  it("阶段 5 人工审核可查看全量产物并通过；打回必须带原因与回退阶段", () => {
+    const review = reviewModel();
+    setup({ review }, { currentStep: "stage_6", tasks: [] });
+    const area = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(area).getByRole("heading", { name: "5. 人工审核" })).toBeTruthy();
+    const actions = within(area).getByRole("region", { name: "人工审核操作" });
+
+    fireEvent.click(within(actions).getByRole("button", { name: "通过" }));
+    expect(review.onApprove).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(within(actions).getByRole("button", { name: "打回" }));
+    expect(within(actions).getByText("请填写打回原因。")).toBeTruthy();
+    expect(review.onReturn).not.toHaveBeenCalled();
+
+    fireEvent.change(within(actions).getByLabelText("回退阶段"), { target: { value: "develop" } });
+    fireEvent.change(within(actions).getByLabelText("打回原因"), { target: { value: "  接口契约缺失  " } });
+    fireEvent.click(within(actions).getByRole("button", { name: "打回" }));
+    expect(review.onReturn).toHaveBeenCalledWith({ targetViewId: "develop", reason: "  接口契约缺失  " });
+  });
+
+  it("阶段 6 打回或者合并上线同时提供打回（可退回到人工审核）与完成合并上线两条路径", () => {
+    const review = reviewModel();
+    const products = productsModel({ tasks: TASKS, products: PRODUCTS });
+    setup({ review, products }, { currentStep: "stage_7", tasks: [] });
+    const area = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(area).getByRole("heading", { name: "6. 打回或者合并上线" })).toBeTruthy();
+    expect(within(area).getByText("!12 登录实现")).toBeTruthy();
+    expect(within(area).getByText("已合并")).toBeTruthy();
+    expect(within(area).getByText("打回记录：人工审核 → 开发")).toBeTruthy();
+
+    const actions = within(area).getByRole("region", { name: "合并上线操作" });
+    fireEvent.click(within(actions).getByRole("button", { name: "完成合并上线" }));
+    expect(review.onCompleteRelease).toHaveBeenCalledTimes(1);
+
+    const target = within(actions).getByLabelText("回退阶段") as HTMLSelectElement;
+    expect(Array.from(target.options).map((option) => option.value)).toEqual([
+      "analysis",
+      "design",
+      "develop",
+      "test",
+      "review",
+    ]);
+    fireEvent.change(target, { target: { value: "review" } });
+    fireEvent.change(within(actions).getByLabelText("打回原因"), { target: { value: "测试未通过" } });
+    fireEvent.click(within(actions).getByRole("button", { name: "打回" }));
+    expect(review.onReturn).toHaveBeenCalledWith({ targetViewId: "review", reason: "测试未通过" });
+  });
+
+  it("人工审核/合并操作失败与成功提示原样展示", () => {
+    setup(
+      {
+        review: reviewModel({
+          busy: false,
+          error: "平台拒绝",
+          notice: "人工审核已通过，流程进入「打回或者合并上线」。",
+        }),
+      },
+      { currentStep: "stage_6", tasks: [] },
+    );
+    expect(screen.getByText("人工审核操作失败：平台拒绝")).toBeTruthy();
+    expect(screen.getByText("人工审核已通过，流程进入「打回或者合并上线」。")).toBeTruthy();
   });
 });
 
@@ -251,17 +500,14 @@ describe("MikaWorkbench chat and analysis", () => {
     const chat = chatModel({ items: [], analysis: null });
     setup({ chat });
     expect(screen.getByText("把需求交给 Mika 先分析")).toBeTruthy();
-    expect(screen.getByRole("region", { name: "需求分析包" }).textContent).toContain(
-      "Mika 还没有产出结构化的需求分析包",
-    );
+    expect(screen.getByRole("region", { name: "需求分析包" }).textContent).toContain("Mika 还没有产出结构化的需求分析包");
     const analyze = screen.getByRole("button", { name: "让 Mika 分析当前需求" });
     fireEvent.click(analyze);
     expect(chat.onAnalyze).toHaveBeenCalledTimes(1);
-    // No handoff before an analysis package exists.
     expect(screen.getByRole("button", { name: "交给小队" })).toHaveProperty("disabled", true);
   });
 
-  it("展示 Mika 对话历史、结构化分析包与固定处理者，确认前不派发", () => {
+  it("展示 Mika 对话历史、结构化分析包与固定小队处理者，确认前不派发", () => {
     const chat = chatModel({
       items: [
         { id: "m1", role: "user", text: "希望支持供应商资质线上审核", at: "10:01" },
@@ -272,35 +518,36 @@ describe("MikaWorkbench chat and analysis", () => {
     const handoff = handoffModel();
     const { props } = setup({ chat, handoff });
 
-    // Conversation history from the session.
     const region = screen.getByRole("region", { name: "Mika 对话" });
     expect(within(region).getByText("希望支持供应商资质线上审核")).toBeTruthy();
     expect(within(region).getByText("我理解的目标是缩短审核周期，请确认。")).toBeTruthy();
     expect(within(region).getAllByText("Mika").length).toBeGreaterThan(0);
 
-    // Structured analysis package fields.
     const analysis = screen.getByRole("region", { name: "需求分析包" });
-    expect(within(analysis).getByText("支持供应商资质线上审核")).toBeTruthy();
-    expect(within(analysis).getByText("供应商自助上传资质")).toBeTruthy();
-    expect(within(analysis).getByText("审核员在线复核")).toBeTruthy();
-    expect(within(analysis).getByText("不对接工商外部 API")).toBeTruthy();
-    expect(within(analysis).getByText("上传后 1 个工作日内可复核")).toBeTruthy();
-    expect(within(analysis).getByText("黑名单是否一期接入")).toBeTruthy();
-    expect(within(analysis).getByText("目标")).toBeTruthy();
-    expect(within(analysis).getByText("排除项")).toBeTruthy();
-    expect(within(analysis).getByText("待确认项")).toBeTruthy();
+    for (const text of [
+      "支持供应商资质线上审核",
+      "供应商自助上传资质",
+      "审核员在线复核",
+      "不对接工商外部 API",
+      "上传后 1 个工作日内可复核",
+      "黑名单是否一期接入",
+      "目标",
+      "排除项",
+      "待确认项",
+    ]) {
+      expect(within(analysis).getByText(text)).toBeTruthy();
+    }
 
-    // Fixed handler shown from the workflow, with no temporary squad picker.
     const handoffRegion = screen.getByRole("region", { name: "交给固定小队" });
-    expect(within(handoffRegion).getByText("Clarifier（智能体）")).toBeTruthy();
-    expect(within(handoffRegion).getByText("1. 需求澄清/拆分(UED按需)")).toBeTruthy();
-    expect(within(handoffRegion).getByText("承接人来自工作流阶段配置，不提供临时选择；需要变更请到既有流程配置入口。")).toBeTruthy();
+    expect(within(handoffRegion).getByText("Architect（智能体）")).toBeTruthy();
+    expect(within(handoffRegion).getByText("2. 开发方案设计")).toBeTruthy();
+    expect(
+      within(handoffRegion).getByText("承接人来自工作流阶段配置，不提供临时选择；需要变更请到既有流程配置入口。"),
+    ).toBeTruthy();
     expect(screen.queryByRole("combobox")).toBeNull();
     expect(document.querySelector("select")).toBeNull();
 
-    // Unconfirmed: confirm button works, handoff button is blocked and disabled.
-    const confirm = screen.getByRole("button", { name: "确认分析结果" });
-    fireEvent.click(confirm);
+    fireEvent.click(screen.getByRole("button", { name: "确认分析结果" }));
     expect(props.onConfirmAnalysis).toHaveBeenCalledTimes(1);
     const disabledHandoff = within(handoffRegion).getByRole("button", { name: "交给小队" }) as HTMLButtonElement;
     expect(disabledHandoff.disabled).toBe(true);
@@ -311,9 +558,7 @@ describe("MikaWorkbench chat and analysis", () => {
 
   it("确认后按钮可用并可交给固定小队，但分析包修订后需要重新确认", () => {
     const chat = chatModel({
-      items: [
-        { id: "m1", role: "assistant", text: "请确认。", at: "10:02" },
-      ],
+      items: [{ id: "m1", role: "assistant", text: "请确认。", at: "10:02" }],
       analysis: FINDING,
     });
     const handoff = handoffModel();
@@ -328,7 +573,6 @@ describe("MikaWorkbench chat and analysis", () => {
     expect(handoff.onHandoff).toHaveBeenCalledTimes(1);
     expect(props.dispatch).not.toHaveBeenCalled();
 
-    // A revised package has a new fingerprint → the old confirmation no longer counts.
     const revised: AnalysisPackage = { ...PKG, scope: [...PKG.scope, "审核结果回写"] };
     const revisedFinding: AnalysisFinding = {
       pkg: revised,
@@ -358,7 +602,9 @@ describe("MikaWorkbench chat and analysis", () => {
     });
     const region = screen.getByRole("region", { name: "交给固定小队" });
     expect(within(region).getByText("已交给小队")).toBeTruthy();
-    expect(within(region).getByText("已交给「Clarifier（智能体）」，后续由其按阶段推进；你可以继续与 Mika 对话协调。")).toBeTruthy();
+    expect(
+      within(region).getByText("已交给「Architect（智能体）」，后续由其按阶段推进；你可以继续与 Mika 对话协调。"),
+    ).toBeTruthy();
     expect(within(region).queryByRole("button", { name: "交给小队" })).toBeNull();
     expect(handoff.onHandoff).not.toHaveBeenCalled();
   });
@@ -384,7 +630,8 @@ describe("MikaWorkbench chat and analysis", () => {
       handoff: handoffModel({ target: null, problem: lookup.problem }),
     });
     const region = screen.getByRole("region", { name: "交给固定小队" });
-    expect(within(region).getByText("无可用小队：工作流第一阶段还没有配置可用的处理者。")).toBeTruthy();
+    expect(within(region).getByText(lookup.problem ?? "")).toBeTruthy();
+    expect(lookup.problem).toContain("无可用小队");
     expect((within(region).getByRole("button", { name: "交给小队" }) as HTMLButtonElement).disabled).toBe(true);
   });
 
@@ -401,9 +648,7 @@ describe("MikaWorkbench chat and analysis", () => {
     expect(screen.queryByText("我")).toBeNull();
 
     cleanup();
-    setup({
-      chat: chatModel({ historyError: "Mika 对话加载失败：网络不可用" }),
-    });
+    setup({ chat: chatModel({ historyError: "Mika 对话加载失败：网络不可用" }) });
     expect(screen.getByText("Mika 对话加载失败：网络不可用")).toBeTruthy();
   });
 
@@ -436,29 +681,34 @@ describe("MikaWorkbench chat and analysis", () => {
 });
 
 describe("MikaWorkbench drawer and graph", () => {
-  it("右侧抽屉默认收起；点击阶段打开阶段详情，关闭后收起", () => {
+  it("右侧抽屉默认收起；聊天中的阶段详情打开详情抽屉，关闭后收起", () => {
     const { props } = setup();
     expect(screen.queryByRole("complementary")).toBeNull();
-    const strip = screen.getByRole("region", { name: "流程阶段" });
-    fireEvent.click(within(strip).getAllByRole("button")[3]!);
-    expect(props.dispatch).toHaveBeenCalledWith({ type: "select", selection: { kind: "step", id: "stage_4" } });
+    fireEvent.click(screen.getByRole("button", { name: "阶段详情" }));
+    expect(props.dispatch).toHaveBeenCalledWith({ type: "select", selection: { kind: "step", id: "stage_3" } });
     const drawer = screen.getByRole("complementary", { name: "阶段详情" });
     expect(within(drawer).getByText("阶段详情")).toBeTruthy();
     fireEvent.click(within(drawer).getByRole("button", { name: "关闭抽屉" }));
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("查看协同图是次级只读入口，展示同一份阶段与固定处理者映射", () => {
+  it("查看协同图是次级只读入口，展示同一份七阶段与固定处理者映射", () => {
     const { props } = setup();
     const toggle = screen.getByRole("button", { name: "查看协同图" });
     expect(toggle.getAttribute("aria-pressed")).toBe("false");
     fireEvent.click(toggle);
     const drawer = screen.getByRole("complementary", { name: "协同图" });
-    expect(within(drawer).getByText("只读视图：与顶部阶段、Mika 交接使用同一份 Workflow 与固定小队配置。")).toBeTruthy();
-    expect(within(drawer).getByText("1. 需求澄清/拆分(UED按需)")).toBeTruthy();
-    expect(within(drawer).getByText("8. 复盘(知识沉淀)")).toBeTruthy();
-    expect(within(drawer).getAllByText("处理者：Clarifier（智能体）").length).toBeGreaterThan(0);
-    expect(within(drawer).getAllByText(/人工门禁：人工审核/).length).toBeGreaterThan(0);
+    expect(
+      within(drawer).getByText("只读视图：与顶部阶段、Mika 交接使用同一份 Workflow 与固定小队配置。"),
+    ).toBeTruthy();
+    expect(within(drawer).getByText("需求分析/拆分")).toBeTruthy();
+    expect(within(drawer).getByText("复盘")).toBeTruthy();
+    expect(within(drawer).getAllByText(/处理者：Architect（智能体）/).length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText(/处理者：张三（人员）/).length).toBeGreaterThan(0);
+    expect(within(drawer).getAllByText(/人工门禁/).length).toBeGreaterThan(0);
+    for (const old of ["需求澄清/拆分(UED按需)", "开发/单元测试", "产物汇总（测试截图/修改文件清单/遗留问题）"]) {
+      expect(drawer.textContent).not.toContain(old);
+    }
     expect(props.dispatch).not.toHaveBeenCalled();
 
     const hide = screen.getByRole("button", { name: "收起协同图" });
@@ -467,13 +717,15 @@ describe("MikaWorkbench drawer and graph", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("等待人工的门禁卡片可直接打开门禁表单抽屉", () => {
-    setup({}, { currentStep: "stage_6", tasks: [] });
-    const gateButton = screen.getByRole("button", { name: "打开门禁表单" });
-    fireEvent.click(gateButton);
-    const drawer = screen.getByRole("complementary", { name: "阶段详情" });
-    expect(within(drawer).getByText("门禁表单")).toBeTruthy();
-    expect(within(drawer).getByText("通过并进入下一步")).toBeTruthy();
-    expect(within(drawer).getByText("退回修改")).toBeTruthy();
+  it("聊天中的门禁确认卡与人工审核阶段操作联动：点击查看人工审核切到阶段 5", () => {
+    const review = reviewModel();
+    setup({ review }, { currentStep: "stage_6", tasks: [] });
+    fireEvent.click(screen.getByRole("button", { name: "查看人工审核" }));
+    const strip = screen.getByRole("region", { name: "流程阶段" });
+    expect(
+      within(strip).getByRole("button", { name: "第 5 阶段，人工审核" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    const area = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(area).getByRole("region", { name: "人工审核操作" })).toBeTruthy();
   });
 });

@@ -207,7 +207,7 @@ export type { WorkbenchPorts } from "./workbench-effects";
 
 // MULT-144: the stage strip on top and Mika's chat underneath.
 export { MikaWorkbench, StageStrip } from "./mika-workbench";
-export type { MikaChatModelView, MikaHandoffModel, MikaWorkbenchProps } from "./mika-workbench";
+export type { MikaChatModelView, MikaHandoffModel, MikaReviewModel, MikaStageProductModel, MikaWorkbenchProps } from "./mika-workbench";
 export {
   ANALYSIS_FENCE_LANGUAGE,
   analysisFingerprint,
@@ -253,3 +253,42 @@ export type {
 } from "./handoff";
 export { useMikaChat } from "./use-mika-chat";
 export type { MikaAgentRef, MikaChatContext, MikaChatModel } from "./use-mika-chat";
+export {
+  STAGE_VIEW_DEFS,
+  returnTargetStages,
+  returnTargetStepId,
+  stageHandlerOf,
+  stageViewStates,
+  viewOfStep,
+  viewStepIds,
+} from "./stage-view";
+export type {
+  StageBadgeStatus,
+  StageHandlerKind,
+  StageHandlerView,
+  StageStepMap,
+  StageViewDef,
+  StageViewId,
+  StageViewInput,
+  StageViewState,
+} from "./stage-view";
+export {
+  buildStageProducts,
+  groupProductsByTask,
+  kindOfAttachment,
+  productCommentText,
+  productsOfStage,
+  pullRequestStateLabel,
+  stageTaskLabel,
+} from "./stage-products";
+export type {
+  BuildStageProductsInput,
+  ProductArtifactInput,
+  ProductAttachmentInput,
+  ProductCommentInput,
+  ProductKind,
+  ProductPullRequestInput,
+  ProductSource,
+  StageProduct,
+  StageTask,
+} from "./stage-products";
