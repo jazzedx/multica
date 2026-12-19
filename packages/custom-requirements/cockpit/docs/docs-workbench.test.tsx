@@ -4641,3 +4641,338 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
   });
 });
 
+describe("MULT-133 conversational workshop workspace and right rail", () => {
+  it("drives the four-step header, capsules and preview from real workshop state without gates", async () => {
+    mocks.assistantReplies = [
+      { available: true, reply: "1. 一、确认范围\n2. 二、排除项" },
+      {
+        available: true,
+        reply:
+          "## 一、确认范围\n- 范围：跨端消息已读同步（来源：REQ-0241）\n## 二、排除项\n- 排除：报表",
+      },
+    ];
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    const workspace = container.querySelector('[data-work-workspace="workshop"]') as HTMLElement;
+    expect(workspace).toBeTruthy();
+    expect(container.querySelector("[data-workshop-header]")?.textContent).toContain(
+      "文档工坊 / 非需求文档 · 工作类型",
+    );
+    expect(container.querySelector("[data-workshop-title]")?.textContent).toBe(
+      "阶段进展周报 - 项目一",
+    );
+    expect(
+      container.querySelector('[data-workshop-step="params"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    expect(
+      container.querySelector('[data-workshop-step="outline"]')?.getAttribute("data-step-state"),
+    ).toBe("pending");
+    expect(container.querySelector('[data-workshop-capsule="audience"]')?.textContent).toContain(
+      "受众：内部项目组 / 管理层",
+    );
+    expect(container.querySelector('[data-workshop-capsule="purpose"]')?.textContent).toContain(
+      "用途：同步阶段进展与里程碑状态",
+    );
+    expect(container.querySelector('[data-workshop-capsule="scope"]')?.textContent).toContain(
+      "内部版",
+    );
+    expect(container.querySelector('[data-workshop-capsule="related"]')?.textContent).toContain(
+      "关联需求 0",
+    );
+    expect(container.querySelector('[data-workshop-capsule="basis-docs"]')?.textContent).toContain(
+      "依据阶段文档 2 篇",
+    );
+    expect(container.querySelector("[data-workshop-preview-empty]")).toBeTruthy();
+    expect(
+      container.querySelector('[data-workshop-right-tab="preview"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
+    );
+    expect(container.querySelector("[data-workshop-title]")?.textContent).toBe(
+      "需求确认单 - 项目一",
+    );
+    expect(container.querySelector('[data-workshop-capsule="audience"]')?.textContent).toContain(
+      "受众：业务方 / 客户",
+    );
+    expect(container.querySelector('[data-workshop-capsule="scope"]')?.textContent).toContain(
+      "对外版 · 待脱敏确认",
+    );
+    fireEvent.click(screen.getByLabelText(/REQ-0241/));
+    expect(container.querySelector('[data-workshop-capsule="related"]')?.textContent).toContain(
+      "关联需求 1",
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-workshop-step="outline"]')?.getAttribute("data-step-state"),
+      ).toBe("now"),
+    );
+    expect(
+      container.querySelector('[data-workshop-step="params"]')?.getAttribute("data-step-state"),
+    ).toBe("done");
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain(
+        "一、确认范围",
+      ),
+    );
+    expect(container.querySelector('[data-workshop-preview-source="outline"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-workshop-step="body"]')?.getAttribute("data-step-state"),
+      ).toBe("now"),
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain(
+        "范围：跨端消息已读同步",
+      ),
+    );
+    expect(container.querySelector('[data-workshop-preview-source="body"]')).toBeTruthy();
+    expect(workspace.textContent).not.toMatch(/G[2-5]/);
+    expect(workspace.textContent).not.toContain("pipeline:artifact");
+  });
+
+  it("shows right-rail preview, citations and versions for an existing document and restores it across works", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[]; archive_docs: { id: string; title: string; revision: number; folder_id: string }[] };
+    raw.stage_docs.push({
+      doc_id: "doc-ws",
+      doc_title: "阶段进展周报 - 项目一",
+      revision: 1,
+      category: "阶段交流材料",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿 · v1",
+      source_knowledge_ids: ["BIZ-001"],
+    });
+    raw.archive_docs = [
+      { id: "doc-archive-biz", title: "业务知识归档 - 项目一", revision: 2, folder_id: "folder-archive" },
+    ];
+    mocks.docs["doc-ws"] = {
+      id: "doc-ws",
+      title: "阶段进展周报 - 项目一",
+      revision: 1,
+      content: [
+        "- 项目：项目一",
+        "- 关联需求：REQ-0241",
+        "- 文档类型：阶段交流材料",
+        "- 状态/版本说明：AI 草稿 · v1",
+        "- 来源知识条目：BIZ-001、OQ-001",
+        "- 文档模板：阶段进展周报 / 里程碑汇报",
+        "- 受众：内部项目组 / 管理层",
+        "- 用途：同步阶段进展与里程碑状态",
+        "- 可见范围：内部",
+        "- 文档状态：AI 草稿",
+        "- 依据素材：M-001",
+        "- 依据阶段文档：doc-prd@2",
+        "- 依据归档：doc-archive-biz@2",
+        "- 生成方式：AI 对话生成",
+        "",
+        "## 正文",
+        "",
+        "## 一、阶段概览",
+        "- 原始内容（来源：BIZ-001，待确认）",
+      ].join("\n"),
+    };
+    mocks.docVersions["doc-ws"] = [
+      {
+        number: 1,
+        message: "文档工坊创建 阶段交流材料",
+        action: "create",
+        createdAt: "2026-12-17T00:00:00Z",
+      },
+    ];
+
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-doc-item="doc-ws"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-workshop-doc-item="doc-ws"]') as HTMLElement);
+    const review = await screen.findByRole("region", { name: "审阅与定稿" });
+    await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("AI 草稿"));
+
+    expect(container.querySelector("[data-workshop-title]")?.textContent).toBe(
+      "阶段进展周报 - 项目一",
+    );
+    expect(
+      container.querySelector('[data-workshop-step="params"]')?.getAttribute("data-step-state"),
+    ).toBe("done");
+    expect(
+      container.querySelector('[data-workshop-step="review"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    expect(container.querySelector('[data-workshop-capsule="audience"]')?.textContent).toContain(
+      "受众：内部项目组 / 管理层",
+    );
+    expect(container.querySelector('[data-workshop-capsule="related"]')?.textContent).toContain(
+      "关联需求 1",
+    );
+    expect(container.querySelector('[data-workshop-capsule="basis-docs"]')?.textContent).toContain(
+      "依据阶段文档 1 篇 · 依据归档 1 篇",
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain(
+        "一、阶段概览",
+      ),
+    );
+    expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain(
+      "原始内容（来源：BIZ-001，待确认）",
+    );
+    expect(container.querySelector("[data-workshop-preview]")?.textContent).not.toContain(
+      "文档模板",
+    );
+
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="citations"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-citations]")).toBeTruthy(),
+    );
+    const citations = container.querySelector("[data-workshop-citations]") as HTMLElement;
+    expect(citations.querySelector('[data-workshop-citation-stage-doc="doc-prd"]')?.textContent).toContain(
+      "REQ-0241 PRD",
+    );
+    expect(citations.querySelector('[data-workshop-citation-stage-doc="doc-prd"]')?.textContent).toContain(
+      "doc-prd@2",
+    );
+    expect(
+      citations.querySelector('[data-workshop-citation-archive-doc="doc-archive-biz"]')?.textContent,
+    ).toContain("doc-archive-biz@2");
+    expect(
+      citations.querySelector('[data-workshop-citation-unconfirmed="BIZ-001"]')?.textContent,
+    ).toContain("待确认");
+    expect(
+      citations.querySelector('[data-workshop-citation-unconfirmed="OQ-001"]')?.textContent,
+    ).toContain("待确认");
+    expect(citations.querySelector('[data-workshop-citation-material="M-001"]')?.textContent).toContain(
+      "不直接引用",
+    );
+    expect(citations.querySelector('[data-workshop-citation-confirmed-knowledge]')).toBeNull();
+
+    fireEvent.click(
+      citations.querySelector('[data-workshop-citation-open="doc-prd"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-work-type="workshop"]') as HTMLElement);
+    await screen.findByRole("region", { name: "审阅与定稿" });
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="versions"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-version-item="doc-ws:1"]')).toBeTruthy(),
+    );
+    const versionItem = container.querySelector(
+      '[data-workshop-version-item="doc-ws:1"]',
+    ) as HTMLElement;
+    expect(versionItem.textContent).toContain("v1");
+    expect(versionItem.textContent).toContain("文档工坊创建 阶段交流材料");
+  });
+
+  it("shows a current-revision versions fallback when an existing document has no version history", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push({
+      doc_id: "doc-ws",
+      doc_title: "阶段进展周报 - 项目一",
+      revision: 2,
+      category: "阶段交流材料",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "待审 · v2",
+      source_knowledge_ids: [],
+    });
+    mocks.docs["doc-ws"] = {
+      id: "doc-ws",
+      title: "阶段进展周报 - 项目一",
+      revision: 2,
+      content: [
+        "- 项目：项目一",
+        "- 文档类型：阶段交流材料",
+        "- 状态/版本说明：待审 · v2",
+        "- 文档模板：阶段进展周报 / 里程碑汇报",
+        "- 受众：内部项目组 / 管理层",
+        "- 用途：同步阶段进展与里程碑状态",
+        "- 可见范围：内部",
+        "- 文档状态：待审",
+        "- 生成方式：AI 对话生成",
+        "",
+        "## 正文",
+        "",
+        "## 一、阶段概览",
+        "- 内容（来源：BIZ-001，待确认）",
+      ].join("\n"),
+    };
+    mocks.docVersions["doc-ws"] = [];
+
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-doc-item="doc-ws"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-workshop-doc-item="doc-ws"]') as HTMLElement);
+    await screen.findByRole("region", { name: "审阅与定稿" });
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="versions"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-version-fallback="doc-ws"]')).toBeTruthy(),
+    );
+    const fallback = container.querySelector(
+      '[data-workshop-version-fallback="doc-ws"]',
+    ) as HTMLElement;
+    expect(fallback.textContent).toContain("暂无历史版本记录");
+    expect(fallback.textContent).toContain("当前状态：待审 · revision 2");
+  });
+
+  it("enters from the library with category and optional requirement context and restores the session across work switches", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-library-category="UED"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-library-category="UED"]') as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-stage-filter="UED"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    fireEvent.click(container.querySelector("[data-library-generate]") as HTMLElement);
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    expect(container.querySelector("[data-workshop-seed-category]")?.textContent).toContain(
+      "文档库入口分类：UED",
+    );
+    expect(container.querySelector('[data-workshop-capsule="related"]')?.textContent).toContain(
+      "关联需求 1",
+    );
+    expect((screen.getByLabelText(/REQ-0241/) as HTMLInputElement).checked).toBe(true);
+    expect(container.querySelector("[data-workshop-preview-empty]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="versions"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-versions-empty]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-workshop-versions-empty]")?.textContent).toContain(
+      "创建文档后可查看版本记录",
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
+    );
+    fireEvent.click(container.querySelector('[data-work-type="studio"]') as HTMLElement);
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    fireEvent.click(container.querySelector('[data-work-type="workshop"]') as HTMLElement);
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    expect(container.querySelector("[data-workshop-title]")?.textContent).toBe(
+      "需求确认单 - 项目一",
+    );
+    expect(
+      container.querySelector('[data-workshop-template="requirement_confirmation"]')?.getAttribute(
+        "aria-pressed",
+      ),
+    ).toBe("true");
+    expect(container.querySelector("[data-workshop-seed-category]")?.textContent).toContain(
+      "文档库入口分类：UED",
+    );
+    expect((screen.getByLabelText(/REQ-0241/) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
