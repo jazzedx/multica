@@ -24,6 +24,13 @@ function requirement(overrides: Partial<Requirement>): Requirement {
 
 describe("five-stage model", () => {
   it("maps every unified workflow column onto a stage", () => {
+    expect(fiveStageOfStatusKey("backlog")).toBe("research");
+    expect(fiveStageOfStatusKey("design_spec")).toBe("analysis");
+    expect(fiveStageOfStatusKey("ready")).toBe("analysis");
+    expect(fiveStageOfStatusKey("in_progress")).toBe("development");
+    expect(fiveStageOfStatusKey("code_review")).toBe("development");
+    expect(fiveStageOfStatusKey("biz_audit")).toBe("release");
+    expect(fiveStageOfStatusKey("ready_to_release")).toBe("release");
     expect(fiveStageOfStatusKey("station_1")).toBe("research");
     expect(fiveStageOfStatusKey("gate_1")).toBe("research");
     expect(fiveStageOfStatusKey("station_2")).toBe("analysis");

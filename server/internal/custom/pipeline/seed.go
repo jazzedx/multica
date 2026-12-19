@@ -236,6 +236,9 @@ func declaredAgents(decl Declaration) []Agent {
 			}
 		}
 	}
+	for _, agent := range decl.Agents {
+		add(agent)
+	}
 	return agents
 }
 

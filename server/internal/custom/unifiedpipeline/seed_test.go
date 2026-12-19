@@ -281,10 +281,10 @@ func decodeSteps(t *testing.T, raw []byte) []workflowStep {
 }
 
 // wantKeys is the locked final column sequence: the eight stages of the
-// unified pipeline in flow order.
+// v1.1 collaboration proposal in flow order.
 var wantKeys = []string{
-	"stage_1", "stage_2", "stage_3", "stage_4",
-	"stage_5", "stage_6", "stage_7", "stage_8",
+	"backlog", "design_spec", "ready", "in_progress",
+	"code_review", "biz_audit", "ready_to_release", "released",
 }
 
 func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
@@ -327,8 +327,15 @@ func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
 	}
 
 	agentIDs := map[string]bool{}
+	agentNames := map[string]bool{}
 	for _, agent := range store.agents {
 		agentIDs[uuidText(agent.ID)] = true
+		agentNames[agent.Name] = true
+	}
+	for _, want := range []string{"TechLead", "Engineer", "CodeReviewer", "Integrator", "QA", "UED"} {
+		if !agentNames[want] {
+			t.Fatalf("agent %q was not seeded", want)
+		}
 	}
 	for index, want := range wantKeys {
 		step := steps[index]
@@ -339,7 +346,11 @@ func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
 			t.Fatalf("step %s carries no instruction", step.StatusKey)
 		}
 		switch want {
-		case "stage_6":
+		case "backlog":
+			if step.Handler.Type != handlerTypeNone {
+				t.Fatalf("step %d (%s) is not a parking column", index, step.StatusKey)
+			}
+		case "biz_audit":
 			if step.Handler.Type != handlerTypeMember {
 				t.Fatalf("step %d (%s) is not a person gate", index, step.StatusKey)
 			}
@@ -398,8 +409,8 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 	own := db.IssueStatus{
 		ID:          newUUID(),
 		WorkspaceID: newUUID(),
-		Key:         "own_dev",
-		Name:        "开发/单元测试",
+		Key:         "own_ready",
+		Name:        "Ready",
 		Category:    statusCategoryStarted,
 		Color:       "#000000",
 	}
@@ -410,7 +421,7 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 	if err == nil {
 		t.Fatal("Ensure seeded a workflow whose station has no status of its own")
 	}
-	for _, want := range []string{pipeline.UUIDText(workspaceID), "开发/单元测试", "stage_3"} {
+	for _, want := range []string{pipeline.UUIDText(workspaceID), "Ready", "ready"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not name %q", err, want)
 		}
@@ -419,7 +430,7 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 		t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d workflows, %d projects",
 			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
 	}
-	if store.statuses[0].Key != "own_dev" || store.statuses[0].Name != "开发/单元测试" {
+	if store.statuses[0].Key != "own_ready" || store.statuses[0].Name != "Ready" {
 		t.Fatalf("member's status was changed: %+v", store.statuses[0])
 	}
 }
@@ -493,12 +504,12 @@ func TestUpgradeRewritesAnExistingUnifiedWorkflowToEightStages(t *testing.T) {
 	}
 	foundReviewGate := false
 	for _, row := range store.statuses {
-		if row.Key == "stage_6" && row.Name == "人工审核" {
+		if row.Key == BizAuditStatusKey && row.Name == "Biz Audit" {
 			foundReviewGate = true
 		}
 	}
 	if !foundReviewGate {
-		t.Fatal("upgrade did not seed the 人工审核 status")
+		t.Fatal("upgrade did not seed the Biz Audit status")
 	}
 	writes := store.workflowWrites
 	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
@@ -525,11 +536,19 @@ func TestStationNamesFitTheCatalog(t *testing.T) {
 		}
 	}
 	for _, stage := range stageSeeds {
-		if stage.Human {
+		if stage.Human || stage.Agent == "" {
 			continue
 		}
 		if len([]rune(stage.Brief)) > 255 {
 			t.Fatalf("agent %q description is too long", stage.Agent)
+		}
+	}
+	for _, agent := range extraAgentSeeds {
+		if len([]rune(agent.Brief)) > 255 {
+			t.Fatalf("agent %q description is too long", agent.Name)
+		}
+		if len([]rune(agent.Instructions)) > pipeline.MaxInstructionsRunes {
+			t.Fatalf("agent %q instructions are too long", agent.Name)
 		}
 	}
 }
