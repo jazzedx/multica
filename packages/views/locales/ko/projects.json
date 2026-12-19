@@ -178,7 +178,7 @@
     "gitlab_help": "연결된 GitLab 그룹 URL을 입력하세요. 저장소만 추가하거나 컴퓨터에 다운로드할 수 있습니다.",
     "gitlab_invalid": "연결된 GitLab 그룹의 HTTPS 주소와 포트를 확인하세요.",
     "gitlab_empty": "표시할 저장소가 없습니다.",
-    "gitlab_auth": "개인 설정에서 읽기 권한이 있는 GitLab 토큰을 연결하세요.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
     "gitlab_unavailable": "그룹 주소, 권한 및 연결을 확인하세요.",
     "gitlab_search": "이름 또는 경로 검색",
     "gitlab_branch": "공통 브랜치, 비우면 기본값 유지",

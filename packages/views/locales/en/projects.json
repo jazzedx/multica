@@ -182,7 +182,7 @@
     "gitlab_help": "Enter a group URL from a connected GitLab instance. Add repositories only or also download them to a computer.",
     "gitlab_invalid": "Enter a connected GitLab HTTPS group URL, including the correct port.",
     "gitlab_empty": "No visible repositories in this group.",
-    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Identity.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
     "gitlab_unavailable": "Check the group address, access and connection.",
     "gitlab_search": "Search by name or path",
     "gitlab_branch": "Shared branch, blank keeps existing defaults",

@@ -182,7 +182,7 @@
     "gitlab_help": "Entrez l’URL du groupe GitLab connecté. Ajoutez les dépôts seuls ou téléchargez-les sur un ordinateur.",
     "gitlab_invalid": "Vérifiez l’URL HTTPS et le port du groupe GitLab connecté.",
     "gitlab_empty": "Aucun dépôt visible.",
-    "gitlab_auth": "Ajoutez un jeton GitLab personnel avec accès en lecture dans les paramètres d’identité.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
     "gitlab_unavailable": "Vérifiez l’URL, les droits et la connexion.",
     "gitlab_search": "Rechercher un nom ou chemin",
     "gitlab_branch": "Branche commune facultative",

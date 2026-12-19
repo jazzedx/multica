@@ -190,7 +190,7 @@
     "gitlab_help": "Введите адрес группы подключённого GitLab. Можно просто добавить репозитории или также скачать их на компьютер.",
     "gitlab_invalid": "Проверьте HTTPS-адрес и порт группы подключённого GitLab.",
     "gitlab_empty": "Нет доступных репозиториев.",
-    "gitlab_auth": "Подключите личный токен GitLab с правом чтения в настройках учётной записи.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
     "gitlab_unavailable": "Проверьте адрес, доступ и соединение.",
     "gitlab_search": "Поиск по имени или пути",
     "gitlab_branch": "Общая ветка (необязательно)",
