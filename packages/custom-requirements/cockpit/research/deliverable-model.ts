@@ -5,7 +5,7 @@ import type {
   ProjectKnowledgeBase,
   ResearchStageDoc,
 } from "./model";
-import { isOpenQuestion, nextKnowledgeId, openQuestions, splitIdField } from "./model";
+import { isOpenQuestion, materialDisplayName, nextKnowledgeId, openQuestions, splitIdField } from "./model";
 
 /**
  * MULT-108 pure model for the research workbench's 调研成稿 / 会议纪要 generation.
@@ -174,15 +174,16 @@ function matchesRelated(related: readonly string[], wanted: Set<string>): boolea
 }
 
 function materialSource(material: KnowledgeBaseMaterial): DeliverableSource {
+  const name = materialDisplayName(material);
   const ref = material.materialId
     ? material.revision !== null
       ? `${material.materialId}@${material.revision}`
       : material.materialId
-    : material.docId ?? material.name;
+    : material.docId ?? name;
   return {
     kind: "material",
-    id: material.materialId || material.docId || material.name,
-    title: material.name || material.docTitle,
+    id: material.materialId || material.docId || name,
+    title: name,
     status: material.status || "待处理",
     confirmed: true,
     ref,
@@ -231,9 +232,8 @@ export function assembleDeliverableContext(input: {
       const found = allMaterials.some((material) => material.materialId.trim().toUpperCase() === id);
       if (!found) gaps.push(`关联素材未找到：${id}`);
     }
-  } else if (allMaterials.length > 0) {
-    gaps.push("未选定具体素材，默认引用项目全部原始素材");
   }
+
   const materials = scopedMaterials
     .filter((material) => wanted.size === 0 || matchesRelated(material.relatedRequirements, wanted))
     .slice(0, 10)

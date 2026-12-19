@@ -220,6 +220,17 @@ describe("MULT-108 deliverable templates and context", () => {
     expect(context.gaps).toEqual([]);
   });
 
+  it("treats selecting no material as defaulting to all materials, not as a gap", () => {
+    const context = assembleDeliverableContext({
+      projectName: "项目一",
+      catalog: catalog(),
+      templateKey: "research_report",
+      params: defaultDeliverableParams("research_report"),
+    });
+    expect(context.materials.map((source) => source.id)).toEqual(["MAT-001", "MAT-002"]);
+    expect(context.gaps).not.toContain("未选定具体素材，默认引用项目全部原始素材");
+  });
+
   it("reports missing selected materials and empty knowledge as gaps", () => {
     const context = assembleDeliverableContext({
       projectName: "项目一",
