@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
+	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -98,13 +99,17 @@ func TestQuickCreateConfirmationAtCommit(t *testing.T) {
 			case "inbox unavailable":
 				// Scope the injected failure to this workspace; other packages
 				// run concurrently against the same database.
-				if _, err := pool.Exec(ctx, `CREATE FUNCTION `+trigger+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
+				if err := testutil.ExecDDL(ctx, pool, `CREATE FUNCTION `+trigger+`() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN
 					RAISE EXCEPTION 'inbox unavailable'; END $$;
 					CREATE TRIGGER `+trigger+` BEFORE INSERT ON inbox_item FOR EACH ROW
 					WHEN (NEW.workspace_id='`+ws+`') EXECUTE FUNCTION `+trigger+`()`); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _, _ = pool.Exec(context.Background(), dropTrigger) })
+				t.Cleanup(func() {
+					if err := testutil.ExecDDL(context.Background(), pool, dropTrigger); err != nil {
+						t.Errorf("remove inbox test trigger: %v", err)
+					}
+				})
 			}
 			res, err := issues.Create(ctx, params, IssueCreateOpts{})
 			if err != nil {
@@ -156,7 +161,7 @@ func TestQuickCreateConfirmationAtCommit(t *testing.T) {
 				wantRows = 0
 				complete()
 			case "inbox unavailable":
-				if _, err := pool.Exec(ctx, dropTrigger); err != nil {
+				if err := testutil.ExecDDL(ctx, pool, dropTrigger); err != nil {
 					t.Fatal(err)
 				}
 				wantRows, wantEvents = 1, 1
