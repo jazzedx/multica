@@ -134,11 +134,13 @@ func (h *Handler) daemonHiddenProjects(w http.ResponseWriter, r *http.Request, w
 //     tokens are governed by their cloud_agent_connection instead.
 //   - User credential (PAT / JWT): the caller must be the runtime's
 //     owner. A NULL owner fails closed; ownerless rows are only reachable by
-//     a daemon token for their own daemon.
+//     a daemon token for their own daemon. A self-hosted runtime may also
+//     carry a transport owner, which is accepted only as the credential that
+//     was preserved during the service-account migration.
 //
 // Callers must have already passed requireDaemonWorkspaceAccess (or its
 // non-writing sibling) — this does not re-check membership or workspace.
-func daemonRuntimeBindingAllowed(r *http.Request, daemonID pgtype.Text, ownerID pgtype.UUID) bool {
+func daemonRuntimeBindingAllowed(r *http.Request, daemonID pgtype.Text, ownerID, transportOwnerID pgtype.UUID) bool {
 	ctx := r.Context()
 	if middleware.DaemonWorkspaceIDFromContext(ctx) != "" {
 		tokenDaemonID := middleware.DaemonIDFromContext(ctx)
@@ -150,10 +152,12 @@ func daemonRuntimeBindingAllowed(r *http.Request, daemonID pgtype.Text, ownerID 
 			return true
 		}
 		tokenOwnerID := middleware.DaemonTokenOwnerIDFromContext(ctx)
-		return tokenOwnerID != "" && ownerID.Valid && uuidToString(ownerID) == tokenOwnerID
+		return tokenOwnerID != "" && ((ownerID.Valid && uuidToString(ownerID) == tokenOwnerID) ||
+			(transportOwnerID.Valid && uuidToString(transportOwnerID) == tokenOwnerID))
 	}
 	userID := requestUserID(r)
-	return userID != "" && ownerID.Valid && uuidToString(ownerID) == userID
+	return userID != "" && ((ownerID.Valid && uuidToString(ownerID) == userID) ||
+		(transportOwnerID.Valid && uuidToString(transportOwnerID) == userID))
 }
 
 // isQoderManagedDaemonID reports the reserved daemon_id namespace of the
@@ -165,11 +169,11 @@ func isQoderManagedDaemonID(daemonID string) bool {
 // requireDaemonRuntimeAuthorized combines workspace access with the runtime
 // binding check and writes the error itself. A binding refusal is reported
 // as 404 so a non-owner cannot probe for other members' runtime ids.
-func (h *Handler) requireDaemonRuntimeAuthorized(w http.ResponseWriter, r *http.Request, workspaceID string, daemonID pgtype.Text, ownerID pgtype.UUID, notFoundMsg string) bool {
+func (h *Handler) requireDaemonRuntimeAuthorized(w http.ResponseWriter, r *http.Request, workspaceID string, daemonID pgtype.Text, ownerID, transportOwnerID pgtype.UUID, notFoundMsg string) bool {
 	if !h.requireDaemonWorkspaceAccess(w, r, workspaceID) {
 		return false
 	}
-	if !daemonRuntimeBindingAllowed(r, daemonID, ownerID) {
+	if !daemonRuntimeBindingAllowed(r, daemonID, ownerID, transportOwnerID) {
 		writeError(w, http.StatusNotFound, notFoundMsg)
 		return false
 	}
@@ -180,7 +184,7 @@ func (h *Handler) requireDaemonRuntimeAuthorized(w http.ResponseWriter, r *http.
 // loops that skip unauthorized runtimes instead of failing the request.
 func (h *Handler) verifyDaemonRuntimeAuthorized(r *http.Request, rt db.AgentRuntime) bool {
 	return h.verifyDaemonWorkspaceAccess(r, uuidToString(rt.WorkspaceID)) &&
-		daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID)
+		daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID, rt.TransportOwnerID)
 }
 
 // requireDaemonRuntimeAccess looks up a runtime and verifies the caller may
@@ -205,7 +209,7 @@ func (h *Handler) requireDaemonRuntimeAccess(w http.ResponseWriter, r *http.Requ
 		writeError(w, http.StatusInternalServerError, "failed to load runtime")
 		return db.AgentRuntime{}, false
 	}
-	if !h.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, "runtime not found") {
+	if !h.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, rt.TransportOwnerID, "runtime not found") {
 		return db.AgentRuntime{}, false
 	}
 	return rt, true
@@ -294,7 +298,7 @@ func (h *Handler) requireDaemonTaskAccessWithScope(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load task")
 		return db.AgentTaskQueue{}, service.TaskScope{}, false
 	}
-	if uuidToString(rt.WorkspaceID) != wsID || !daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID) {
+	if uuidToString(rt.WorkspaceID) != wsID || !daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID, rt.TransportOwnerID) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return db.AgentTaskQueue{}, service.TaskScope{}, false
 	}
@@ -368,7 +372,7 @@ func (h *Handler) requireDaemonTaskMessageTarget(w http.ResponseWriter, r *http.
 	}
 	// A task with no runtime, or whose runtime row is gone, joins no runtime
 	// workspace and fails this check: no provable executor, so not found.
-	if uuidToString(row.RuntimeWorkspaceID) != wsID || !daemonRuntimeBindingAllowed(r, row.RuntimeDaemonID, row.RuntimeOwnerID) {
+	if uuidToString(row.RuntimeWorkspaceID) != wsID || !daemonRuntimeBindingAllowed(r, row.RuntimeDaemonID, row.RuntimeOwnerID, row.RuntimeTransportOwnerID) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return taskMessageReportTarget{}, false
 	}
@@ -820,7 +824,7 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 	//     cloud_agent_connection above.
 	// mergeOwnerID is set only for user credentials: daemon tokens never
 	// trigger legacy merges.
-	var ownerID, mergeOwnerID pgtype.UUID
+	var ownerID, mergeOwnerID, transportOwnerID pgtype.UUID
 	if daemonWsID := middleware.DaemonWorkspaceIDFromContext(r.Context()); daemonWsID != "" {
 		if daemonWsID != req.WorkspaceID {
 			writeError(w, http.StatusNotFound, "workspace not found")
@@ -855,7 +859,16 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-
+	// A self-hosted machine is a workspace asset. Keep the credential owner
+	// for daemon binding, but write the workspace service account as the
+	// runtime's logical owner. Personal machines remain human-owned.
+	hasLocalRuntime := len(req.FailedProfiles) > 0
+	for _, runtime := range req.Runtimes {
+		if runtime.RuntimeMode == "local" {
+			hasLocalRuntime = true
+			break
+		}
+	}
 	ws, err := h.Queries.GetWorkspace(r.Context(), wsUUID)
 	if err != nil {
 		writeError(w, http.StatusNotFound, "workspace not found")
@@ -880,8 +893,29 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 	defer tx.Rollback(context.Background())
 	qtx := h.Queries.WithTx(tx)
 	var afterCommit []func()
+	if ownerID.Valid && hasLocalRuntime {
+		owners, err := resolveSelfHostedRuntimeOwners(r.Context(), qtx, wsUUID, req.DaemonID, ownerID)
+		if err != nil {
+			slog.Warn("register: resolve self-hosted runtime owner failed", append(logger.RequestAttrs(r), "error", err)...)
+			writeError(w, http.StatusInternalServerError, "failed to register runtime")
+			return
+		}
+		ownerID, transportOwnerID = owners.logical, owners.transport
+	}
 
 	if ownerID.Valid {
+		if transportOwnerID.Valid {
+			if err := qtx.AdoptSelfHostedMachineRuntimes(r.Context(), db.AdoptSelfHostedMachineRuntimesParams{
+				TransportOwnerID: transportOwnerID,
+				ServiceAccountID: ownerID,
+				WorkspaceID:      wsUUID,
+				DaemonID:         strToText(req.DaemonID),
+			}); err != nil {
+				slog.Warn("register: adopt self-hosted runtimes failed", append(logger.RequestAttrs(r), "error", err)...)
+				writeError(w, http.StatusInternalServerError, "failed to register runtime")
+				return
+			}
+		}
 		if err := adoptRetiredServiceAccountRuntimes(r.Context(), qtx, wsUUID, req.DaemonID, ownerID); err != nil {
 			slog.Warn("register: adopt retired service account runtimes failed", append(logger.RequestAttrs(r), "error", err)...)
 			writeError(w, http.StatusInternalServerError, "failed to register runtime")
@@ -1019,36 +1053,38 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 			provider = agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily)
 			inserted = prow.Inserted
 			registered = db.AgentRuntime{
-				ID:             prow.ID,
-				WorkspaceID:    prow.WorkspaceID,
-				DaemonID:       prow.DaemonID,
-				Name:           prow.Name,
-				CustomName:     prow.CustomName,
-				RuntimeMode:    prow.RuntimeMode,
-				Provider:       prow.Provider,
-				Status:         prow.Status,
-				DeviceInfo:     prow.DeviceInfo,
-				Metadata:       prow.Metadata,
-				LastSeenAt:     prow.LastSeenAt,
-				CreatedAt:      prow.CreatedAt,
-				UpdatedAt:      prow.UpdatedAt,
-				OwnerID:        prow.OwnerID,
-				LegacyDaemonID: prow.LegacyDaemonID,
-				Visibility:     prow.Visibility,
-				SharedWith:     prow.SharedWith,
-				ProfileID:      prow.ProfileID,
+				ID:               prow.ID,
+				WorkspaceID:      prow.WorkspaceID,
+				DaemonID:         prow.DaemonID,
+				Name:             prow.Name,
+				CustomName:       prow.CustomName,
+				RuntimeMode:      prow.RuntimeMode,
+				Provider:         prow.Provider,
+				Status:           prow.Status,
+				DeviceInfo:       prow.DeviceInfo,
+				Metadata:         prow.Metadata,
+				LastSeenAt:       prow.LastSeenAt,
+				CreatedAt:        prow.CreatedAt,
+				UpdatedAt:        prow.UpdatedAt,
+				OwnerID:          prow.OwnerID,
+				TransportOwnerID: prow.TransportOwnerID,
+				LegacyDaemonID:   prow.LegacyDaemonID,
+				Visibility:       prow.Visibility,
+				SharedWith:       prow.SharedWith,
+				ProfileID:        prow.ProfileID,
 			}
 		} else {
 			row, err := qtx.UpsertAgentRuntime(r.Context(), db.UpsertAgentRuntimeParams{
-				WorkspaceID: wsUUID,
-				DaemonID:    strToText(req.DaemonID),
-				Name:        name,
-				RuntimeMode: runtime.RuntimeMode,
-				Provider:    provider,
-				Status:      status,
-				DeviceInfo:  deviceInfo,
-				Metadata:    metadata,
-				OwnerID:     ownerID,
+				WorkspaceID:      wsUUID,
+				DaemonID:         strToText(req.DaemonID),
+				Name:             name,
+				RuntimeMode:      runtime.RuntimeMode,
+				Provider:         provider,
+				Status:           status,
+				DeviceInfo:       deviceInfo,
+				Metadata:         metadata,
+				OwnerID:          ownerID,
+				TransportOwnerID: transportOwnerID,
 				// See the profile branch: the SQL fence that backs the
 				// pre-check against a concurrent registration.
 				RequiredOwnerID: ownerID,
@@ -1073,24 +1109,25 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 			}
 			inserted = row.Inserted
 			registered = db.AgentRuntime{
-				ID:             row.ID,
-				WorkspaceID:    row.WorkspaceID,
-				DaemonID:       row.DaemonID,
-				Name:           row.Name,
-				CustomName:     row.CustomName,
-				RuntimeMode:    row.RuntimeMode,
-				Provider:       row.Provider,
-				Status:         row.Status,
-				DeviceInfo:     row.DeviceInfo,
-				Metadata:       row.Metadata,
-				LastSeenAt:     row.LastSeenAt,
-				CreatedAt:      row.CreatedAt,
-				UpdatedAt:      row.UpdatedAt,
-				OwnerID:        row.OwnerID,
-				LegacyDaemonID: row.LegacyDaemonID,
-				Visibility:     row.Visibility,
-				SharedWith:     row.SharedWith,
-				ProfileID:      row.ProfileID,
+				ID:               row.ID,
+				WorkspaceID:      row.WorkspaceID,
+				DaemonID:         row.DaemonID,
+				Name:             row.Name,
+				CustomName:       row.CustomName,
+				RuntimeMode:      row.RuntimeMode,
+				Provider:         row.Provider,
+				Status:           row.Status,
+				DeviceInfo:       row.DeviceInfo,
+				Metadata:         row.Metadata,
+				LastSeenAt:       row.LastSeenAt,
+				CreatedAt:        row.CreatedAt,
+				UpdatedAt:        row.UpdatedAt,
+				OwnerID:          row.OwnerID,
+				TransportOwnerID: row.TransportOwnerID,
+				LegacyDaemonID:   row.LegacyDaemonID,
+				Visibility:       row.Visibility,
+				SharedWith:       row.SharedWith,
+				ProfileID:        row.ProfileID,
 			}
 		}
 
@@ -1210,17 +1247,18 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 				}
 				metadata, _ := json.Marshal(metaMap)
 				return db.UpsertAgentRuntimeWithProfileParams{
-					WorkspaceID:     wsUUID,
-					DaemonID:        strToText(req.DaemonID),
-					Name:            name,
-					RuntimeMode:     "local",
-					Provider:        agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
-					Status:          "offline",
-					DeviceInfo:      strings.TrimSpace(req.DeviceName),
-					Metadata:        metadata,
-					OwnerID:         ownerID,
-					ProfileID:       profileUUID,
-					RequiredOwnerID: ownerID,
+					WorkspaceID:      wsUUID,
+					DaemonID:         strToText(req.DaemonID),
+					Name:             name,
+					RuntimeMode:      "local",
+					Provider:         agent.ProfileRuntimeType(profile.RuntimeType, profile.ProtocolFamily),
+					Status:           "offline",
+					DeviceInfo:       strings.TrimSpace(req.DeviceName),
+					Metadata:         metadata,
+					OwnerID:          ownerID,
+					TransportOwnerID: transportOwnerID,
+					ProfileID:        profileUUID,
+					RequiredOwnerID:  ownerID,
 				}
 			},
 		)
@@ -1790,7 +1828,7 @@ func (h *Handler) daemonHeartbeatSingle(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 	wsCheckStart := time.Now()
-	wsOK := h.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, "runtime not found")
+	wsOK := h.requireDaemonRuntimeAuthorized(w, r, uuidToString(rt.WorkspaceID), rt.DaemonID, rt.OwnerID, rt.TransportOwnerID, "runtime not found")
 	workspaceCheckMs = time.Since(wsCheckStart).Milliseconds()
 	if !wsOK {
 		outcome = "workspace_denied"
@@ -1926,7 +1964,7 @@ func (h *Handler) daemonHeartbeatBatch(w http.ResponseWriter, r *http.Request, r
 			results[i] = protocol.DaemonHeartbeatAckPayload{RuntimeID: entry.sentID, Status: protocol.HeartbeatStatusDenied}
 			continue
 		}
-		if !daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID) {
+		if !daemonRuntimeBindingAllowed(r, rt.DaemonID, rt.OwnerID, rt.TransportOwnerID) {
 			results[i] = *runtimeGoneHeartbeatAck(entry.sentID)
 			continue
 		}
@@ -6675,7 +6713,7 @@ func (h *Handler) GetTaskStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	if task.RuntimeID.Valid {
 		if uuidToString(task.RuntimeWorkspaceID) != uuidToString(task.WorkspaceID) ||
-			!daemonRuntimeBindingAllowed(r, task.RuntimeDaemonID, task.RuntimeOwnerID) {
+			!daemonRuntimeBindingAllowed(r, task.RuntimeDaemonID, task.RuntimeOwnerID, task.RuntimeTransportOwnerID) {
 			writeError(w, http.StatusNotFound, "task not found")
 			return
 		}
@@ -8260,7 +8298,7 @@ func (h *Handler) BatchWorkspaceGCCheck(w http.ResponseWriter, r *http.Request) 
 		for _, row := range rows {
 			// Same runtime binding rule as requireDaemonTaskAccess: a task
 			// that ran on another member's runtime is not this caller's.
-			if !daemonRuntimeBindingAllowed(r, row.DaemonID, row.OwnerID) {
+			if !daemonRuntimeBindingAllowed(r, row.DaemonID, row.OwnerID, row.TransportOwnerID) {
 				continue
 			}
 			tasks[uuidToString(row.ID)] = batchGCCheckItem{Status: row.Status, CompletedAt: gcTimePtr(row.CompletedAt)}

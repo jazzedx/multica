@@ -102,7 +102,7 @@ func (h *Handler) buildDaemonWebSocketIdentity(w http.ResponseWriter, r *http.Re
 		// must own the runtime. The leases seeded below authorize every later
 		// WS heartbeat for this runtime, so this is the only check they get.
 		workspaceID := uuidToString(rt.WorkspaceID)
-		if !h.requireDaemonRuntimeAuthorized(w, r, workspaceID, rt.DaemonID, rt.OwnerID, "runtime not found") {
+		if !h.requireDaemonRuntimeAuthorized(w, r, workspaceID, rt.DaemonID, rt.OwnerID, rt.TransportOwnerID, "runtime not found") {
 			return daemonws.ClientIdentity{}, false
 		}
 		if workspaceID != "" {

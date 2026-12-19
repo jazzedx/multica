@@ -4847,7 +4847,8 @@ const getAgentTaskStatus = `-- name: GetAgentTaskStatus :one
 SELECT atq.status, a.workspace_id, atq.runtime_id,
        rt.workspace_id AS runtime_workspace_id,
        rt.daemon_id AS runtime_daemon_id,
-       rt.owner_id AS runtime_owner_id
+       rt.owner_id AS runtime_owner_id,
+       rt.transport_owner_id AS runtime_transport_owner_id
 FROM agent_task_queue atq
 JOIN agent a ON a.id = atq.agent_id
 LEFT JOIN agent_runtime rt ON rt.id = atq.runtime_id
@@ -4855,12 +4856,13 @@ WHERE atq.id = $1
 `
 
 type GetAgentTaskStatusRow struct {
-	Status             string      `json:"status"`
-	WorkspaceID        pgtype.UUID `json:"workspace_id"`
-	RuntimeID          pgtype.UUID `json:"runtime_id"`
-	RuntimeWorkspaceID pgtype.UUID `json:"runtime_workspace_id"`
-	RuntimeDaemonID    pgtype.Text `json:"runtime_daemon_id"`
-	RuntimeOwnerID     pgtype.UUID `json:"runtime_owner_id"`
+	Status                  string      `json:"status"`
+	WorkspaceID             pgtype.UUID `json:"workspace_id"`
+	RuntimeID               pgtype.UUID `json:"runtime_id"`
+	RuntimeWorkspaceID      pgtype.UUID `json:"runtime_workspace_id"`
+	RuntimeDaemonID         pgtype.Text `json:"runtime_daemon_id"`
+	RuntimeOwnerID          pgtype.UUID `json:"runtime_owner_id"`
+	RuntimeTransportOwnerID pgtype.UUID `json:"runtime_transport_owner_id"`
 }
 
 // Hot-path status polling needs only the task status and the owning agent's
@@ -4879,6 +4881,7 @@ func (q *Queries) GetAgentTaskStatus(ctx context.Context, id pgtype.UUID) (GetAg
 		&i.RuntimeWorkspaceID,
 		&i.RuntimeDaemonID,
 		&i.RuntimeOwnerID,
+		&i.RuntimeTransportOwnerID,
 	)
 	return i, err
 }
@@ -7268,7 +7271,7 @@ func (q *Queries) ListQueuedClaimCandidatesByRuntimes(ctx context.Context, runti
 }
 
 const listTaskGCStatuses = `-- name: ListTaskGCStatuses :many
-SELECT t.id, t.status, t.completed_at, rt.daemon_id, rt.owner_id
+SELECT t.id, t.status, t.completed_at, rt.daemon_id, rt.owner_id, rt.transport_owner_id
 FROM agent_task_queue t
 JOIN agent_runtime rt ON rt.id = t.runtime_id
 WHERE rt.workspace_id = $1
@@ -7281,11 +7284,12 @@ type ListTaskGCStatusesParams struct {
 }
 
 type ListTaskGCStatusesRow struct {
-	ID          pgtype.UUID        `json:"id"`
-	Status      string             `json:"status"`
-	CompletedAt pgtype.Timestamptz `json:"completed_at"`
-	DaemonID    pgtype.Text        `json:"daemon_id"`
-	OwnerID     pgtype.UUID        `json:"owner_id"`
+	ID               pgtype.UUID        `json:"id"`
+	Status           string             `json:"status"`
+	CompletedAt      pgtype.Timestamptz `json:"completed_at"`
+	DaemonID         pgtype.Text        `json:"daemon_id"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	TransportOwnerID pgtype.UUID        `json:"transport_owner_id"`
 }
 
 // Daemon GC batch lookup. Tasks are authorized through the runtime they ran
@@ -7307,6 +7311,7 @@ func (q *Queries) ListTaskGCStatuses(ctx context.Context, arg ListTaskGCStatuses
 			&i.CompletedAt,
 			&i.DaemonID,
 			&i.OwnerID,
+			&i.TransportOwnerID,
 		); err != nil {
 			return nil, err
 		}

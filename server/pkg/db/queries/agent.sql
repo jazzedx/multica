@@ -887,7 +887,7 @@ WHERE id = $1;
 -- on (MUL-8154), so the runtime must belong to the workspace and the caller
 -- checks its binding. A task with no runtime has no provable executor and
 -- reads as not found, matching the single-task gc-check endpoint.
-SELECT t.id, t.status, t.completed_at, rt.daemon_id, rt.owner_id
+SELECT t.id, t.status, t.completed_at, rt.daemon_id, rt.owner_id, rt.transport_owner_id
 FROM agent_task_queue t
 JOIN agent_runtime rt ON rt.id = t.runtime_id
 WHERE rt.workspace_id = sqlc.arg('workspace_id')
@@ -903,7 +903,8 @@ WHERE rt.workspace_id = sqlc.arg('workspace_id')
 SELECT atq.status, a.workspace_id, atq.runtime_id,
        rt.workspace_id AS runtime_workspace_id,
        rt.daemon_id AS runtime_daemon_id,
-       rt.owner_id AS runtime_owner_id
+       rt.owner_id AS runtime_owner_id,
+       rt.transport_owner_id AS runtime_transport_owner_id
 FROM agent_task_queue atq
 JOIN agent a ON a.id = atq.agent_id
 LEFT JOIN agent_runtime rt ON rt.id = atq.runtime_id

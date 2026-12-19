@@ -52,10 +52,11 @@ type TaskSupplementIdleMarker struct {
 	Version string `json:"v"`
 	// IncludeAgentAuthored is the claim filter the read used. A daemon that
 	// cannot render agent-authored messages sees a different queue.
-	IncludeAgentAuthored bool   `json:"a"`
-	WorkspaceID          string `json:"w"`
-	RuntimeDaemonID      string `json:"d,omitempty"`
-	RuntimeOwnerID       string `json:"o,omitempty"`
+	IncludeAgentAuthored    bool   `json:"a"`
+	WorkspaceID             string `json:"w"`
+	RuntimeDaemonID         string `json:"d,omitempty"`
+	RuntimeOwnerID          string `json:"o,omitempty"`
+	RuntimeTransportOwnerID string `json:"t,omitempty"`
 }
 
 const (
@@ -213,5 +214,11 @@ func (h *Handler) taskSupplementIdleAuthorized(r *http.Request, idle TaskSupplem
 			return false
 		}
 	}
-	return daemonRuntimeBindingAllowed(r, daemonID, ownerID)
+	var transportOwnerID pgtype.UUID
+	if idle.RuntimeTransportOwnerID != "" {
+		if err := transportOwnerID.Scan(idle.RuntimeTransportOwnerID); err != nil {
+			return false
+		}
+	}
+	return daemonRuntimeBindingAllowed(r, daemonID, ownerID, transportOwnerID)
 }

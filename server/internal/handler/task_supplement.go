@@ -635,7 +635,7 @@ func (h *Handler) ClaimTaskSupplement(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !state.RuntimeID.Valid || uuidToString(state.RuntimeWorkspaceID) != workspaceID ||
-		!daemonRuntimeBindingAllowed(r, state.RuntimeDaemonID, state.RuntimeOwnerID) {
+		!daemonRuntimeBindingAllowed(r, state.RuntimeDaemonID, state.RuntimeOwnerID, state.RuntimeTransportOwnerID) {
 		writeError(w, http.StatusNotFound, "task not found")
 		return
 	}
@@ -645,11 +645,12 @@ func (h *Handler) ClaimTaskSupplement(w http.ResponseWriter, r *http.Request) {
 		// stops polling.
 		if gateOK && state.Status == "running" {
 			h.markTaskSupplementIdle(r.Context(), taskID, TaskSupplementIdleMarker{
-				Version:              gateVersion,
-				IncludeAgentAuthored: rendersAuthorType,
-				WorkspaceID:          workspaceID,
-				RuntimeDaemonID:      state.RuntimeDaemonID.String,
-				RuntimeOwnerID:       uuidToString(state.RuntimeOwnerID),
+				Version:                 gateVersion,
+				IncludeAgentAuthored:    rendersAuthorType,
+				WorkspaceID:             workspaceID,
+				RuntimeDaemonID:         state.RuntimeDaemonID.String,
+				RuntimeOwnerID:          uuidToString(state.RuntimeOwnerID),
+				RuntimeTransportOwnerID: uuidToString(state.RuntimeTransportOwnerID),
 			})
 		}
 		h.Metrics.RecordTaskSupplementClaim(obsmetrics.TaskSupplementClaimEmpty)

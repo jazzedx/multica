@@ -302,6 +302,7 @@ SELECT
     rt.workspace_id AS runtime_workspace_id,
     rt.daemon_id AS runtime_daemon_id,
     rt.owner_id AS runtime_owner_id,
+    rt.transport_owner_id AS runtime_transport_owner_id,
     COALESCE(a.tool_details_visibility, 'restricted')::text AS tool_details_visibility,
     CASE WHEN a.tool_details_visibility = 'restricted'
         AND (t.issue_id IS NOT NULL OR t.chat_session_id IS NOT NULL)
@@ -322,20 +323,21 @@ WHERE t.id = $1
 `
 
 type GetTaskMessageReportTargetRow struct {
-	ID                     pgtype.UUID        `json:"id"`
-	IssueID                pgtype.UUID        `json:"issue_id"`
-	ChatSessionID          pgtype.UUID        `json:"chat_session_id"`
-	RuntimeID              pgtype.UUID        `json:"runtime_id"`
-	TranscriptPurgedAt     pgtype.Timestamptz `json:"transcript_purged_at"`
-	IssueWorkspaceID       pgtype.UUID        `json:"issue_workspace_id"`
-	IssueProjectID         pgtype.UUID        `json:"issue_project_id"`
-	ChatSessionWorkspaceID pgtype.UUID        `json:"chat_session_workspace_id"`
-	ChatSessionCreatorID   pgtype.UUID        `json:"chat_session_creator_id"`
-	RuntimeWorkspaceID     pgtype.UUID        `json:"runtime_workspace_id"`
-	RuntimeDaemonID        pgtype.Text        `json:"runtime_daemon_id"`
-	RuntimeOwnerID         pgtype.UUID        `json:"runtime_owner_id"`
-	ToolDetailsVisibility  string             `json:"tool_details_visibility"`
-	ToolDetailReaders      []pgtype.UUID      `json:"tool_detail_readers"`
+	ID                      pgtype.UUID        `json:"id"`
+	IssueID                 pgtype.UUID        `json:"issue_id"`
+	ChatSessionID           pgtype.UUID        `json:"chat_session_id"`
+	RuntimeID               pgtype.UUID        `json:"runtime_id"`
+	TranscriptPurgedAt      pgtype.Timestamptz `json:"transcript_purged_at"`
+	IssueWorkspaceID        pgtype.UUID        `json:"issue_workspace_id"`
+	IssueProjectID          pgtype.UUID        `json:"issue_project_id"`
+	ChatSessionWorkspaceID  pgtype.UUID        `json:"chat_session_workspace_id"`
+	ChatSessionCreatorID    pgtype.UUID        `json:"chat_session_creator_id"`
+	RuntimeWorkspaceID      pgtype.UUID        `json:"runtime_workspace_id"`
+	RuntimeDaemonID         pgtype.Text        `json:"runtime_daemon_id"`
+	RuntimeOwnerID          pgtype.UUID        `json:"runtime_owner_id"`
+	RuntimeTransportOwnerID pgtype.UUID        `json:"runtime_transport_owner_id"`
+	ToolDetailsVisibility   string             `json:"tool_details_visibility"`
+	ToolDetailReaders       []pgtype.UUID      `json:"tool_detail_readers"`
 }
 
 // Everything ReportTaskMessages reads before it writes a batch, in one round
@@ -372,6 +374,7 @@ func (q *Queries) GetTaskMessageReportTarget(ctx context.Context, id pgtype.UUID
 		&i.RuntimeWorkspaceID,
 		&i.RuntimeDaemonID,
 		&i.RuntimeOwnerID,
+		&i.RuntimeTransportOwnerID,
 		&i.ToolDetailsVisibility,
 		&i.ToolDetailReaders,
 	)

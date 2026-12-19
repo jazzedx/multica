@@ -35,6 +35,7 @@ SELECT
     rt.workspace_id AS runtime_workspace_id,
     rt.daemon_id AS runtime_daemon_id,
     rt.owner_id AS runtime_owner_id,
+    rt.transport_owner_id AS runtime_transport_owner_id,
     COALESCE(a.tool_details_visibility, 'restricted')::text AS tool_details_visibility,
     CASE WHEN a.tool_details_visibility = 'restricted'
         AND (t.issue_id IS NOT NULL OR t.chat_session_id IS NOT NULL)

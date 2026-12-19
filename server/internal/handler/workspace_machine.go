@@ -262,6 +262,15 @@ func (h *Handler) UpdateWorkspaceMachine(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusInternalServerError, "failed to update machine")
 		return
 	}
+	if params.SetKind && params.Kind.Valid && params.Kind.String == machineKindPersonal {
+		if err := h.Queries.ReclaimPersonalMachineRuntimes(r.Context(), db.ReclaimPersonalMachineRuntimesParams{
+			WorkspaceID: workspaceID,
+			DaemonID:    strToText(daemonID),
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update machine")
+			return
+		}
+	}
 
 	serviceUsers, err := h.workspaceServiceAccountUserIDs(r.Context(), workspaceID)
 	if err != nil {

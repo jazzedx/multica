@@ -249,6 +249,7 @@ SELECT atq.status,
        rt.workspace_id AS runtime_workspace_id,
        rt.daemon_id AS runtime_daemon_id,
        rt.owner_id AS runtime_owner_id,
+       rt.transport_owner_id AS runtime_transport_owner_id,
        (atq.status = 'running' AND CASE
            WHEN atq.chat_session_id IS NOT NULL AND atq.issue_id IS NULL THEN EXISTS (
                SELECT 1 FROM chat_task_supplement s

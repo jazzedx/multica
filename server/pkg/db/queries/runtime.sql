@@ -38,7 +38,7 @@ WHERE id = ANY(@ids::uuid[]);
 --
 -- owner_id is carried so the WS handshake can enforce runtime ownership for
 -- user-credential connections (MUL-8154) with the same single round trip.
-SELECT id, workspace_id, daemon_id, owner_id, status, last_seen_at
+SELECT id, workspace_id, daemon_id, owner_id, transport_owner_id, status, last_seen_at
 FROM agent_runtime
 WHERE id = ANY(@ids::uuid[]);
 
@@ -146,10 +146,11 @@ INSERT INTO agent_runtime (
     device_info,
     metadata,
     owner_id,
+    transport_owner_id,
     last_seen_at
 ) VALUES (
     @workspace_id, @daemon_id, @name, @runtime_mode, @provider, @status,
-    @device_info, @metadata, @owner_id, now()
+    @device_info, @metadata, @owner_id, @transport_owner_id, now()
 )
 -- Built-in runtimes carry no profile_id. The arbiter is the partial unique
 -- index from migration 121 (WHERE profile_id IS NULL); the predicate must be
@@ -163,6 +164,7 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
+    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
     last_seen_at = now(),
     updated_at = now()
 WHERE sqlc.narg('required_owner_id')::uuid IS NULL
@@ -188,11 +190,12 @@ INSERT INTO agent_runtime (
     device_info,
     metadata,
     owner_id,
+    transport_owner_id,
     profile_id,
     last_seen_at
 ) VALUES (
     @workspace_id, @daemon_id, @name, @runtime_mode, @provider, @status,
-    @device_info, @metadata, @owner_id, @profile_id, now()
+    @device_info, @metadata, @owner_id, @transport_owner_id, @profile_id, now()
 )
 ON CONFLICT (workspace_id, daemon_id, profile_id) WHERE profile_id IS NOT NULL
 DO UPDATE SET
@@ -203,6 +206,7 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
+    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
     last_seen_at = now(),
     updated_at = now()
 WHERE sqlc.narg('required_owner_id')::uuid IS NULL
@@ -758,8 +762,47 @@ SELECT count(*) FROM agent_task_queue WHERE runtime_id = $1;
 -- Registration pre-check (MUL-8154): every runtime row a daemon_id already
 -- holds in a workspace, with its owner. A user-credential registration is
 -- refused before any write when any of them belongs to someone else.
-SELECT id, owner_id FROM agent_runtime
+SELECT id, owner_id, transport_owner_id FROM agent_runtime
 WHERE workspace_id = @workspace_id AND daemon_id = @daemon_id;
+
+-- name: AdoptSelfHostedMachineRuntimes :exec
+-- Move rows created by the existing human machine credential to the current
+-- workspace service account. The credential owner predicate prevents one
+-- member from taking over another member's runtime.
+UPDATE agent_runtime r
+SET transport_owner_id = COALESCE(r.transport_owner_id, @transport_owner_id),
+    owner_id = @service_account_id,
+    visibility = 'public',
+    shared_with = '{}',
+    updated_at = now()
+WHERE r.workspace_id = @workspace_id
+  AND r.daemon_id = @daemon_id
+  AND r.runtime_mode = 'local'
+  AND r.owner_id = @transport_owner_id
+  AND EXISTS (
+      SELECT 1 FROM workspace_machine wm
+      WHERE wm.workspace_id = r.workspace_id
+        AND wm.daemon_id = r.daemon_id
+        AND wm.kind = 'self_hosted'
+  );
+
+-- name: ReclaimPersonalMachineRuntimes :exec
+-- Switching a machine back to personal restores the credential owner captured
+-- during the self-hosted transition.
+UPDATE agent_runtime r
+SET owner_id = r.transport_owner_id,
+    transport_owner_id = NULL,
+    updated_at = now()
+WHERE r.workspace_id = @workspace_id
+  AND r.daemon_id = @daemon_id
+  AND r.runtime_mode = 'local'
+  AND r.transport_owner_id IS NOT NULL
+  AND EXISTS (
+      SELECT 1 FROM workspace_machine wm
+      WHERE wm.workspace_id = r.workspace_id
+        AND wm.daemon_id = r.daemon_id
+        AND wm.kind = 'personal'
+  );
 
 -- name: LockRuntimeShareMembers :many
 -- Keep grant validation and member removal serialized until commit. NOWAIT
