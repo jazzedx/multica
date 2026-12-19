@@ -11,10 +11,7 @@ export type SquadMemberRow = z.output<typeof schema.seat>;
 export type ProjectRow = z.output<typeof schema.project>;
 export type IssueRow = z.output<typeof schema.issue>;
 export type TimelineRow = z.output<typeof schema.event>;
-export type TaskAttribution = z.output<typeof schema.attribution>;
 export type TaskRow = z.output<typeof schema.task>;
-export type AutopilotRow = z.output<typeof schema.autopilot>;
-export type WorkspaceRow = z.output<typeof schema.workspace>;
 
 class BoardRequestError extends Error {
   constructor(readonly status: number) {
@@ -85,9 +82,6 @@ export class BoardsApi {
   }
   async projects() {
     return (await this.get("/api/projects", schema.projects)).projects;
-  }
-  async autopilots() {
-    return (await this.get("/api/autopilots", schema.autopilots)).autopilots;
   }
 
   async issues(): Promise<IssueRow[]> {

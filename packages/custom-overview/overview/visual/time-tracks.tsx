@@ -10,7 +10,11 @@ import { limit } from "./camera";
 import { usePlotSize } from "@multica/views/common/plot-frame";
 import {
   clusterTimes,
+  isSmallTrack,
   portion,
+  trackAxis,
+  trackRowHeight,
+  tracksHeight,
   lastKnownStatus,
   throughCursor,
   type TimeRange,
@@ -99,13 +103,13 @@ export function TimeTracks({
   const status = useStatusLabel(useWorkspaceId());
   const id = useId();
   const reduce = useReducedMotion();
-  const small = width < 508;
+  const small = isSmallTrack(width);
   const left = small ? Math.min(114, width * 0.34) : Math.min(204, width * 0.27);
   const first = left + 18;
   const length = Math.max(1, width - first - 21);
-  const rowHeight = small ? 54 : 61;
-  const top = 40;
-  const height = top + rowHeight * tracks.length + 8;
+  const rowHeight = trackRowHeight(small);
+  const top = trackAxis;
+  const height = tracksHeight(tracks.length, small);
   const span = range.to - range.from;
   const xOf = (stamp: number) => first + portion(stamp, range) * length;
   const numTicks = Math.max(1, Math.floor(length / (span < 86400000 ? 88 : 71)));

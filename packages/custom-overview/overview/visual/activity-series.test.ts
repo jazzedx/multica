@@ -4,6 +4,7 @@ import {
   indexGraph,
   activitySummary,
   activityWindow,
+  linkCount,
   networkStats,
   teamRecords,
   assignedOrHandled,
@@ -38,6 +39,8 @@ it("keeps a directed pair and a return distinct and excludes self loops", () => 
   ]);
   expect(stats.activity.get("i")).toMatchObject({ events: 4, runs: 2, links: 3 });
   expect(stats.activity.get("k")?.events).toBe(0);
+  // i→j and the return j→i are one link between two actors.
+  expect(linkCount(stats.pairs)).toBe(1);
 });
 it("counts a delegated run once and clips the visible stream to the selected project and dates", () => {
   const part = activityWindow(index, 40, "a");

@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { calendarInZone } from "@multica/core/calendar";
 import {
   ArrowLeft,
@@ -20,86 +20,112 @@ import type { GraphEvent } from "../../graph-data";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import {
-  ActivityMetrics,
   ActivityPlayback,
   EventFeed,
+  LensDetails,
+  LensStrip,
   TaskJump,
   useActivityText,
   eventTone,
+  type Lens,
+  type PlotProps,
   type SceneData,
 } from "./activity-content";
+import { activitySummary } from "./activity-series";
 import { usePlayback } from "./playback";
 import { TimeTracks, sameMoment, type Moment } from "./time-tracks";
 import {
   buildTimeline,
   kinds,
+  isSmallTrack,
   rangeFor,
+  rowsForHeight,
+  timelineCounts,
+  timelinePage,
   viewRange,
   throughCursor,
   type TimelineMode,
   type TimeRange,
 } from "./task-timeline";
 
+/** Rows per page where the chart is content-sized (stacked layout, no fill). */
 const PAGE = 7;
-export function TasksPlot(data: SceneData) {
+export function TasksPlot({ toolbar, resetKey, filterKey = resetKey, ...data }: PlotProps) {
   const { t } = useT("overview");
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<TimelineMode>("all");
-  const [taskId, setTaskId] = useState<string>();
-  const [page, setPage] = useState(0);
+  const [expanded, setTaskId] = useState<string>();
+  // The first row on screen, so a page size that follows the window height
+  // keeps the same rows in view. It belongs to the range and project it was
+  // set under: another task list opens on its first row (a refresh keeps it).
+  // The reset is stored, so going back to an earlier range does not restore
+  // the row that range was left on.
+  const [row, setRow] = useState({ first: 0, filter: filterKey });
+  if (row.filter !== filterKey) setRow({ first: 0, filter: filterKey });
+  const firstRow = row.filter === filterKey ? row.first : 0;
+  const setFirstRow = (first: number) => setRow({ first, filter: filterKey });
+  // A task expanded before the range or project changed may be gone now.
+  // Forget it then, so it does not reopen by itself when it comes back.
+  const taskId = expanded && data.tasks.some((task) => task.id === expanded) ? expanded : undefined;
+  if (expanded && !taskId) setTaskId(undefined);
   const model = useMemo(
     () => buildTimeline(data.tasks, data.events, query, mode, taskId),
     [data.tasks, data.events, query, mode, taskId],
   );
+  const counts = useMemo(() => timelineCounts(data.tasks, data.events, query), [data.tasks, data.events, query]);
   const change = (next: TimelineMode) => {
     setMode(next);
-    setPage(0);
+    setFirstRow(0);
   };
-  const filters = [
-    ["all", t(($) => $.viz_all)],
-    ["status", t(($) => $.viz_changed)],
-    ["runs", t(($) => $.viz_started_run)],
-  ] as const;
+  const lenses: Lens<TimelineMode>[] = [
+    { id: "all", label: t(($) => $.viz_all), count: counts.all },
+    { id: "status", label: t(($) => $.viz_changed), count: counts.status },
+    { id: "runs", label: t(($) => $.viz_runs_and_handoffs), count: counts.runs },
+  ];
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
       id="tasks"
+      fill
       title={t(($) => $.viz_river)}
       icon={<ChartGantt />}
       caption={<span className="viz-note viz-date">{t(($) => $.viz_timeline_hint)}</span>}
       tools={
-        model.detail ? (
-          <PlotButton title={t(($) => $.viz_back_timeline)} onClick={() => setTaskId(undefined)}>
-            <ArrowLeft />
-            {t(($) => $.viz_back_timeline)}
-          </PlotButton>
-        ) : (
-          <>
+        <>
+          {model.detail ? (
+            <PlotButton title={t(($) => $.viz_back_timeline)} onClick={() => setTaskId(undefined)}>
+              <ArrowLeft />
+              {t(($) => $.viz_back_timeline)}
+            </PlotButton>
+          ) : (
             <PlotSearch
               query={query}
               label={t(($) => $.viz_search)}
               onChange={(v) => {
-                setPage(0);
+                setFirstRow(0);
                 setQuery(v);
               }}
             />
-            <div className="viz-switch">
-              {filters.map(([id, label]) => (
-                <PlotButton key={id} title={label} active={id === mode} onClick={() => change(id)}>
-                  {label}
-                </PlotButton>
-              ))}
-            </div>
-          </>
-        )
+          )}
+          {toolbar}
+        </>
       }
     >
+      <LensStrip
+        slot={setStrip}
+        lead={model.detail ? <TaskJump index={data.index} task={model.detail} /> : undefined}
+        lenses={model.detail ? undefined : lenses}
+        value={mode}
+        onChange={change}
+      />
       <Timeline
-        key={JSON.stringify([taskId, query, mode])}
+        key={JSON.stringify([resetKey, taskId, query, mode])}
         data={data}
         model={model}
-        requested={page}
-        onPage={setPage}
+        firstRow={firstRow}
+        onFirstRow={setFirstRow}
         expand={setTaskId}
+        strip={strip}
       />
     </PlotFrame>
   );
@@ -108,11 +134,12 @@ export function TasksPlot(data: SceneData) {
 type Props = {
   data: SceneData;
   model: ReturnType<typeof buildTimeline>;
-  requested: number;
-  onPage: (n: number) => void;
+  firstRow: number;
+  onFirstRow: (row: number) => void;
   expand: (id: string) => void;
+  strip: HTMLElement | null;
 };
-function Timeline({ data, model, requested, onPage, expand }: Props) {
+function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
   const { timeZone, index, startDate } = data;
   const { t } = useT("overview");
   const { label, stamp } = useActivityText(timeZone);
@@ -127,15 +154,22 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
     [play.index, stream],
   );
   const current = play.index == null ? undefined : stream[play.index];
+  const summary = useMemo(() => activitySummary(shown), [shown]);
   const follow: Moment | null = current ? { track: detail ? current.kind : current.issue } : null;
+  // Hover and focus only light up the chart; the side panel changes on a
+  // click (a pin) or with playback, so it does not flicker under the pointer.
   const active = pinned ?? hover ?? follow;
-  const pages = Math.max(1, Math.ceil(tracks.length / PAGE));
-  const page = detail
-    ? 0
-    : follow && positions.has(follow.track)
-      ? Math.floor(positions.get(follow.track)! / PAGE)
-      : Math.min(requested, pages - 1);
-  const rows = useMemo(() => tracks.slice(page * PAGE, (page + 1) * PAGE), [tracks, page]);
+  const chosen = pinned ?? follow;
+  const fit = useTrackFit();
+  const perPage = detail
+    ? kinds.length
+    : fit.box
+      ? rowsForHeight(fit.box.height, isSmallTrack(fit.box.width))
+      : PAGE;
+  const { page, pages, start, end } = detail
+    ? timelinePage(tracks.length, perPage, 0)
+    : timelinePage(tracks.length, perPage, firstRow, follow ? positions.get(follow.track) : undefined);
+  const rows = useMemo(() => tracks.slice(start, end), [tracks, start, end]);
   const bounds = useMemo(
     () =>
       !detail && startDate
@@ -155,12 +189,14 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
     pin(null);
     if (play.playing) play.seek(play.index);
   };
-  const hit = active ? tracks[positions.get(active.track) ?? -1] : null;
+  const hit = chosen ? tracks[positions.get(chosen.track) ?? -1] : null;
   const task = detail ?? hit?.task;
-  const relevant = active?.items ?? (hit ? throughCursor(hit, steps, play.index) : shown);
-  const first = active?.items?.[0],
-    last = active?.items?.at(-1);
-  const anchor = first && last ? (first.at + last.at) / 2 : (current?.at ?? (range.from + range.to) / 2);
+  const relevant = chosen?.items ?? (hit ? throughCursor(hit, steps, play.index) : shown);
+  // The footer readout follows the pointer like the chart does.
+  const first = active?.items?.[0];
+  const from = chosen?.items?.[0],
+    to = chosen?.items?.at(-1);
+  const anchor = from && to ? (from.at + to.at) / 2 : (current?.at ?? (range.from + range.to) / 2);
   const jump = (factor: number) => zoom(viewRange(bounds, factor, anchor));
   const focus = () => {
     const extent = rangeFor(relevant);
@@ -199,7 +235,7 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
       <PlotButton title={t(($) => $.viz_zoom_out)} disabled={!window} onClick={() => jump(level * 0.5)}>
         <Minus />
       </PlotButton>
-      <button type="button" className="viz-zoom" title={t(($) => $.viz_reset)} onClick={() => zoom(null)}>
+      <button type="button" className="viz-zoom" title={t(($) => $.viz_zoom_reset)} onClick={() => zoom(null)}>
         {Number(level.toFixed(1))}×
       </button>
       <PlotButton
@@ -224,24 +260,24 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
   const badge = (e: GraphEvent["kind"]) => eventTone({ kind: e });
   return (
     <>
-      <div className="viz-actor-head">
-        {detail ? <TaskJump index={index} task={detail} /> : <ActivityMetrics events={shown} />}
-        {detail ? (
-          <span className="viz-note">
-            {t(($) => $.viz_record_count)} {shown.length}
+      <LensDetails
+        target={strip}
+        stats={[
+          detail
+            ? { label: t(($) => $.viz_record_count), value: shown.length }
+            : { label: t(($) => $.tasks), value: summary.tasks },
+        ]}
+        extras={
+          <span className="viz-timeline-key">
+            {kinds.map((k) => (
+              <span key={k}>
+                <i style={{ background: badge(k) }} />
+                {label[k]}
+              </span>
+            ))}
           </span>
-        ) : (
-          <PlotPager
-            page={page}
-            total={pages}
-            onPage={(p) => {
-              clear();
-              onPage(p);
-              play.seek(null);
-            }}
-          />
-        )}
-      </div>
+        }
+      />
       <div
         className="viz-stage viz-history-stage"
         onKeyDown={(e) => {
@@ -253,37 +289,44 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
         }}
       >
         <div className="viz-track-area">
-          <div className="viz-timeline-key">
-            {kinds.map((k) => (
-              <span key={k}>
-                <i style={{ background: badge(k) }} />
-                {label[k]}
-              </span>
-            ))}
+          <div ref={fit.ref} className="viz-track-fit">
+            {rows.length ? (
+              <TimeTracks
+                tracks={rows}
+                range={range}
+                timeZone={timeZone}
+                current={current}
+                cursor={play.index}
+                positions={steps}
+                picked={pinned}
+                active={active}
+                choose={select}
+                hover={setHover}
+                zoom={zoom}
+                zoomed={!!window}
+              />
+            ) : (
+              <p className="viz-note m-auto">{t(($) => $.viz_none)}</p>
+            )}
           </div>
-          {rows.length ? (
-            <TimeTracks
-              tracks={rows}
-              range={range}
-              timeZone={timeZone}
-              current={current}
-              cursor={play.index}
-              positions={steps}
-              picked={pinned}
-              active={active}
-              choose={select}
-              hover={setHover}
-              zoom={zoom}
-              zoomed={!!window}
-            />
-          ) : (
-            <p className="viz-note m-auto">{t(($) => $.viz_none)}</p>
-          )}
           <div className="viz-pan-tools">
             <span className="viz-note">
               {first ? stamp(first.at) : window ? stamp(range.from) : t(($) => $.viz_groups)}
             </span>
-            {zoomControls}
+            <div className="viz-track-tools">
+              {!detail && (
+                <PlotPager
+                  page={page}
+                  total={pages}
+                  onPage={(p) => {
+                    clear();
+                    onFirstRow(p * perPage);
+                    play.seek(null);
+                  }}
+                />
+              )}
+              {zoomControls}
+            </div>
           </div>
         </div>
         <aside className="viz-aside">
@@ -311,7 +354,8 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
                   <PlotButton
                     title={t(($) => $.viz_focus_task)}
                     onClick={() => {
-                      onPage(page);
+                      // Come back to the page in view, even when playback chose it.
+                      onFirstRow(start);
                       expand(task.id);
                     }}
                   >
@@ -328,7 +372,14 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
               </div>
             </div>
           ) : null}
-          <EventFeed index={index} timeZone={timeZone} events={relevant} focus={current} onPick={seek} />
+          <EventFeed
+            index={index}
+            timeZone={timeZone}
+            events={relevant}
+            focus={current}
+            onPick={seek}
+            showTask={!task}
+          />
         </aside>
       </div>
       <ActivityPlayback
@@ -342,4 +393,37 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
       />
     </>
   );
+}
+
+/**
+ * The box the rows have to fit in, or null where the rows set the height
+ * themselves. CSS marks the fixed-height case with `--track-fit: 1` (the
+ * fill layout above the stacked breakpoint); measuring a content-sized box
+ * would only read back the rows it already holds. Measured before paint so a
+ * remount (search, lens) does not flash the fallback page size.
+ */
+function useTrackFit() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState<{ width: number; height: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const fixed = getComputedStyle(el).getPropertyValue("--track-fit").trim() === "1";
+      const width = el.clientWidth,
+        height = el.clientHeight;
+      setBox((old) =>
+        !fixed || !width || !height
+          ? null
+          : old?.width === width && old.height === height
+            ? old
+            : { width, height },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, box };
 }

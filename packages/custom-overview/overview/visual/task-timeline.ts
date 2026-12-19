@@ -48,6 +48,45 @@ export function buildTimeline(
   return { stream, tracks, positions, detail };
 }
 
+// How many records each lens holds for the tasks that match the search.
+export function timelineCounts(tasks: GraphTask[], events: GraphEvent[], query: string) {
+  const q = query.toLowerCase().trim();
+  const ids = new Set(tasks.filter((item) => taskMatches(item, q)).map((item) => item.id));
+  const counts: Record<TimelineMode, number> = { all: 0, status: 0, runs: 0 };
+  for (const e of events) {
+    if (!ids.has(e.issue)) continue;
+    counts.all++;
+    if (e.kind === "changed") counts.status++;
+    if (isRun(e)) counts.runs++;
+  }
+  return counts;
+}
+
+/** Vertical layout of a page of tracks: the axis header, one band per row, a gap under the last. */
+export const trackAxis = 40;
+export const trackFoot = 8;
+/** Narrow tracks get a slimmer gutter and shorter rows. */
+export const isSmallTrack = (width: number) => width < 508;
+export const trackRowHeight = (small: boolean) => (small ? 54 : 61);
+export const tracksHeight = (rows: number, small: boolean) => trackAxis + trackRowHeight(small) * rows + trackFoot;
+
+/** How many rows fit in a box `height` px tall; always at least one. */
+export function rowsForHeight(height: number, small: boolean) {
+  return Math.max(1, Math.floor((height - trackAxis - trackFoot) / trackRowHeight(small)));
+}
+
+/**
+ * Which page of rows to show. The requested position is a row index, not a
+ * page number, so the row at the top stays on screen when the page size
+ * changes with the window. While playback runs, the page follows its row.
+ */
+export function timelinePage(count: number, perPage: number, firstRow: number, followRow?: number) {
+  const per = Math.max(1, perPage);
+  const pages = Math.max(1, Math.ceil(count / per));
+  const page = Math.min(pages - 1, Math.max(0, Math.floor((followRow ?? firstRow) / per)));
+  return { page, pages, start: page * per, end: (page + 1) * per };
+}
+
 export function rangeFor(stream: GraphEvent[], from?: number, to?: number): TimeRange {
   const first = stream[0]?.at ?? from ?? 0;
   const start = from == null ? first : Math.min(from, first);

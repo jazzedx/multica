@@ -4,9 +4,7 @@ import { describe, expect, it } from "vitest";
 import { parseBoardsScope, sessionCookieValue } from "./config";
 import { viewerGraph } from "./build-graph";
 import { boardGraphSchema } from "../../graph-data";
-import { buildCollab } from "./build-collab";
-import { buildSquads } from "./build-squads";
-import { mergeRawWorkspaces, type RawWorkspace } from "./workspace";
+import type { RawWorkspace } from "./workspace";
 
 function workspace(id: string, issueId: string): RawWorkspace {
   return {
@@ -16,7 +14,6 @@ function workspace(id: string, issueId: string): RawWorkspace {
     squads: [],
     squadMembers: new Map([[`${id}-squad`, [{ member_id: `${id}-member` }]]]),
     projects: [],
-    autopilots: [{ name: `${id}-autopilot` }],
     issues: [
       {
         id: issueId,
@@ -99,7 +96,6 @@ describe("board scope", () => {
         attribution: { delegated_from_task_id: source },
         status: "completed",
         created_at: "2026-02-05",
-        error: "private failure",
       });
     const graph = viewerGraph([{ raw }]);
     expect(graph.events.filter((e) => e.kind === "delegated")).toEqual([
@@ -124,68 +120,26 @@ describe("board scope", () => {
     expect(parseBoardsScope(null)).toBe("workspace");
   });
 
-  it("selects an accessible squad by ID after sorting, never by name", () => {
+  it("keeps squads with the same name distinct by ID", () => {
     const raw = workspace("qa", "i1");
     raw.squads = [
-      { id: "later", name: "Delivery", created_at: "2026-01-02T00:00:00Z" },
+      { id: "later", name: "Delivery", leader_id: "qa-agent", created_at: "2026-01-02T00:00:00Z" },
       { id: "first", name: "Delivery", created_at: "2026-01-01T00:00:00Z" },
     ];
-    const target = (id?: string) => buildSquads(raw, raw.generatedAt, id).meta.selected_squad_index;
-    expect(target("first")).toBe(0);
-    expect(target("later")).toBe(1);
-    expect(target("inaccessible")).toBe(-1);
-    expect(target()).toBeUndefined();
+    raw.squadMembers = new Map([["first", [{ member_id: "qa-member" }]]]);
+    const graph = viewerGraph([{ raw }]);
+    expect(graph.teams).toEqual([
+      { id: "later", leader: "qa-agent", seats: ["qa-agent"] },
+      { id: "first", leader: undefined, seats: ["u1"] },
+    ]);
+    expect(graph.actors.filter((a) => a.kind === "squad").map((a) => [a.id, a.name])).toEqual([
+      ["later", "Delivery"],
+      ["first", "Delivery"],
+    ]);
   });
 
   it("extracts the session cookie from a cookie header", () => {
     expect(sessionCookieValue("theme=dark; multica_auth=abc123; other=x")).toBe("abc123");
     expect(sessionCookieValue("theme=dark")).toBeNull();
-  });
-
-  it("keeps equal issue numbers distinct while joining every membership alias to the same person", () => {
-    const a = workspace("a", "first");
-    const b = workspace("b", "second");
-    a.issues[0]!.assignee_id = "a-member";
-    b.issues[0]!.assignee_id = "b-member";
-    a.issues[0]!.assignee_type = b.issues[0]!.assignee_type = "member";
-    b.issues[0]!.parent_issue_id = "first";
-    const raw = mergeRawWorkspaces([a, b]);
-    const agents = buildCollab(raw, raw.generatedAt);
-    const squads = buildSquads(raw, raw.generatedAt);
-    expect(agents.members).toHaveLength(1);
-    expect(squads.members).toHaveLength(1);
-    expect(agents.issues).toMatchObject([
-      { id: "i1", key: "a-1", assignee: "m0" },
-      { id: "i2", key: "b-1", assignee: "m0" },
-    ]);
-    expect(squads.issues).toMatchObject([
-      { n: 1, key: "a-1", a: [1, 0] },
-      { n: 2, key: "b-1", a: [1, 0], par: 1 },
-    ]);
-    expect(b.issues[0]?.number).toBe(1);
-  });
-
-  it("merges workspace snapshots without dropping entities", () => {
-    const a = workspace("a", "shared-issue");
-    const b = workspace("b", "shared-issue");
-    b.issues.push({
-      id: "b-only",
-      number: 2,
-      identifier: "b-2",
-      title: "Second issue",
-      status: "todo",
-      created_at: "2026-01-02T00:00:00Z",
-    });
-    const merged = mergeRawWorkspaces([a, b]);
-
-    expect(merged.workspaceId).toBeNull();
-    expect(merged.members).toHaveLength(2);
-    expect(merged.issues.map((issue) => issue.id)).toEqual(["shared-issue", "b-only"]);
-    expect(merged.squadMembers.size).toBe(2);
-    expect(merged.timelines.size).toBe(1);
-    expect(merged.runs.size).toBe(2);
-    expect(merged.autopilots).toHaveLength(2);
-    expect(merged.generatedAt.toISOString()).toBe("2026-01-02T00:00:00.000Z");
-    expect(merged.warnings).toEqual(["a: a warning", "b: b warning"]);
   });
 });

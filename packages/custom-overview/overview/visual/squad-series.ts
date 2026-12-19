@@ -2,7 +2,10 @@ import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type { GraphEvent, GraphTeam } from "../../graph-data";
 import { isRun, type GraphIndex } from "./activity-series";
 
-export function teamSummary(index: GraphIndex, events: GraphEvent[]) {
+type SquadMetric = "runs" | "delegations";
+
+/** Run and handoff counts per squad, archived squads last, then by `metric`, largest first. */
+export function teamSummary(index: GraphIndex, events: GraphEvent[], metric: SquadMetric = "runs") {
   const byId = new Map(index.graph.teams.map((team) => [team.id, { team, runs: 0, delegations: 0 }]));
   for (const e of events) {
     if (!e.squad || !isRun(e)) continue;
@@ -15,6 +18,7 @@ export function teamSummary(index: GraphIndex, events: GraphEvent[]) {
   return [...byId.values()].sort(
     (a, b) =>
       Number(index.actors.get(a.team.id)?.archived) - Number(index.actors.get(b.team.id)?.archived) ||
+      b[metric] - a[metric] ||
       b.runs - a.runs,
   );
 }
@@ -92,4 +96,41 @@ export function cellEvents(
       e.to === selection.actor &&
       (selection.column == null || grid.buckets.get(e) === selection.column),
   );
+}
+
+/**
+ * Row geometry of the squad chart. A row is the bar band (`rise`, the height
+ * of the peak bar) plus room for the value label above it and a gap below.
+ */
+export const seatRow = {
+  axis: 28,
+  extra: 26,
+  minRise: { regular: 34, compact: 28 },
+  // Few rows in a tall area grow up to this; past it the block sits at the top.
+  maxRise: 160,
+  rise: { regular: 45, compact: 39 },
+  maxRows: 12,
+};
+const size = (compact: boolean) => (compact ? "compact" : "regular");
+
+/**
+ * How many executor rows fit on a page. Only a chart with a fixed height (the
+ * wide, fill-height layout) sizes its pages by `height`; a content-sized chart
+ * keeps the fixed 5 rows (4 when compact), since its height follows the rows.
+ */
+export function seatsPerPage(height: number, compact: boolean, fixed: boolean) {
+  const fallback = compact ? 4 : 5;
+  if (!fixed || !height) return fallback;
+  const pitch = seatRow.minRise[size(compact)] + seatRow.extra;
+  return Math.max(1, Math.min(seatRow.maxRows, Math.floor((height - seatRow.axis) / pitch)));
+}
+
+/**
+ * The peak bar height for `rows` rows: they share `height` when it is given,
+ * within the minimum and maximum bar heights, else the content-sized default.
+ */
+export function seatRise(height: number | undefined, rows: number, compact: boolean) {
+  if (!height || rows < 1) return seatRow.rise[size(compact)];
+  const share = (height - seatRow.axis) / rows - seatRow.extra;
+  return Math.max(seatRow.minRise[size(compact)], Math.min(seatRow.maxRise, Math.floor(share)));
 }

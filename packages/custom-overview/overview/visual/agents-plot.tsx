@@ -10,18 +10,21 @@ import { PlotSearch, PlotPager } from "./plot-controls";
 import { MapViewport } from "./map-viewport";
 import { usePlayback } from "./playback";
 import {
-  ActivityMetrics,
   ActivityPlayback,
   ActorGlyph,
   actorColor,
   EventFeed,
+  LensDetails,
+  LensStrip,
   useActorText,
+  type Lens,
+  type PlotProps,
   type SceneData,
 } from "./activity-content";
-import { includeEvent, networkStats } from "./activity-series";
+import { activitySummary, includeEvent, linkCount, networkStats } from "./activity-series";
+import { ink } from "./overview-series";
 import {
   arrangeOrbit,
-  arcBetween,
   orderOrbit,
   orbitScene,
   origin,
@@ -30,39 +33,71 @@ import {
   pocketOrigin,
   pocketRings,
   orbitPage,
+  wireBetween,
+  wireOpacity,
+  wireTone,
+  wireWidth,
+  type WireTone,
 } from "./orbit";
 
+// Node radii in scene units (see .viz-orbit-node), and the room an arrowhead
+// takes in front of its target: its length plus a gap that clears the active
+// node's ring.
+const NODE_RADIUS = 24;
+const HUB_RADIUS = 33;
+const ARROW = 11;
+const ARROW_GAP = 10;
+// One arrowhead per wire colour: the three actor kinds (amber doubles as the
+// playback glow).
+const ARROW_TONES = ["aqua", "iris", "amber"].map(ink);
+// Faint wires first, so traced ones (and the playback glow) are painted on top.
+const toneOrder: Record<WireTone, number> = { dim: 0, faint: 0, normal: 1, trace: 2 };
+
 type Scope = "all" | "assigned" | "delegated";
-export function AgentsPlot(data: SceneData) {
+export function AgentsPlot({ toolbar, resetKey, ...data }: PlotProps) {
   const [scope, setScope] = useState<Scope>("all");
   const { t } = useT("overview");
-  const options = [
-    ["all", t(($) => $.viz_all)],
-    ["assigned", t(($) => $.viz_assign)],
-    ["delegated", t(($) => $.viz_handoff)],
-  ] as const;
+  const { events } = data;
+  // Lens counts follow the range and project, never the playback cursor.
+  const lenses = useMemo<Lens<Scope>[]>(() => {
+    let assigned = 0,
+      delegated = 0;
+    for (const e of events) {
+      if (e.kind === "assigned") assigned++;
+      else if (e.kind === "delegated") delegated++;
+    }
+    return [
+      { id: "all", label: t(($) => $.viz_all), count: events.length },
+      { id: "assigned", label: t(($) => $.viz_assign), count: assigned },
+      { id: "delegated", label: t(($) => $.viz_handoff), count: delegated },
+    ];
+  }, [events, t]);
+  // The strip spans the frame, so it doubles as the frame's width probe.
+  const { ref, width } = usePlotSize();
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
       id="agents"
+      fill
       title={t(($) => $.viz_network)}
       icon={<Network />}
       caption={<span className="viz-date viz-note">{t(($) => $.viz_orbit_hint)}</span>}
-      tools={
-        <div className="viz-switch">
-          {options.map(([id, label]) => (
-            <PlotButton key={id} title={label} active={scope === id} onClick={() => setScope(id)}>
-              {label}
-            </PlotButton>
-          ))}
-        </div>
-      }
+      tools={toolbar}
     >
-      <Orbit key={scope} {...data} scope={scope} />
+      <LensStrip ref={ref} slot={setStrip} lenses={lenses} value={scope} onChange={setScope} />
+      <Orbit key={resetKey + "/" + scope} {...data} scope={scope} width={width} strip={strip} />
     </PlotFrame>
   );
 }
 
-function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope }) {
+function Orbit({
+  index,
+  events,
+  timeZone,
+  scope,
+  width,
+  strip,
+}: SceneData & { scope: Scope; width: number; strip: HTMLElement | null }) {
   const { t } = useT("overview");
   const id = useId();
   const reduced = useReducedMotion();
@@ -86,7 +121,7 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
     () => (shown === stream ? all : networkStats(index, shown)),
     [index, shown, all, stream],
   );
-  const { ref, width } = usePlotSize();
+  const summary = useMemo(() => activitySummary(shown), [shown]);
   const compact = !!width && width < 655;
   const scene = compact ? pocket : orbitScene;
   const hub = compact ? pocketOrigin : origin;
@@ -106,11 +141,33 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
   const positions = useMemo(() => arrangeOrbit(list, compact), [list, compact]);
   const points = useMemo(() => new Map(positions.map((p) => [p.actor.id, p])), [positions]);
   const follow = current?.to ?? current?.from;
+  // Hover (and keyboard focus) only lights up the chart; the side panel
+  // follows a pin or the playback cursor, so it does not flicker while the
+  // pointer crosses the dial and its record page is not reset.
   const active = pinned ?? hover ?? follow;
-  const statsOf = active ? stats.activity.get(active) : null;
+  const focused = pinned ?? follow;
+  const related = active ? stats.activity.get(active)?.partners : undefined;
+  const statsOf = focused ? stats.activity.get(focused) : null;
   const actor = statsOf?.actor;
-  const related = statsOf?.partners;
-  const selected = active ? shown.filter((e) => includeEvent(e, active)) : shown;
+  const selected = useMemo(
+    () => (focused ? shown.filter((e) => includeEvent(e, focused)) : shown),
+    [focused, shown],
+  );
+  const hubId = positions[0]?.actor.id;
+  // The width scale is fixed over the whole stream, so arcs do not swell and
+  // shrink while playback rebuilds the graph.
+  const busiest = useMemo(() => all.pairs.reduce((max, p) => Math.max(max, p.count), 0), [all]);
+  const wires = useMemo(
+    () =>
+      stats.pairs
+        .map((pair) => {
+          const tone = wireTone(pair, active, hubId);
+          const glowing = current?.from === pair.source && current.to === pair.target;
+          return { ...pair, tone, rank: glowing ? 3 : toneOrder[tone] };
+        })
+        .sort((a, b) => a.rank - b.rank),
+    [stats.pairs, active, hubId, current],
+  );
   const visible = positions.length;
   const [searchOpen, setSearchOpen] = useState(false);
   const q = query.trim().toLowerCase();
@@ -148,32 +205,41 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
   const marks = useMemo(() => positions.map((p) => ({ ...p, color: actorColor(p.actor) })), [positions]);
   return (
     <>
-      <div ref={ref} className="viz-actor-head">
-        <ActivityMetrics events={shown} />
-        <div className="viz-actor-key">
-          <PlotPager
-            page={page}
-            total={pages}
-            onPage={(next) => {
-              setPage(next);
-              clear();
-              play.seek(null);
-            }}
-          />
-          <span>
-            <Bot />
-            {labels.agent}
-          </span>
-          <span>
-            <User />
-            {labels.member}
-          </span>
-          <span>
-            <Users />
-            {labels.squad}
-          </span>
-        </div>
-      </div>
+      <LensDetails
+        target={strip}
+        stats={[
+          { label: t(($) => $.viz_actors), value: summary.people },
+          // Counted over the whole lens stream, like the actors, not only the nodes on this page.
+          { label: t(($) => $.viz_links), value: linkCount(stats.pairs) },
+        ]}
+        extras={
+          <>
+            <span className="viz-actor-key">
+              <span>
+                <Bot />
+                {labels.agent}
+              </span>
+              <span>
+                <User />
+                {labels.member}
+              </span>
+              <span>
+                <Users />
+                {labels.squad}
+              </span>
+            </span>
+            <PlotPager
+              page={page}
+              total={pages}
+              onPage={(next) => {
+                setPage(next);
+                clear();
+                play.seek(null);
+              }}
+            />
+          </>
+        }
+      />
       <div className="viz-stage viz-orbit-stage" data-compact={compact || undefined}>
         <MapViewport
           title={t(($) => $.viz_network)}
@@ -190,6 +256,21 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
                 <stop stopColor="var(--viz-blue)" stopOpacity=".19" />
                 <stop offset="1" stopColor="var(--viz-bg)" stopOpacity="0" />
               </radialGradient>
+              {ARROW_TONES.map((tone, i) => (
+                <marker
+                  key={tone}
+                  id={id + "-arrow-" + i}
+                  viewBox={`0 0 ${ARROW} ${ARROW}`}
+                  refX="0"
+                  refY={ARROW / 2}
+                  markerWidth={ARROW}
+                  markerHeight={ARROW}
+                  markerUnits="userSpaceOnUse"
+                  orient="auto"
+                >
+                  <path d={`M0,0L${ARROW},${ARROW / 2}L0,${ARROW}Z`} fill={tone} />
+                </marker>
+              ))}
             </defs>
             <ellipse
               cx={hub.x}
@@ -205,28 +286,30 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
               <circle cx={hub.x} cy={hub.y} r="76" strokeDasharray="2 6" strokeWidth="4" />
               <circle cx={hub.x} cy={hub.y} r="65" />
             </g>
-            {stats.pairs.map(({ source, target, count }, i) => {
+            {wires.map(({ source, target, count, tone }, i) => {
               const a = points.get(source),
                 b = points.get(target);
               if (!a || !b) return null;
-              const path = arcBetween(a, b);
-              const linked = active === source || active === target;
+              const path = wireBetween(
+                a,
+                b,
+                source === hubId ? HUB_RADIUS : NODE_RADIUS,
+                (target === hubId ? HUB_RADIUS : NODE_RADIUS) + ARROW_GAP + ARROW,
+              );
+              const linked = tone === "trace";
               const glowing = current?.from === source && current.to === target;
               const color = glowing ? "var(--viz-amber)" : actorColor(a.actor);
-              const thickness = Math.min(4, 1 + Math.log2(count) * 0.45);
+              const thickness = wireWidth(count, busiest);
+              // Direction is drawn only where the eye is meant to go.
+              const arrow = glowing || tone === "trace" || tone === "normal";
+              const marker = ARROW_TONES.indexOf(color);
               return (
                 <g
                   key={source + "/" + target}
                   className="viz-wire"
-                  style={{ opacity: glowing ? 1 : active ? (linked ? 0.82 : 0.055) : 0.46 }}
+                  style={{ opacity: glowing ? 1 : wireOpacity[tone] }}
                   data-active={linked || undefined}
                 >
-                  <path
-                    d={path}
-                    fill="none"
-                    stroke={color}
-                    strokeWidth={linked ? thickness + 1 : thickness}
-                  />
                   {linked && (
                     <path
                       d={path}
@@ -236,6 +319,13 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
                       strokeWidth={thickness + 7}
                     />
                   )}
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={linked ? thickness + 1 : thickness}
+                    markerEnd={arrow && marker >= 0 ? `url(#${id}-arrow-${marker})` : undefined}
+                  />
                   {linked && !reduced && (
                     <g>
                       <circle r={glowing ? 6 : 4} fill={color} stroke="var(--viz-bg)" strokeWidth={1}>
@@ -265,7 +355,11 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
                 title={[labels[a.kind], name, t(($) => $.viz_record_count) + " " + summary.events].join(
                   " · ",
                 )}
-                aria-label={name}
+                aria-label={t(($) => $.viz_node_label, {
+                  kind: labels[a.kind],
+                  name,
+                  count: summary.events,
+                })}
                 aria-pressed={pinned === a.id}
                 data-center={i === 0 || undefined}
                 data-active={focus || undefined}

@@ -105,6 +105,10 @@ test("usage loads projects on demand, isolates a missing result and drills into 
     await expect(trend).toHaveAccessibleName("Input");
     await button("Exit full screen").click();
     await expect(button("Full screen")).toBeVisible();
+    // The canvas follows the (light) app theme; the toggle overrides it for this panel.
+    await expect(plot).toHaveAttribute("data-palette", "day");
+    await button("Dark canvas").click();
+    await expect(plot).toHaveAttribute("data-palette", "night");
     await button("Light canvas").click();
     await expect(plot).toHaveAttribute("data-palette", "day");
     expect(dailyTiming.map((q) => [q.get("days"), q.get("tz")])).toEqual([["30", "UTC"]]);

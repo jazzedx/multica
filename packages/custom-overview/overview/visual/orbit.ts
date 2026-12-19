@@ -68,9 +68,52 @@ export function arrangeOrbit(actors: GraphActor[], compact = false) {
   });
 }
 export function arcBetween(a: Point, b: Point) {
+  const c = arcControl(a, b);
+  return `M${a.x},${a.y}Q${c.x},${c.y} ${b.x},${b.y}`;
+}
+function arcControl(a: Point, b: Point) {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const curve = Math.min(0.19, 64 / (length || 1));
-  const x = (a.x + b.x) / 2 - (b.y - a.y) * curve;
-  const y = (a.y + b.y) / 2 + (b.x - a.x) * curve;
-  return `M${a.x},${a.y}Q${x},${y} ${b.x},${b.y}`;
+  return { x: (a.x + b.x) / 2 - (b.y - a.y) * curve, y: (a.y + b.y) / 2 + (b.x - a.x) * curve };
 }
+/**
+ * The same arc as `arcBetween`, cut back from both ends along its tangents so
+ * it starts at the source node's rim and stops `end` short of the target's
+ * centre, where an arrowhead can sit outside the target node. Arcs too short
+ * to cut keep their full length.
+ */
+export function wireBetween(a: Point, b: Point, start: number, end: number) {
+  const c = arcControl(a, b);
+  if (Math.hypot(b.x - a.x, b.y - a.y) <= start + end + 8) return arcBetween(a, b);
+  const along = (from: Point, to: Point, by: number) => {
+    const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+    return { x: from.x + ((to.x - from.x) * by) / length, y: from.y + ((to.y - from.y) * by) / length };
+  };
+  const p = along(a, c, start),
+    q = along(b, c, end);
+  const round = (n: number) => Math.round(n * 100) / 100;
+  return `M${round(p.x)},${round(p.y)}Q${c.x},${c.y} ${round(q.x)},${round(q.y)}`;
+}
+
+/** Stroke width of a pair, on a square-root scale from 1px to 5px against the busiest pair. */
+export function wireWidth(count: number, max: number) {
+  if (max <= 0 || count <= 0) return 1;
+  return 1 + 4 * Math.sqrt(Math.min(count, max) / max);
+}
+
+/**
+ * How strongly a pair is drawn. With an active actor, its pairs are traced and
+ * the rest dimmed. With nothing active, the hub's pairs keep their normal
+ * strength and the others fade, so the dial opens on one readable answer
+ * (who the hub works with) instead of every arc at once.
+ */
+export type WireTone = "trace" | "dim" | "normal" | "faint";
+export function wireTone(
+  pair: { source: string; target: string },
+  active: string | null | undefined,
+  hub: string | null | undefined,
+): WireTone {
+  if (active) return pair.source === active || pair.target === active ? "trace" : "dim";
+  return hub && (pair.source === hub || pair.target === hub) ? "normal" : "faint";
+}
+export const wireOpacity: Record<WireTone, number> = { trace: 0.82, dim: 0.055, normal: 0.5, faint: 0.14 };

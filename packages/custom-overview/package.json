@@ -12,7 +12,6 @@
     "./overview": "./overview/index.ts",
     "./queries": "./queries.ts",
     "./server/boards/store": "./server/boards/store.ts",
-    "./server/boards/inject": "./server/boards/inject.ts",
     "./server/boards/config": "./server/boards/config.ts"
   },
   "dependencies": {
@@ -27,17 +26,21 @@
     "@tanstack/react-query": "catalog:",
     "i18next": "catalog:",
     "react": "catalog:",
+    "react-dom": "catalog:",
     "react-i18next": "catalog:"
   },
   "devDependencies": {
     "@multica/eslint-config": "workspace:*",
     "@multica/tsconfig": "workspace:*",
+    "@testing-library/react": "catalog:",
     "@types/d3-shape": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",
+    "jsdom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }
