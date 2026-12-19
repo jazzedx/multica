@@ -435,7 +435,7 @@ afterEach(() => {
 });
 
 describe("CockpitPage workbench shell", () => {
-  it("renders the shared header, non-clickable five-stage track and research workbench", async () => {
+  it("renders the shared header and research workbench without the five-stage track", async () => {
     renderPage();
 
     const region = await screen.findByRole("region", { name: "调研工作台" });
@@ -459,14 +459,7 @@ describe("CockpitPage workbench shell", () => {
       "REQ-0241 跨端消息已读同步",
     ]);
 
-    const track = screen.getByRole("region", { name: "五阶段进度" });
-    expect(track.querySelectorAll("[data-stage]")).toHaveLength(5);
-    expect(within(track).queryAllByRole("button")).toHaveLength(0);
-    expect(within(track).queryAllByRole("link")).toHaveLength(0);
-    expect(track.querySelector('[data-stage="research"]')?.getAttribute("data-count")).toBe("1");
-    expect(track.querySelector('[data-stage="analysis"]')?.getAttribute("data-count")).toBe("1");
-    expect(track.querySelector('[data-stage="development"]')?.getAttribute("data-count")).toBe("1");
-    expect(track.querySelector('[data-stage="retro"]')?.getAttribute("data-count")).toBe("1");
+    expect(screen.queryByRole("region", { name: "五阶段进度" })).toBeNull();
 
     const research = within(region).getByTestId("research-workbench");
     expect(research.getAttribute("data-project")).toBe("p1");
@@ -498,6 +491,7 @@ describe("CockpitPage workbench shell", () => {
 
     const docs = await screen.findByRole("region", { name: "文档工作台" });
     expect(await within(docs).findByTestId("docs-workbench")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "五阶段进度" })).toBeNull();
     expect(mocks.docsProps?.project.id).toBe("p1");
     expect(mocks.docsProps?.requirements.map((row) => row.id)).toEqual(["REQ-0241", "REQ-0239"]);
     expect(mocks.docsProps?.selected?.id).toBe("REQ-0241");
