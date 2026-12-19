@@ -47,8 +47,8 @@ func (h *Handler) proxiedCodeHostRepo(conns []db.VcsConnection, raw string) (db.
 
 // CodeHostPullRequest lists, views, creates and merges pull requests (Gitea,
 // Forgejo) and merge requests (GitLab) on a code host configured under
-// Settings → Code. Members may act on any repository of a configured host;
-// a task acts only on the repositories of its own project.
+// Settings → Code repositories. Members may act on any repository of a
+// configured host; a task acts only on the repositories of its own project.
 func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 	ws, ok := h.serverAccess(w, r, false, false)
 	if !ok {

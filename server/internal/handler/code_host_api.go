@@ -123,7 +123,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
 		if conn.AuthMode == "personal" && h.relayGitPersonalAllowed(conn, user) {
-			writeError(w, 403, "this code host signs in with the requester's own identity, and none is usable for "+vcs.NormalizeInstanceURL(conn.InstanceUrl)+"; bind a token or check the Poisson account under Settings → Identity")
+			writeError(w, 403, "this code host signs in with the requester's own identity, and none is usable for "+vcs.NormalizeInstanceURL(conn.InstanceUrl)+"; bind a token or check the Poisson account under Settings → Connected accounts")
 			return
 		}
 		writeError(w, 403, err.Error())
@@ -134,7 +134,7 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if auth.Mode != "fixed" && auth.Mode != "token" {
-		writeError(w, 400, "Poisson account sign-in to this code host requires a relay station; bind a code host token under Settings → Identity")
+		writeError(w, 400, "Poisson account sign-in to this code host requires a relay station; bind a code host token under Settings → Connected accounts")
 		return
 	}
 	instance, err := url.Parse(vcs.NormalizeInstanceURL(conn.InstanceUrl))

@@ -17,10 +17,10 @@ var repoPRCmd = &cobra.Command{
 	Use:   "pr",
 	Short: "Manage pull requests / merge requests on a configured code host",
 	Long: `Manage pull requests (Gitea, Forgejo) and merge requests (GitLab) for a
-repository hosted on a code host configured under Settings → Code. The
-repository defaults to the "origin" remote of the Git checkout in the current
-directory; pass --repo to choose another. Inside a task only repositories of
-the task's project are allowed.`,
+repository hosted on a code host configured under Settings → Code
+repositories. The repository defaults to the "origin" remote of the Git
+checkout in the current directory; pass --repo to choose another. Inside a
+task only repositories of the task's project are allowed.`,
 }
 
 func init() {

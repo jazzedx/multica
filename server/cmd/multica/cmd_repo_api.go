@@ -17,9 +17,9 @@ import (
 var repoAPICmd = &cobra.Command{
 	Use:   "api <METHOD> <path>",
 	Short: "Call the REST API of a configured code host",
-	Long: `Call the REST API of a code host configured under Settings → Code with the
-connection's identity (your own account when the connection uses personal
-sign-in). <path> is relative to /api/v4 on GitLab and /api/v1 on Gitea/Forgejo,
+	Long: `Call the REST API of a code host configured under Settings → Code
+repositories with the connection's identity (your own account when the
+connection uses personal sign-in). <path> is relative to /api/v4 on GitLab and /api/v1 on Gitea/Forgejo,
 e.g. "projects?membership=true" or "user/repos". URL-encode GitLab project
 paths: projects/group%2Fapp/issues. GitLab behind a relay station is reached
 through that station.

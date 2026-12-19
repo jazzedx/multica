@@ -152,7 +152,7 @@ func buildCodeHostTokenBlock(task Task) string {
 	b.WriteString("[Code host token missing]\n")
 	fmt.Fprintf(&b, "This run writes code to %s as the member who requested it, and that member has bound no personal token there. Pushing, opening a pull request and merging are all performed as that member, so every one of those is refused for this run.\n", hosts)
 	b.WriteString("Do not commit, push, open a pull request or merge one. Do not work around it with the machine's own Git credentials, another account's token, or a URL that carries a password: the work would land under the wrong person.\n")
-	fmt.Fprintf(&b, "Tell the user to open Settings → Identity, bind a personal access token for %s, and then run the task again. If you already produced changes, say where they are so they are not lost.\n\n", hosts)
+	fmt.Fprintf(&b, "Tell the user to open Settings → Connected accounts, bind a personal access token for %s, and then run the task again. If you already produced changes, say where they are so they are not lost.\n\n", hosts)
 	return b.String()
 }
 

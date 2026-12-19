@@ -118,8 +118,8 @@ ref by default for the current task; an explicit
 
 ## Code hosts: Git and pull requests
 
-Repositories on a code host configured under Settings → Code (Gitea, Forgejo
-or GitLab) work in issue tasks and chats alike. When the runtime cannot reach
+Repositories on a code host configured under Settings → Code repositories
+(Gitea, Forgejo or GitLab) work in issue tasks and chats alike. When the runtime cannot reach
 the host, or the host is behind a relay, the task receives the repository as a
 `<server>/api/relay/git/...` URL with a short-lived credential already set for
 Git. Treat that URL as the repository: `git fetch`, `git pull`, `git push`,

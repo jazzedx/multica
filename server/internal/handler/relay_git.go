@@ -28,7 +28,7 @@ import (
 // errPersonalIdentityMissing is returned to the agent, so it names the fix.
 // The write is refused rather than retried with a shared credential: work a
 // run pushes must be credited to the member who asked for it (VTX-91).
-var errPersonalIdentityMissing = errors.New("this code host acts as the requesting member, who has not bound a token for it, so the push, pull request or merge was refused; bind one under Settings → Identity")
+var errPersonalIdentityMissing = errors.New("this code host acts as the requesting member, who has not bound a token for it, so the push, pull request or merge was refused; bind one under Settings → Connected accounts")
 
 // relayProvider is the wire provider of a code host; GitLab stays empty so
 // older stations keep accepting its calls.

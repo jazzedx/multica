@@ -63,7 +63,7 @@ func TestCodeHostAPIDirectPersonal(t *testing.T) {
 		h.CodeHostAPI(w, r.WithContext(rctx))
 		return w.Code, w.Body.String()
 	}
-	if code, raw := call(); code != http.StatusForbidden || !strings.Contains(raw, "Settings → Identity") {
+	if code, raw := call(); code != http.StatusForbidden || !strings.Contains(raw, "Settings → Connected accounts") {
 		t.Fatalf("unbound member returned %d %s", code, raw)
 	}
 	if err := h.PoissonAccounts.SetCodeHostToken(ctx, user, vcs.NormalizeInstanceURL(gitea.URL), "gitea", "alice", bound); err != nil {

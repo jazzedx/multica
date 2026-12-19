@@ -1,6 +1,6 @@
 # Workspace servers
 
-Use `multica server list` to find the server connection configured in this workspace. Select its `id`, using the name and protocol to identify the intended resource. The CLI uses the current task token. Administrators maintain connection credentials in Settings → Connections & extensions → Servers.
+Use `multica server list` to find the server connection configured in this workspace. Select its `id`, using the name and protocol to identify the intended resource. The CLI uses the current task token. Administrators maintain connection credentials in Settings → Infrastructure → Server connections.
 
 | Command | Result |
 |---|---|

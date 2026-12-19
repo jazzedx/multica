@@ -90,7 +90,7 @@ func TestBuildCodeHostTokenBlock(t *testing.T) {
 		"[Code host token missing]",
 		"https://gitea.example.test",
 		"Do not commit, push, open a pull request or merge one",
-		"Settings → Identity",
+		"Settings → Connected accounts",
 	} {
 		if !strings.Contains(block, want) {
 			t.Fatalf("block %q missing %q", block, want)
