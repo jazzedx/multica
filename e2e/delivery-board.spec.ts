@@ -1,7 +1,23 @@
 import "./env";
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import pg from "pg";
 import { TestApiClient } from "./fixtures";
+
+// The delivery counters (all projects / my reviews / overdue / blocked) are the
+// options of the "Filter projects" select, each labelled "<name> · <count>".
+function focusFilter(page: Page) {
+  return page.getByRole("combobox", { name: "Filter projects" });
+}
+
+// Opens the select (again, if a click landed before the page settled and the
+// list stayed closed) until the counter option reads `name`.
+async function expectFocusOption(page: Page, name: string, timeout = 5000) {
+  await expect(focusFilter(page)).toBeVisible({ timeout });
+  await expect(async () => {
+    if (!(await page.getByRole("listbox").isVisible())) await focusFilter(page).click();
+    await expect(page.getByRole("option", { name, exact: true })).toBeVisible({ timeout: 1000 });
+  }).toPass({ timeout });
+}
 
 test("delivery shows every task, refreshes open details and never rates a cancelled task as completed", async ({
   page,
@@ -31,8 +47,9 @@ test("delivery shows every task, refreshes open details and never rates a cancel
       localStorage.setItem("multica:chat:isOpen", "false");
     }, api.getToken());
     await page.goto("/" + workspace.slug + "/boards?view=delivery");
-    await expect(page.getByRole("button", { name: "My reviews 1" })).toBeVisible({ timeout: 20000 });
-    await page.getByRole("button", { name: "My reviews 1" }).click();
+    await expectFocusOption(page, "My reviews · 1", 20000);
+    await page.getByRole("option", { name: "My reviews · 1", exact: true }).click();
+    await expect(focusFilter(page)).toContainText("My reviews · 1");
     await expect(page.getByText("1/54 done", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Tasks for Imports" }).click();
     const tasks = page.getByRole("region", { name: "The project's tasks" });
@@ -77,7 +94,8 @@ test("delivery shows every task, refreshes open details and never rates a cancel
     await expect(tasks.getByText("Showing 55 of 55 tasks")).toBeVisible();
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const board = page.getByRole("region", { name: "Delivery board", exact: true });
+    // The delivery table section, titled "Project delivery" since the board was renamed.
+    const board = page.getByRole("region", { name: "Project delivery", exact: true });
     await expect(board).toBeVisible();
     expect(await board.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(
       1,
@@ -110,14 +128,16 @@ test("overdue labels and counters advance together at the viewer's midnight", as
     }, api.getToken());
     await page.clock.install({ time: new Date("2026-12-15T15:59:30Z") });
     await page.goto("/" + workspace.slug + "/boards?view=delivery");
-    await expect(page.getByRole("button", { name: "Overdue 0" })).toBeVisible({ timeout: 20000 });
+    await expectFocusOption(page, "Overdue · 0", 20000);
+    await page.keyboard.press("Escape");
     await expect(page.getByText("Due today", { exact: true })).toBeVisible();
     await page.clock.fastForward(31000);
     await expect(page.getByText("Due today", { exact: true })).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Overdue 1" })).toBeVisible();
+    await expectFocusOption(page, "Overdue · 1");
+    await page.keyboard.press("Escape");
     await expect(page.getByText(/1 day[s]? late/)).toBeVisible();
     await page.getByRole("button", { name: /Refreshes delivery data/ }).click();
-    await expect(page.getByRole("button", { name: "Overdue 1" })).toBeVisible();
+    await expectFocusOption(page, "Overdue · 1");
   } finally {
     await db.end();
     await api.cleanup();
