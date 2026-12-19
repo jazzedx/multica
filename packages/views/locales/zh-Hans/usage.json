@@ -23,7 +23,7 @@
     "attribution_label": "归属",
     "all_attribution": "全部归属",
     "standalone_only": "仅独立智能体",
-    "squads_group": "Squad"
+    "squads_group": "小队"
   },
   "history_limit": {
     "note": "当前套餐可以查看最近 {{days}} 天。升级后可以查看更早的数据，数据一直保留。",
@@ -44,7 +44,7 @@
     "tasks_label": "运行数 · {{days}}天",
     "tasks_hint": "失败 {{failed}} 次",
     "cost_squad_hint": "{{name}} 整体（含委派成员）",
-    "cost_squad_share_hint": "其中 Squad 触发 {{cost}}（{{pct}}%）"
+    "cost_squad_share_hint": "其中小队触发 {{cost}}（{{pct}}%）"
   },
   "dim": {
     "label": "时间粒度",
@@ -108,7 +108,7 @@
     "hide_reasons": "收起错误码",
     "show_all": "展开全部 {{count}} 个",
     "show_less": "只看前 {{count}} 个",
-    "by_squad": "问题最多的 Squad"
+    "by_squad": "问题最多的小队"
   },
   "leaderboard": {
     "title": "排行榜",
@@ -130,12 +130,12 @@
     "no_data": "所选时间范围内暂无智能体活动。",
     "group_label": "排行榜分组方式",
     "group_agent": "智能体",
-    "group_squad": "Squad",
-    "header_squad": "Squad",
-    "squad_caption": "{{count}} 个 Squad",
+    "group_squad": "小队",
+    "header_squad": "小队",
+    "squad_caption": "{{count}} 个小队",
     "squad_members_title": "{{name}} 成员消耗构成",
     "squad_members_count": "{{count}} 个成员参与",
-    "deleted_squads": "已删除的 Squad",
+    "deleted_squads": "已删除的小队",
     "toggle_squad_members": "展开或收起 {{name}} 成员明细"
   },
   "empty": {
