@@ -436,10 +436,33 @@ func activityLocation(tz string) *time.Location {
 	return loc
 }
 
+func sortedContributors(contributors map[string]*activityContributor) []*activityContributor {
+	people := make([]*activityContributor, 0, len(contributors))
+	for _, v := range contributors {
+		people = append(people, v)
+	}
+	sort.Slice(people, func(i, j int) bool {
+		x, y := people[i], people[j]
+		if x.Commits+x.Merges != y.Commits+y.Merges {
+			return x.Commits+x.Merges > y.Commits+y.Merges
+		}
+		if x.Name != y.Name {
+			return x.Name < y.Name
+		}
+		if x.Kind != y.Kind {
+			return x.Kind < y.Kind
+		}
+		return x.ID < y.ID
+	})
+	return people
+}
+
 func activityOverview(hist repoactivity.History, a activityQuery) map[string]any {
 	loc := activityLocation(a.tz)
 	summary := emptyActivityCounts()
 	contributors := map[string]*activityContributor{}
+	// Preserve Git authorship independently of task or agent attribution.
+	authors := map[string]*activityContributor{}
 	days := map[string]*activityBucket{}
 	record := func(merge, upstream bool, date time.Time, author, kind, agent, id string, adds, dels *int) {
 		summary.add(merge, adds, dels)
@@ -458,14 +481,20 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 		if contributors[key] == nil {
 			contributors[key] = &activityContributor{Name: name, ID: id, Kind: kind, activityCounts: emptyActivityCounts()}
 		}
-		v := contributors[key]
-		v.add(merge, adds, dels)
+		if authors[author] == nil {
+			authors[author] = &activityContributor{Name: author, Kind: "author", activityCounts: emptyActivityCounts()}
+		}
 		if upstream {
 			summary.UpstreamCommits++
 			days[day].UpstreamCommits++
-			v.UpstreamCommits++
 		}
-		v.Additions, v.Deletions = v.CommitAdditions, v.CommitDeletions
+		for _, v := range []*activityContributor{contributors[key], authors[author]} {
+			v.add(merge, adds, dels)
+			if upstream {
+				v.UpstreamCommits++
+			}
+			v.Additions, v.Deletions = v.CommitAdditions, v.CommitDeletions
+		}
 	}
 	for _, v := range hist.Commits {
 		record(false, v.Upstream, v.CommittedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
@@ -473,23 +502,6 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	for _, v := range hist.Merges {
 		record(true, false, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
-	people := make([]*activityContributor, 0, len(contributors))
-	for _, v := range contributors {
-		people = append(people, v)
-	}
-	sort.Slice(people, func(i, j int) bool {
-		x, y := people[i], people[j]
-		if x.Commits+x.Merges != y.Commits+y.Merges {
-			return x.Commits+x.Merges > y.Commits+y.Merges
-		}
-		if x.Name != y.Name {
-			return x.Name < y.Name
-		}
-		if x.Kind != y.Kind {
-			return x.Kind < y.Kind
-		}
-		return x.ID < y.ID
-	})
 	buckets := make([]*activityBucket, 0, len(days))
 	for _, d := range days {
 		buckets = append(buckets, d)
@@ -497,7 +509,7 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Date < buckets[j].Date })
 	commits, more := activityPage(hist.Commits, a)
 	merges, moreM := activityPage(hist.Merges, a)
-	return map[string]any{"summary": summary, "contributors": people, "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	return map[string]any{"summary": summary, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
 }
 
 // The daemon persists the branch it delivered. Only a task-specific branch carrying

@@ -73,10 +73,11 @@ describe("workspace resource details", () => {
       };
       return {
         summary,
-        contributors: [
+        contributors: [],
+        authors: [
           {
             name: "Contributor",
-            kind: "unattributed",
+            kind: "author",
             commits: summary.commits,
             upstream_commits: first ? 8 : 3,
             additions: 1,

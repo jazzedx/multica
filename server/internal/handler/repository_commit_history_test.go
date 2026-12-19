@@ -75,3 +75,19 @@ func TestRepositoryActivityArchivedContributions(t *testing.T) {
 	total = 113
 	check(5)
 }
+
+func TestRepositoryActivityKeepsOriginalAuthorWithAgentAttribution(t *testing.T) {
+	history := repoactivity.History{Commits: []repoactivity.Commit{
+		{Author: "Alex", Attribution: "unattributed"},
+		{Author: "Alex", Attribution: "unknown_agent", Upstream: true},
+		{Author: "Alex", Attribution: "agent", AgentName: "Helper", AgentID: "helper"},
+	}}
+	view := activityOverview(history, activityQuery{page: 1, size: 10})
+	authors := view["authors"].([]*activityContributor)
+	if len(authors) != 1 || authors[0].Name != "Alex" || authors[0].Commits != 3 || authors[0].UpstreamCommits != 1 {
+		t.Fatalf("incorrect authorship: %+v", authors)
+	}
+	if len(view["contributors"].([]*activityContributor)) != 3 {
+		t.Fatal("agent attribution lost")
+	}
+}

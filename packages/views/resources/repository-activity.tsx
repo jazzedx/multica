@@ -203,7 +203,9 @@ export function ActivitySummary({
     />
   );
 }
-type Contributor = RepositoryActivity["contributors"][number];
+type Contributor =
+  | RepositoryActivity["contributors"][number]
+  | NonNullable<RepositoryActivity["authors"]>[number];
 function sumLines(a: number | null, b: number | null) {
   return a === null || b === null ? null : a + b;
 }
@@ -217,7 +219,7 @@ export function Contributors({
   const t = useResourceText();
   const byAuthor = new Map<string, Contributor>();
   for (const { data } of rows) {
-    for (const c of data.contributors) {
+    for (const c of data.authors ?? data.contributors) {
       const key = JSON.stringify([c.kind, c.agent_id || c.name]);
       const prev = byAuthor.get(key);
       if (!prev) {
@@ -286,7 +288,7 @@ export function Contributors({
                   <span className="block break-words font-medium">
                     {c.name || t(c.kind)}
                   </span>
-                  {c.name && (
+                  {c.name && c.kind !== "author" && (
                     <small className="text-muted-foreground">{t(c.kind)}</small>
                   )}
                 </td>

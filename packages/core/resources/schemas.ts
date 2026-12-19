@@ -155,24 +155,22 @@ const merge = z.object({
   additions: metric,
   deletions: metric,
 });
+const contributor = z.object({
+  name: z.string(),
+  kind: attribution,
+  agent_id: optionalText,
+  commits: count,
+  upstream_commits: count.optional(),
+  merges: count.default(0),
+  additions: metric,
+  deletions: metric,
+  merge_additions: metric,
+  merge_deletions: metric,
+});
 export const activitySchema = z.object({
   summary,
-  contributors: z
-    .array(
-      z.object({
-        name: z.string(),
-        kind: attribution,
-        agent_id: optionalText,
-        commits: count,
-        upstream_commits: count.optional(),
-        merges: count.default(0),
-        additions: metric,
-        deletions: metric,
-        merge_additions: metric,
-        merge_deletions: metric,
-      }),
-    )
-    .default([]),
+  contributors: z.array(contributor).default([]),
+  authors: z.array(contributor.extend({ kind: z.literal("author") })).optional(),
   commits: list(commit),
   merges: list(merge),
   buckets: z.array(summary.extend({ date: z.string() })).default([]),
