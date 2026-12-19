@@ -21,6 +21,13 @@ import {
   type AnalysisSessionTurn,
 } from "./analysis-model";
 import { DOCS_COPY } from "./copy";
+import {
+  listTextValues,
+  splitDraftFromSuggestions,
+  splitDraftProblems,
+  type SplitChildrenCreateResult,
+  type SplitDraftChild,
+} from "./split-model";
 import { inputClass } from "./stage-doc-editor";
 
 function errorText(error: unknown): string {
@@ -492,9 +499,19 @@ export interface G2ConfirmationCardProps {
   suggestions: AnalysisAssistantSuggestion | null;
   gateBusy: boolean;
   busy: boolean;
+  splitConfirmed: boolean;
   onSaveDecision: (content: string) => Promise<void>;
   onApproveG2: (note: string) => Promise<void>;
   onRequestChanges: (feedback: string) => Promise<boolean>;
+  onConfirmSplit: (input: {
+    scope: string[];
+    exclusions: string[];
+    children: SplitDraftChild[];
+  }) => Promise<void>;
+  onCreateSplitChildren: (input: {
+    children: SplitDraftChild[];
+    enterGate2: boolean;
+  }) => Promise<SplitChildrenCreateResult>;
 }
 
 /**
@@ -507,9 +524,12 @@ export function G2ConfirmationCard({
   suggestions,
   gateBusy,
   busy,
+  splitConfirmed,
   onSaveDecision,
   onApproveG2,
   onRequestChanges,
+  onConfirmSplit,
+  onCreateSplitChildren,
 }: G2ConfirmationCardProps) {
   const [scopeText, setScopeText] = useState("");
   const [exclusionsText, setExclusionsText] = useState("");
@@ -523,12 +543,37 @@ export function G2ConfirmationCard({
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [splitDrafts, setSplitDrafts] = useState<SplitDraftChild[]>([]);
+  const [splitDirty, setSplitDirty] = useState(false);
+  const [splitConfirmedLocal, setSplitConfirmedLocal] = useState(splitConfirmed);
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [splitNotice, setSplitNotice] = useState<string | null>(null);
+  const [enterGate2, setEnterGate2] = useState(true);
+  const [splitResult, setSplitResult] = useState<SplitChildrenCreateResult | null>(null);
 
   useEffect(() => {
     setDirty(false);
     setFeedback("");
     setError(null);
   }, [requirementId]);
+
+  useEffect(() => {
+    setSplitDirty(false);
+    setSplitDrafts([]);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+  }, [requirementId]);
+
+  useEffect(() => {
+    setSplitConfirmedLocal(splitConfirmed);
+  }, [requirementId, splitConfirmed]);
+
+  useEffect(() => {
+    if (splitDirty) return;
+    setSplitDrafts(splitDraftFromSuggestions(suggestions?.splitSuggestions ?? []));
+  }, [splitDirty, suggestions]);
 
   useEffect(() => {
     if (dirty) return;
@@ -591,6 +636,88 @@ export function G2ConfirmationCard({
     }
     return problems;
   }, [exclusionsExplicit, knowledgeDrafts, oqDrafts, pkg, scope.length]);
+
+  const splitProblems = useMemo(
+    () =>
+      splitDrafts.length > 0
+        ? splitDraftProblems(scope, exclusions, splitDrafts)
+        : [],
+    [exclusions, scope, splitDrafts],
+  );
+
+  const updateSplitChild = (index: number, patch: Partial<SplitDraftChild>) => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+    setSplitDrafts((current) =>
+      current.map((child, childIndex) =>
+        childIndex === index ? { ...child, ...patch } : child,
+      ),
+    );
+  };
+
+  const addSplitChild = () => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitDrafts((current) => [
+      ...current,
+      {
+        title: "",
+        scope: "",
+        exclusions: [],
+        affectedQualityAttributes: [],
+        sources: [],
+        independentAcceptance: true,
+        independentDelivery: true,
+      },
+    ]);
+  };
+
+  const removeSplitChild = (index: number) => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+    setSplitDrafts((current) => current.filter((_, childIndex) => childIndex !== index));
+  };
+
+  const confirmSplit = async () => {
+    if (splitBusy || splitDrafts.length === 0 || splitProblems.length > 0) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    setSplitNotice(null);
+    try {
+      await onConfirmSplit({ scope, exclusions, children: splitDrafts });
+      setSplitConfirmedLocal(true);
+      setSplitDirty(false);
+      setSplitNotice(DOCS_COPY.analysisSplitConfirmedNotice);
+    } catch (splitFailure) {
+      setSplitError(`${DOCS_COPY.analysisSplitConfirmFailed}${errorText(splitFailure)}`);
+    } finally {
+      setSplitBusy(false);
+    }
+  };
+
+  const createSplitChildren = async () => {
+    if (splitBusy || !splitConfirmedLocal || splitDrafts.length === 0) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    setSplitNotice(null);
+    try {
+      const result = await onCreateSplitChildren({ children: splitDrafts, enterGate2 });
+      setSplitResult(result);
+      setSplitNotice(DOCS_COPY.analysisSplitCreatedNotice(result.created.length, result.existing.length));
+    } catch (splitFailure) {
+      setSplitError(`${DOCS_COPY.analysisSplitCreateFailed}${errorText(splitFailure)}`);
+    } finally {
+      setSplitBusy(false);
+    }
+  };
 
   const updateOq = (id: string, patch: Partial<{ decision: string; owner: string }>) => {
     setDirty(true);
@@ -784,6 +911,208 @@ export function G2ConfirmationCard({
             })}
           </ul>
         )}
+      </div>
+
+      <div className="grid gap-1.5" data-g2-split-list>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisSplitTitle}
+          </p>
+          <Badge variant={splitConfirmedLocal ? "secondary" : "outline"}>
+            {splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitConfirmedBadge
+              : DOCS_COPY.analysisSplitSuggestionBadge}
+          </Badge>
+        </div>
+        {splitDrafts.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisSplitEmpty}</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {splitDrafts.map((child, index) => {
+              const position = index + 1;
+              return (
+                <li
+                  key={index}
+                  data-g2-split-child={index}
+                  className="grid gap-1.5 rounded-lg border bg-background p-2 text-caption"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildBadge(position)}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      aria-label={DOCS_COPY.analysisSplitRemoveLabel(position)}
+                      onClick={() => removeSplitChild(index)}
+                    >
+                      {DOCS_COPY.analysisSplitRemoveLabel(position)}
+                    </Button>
+                  </div>
+                  <label className="grid gap-1">
+                    <span className="text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildVisibleTitle}
+                    </span>
+                    <input
+                      aria-label={DOCS_COPY.analysisSplitChildTitleLabel(position)}
+                      value={child.title}
+                      onChange={(event) =>
+                        updateSplitChild(index, { title: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    <span className="text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildVisibleScope}
+                    </span>
+                    <input
+                      aria-label={DOCS_COPY.analysisSplitChildScopeLabel(position)}
+                      value={child.scope}
+                      onChange={(event) =>
+                        updateSplitChild(index, { scope: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    <label className="grid gap-1">
+                      <span className="text-muted-foreground">
+                        {DOCS_COPY.analysisSplitChildVisibleExclusions}
+                      </span>
+                      <input
+                        aria-label={DOCS_COPY.analysisSplitChildExclusionsLabel(position)}
+                        value={child.exclusions.join("、")}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            exclusions: listTextValues(event.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="text-muted-foreground">
+                        {DOCS_COPY.analysisSplitChildVisibleAttributes}
+                      </span>
+                      <input
+                        aria-label={DOCS_COPY.analysisSplitChildAttributesLabel(position)}
+                        value={child.affectedQualityAttributes.join("、")}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            affectedQualityAttributes: listTextValues(event.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                    <span>{DOCS_COPY.analysisSplitSourcesPrefix(child.sources.join("、"))}</span>
+                    {child.investNote ? (
+                      <span>{DOCS_COPY.analysisSplitInvestPrefix(child.investNote)}</span>
+                    ) : null}
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={child.independentAcceptance}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            independentAcceptance: event.target.checked,
+                          })
+                        }
+                      />
+                      {DOCS_COPY.analysisSplitIndependentAcceptance}
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={child.independentDelivery}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            independentDelivery: event.target.checked,
+                          })
+                        }
+                      />
+                      {DOCS_COPY.analysisSplitIndependentDelivery}
+                    </label>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {splitProblems.length > 0 ? (
+          <ul className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive">
+            {splitProblems.map((problem) => (
+              <li key={problem} className="flex items-start gap-1.5 break-words">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {problem}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="xs" variant="outline" onClick={addSplitChild}>
+            {DOCS_COPY.analysisSplitAdd}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={
+              splitBusy ||
+              splitDrafts.length === 0 ||
+              splitProblems.length > 0 ||
+              splitConfirmedLocal
+            }
+            onClick={() => void confirmSplit()}
+          >
+            {splitBusy && !splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitConfirming
+              : DOCS_COPY.analysisSplitConfirm}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            disabled={
+              splitBusy || !splitConfirmedLocal || splitDrafts.length === 0
+            }
+            onClick={() => void createSplitChildren()}
+          >
+            {splitBusy && splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitCreating
+              : DOCS_COPY.analysisSplitCreate(splitDrafts.length)}
+          </Button>
+          <label className="flex items-center gap-1 text-caption text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={enterGate2}
+              onChange={(event) => setEnterGate2(event.target.checked)}
+            />
+            {DOCS_COPY.analysisSplitEnterGate2}
+          </label>
+        </div>
+        {splitNotice ? (
+          <p role="status" className="text-caption text-primary">
+            {splitNotice}
+          </p>
+        ) : null}
+        {splitResult ? (
+          <p className="text-caption text-muted-foreground" data-split-result>
+            {splitResult.created.map((entry) => entry.title).join("、") || "—"}
+            {splitResult.existing.length > 0
+              ? ` / 已存在：${splitResult.existing.map((entry) => entry.title).join("、")}`
+              : ""}
+          </p>
+        ) : null}
+        {splitError ? (
+          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{splitError}</span>
+          </p>
+        ) : null}
       </div>
 
       <div className="grid gap-1.5">

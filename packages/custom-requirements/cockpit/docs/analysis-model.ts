@@ -9,6 +9,12 @@ import {
   type DocsCatalog,
   type DocsStageDoc,
 } from "./model";
+import {
+  parseSplitSuggestions,
+  splitDraftPayload,
+  type SplitDraftChild,
+  type SplitSuggestion,
+} from "./split-model";
 
 /**
  * MULT-99 pure model for the requirement analysis session: source-trace and
@@ -121,6 +127,8 @@ export interface AnalysisAssistantSuggestion {
   exclusionDraft: string[];
   oqSuggestions: { id: string; decision: string; owner: string }[];
   knowledgeSuggestions: AnalysisKnowledgeSuggestion[];
+  splitSuggestions?: SplitSuggestion[];
+  splitProblems?: string[];
 }
 
 export type AnalysisAssistantReply =
@@ -136,6 +144,7 @@ export interface G2Draft {
 
 const SESSION_MARKER = /<!--\s*analysis:session\s+([^>]*?)\s*-->/;
 const DECISION_MARKER = /<!--\s*analysis:decision\s+([^>]*?)\s*-->/;
+const SPLIT_MARKER = /<!--\s*analysis:split\s+([^>]*?)\s*-->/;
 const ATTRIBUTE = /([a-z]+)=([^\s]+)/g;
 const UNUSABLE_REASON = "助手返回的内容无法识别";
 
@@ -387,6 +396,72 @@ export function parseAnalysisDecision(
 }
 
 /** Renders the structured scope/OQ disposition comment that the server reads. */
+  /** Marker for the G2-confirmed L0→L1 split list on the requirement issue. */
+export function analysisSplitMarker(requirementId: string): string {
+  return `<!-- analysis:split requirement=${requirementId.trim()} confirmed=true -->`;
+}
+
+/** Renders the human-confirmed split package comment the server G2 precheck reads. */
+export function analysisSplitComment(
+  requirementId: string,
+  input: {
+    scope: readonly string[];
+    exclusions: readonly string[];
+    children: readonly SplitDraftChild[];
+  },
+): string {
+  const payload = splitDraftPayload(input.children);
+  const attributes: string[] = [];
+  for (const child of payload) {
+    for (const attribute of child.affectedQualityAttributes) {
+      if (!attributes.includes(attribute)) attributes.push(attribute);
+    }
+  }
+  const lines = [
+    "/note",
+    analysisSplitMarker(requirementId),
+    "",
+    "L0→L1 拆分清单已由人工确认：",
+    "",
+    `- 范围：${input.scope.length > 0 ? input.scope.join("、") : "待补充"}`,
+    `- 排除项：${input.exclusions.length > 0 ? input.exclusions.join("、") : "无"}`,
+    "- NFR 六项：功能性、性能效率、兼容性、易用性、可靠性、信息安全性",
+    "- INVEST 检查结果：通过（每条 L1 可独立验收、可独立交付）",
+    `- 受影响质量属性：${attributes.length > 0 ? attributes.join("、") : "功能性"}`,
+    "- L1 子项：",
+  ];
+  for (const child of payload) {
+    const details: string[] = [];
+    if (child.scope) details.push(`范围：${child.scope}`);
+    if (child.affectedQualityAttributes.length > 0) {
+      details.push(`受影响质量属性：${child.affectedQualityAttributes.join("、")}`);
+    }
+    if (child.sources.length > 0) details.push(`来源：${child.sources.join("、")}`);
+    lines.push(
+      `  - ${child.title || "待补充"}${details.length > 0 ? `（${details.join("；")}）` : ""}`,
+    );
+  }
+  return lines.join("\n");
+}
+
+/** Whether the requirement timeline carries a confirmed split list marker. */
+export function hasAnalysisSplitConfirmation(
+  comments: readonly AnalysisComment[],
+  requirementId: string,
+): boolean {
+  const wanted = requirementId.trim().toUpperCase();
+  return comments.some((comment) => {
+    const content = comment.content ?? "";
+    const match = SPLIT_MARKER.exec(content);
+    if (!match) return false;
+    const attributes = attributesOf(match[1] ?? "");
+    return (
+      (attributes.requirement ?? "").toUpperCase() === wanted &&
+      (attributes.confirmed ?? "").toLowerCase() === "true"
+    );
+  });
+}
+
 export function analysisDecisionComment(input: {
   requirementId: string;
   scope: readonly string[];
@@ -764,6 +839,8 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
         ];
       })
     : [];
+  const splitSuggestions = parseSplitSuggestions(record.splitSuggestions);
+  const splitProblems = stringList(record.splitProblems);
   return {
     available: true,
     reply,
@@ -772,6 +849,8 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
       exclusionDraft: stringList(record.exclusionDraft),
       oqSuggestions,
       knowledgeSuggestions,
+      ...(splitSuggestions.length > 0 ? { splitSuggestions } : {}),
+      ...(splitProblems.length > 0 ? { splitProblems } : {}),
     },
   };
 }

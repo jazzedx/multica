@@ -128,28 +128,35 @@ func SplitProblems(input PackageSplitInput) []string {
 		problems = append(problems, "G2 至少拆出 1 个 L1 子 Issue")
 	}
 	for _, child := range input.Children {
-		title := strings.TrimSpace(child.Title)
-		if title == "" {
-			problems = append(problems, "L1 子项标题不能为空")
-			continue
-		}
-		if strings.TrimSpace(child.Level) != LevelFeatureStory {
-			problems = append(problems, fmt.Sprintf("子项「%s」层级必须为 L1 Feature/Story", title))
-		}
-		if !child.IndependentAcceptance || !child.IndependentDelivery {
-			problems = append(problems, fmt.Sprintf("子项「%s」不满足 INVEST：必须可独立验收、可独立交付", title))
-		}
-		if technicalLayerSplit(child) {
-			problems = append(problems, fmt.Sprintf("禁止按技术层拆分「%s」", title))
-		}
-		attributes := child.AffectedQualityAttributes
-		if len(attributes) == 0 {
-			problems = append(problems, fmt.Sprintf("L1「%s」必须标注继承的受影响质量属性", title))
-		}
-		for _, attribute := range attributes {
-			if !containsString(requiredNFRs, attribute) || !containsString(input.NFRs, attribute) {
-				problems = append(problems, fmt.Sprintf("L1「%s」的受影响质量属性「%s」不在 L0 NFR 六项内", title, attribute))
-			}
+		problems = append(problems, splitChildProblems(child, input.NFRs)...)
+	}
+	return problems
+}
+
+// splitChildProblems validates one L1 child against the vertical-slice split
+// rules; nfrs is the L0 NFR set the child's attributes must be drawn from.
+func splitChildProblems(child SplitChild, nfrs []string) []string {
+	problems := []string{}
+	title := strings.TrimSpace(child.Title)
+	if title == "" {
+		return append(problems, "L1 子项标题不能为空")
+	}
+	if strings.TrimSpace(child.Level) != LevelFeatureStory {
+		problems = append(problems, fmt.Sprintf("子项「%s」层级必须为 L1 Feature/Story", title))
+	}
+	if !child.IndependentAcceptance || !child.IndependentDelivery {
+		problems = append(problems, fmt.Sprintf("子项「%s」不满足 INVEST：必须可独立验收、可独立交付", title))
+	}
+	if technicalLayerSplit(child) {
+		problems = append(problems, fmt.Sprintf("禁止按技术层拆分「%s」", title))
+	}
+	attributes := child.AffectedQualityAttributes
+	if len(attributes) == 0 {
+		problems = append(problems, fmt.Sprintf("L1「%s」必须标注继承的受影响质量属性", title))
+	}
+	for _, attribute := range attributes {
+		if !containsString(requiredNFRs, attribute) || !containsString(nfrs, attribute) {
+			problems = append(problems, fmt.Sprintf("L1「%s」的受影响质量属性「%s」不在 L0 NFR 六项内", title, attribute))
 		}
 	}
 	return problems

@@ -40,6 +40,202 @@ export interface G2SplitSignoff {
   investChecked?: boolean;
 }
 
+export interface SplitSuggestion extends SplitChild {
+  sources?: readonly string[];
+  investNote?: string;
+}
+
+export interface SplitDraftChild {
+  title: string;
+  scope: string;
+  exclusions: string[];
+  affectedQualityAttributes: string[];
+  sources: string[];
+  independentAcceptance: boolean;
+  independentDelivery: boolean;
+  investNote?: string;
+  technicalLayer?: string;
+}
+
+export interface SplitChildProposalPayload {
+  title: string;
+  level: "L1";
+  scope: string;
+  exclusions: string[];
+  independentAcceptance: boolean;
+  independentDelivery: boolean;
+  affectedQualityAttributes: string[];
+  sources: string[];
+  technicalLayer?: string;
+}
+
+export interface SplitChildrenCreateEntry {
+  id: string;
+  title: string;
+  status: string;
+}
+
+export interface SplitChildrenCreateResult {
+  issueId: string;
+  created: SplitChildrenCreateEntry[];
+  existing: SplitChildrenCreateEntry[];
+}
+
+/** Splits a comma/顿号/newline separated attribute or exclusion text input. */
+export function listTextValues(text: string): string[] {
+  const values: string[] = [];
+  for (const part of text.split(/[\n、,，;；]+/)) {
+    const trimmed = part.trim();
+    if (trimmed && !values.includes(trimmed)) values.push(trimmed);
+  }
+  return values;
+}
+
+function stringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  const values: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== "string") continue;
+    const trimmed = entry.trim();
+    if (trimmed && !values.includes(trimmed)) values.push(trimmed);
+  }
+  return values;
+}
+
+/** Parses the assistant reply's optional L0→L1 split suggestions. */
+export function parseSplitSuggestions(raw: unknown): SplitSuggestion[] {
+  if (!Array.isArray(raw)) return [];
+  const suggestions: SplitSuggestion[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const item = entry as Record<string, unknown>;
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    if (!title) continue;
+    const level = typeof item.level === "string" ? item.level.trim() : "L1";
+    const scope = typeof item.scope === "string" ? item.scope.trim() : "";
+    const technicalLayer =
+      typeof item.technicalLayer === "string" ? item.technicalLayer.trim() : "";
+    const investNote = typeof item.investNote === "string" ? item.investNote.trim() : "";
+    suggestions.push({
+      title,
+      level: level || "L1",
+      scope,
+      exclusions: stringArray(item.exclusions),
+      independentAcceptance: item.independentAcceptance === true,
+      independentDelivery: item.independentDelivery === true,
+      affectedQualityAttributes: stringArray(item.affectedQualityAttributes),
+      ...(technicalLayer ? { technicalLayer } : {}),
+      sources: stringArray(item.sources),
+      ...(investNote ? { investNote } : {}),
+    });
+  }
+  return suggestions;
+}
+
+export function splitDraftFromSuggestions(
+  suggestions: readonly SplitSuggestion[],
+): SplitDraftChild[] {
+  return suggestions.map((suggestion) => ({
+    title: (suggestion.title ?? "").trim(),
+    scope: (suggestion.scope ?? "").trim(),
+    exclusions: [...(suggestion.exclusions ?? [])],
+    affectedQualityAttributes: [...(suggestion.affectedQualityAttributes ?? [])],
+    sources: [...(suggestion.sources ?? [])],
+    independentAcceptance: suggestion.independentAcceptance === true,
+    independentDelivery: suggestion.independentDelivery === true,
+    ...(suggestion.investNote ? { investNote: suggestion.investNote } : {}),
+    ...(suggestion.technicalLayer ? { technicalLayer: suggestion.technicalLayer } : {}),
+  }));
+}
+
+export function splitDraftPayload(
+  children: readonly SplitDraftChild[],
+): SplitChildProposalPayload[] {
+  return children.map((child) => ({
+    title: child.title.trim(),
+    level: "L1",
+    scope: child.scope.trim(),
+    exclusions: child.exclusions.map((item) => item.trim()).filter(Boolean),
+    independentAcceptance: child.independentAcceptance,
+    independentDelivery: child.independentDelivery,
+    affectedQualityAttributes: child.affectedQualityAttributes
+      .map((item) => item.trim())
+      .filter(Boolean),
+    sources: child.sources.map((item) => item.trim()).filter(Boolean),
+    ...(child.technicalLayer ? { technicalLayer: child.technicalLayer } : {}),
+  }));
+}
+
+/**
+ * Validates the editable G2 split list with the shared split rules plus the
+ * server's source-trace and unique-title requirements.
+ */
+export function splitDraftProblems(
+  scope: readonly string[],
+  exclusions: readonly string[],
+  children: readonly SplitDraftChild[],
+): string[] {
+  if (children.length === 0) return ["拆分清单至少需要 1 个 L1 子项"];
+  const problems = splitProblems({
+    rootLevel: "L0",
+    scope: scope.join("、"),
+    exclusions,
+    nfrs: [...REQUIRED_NFRS],
+    children: children.map((child) => ({
+      title: child.title,
+      level: "L1",
+      scope: child.scope,
+      exclusions: child.exclusions,
+      independentAcceptance: child.independentAcceptance,
+      independentDelivery: child.independentDelivery,
+      affectedQualityAttributes: child.affectedQualityAttributes,
+      ...(child.technicalLayer ? { technicalLayer: child.technicalLayer } : {}),
+    })),
+  });
+  const seen = new Set<string>();
+  for (const child of children) {
+    const title = child.title.trim();
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) problems.push(`拆分清单存在重复标题「${title}」`);
+    seen.add(key);
+    const sources = child.sources.map((item) => item.trim()).filter(Boolean);
+    if (sources.length === 0) {
+      problems.push(`L1「${title}」缺少可追溯来源（素材/知识条目 ID）`);
+    }
+  }
+  return problems;
+}
+
+function parseSplitChildEntries(raw: unknown): SplitChildrenCreateEntry[] {
+  if (!Array.isArray(raw)) return [];
+  const entries: SplitChildrenCreateEntry[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+    const item = entry as Record<string, unknown>;
+    const id = typeof item.id === "string" ? item.id.trim() : "";
+    if (!id) continue;
+    entries.push({
+      id,
+      title: typeof item.title === "string" ? item.title.trim() : "",
+      status: typeof item.status === "string" ? item.status.trim() : "",
+    });
+  }
+  return entries;
+}
+
+/** Parses the batch create response; returns null on malformed shapes. */
+export function parseSplitChildrenResult(raw: unknown): SplitChildrenCreateResult | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  if (typeof record.issueId !== "string" || !record.issueId.trim()) return null;
+  return {
+    issueId: record.issueId.trim(),
+    created: parseSplitChildEntries(record.created),
+    existing: parseSplitChildEntries(record.existing),
+  };
+}
+
 const TECHNICAL_LAYER_KEYWORDS = [
   "前端",
   "后端",

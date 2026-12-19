@@ -25,8 +25,11 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 - 只使用给出的事实。事实里没有的，直接说不知道，不要编造素材、知识条目、OQ、阶段文档、范围或状态。
 - 用与用户提问相同的语言回答。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
-- JSON 的形状是：{"reply":"给用户看的回答","scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}],"knowledgeSuggestions":[{"id":"条目ID或拟新增ID","categoryKey":"知识分类 key（可空）","title":"标题","content":"建议内容","source":"来源（素材/需求/PRD 等，可空）","relatedRequirements":["需求编号"],"kind":"new|update|oq","conflict":false,"conflictReason":"若与已确认知识冲突说明冲突"}]}
-- reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions / knowledgeSuggestions 可选，仅在有助于修订范围与排除项草稿、给出 OQ 处理建议或给出知识回写建议时输出。
+- JSON 的形状是：{"reply":"给用户看的回答","scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}],"knowledgeSuggestions":[{"id":"条目ID或拟新增ID","categoryKey":"知识分类 key（可空）","title":"标题","content":"建议内容","source":"来源（素材/需求/PRD 等，可空）","relatedRequirements":["需求编号"],"kind":"new|update|oq","conflict":false,"conflictReason":"若与已确认知识冲突说明冲突"}],"splitSuggestions":[{"title":"L1 Feature/Story 标题","level":"L1","scope":"这一片独立范围","exclusions":["可选排除项"],"independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["性能效率","信息安全性"],"sources":["MAT-001","BR-001"],"investNote":"INVEST 检查说明"}]}
+- reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions / knowledgeSuggestions / splitSuggestions 可选，仅在有助于修订范围与排除项草稿、给出 OQ 处理建议、给出知识回写建议或进行 Epic 拆分时输出。
+- 当用户要求把 L0 Epic 拆成 L1（例如「拆分」「Epic 拆分」「生成 L1」）时，基于给定的 L0 需求、来源素材、关键知识与范围/排除项，在 splitSuggestions 中给出 2–6 个 L1 Feature/Story 建议；每条必须是可独立验收、可独立交付的垂直切片（independentAcceptance=true、independentDelivery=true），禁止按前端/后端/数据库等技术层拆分，必须标注继承自 L0 NFR 六项的受影响质量属性，并在 investNote 写明 INVEST 检查说明。
+- splitSuggestions 每条必须在 sources 中至少引用一个前面事实里真实出现的来源 ID（素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN），不得引用未出现的 ID；没有来源依据的拆分不要给出。
+- splitSuggestions 只是待在 G2 确认卡上由人编辑确认的建议，不能声称已确认、已通过 G2 或已创建子 Issue。
 - 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN，阶段文档标题与 revision），不要引用没有出现的 ID。
 - 状态为「已确认」的知识条目由人确认。引用「待确认」或「已废弃」条目时必须写明其状态，不得把待确认内容说成已确认结论。
 - 缺失来源追溯、未知引用、待确认知识、未决 OQ、缺失范围或排除项时，必须显式标注为缺口/待确认，不得写成已确认。
@@ -55,25 +58,25 @@ type analysisKnowledgeFact struct {
 }
 
 type analysisStageDocFact struct {
-	DocID      string
-	Title      string
-	Revision   int64
-	Category   string
-	MatchedBy  string
+	DocID     string
+	Title     string
+	Revision  int64
+	Category  string
+	MatchedBy string
 }
 
 type analysisFacts struct {
-	projectTitle     string
-	issueTitle       string
-	description      string
-	trace            requirementmgmt.SourceTrace
-	decision         requirementmgmt.AnalysisDecision
-	materials        []analysisMaterialFact
-	knowledge        []analysisKnowledgeFact
-	openQuestions    []analysisKnowledgeFact
-	stageDocs        []analysisStageDocFact
-	gaps             []string
-	conversation     []chatTurn
+	projectTitle  string
+	issueTitle    string
+	description   string
+	trace         requirementmgmt.SourceTrace
+	decision      requirementmgmt.AnalysisDecision
+	materials     []analysisMaterialFact
+	knowledge     []analysisKnowledgeFact
+	openQuestions []analysisKnowledgeFact
+	stageDocs     []analysisStageDocFact
+	gaps          []string
+	conversation  []chatTurn
 }
 
 var stageDocMention = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)

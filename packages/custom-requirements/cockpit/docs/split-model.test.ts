@@ -6,8 +6,14 @@ import {
   channelWorkflowName,
   g2SplitProblems,
   lightweightDesignProblems,
+  listTextValues,
+  parseSplitChildrenResult,
+  parseSplitSuggestions,
   planGateSync,
   selectChannel,
+  splitDraftFromSuggestions,
+  splitDraftPayload,
+  splitDraftProblems,
   splitProblems,
 } from "./split-model";
 
@@ -64,6 +70,127 @@ describe("L0→L1 split rules", () => {
     for (const want of ["排除项", "NFR", "INVEST", "技术层", "签认拆分清单", "受影响质量属性"]) {
       expect(joined).toContain(want);
     }
+  });
+});
+
+describe("MULT-159 split suggestions, editable G2 drafts and batch create payload", () => {
+  it("parses assistant split suggestions and drops unusable entries", () => {
+    const suggestions = parseSplitSuggestions([
+      {
+        title: " 按审批状态筛选并导出订单 ",
+        level: "L1",
+        scope: "按审批状态筛选并导出一页订单",
+        exclusions: ["不包含对账导出", " "],
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["性能效率", "性能效率", "信息安全性"],
+        sources: ["MAT-001", "BR-001"],
+        investNote: "可独立验收、可独立交付",
+      },
+      { title: "  ", level: "L1" },
+      {
+        title: "导出结果分页下载",
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["易用性"],
+        sources: ["BR-001"],
+      },
+      "bad",
+    ]);
+    expect(suggestions).toHaveLength(2);
+    expect(suggestions[0]).toEqual({
+      title: "按审批状态筛选并导出订单",
+      level: "L1",
+      scope: "按审批状态筛选并导出一页订单",
+      exclusions: ["不包含对账导出"],
+      independentAcceptance: true,
+      independentDelivery: true,
+      affectedQualityAttributes: ["性能效率", "信息安全性"],
+      sources: ["MAT-001", "BR-001"],
+      investNote: "可独立验收、可独立交付",
+    });
+    expect(suggestions[1]?.level).toBe("L1");
+  });
+
+  it("builds editable drafts and validates them with the shared split rules", () => {
+    const drafts = splitDraftFromSuggestions([
+      {
+        title: "按审批状态筛选并导出订单",
+        level: "L1",
+        scope: "按审批状态筛选导出",
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["性能效率", "信息安全性"],
+        sources: ["MAT-001", "BR-001"],
+      },
+      {
+        title: "导出结果分页下载",
+        level: "L1",
+        scope: "导出文件分页下载",
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["易用性"],
+        sources: ["BR-001"],
+      },
+    ]);
+    expect(splitDraftProblems(["列表导出"], ["导入"], drafts)).toEqual([]);
+    expect(splitDraftPayload(drafts)).toEqual([
+      {
+        title: "按审批状态筛选并导出订单",
+        level: "L1",
+        scope: "按审批状态筛选导出",
+        exclusions: [],
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["性能效率", "信息安全性"],
+        sources: ["MAT-001", "BR-001"],
+      },
+      {
+        title: "导出结果分页下载",
+        level: "L1",
+        scope: "导出文件分页下载",
+        exclusions: [],
+        independentAcceptance: true,
+        independentDelivery: true,
+        affectedQualityAttributes: ["易用性"],
+        sources: ["BR-001"],
+      },
+    ]);
+    const broken = drafts.map((child, index) =>
+      index === 0
+        ? { ...child, sources: [], technicalLayer: "后端" }
+        : { ...child, title: drafts[0]!.title, affectedQualityAttributes: [] },
+    );
+    const problems = splitDraftProblems(["列表导出"], ["导入"], broken).join("|");
+    for (const want of ["禁止按技术层拆分", "缺少可追溯来源", "重复标题", "受影响质量属性"]) {
+      expect(problems).toContain(want);
+    }
+    expect(splitDraftProblems([], [], [])).toEqual(["拆分清单至少需要 1 个 L1 子项"]);
+  });
+
+  it("splits list text inputs and dedupes values", () => {
+    expect(listTextValues("性能效率、信息安全性, 易用性\n性能效率")).toEqual([
+      "性能效率",
+      "信息安全性",
+      "易用性",
+    ]);
+  });
+
+  it("parses the batch create response and rejects malformed shapes", () => {
+    expect(
+      parseSplitChildrenResult({
+        issueId: "issue-1",
+        created: [{ id: "c1", title: "L1 A", status: "gate_2" }],
+        existing: [{ id: "e1", title: "L1 B", status: "backlog" }, { title: "no id" }],
+        problems: [],
+      }),
+    ).toEqual({
+      issueId: "issue-1",
+      created: [{ id: "c1", title: "L1 A", status: "gate_2" }],
+      existing: [{ id: "e1", title: "L1 B", status: "backlog" }],
+    });
+    expect(parseSplitChildrenResult(null)).toBeNull();
+    expect(parseSplitChildrenResult({ created: [] })).toBeNull();
   });
 });
 

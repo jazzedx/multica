@@ -24,11 +24,22 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import {
   analysisChatComment,
   analysisSessionTurns,
+  analysisSplitComment,
   buildAnalysisPackage,
+  hasAnalysisSplitConfirmation,
   type AnalysisAssistantSuggestion,
 } from "./analysis-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
-import { askAnalysisAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
+import {
+  askAnalysisAssistant,
+  createSplitChildren,
+  gateProblemsFromError,
+  submitRequirementGate,
+} from "./api";
+import {
+  type SplitChildrenCreateResult,
+  type SplitDraftChild,
+} from "./split-model";
 import { DOCS_COPY } from "./copy";
 import {
   G3ConfirmationCard,
@@ -1847,6 +1858,37 @@ export function RequirementAnalysis({
     onChanged();
   };
 
+  const confirmSplitList = async (input: {
+    scope: string[];
+    exclusions: string[];
+    children: SplitDraftChild[];
+  }) => {
+    await createComment.mutateAsync({
+      content: analysisSplitComment(requirement.id, input),
+    });
+    await timeline.refetch();
+    onChanged();
+  };
+
+  const createSplitChildIssues = async (input: {
+    children: SplitDraftChild[];
+    enterGate2: boolean;
+  }): Promise<SplitChildrenCreateResult> => {
+    const result = await createSplitChildren({
+      issueId,
+      children: input.children,
+      enterGate2: input.enterGate2,
+    });
+    await timeline.refetch();
+    onChanged();
+    return result;
+  };
+
+  const splitConfirmed = useMemo(
+    () => hasAnalysisSplitConfirmation(comments, requirement.id),
+    [comments, requirement.id],
+  );
+
   const approveNextGate = async (gateId: AnalysisGateId, noteOverride?: string) => {
     if (gateBusy) return;
     setGateBusy(true);
@@ -2928,9 +2970,12 @@ export function RequirementAnalysis({
               suggestions={assistantSuggestions}
               gateBusy={gateBusy}
               busy={chatBusy}
+              splitConfirmed={splitConfirmed}
               onSaveDecision={saveDecisionComment}
               onApproveG2={(note) => approveNextGate("gate_2", note)}
               onRequestChanges={sendAnalysisMessage}
+              onConfirmSplit={confirmSplitList}
+              onCreateSplitChildren={createSplitChildIssues}
             />
           ) : nextGate === "gate_3" ? (
             <G3ConfirmationCard

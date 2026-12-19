@@ -1422,3 +1422,17 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
 | `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
 | `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
+
+## 文档工作台 Epic 拆分：AI 生成 L1 建议 + G2 确认清单 + 一键创建子 Issue（MULT-159）
+
+- `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`：`docs.analysis` 固定提示词新增 `splitSuggestions` 输出契约；服务端按垂直切片规则（INVEST、禁止技术层拆分、继承 NFR 六项受影响质量属性）与来源可追溯（素材/知识 ID 必须存在于分析包）校验，只返回有效建议并把被拒原因放进 `splitProblems`。
+- `server/internal/custom/requirementmgmt/p2_split_create.go`：拆分项校验（含来源与标题唯一）、L1 子 Issue 描述渲染与 L0 拆分包确认评论；`SplitChildrenIdempotencyKey` 用去空白小写标题做重复创建匹配。
+- `server/internal/handler/requirement_split.go`：`POST /api/requirements/split-children` 薄适配器，解析工作区「需求」标签与「需求层级」L1 选项，按标题幂等批量创建 L1 子 Issue（父子关系、标签、属性、可选 `gate_2`），并补写拆分包确认评论。
+- `packages/custom-requirements/cockpit/docs/{split-model.ts,analysis-model.ts,analysis-session.tsx,requirement-analysis.tsx,api.ts,copy.ts}`：拆分建议解析/草稿校验/批量创建响应解析；G2 确认卡展示可编辑拆分清单（未确认标注 AI 建议）、确认后写入时间线标记并一键创建 L1 子 Issue。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_split.go` | 新建薄适配器：成员/项目/标签校验，批量创建 L1 子 Issue 并幂等返回已有子项；规则与文案在 requirementmgmt | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增一行路由 `POST /api/requirements/split-children`（`RequireHumanActor`，handler 自校验成员） | Low. Registry shape. |
+| `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
+| `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |

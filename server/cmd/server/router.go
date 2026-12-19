@@ -1979,6 +1979,8 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-precheck", h.RequirementGatePrecheck)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/return-reason", h.RequirementReturnReason)
 		r.With(handler.RequireHumanActor).Get("/api/requirements/gate-metrics", h.RequirementGateMetrics)
+		// MULT-159 Epic split: batch-create the confirmed L1 child issues.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/split-children", h.RequirementSplitChildren)
 
 		// v1.1 pipeline guardrails (custom). Same auth-only membership pattern.
 		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)

@@ -7,6 +7,12 @@ import {
 } from "./analysis-model";
 import { ARCHITECTURE_STAGE_ID } from "./architecture-model";
 import {
+  parseSplitChildrenResult,
+  splitDraftPayload,
+  type SplitChildrenCreateResult,
+  type SplitDraftChild,
+} from "./split-model";
+import {
   parseDocsCatalog,
   parseDocsKnowledgeChanges,
   type DocsCatalog,
@@ -200,4 +206,23 @@ export async function submitRequirementGate(
     }),
   });
   return parseGateResult(raw);
+}
+
+/** Batch-creates the confirmed L1 child issues of an L0 requirement (idempotent by title). */
+export async function createSplitChildren(input: {
+  issueId: string;
+  children: readonly SplitDraftChild[];
+  enterGate2?: boolean;
+}): Promise<SplitChildrenCreateResult> {
+  const raw = await api.request("/api/requirements/split-children", {
+    method: "POST",
+    body: JSON.stringify({
+      issueId: input.issueId,
+      children: splitDraftPayload(input.children),
+      enterGate2: input.enterGate2 === true,
+    }),
+  });
+  const parsed = parseSplitChildrenResult(raw);
+  if (!parsed) throw new Error("拆分创建返回内容无法识别");
+  return parsed;
 }

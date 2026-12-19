@@ -33,6 +33,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -135,12 +136,14 @@ type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID strin
 // available one always carries its reply. The optional analysis draft fields
 // are only present for requirement-analysis replies.
 type availableReply struct {
-	Available            bool                  `json:"available"`
-	Reply                string                `json:"reply"`
-	ScopeDraft           []string              `json:"scopeDraft,omitempty"`
-	ExclusionDraft       []string              `json:"exclusionDraft,omitempty"`
-	OQSuggestions        []oqSuggestion        `json:"oqSuggestions,omitempty"`
-	KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions,omitempty"`
+	Available            bool                                 `json:"available"`
+	Reply                string                               `json:"reply"`
+	ScopeDraft           []string                             `json:"scopeDraft,omitempty"`
+	ExclusionDraft       []string                             `json:"exclusionDraft,omitempty"`
+	OQSuggestions        []oqSuggestion                       `json:"oqSuggestions,omitempty"`
+	KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions,omitempty"`
+	SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions,omitempty"`
+	SplitProblems        []string                             `json:"splitProblems,omitempty"`
 }
 
 type knowledgeSuggestion struct {
@@ -156,6 +159,7 @@ type knowledgeSuggestion struct {
 }
 
 const maxKnowledgeSuggestions = 10
+const maxSplitSuggestions = 12
 
 type oqSuggestion struct {
 	ID       string `json:"id"`
@@ -265,15 +269,17 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	}
 
 	isAnalysis := request.StageID == analysisStageID
+	var analysis analysisFacts
 	promptText := facts.prompt(request.Message)
 	system := systemPrompt
 	if isAnalysis {
-		analysis, err := loadAnalysisFacts(r.Context(), e.Store, actor.WorkspaceID, facts, facts.commentContents)
+		loaded, err := loadAnalysisFacts(r.Context(), e.Store, actor.WorkspaceID, facts, facts.commentContents)
 		if err != nil {
 			slog.Warn("workbench assistant analysis context failed", "issue_id", request.IssueID, "error", err)
 			writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
 			return
 		}
+		analysis = loaded
 		promptText = analysis.prompt(request.Message)
 		system = analysisSystemPrompt
 	}
@@ -298,6 +304,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		answer.ExclusionDraft = extras.ExclusionDraft
 		answer.OQSuggestions = extras.OQSuggestions
 		answer.KnowledgeSuggestions = extras.KnowledgeSuggestions
+		answer.SplitSuggestions, answer.SplitProblems = validateSplitSuggestions(analysis, extras.SplitSuggestions)
 	}
 	writeJSON(w, http.StatusOK, answer)
 }
@@ -391,10 +398,11 @@ func (e Endpoint) answerProjectQuestion(rctx context.Context, request Request, a
 // still stands.
 func parseAnalysisExtras(raw string) availableReply {
 	var parsed struct {
-		ScopeDraft           []string              `json:"scopeDraft"`
-		ExclusionDraft       []string              `json:"exclusionDraft"`
-		OQSuggestions        []oqSuggestion        `json:"oqSuggestions"`
-		KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions"`
+		ScopeDraft           []string                             `json:"scopeDraft"`
+		ExclusionDraft       []string                             `json:"exclusionDraft"`
+		OQSuggestions        []oqSuggestion                       `json:"oqSuggestions"`
+		KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions"`
+		SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return availableReply{}
@@ -449,6 +457,12 @@ func parseAnalysisExtras(raw string) availableReply {
 			Conflict:            suggestion.Conflict,
 			ConflictReason:      strings.TrimSpace(suggestion.ConflictReason),
 		})
+	}
+	for _, suggestion := range parsed.SplitSuggestions {
+		if len(extras.SplitSuggestions) >= maxSplitSuggestions {
+			break
+		}
+		extras.SplitSuggestions = append(extras.SplitSuggestions, suggestion)
 	}
 	return extras
 }
