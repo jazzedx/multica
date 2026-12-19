@@ -58,6 +58,10 @@ func TestIssueRequesterAttributionAndCreatedSurfaces(t *testing.T) {
 					"status": "completed", "runtime_id": handlerTestRuntimeID(t), "originator_user_id": user, "accountable_user_id": user,
 					"context": fmt.Sprintf(`{"type":"quick_create","workspace_id":%q}`, testWorkspaceID),
 				}
+				if tc.origin == "quick_create" {
+					cols["status"] = "running"
+					cols["context"] = fmt.Sprintf(`{"type":"quick_create","workspace_id":%q,"requester_id":%q,"prompt":"Draft"}`, testWorkspaceID, user)
+				}
 				if tc.source != "" {
 					cols["originator_source"] = tc.source
 				}
@@ -84,6 +88,9 @@ func TestIssueRequesterAttributionAndCreatedSurfaces(t *testing.T) {
 				}
 				id = uuidToString(result.Issue.ID)
 				dbfx.Cleanup(t, "DELETE FROM issue WHERE id=$1", id)
+				if tc.origin == "quick_create" {
+					dbfx.Cleanup(t, "DELETE FROM inbox_item WHERE issue_id=$1", id)
+				}
 			}
 			issue, err := testHandler.Queries.GetIssue(ctx, parseUUID(id))
 			if err != nil {
