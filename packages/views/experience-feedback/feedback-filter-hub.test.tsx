@@ -50,13 +50,20 @@ afterEach(() => {
   nav.replaceSearch.mockReset();
 });
 
-function renderHub(search = "") {
+function renderHub(search = "", summaryOverrides: Record<string, unknown> = {}) {
   nav.searchParams = new URLSearchParams(search);
   const requests: URLSearchParams[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, searchParams } = new URL(url);
     if (pathname.endsWith("/summary")) {
-      return Response.json({ all: 40, accepted_bucket: 10, closed_bucket: 7, pending_for_admin: 0, needs_verify_for_reporter: 0 });
+      return Response.json({
+        all: 40,
+        accepted_bucket: 10,
+        closed_bucket: 7,
+        pending_for_admin: 0,
+        needs_verify_for_reporter: 0,
+        ...summaryOverrides,
+      });
     }
     if (pathname.endsWith("/members")) {
       return Response.json([{ id: "m1", workspace_id: "ws", user_id: "u1", role: "member", name: "张三", email: "z@example.test", created_at: "" }]);
@@ -199,5 +206,38 @@ describe("Feedback hub filter model", () => {
       expect(last()).not.toHaveProperty("submitter_ids");
       expect(last()).not.toHaveProperty("type_key");
     });
+  });
+
+  it("labels the workspace filter with the same wording as the rest of the app", async () => {
+    const { last } = renderHub("", {
+      sources: [
+        { workspace_id: "ws-inteplm", name: "IntePLM-v20产品", slug: "inteplm-v20", count: 5 },
+        { workspace_id: "ws-hub", name: "Vertex-AI", slug: "vertex-ai", count: 45 },
+      ],
+    });
+    const trigger = await screen.findByRole("combobox", { name: "工作区" });
+    expect(screen.queryByRole("combobox", { name: "来源" })).toBeNull();
+    expect(trigger).toHaveTextContent("全部");
+    await userEvent.click(trigger);
+    const option = await screen.findByRole("option", { name: "IntePLM-v20产品 (5)" });
+    expect(option).toBeInTheDocument();
+    const panel = option.closest("[data-slot='select-content']");
+    expect(panel?.className).toContain("w-max");
+    expect(panel?.className).toContain("max-w-(--available-width)");
+    await userEvent.click(option);
+    await waitFor(() => expect(last().source_workspace_id).toBe("ws-inteplm"));
+    expect(await screen.findByRole("button", { name: "移除筛选：工作区：IntePLM-v20产品 (5)" })).toBeInTheDocument();
+    expect(screen.queryByText(/来源：/)).toBeNull();
+  });
+
+  it("names the workspace section of the advanced filter", async () => {
+    renderHub("", {
+      sources: [{ workspace_id: "ws-inteplm", name: "IntePLM-v20产品", slug: "inteplm-v20", count: 5 }],
+    });
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    expect(dialog.getByText("工作区")).toBeInTheDocument();
+    expect(dialog.queryByText("来源")).toBeNull();
   });
 });

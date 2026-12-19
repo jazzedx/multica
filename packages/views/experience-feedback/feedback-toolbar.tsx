@@ -105,6 +105,8 @@ export function FeedbackToolbar({
             value={sourceWorkspaceId}
             options={sourceOptions}
             onChange={onSourceChange}
+            matchTriggerWidth={false}
+            className="max-w-56"
           />
         ) : null}
         {filterControl}

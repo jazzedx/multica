@@ -46,6 +46,7 @@ export function BoardSelect({
   label,
   ariaLabel,
   className,
+  matchTriggerWidth = true,
 }: {
   /** `""` matches the option whose value is `""` (usually "ungrouped" or "all"). */
   value: string;
@@ -55,6 +56,12 @@ export function BoardSelect({
   label?: string;
   ariaLabel: string;
   className?: string;
+  /**
+   * When false the panel grows from the trigger's width to fit its longest
+   * option, capped at the viewport's available width. Use it for filters
+   * whose option labels (e.g. workspace names) can outgrow the trigger.
+   */
+  matchTriggerWidth?: boolean;
 }) {
   const items = options.map((option) => ({
     value: option.value === "" ? UNSET : option.value,
@@ -86,7 +93,15 @@ export function BoardSelect({
           )}
         </SelectValue>
       </SelectTrigger>
-      <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        side="bottom"
+        className={cn(
+          !matchTriggerWidth &&
+            "w-max min-w-(--anchor-width) max-w-(--available-width)",
+        )}
+      >
         {options.map((option, index) => (
           <Fragment key={option.value === "" ? UNSET : option.value}>
             {index > 0 && option.group !== options[index - 1]?.group ? <SelectSeparator /> : null}

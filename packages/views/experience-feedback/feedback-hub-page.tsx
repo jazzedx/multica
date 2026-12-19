@@ -512,6 +512,7 @@ export function FeedbackHubPage() {
             total={list?.total ?? 0}
             statusOptions={STATUS_OPTIONS}
             typeOptions={EXPERIENCE_FEEDBACK_TYPE_OPTIONS}
+            sourceOptions={showSourceFilter ? sourceOptions : []}
             activeFilterCount={experienceFeedbackFilterCount(filter)}
             onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
             onReset={() =>

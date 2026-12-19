@@ -37,8 +37,15 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
 
 describe("FeedbackSourceChip", () => {
   it.each([
-    ["zh-Hans", "来源：Design"],
-    ["en", "Source: Design"],
+    ["zh-Hans", "工作区：Design"],
+    ["zh-Hant", "工作區：Design"],
+    ["en", "Workspace: Design"],
+    ["ja", "ワークスペース：Design"],
+    ["ko", "워크스페이스: Design"],
+    ["es", "Espacio de trabajo: Design"],
+    ["fr", "Espace de travail : Design"],
+    ["pt-BR", "Espaço de trabalho: Design"],
+    ["ru", "Рабочее пространство: Design"],
   ] as const)("shows the source workspace in %s", (locale, expected) => {
     renderWithI18n(
       <FeedbackSourceChip
