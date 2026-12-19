@@ -39,6 +39,7 @@
     "docFolder": "資料夾"
   },
   "help": {
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "幫助",
     "download_desktop": "桌面端",
     "docs": "說明文件",

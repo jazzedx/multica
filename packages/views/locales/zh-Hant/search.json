@@ -34,6 +34,7 @@
     "current_chat": "目前對話"
   },
   "commands": {
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "當前主題",
     "current_mode_aria": "當前模式",
     "new_issue": "新建任務",

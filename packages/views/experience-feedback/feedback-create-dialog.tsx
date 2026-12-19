@@ -42,10 +42,13 @@ export function FeedbackCreateDialog({
   workspaceId,
   initial,
   onExisting,
+  onOpenChangeComplete,
 }: {
   open: boolean;
   onExisting: (ref: string) => void;
   onOpenChange: (open: boolean) => void;
+  /** Called when the open or close animation ends (the modal registry unmounts on close). */
+  onOpenChangeComplete?: (open: boolean) => void;
   workspaceId: string;
   /** Prefill when the dialog is opened to edit an existing feedback. */
   initial?: Pick<ExperienceFeedbackListItem, "type_key" | "scene_key"> | null;
@@ -197,6 +200,7 @@ export function FeedbackCreateDialog({
         if (!next && createMutation.isPending) return;
         handleOpenChange(next);
       }}
+      onOpenChangeComplete={onOpenChangeComplete}
     >
       <DialogContent className="flex max-h-[min(92%,50rem)] flex-col gap-0 p-0 sm:max-w-2xl">
         <DialogHeader className="shrink-0 border-b border-border px-5 pb-3 pt-4">

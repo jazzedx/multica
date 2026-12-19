@@ -39,6 +39,7 @@
     "docFolder": "フォルダー"
   },
   "help": {
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "ヘルプ",
     "download_desktop": "デスクトップ版",
     "docs": "ドキュメント",

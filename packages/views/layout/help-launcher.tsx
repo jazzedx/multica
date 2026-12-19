@@ -26,7 +26,8 @@ import {
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { useAuthStore } from "@multica/core/auth";
 import { useModalStore } from "@multica/core/modals";
-import { useConfigStore } from "@multica/core/config";
+import { useConfigStore, useFeatureEnabled } from "@multica/core/config";
+import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { deploymentOffers } from "@multica/core/deployment";
 import { formatStarCount, githubStarsOptions, MULTICA_GITHUB_URL } from "@multica/core/github/stars";
 import { createLogger } from "@multica/core/logger";
@@ -47,6 +48,7 @@ import { docsLocalePrefix } from "../common/docs-locale";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
 import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
 import { useWhatsNewMenuPanel, WhatsNewMenuPanel } from "../whats-new/whats-new-menu-panel";
+import { useFeedbackHubEntry } from "../modals/feedback-hub-entry";
 
 const logger = createLogger("help-launcher");
 
@@ -66,6 +68,10 @@ export function HelpLauncher() {
   const offers = deploymentOffers();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const whatsNew = useWhatsNewMenuPanel();
+  // With the feedback hub's flag on, the feedback item may open the hub's
+  // create dialog instead (the modal registry routes it); its label then
+  // asks who the viewer is (see FeedbackItemLabel).
+  const feedbackHubFlag = useFeatureEnabled(EXPERIENCE_FEEDBACK_V1_FLAG, false);
   const [open, setOpen] = useState(false);
   const [starring, setStarring] = useState(false);
   const [probeGrant, setProbeGrant] = useState<DirectGithubStarGrant | null>(null);
@@ -295,8 +301,14 @@ export function HelpLauncher() {
           <DropdownMenuItem
             onClick={() => useModalStore.getState().open("feedback")}
           >
-            <MessageCircle className="h-3.5 w-3.5" />
-            {t(($) => $.help.feedback)}
+            {feedbackHubFlag ? (
+              <FeedbackItemContent />
+            ) : (
+              <>
+                <MessageCircle className="h-3.5 w-3.5" />
+                {t(($) => $.help.feedback)}
+              </>
+            )}
           </DropdownMenuItem>
           {serverVersion && (
             <>
@@ -316,6 +328,31 @@ export function HelpLauncher() {
         </DropdownMenuContent>
       </DropdownMenu>
       <WhatsNewMenuPanel panel={whatsNew} anchor={triggerRef} />
+    </>
+  );
+}
+
+/**
+ * The feedback item's icon and label with the hub's flag on: named after the
+ * hub, with the rail footer's Megaphone, when a plain open goes there (not for
+ * guests). Mounted only with the flag on, so Help asks about the workspace and
+ * role only then.
+ */
+function FeedbackItemContent() {
+  const { t } = useT("layout");
+  const hubEntry = useFeedbackHubEntry();
+  if (!hubEntry) {
+    return (
+      <>
+        <MessageCircle className="h-3.5 w-3.5" />
+        {t(($) => $.help.feedback)}
+      </>
+    );
+  }
+  return (
+    <>
+      <Megaphone className="h-3.5 w-3.5" />
+      {t(($) => $.help.feedback_hub)}
     </>
   );
 }

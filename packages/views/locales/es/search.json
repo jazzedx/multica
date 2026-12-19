@@ -23,6 +23,7 @@
     "actions": "Acciones"
   },
   "commands": {
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Tema actual",
     "current_mode_aria": "Modo actual",
     "new_issue": "Nueva tarea",

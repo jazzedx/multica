@@ -6,7 +6,7 @@ import { CreateIssueDialog } from "./create-issue-dialog";
 import { CreateProjectModal } from "./create-project";
 import { CreateSquadModal } from "./create-squad";
 import { SquadTemplatesModal } from "./squad-templates";
-import { FeedbackModal } from "./feedback";
+import { FeedbackEntryModal } from "./feedback-entry";
 import { KeyboardShortcutsModal } from "./keyboard-shortcuts";
 import { SetParentIssueModal } from "./set-parent-issue";
 import { MarkDuplicateIssueModal } from "./mark-duplicate-issue";
@@ -144,7 +144,7 @@ export function ModalRegistry() {
         break;
       case "feedback":
         activeModal = (
-          <FeedbackModal
+          <FeedbackEntryModal
             key={sessionKey}
             open={isOpen}
             onClose={close}

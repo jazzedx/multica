@@ -35,6 +35,7 @@
     "current_chat": "Chat atual"
   },
   "commands": {
+    "send_hub_feedback": "Send to Feedback hub",
     "current_theme_aria": "Tema atual",
     "current_mode_aria": "Modo atual",
     "new_issue": "Nova tarefa",

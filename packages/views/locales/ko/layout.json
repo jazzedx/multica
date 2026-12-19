@@ -39,6 +39,7 @@
     "docFolder": "폴더"
   },
   "help": {
+    "feedback_hub": "Send to Feedback hub",
     "trigger": "도움말",
     "download_desktop": "데스크톱 앱",
     "docs": "도움말 문서",

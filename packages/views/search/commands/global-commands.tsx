@@ -23,6 +23,7 @@ import { useCurrentWorkspace, useWorkspacePaths } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { useShortcut } from "@multica/core/shortcuts";
 import { isFloatingChatRouteSuppressed } from "../../chat/floating-chat-visibility";
+import { useFeedbackHubEntry } from "../../modals/feedback-hub-entry";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { usePalette } from "../palette-context";
@@ -48,6 +49,9 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
   const archiveAllRead = useArchiveAllReadInbox();
   // A guest (MUL-9420) creates nothing and never chats with agents.
   const guest = useIsGuest(useCurrentWorkspace()?.id);
+  // With the feedback hub on, "feedback" opens the hub's create dialog (the
+  // modal registry routes it), so the command is named after the hub.
+  const feedbackHub = useFeedbackHubEntry();
 
   const projectContext = contexts.find((c) => c.kind === "project");
   const projectId = projectContext?.kind === "project" ? projectContext.project.id : null;
@@ -164,9 +168,16 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
       },
       {
         id: "feedback",
-        label: t(($) => $.commands.send_feedback),
+        label: feedbackHub ? t(($) => $.commands.send_hub_feedback) : t(($) => $.commands.send_feedback),
         icon: MessageCircleQuestion,
-        keywords: ["feedback", "bug", "report", "support", "反馈"],
+        keywords: [
+          "feedback",
+          "bug",
+          "report",
+          "support",
+          "反馈",
+          ...(feedbackHub ? ["feedback hub", "suggestion", "体验反馈", "建议"] : []),
+        ],
         run: () => useModalStore.getState().open("feedback"),
       },
     ];
@@ -175,6 +186,7 @@ export function useGlobalCommands(contexts: readonly CommandBarContext[]): Palet
     archiveAllRead,
     createIssueShortcut,
     cyclePageWidthShortcut,
+    feedbackHub,
     guest,
     inbox,
     markAllRead,
