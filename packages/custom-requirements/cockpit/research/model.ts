@@ -873,7 +873,7 @@ export function candidateInitialStatus(middleKeys: readonly string[]): string {
 // categories or document conventions are introduced.
 // ---------------------------------------------------------------------------
 
-export type ResearchDomainKey = "mod" | "flow" | "rule" | "const";
+export type ResearchDomainKey = "mod" | "flow" | "rule" | "const" | "other";
 
 export interface ResearchDomain {
   key: ResearchDomainKey;
@@ -887,10 +887,15 @@ export const RESEARCH_DOMAINS: readonly ResearchDomain[] = [
   { key: "flow", code: "FLOW", title: "核心业务流程", categoryKeys: ["business_process"] },
   { key: "rule", code: "RULE", title: "业务规则手册", categoryKeys: ["business_rule"] },
   { key: "const", code: "CONST", title: "业务与系统约束", categoryKeys: ["pain_goal"] },
+  { key: "other", code: "OTHER", title: "其他", categoryKeys: [] },
 ];
 
-export function domainForCategoryKey(categoryKey: string): ResearchDomainKey | null {
-  return RESEARCH_DOMAINS.find((domain) => domain.categoryKeys.includes(categoryKey))?.key ?? null;
+export function domainForCategoryKey(categoryKey: string): ResearchDomainKey {
+  return (
+    RESEARCH_DOMAINS.find(
+      (domain) => domain.key !== "other" && domain.categoryKeys.includes(categoryKey),
+    )?.key ?? "other"
+  );
 }
 
 export interface DomainEntry {
@@ -902,9 +907,15 @@ export function domainEntries(catalog: ProjectKnowledgeBase | null, key: Researc
   if (!catalog) return [];
   const domain = RESEARCH_DOMAINS.find((item) => item.key === key);
   if (!domain) return [];
+  const mappedCategoryKeys =
+    key === "other"
+      ? new Set(RESEARCH_DOMAINS.filter((item) => item.key !== "other").flatMap((item) => item.categoryKeys))
+      : null;
   const result: DomainEntry[] = [];
   for (const category of catalog.knowledge) {
-    if (!domain.categoryKeys.includes(category.key)) continue;
+    if (mappedCategoryKeys ? mappedCategoryKeys.has(category.key) : !domain.categoryKeys.includes(category.key)) {
+      continue;
+    }
     for (const entry of category.entries) result.push({ entry, category });
   }
   return result;
@@ -1108,35 +1119,11 @@ export function isPendingMaterial(
   return true;
 }
 
-export interface MaterialTypeGroup {
-  type: MaterialType;
-  materials: KnowledgeBaseMaterial[];
-}
-
-/**
- * Groups materials into the canonical MATERIAL_TYPES order for the sidebar
- * tree; unknown or empty types fall into 其他 and empty groups are omitted.
- */
-export function groupResearchMaterials(
-  materials: readonly KnowledgeBaseMaterial[],
-): MaterialTypeGroup[] {
-  const buckets = new Map<MaterialType, KnowledgeBaseMaterial[]>();
-  for (const material of materials) {
-    const raw = material.materialType.trim();
-    const type = (MATERIAL_TYPES as readonly string[]).includes(raw) ? (raw as MaterialType) : "其他";
-    const bucket = buckets.get(type);
-    if (bucket) bucket.push(material);
-    else buckets.set(type, [material]);
-  }
-  return MATERIAL_TYPES.flatMap((type) => {
-    const group = buckets.get(type);
-    return group && group.length > 0 ? [{ type, materials: group }] : [];
-  });
-}
-
 export type ResearchMaterialFilter = "all" | "pending";
 
-/** Materials visible for the current sidebar filter and search query. */
+/**
+ * Materials visible for the current sidebar filter and search query.
+ */
 export function filterResearchMaterials(
   materials: readonly KnowledgeBaseMaterial[],
   filter: ResearchMaterialFilter,
@@ -1690,6 +1677,7 @@ export function buildConfirmationMarkdown(
     "",
   ];
   for (const domain of RESEARCH_DOMAINS) {
+    if (domain.key === "other") continue;
     const rows = domainEntries(catalog, domain.key).filter(
       (row) => !options.lockedOnly || isLockedEntry(row.entry),
     );

@@ -27,7 +27,6 @@ import {
   entrySourceCapsule,
   evidenceForEntry,
   filterResearchMaterials,
-  groupResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
   isLockedEntry,
@@ -480,18 +479,21 @@ describe("research workbench presentation helpers", () => {
     changedFields: [],
   });
 
-  it("maps the six backend categories into the four view-only domains", () => {
-    expect(RESEARCH_DOMAINS.map((domain) => domain.key)).toEqual(["mod", "flow", "rule", "const"]);
+  it("maps the six backend categories into the view-only domains with an 其他 catch-all", () => {
+    expect(RESEARCH_DOMAINS.map((domain) => domain.key)).toEqual(["mod", "flow", "rule", "const", "other"]);
     expect(domainForCategoryKey("business_term")).toBe("mod");
     expect(domainForCategoryKey("role_responsibility")).toBe("mod");
     expect(domainForCategoryKey("business_process")).toBe("flow");
     expect(domainForCategoryKey("business_rule")).toBe("rule");
     expect(domainForCategoryKey("pain_goal")).toBe("const");
-    expect(domainForCategoryKey("open_question")).toBeNull();
+    expect(domainForCategoryKey("open_question")).toBe("other");
+    expect(domainForCategoryKey("unknown_category")).toBe("other");
 
     expect(domainEntries(catalog, "rule").map((row) => row.entry.id)).toEqual(["BR-001"]);
     expect(domainEntries(catalog, "mod")).toEqual([]);
+    expect(domainEntries(catalog, "other").map((row) => row.entry.id)).toEqual(["OQ-001", "OQ-002"]);
     expect(domainEntries(null, "rule")).toEqual([]);
+    expect(domainEntries(null, "other")).toEqual([]);
   });
 
   it("summarizes capsule counts and lock state", () => {
@@ -1405,25 +1407,6 @@ describe("material extraction state, filtering and selection", () => {
     expect(ids(filterResearchMaterials(catalog.materials, "pending", "录音"))).toEqual(["MAT-002"]);
     expect(ids(filterResearchMaterials(catalog.materials, "all", "制度"))).toEqual(["MAT-003"]);
     expect(ids(filterResearchMaterials(catalog.materials, "all", "不存在"))).toEqual([]);
-  });
-
-  it("groups materials by canonical type order, maps unknown types to 其他 and omits empty groups", () => {
-    const catalog = parseKnowledgeBase(
-      rawCatalog([
-        rawMaterial("MAT-001", { material_type: "其他" }),
-        rawMaterial("MAT-002", { material_type: "访谈纪要" }),
-        rawMaterial("MAT-003", { material_type: "制度文档" }),
-        rawMaterial("MAT-004", { material_type: "PDF" }),
-        rawMaterial("MAT-005", { material_type: "访谈纪要" }),
-        rawMaterial("MAT-006", { material_type: "" }),
-      ]),
-    )!;
-    const groups = groupResearchMaterials(catalog.materials);
-    expect(groups.map((group) => group.type)).toEqual(["访谈纪要", "PDF", "其他"]);
-    expect(groups[0]?.materials.map((item) => item.materialId)).toEqual(["MAT-002", "MAT-005"]);
-    expect(groups[1]?.materials.map((item) => item.materialId)).toEqual(["MAT-004"]);
-    expect(groups[2]?.materials.map((item) => item.materialId)).toEqual(["MAT-001", "MAT-003", "MAT-006"]);
-    expect(groupResearchMaterials([])).toEqual([]);
   });
 
   it("adds and removes single or bulk selections without duplicates or clobbering others", () => {

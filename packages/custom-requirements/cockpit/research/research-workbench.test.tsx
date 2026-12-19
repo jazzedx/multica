@@ -505,7 +505,7 @@ const OQ_PREVIOUS_SNAPSHOT = {
 };
 
 function openDeliverPanel() {
-  fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+  fireEvent.click(document.querySelector("[data-deliver-open]") as HTMLElement);
 }
 
 beforeEach(() => {
@@ -544,7 +544,7 @@ describe("ResearchWorkbench three-column layout", () => {
     expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
 
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
-    for (const key of ["all", "mod", "flow", "rule", "const", "conflict", "output"]) {
+    for (const key of ["all", "mod", "flow", "rule", "const", "other", "conflict", "output"]) {
       expect(document.querySelector(`[data-domain="${key}"]`)).toBeTruthy();
     }
     expect(screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle })).toBeTruthy();
@@ -561,6 +561,28 @@ describe("ResearchWorkbench three-column layout", () => {
     expect(screen.queryByText(/G[2-5]/)).toBeNull();
     expect(screen.queryByText(/阶段文档/)).toBeNull();
     expect(screen.queryByRole("button", { name: /发布|研发|拆分|部署/ })).toBeNull();
+  });
+
+  it("lists unmapped knowledge entries under 其他 in structured outputs", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    const other = nav.querySelector('[data-domain="other"]') as HTMLElement;
+    expect(other).toBeTruthy();
+    expect(other.textContent).toContain("其他");
+    expect(other.textContent).toContain(RESEARCH_COPY.navEntryCount(1));
+
+    clickDomain("other");
+    const group = await waitFor(() => {
+      const node = document.querySelector('[data-group="other"]') as HTMLElement | null;
+      if (!node) throw new Error("other group missing");
+      return node;
+    });
+    expect(group.textContent).toContain("其他");
+    expect(group.querySelector('[data-entry="OQ-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-group="conflict"]')).toBeNull();
   });
 
   it("separates rail, canvas and card surfaces and keeps focus semantics explicit", async () => {
@@ -1261,7 +1283,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     await waitForCatalog();
 
     expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
-    const openButton = screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen });
+    const openButton = document.querySelector("[data-deliver-open]") as HTMLElement;
     expect(openButton.getAttribute("aria-expanded")).toBe("false");
 
     fireEvent.click(openButton);
@@ -1283,13 +1305,14 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(within(restored).getByText("访谈一.pdf")).toBeTruthy();
   });
 
-  it("keeps delivery out of the unified Agent rail and opens evidence in a temporary drawer", async () => {
+  it("keeps the delivery form out of the unified Agent rail and opens evidence in a temporary drawer", async () => {
     renderWorkbench();
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
 
     const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
-    expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.dropTitle })).toBeNull();
+    expect(within(panel).getByRole("button", { name: RESEARCH_COPY.deliverOpen })).toBeTruthy();
+    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
     expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewAssistant })).toBeNull();
     expect(within(panel).queryByRole("button", { name: RESEARCH_COPY.rightViewEvidence })).toBeNull();
     expect(within(panel).getByRole("region", { name: RESEARCH_COPY.agentRailTitle })).toBeTruthy();
@@ -1313,7 +1336,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(serialized).not.toContain("统一素材投递");
     expect(serialized).not.toContain("投递与追问");
     expect(RESEARCH_COPY.dropTitle).toBe(RESEARCH_COPY.deliverOpen);
-    expect(RESEARCH_COPY.emptyDropHint).toContain(RESEARCH_COPY.deliverOpen);
+    expect(RESEARCH_COPY.emptyDropHint).toContain(RESEARCH_COPY.emptyDropCta);
     expect(RESEARCH_COPY.navMaterialsEmpty).toBe("暂无素材");
   });
 });
@@ -1363,29 +1386,27 @@ describe("ResearchWorkbench delivery panel readability", () => {
     expect(within(dropBox).queryByRole("alert")).toBeNull();
   });
 
-  it("renders the attachment picker as a secondary button and exposes a file-mode dropzone", async () => {
+  it("renders one unified delivery form with title, note and attachments instead of mode tabs", async () => {
     renderWorkbench();
     await waitForCatalog();
     openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect(dropBox.querySelector("[data-drop-mode]")).toBeNull();
+    expect(dropBox.querySelector("[data-drop-zone]")).toBeNull();
+    expect(within(dropBox).getByText(RESEARCH_COPY.dropHint)).toBeTruthy();
+    expect(within(dropBox).getByLabelText(RESEARCH_COPY.dropTitleLabel)).toBeTruthy();
+    expect((within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel) as HTMLTextAreaElement).getAttribute("placeholder")).toBe(
+      RESEARCH_COPY.dropPlaceholder,
+    );
+
     const attachButton = within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachFiles });
+    expect(attachButton.id).toBe("research-drop-attachment");
     expect(attachButton.getAttribute("data-variant")).toBe("outline");
     expect(attachButton.className).toContain("text-foreground");
-
-    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
-    const zone = dropBox.querySelector("[data-drop-zone]") as HTMLElement;
-    expect(zone).toBeTruthy();
-    expect(zone.textContent).toContain(RESEARCH_COPY.dropDropzoneHint);
-    const choose = within(zone).getByRole("button", { name: RESEARCH_COPY.dropChooseFile });
-    expect(choose.id).toBe("research-drop-attachment");
-    expect(choose.getAttribute("data-variant")).toBe("outline");
-    expect((dropBox.querySelector("#research-drop-note") as HTMLTextAreaElement).getAttribute("placeholder")).toBe(
-      RESEARCH_COPY.dropFilePlaceholder,
-    );
   });
 
-  it("delivers a file picked from the file-mode dropzone", async () => {
+  it("delivers a file together with an optional title in one step", async () => {
     mocks.uploadFile.mockImplementation(async (file: File) => ({
       id: `att-${file.name}`,
       filename: file.name,
@@ -1396,7 +1417,9 @@ describe("ResearchWorkbench delivery panel readability", () => {
     openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropTitleLabel), {
+      target: { value: "客户访谈记录" },
+    });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
       target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
     });
@@ -1405,28 +1428,24 @@ describe("ResearchWorkbench delivery panel readability", () => {
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
-    expect(created.title).toBe("MAT-002 访谈一");
+    expect(created.title).toBe("MAT-002 客户访谈记录");
     expect(created.content).toContain("- [访谈一.pdf](https://files/访谈一.pdf)");
   });
 
-  it("distinguishes the selected delivery mode tab from the unselected one", async () => {
+  it("keeps the same unified form when delivery is opened for file upload", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
     renderWorkbench();
     await waitForCatalog();
-    openDeliverPanel();
 
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    fireEvent.click(within(center).getByRole("button", { name: RESEARCH_COPY.coldStartUploadTitle }));
+    await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    const textTab = dropBox.querySelector('[data-drop-mode="text"]') as HTMLElement;
-    const fileTab = dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement;
-    expect(textTab.getAttribute("aria-pressed")).toBe("true");
-    expect(textTab.className).toContain("font-semibold");
-    expect(textTab.className).toContain("text-primary");
-    expect(fileTab.className).toContain("text-muted-foreground");
-    expect(fileTab.className).not.toContain("font-semibold");
-
-    fireEvent.click(fileTab);
-    expect(fileTab.className).toContain("font-semibold");
-    expect(fileTab.className).toContain("text-primary");
-    expect(textTab.className).toContain("text-muted-foreground");
+    expect(dropBox.querySelector("[data-drop-mode]")).toBeNull();
+    expect(within(dropBox).getByLabelText(RESEARCH_COPY.dropTitleLabel)).toBeTruthy();
+    expect(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel)).toBeTruthy();
   });
 });
 
@@ -1463,16 +1482,9 @@ describe("ResearchWorkbench rail width constraints", () => {
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     expect(dropBox.className).toContain("min-w-0");
     expect(dropBox.className).toContain("grid-cols-1");
-    const modeGroup = dropBox.querySelector('[role="group"]') as HTMLElement;
-    expect(modeGroup.className).toContain("max-w-full");
-    expect(modeGroup.className).toContain("flex-wrap");
     const hint = dropBox.querySelector("[data-drop-hint]") as HTMLElement;
     expect(hint.className).toContain("min-w-0");
     expect(hint.className).toContain("break-words");
-
-    fireEvent.click(dropBox.querySelector('[data-drop-mode="file"]') as HTMLElement);
-    const zone = dropBox.querySelector("[data-drop-zone]") as HTMLElement;
-    expect(zone.className).toContain("min-w-0");
 
     const actions = dropBox.querySelector("[data-drop-actions]") as HTMLElement;
     expect(actions.className).toContain("min-w-0");
@@ -1686,7 +1698,7 @@ describe("ResearchWorkbench review fixes", () => {
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
   });
 
-  it("renders cold-start entries without a sample extraction preview and presets the delivery mode", async () => {
+  it("renders cold-start entries without a sample extraction preview and focuses the matching delivery field", async () => {
     const empty = catalogFixture({ materials: [] });
     empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
     mocks.catalog = empty;
@@ -1715,18 +1727,15 @@ describe("ResearchWorkbench review fixes", () => {
     const requestCount = mocks.request.mock.calls.length;
     fireEvent.click(uploadEntry);
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
-    expect((document.querySelector('[data-drop-mode="file"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
 
     fireEvent.click(pasteEntry);
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
-    expect((document.querySelector('[data-drop-mode="text"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverClose }));
     fireEvent.click(importEntry);
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-attachment")));
-    expect((document.querySelector('[data-drop-mode="file"]') as HTMLElement).getAttribute("aria-pressed")).toBe("true");
     expect(mocks.request.mock.calls.length).toBe(requestCount);
   });
 
@@ -1875,9 +1884,10 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     renderWorkbench();
     await waitForCatalog();
 
-    const deliverButtons = screen.getAllByRole("button", { name: /投递素材|投递第一份素材/ });
+    const coldStart = document.querySelector("[data-coldstart]") as HTMLElement;
+    const deliverButtons = within(coldStart).getAllByRole("button", { name: /投递素材|投递第一份素材/ });
     expect(deliverButtons).toHaveLength(1);
-    const primary = screen.getByRole("button", { name: RESEARCH_COPY.emptyDropCta });
+    const primary = within(coldStart).getByRole("button", { name: RESEARCH_COPY.emptyDropCta });
     expect(primary.getAttribute("data-primary-deliver")).toBeTruthy();
     expect(primary).toBe(deliverButtons[0]);
     expect(screen.queryByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeNull();
@@ -4179,7 +4189,7 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
     });
   }
 
-  it("renders materials in collapsible type groups and scopes select-all to visible rows", async () => {
+  it("renders materials as a flat uncategorized list and scopes select-all to filtered rows", async () => {
     const fixture = catalogFixture();
     pushMaterial(fixture, "MAT-002", "现场录音", "音视频", "待处理");
     pushMaterial(fixture, "MAT-003", "访谈补充", "访谈纪要", "待处理");
@@ -4187,25 +4197,24 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
     renderWorkbench();
     await waitForCatalog();
 
-    const groups = Array.from(document.querySelectorAll<HTMLElement>("[data-material-group]"));
-    expect(groups.map((group) => group.getAttribute("data-material-group"))).toEqual(["访谈纪要", "音视频"]);
-    expect(groups[0]?.getAttribute("aria-expanded")).toBe("true");
-    expect(groups[0]?.querySelector("[data-material-group-count]")?.textContent).toBe("2");
-    expect(groups[1]?.querySelector("[data-material-group-count]")?.textContent).toBe("1");
-    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
+    expect(document.querySelectorAll("[data-material-group]")).toHaveLength(0);
+    const materialIds = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-material]")).map((item) =>
+        item.getAttribute("data-material"),
+      );
+    expect(materialIds()).toEqual(["MAT-001", "MAT-002", "MAT-003"]);
 
-    fireEvent.click(document.querySelector('[data-material-group="访谈纪要"]') as HTMLElement);
-    expect(
-      document.querySelector('[data-material-group="访谈纪要"]')?.getAttribute("aria-expanded"),
-    ).toBe("false");
-    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
-    expect(document.querySelector('[data-material="MAT-003"]')).toBeNull();
-    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+    const treeSection = document.querySelector('section[aria-label="原始调研素材库"]') as HTMLElement;
+    expect(treeSection.textContent).not.toContain(RESEARCH_COPY.navEvidenceHint);
+    expect(treeSection.textContent).not.toContain(RESEARCH_COPY.materialSelectScopeHint);
+
+    fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
+    expect(materialIds()).toEqual(["MAT-002", "MAT-003"]);
 
     fireEvent.click(screen.getByRole("checkbox", { name: RESEARCH_COPY.materialSelectAll }));
     await waitFor(() =>
       expect(document.querySelector("[data-selection-count]")?.textContent).toContain(
-        RESEARCH_COPY.materialSelectionCount(1),
+        RESEARCH_COPY.materialSelectionCount(2),
       ),
     );
     expect(
@@ -4214,18 +4223,9 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
         .getAttribute("aria-checked"),
     ).toBe("true");
     expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
-
-    fireEvent.click(document.querySelector('[data-material-group="访谈纪要"]') as HTMLElement);
-    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
-    expect(document.querySelector('[data-material="MAT-003"]')).toBeTruthy();
-    expect(
-      screen
-        .getByRole("checkbox", { name: RESEARCH_COPY.materialSelectLabel("MAT-001") })
-        .getAttribute("aria-checked"),
-    ).toBe("false");
   });
 
-  it("keeps only matching groups under filter/search and auto-expands search hits", async () => {
+  it("keeps only matching flat rows under filter/search and shows the empty state", async () => {
     const fixture = catalogFixture();
     pushMaterial(fixture, "MAT-002", "现场录音", "音视频", "待处理");
     pushMaterial(fixture, "MAT-003", "访谈补充", "访谈纪要", "待处理");
@@ -4233,31 +4233,22 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
     renderWorkbench();
     await waitForCatalog();
 
-    fireEvent.click(document.querySelector('[data-material-group="音视频"]') as HTMLElement);
-    expect(document.querySelector('[data-material="MAT-002"]')).toBeNull();
-
+    const materialIds = () =>
+      Array.from(document.querySelectorAll<HTMLElement>("[data-material]")).map((item) =>
+        item.getAttribute("data-material"),
+      );
     const search = screen.getByLabelText(RESEARCH_COPY.navSearch);
     fireEvent.change(search, { target: { value: "录音" } });
-    const groupTypes = () =>
-      Array.from(document.querySelectorAll("[data-material-group]")).map((group) =>
-        group.getAttribute("data-material-group"),
-      );
-    expect(groupTypes()).toEqual(["音视频"]);
-    expect(
-      document.querySelector('[data-material-group="音视频"]')?.getAttribute("aria-expanded"),
-    ).toBe("true");
+    expect(materialIds()).toEqual(["MAT-002"]);
     expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
 
     fireEvent.change(search, { target: { value: "" } });
     fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
-    expect(groupTypes()).toEqual(["访谈纪要", "音视频"]);
-    expect(
-      document.querySelector('[data-material-group="访谈纪要"] [data-material-group-count]')?.textContent,
-    ).toBe("1");
+    expect(materialIds()).toEqual(["MAT-002", "MAT-003"]);
     expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
 
     fireEvent.change(search, { target: { value: "不存在" } });
-    expect(groupTypes()).toEqual([]);
+    expect(materialIds()).toEqual([]);
     expect(document.querySelector("[data-materials-empty]")?.textContent).toBe(RESEARCH_COPY.materialEmpty);
   });
 
@@ -4276,147 +4267,57 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
     expect(document.querySelector("[data-deliver-open]")).toBeNull();
 
     const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
-    expect(within(composer).getByRole("button", { name: RESEARCH_COPY.agentAttachFiles })).toBeTruthy();
-    expect(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive })).toBeTruthy();
+    expect(within(composer).getByRole("button", { name: RESEARCH_COPY.deliverOpen })).toBeTruthy();
+    expect(within(composer).queryByRole("button", { name: /添加文件|添加附件/ })).toBeNull();
   });
 
-  it("stages composer attachments from picker, drag and paste chips with removal and size guard", async () => {
+  it("opens the delivery dialog prefilled with composer text and clears the composer", async () => {
     renderWorkbench();
     await waitForCatalog();
     const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
     const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
+    expect(within(composer).queryByRole("button", { name: /添加文件|添加附件/ })).toBeNull();
 
-    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
-      target: { files: [new File(["a"], "访谈录音.mp3", { type: "audio/mpeg" })] },
-    });
-    const staged = within(composer).getByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel });
-    expect(staged.textContent).toContain("访谈录音.mp3");
+    fireEvent.change(input, { target: { value: "门店每周一补货。" } });
+    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
 
-    fireEvent.dragOver(composer, { dataTransfer: { types: ["Files"] } });
-    fireEvent.drop(composer, {
-      dataTransfer: { files: [new File(["b"], "规则表.xlsx")] },
-    });
-    expect(staged.textContent).toContain("规则表.xlsx");
-
-    fireEvent.paste(input, {
-      clipboardData: { files: [new File(["c"], "截图.png", { type: "image/png" })] },
-    });
-    expect(staged.textContent).toContain("截图.png");
-    expect(input.value).toBe("");
-
-    fireEvent.paste(input, { clipboardData: { files: [], items: [] } });
-    expect(staged.querySelectorAll("li")).toHaveLength(3);
-
-    fireEvent.click(
-      within(composer).getByRole("button", { name: RESEARCH_COPY.attachRemove("规则表.xlsx") }),
-    );
-    expect(staged.textContent).not.toContain("规则表.xlsx");
-
-    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
-      target: { files: [fileWithSize("大文件.pdf", 101 * 1024 * 1024)] },
-    });
+    const dropBox = await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle });
     expect(
-      within(composer).getByText(
-        `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge("大文件.pdf")}`,
-      ),
-    ).toBeTruthy();
+      (within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel) as HTMLTextAreaElement).value,
+    ).toBe("门店每周一补货。");
+    expect(input.value).toBe("");
   });
 
-  it("archives composer text as a material, enters context and continues the knowledge draft intent", async () => {
+  it("delivers composer text through the delivery dialog and writes knowledge drafts directly", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "每周补货", content: "门店每周一补货。", source: "MAT-002" },
+      ],
+    };
     renderWorkbench();
     await waitForCatalog();
     syncCatalogOnCreate();
 
-    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
     const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
     fireEvent.change(input, { target: { value: "门店每周一补货。" } });
-    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive }));
+    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
+
+    const dropBox = await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle });
+    expect(
+      (within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel) as HTMLTextAreaElement).value,
+    ).toBe("门店每周一补货。");
+    expect(input.value).toBe("");
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
     expect(created.title).toBe("MAT-002 门店每周一补货");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
-    expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
-
-    await waitFor(() =>
-      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain("MAT-002"),
-    );
-    expect(document.querySelector("[data-agent-conversation]")?.textContent).toContain("MAT-002");
-    await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith(
-        "/api/workbench/assistant",
-        expect.objectContaining({
-          method: "POST",
-          body: expect.stringContaining('"intent":"extract_drafts"'),
-        }),
-      ),
-    );
-    const assistantCall = mocks.request.mock.calls.find(([path]) => path === "/api/workbench/assistant");
-    expect((assistantCall?.[1] as { body?: string })?.body).toContain('"materialIds":["MAT-002"]');
-
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    expect(mocks.knowledgeWrites[0]!.categoryKey).toBe("business_rule");
     await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
-    expect(document.querySelector('[data-material-group="访谈纪要"]')?.textContent).toContain("2");
-    expect(input.value).toBe("");
-    expect(within(panel).queryByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel })).toBeNull();
-  });
-
-  it("archives staged attachments with send, clears them and shows the new material in the tree", async () => {
-    renderWorkbench();
-    await waitForCatalog();
-    syncCatalogOnCreate();
-
-    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
-    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
-    const file = new File(["a"], "现场录音.mp3", { type: "audio/mpeg" });
-    fireEvent.change(input, { target: { value: "访谈要点" } });
-    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
-      target: { files: [file] },
-    });
-    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentSend }));
-
-    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(mocks.uploadFile).toHaveBeenCalledTimes(1));
-    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
-    expect(created.title).toBe("MAT-002 现场录音");
-    expect(created.content).toContain("## 可检索文本\n\n访谈要点");
-    expect(created.content).toContain("- [补充附件.png](https://files/补充附件.png)");
-    expect(input.value).toBe("");
-    expect(within(composer).queryByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel })).toBeNull();
-    await waitFor(() =>
-      expect(document.querySelector("[data-context-capsule]")?.textContent).toContain("MAT-002"),
-    );
-    await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
-    const audioGroup = document.querySelector('[data-material-group="音视频"]');
-    expect(audioGroup?.getAttribute("aria-expanded")).toBe("true");
-    expect(
-      document
-        .getElementById(audioGroup?.getAttribute("aria-controls") ?? "")
-        ?.querySelector('[data-material="MAT-002"]'),
-    ).toBeTruthy();
-  });
-
-  it("keeps composer text and attachments and shows the error when archiving fails", async () => {
-    renderWorkbench();
-    await waitForCatalog();
-    mocks.createDoc.mockRejectedValueOnce(new Error("网络中断"));
-
-    const composer = document.querySelector("[data-agent-composer]") as HTMLElement;
-    const input = within(composer).getByLabelText(RESEARCH_COPY.agentInputLabel) as HTMLTextAreaElement;
-    fireEvent.change(input, { target: { value: "失败也要保留" } });
-    fireEvent.change(within(composer).getByLabelText(RESEARCH_COPY.agentAttachFiles), {
-      target: { files: [new File(["a"], "截图.png", { type: "image/png" })] },
-    });
-    fireEvent.click(within(composer).getByRole("button", { name: RESEARCH_COPY.agentArchive }));
-
-    expect(
-      await within(composer).findByText(`${RESEARCH_COPY.dropFailed}网络中断`),
-    ).toBeTruthy();
-    expect(input.value).toBe("失败也要保留");
-    expect(
-      within(composer).getByRole("list", { name: RESEARCH_COPY.agentStagedFilesLabel }).textContent,
-    ).toContain("截图.png");
-    expect(document.querySelector('[data-context-material="MAT-002"]')).toBeNull();
   });
 });
 
