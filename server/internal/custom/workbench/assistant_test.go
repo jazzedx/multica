@@ -139,7 +139,7 @@ type fakeModel struct {
 	tasks        map[string]TaskState
 }
 
-func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor) (AgentRef, *Unavailable) {
+func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor, _ string) (AgentRef, *Unavailable) {
 	if !m.enabled {
 		return AgentRef{}, &Unavailable{Reason: ReasonAssistantUnconfigured}
 	}

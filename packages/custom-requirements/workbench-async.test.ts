@@ -48,7 +48,7 @@ describe("workbench async transport", () => {
 
     expect(result).toEqual({ available: true, reply: "已完成" });
     expect(mocks.request).toHaveBeenCalledTimes(3);
-    expect(mocks.request.mock.calls[1][0]).toBe(
+    expect(mocks.request.mock.calls[1]?.[0]).toBe(
       "/api/workbench/assistant/requests/req-1",
     );
   });

@@ -58,6 +58,7 @@ const markerCommentLimit = 500
 // copy, not diagnostics: the page falls back to the comment thread and says why.
 const (
 	ReasonAssistantUnconfigured = "助手智能体未配置，助手不可用"
+	ReasonAssistantMissing      = "助手智能体不存在或已删除"
 	ReasonAssistantDisabled     = "助手智能体未启用或已停用"
 	ReasonAssistantNotInvokable = "当前成员无权调用助手智能体"
 	ReasonAssistantRuntimeDown  = "助手智能体运行时离线"
@@ -67,6 +68,7 @@ const (
 	ReasonBadModelOutput        = "助手返回的内容无法解析"
 
 	reasonAssistantUnconfigured = ReasonAssistantUnconfigured
+	reasonAssistantMissing      = ReasonAssistantMissing
 	reasonAssistantDisabled     = ReasonAssistantDisabled
 	reasonAssistantNotInvokable = ReasonAssistantNotInvokable
 	reasonAssistantRuntimeDown  = ReasonAssistantRuntimeDown
@@ -214,7 +216,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		return
 	}
 
-	agentRef, unavailable := e.resolveAssistant(r.Context(), actor)
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request))
 	if unavailable != nil {
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
@@ -226,20 +228,20 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 
 	switch request.Intent {
 	case IntentGapQuestions:
-		e.submitGapQuestions(w, r, request, actor, agentRef, ModeGapExplicit)
+		e.submitGapQuestions(w, r, request, actor, agents, ModeGapExplicit)
 		return
 	case IntentExtractDrafts:
-		e.submitExtractDraftsIntent(w, r, request, actor, agentRef)
+		e.submitExtractDraftsIntent(w, r, request, actor, agents)
 		return
 	case IntentAuto:
-		e.submitAutoIntent(w, r, request, actor, agentRef)
+		e.submitAutoIntent(w, r, request, actor, agents)
 		return
 	}
 	if !request.issue.Valid {
-		e.submitProjectQuestion(w, r, request, actor, agentRef)
+		e.submitProjectQuestion(w, r, request, actor, agents)
 		return
 	}
-	e.submitIssueQuestion(w, r, request, actor, agentRef)
+	e.submitIssueQuestion(w, r, request, actor, agents)
 }
 
 // parseAnalysisExtras reads the optional G2 draft fields from an analysis

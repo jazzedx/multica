@@ -98,7 +98,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 
-	agentRef, unavailable := e.resolveAssistant(r.Context(), actor)
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts})
 	if unavailable != nil {
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
@@ -117,10 +117,11 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{
+	e.submitPrepared(w, r, actor, agents, submission{
 		Mode: ModeDraftsEndpoint,
 		Plans: []stepPlan{{
 			Step:         StepDrafts,
+			Kind:         KindKnowledgeDrafts,
 			ProjectID:    util.UUIDToString(request.project),
 			MaterialIDs:  request.materialIDs,
 			SystemPrompt: draftSystemPrompt,

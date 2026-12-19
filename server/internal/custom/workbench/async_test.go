@@ -14,13 +14,15 @@ import (
 // pendingRunner keeps enqueued tasks queued/running until a test settles them,
 // mirroring the async agent path.
 type pendingRunner struct {
-	unavailable *Unavailable
-	enqueued    []TaskEnqueue
-	tasks       map[string]TaskState
-	cancelled   []string
+	unavailable   *Unavailable
+	enqueued      []TaskEnqueue
+	tasks         map[string]TaskState
+	cancelled     []string
+	resolvedKinds []string
 }
 
-func (r *pendingRunner) ResolveAssistant(context.Context, Actor) (AgentRef, *Unavailable) {
+func (r *pendingRunner) ResolveAssistant(_ context.Context, _ Actor, kind string) (AgentRef, *Unavailable) {
+	r.resolvedKinds = append(r.resolvedKinds, kind)
 	if r.unavailable != nil {
 		return AgentRef{}, r.unavailable
 	}

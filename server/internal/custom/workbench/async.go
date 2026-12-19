@@ -28,6 +28,7 @@ type pendingReply struct {
 
 type stepPlan struct {
 	Step         string
+	Kind         string
 	IssueID      string
 	ProjectID    string
 	StageID      string
@@ -65,15 +66,25 @@ func (e Endpoint) verifyMember(w http.ResponseWriter, r *http.Request, actor Act
 	return member, true
 }
 
-func (e Endpoint) resolveAssistant(ctx context.Context, actor Actor) (AgentRef, *Unavailable) {
-	if e.Runner == nil {
-		return AgentRef{}, &Unavailable{Reason: reasonAssistantUnconfigured}
+func (e Endpoint) resolveAssistants(ctx context.Context, actor Actor, kinds []string) (map[string]AgentRef, *Unavailable) {
+	if len(kinds) == 0 {
+		kinds = []string{KindResearchQuestion}
 	}
-	ref, unavailable := e.Runner.ResolveAssistant(ctx, actor)
-	if unavailable != nil {
-		return AgentRef{}, unavailable
+	resolved := make(map[string]AgentRef, len(kinds))
+	for _, kind := range kinds {
+		if _, ok := resolved[kind]; ok {
+			continue
+		}
+		if e.Runner == nil {
+			return nil, &Unavailable{Reason: reasonAssistantUnconfigured}
+		}
+		ref, unavailable := e.Runner.ResolveAssistant(ctx, actor, kind)
+		if unavailable != nil {
+			return nil, unavailable
+		}
+		resolved[kind] = ref
 	}
-	return ref, nil
+	return resolved, nil
 }
 
 // agentPrompt joins the fixed system prompt and server-built context with a
@@ -86,7 +97,7 @@ func agentPrompt(systemPrompt, userPrompt string) string {
 // submitPrepared enqueues the agent tasks for one submission and returns
 // either pending or the final rendered reply when every step is already
 // terminal (immediate steps or a synchronous runner).
-func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor Actor, agentRef AgentRef, sub submission) {
+func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor Actor, agents map[string]AgentRef, sub submission) {
 	ctx := r.Context()
 	deadline := time.Now().Add(e.timeout()).UTC().Format(time.RFC3339Nano)
 	chain := make([]ChainEntry, len(sub.Plans))
@@ -137,6 +148,11 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		tc.SystemPrompt = plan.SystemPrompt
 		tc.UserPrompt = plan.UserPrompt
 		tc.Prompt = agentPrompt(plan.SystemPrompt, plan.UserPrompt)
+		kind := plan.Kind
+		if kind == "" {
+			kind = KindResearchQuestion
+		}
+		agentRef := agents[kind]
 		taskContext, err := json.Marshal(tc)
 		if err != nil {
 			slog.Warn("workbench assistant task context marshal failed", "error", err)
@@ -284,7 +300,7 @@ func (e Endpoint) Cancel(w http.ResponseWriter, r *http.Request, actor Actor, re
 
 // ---- submission builders -------------------------------------------------
 
-func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agentRef AgentRef) {
+func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	ctx := r.Context()
 	facts, err := loadFacts(ctx, e.Store, actor.WorkspaceID, request.issue, request.StageID)
 	if err != nil {
@@ -308,6 +324,7 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 	isAnalysis := request.StageID == analysisStageID
 	userPrompt := facts.prompt(request.Message)
 	system := systemPrompt
+	kind := KindResearchQuestion
 	if isAnalysis {
 		analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents)
 		if err != nil {
@@ -317,11 +334,13 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 		}
 		userPrompt = analysis.prompt(request.Message)
 		system = analysisSystemPrompt
+		kind = KindRequirementAnalysis
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{
+	e.submitPrepared(w, r, actor, agents, submission{
 		Mode: ModeIssue,
 		Plans: []stepPlan{{
 			Step:         StepQuestion,
+			Kind:         kind,
 			IssueID:      request.IssueID,
 			StageID:      request.StageID,
 			Analysis:     isAnalysis,
@@ -348,6 +367,7 @@ func (e Endpoint) prepareProjectQuestionPlan(ctx context.Context, request Reques
 	}
 	return stepPlan{
 		Step:         StepProjectQuestion,
+		Kind:         stageAssistantKind(request.StageID),
 		ProjectID:    request.ProjectID,
 		StageID:      request.StageID,
 		MaterialIDs:  request.materialIDs,
@@ -356,7 +376,7 @@ func (e Endpoint) prepareProjectQuestionPlan(ctx context.Context, request Reques
 	}, nil
 }
 
-func (e Endpoint) submitProjectQuestion(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agentRef AgentRef) {
+func (e Endpoint) submitProjectQuestion(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
@@ -366,7 +386,7 @@ func (e Endpoint) submitProjectQuestion(w http.ResponseWriter, r *http.Request, 
 		writeProjectLookupError(w, err, "failed to read the workbench context")
 		return
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{Mode: ModeProjectQuestion, Plans: []stepPlan{plan}})
+	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeProjectQuestion, Plans: []stepPlan{plan}})
 }
 
 func (e Endpoint) prepareGapPlan(ctx context.Context, request Request, actor Actor) (stepPlan, error) {
@@ -376,6 +396,7 @@ func (e Endpoint) prepareGapPlan(ctx context.Context, request Request, actor Act
 	}
 	plan := stepPlan{
 		Step:         StepGapQuestions,
+		Kind:         KindGapScan,
 		ProjectID:    request.ProjectID,
 		StageID:      request.StageID,
 		MaterialIDs:  request.materialIDs,
@@ -390,7 +411,7 @@ func (e Endpoint) prepareGapPlan(ctx context.Context, request Request, actor Act
 	return plan, nil
 }
 
-func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agentRef AgentRef, mode string) {
+func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef, mode string) {
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
@@ -400,7 +421,7 @@ func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, req
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{Mode: mode, Intent: IntentGapQuestions, Plans: []stepPlan{plan}})
+	e.submitPrepared(w, r, actor, agents, submission{Mode: mode, Intent: IntentGapQuestions, Plans: []stepPlan{plan}})
 }
 
 func (e Endpoint) prepareDraftPlan(ctx context.Context, request Request, actor Actor) (stepPlan, error) {
@@ -410,6 +431,7 @@ func (e Endpoint) prepareDraftPlan(ctx context.Context, request Request, actor A
 	}
 	plan := stepPlan{
 		Step:         StepDrafts,
+		Kind:         KindKnowledgeDrafts,
 		ProjectID:    request.ProjectID,
 		StageID:      request.StageID,
 		MaterialIDs:  request.materialIDs,
@@ -424,7 +446,7 @@ func (e Endpoint) prepareDraftPlan(ctx context.Context, request Request, actor A
 	return plan, nil
 }
 
-func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agentRef AgentRef) {
+func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
@@ -434,10 +456,10 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{plan}})
+	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{plan}})
 }
 
-func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agentRef AgentRef) {
+func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
 	ctx := r.Context()
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
@@ -489,7 +511,7 @@ func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, reque
 			mode = ModeAutoSingleDrafts
 		}
 	}
-	e.submitPrepared(w, r, actor, agentRef, submission{Mode: mode, Intent: IntentAuto, Plans: plans})
+	e.submitPrepared(w, r, actor, agents, submission{Mode: mode, Intent: IntentAuto, Plans: plans})
 }
 
 // ---- polling / rendering -------------------------------------------------

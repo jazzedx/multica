@@ -80,10 +80,10 @@ type TaskState struct {
 // owns validation, prompt assembly and parsing; the adapter only resolves the
 // bound agent, enqueues/reads/cancels platform tasks.
 type AgentRunner interface {
-	// ResolveAssistant returns the workspace's bound assistant agent after
-	// checking it exists, is enabled and has an online runtime, and that the
-	// acting member may invoke it.
-	ResolveAssistant(ctx context.Context, actor Actor) (AgentRef, *Unavailable)
+	// ResolveAssistant returns the workspace's agent bound to one assistant
+	// kind after checking it exists, is enabled and has an online runtime, and
+	// that the acting member may invoke it.
+	ResolveAssistant(ctx context.Context, actor Actor, kind string) (AgentRef, *Unavailable)
 	// EnqueueTask inserts a queued agent task for a server-built prompt.
 	EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error)
 	// LoadTask reads one task row by id.
