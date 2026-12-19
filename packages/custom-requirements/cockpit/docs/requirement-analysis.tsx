@@ -89,6 +89,12 @@ import {
   type StageDocCategory,
 } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import {
+  buildStudioContextCapsules,
+  buildStudioSteps,
+  formatG3RiskNote,
+  readG3RiskRecord,
+} from "./spec-workspace-model";
 import { useDocsKnowledgeChanges } from "./use-knowledge-base";
 import {
   buildAnalysisReview,
@@ -111,6 +117,9 @@ const REVIEW_MODE_COPY = {
   strict: "严格模式（逐阶段确认卡）",
 } as const;
 
+const capsuleButtonClass =
+  "rounded-full border bg-background px-2.5 py-0.5 text-caption text-muted-foreground transition-colors duration-150 hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none";
+
 export interface RequirementAnalysisProps {
   wsId: string;
   project: Project;
@@ -122,6 +131,7 @@ export interface RequirementAnalysisProps {
   onOpenWorkbench: (href: string | undefined) => void;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
+  onOpenEvidenceTab?: () => void;
   agentPrompt?: { text: string; nonce: number } | null;
 }
 
@@ -881,6 +891,7 @@ export function RequirementAnalysis({
   onOpenWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
+  onOpenEvidenceTab,
   agentPrompt,
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
@@ -1120,8 +1131,7 @@ export function RequirementAnalysis({
   ]);
   const review = useMemo(
     () =>
-      buildAnalysisReview({
-        requirementId: requirement.id,
+      buildAnalysisReview({        requirementId: requirement.id,
         requirementTitle: requirement.title,
         issueId,
         description,
@@ -2659,6 +2669,25 @@ export function RequirementAnalysis({
       setArchBusy(false);
     }
   };
+  const g3RiskRecord = useMemo(() => readG3RiskRecord(comments), [comments]);
+  const studioSteps = useMemo(
+    () =>
+      buildStudioSteps({
+        approvedGates,
+        nextGate,
+        artifactReady: {
+          gate_2: true,
+          gate_3: Boolean(prdDocId),
+          gate_4: Boolean(uedDocId),
+          gate_5: Boolean(contractDocId) && Boolean(archDocId),
+        },
+      }),
+    [approvedGates, archDocId, contractDocId, nextGate, prdDocId, uedDocId],
+  );
+  const studioCapsules = useMemo(
+    () => buildStudioContextCapsules(analysisPackage),
+    [analysisPackage],
+  );
   const openCollab = () => {
     const href =
       requirement.href ??
@@ -2672,6 +2701,104 @@ export function RequirementAnalysis({
       aria-label={DOCS_COPY.requirementPanelTitle}
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-background p-4"
     >
+      <section aria-label={DOCS_COPY.studioStepsLabel} data-studio-steps className="grid gap-2">
+        <ol className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
+          {studioSteps.map((step) => (
+            <li
+              key={step.gateId}
+              data-studio-step={step.gateId}
+              data-step-state={step.state}
+              aria-current={step.state === "now" ? "step" : undefined}
+              className={cn(
+                "flex min-w-0 flex-col gap-0.5 rounded-lg border px-3 py-2",
+                step.state === "done" && "border-primary/30 bg-primary/5",
+                step.state === "now" && "border-primary bg-background",
+                step.state === "pending" && "border-dashed bg-background",
+              )}
+            >
+              <span className="flex min-w-0 items-center gap-1.5 text-label font-medium">
+                {step.state === "done" ? (
+                  <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+                ) : null}
+                <span className="truncate">{DOCS_COPY.studioStepLabels[step.gateId]}</span>
+              </span>
+              <span className="text-caption text-muted-foreground">
+                {step.state === "done"
+                  ? DOCS_COPY.studioStepStates.done
+                  : step.state === "now" && step.hint
+                    ? DOCS_COPY.studioStepHints[step.hint]
+                    : DOCS_COPY.studioStepStates.pending}
+              </span>
+            </li>
+          ))}
+        </ol>
+      </section>
+
+      <div
+        role="group"
+        aria-label={DOCS_COPY.studioContextCapsulesLabel}
+        data-studio-capsules
+        className="flex flex-wrap items-center gap-1.5"
+      >
+        <button
+          type="button"
+          data-context-capsule="assembled"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextAssembled}
+        </button>
+        <button
+          type="button"
+          data-context-capsule="materials"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextMaterials(studioCapsules.materials)}
+        </button>
+        <button
+          type="button"
+          data-context-capsule="knowledge"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextKnowledge(studioCapsules.knowledge)}
+        </button>
+        <button
+          type="button"
+          data-context-capsule="pending"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextPending(studioCapsules.pendingKnowledge)}
+        </button>
+        <button
+          type="button"
+          data-context-capsule="openQuestions"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextOpenQuestions(studioCapsules.openQuestions)}
+        </button>
+        <button
+          type="button"
+          data-context-capsule="stageDocs"
+          onClick={() => onOpenEvidenceTab?.()}
+          className={capsuleButtonClass}
+        >
+          {DOCS_COPY.studioContextStageDocs(studioCapsules.stageDocs)}
+        </button>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-context-capsule-action
+          onClick={() => onOpenEvidenceTab?.()}
+        >
+          {DOCS_COPY.studioContextOpenEvidence}
+        </Button>
+      </div>
+
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-mono text-caption text-muted-foreground">{requirement.id}</p>
@@ -2708,64 +2835,6 @@ export function RequirementAnalysis({
         agentPrompt={agentPrompt}
       />
 
-      <div
-        role="group"
-        aria-label="分析评审模式"
-        className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2"
-      >
-        <span className="text-caption text-muted-foreground">{REVIEW_MODE_COPY.label}</span>
-        <Button
-          type="button"
-          size="xs"
-          variant={reviewMode === "review" ? "default" : "outline"}
-          aria-pressed={reviewMode === "review"}
-          onClick={() => setReviewMode("review")}
-        >
-          {REVIEW_MODE_COPY.consolidated}
-        </Button>
-        <Button
-          type="button"
-          size="xs"
-          variant={reviewMode === "strict" ? "default" : "outline"}
-          aria-pressed={reviewMode === "strict"}
-          onClick={() => setReviewMode("strict")}
-        >
-          {REVIEW_MODE_COPY.strict}
-        </Button>
-      </div>
-
-      {reviewMode === "review" ? (
-        <AnalysisReviewPanel
-          review={review}
-          mode={reviewMode}
-          busy={reviewBusy || gateBusy}
-          notice={reviewNotice}
-          error={reviewError}
-          problems={reviewProblems}
-          onApproveStage={approveGateFromReview}
-          onReturnStage={returnStageFromReview}
-          onOverallApprove={approveOverallFromReview}
-          staleDraft={staleDraft}
-          staleBusy={staleBusy}
-          staleNotice={staleNotice}
-          staleError={staleError}
-          staleConflict={staleConflict}
-          onGenerateStaleDraft={generateStaleDraftForKind}
-          onApplyStaleDraft={applyStaleDraft}
-          onDiscardStaleDraft={() => {
-            setStaleDraft(null);
-            setStaleConflict(false);
-          }}
-          writebackItems={writebackItems}
-          writebackBusy={writebackBusy}
-          writebackNotice={writebackNotice}
-          writebackError={writebackError}
-          onWriteback={applyWritebackSelections}
-          onOpenStageDoc={onOpenStageDoc}
-          onOpenKnowledge={onOpenKnowledge}
-        />
-      ) : null}
-
       <section
         aria-label={DOCS_COPY.gateProgressTitle}
         className="grid gap-2 rounded-xl border bg-card p-3"
@@ -2776,33 +2845,25 @@ export function RequirementAnalysis({
             <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.gateNextHint}</p>
           </div>
         </div>
-        <ol className="grid gap-1.5 sm:grid-cols-2">
-          {ANALYSIS_GATE_SEQUENCE.map((gateId) => {
-            const passed = approvedGates.includes(gateId);
-            const isNext = nextGate === gateId;
-            return (
-              <li
-                key={gateId}
-                data-gate={gateId}
-                data-state={passed ? "approved" : isNext ? "next" : "pending"}
-                className={cn(
-                  "flex items-center justify-between gap-2 rounded-lg border px-3 py-2",
-                  passed ? "border-primary/30 bg-primary/5" : "bg-background",
-                )}
-              >
-                <span className="flex min-w-0 items-center gap-2 text-label">
-                  {passed ? (
-                    <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                  ) : null}
-                  <span className="truncate">{ANALYSIS_GATE_TITLES[gateId]}</span>
-                </span>
-                <Badge variant={passed ? "secondary" : "outline"} className="shrink-0">
-                  {passed ? DOCS_COPY.gateApproved : DOCS_COPY.gatePending}
-                </Badge>
-              </li>
-            );
-          })}
-        </ol>
+        {g3RiskRecord ? (
+          <section
+            aria-label={DOCS_COPY.g3RiskRecordTitle(g3RiskRecord.count)}
+            data-g3-risk-record={g3RiskRecord.count}
+            className="grid gap-1 rounded-lg border bg-background p-2.5 text-caption"
+          >
+            <p className="font-medium text-foreground">
+              {DOCS_COPY.g3RiskRecordTitle(g3RiskRecord.count)}
+            </p>
+            <p className="text-muted-foreground">{DOCS_COPY.g3RiskRecordHint}</p>
+            <ul className="list-disc pl-4 text-muted-foreground">
+              {g3RiskRecord.risks.map((risk) => (
+                <li key={risk} className="break-words">
+                  {risk}
+                </li>
+              ))}
+            </ul>
+          </section>
+        ) : null}
 
         {nextGate ? (
           nextGate === "gate_2" ? (
@@ -2844,7 +2905,12 @@ export function RequirementAnalysis({
               notice={prdNotice}
               error={prdError}
               generateError={autoGenError}
-              onApproveG3={() => approveNextGate("gate_3")}
+              onApproveG3={() =>
+                approveNextGate(
+                  "gate_3",
+                  formatG3RiskNote(prdPrecheckForCard.risks, gateNote),
+                )
+              }
               onRequestChanges={requestPrdChanges}
               onApplyRevision={applyPendingRevision}
               onDiscardRevision={() => setPendingRevision(null)}
@@ -2975,6 +3041,64 @@ export function RequirementAnalysis({
           </div>
         ) : null}
       </section>
+
+      <div
+        role="group"
+        aria-label="分析评审模式"
+        className="flex flex-wrap items-center gap-2 rounded-xl border bg-card px-3 py-2"
+      >
+        <span className="text-caption text-muted-foreground">{REVIEW_MODE_COPY.label}</span>
+        <Button
+          type="button"
+          size="xs"
+          variant={reviewMode === "review" ? "default" : "outline"}
+          aria-pressed={reviewMode === "review"}
+          onClick={() => setReviewMode("review")}
+        >
+          {REVIEW_MODE_COPY.consolidated}
+        </Button>
+        <Button
+          type="button"
+          size="xs"
+          variant={reviewMode === "strict" ? "default" : "outline"}
+          aria-pressed={reviewMode === "strict"}
+          onClick={() => setReviewMode("strict")}
+        >
+          {REVIEW_MODE_COPY.strict}
+        </Button>
+      </div>
+
+      {reviewMode === "review" ? (
+        <AnalysisReviewPanel
+          review={review}
+          mode={reviewMode}
+          busy={reviewBusy || gateBusy}
+          notice={reviewNotice}
+          error={reviewError}
+          problems={reviewProblems}
+          onApproveStage={approveGateFromReview}
+          onReturnStage={returnStageFromReview}
+          onOverallApprove={approveOverallFromReview}
+          staleDraft={staleDraft}
+          staleBusy={staleBusy}
+          staleNotice={staleNotice}
+          staleError={staleError}
+          staleConflict={staleConflict}
+          onGenerateStaleDraft={generateStaleDraftForKind}
+          onApplyStaleDraft={applyStaleDraft}
+          onDiscardStaleDraft={() => {
+            setStaleDraft(null);
+            setStaleConflict(false);
+          }}
+          writebackItems={writebackItems}
+          writebackBusy={writebackBusy}
+          writebackNotice={writebackNotice}
+          writebackError={writebackError}
+          onWriteback={applyWritebackSelections}
+          onOpenStageDoc={onOpenStageDoc}
+          onOpenKnowledge={onOpenKnowledge}
+        />
+      ) : null}
 
       <section aria-label={DOCS_COPY.artifactTitle} className="grid gap-2">
         <div>

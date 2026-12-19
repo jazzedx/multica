@@ -67,6 +67,7 @@ import {
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
+import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-panels";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 import { WorkshopZone } from "./workshop";
@@ -79,7 +80,7 @@ import {
 type DocsWorkType = "studio" | "workshop" | "library";
 type StudioMode = "analysis" | "manual";
 type LibraryTab = "stageDocs" | "knowledge";
-type ContextView = "evidence" | "context";
+type ContextView = "artifacts" | "evidence" | "versions";
 
 const WORK_TYPE_ORDER: readonly DocsWorkType[] = ["studio", "workshop", "library"];
 const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
@@ -314,7 +315,7 @@ export function DocsWorkbench({
   const [knowledgeCategoryKey, setKnowledgeCategoryKey] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
-  const [contextView, setContextView] = useState<ContextView>("context");
+  const [contextView, setContextView] = useState<ContextView>("evidence");
   const [locateRequest, setLocateRequest] = useState<EvidenceLocateRequest | null>(null);
   const [agentPrompt, setAgentPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const catalog = knowledgeBase.catalog;
@@ -329,7 +330,7 @@ export function DocsWorkbench({
   const selectedRowId = selectedRow?.id ?? null;
 
   useEffect(() => {
-    setContextView(selectedRowId ? "evidence" : "context");
+    setContextView("evidence");
     setLocateRequest(null);
     setAgentPrompt(null);
   }, [selectedRowId]);
@@ -397,6 +398,12 @@ export function DocsWorkbench({
     setWork("studio");
     setContextView("evidence");
     setAgentPrompt((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
+  };
+
+  const openEvidenceTab = () => {
+    setStudioMode("analysis");
+    setWork("studio");
+    setContextView("evidence");
   };
 
   const openStageDoc = (docId: string) => {
@@ -481,6 +488,7 @@ export function DocsWorkbench({
           onOpenWorkbench={onOpenWorkbench}
           onOpenStageDoc={openStageDoc}
           onOpenKnowledge={openKnowledgeWork}
+          onOpenEvidenceTab={openEvidenceTab}
           agentPrompt={agentPrompt}
         />
       ) : work === "workshop" ? (
@@ -964,6 +972,7 @@ interface StudioWorkspaceProps {
   onOpenWorkbench: (href: string | undefined) => void;
   onOpenStageDoc: (docId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
+  onOpenEvidenceTab: () => void;
   agentPrompt?: { text: string; nonce: number } | null;
 }
 
@@ -985,6 +994,7 @@ function StudioWorkspace({
   onOpenWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
+  onOpenEvidenceTab,
   agentPrompt,
 }: StudioWorkspaceProps) {
   const emptyState = (
@@ -1014,16 +1024,16 @@ function StudioWorkspace({
       data-work-workspace="studio"
       className="flex min-w-0 flex-col gap-3"
     >
-      <header className="flex flex-wrap items-start justify-between gap-2">
+      <header className="flex flex-wrap items-start justify-between gap-2" data-studio-head>
         <div className="min-w-0">
           <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.studio}</p>
           <h2 className="mt-0.5 break-words font-heading text-title-sm font-semibold">
-            {selectedRow
-              ? DOCS_COPY.contextRequirementLabel(selectedRow.id, selectedRow.title)
-              : DOCS_COPY.workTypes.studio}
+            {selectedRow ? selectedRow.title : DOCS_COPY.workTypes.studio}
           </h2>
           {selectedRow ? (
-            <p className="mt-0.5 text-caption text-muted-foreground">{selectedRow.status}</p>
+            <p className="mt-0.5 break-words text-caption text-muted-foreground">
+              {DOCS_COPY.studioWorkMeta(selectedRow.id, selectedRow.status)}
+            </p>
           ) : null}
         </div>
         <div
@@ -1094,6 +1104,7 @@ function StudioWorkspace({
                     onOpenWorkbench={onOpenWorkbench}
                     onOpenStageDoc={onOpenStageDoc}
                     onOpenKnowledge={onOpenKnowledge}
+                    onOpenEvidenceTab={onOpenEvidenceTab}
                     agentPrompt={agentPrompt}
                   />
                 )
@@ -1263,12 +1274,8 @@ function ContextPanel({
   onSelectContextView,
 }: ContextPanelProps) {
   const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
-  const showEvidence =
-    work === "studio" &&
-    Boolean(selectedRow) &&
-    catalogReady &&
-    Boolean(catalog) &&
-    contextView === "evidence";
+  const showStudioTabs = work === "studio" && Boolean(selectedRow);
+  const studioReady = showStudioTabs && catalogReady && Boolean(catalog);
   return (
     <aside
       aria-label={DOCS_COPY.contextTitle}
@@ -1277,13 +1284,13 @@ function ContextPanel({
     >
       <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.contextTitle}</h2>
 
-      {work === "studio" && selectedRow ? (
+      {showStudioTabs ? (
         <div
           role="group"
           aria-label={DOCS_COPY.contextViewLabel}
           className="flex flex-wrap items-center gap-1.5"
         >
-          {(["evidence", "context"] as const).map((view) => (
+          {(["artifacts", "evidence", "versions"] as const).map((view) => (
             <Button
               key={view}
               type="button"
@@ -1293,7 +1300,7 @@ function ContextPanel({
               data-context-view={view}
               onClick={() => onSelectContextView(view)}
             >
-              {view === "evidence" ? DOCS_COPY.contextViewEvidence : DOCS_COPY.contextViewContext}
+              {DOCS_COPY.rightPanelTabs[view]}
             </Button>
           ))}
         </div>
@@ -1332,19 +1339,35 @@ function ContextPanel({
         )}
       </section>
 
-      {showEvidence && catalog && selectedRow ? (
-        <EvidencePanel
-          wsId={wsId}
-          projectId={projectId}
-          requirement={selectedRow}
-          catalog={catalog}
-          onRefreshCatalog={onRefreshCatalog}
-          onChanged={onChanged}
-          onOpenStageDoc={onOpenStageDoc}
-          onOpenKnowledge={onOpenKnowledge}
-          onAskAgent={onAskAgent}
-          locate={locateRequest}
-        />
+      {studioReady && catalog && selectedRow ? (
+        contextView === "artifacts" ? (
+          <StudioArtifactsPanel
+            wsId={wsId}
+            requirement={selectedRow}
+            catalog={catalog}
+            onOpenStageDoc={onOpenStageDoc}
+          />
+        ) : contextView === "versions" ? (
+          <StudioVersionsPanel
+            wsId={wsId}
+            requirement={selectedRow}
+            catalog={catalog}
+            onOpenStageDoc={onOpenStageDoc}
+          />
+        ) : (
+          <EvidencePanel
+            wsId={wsId}
+            projectId={projectId}
+            requirement={selectedRow}
+            catalog={catalog}
+            onRefreshCatalog={onRefreshCatalog}
+            onChanged={onChanged}
+            onOpenStageDoc={onOpenStageDoc}
+            onOpenKnowledge={onOpenKnowledge}
+            onAskAgent={onAskAgent}
+            locate={locateRequest}
+          />
+        )
       ) : (
         <section aria-label={DOCS_COPY.contextSummaryTitle} data-context-summary className="grid gap-1.5">
           <h3 className="text-label font-semibold">{DOCS_COPY.contextSummaryTitle}</h3>

@@ -13,6 +13,14 @@ interface DocRecord {
   content: string;
   revision: number;
   folder_id?: string | null;
+  updatedAt?: string;
+}
+
+interface DocVersionRecord {
+  number: number;
+  message: string;
+  action: "create" | "edit" | "restore";
+  createdAt: string;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -44,6 +52,8 @@ const mocks = vi.hoisted(() => ({
   assistantRequests: [] as unknown[],
   assistantError: null as unknown,
   docVersion: null as { content: string; revision?: number } | null,
+  docVersions: {} as Record<string, DocVersionRecord[]>,
+  persistGateComment: false,
 }));
 
 vi.mock("@multica/core/docs", () => ({
@@ -59,7 +69,7 @@ vi.mock("@multica/core/docs", () => ({
   }),
   docVersionsOptions: (wsId: string, id: string) => ({
     queryKey: ["test-doc-versions", wsId, id],
-    queryFn: async () => [],
+    queryFn: async () => mocks.docVersions[id] ?? [],
   }),
   docVersionOptions: (wsId: string, id: string, number: number) => ({
     queryKey: ["test-doc-version", wsId, id, number],
@@ -453,6 +463,8 @@ beforeEach(() => {
   mocks.assistantRequests = [];
   mocks.assistantError = null;
   mocks.docVersion = null;
+  mocks.docVersions = {};
+  mocks.persistGateComment = false;
   mocks.onSelectRequirement.mockReset();
   mocks.onChanged.mockReset();
   mocks.onOpenWorkbench.mockReset();
@@ -518,6 +530,18 @@ beforeEach(() => {
         if (mocks.gateError) throw mocks.gateError;
         const body = init?.body ? JSON.parse(init.body) : {};
         mocks.gateRequest = body;
+        if (mocks.persistGateComment) {
+          const note =
+            typeof body.note === "string" && body.note.trim() ? `\n\n${body.note.trim()}` : "";
+          mocks.timelineComments = [
+            ...mocks.timelineComments,
+            {
+              type: "comment",
+              content: `/note\n<!-- pipeline:gate gate=${body.gateId} -->\n\n人工门禁已通过。${note}`,
+              created_at: "2026-12-18T03:00:00Z",
+            },
+          ];
+        }
         if (body.gateId === "gate_5") {
           const contractDoc = Object.values(mocks.docs).find((doc) =>
             doc.title.startsWith("契约与决策 - "),
@@ -710,14 +734,24 @@ describe("DocsWorkbench four zones", () => {
     expect(await screen.findByText("列表页")).toBeTruthy();
     expect(screen.getByText("筛选")).toBeTruthy();
 
-    const approve = await screen.findByRole("button", { name: "通过 G3 PRD 确认" });
+    const approve = await screen.findByRole("button", { name: "通过 G3，记录 2 项风险" });
     fireEvent.click(approve);
 
     await waitFor(() => expect(mocks.request).toHaveBeenCalled());
-    expect(mocks.request).toHaveBeenCalledWith("/api/requirements/gate", {
-      method: "POST",
-      body: JSON.stringify({ issueId: "issue-REQ-0241", gateId: "gate_3" }),
-    });
+    const gateCall = mocks.request.mock.calls.find(
+      (call) => call[0] === "/api/requirements/gate",
+    );
+    expect(gateCall?.[1]).toMatchObject({ method: "POST" });
+    const gateBody = JSON.parse(String((gateCall?.[1] as { body?: string }).body ?? "{}")) as {
+      issueId: string;
+      gateId: string;
+      note?: string;
+    };
+    expect(gateBody.issueId).toBe("issue-REQ-0241");
+    expect(gateBody.gateId).toBe("gate_3");
+    expect(gateBody.note).toContain("G3 风险签认（2 项）");
+    expect(gateBody.note).toContain("BIZ-001");
+    expect(gateBody.note).toContain("OQ-001");
     await waitFor(() =>
       expect(mocks.updateIssue).toHaveBeenCalledWith({
         id: "issue-REQ-0241",
@@ -736,7 +770,7 @@ describe("DocsWorkbench four zones", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const approve = await screen.findByRole("button", { name: "通过 G3 PRD 确认" });
+    const approve = await screen.findByRole("button", { name: "通过 G3，记录 2 项风险" });
     fireEvent.click(approve);
 
     const alert = await screen.findByRole("alert");
@@ -1247,9 +1281,15 @@ describe("G3 PRD generation and confirmation card", () => {
     );
     expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G3 PRD 确认" }));
+    fireEvent.click(within(card).getByRole("button", { name: "通过 G3，记录 2 项风险" }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
-    expect(mocks.gateRequest).toEqual({ issueId: "issue-REQ-0241", gateId: "gate_3" });
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+    });
+    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("BIZ-001");
+    expect(mocks.gateRequest?.note).toContain("OQ-001");
     await waitFor(() =>
       expect(mocks.updateIssue).toHaveBeenCalledWith({
         id: "issue-REQ-0241",
@@ -1281,7 +1321,7 @@ describe("G3 PRD generation and confirmation card", () => {
     expect(card.querySelector('[data-prd-metric="acceptance"]')?.textContent).toContain("0/1");
     expect(card.querySelector('[data-prd-metric="rules"]')?.textContent).toContain("0/1（0%）");
     const approve = within(card).getByRole("button", {
-      name: "通过 G3 PRD 确认",
+      name: "通过 G3，记录 2 项风险",
     }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
 
@@ -1313,8 +1353,11 @@ describe("G3 PRD generation and confirmation card", () => {
       expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy(),
     );
     expect(
-      (within(card).getByRole("button", { name: "通过 G3 PRD 确认" }) as HTMLButtonElement)
-        .disabled,
+      (
+        within(card).getByRole("button", {
+          name: "通过 G3，记录 2 项风险",
+        }) as HTMLButtonElement
+      ).disabled,
     ).toBe(false);
   });
 
@@ -4311,3 +4354,290 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     expect(container.querySelectorAll("[data-evidence-action]")).toHaveLength(0);
   });
 });
+
+describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/versions", () => {
+  it("shows the studio work head, real G2–G5 steps, context capsules and switches capsules to evidence", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-studio-head]")).toBeTruthy(),
+    );
+    const head = container.querySelector("[data-studio-head]") as HTMLElement;
+    expect(head.textContent).toContain("规格工作室 / 标准需求 · 工作类型");
+    expect(head.textContent).toContain("跨端消息已读同步");
+    expect(head.textContent).toContain("REQ-0241 · 需求调研");
+
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-studio-step]")).toHaveLength(4),
+    );
+    const steps = container.querySelectorAll("[data-studio-step]");
+    expect(steps).toHaveLength(4);
+    expect(
+      container.querySelector('[data-studio-step="gate_2"]')?.getAttribute("data-step-state"),
+    ).toBe("done");
+    expect(
+      container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    expect(container.querySelector('[data-studio-step="gate_3"]')?.textContent).toContain("G3 PRD");
+    expect(container.querySelector('[data-studio-step="gate_3"]')?.textContent).toContain("待签认");
+    expect(
+      container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
+    ).toBe("pending");
+    expect(
+      container.querySelector('[data-studio-step="gate_5"]')?.getAttribute("data-step-state"),
+    ).toBe("pending");
+    expect(container.querySelector('[data-studio-step="gate_5"]')?.textContent).toContain(
+      "G5 契约与交接",
+    );
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-context-capsule="materials"]')?.textContent).toBe(
+        "素材 1",
+      ),
+    );
+    expect(container.querySelector('[data-context-capsule="assembled"]')?.textContent).toContain(
+      "分析包已装配",
+    );
+    expect(container.querySelector('[data-context-capsule="knowledge"]')?.textContent).toBe(
+      "业务知识 1",
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-context-capsule="pending"]')?.textContent).toBe(
+        "待确认 1",
+      ),
+    );
+    expect(container.querySelector('[data-context-capsule="openQuestions"]')?.textContent).toBe(
+      "未决 OQ 1",
+    );
+    expect(container.querySelector('[data-context-capsule="stageDocs"]')?.textContent).toBe(
+      "阶段文档 2",
+    );
+
+    fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-studio-artifacts]")).toBeTruthy());
+    expect(container.querySelector("[data-evidence-panel]")).toBeNull();
+
+    fireEvent.click(
+      container.querySelector('[data-context-capsule="materials"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-context-view="evidence"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    await waitFor(() => expect(container.querySelector("[data-evidence-panel]")).toBeTruthy());
+  });
+
+  it("keeps the session and confirmation card first, and keeps secondary artifact/review panels reachable", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const session = await screen.findByRole("region", { name: "分析会话" });
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    expect(
+      (session.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+    ).toBe(true);
+    expect(container.querySelectorAll("[data-analysis-turn]")).toHaveLength(0);
+    expect(screen.getByRole("region", { name: "分析产物与阶段文档" })).toBeTruthy();
+    expect(screen.getByRole("article", { name: "PRD" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "分析评审单" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "分析知识引用与写回" })).toBeTruthy();
+    expect(document.querySelector('[data-studio-mode="manual"]')).toBeTruthy();
+  });
+
+  it("labels G3 with the real soft-risk count, records the summary in the gate note and keeps it after refresh", async () => {
+    mocks.persistGateComment = true;
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
+    mocks.issueDescription = G3_DESCRIPTION;
+    const first = renderWorkbench({ selected: ROWS[0]! });
+
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const approve = await within(card).findByRole("button", {
+      name: "通过 G3，记录 2 项风险",
+    });
+    expect(card.textContent).toContain("BIZ-001");
+    expect(card.textContent).toContain("OQ-001");
+    fireEvent.click(approve);
+
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("BIZ-001");
+    expect(mocks.gateRequest?.note).toContain("OQ-001");
+
+    await waitFor(() =>
+      expect(
+        first.container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
+      ).toBe("done"),
+    );
+    expect(
+      first.container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    const record = await waitFor(() => {
+      const found = first.container.querySelector("[data-g3-risk-record]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(record.getAttribute("data-g3-risk-record")).toBe("2");
+    expect(record.textContent).toContain("G3 已记录风险（2 项）");
+    expect(record.textContent).toContain("BIZ-001");
+    expect(record.textContent).toContain("OQ-001");
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    const refreshed = await waitFor(() => {
+      const found = second.container.querySelector("[data-g3-risk-record]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(refreshed.textContent).toContain("G3 已记录风险（2 项）");
+    expect(
+      second.container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
+    ).toBe("done");
+  });
+
+  it("keeps the plain G3 label when there are no soft risks and omits a risk note", async () => {
+    const noRiskCatalog = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.catalogRaw = {
+      ...noRiskCatalog,
+      knowledge: noRiskCatalog.knowledge.filter(
+        (category) => category.key !== "biz" && category.key !== "oq",
+      ),
+    };
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
+    mocks.issueDescription = [
+      "支持列表导出。",
+      "",
+      "## 来源追溯",
+      "",
+      "- 来源：客户",
+      "- 素材：M-001",
+      "- 知识条目：BR-001",
+      "",
+      "## 范围",
+      "",
+      "- 列表导出",
+      "",
+      "## 排除项",
+      "",
+      "- 导入",
+    ].join("\n");
+    renderWorkbench({ selected: ROWS[0]! });
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const approve = await within(card).findByRole("button", { name: "通过 G3" });
+    expect(within(card).queryByRole("button", { name: /记录 .* 项风险/ })).toBeNull();
+    fireEvent.click(approve);
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest?.note).toBeUndefined();
+  });
+
+  it("does not record risks or mark G3 passed when the gate endpoint returns 409", async () => {
+    mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
+    mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
+    mocks.issueDescription = G3_DESCRIPTION;
+    mocks.gateError = Object.assign(new Error("blocked"), {
+      body: {
+        code: "requirement_gate_blocked",
+        problems: ["G3 预检：已确认规则 BR-001 未被 PRD 覆盖"],
+      },
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    fireEvent.click(
+      await within(card).findByRole("button", { name: "通过 G3，记录 2 项风险" }),
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("门禁记录失败");
+    expect(alert.textContent).toContain("G3 预检：已确认规则 BR-001 未被 PRD 覆盖");
+    expect(container.querySelector("[data-g3-risk-record]")).toBeNull();
+    expect(
+      container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("lists requirement artifacts with real revisions/status, opens the library and shows version history or fallback", async () => {
+    mocks.docVersions = {
+      "doc-prd": [
+        {
+          number: 2,
+          message: "AI 生成 PRD 草稿",
+          action: "create",
+          createdAt: "2026-12-17T00:00:00Z",
+        },
+        {
+          number: 1,
+          message: "docs workbench edit",
+          action: "edit",
+          createdAt: "2026-12-16T00:00:00Z",
+        },
+      ],
+    };
+    mocks.docs["doc-ued"] = {
+      ...mocks.docs["doc-ued"]!,
+      updatedAt: "2026-12-16T09:00:00Z",
+    };
+    const first = renderWorkbench({ selected: ROWS[0]! });
+
+    fireEvent.click(first.container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-studio-artifact="doc-prd"]')).toBeTruthy(),
+    );
+    const prdItem = first.container.querySelector('[data-studio-artifact="doc-prd"]') as HTMLElement;
+    expect(prdItem.textContent).toContain("REQ-0241 PRD");
+    expect(prdItem.textContent).toContain("revision 2");
+    expect(prdItem.textContent).toContain("PRD");
+    expect(prdItem.textContent).toContain("状态/版本：v2");
+    expect(prdItem.textContent).toContain("未登记");
+    expect(first.container.querySelector('[data-studio-artifact="doc-ued"]')).toBeTruthy();
+
+    fireEvent.click(
+      first.container.querySelector('[data-artifact-open-library="doc-prd"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    expect(first.container.querySelector("[data-studio-artifact]")).toBeNull();
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(second.container.querySelector('[data-context-view="versions"]') as HTMLElement);
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-studio-version-item="doc-prd:2"]')).toBeTruthy(),
+    );
+    const prdVersion = second.container.querySelector(
+      '[data-studio-version-item="doc-prd:2"]',
+    ) as HTMLElement;
+    expect(prdVersion.textContent).toContain("v2");
+    expect(prdVersion.textContent).toContain("AI 生成 PRD 草稿");
+    expect(prdVersion.textContent).toContain("2026-12-17");
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-studio-version-fallback="doc-ued"]')).toBeTruthy(),
+    );
+    const uedFallback = second.container.querySelector(
+      '[data-studio-version-fallback="doc-ued"]',
+    ) as HTMLElement;
+    expect(uedFallback.textContent).toContain("暂无版本历史");
+    expect(uedFallback.textContent).toContain("当前 revision 1");
+    expect(uedFallback.textContent).toContain("更新于 2026-12-16");
+  });
+
+  it("shows explicit empty states for artifact and version tabs with no requirement documents", async () => {
+    mocks.catalogRaw = { ...baseCatalogRaw(), stage_docs: [] };
+    mocks.docs = baseDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-studio-artifacts-empty]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-studio-artifacts-empty]")?.textContent).toContain(
+      "当前需求暂无产物或已登记文档",
+    );
+    fireEvent.click(container.querySelector('[data-context-view="versions"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-studio-versions-empty]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-studio-versions-empty]")?.textContent).toContain(
+      "当前需求暂无产物版本记录",
+    );
+  });
+});
+
