@@ -78,6 +78,7 @@ import {
 import { searchSettings } from "./settings-search";
 import { HighlightText } from "../../search/highlight-text";
 import { useSettingsSearchIndex } from "./use-settings-search-index";
+import { useSettingsPageKeywords } from "./use-settings-page-keywords";
 import { wakeupsHref } from "../../autopilots/components/wakeups-tab";
 import { CollapsedNavTrigger, PageHeader } from "../../layout/page-header";
 import { PanelHeader } from "../../layout/panel-nav";
@@ -370,11 +371,17 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
   // --- search ---------------------------------------------------------------
   const [query, setQuery] = useState("");
   const [activeResult, setActiveResult] = useState(0);
+  const pageKeywords = useSettingsPageKeywords();
   const searchPages = useMemo(
-    () => allEntries.map((item) => ({ value: item.value, label: item.label })),
+    () =>
+      allEntries.map((item) => ({
+        value: item.value,
+        label: item.label,
+        keywords: pageKeywords(item.value),
+      })),
     // Labels are derived from i18n and flags; the value list is the identity.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [allEntries.map((item) => `${item.value}:${item.label}`).join("|")],
+    [allEntries.map((item) => `${item.value}:${item.label}`).join("|"), pageKeywords],
   );
   const index = useSettingsSearchIndex(searchPages);
   const results = useMemo(() => searchSettings(index, query), [index, query]);

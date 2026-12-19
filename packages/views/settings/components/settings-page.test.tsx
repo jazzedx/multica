@@ -634,6 +634,37 @@ describe("SettingsPage search", () => {
     );
   });
 
+  // Renamed pages stay findable by their old names and by everyday words,
+  // read from the feature registry's keywords in English and Chinese.
+  it.each([
+    ["relay", "relays"],
+    ["中转", "relays"],
+    ["ssh", "servers"],
+    ["Servers", "servers"],
+    ["服务器", "servers"],
+    ["服务账号", "self-hosted"],
+    ["gitlab", "code"],
+    ["代码", "code"],
+    ["Identity", "poisson-account"],
+    ["身份管理", "poisson-account"],
+    ["令牌", "poisson-account"],
+    ["令牌", "tokens"],
+  ])("finds the page by the word %s", (query, tab) => {
+    renderWithI18n(<SettingsPage />);
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), {
+      target: { value: query },
+    });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    const opened = within(results)
+      .getAllByRole("option")
+      .map((option) => {
+        push.mockClear();
+        fireEvent.click(option);
+        return push.mock.calls[0]?.[0] as string | undefined;
+      });
+    expect(opened).toContain(`/acme/settings?tab=${tab}`);
+  });
+
   it("does not offer pages hidden by feature flags", () => {
     renderWithI18n(<SettingsPage />);
     fireEvent.change(

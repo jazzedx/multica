@@ -24,6 +24,8 @@ const NOTIFICATION_GROUPS = [
 export interface SettingsSearchPage {
   value: string;
   label: string;
+  /** Hidden search terms for the page (old names, common words). */
+  keywords?: readonly string[];
 }
 
 export type SettingsSearchIndexEntry = SettingsSearchEntry;
@@ -451,6 +453,7 @@ export function useSettingsSearchIndex(
       tab: page.value,
       title: page.label,
       description: pageDescriptions.get(page.value),
+      keywords: page.keywords,
     }));
     return [
       ...pageEntries,

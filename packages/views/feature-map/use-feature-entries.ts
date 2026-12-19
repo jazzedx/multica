@@ -69,6 +69,21 @@ const STATIC_KEYWORDS = (id: FeatureId): string[] => [
   ...splitFeatureKeywords(zhHansCopy.entries[id].keywords),
 ];
 
+/**
+ * An entry's search keywords: the current language's plus the English and
+ * Simplified Chinese ones (legacy names included), de-duplicated. The one
+ * merge every registry-backed search uses (feature map, palette, Settings).
+ */
+export function useFeatureKeywords(): (id: FeatureId) => string[] {
+  const { t } = useT("feature-map");
+  return useCallback(
+    (id: FeatureId) => [
+      ...new Set([...splitFeatureKeywords(t(($) => $.entries[id].keywords)), ...STATIC_KEYWORDS(id)]),
+    ],
+    [t],
+  );
+}
+
 /** Role, flags and platform capabilities of the current viewer. */
 export function useFeatureViewer(): FeatureViewer {
   const wsId = useCurrentWorkspace()?.id ?? "";
@@ -147,24 +162,22 @@ export function useFeatureEntries(options: { viewer?: FeatureViewer } = {}): Res
   const viewer = options.viewer ?? currentViewer;
   const p = useStableWorkspacePaths();
   const resolveLabel = useFeatureLabel();
+  const keywordsOf = useFeatureKeywords();
   const { t } = useT("feature-map");
   return useMemo(() => {
     const sectionNames = new Map(FEATURE_SECTIONS.map((section) => [section.id, resolveLabel(section.label)]));
     const spaceNames = new Map(FEATURE_SPACES.map((space) => [space.id, resolveLabel(space.label)]));
-    return visibleFeatures(viewer, FEATURE_ENTRIES).map((item) => {
-      const localKeywords = splitFeatureKeywords(t(($) => $.entries[item.id].keywords));
-      return {
-        ...item,
-        name: resolveLabel(item.label),
-        purpose: t(($) => $.entries[item.id].purpose),
-        keywords: [...new Set([...localKeywords, ...STATIC_KEYWORDS(item.id)])],
-        href: featureHref(item, p),
-        sectionLabel: sectionNames.get(item.section) ?? "",
-        spaceLabel: spaceNames.get(item.space) ?? "",
-        adminTag: isAdminFeature(item),
-      };
-    });
-  }, [viewer, p, resolveLabel, t]);
+    return visibleFeatures(viewer, FEATURE_ENTRIES).map((item) => ({
+      ...item,
+      name: resolveLabel(item.label),
+      purpose: t(($) => $.entries[item.id].purpose),
+      keywords: keywordsOf(item.id),
+      href: featureHref(item, p),
+      sectionLabel: sectionNames.get(item.section) ?? "",
+      spaceLabel: spaceNames.get(item.space) ?? "",
+      adminTag: isAdminFeature(item),
+    }));
+  }, [viewer, p, resolveLabel, keywordsOf, t]);
 }
 
 /** Visible entries grouped by space and section; empty sections and spaces are left out. */
