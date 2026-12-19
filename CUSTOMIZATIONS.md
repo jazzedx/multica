@@ -217,6 +217,29 @@ slot: the launch logic, idempotency marker and copy live in the custom package,
 and the workbench address comes from `requirementWorkbench` in
 `packages/core/paths`.
 
+### Workflow stage alignment and channel configs (MULT-148)
+
+`packages/custom-requirements/workflow-stages.ts` owns the explicit mapping
+from the unified state spine (`station_1`–`station_9` / `gate_1`–`gate_9`,
+archive keys and the existing v1.1 / eight-stage / linear keys) onto the fixed
+seven workbench stages (`需求分析/拆分 → 开发方案设计 → 开发 → 业务测试 →
+人工审核 → 打回或者合并上线 → 复盘`, MULT-144 wording). Lifecycle statuses
+(`backlog`, `todo`, `cancelled`, `done`) are whitelisted and ignored so they
+never occupy or shift a stage slot. Human-handled steps fold into their stage
+card as gates with distinct canonical `G<n>` labels (or an independent `H<n>`
+label for human steps without a canonical gate) and per-gate checklists; only the
+active member-handled gate exposes approve/return actions, AI steps never do.
+`STANDARD_CHANNEL_WORKFLOW` and `LIGHTWEIGHT_CHANNEL_WORKFLOW` (Story entry →
+merged G3/G4 design confirmation → development → test → release/retro) use only
+existing status keys and both go through `mapWorkflowToStages`.
+
+`packages/custom-requirements/stage-artifacts.ts` aggregates sub-issues,
+`03 阶段文档` (parsing the metadata header), comments (`analysis-package`,
+`/note`, `pipeline:*`), attachments, linked MRs and return records into the
+same fixed seven stage product areas, always returning seven groups and leaving
+unresolvable records in `unassigned` rather than inventing a stage. Both modules
+are pure and unit-tested; no upstream file or seam was added.
+
 ### Analysis station workspace (packages/custom-requirements/collab)
 
 The collaboration workbench's product-analysis station renders a three-pane
