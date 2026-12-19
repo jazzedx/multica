@@ -1968,6 +1968,7 @@
     }
   },
   "members": {
+    "service_account_manage": "Manage in Self-hosted cloud",
     "invite_title": "Invite member",
     "invite_email_placeholder": "user@company.com",
     "invite_button": "Invite",

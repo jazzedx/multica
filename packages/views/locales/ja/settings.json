@@ -1951,6 +1951,7 @@
     }
   },
   "members": {
+    "service_account_manage": "Manage in Self-hosted cloud",
     "invite_title": "メンバーを招待",
     "invite_email_placeholder": "user@company.com",
     "invite_button": "招待",

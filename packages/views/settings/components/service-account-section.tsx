@@ -29,6 +29,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { useLocale, useT } from "../../i18n";
 import { SettingsCopyButton } from "./settings-copy-button";
+import { SERVICE_ACCOUNT_ANCHOR } from "./service-account-members";
 import { SettingsCard, SettingsRow, SettingsSection } from "./settings-layout";
 
 function errorMessage(error: unknown, fallback: string) {
@@ -84,6 +85,7 @@ export function ServiceAccountSection({ wsId }: { wsId: string }) {
       <SettingsSection
         title={t(($) => $.self_hosted.service_account.title)}
         description={t(($) => $.self_hosted.service_account.description)}
+        anchor={SERVICE_ACCOUNT_ANCHOR}
       >
         <SettingsCard>
           {isLoading ? (

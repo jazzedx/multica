@@ -195,6 +195,11 @@ describe("MembersTab", () => {
     const group = screen.getByRole("region", { name: "Service accounts" });
     expect(within(group).getByText("Self-hosted cloud · Acme")).toBeInTheDocument();
     expect(within(group).getByText("Service account")).toBeInTheDocument();
+    // It is managed in Settings > Self-hosted cloud, so the row links there.
+    expect(within(group).getByRole("link", { name: "Manage in Self-hosted cloud" })).toHaveAttribute(
+      "href",
+      "/acme/settings?tab=self-hosted&section=service-account",
+    );
     expect(
       screen.queryByRole("button", { name: "Actions for Self-hosted cloud · Acme" }),
     ).toBeNull();
@@ -203,6 +208,23 @@ describe("MembersTab", () => {
       target: { value: "self-hosted" },
     });
     expect(screen.getByText("No members match this search.")).toBeInTheDocument();
+  });
+
+  it("does not offer members a link to the admin-only service account section", () => {
+    data.members = [
+      member("user-1", "Ada Lovelace", "member"),
+      member("user-2", "Grace Hopper", "admin"),
+      {
+        ...member("svc-1", "Self-hosted cloud · Acme", "member"),
+        email: "svc-ws-1@service.multica.invalid",
+        kind: "service",
+      },
+    ];
+    renderWithI18n(<MembersTab />);
+
+    const group = screen.getByRole("region", { name: "Service accounts" });
+    expect(within(group).getByText("Self-hosted cloud · Acme")).toBeInTheDocument();
+    expect(within(group).queryByRole("link")).toBeNull();
   });
 
   it("filters members by name or email", () => {
