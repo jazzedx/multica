@@ -57,7 +57,11 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
   const listing = directories.data?.state === "listed" ? directories.data.listing : null;
   const [results, setResults] = useState<Record<string, Result>>({});
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
+  // The message shown, and whether it came from a refused GitLab token
+  // (HTTP 401/403), which adds a link to bind one.
+  const [failure, setFailure] = useState({ message: "", needsToken: false });
+  const error = failure.message;
+  const setError = (message: string, needsToken = false) => setFailure({ message, needsToken });
   const known = new Map(existing.map((r) => [repositoryIdentity(r.url), r.ref ?? ""]));
   const query = search.trim().toLowerCase();
   const visible = repos.filter((r) => r.path.toLowerCase().includes(query) || r.name?.toLowerCase().includes(query));
@@ -92,8 +96,8 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
       setRepos(found);
       if (!found.length) setError(t(($) => $.resources.gitlab_empty));
     } catch (e) {
-      setError(e instanceof ApiError && [401, 403].includes(e.status)
-        ? t(($) => $.resources.gitlab_auth) : t(($) => $.resources.gitlab_unavailable));
+      const needsToken = e instanceof ApiError && [401, 403].includes(e.status);
+      setError(needsToken ? t(($) => $.resources.gitlab_auth) : t(($) => $.resources.gitlab_unavailable), needsToken);
     } finally {
       setBusy(false);
     }
@@ -182,7 +186,7 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
         {error && (
           <p role="alert" className="text-body text-destructive">
             {error}
-            {error === t(($) => $.resources.gitlab_auth) && (
+            {failure.needsToken && (
               <AppLink href={paths.settings() + "?tab=poisson-account"} className="ml-2 underline" onClick={onClose}>
                 {settings(($) => $.identity.title)}
               </AppLink>
