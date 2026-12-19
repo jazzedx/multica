@@ -4079,7 +4079,7 @@ describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
 
     const layout = document.querySelector("[data-research-layout]") as HTMLElement;
     expect(layout.className).toContain("lg:grid-cols-[200px_minmax(0,1fr)_300px]");
-    expect(layout.className).toContain("xl:grid-cols-[240px_minmax(0,1fr)_360px]");
+    expect(layout.className).toContain("xl:grid-cols-[272px_minmax(0,1fr)_360px]");
 
     const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     expect(aside.classList.contains("hidden")).toBe(false);
@@ -4122,6 +4122,64 @@ describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
       await within(conversation).findByText("共有 1 条待确认规则。"),
     ).toBeTruthy();
     await waitFor(() => expect(conversation.scrollTop).toBe(1240));
+  });
+});
+
+describe("ResearchWorkbench left rail density (MULT-145)", () => {
+  it("constrains the evidence tree to one shrinkable track and moves resting hints to titles", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+
+    const section = document.querySelector(`section[aria-label="${RESEARCH_COPY.navEvidenceTitle}"]`) as HTMLElement;
+    expect(section.className).toContain("min-w-0");
+    expect(section.className).toContain("overflow-x-hidden");
+
+    const tree = section.querySelector('[role="tree"]') as HTMLElement;
+    expect(tree.className).toContain("min-w-0");
+    expect(tree.className).toContain("grid-cols-1");
+
+    const group = tree.querySelector(':scope > [role="group"]') as HTMLElement;
+    expect(group.className).toContain("min-w-0");
+    expect(group.className).toContain("grid-cols-1");
+
+    const list = group.querySelector("ul") as HTMLElement;
+    expect(list.className).toContain("min-w-0");
+    expect(list.className).toContain("grid-cols-1");
+
+    const row = list.querySelector("li") as HTMLElement;
+    expect(row.className).toContain("min-w-0");
+
+    const materialButton = row.querySelector("[data-material]") as HTMLElement;
+    expect(materialButton.className).toContain("min-w-0");
+    const titleSpan = materialButton.querySelector("span > span") as HTMLElement;
+    expect(titleSpan.className).toContain("truncate");
+    expect(titleSpan.className).toContain("min-w-0");
+
+    expect(section.textContent).not.toContain(RESEARCH_COPY.navEvidenceHint);
+    const hint = section.querySelector("[data-nav-evidence-hint]") as HTMLElement;
+    expect(hint.getAttribute("title")).toBe(RESEARCH_COPY.navEvidenceHint);
+    expect(hint.getAttribute("aria-label")).toBe(RESEARCH_COPY.navEvidenceHint);
+
+    expect(section.textContent).not.toContain(RESEARCH_COPY.materialSelectScopeHint);
+    const toolbar = section.querySelector("[data-material-select-toolbar]") as HTMLElement;
+    expect(toolbar).toBeTruthy();
+    expect(toolbar.querySelector("p")).toBeNull();
+    expect(toolbar.querySelector('[data-select-unextracted]')?.getAttribute("title")).toBe(
+      RESEARCH_COPY.materialSelectScopeHint,
+    );
+    expect(toolbar.querySelector('[data-select-unextracted]')?.textContent).toBe(
+      RESEARCH_COPY.materialSelectAllUnextracted,
+    );
+
+    const layout = document.querySelector("[data-research-layout]") as HTMLElement;
+    expect(layout.className).toContain("lg:grid-cols-[200px_minmax(0,1fr)_300px]");
+    expect(layout.className).toContain("xl:grid-cols-[272px_minmax(0,1fr)_360px]");
+
+    const outputs = document.querySelector(`section[aria-label="${RESEARCH_COPY.navOutputsTitle}"]`) as HTMLElement;
+    expect(outputs.getAttribute("data-nav-outputs")).not.toBeNull();
+    const outputRow = outputs.querySelector('[data-domain="all"]') as HTMLElement;
+    expect(outputRow.className).toContain("py-1");
+    expect(outputRow.className).not.toContain("py-1.5");
   });
 });
 

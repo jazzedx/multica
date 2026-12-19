@@ -22,6 +22,7 @@ import {
   ChevronDown,
   ChevronRight,
   FileText,
+  Info,
   LayoutGrid,
   LoaderCircle,
   Lock,
@@ -1256,7 +1257,7 @@ export function ResearchWorkbench({
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[272px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1427,6 +1428,8 @@ export function ResearchWorkbench({
 
 const navRowClass =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
+const navOutputRowClass =
+  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
 const navRowActive = "bg-primary/10 font-medium text-primary";
 
 function NavTree({
@@ -1527,7 +1530,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1549,9 +1552,18 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
-        <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto pr-0.5">
+        <h3 data-nav-evidence-header title={RESEARCH_COPY.navEvidenceHint} className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
           <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
+          <span
+            data-nav-evidence-hint
+            role="img"
+            aria-label={RESEARCH_COPY.navEvidenceHint}
+            title={RESEARCH_COPY.navEvidenceHint}
+            className="flex size-4 shrink-0 cursor-help items-center justify-center text-muted-foreground"
+          >
+            <Info className="size-3.5" aria-hidden="true" />
+          </span>
           <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
             <button
@@ -1571,9 +1583,6 @@ function NavTree({
             </button>
           ) : null}
         </h3>
-        {catalog.materials.length > 0 ? (
-          <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
-        ) : null}
         {catalog.materials.length > 0 ? (
           <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
             {[
@@ -1601,40 +1610,38 @@ function NavTree({
           </div>
         ) : null}
         {catalog.materials.length > 0 ? (
-          <div className="grid min-w-0 grid-cols-1 gap-1 rounded-md border bg-background/60 px-2 py-1.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-              <div className="flex items-center gap-1.5">
-                <Checkbox
-                  id="research-material-select-all"
-                  checked={allVisibleSelected}
-                  indeterminate={someVisibleSelected}
-                  disabled={visibleMaterialIds.length === 0}
-                  onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
-                  aria-label={RESEARCH_COPY.materialSelectAll}
-                />
-                <span className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
-              </div>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-select-unextracted
-                disabled={visibleUnextractedIds.length === 0}
-                title={RESEARCH_COPY.materialSelectScopeHint}
-                onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
-              >
-                {RESEARCH_COPY.materialSelectAllUnextracted}
-              </Button>
-              {selectedMaterialIds.length > 0 ? (
-                <span
-                  data-selection-count
-                  className="ml-auto text-caption tabular-nums text-muted-foreground"
-                >
-                  {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
-                </span>
-              ) : null}
+          <div data-material-select-toolbar className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-0.5">
+            <div className="flex min-w-0 items-center gap-1">
+              <Checkbox
+                id="research-material-select-all"
+                checked={allVisibleSelected}
+                indeterminate={someVisibleSelected}
+                disabled={visibleMaterialIds.length === 0}
+                onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
+                aria-label={RESEARCH_COPY.materialSelectAll}
+              />
+              <span className="whitespace-nowrap text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
             </div>
-            <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectScopeHint}</p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-select-unextracted
+              className="shrink-0"
+              disabled={visibleUnextractedIds.length === 0}
+              title={RESEARCH_COPY.materialSelectScopeHint}
+              onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
+            >
+              {RESEARCH_COPY.materialSelectAllUnextracted}
+            </Button>
+            {selectedMaterialIds.length > 0 ? (
+              <span
+                data-selection-count
+                className="ml-auto shrink-0 text-caption tabular-nums text-muted-foreground"
+              >
+                {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
+              </span>
+            ) : null}
           </div>
         ) : null}
         {catalog.materials.length === 0 ? (
@@ -1648,7 +1655,7 @@ function NavTree({
               : RESEARCH_COPY.materialEmpty}
           </p>
         ) : (
-          <div role="tree" aria-label={RESEARCH_COPY.materialTypeGroupsLabel} className="grid gap-1">
+          <div role="tree" aria-label={RESEARCH_COPY.materialTypeGroupsLabel} className="grid min-w-0 grid-cols-1 gap-1">
             {groups.map((group) => {
               const expanded = !effectiveCollapsed[group.type];
               const listId = `research-material-group-${group.type}`;
@@ -1657,7 +1664,7 @@ function NavTree({
                   key={group.type}
                   role="group"
                   aria-label={`${group.type}（${group.materials.length}）`}
-                  className="grid gap-0.5"
+                  className="grid min-w-0 grid-cols-1 gap-0.5"
                 >
                   <button
                     type="button"
@@ -1672,7 +1679,7 @@ function NavTree({
                     }
                     className={cn(navRowClass, focusRing(), "justify-between")}
                   >
-                    <span className="flex min-w-0 items-center gap-1">
+                    <span className="flex min-w-0 flex-1 items-center gap-1">
                       {expanded ? (
                         <ChevronDown className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
                       ) : (
@@ -1688,7 +1695,7 @@ function NavTree({
                     </span>
                   </button>
                   {expanded ? (
-                    <ul id={listId} role="group" aria-label={group.type} className="grid gap-0.5 pl-2">
+                    <ul id={listId} role="group" aria-label={group.type} className="grid min-w-0 grid-cols-1 gap-0.5 pl-2">
                       {group.materials.map((material) => {
                         const active = focusMaterialId === material.materialId && canvasMode === "research";
                         const draftPendingCount =
@@ -1703,7 +1710,7 @@ function NavTree({
                             : "unextracted";
                         const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
                         return (
-                          <li key={material.docId ?? material.materialId}>
+                          <li key={material.docId ?? material.materialId} className="min-w-0">
                             <div className="flex min-w-0 items-start gap-1">
                               <Checkbox
                                 className="ml-1 mt-1.5"
@@ -1724,7 +1731,7 @@ function NavTree({
                                 className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
                               >
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate">
+                                  <span className="block min-w-0 truncate">
                                     <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
                                     {materialDisplayName(material)}
                                   </span>
@@ -1772,19 +1779,19 @@ function NavTree({
         )}
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 shrink-0 grid-cols-1 gap-1 border-t pt-3">
+      <section aria-label={RESEARCH_COPY.navOutputsTitle} data-nav-outputs className="grid min-w-0 shrink-0 grid-cols-1 gap-0.5 border-t pt-2">
         <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
         <ul className="grid min-w-0 grid-cols-1 gap-0.5">
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="all"
               aria-pressed={activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive}
               onClick={() => onSelectDomain("all")}
               className={cn(
-                navRowClass,
+                navOutputRowClass,
                 activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive && navRowActive,
               )}
             >
@@ -1795,13 +1802,13 @@ function NavTree({
             const count = domainEntries(catalog, domain.key).length;
             const active = activeDomain === domain.key && !focusMaterialId && canvasMode === "research";
             return (
-              <li key={domain.key}>
+              <li key={domain.key} className="min-w-0">
                 <button
                   type="button"
                   data-domain={domain.key}
                   aria-pressed={active}
                   onClick={() => onSelectDomain(domain.key)}
-                  className={cn(navRowClass, active && navRowActive)}
+                  className={cn(navOutputRowClass, active && navRowActive)}
                 >
                   <span className="shrink-0 font-mono text-caption text-muted-foreground">{domain.code}</span>
                   <span className="min-w-0 flex-1 truncate">{domain.title}</span>
@@ -1810,36 +1817,36 @@ function NavTree({
               </li>
             );
           })}
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="conflict"
               aria-pressed={conflictsActive}
               onClick={onSelectConflicts}
-              className={cn(navRowClass, conflictsActive && navRowActive)}
+              className={cn(navOutputRowClass, conflictsActive && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.navConflicts}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{stats.conflicts}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="output"
               onClick={onSelectOutput}
-              className={cn(navRowClass, canvasMode === "output" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "output" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="deliverable"
               aria-pressed={canvasMode === "deliverable"}
               onClick={onSelectDeliverable}
-              className={cn(navRowClass, canvasMode === "deliverable" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "deliverable" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
