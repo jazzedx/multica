@@ -4,7 +4,7 @@ import type {
   IssueWorkflowHandler,
   SetWorkflowHandoffRequest,
 } from "@multica/core/types";
-import { STATION_WORKFLOW_NAME } from "../model";
+import { STATION_WORKFLOW_NAME, UNIFIED_WORKFLOW_NAME } from "../model";
 import type {
   CollabSetup,
   FlowConfig,
@@ -27,9 +27,15 @@ import { withScopeGate } from "./scope";
  * and it never writes a workflow of its own.
  */
 
-/** Whether this workflow is the seeded nine-station pipeline, by the name a person sees. */
+/** Whether this workflow is one of the seeded requirement pipelines, by the name a person sees. */
 function isStationWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
-  return workflow.name.trim() === STATION_WORKFLOW_NAME;
+  const name = workflow.name.trim();
+  return name === STATION_WORKFLOW_NAME || name === UNIFIED_WORKFLOW_NAME;
+}
+
+/** A column of the unified eight-stage pipeline (stage_1 … stage_8). */
+function isStageKey(key: string): boolean {
+  return /^stage_\d+$/.test(key);
 }
 
 /**
@@ -104,6 +110,9 @@ function gateIndexesOf(rows: readonly WorkflowRow[]): Set<number> {
   const indexes = new Set<number>();
   for (let index = 1; index < rows.length; index += 1) {
     if (rows[index]?.handler?.kind !== "member") continue;
+    // A unified-pipeline stage handled by a person (人工审核) is its own stage
+    // card and carries its own review gate, not a folded legacy gate column.
+    if (isStageKey(rows[index]!.key)) continue;
     const next = rows[index + 1]?.handler;
     if (!next || next.kind === "member") continue;
     if (!rows.slice(0, index).some((row) => row.handler)) continue;
@@ -182,6 +191,24 @@ export function flowFromWorkflow(
       title: row.title,
       summary: instructionsLine(row.instructions) || "人工确认后进入后续步骤",
       afterStep: after,
+      unlocks,
+    });
+  });
+
+  // Each unified-pipeline person stage (人工审核) is also its own approval
+  // gate: approving it completes that stage and unlocks every later stage.
+  rows.forEach((row, index) => {
+    if (!isStageKey(row.key) || row.handler?.kind !== "member") return;
+    const unlocks = rows
+      .slice(index + 1)
+      .map((_, after) => stepIdByRow.get(index + 1 + after))
+      .filter((id): id is string => Boolean(id));
+    if (unlocks.length === 0) return;
+    gates.push({
+      id: `${row.key}_review`,
+      title: row.title,
+      summary: instructionsLine(row.instructions) || "人工审核通过后进入后续步骤",
+      afterStep: row.key,
       unlocks,
     });
   });

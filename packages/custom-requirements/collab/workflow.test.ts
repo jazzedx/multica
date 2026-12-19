@@ -374,6 +374,75 @@ describe("squadRoleOf", () => {
   });
 });
 
+describe("unified eight-stage workflow", () => {
+  const UNIFIED_NAMES = {
+    stage_1: "需求澄清/拆分(UED按需)",
+    stage_2: "开发方案设计",
+    stage_3: "开发/单元测试",
+    stage_4: "业务测试",
+    stage_5: "产物汇总（测试截图/修改文件清单/遗留问题）",
+    stage_6: "人工审核",
+    stage_7: "合并/上线",
+    stage_8: "复盘(知识沉淀)",
+  } as const;
+
+  function eightStageWorkflow(): IssueWorkflow {
+    return workflow({
+      name: "统一研发流水线",
+      steps: [
+        step("stage_1", { type: "agent", id: "agent-1" }, "需求澄清与拆分"),
+        step("stage_2", { type: "agent", id: "agent-2" }, "开发方案设计"),
+        step("stage_3", { type: "agent", id: "agent-3" }, "开发与单元测试"),
+        step("stage_4", { type: "agent", id: "agent-4" }, "业务测试"),
+        step("stage_5", { type: "agent", id: "agent-5" }, "产物汇总"),
+        step("stage_6", { type: "member", id: REQUESTER_USER }, "人工审核"),
+        step("stage_7", { type: "agent", id: "agent-7" }, "合并发布"),
+        step("stage_8", { type: "agent", id: "agent-8" }, "复盘沉淀"),
+      ],
+    });
+  }
+
+  it("以统一研发流水线名称作为工作区兜底流程", () => {
+    const unified = eightStageWorkflow();
+    expect(findCollabWorkflow([unified], null)).toBe(unified);
+  });
+
+  it("读成八个阶段卡，人工审核既是阶段卡又是门禁", () => {
+    const { config } = flowFromWorkflow(eightStageWorkflow(), UNIFIED_NAMES);
+    expect(config.steps.map((entry) => [entry.order, entry.id, entry.title])).toEqual([
+      [1, "stage_1", "需求澄清/拆分(UED按需)"],
+      [2, "stage_2", "开发方案设计"],
+      [3, "stage_3", "开发/单元测试"],
+      [4, "stage_4", "业务测试"],
+      [5, "stage_5", "产物汇总（测试截图/修改文件清单/遗留问题）"],
+      [6, "stage_6", "人工审核"],
+      [7, "stage_7", "合并/上线"],
+      [8, "stage_8", "复盘(知识沉淀)"],
+    ]);
+    expect(config.gates).toEqual([
+      {
+        id: "stage_6_review",
+        title: "人工审核",
+        summary: "人工审核",
+        afterStep: "stage_6",
+        unlocks: ["stage_7", "stage_8"],
+      },
+    ]);
+  });
+
+  it("站在人工审核上时门禁尚未通过，进入合并上线后门禁已在之前通过", () => {
+    const { config } = flowFromWorkflow(eightStageWorkflow(), UNIFIED_NAMES);
+    expect(workflowPosition(config, "stage_6")).toEqual({
+      currentStep: "stage_6",
+      approvedGates: [],
+    });
+    expect(workflowPosition(config, "stage_7")).toEqual({
+      currentStep: "stage_7",
+      approvedGates: ["stage_6_review"],
+    });
+  });
+});
+
 describe("isPermissionDenied", () => {
   it("只把 403 当作权限不足，其余错误走通用失败状态", () => {
     expect(isPermissionDenied(Object.assign(new Error("forbidden"), { status: 403 }))).toBe(true);

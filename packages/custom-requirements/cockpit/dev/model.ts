@@ -76,10 +76,15 @@ export function groupDeliveryRequirements(
  * The delivery gate the requirement is waiting on, derived from its workflow
  * column. Released, retro-done and terminated requirements have none.
  */
-export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId | null {
+export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId | string | null {
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
+  // Unified eight-stage pipeline has one person gate: 人工审核 (stage_6).
+  if (statusKey.startsWith("stage_")) {
+    if (statusKey === "stage_5" || statusKey === "stage_6") return "stage_6_review";
+    return null;
+  }
   if (statusKey === "gate_9") return "gate_9";
   if (
     statusKey === "gate_8" ||
@@ -110,14 +115,15 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   return null;
 }
 
-export function devGateTitle(gateId: DevGateId): string {
-  return DEV_GATE_TITLES[gateId];
+export function devGateTitle(gateId: DevGateId | string): string {
+  if (gateId === "stage_6_review") return "人工审核";
+  return DEV_GATE_TITLES[gateId as DevGateId];
 }
 
 export interface DevPendingGateItem {
   requirementId: string;
   requirementTitle: string;
-  gateId: DevGateId;
+  gateId: DevGateId | string;
   gateTitle: string;
 }
 

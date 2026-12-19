@@ -57,6 +57,12 @@ export function projectRequirements(
 }
 
 const DEV_STATUS_KEYS = new Set([
+  // Unified eight-stage pipeline: from 开发/单元测试 through 人工审核.
+  "stage_3",
+  "stage_4",
+  "stage_5",
+  "stage_6",
+  "stage_6_review",
   "station_6",
   "gate_6",
   "station_7",
@@ -75,6 +81,7 @@ const DEV_STATUS_KEYS = new Set([
 ]);
 
 const ANALYSIS_STATUS_KEYS = new Set([
+  "stage_2",
   "dev_baseline",
   "station_2",
   "gate_2",
@@ -87,6 +94,7 @@ const ANALYSIS_STATUS_KEYS = new Set([
 ]);
 
 const CANDIDATE_STATUS_KEYS = new Set([
+  "stage_1",
   "backlog",
   "todo",
   "blocked",
@@ -95,11 +103,14 @@ const CANDIDATE_STATUS_KEYS = new Set([
 ]);
 
 const RELEASED_STATUS_KEYS = new Set([
+  "stage_7",
   "released",
   "dev_release",
   "dev_released",
   "dev_acceptance",
 ]);
+
+const RETRO_DONE_STATUS_KEYS = new Set(["stage_8"]);
 
 const TERMINATED_NAME = /终止|取消/;
 const RELEASED_NAME = /已发布/;
@@ -115,7 +126,7 @@ export function requirementLifecycleState(
   if (statusKey === "cancelled" || requirement.group === "terminal" || TERMINATED_NAME.test(status)) {
     return "terminated";
   }
-  if (statusKey === "archived") return "retro_done";
+  if (statusKey === "archived" || RETRO_DONE_STATUS_KEYS.has(statusKey)) return "retro_done";
   if (RELEASED_STATUS_KEYS.has(statusKey) || RELEASED_NAME.test(status)) return "released";
   if (requirement.requirementType === "轻量") return "in_dev";
   if (DEV_STATUS_KEYS.has(statusKey)) return "in_dev";

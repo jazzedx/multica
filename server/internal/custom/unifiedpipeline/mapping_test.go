@@ -6,35 +6,36 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
-// TestLegacyStatusMappingIsLocked fixes every retired status key to the unified
-// column it lands on. The expectations are literals: changing a column key or
-// re-pointing an old status must be a deliberate edit to this table.
+// TestLegacyStatusMappingIsLocked fixes every retired status key to the new
+// eight-stage column it lands on. The expectations are literals: changing a
+// column key or re-pointing an old status must be a deliberate edit here.
 func TestLegacyStatusMappingIsLocked(t *testing.T) {
 	want := map[string]string{
-		// Nine-station keys are shared with the unified workflow.
-		"station_1": "station_1", "gate_1": "gate_1",
-		"station_2": "station_2", "gate_2": "gate_2",
-		"station_3": "station_3", "gate_3": "gate_3",
-		"station_4": "station_4", "gate_4": "gate_4",
-		"station_5": "station_5", "gate_5": "gate_5",
-		"station_6": "station_6", "gate_6": "gate_6",
-		"station_7": "station_7", "gate_7": "gate_7",
-		"station_8": "station_8", "gate_8": "gate_8",
-		"station_9": "station_9", "gate_9": "gate_9",
-		"released": "released",
+		// Previous unified 22-column pipeline folded into eight stages.
+		"station_1": "stage_1", "gate_1": "stage_1",
+		"station_2": "stage_1", "gate_2": "stage_1",
+		"station_3": "stage_1", "gate_3": "stage_1",
+		"station_4": "stage_1", "gate_4": "stage_1",
+		"station_5": "stage_2", "gate_5": "stage_2",
+		"station_6": "stage_1", "gate_6": "stage_1",
+		"station_7": "stage_3", "gate_7": "stage_3",
+		"station_8": "stage_4", "gate_8": "stage_4",
+		"station_9": "stage_7", "gate_9": "stage_7",
+		"released":        "stage_7",
+		"archive_summary": "stage_5",
+		"archive_confirm": "stage_6",
+		"archived":        "stage_8",
 
-		// Five-stage detail folds into the four-block chain in flow order:
-		// human gates keep their gate role, agent work keeps its stage role,
-		// and the old terminal enters the new knowledge-capture block.
-		"dev_baseline":      "gate_6",
-		"dev_build":         "station_7",
-		"dev_gate_design":   "gate_7",
-		"dev_verify":        "station_8",
-		"dev_gate_evidence": "gate_8",
-		"dev_candidate":     "station_9",
-		"dev_acceptance":    "gate_9",
-		"dev_release":       "released",
-		"dev_released":      "archive_summary",
+		// Retired five-stage AI development pipeline.
+		"dev_baseline":      "stage_1",
+		"dev_build":         "stage_3",
+		"dev_gate_design":   "stage_2",
+		"dev_verify":        "stage_4",
+		"dev_gate_evidence": "stage_4",
+		"dev_candidate":     "stage_7",
+		"dev_acceptance":    "stage_7",
+		"dev_release":       "stage_7",
+		"dev_released":      "stage_5",
 	}
 
 	if len(legacyStatusToUnified) != len(want) {
@@ -66,8 +67,8 @@ func TestPlanMigrationMovesOnlyLegacyIssues(t *testing.T) {
 		{ID: newUUID(), Status: "gate_9", ProjectID: legacyA},
 		{ID: newUUID(), Status: "dev_baseline", ProjectID: legacyB, ParentIssueID: parent},
 		{ID: newUUID(), Status: "dev_released", ProjectID: legacyB},
-		{ID: newUUID(), Status: "station_7", ProjectID: unified}, // already migrated
-		{ID: newUUID(), Status: "todo", ProjectID: legacyA},      // unrelated status
+		{ID: newUUID(), Status: "stage_3", ProjectID: unified}, // already migrated
+		{ID: newUUID(), Status: "todo", ProjectID: legacyA},    // unrelated status
 	}
 
 	updates := planMigration(issues, unified)
@@ -82,18 +83,28 @@ func TestPlanMigrationMovesOnlyLegacyIssues(t *testing.T) {
 			t.Errorf("update %d project = %v, want the unified project", i, updates[i].ProjectID)
 		}
 	}
-	// Shared nine-station keys need no status write; five-stage keys do.
-	if updates[0].Status.Valid {
-		t.Errorf("station_1 status should stay untouched, got %q", updates[0].Status.String)
+	if !updates[0].Status.Valid || updates[0].Status.String != "stage_1" {
+		t.Errorf("station_1 status = %q (valid=%v), want stage_1", updates[0].Status.String, updates[0].Status.Valid)
 	}
-	if updates[1].Status.Valid {
-		t.Errorf("gate_9 status should stay untouched, got %q", updates[1].Status.String)
+	if !updates[1].Status.Valid || updates[1].Status.String != "stage_7" {
+		t.Errorf("gate_9 status = %q (valid=%v), want stage_7", updates[1].Status.String, updates[1].Status.Valid)
 	}
-	if !updates[2].Status.Valid || updates[2].Status.String != "gate_6" {
-		t.Errorf("dev_baseline status = %q (valid=%v), want gate_6", updates[2].Status.String, updates[2].Status.Valid)
+	if !updates[2].Status.Valid || updates[2].Status.String != "stage_1" {
+		t.Errorf("dev_baseline status = %q (valid=%v), want stage_1", updates[2].Status.String, updates[2].Status.Valid)
 	}
-	if !updates[3].Status.Valid || updates[3].Status.String != "archive_summary" {
-		t.Errorf("dev_released status = %q (valid=%v), want archive_summary", updates[3].Status.String, updates[3].Status.Valid)
+	if !updates[3].Status.Valid || updates[3].Status.String != "stage_5" {
+		t.Errorf("dev_released status = %q (valid=%v), want stage_5", updates[3].Status.String, updates[3].Status.Valid)
+	}
+}
+
+func TestPlanStatusUpgradeRewritesOldUnifiedKeysOnly(t *testing.T) {
+	updates := planStatusUpgrade([]migrationIssue{
+		{ID: newUUID(), Status: "archive_summary"},
+		{ID: newUUID(), Status: "stage_3"},
+		{ID: newUUID(), Status: "todo"},
+	})
+	if len(updates) != 1 || updates[0].Status.String != "stage_5" || !updates[0].Status.Valid {
+		t.Fatalf("planStatusUpgrade = %+v, want one stage_5 write", updates)
 	}
 }
 

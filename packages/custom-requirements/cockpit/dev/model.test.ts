@@ -8,6 +8,7 @@ import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
   deliveryBucketOf,
+  devGateTitle,
   devOverview,
   directInputPayload,
   groupDeliveryRequirements,
@@ -99,6 +100,21 @@ describe("dev workbench delivery slices", () => {
     expect(pendingDevGateFor(req({ statusKey: "station_9" }))).toBe("gate_9");
     expect(pendingDevGateFor(req({ statusKey: "released" }))).toBeNull();
     expect(pendingDevGateFor(req({ statusKey: "archived" }))).toBeNull();
+  });
+
+  it("maps the unified eight-stage keys onto delivery buckets and the 人工审核 gate", () => {
+    expect(deliveryBucketOf(req({ statusKey: "stage_1" }))).toBeNull();
+    expect(deliveryBucketOf(req({ statusKey: "stage_2" }))).toBeNull();
+    expect(deliveryBucketOf(req({ statusKey: "stage_3" }))).toBe("in_dev");
+    expect(deliveryBucketOf(req({ statusKey: "stage_6" }))).toBe("in_dev");
+    expect(deliveryBucketOf(req({ statusKey: "stage_7" }))).toBe("released");
+    expect(deliveryBucketOf(req({ statusKey: "stage_8" }))).toBe("retro_done");
+
+    expect(pendingDevGateFor(req({ statusKey: "stage_5" }))).toBe("stage_6_review");
+    expect(pendingDevGateFor(req({ statusKey: "stage_6" }))).toBe("stage_6_review");
+    expect(devGateTitle("stage_6_review")).toBe("人工审核");
+    expect(pendingDevGateFor(req({ statusKey: "stage_7" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "stage_8" }))).toBeNull();
   });
 });
 

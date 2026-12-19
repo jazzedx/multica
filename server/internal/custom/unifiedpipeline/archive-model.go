@@ -19,7 +19,7 @@ var archiveGateColumns = []struct{ Key, Name string }{
 	{"gate_7", "G7 提测确认"},
 	{"gate_8", "G8 验收确认"},
 	{"gate_9", "G9 发布确认"},
-	{ArchiveConfirmKey, "归档确认"},
+	{"archive_confirm", "归档确认"},
 }
 
 // Display names of the unified workflow's stage columns.
@@ -33,7 +33,14 @@ var archiveStageLabels = map[string]string{
 	"station_7":       "开发",
 	"station_8":       "测试联调",
 	"station_9":       "发布复盘",
-	ArchiveSummaryKey: "产物汇总",
+	ArchiveSummaryKey: "产物汇总（测试截图/修改文件清单/遗留问题）",
+	"stage_1":         "需求澄清/拆分(UED按需)",
+	"stage_2":         "开发方案设计",
+	"stage_3":         "开发/单元测试",
+	"stage_4":         "业务测试",
+	"stage_6":         "人工审核",
+	"stage_7":         "合并/上线",
+	"stage_8":         "复盘(知识沉淀)",
 }
 
 // ArchiveIssue is the smallest projection of an issue the archive doc needs.
@@ -66,12 +73,12 @@ type StepArtifact struct {
 
 // ArchiveDocInput is everything the archive doc is built from.
 type ArchiveDocInput struct {
-	Tree              ArchiveRequirementTree
-	Artifacts         []StepArtifact
-	ApprovedGates     []string
-	PRDContent        string
-	BusinessNotes     []string
-	EngineeringRules  []string
+	Tree             ArchiveRequirementTree
+	Artifacts        []StepArtifact
+	ApprovedGates    []string
+	PRDContent       string
+	BusinessNotes    []string
+	EngineeringRules []string
 }
 
 // Explicit dual-confirmation marker keys; G8/G9 and archive_confirm remain compatible signals.

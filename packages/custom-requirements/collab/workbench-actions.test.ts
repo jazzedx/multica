@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createDefaultFlow } from "./template";
 import { withScopeGate } from "./scope";
 import { projectCollabGraph } from "./projection";
+import { flowFromWorkflow } from "./workflow";
 import { primaryActionFor, type PrimaryActionInput } from "./workbench-actions";
 import type { FlowConfig, RunFacts, RunTaskFact } from "./contract";
 import type { Gatekeeper } from "./materials";
@@ -322,5 +323,50 @@ describe("primaryActionFor", () => {
       ),
     );
     expect(action?.buttons[0]).toMatchObject({ busy: true, disabled: true, busyLabel: "派发中…" });
+  });
+
+  it("八阶段流水线站在人工审核时给出通过和退回门禁操作", () => {
+    const names = {
+      stage_1: "需求澄清/拆分(UED按需)",
+      stage_2: "开发方案设计",
+      stage_3: "开发/单元测试",
+      stage_4: "业务测试",
+      stage_5: "产物汇总（测试截图/修改文件清单/遗留问题）",
+      stage_6: "人工审核",
+      stage_7: "合并/上线",
+      stage_8: "复盘(知识沉淀)",
+    };
+    const workflow = {
+      id: "wf-unified",
+      workspace_id: "ws-1",
+      name: "统一研发流水线",
+      description: "",
+      is_default: false,
+      owner_id: "user-1",
+      steps: [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
+        status_key: `stage_${number}`,
+        handler:
+          number === 6
+            ? { type: "member", id: "user-u1" }
+            : { type: "agent", id: `a-${number}` },
+        instructions: `${names[`stage_${number}` as keyof typeof names]}说明`,
+      })),
+      project_ids: ["p1"],
+      created_at: "2026-12-19T00:00:00Z",
+      updated_at: "2026-12-19T00:00:00Z",
+    };
+    const config = flowFromWorkflow(workflow as never, names).config;
+    const action = primaryActionFor(
+      inputOf(config, { currentStep: "stage_6" }, { gatekeeper }),
+    );
+    expect(action).toMatchObject({
+      heading: "第 6 步 · 人工审核",
+      stepId: "stage_6",
+      gateId: "stage_6_review",
+      buttons: [
+        { key: "approve", label: "通过并进入下一步" },
+        { key: "return", label: "退回修改" },
+      ],
+    });
   });
 });

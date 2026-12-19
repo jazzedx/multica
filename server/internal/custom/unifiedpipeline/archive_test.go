@@ -377,7 +377,7 @@ func TestArchiveOnTerminalTargetsProjectKnowledgeBase(t *testing.T) {
 	if store.createdFolders[2].Title != "04 复盘归档" {
 		t.Fatalf("archive folder = %q", store.createdFolders[2].Title)
 	}
-	if len(store.createdDocs) != 1 || store.createdDocs[0].FolderID != store.createdFolders[2].ID {
+	if len(store.createdDocs) != 1 || store.createdDocs[0].FolderID != store.folders[2].ID {
 		t.Fatalf("archive doc not filed into 04 复盘归档: %+v", store.createdDocs)
 	}
 }

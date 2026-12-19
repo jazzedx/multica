@@ -23,15 +23,16 @@ func newUUID() pgtype.UUID {
 // rows Ensure reads and writes, mints ids the way the database does, and
 // enforces the uniqueness rules seeding can trip over.
 type fakeStore struct {
-	statuses    []db.IssueStatus
-	agents      []db.Agent
-	squads      []db.Squad
-	workflows   []db.IssueWorkflow
-	projects    []db.Project
-	issues      []migrationIssue
-	issueWrites int
-	locks       int
-	failOn      string
+	statuses       []db.IssueStatus
+	agents         []db.Agent
+	squads         []db.Squad
+	workflows      []db.IssueWorkflow
+	projects       []db.Project
+	issues         []migrationIssue
+	issueWrites    int
+	workflowWrites int
+	locks          int
+	failOn         string
 }
 
 func (f *fakeStore) fail(method string) error {
@@ -168,6 +169,24 @@ func (f *fakeStore) CreateIssueWorkflow(_ context.Context, arg db.CreateIssueWor
 	return created, nil
 }
 
+func (f *fakeStore) UpdateIssueWorkflow(_ context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error) {
+	if err := f.fail("UpdateIssueWorkflow"); err != nil {
+		return db.IssueWorkflow{}, err
+	}
+	for i := range f.workflows {
+		if f.workflows[i].ID != arg.ID {
+			continue
+		}
+		f.workflowWrites++
+		f.workflows[i].Name = arg.Name
+		f.workflows[i].Description = arg.Description
+		f.workflows[i].InitialStatusKey = arg.InitialStatusKey
+		f.workflows[i].Steps = arg.Steps
+		return f.workflows[i], nil
+	}
+	return db.IssueWorkflow{}, errors.New("workflow not found")
+}
+
 func (f *fakeStore) ListProjects(_ context.Context, _ db.ListProjectsParams) ([]db.Project, error) {
 	if err := f.fail("ListProjects"); err != nil {
 		return nil, err
@@ -261,24 +280,11 @@ func decodeSteps(t *testing.T, raw []byte) []workflowStep {
 	return steps
 }
 
-// wantKeys is the locked final column sequence. It is an independent literal,
-// not derived from the declaration, so an accidental reorder or a dropped gate
-// fails the test. Nine stations alternate with nine gates, then the released
-// terminal closes the pipeline's first three blocks; the archive block appends
-// a summary, a human confirm gate and an agent terminal so the gate reads as a
-// gate and the declaration passes pipeline.Validate.
+// wantKeys is the locked final column sequence: the eight stages of the
+// unified pipeline in flow order.
 var wantKeys = []string{
-	"station_1", "gate_1",
-	"station_2", "gate_2",
-	"station_3", "gate_3",
-	"station_4", "gate_4",
-	"station_5", "gate_5",
-	"station_6", "gate_6",
-	"station_7", "gate_7",
-	"station_8", "gate_8",
-	"station_9", "gate_9",
-	"released",
-	"archive_summary", "archive_confirm", "archived",
+	"stage_1", "stage_2", "stage_3", "stage_4",
+	"stage_5", "stage_6", "stage_7", "stage_8",
 }
 
 func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
@@ -291,8 +297,8 @@ func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
 	if len(store.statuses) != len(wantKeys) {
 		t.Fatalf("seeded %d statuses, want %d", len(store.statuses), len(wantKeys))
 	}
-	if len(store.agents) != 10 {
-		t.Fatalf("seeded %d agents, want 10", len(store.agents))
+	if len(store.agents) != 6 {
+		t.Fatalf("seeded %d agents, want 6", len(store.agents))
 	}
 	if len(store.workflows) != 1 {
 		t.Fatalf("seeded %d workflows, want 1", len(store.workflows))
@@ -332,39 +338,14 @@ func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
 		if strings.TrimSpace(step.Instructions) == "" {
 			t.Fatalf("step %s carries no instruction", step.StatusKey)
 		}
-		switch {
-		case strings.HasPrefix(want, "station_"), want == "released", want == "archive_summary", want == "archived":
-			if step.Handler.Type != handlerTypeAgent || !agentIDs[step.Handler.ID] {
-				t.Fatalf("step %d (%s) is not handled by a seeded agent", index, step.StatusKey)
-			}
-		case strings.HasPrefix(want, "gate_"), want == "archive_confirm":
+		switch want {
+		case "stage_6":
 			if step.Handler.Type != handlerTypeMember {
 				t.Fatalf("step %d (%s) is not a person gate", index, step.StatusKey)
 			}
-			if index+1 >= len(steps) || steps[index+1].Handler.Type != handlerTypeAgent {
-				t.Fatalf("gate %s is not followed by an agent column", step.StatusKey)
-			}
-		}
-	}
-
-	// Four blocks are covered: research stations 1-6, dev stations 7-8,
-	// release station 9 + released, and the three archive columns.
-	for _, block := range [][]string{
-		{"station_1", "gate_1", "station_6", "gate_6"},
-		{"station_7", "gate_7", "station_8", "gate_8"},
-		{"station_9", "gate_9", "released"},
-		{"archive_summary", "archive_confirm", "archived"},
-	} {
-		for _, key := range block {
-			found := false
-			for _, step := range steps {
-				if step.StatusKey == key {
-					found = true
-					break
-				}
-			}
-			if !found {
-				t.Fatalf("column %s of a stage block is missing from the workflow", key)
+		default:
+			if step.Handler.Type != handlerTypeAgent || !agentIDs[step.Handler.ID] {
+				t.Fatalf("step %d (%s) is not handled by a seeded agent", index, step.StatusKey)
 			}
 		}
 	}
@@ -389,7 +370,7 @@ func TestEnsureKeepsWhatTheWorkspaceAlreadyHas(t *testing.T) {
 	if err := Ensure(context.Background(), store, workspaceID, ownerID); err != nil {
 		t.Fatalf("second Ensure: %v", err)
 	}
-	if len(store.statuses) != len(wantKeys) || len(store.agents) != 10 || len(store.workflows) != 1 || len(store.projects) != 1 {
+	if len(store.statuses) != len(wantKeys) || len(store.agents) != 6 || len(store.workflows) != 1 || len(store.projects) != 1 {
 		t.Fatalf("second pass changed the workspace: %d statuses, %d agents, %d workflows, %d projects",
 			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
 	}
@@ -418,7 +399,7 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 		ID:          newUUID(),
 		WorkspaceID: newUUID(),
 		Key:         "own_dev",
-		Name:        "开发",
+		Name:        "开发/单元测试",
 		Category:    statusCategoryStarted,
 		Color:       "#000000",
 	}
@@ -429,7 +410,7 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 	if err == nil {
 		t.Fatal("Ensure seeded a workflow whose station has no status of its own")
 	}
-	for _, want := range []string{pipeline.UUIDText(workspaceID), "开发", "station_7"} {
+	for _, want := range []string{pipeline.UUIDText(workspaceID), "开发/单元测试", "stage_3"} {
 		if !strings.Contains(err.Error(), want) {
 			t.Fatalf("error %q does not name %q", err, want)
 		}
@@ -438,7 +419,7 @@ func TestEnsureRefusesAStatusNameTheWorkspaceAlreadyUses(t *testing.T) {
 		t.Fatalf("the refused pass wrote rows: %d statuses, %d agents, %d workflows, %d projects",
 			len(store.statuses), len(store.agents), len(store.workflows), len(store.projects))
 	}
-	if store.statuses[0].Key != "own_dev" || store.statuses[0].Name != "开发" {
+	if store.statuses[0].Key != "own_dev" || store.statuses[0].Name != "开发/单元测试" {
 		t.Fatalf("member's status was changed: %+v", store.statuses[0])
 	}
 }
@@ -466,6 +447,68 @@ func TestEnsureFailsOnAStoreError(t *testing.T) {
 	}
 }
 
+func TestUpgradeRewritesAnExistingUnifiedWorkflowToEightStages(t *testing.T) {
+	workspaceID, ownerID := newUUID(), newUUID()
+	oldSteps, err := json.Marshal([]workflowStep{
+		{StatusKey: "station_1", Handler: pipeline.StoredHandler{Type: handlerTypeAgent, ID: uuidText(newUUID())}, Instructions: "旧调研"},
+		{StatusKey: "gate_1", Handler: pipeline.StoredHandler{Type: handlerTypeMember, ID: uuidText(ownerID)}, Instructions: "旧门禁"},
+	})
+	if err != nil {
+		t.Fatalf("marshal old steps: %v", err)
+	}
+	existing := db.IssueWorkflow{
+		ID:               newUUID(),
+		WorkspaceID:      workspaceID,
+		Name:             WorkflowName,
+		Description:      "old description",
+		InitialStatusKey: "station_1",
+		Steps:            oldSteps,
+	}
+	store := &fakeStore{
+		workflows: []db.IssueWorkflow{existing},
+		statuses: []db.IssueStatus{
+			{ID: newUUID(), WorkspaceID: workspaceID, Key: "station_1", Name: "需求调研"},
+			{ID: newUUID(), WorkspaceID: workspaceID, Key: "gate_1", Name: "G1 材料确认"},
+		},
+	}
+
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("Upgrade: %v", err)
+	}
+	if len(store.workflows) != 1 || store.workflows[0].ID != existing.ID {
+		t.Fatalf("workflow id changed or duplicated: %+v", store.workflows)
+	}
+	upgraded := store.workflows[0]
+	if upgraded.InitialStatusKey != InitialStatusKey {
+		t.Fatalf("initial status = %q, want %q", upgraded.InitialStatusKey, InitialStatusKey)
+	}
+	steps := decodeSteps(t, upgraded.Steps)
+	if len(steps) != len(wantKeys) {
+		t.Fatalf("upgraded workflow holds %d steps, want %d", len(steps), len(wantKeys))
+	}
+	for i, want := range wantKeys {
+		if steps[i].StatusKey != want {
+			t.Fatalf("upgraded step %d = %s, want %s", i, steps[i].StatusKey, want)
+		}
+	}
+	foundReviewGate := false
+	for _, row := range store.statuses {
+		if row.Key == "stage_6" && row.Name == "人工审核" {
+			foundReviewGate = true
+		}
+	}
+	if !foundReviewGate {
+		t.Fatal("upgrade did not seed the 人工审核 status")
+	}
+	writes := store.workflowWrites
+	if err := Upgrade(context.Background(), store, workspaceID, ownerID); err != nil {
+		t.Fatalf("second Upgrade: %v", err)
+	}
+	if store.workflowWrites != writes {
+		t.Fatalf("second Upgrade rewrote the workflow again: %d -> %d", writes, store.workflowWrites)
+	}
+}
+
 func TestStationNamesFitTheCatalog(t *testing.T) {
 	// The status catalog caps a name at 64 characters and a description at 256,
 	// and the agent roster caps a description at 255. A seed that overflows one
@@ -481,12 +524,12 @@ func TestStationNamesFitTheCatalog(t *testing.T) {
 			t.Fatalf("status %q instructions are too long", column.Key)
 		}
 	}
-	for _, station := range stationSeeds {
-		if len([]rune(station.Brief)) > 255 {
-			t.Fatalf("agent %q description is too long", station.Agent)
+	for _, stage := range stageSeeds {
+		if stage.Human {
+			continue
 		}
-		if strings.TrimSpace(station.Work) == "" || strings.TrimSpace(station.GateCheck) == "" {
-			t.Fatalf("station %d has an empty handoff", station.Number)
+		if len([]rune(stage.Brief)) > 255 {
+			t.Fatalf("agent %q description is too long", stage.Agent)
 		}
 	}
 }

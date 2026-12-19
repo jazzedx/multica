@@ -13,6 +13,7 @@ import {
   type RunStatus,
   type RunTaskFact,
 } from "./index";
+import { flowFromWorkflow } from "./workflow";
 
 const LEADER_ID = "agent-leader";
 
@@ -331,6 +332,72 @@ describe("projectCollabGraph", () => {
       ["released", 8],
     ]);
   });
+
+describe("unified eight-stage station cards", () => {
+  const names = {
+    stage_1: "需求澄清/拆分(UED按需)",
+    stage_2: "开发方案设计",
+    stage_3: "开发/单元测试",
+    stage_4: "业务测试",
+    stage_5: "产物汇总（测试截图/修改文件清单/遗留问题）",
+    stage_6: "人工审核",
+    stage_7: "合并/上线",
+    stage_8: "复盘(知识沉淀)",
+  };
+  const workflow = {
+    id: "wf-unified",
+    workspace_id: "ws-1",
+    name: "统一研发流水线",
+    description: "",
+    is_default: false,
+    owner_id: "user-1",
+    steps: [1, 2, 3, 4, 5, 6, 7, 8].map((number) => ({
+      status_key: `stage_${number}`,
+      handler:
+        number === 6
+          ? { type: "member", id: "user-requester" }
+          : { type: "agent", id: `agent-${number}` },
+      instructions: `${names[`stage_${number}` as keyof typeof names]}说明`,
+    })),
+    project_ids: ["p1"],
+    created_at: "2026-12-19T00:00:00Z",
+    updated_at: "2026-12-19T00:00:00Z",
+  };
+  const config = flowFromWorkflow(workflow as never, names).config;
+
+  it("渲染严格八个阶段卡，编号 1 到 8 且不折叠旧分析分组", () => {
+    const cards = stationCards(config, projectCollabGraph(snapshot({ config, facts: { ...snapshot().facts, currentStep: "stage_1" } })));
+    expect(cards.map((card) => [card.index, card.title])).toEqual([
+      [1, "需求澄清/拆分(UED按需)"],
+      [2, "开发方案设计"],
+      [3, "开发/单元测试"],
+      [4, "业务测试"],
+      [5, "产物汇总（测试截图/修改文件清单/遗留问题）"],
+      [6, "人工审核"],
+      [7, "合并/上线"],
+      [8, "复盘(知识沉淀)"],
+    ]);
+    expect(cards.every((card) => card.analysis === false)).toBe(true);
+    expect(cards.map((card) => card.gateId)).toEqual([
+      null, null, null, null, null, "stage_6_review", null, null,
+    ]);
+  });
+
+  it("到达人工审核时卡片等待人工确认，通过后完成并解锁后续阶段", () => {
+    const pending = snapshot({ config, facts: { ...snapshot().facts, currentStep: "stage_6" } });
+    const pendingCards = stationCards(config, projectCollabGraph(pending));
+    expect(pendingCards[5]).toMatchObject({ stepId: "stage_6", status: "waiting_human", gateReady: true });
+    expect(pendingCards[6]).toMatchObject({ stepId: "stage_7", status: "not_started" });
+
+    const approved = snapshot({
+      config,
+      facts: { ...snapshot().facts, currentStep: "stage_6", approvedGates: ["stage_6_review"] },
+    });
+    const approvedCards = stationCards(config, projectCollabGraph(approved));
+    expect(approvedCards[5]).toMatchObject({ status: "completed", gateReady: false });
+    expect(approvedCards[6]?.status).toBe("not_started");
+  });
+});
 
   it("gives every node and edge a unique id", () => {
     const facts = {

@@ -60,6 +60,7 @@ SELECT w.id,
 // migration needs. Both db.Queries and the in-memory test store satisfy it.
 type backfillStore interface {
 	Store
+	UpdateIssueWorkflow(ctx context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error)
 	ListIssues(ctx context.Context, arg db.ListIssuesParams) ([]db.ListIssuesRow, error)
 	UpdateIssue(ctx context.Context, arg db.UpdateIssueParams) (db.Issue, error)
 }
@@ -138,7 +139,7 @@ func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
 // Statuses and parent links are carried over by the plan; only status and
 // project are written, so no issue tree relationship can be lost.
 func migrateWorkspace(ctx context.Context, q backfillStore, t target) (int, error) {
-	if err := Ensure(ctx, q, t.WorkspaceID, t.OwnerID); err != nil {
+	if err := Upgrade(ctx, q, t.WorkspaceID, t.OwnerID); err != nil {
 		return 0, err
 	}
 
@@ -240,7 +241,53 @@ func migrateWorkspace(ctx context.Context, q backfillStore, t target) (int, erro
 			return 0, fmt.Errorf("move issue %s: %w", uuidText(update.ID), err)
 		}
 	}
+	if err := upgradeUnifiedIssueStatuses(ctx, q, t.WorkspaceID, unifiedProjectID); err != nil {
+		return 0, err
+	}
 	return len(updates), nil
+}
+
+// upgradeUnifiedIssueStatuses rewrites issues already in the unified project
+// from previous pipeline keys onto the current eight-stage keys. It runs after
+// the legacy project moves and is a no-op once every issue is on a stage key.
+func upgradeUnifiedIssueStatuses(
+	ctx context.Context,
+	q backfillStore,
+	workspaceID, unifiedProjectID pgtype.UUID,
+) error {
+	var issues []migrationIssue
+	for offset := int32(0); ; {
+		rows, err := q.ListIssues(ctx, db.ListIssuesParams{
+			WorkspaceID: workspaceID,
+			ProjectID:   unifiedProjectID,
+			Limit:       issuePageSize,
+			Offset:      offset,
+		})
+		if err != nil {
+			return fmt.Errorf("list unified issues: %w", err)
+		}
+		for _, row := range rows {
+			issues = append(issues, migrationIssue{
+				ID:            row.ID,
+				Status:        row.Status,
+				ProjectID:     row.ProjectID,
+				ParentIssueID: row.ParentIssueID,
+			})
+		}
+		if len(rows) < issuePageSize {
+			break
+		}
+		offset += issuePageSize
+	}
+	for _, update := range planStatusUpgrade(issues) {
+		if _, err := q.UpdateIssue(ctx, db.UpdateIssueParams{
+			ID:     update.ID,
+			Status: update.Status,
+		}); err != nil {
+			return fmt.Errorf("upgrade issue status %s: %w", uuidText(update.ID), err)
+		}
+	}
+	return nil
 }
 
 // samePipelineName compares names the way the seeding engine does, so a

@@ -545,7 +545,7 @@ function DeliveryZone({
                     <td className="whitespace-nowrap px-3 py-2">{DEV_COPY.typeLabels[row.requirementType ?? "标准"]}</td>
                     <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
                     <td className="whitespace-nowrap px-3 py-2">
-                      {gateId ? DEV_GATE_TITLES[gateId] : DEV_COPY.dash}
+                      {gateId ? devGateTitle(gateId) : DEV_COPY.dash}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       {evidence.items.length}

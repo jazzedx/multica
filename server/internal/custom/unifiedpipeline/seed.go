@@ -1,18 +1,17 @@
 // Package unifiedpipeline seeds the one full-chain R&D pipeline every new
-// workspace opens onto: a single IssueWorkflow that runs from customer research
-// through knowledge capture. It reuses the nine-station base — agent station
-// alternating with person gate, G1-G9 human gates — and appends an archive
-// block, so the whole chain is one status spine for a root requirement issue.
+// workspace opens onto: a single IssueWorkflow that runs from requirement
+// clarification to retrospective knowledge capture over eight stages.
 //
-// The four stage blocks the UI folds into are groups of this workflow's column
-// keys, not separate workflows; this package owns the columns that make those
-// groups possible. Seeding is data: a declaration is built here and handed to
+// Seeding is data: a declaration is built here and handed to
 // server/internal/custom/pipeline, which validates it and writes it without
-// overwriting anything a workspace already has.
+// overwriting anything a workspace already has. Upgrade rewrites an existing
+// unified workflow to this eight-stage declaration in place so existing
+// workspaces and their project bindings are migrated by the backfill command.
 package unifiedpipeline
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -29,26 +28,25 @@ const (
 	// WorkflowName is the pipeline's name as a person reads it in the UI.
 	WorkflowName = "统一研发流水线"
 	// WorkflowDescription is the one line the workflow list shows.
-	WorkflowDescription = "从客户调研到知识沉淀的全链路研发流水线：智能体产出、人工门禁放行、发布后归档沉淀"
+	WorkflowDescription = "从需求澄清/拆分到复盘沉淀的八阶段研发流水线：智能体产出、人工审核把关、产物汇总上线"
 	// ProjectTitle is the project the workflow is bound to. New issues filed
 	// under it run the pipeline.
 	ProjectTitle = "统一研发流水线"
 	// ProjectDescription explains what the project is for.
-	ProjectDescription = "统一研发流水线的落地项目：根需求 issue 作为状态脊柱，按客户调研与需求、研发、上线、知识沉淀四块推进。"
+	ProjectDescription = "统一研发流水线的落地项目：根需求 issue 按八阶段推进。"
 
-	// InitialStatusKey is where an issue enters the pipeline: the first station.
-	// It matches the nine-station key so backfill maps old workspaces by key.
-	InitialStatusKey = "station_1"
-	// ReleasedStatusKey is the released terminal of the release block.
-	ReleasedStatusKey = "released"
-	// ArchiveSummaryKey is the agent column that gathers the run's artifacts.
-	ArchiveSummaryKey = "archive_summary"
-	// ArchiveConfirmKey is the human confirmation gate for the archive.
-	ArchiveConfirmKey = "archive_confirm"
-	// ArchivedStatusKey is the agent terminal after the archive gate. The
-	// trailing agent column is required: a person column that ends the pipeline
-	// fails pipeline.Validate and would not read as a gate in the workbench.
-	ArchivedStatusKey = "archived"
+	// InitialStatusKey is where an issue enters the pipeline: the first stage.
+	InitialStatusKey = "stage_1"
+	// ReleasedStatusKey is the 合并/上线 column.
+	ReleasedStatusKey = "stage_7"
+	// ArchiveSummaryKey is the 产物汇总 column.
+	ArchiveSummaryKey = "stage_5"
+	// ArchiveConfirmKey is the 人工审核 column.
+	ArchiveConfirmKey = "stage_6"
+	// ReviewGateKey is the approval gate folded behind the 人工审核 stage.
+	ReviewGateKey = "stage_6_review"
+	// ArchivedStatusKey is the terminal 复盘(知识沉淀) column.
+	ArchivedStatusKey = "stage_8"
 
 	stationColor  = "#2563eb"
 	gateColor     = "#6b7280"
@@ -64,122 +62,72 @@ const (
 	handlerTypeMember = pipeline.ExecutorMember
 )
 
-// stationSeed is one of the nine base stations and the gate that confirms it:
-// two columns, an agent station followed by a person gate. The names and keys
-// match the nine-station pipeline so agents and statuses are shared with it and
-// a backfill maps old rows by key.
-type stationSeed struct {
-	Number    int
-	Name      string
-	GateName  string
-	Agent     string
-	Brief     string
-	Work      string
-	GateCheck string
+// stageSeed is one of the eight stages of the unified pipeline. Seven stages
+// are handed to an agent; the 人工审核 stage is handed to a person and is read
+// as the workflow's one approval gate.
+type stageSeed struct {
+	Number int
+	Name   string
+	Agent  string
+	Brief  string
+	Work   string
+	Human  bool
 }
 
-// stationSeeds is the full-chain pipeline's nine-station base, in flow order.
-var stationSeeds = []stationSeed{
-	{Number: 1, Name: "需求调研", GateName: "G1 材料确认", Agent: "Researcher", Brief: "汇总竞品、访谈与问卷证据，产出调研报告草稿供人工确认", Work: "调研需求、收集一线证据，产出调研报告草稿与需求池初筛表，结论须可追溯来源。", GateCheck: "确认调研材料可信、来源完整、排除项明确。通过后放行需求拆分前的下一站。"},
-	{Number: 2, Name: "产品分析", GateName: "G2 范围确认", Agent: "ProductAnalyst", Brief: "竞品分析、方案草稿、可行性初判与优先级建议", Work: "做产品分析与可行性预判，产出方案草稿、初判清单与优先级建议，候选风险不得写成结论。", GateCheck: "确认方案可行、范围与排除项明确、优先级有依据、阻塞候选点已会商。"},
-	{Number: 3, Name: "PRD 定稿", GateName: "G3 PRD 确认", Agent: "PRDWriter", Brief: "撰写 PRD 骨架、异常流与 Given-When-Then 验收标准", Work: "撰写并定稿 PRD：核心与异常流程、逐条规则配验收标准、非功能六项齐全。", GateCheck: "确认 PRD 可冻结：规则无悬而未决、每条规则有验收标准、术语一致。"},
-	{Number: 4, Name: "UED 设计", GateName: "G4 设计确认", Agent: "Designer", Brief: "交互稿草稿与空/加载/异常/边界状态穷举", Work: "产出交互草稿与状态穷举清单，逐条对应 PRD 规则，缺失状态显式标注。", GateCheck: "确认四类状态齐全、交互与规则逐条对应、使用既有设计 token。"},
-	{Number: 5, Name: "架构与契约", GateName: "G5 契约确认", Agent: "Architect", Brief: "架构设计、版本化 API 契约、数据模型与 ADR 草稿", Work: "完成架构设计并产出可版本化接口契约草稿，附数据模型、ADR 与一致性检查。", GateCheck: "确认契约可冻结：已版本化、覆盖核心规则、字段类型一致、数据模型与契约一致。"},
-	{Number: 6, Name: "需求拆分", GateName: "G6 粒度确认", Agent: "Splitter", Brief: "按模块边界拆任务卡，标验收标准与依赖，出排期草案", Work: "拆成可独立验收的子任务并排期，每张卡带验收标准、依赖、契约引用与估算依据。", GateCheck: "确认任务可估算、依赖无环、并行项与关键路径已标、估算有依据。"},
-	{Number: 7, Name: "开发", GateName: "G7 提测确认", Agent: "Developer", Brief: "按任务卡与冻结契约实现代码与单元测试，记录自测结果", Work: "按任务卡与冻结契约开发并自测，记录实际执行的命令与结果；契约要改就回流。", GateCheck: "确认可提测：实现与契约一致、单测覆盖验收标准、自测命令实际执行并留记录。"},
-	{Number: 8, Name: "测试联调", GateName: "G8 验收确认", Agent: "Tester", Brief: "从 PRD 与契约生成测试用例并回归，比对契约一致性", Work: "执行测试与联调：用例覆盖核心规则与异常流，实际执行并记录，缺陷标注回流工位。", GateCheck: "确认验收通过：用例覆盖核心规则、脚本实际执行、契约与实现已比对、缺陷已收敛或有计划。"},
-	{Number: 9, Name: "发布复盘", GateName: "G9 发布确认", Agent: "Releaser", Brief: "核对发布检查清单，生成复盘纪要与可跟踪的改进项", Work: "核对发布检查清单并出复盘：目标达成、问题根因、可跟踪的改进项。", GateCheck: "确认可归档：清单逐项有证据、监控无未处理告警、改进项已标注回流工位与负责人建议。"},
+// stageSeeds is the full-chain pipeline's eight stages, in flow order.
+var stageSeeds = []stageSeed{
+	{Number: 1, Name: "需求澄清/拆分(UED按需)", Agent: "Clarifier", Brief: "澄清需求边界并按需协同 UED，拆分可独立交付的需求项", Work: "需求澄清与拆分：澄清范围边界、识别开放问题，按需协同 UED 产出交互稿，并拆分为可独立验收的需求项。"},
+	{Number: 2, Name: "开发方案设计", Agent: "Architect", Brief: "输出开发方案、架构/契约与数据模型设计", Work: "开发方案设计：产出架构设计、版本化接口契约、数据模型与 ADR 草案，确认方案可落地。"},
+	{Number: 3, Name: "开发/单元测试", Agent: "Developer", Brief: "按方案实现代码并补齐单元测试，记录自测结果", Work: "开发与单元测试：按已确认方案实现代码与单元测试，覆盖正常路径、边界条件与异常路径，记录实际执行的命令与结果。"},
+	{Number: 4, Name: "业务测试", Agent: "Tester", Brief: "执行业务场景测试与回归，记录缺陷与验证结果", Work: "业务测试：按需求验收标准执行业务场景测试与回归，记录测试结果与缺陷回流。"},
+	{Number: 5, Name: "产物汇总（测试截图/修改文件清单/遗留问题）", Agent: "Archivist", Brief: "汇总测试截图、修改文件清单与遗留问题", Work: "产物汇总：整理本需求的测试截图、修改文件清单与遗留问题，作为人工审核的输入。"},
+	{Number: 6, Name: "人工审核", Human: true, Work: "人工审核：核验产物汇总中的测试截图、修改文件清单与遗留问题，通过后放行合并上线，或退回修改。"},
+	{Number: 7, Name: "合并/上线", Agent: "Releaser", Brief: "合并代码并完成上线发布与验证", Work: "合并/上线：完成代码合并、上线发布与发布后验证，记录上线结果。"},
+	{Number: 8, Name: "复盘(知识沉淀)", Agent: "Archivist", Brief: "完成复盘并沉淀可复用的知识文档", Work: "复盘与知识沉淀：总结目标达成、问题根因与可跟踪的改进项，归档沉淀文档供后续复用。"},
 }
 
 // workflowStep is one stored column of a workflow, as pipeline writes it.
 type workflowStep = pipeline.StoredStep
 
-func stationKey(number int) string { return fmt.Sprintf("station_%d", number) }
-
-func gateKey(number int) string { return fmt.Sprintf("gate_%d", number) }
+func stageKey(number int) string { return fmt.Sprintf("stage_%d", number) }
 
 // declaration is the unified pipeline as data. It is the only thing this
-// package owns; pipeline validates it and writes it. The archive block ends on
-// an agent column so the archive confirmation reads as a gate and the whole
-// declaration passes pipeline.Validate.
+// package owns; pipeline validates it and writes it.
 func declaration() pipeline.Declaration {
-	columns := make([]pipeline.Column, 0, len(stationSeeds)*2+4)
-	for _, station := range stationSeeds {
-		columns = append(columns,
-			pipeline.Column{
-				Key:          stationKey(station.Number),
-				Name:         station.Name,
-				Category:     statusCategoryStarted,
-				Color:        stationColor,
-				Description:  station.Work,
-				Instructions: station.Work,
-				Executor: pipeline.Executor{
-					Kind: pipeline.ExecutorAgent,
-					Agent: pipeline.Agent{
-						Name:         station.Agent,
-						Brief:        station.Brief,
-						Instructions: agentInstructions(station),
-					},
-				},
+	columns := make([]pipeline.Column, 0, len(stageSeeds))
+	for _, stage := range stageSeeds {
+		category := statusCategoryStarted
+		color := stationColor
+		switch stage.Number {
+		case 6:
+			color = gateColor
+		case 7:
+			color = releasedColor
+		case 8:
+			category = statusCategoryDone
+			color = archiveColor
+		}
+		executor := pipeline.Executor{
+			Kind: pipeline.ExecutorAgent,
+			Agent: pipeline.Agent{
+				Name:         stage.Agent,
+				Brief:        stage.Brief,
+				Instructions: agentInstructions(stage),
 			},
-			pipeline.Column{
-				Key:          gateKey(station.Number),
-				Name:         station.GateName,
-				Category:     statusCategoryStarted,
-				Color:        gateColor,
-				Description:  station.GateCheck,
-				Instructions: station.GateCheck,
-				Executor:     pipeline.Executor{Kind: pipeline.ExecutorMember},
-			},
-		)
+		}
+		if stage.Human {
+			executor = pipeline.Executor{Kind: pipeline.ExecutorMember}
+		}
+		columns = append(columns, pipeline.Column{
+			Key:          stageKey(stage.Number),
+			Name:         stage.Name,
+			Category:     category,
+			Color:        color,
+			Description:  stage.Work,
+			Instructions: stage.Work,
+			Executor:     executor,
+		})
 	}
-	columns = append(columns,
-		pipeline.Column{
-			Key:          ReleasedStatusKey,
-			Name:         "已发布",
-			Category:     statusCategoryDone,
-			Color:        releasedColor,
-			Description:  "九道门禁全部通过，需求已发布；复盘改进项已回流到对应工位跟踪。",
-			Instructions: "九道门禁全部通过，需求已发布；复盘改进项已回流到对应工位跟踪。",
-			Executor: pipeline.Executor{
-				Kind:  pipeline.ExecutorAgent,
-				Agent: pipeline.Agent{Name: "Releaser", Brief: "发布负责人，确认发布完成后进入沉淀", Instructions: "发布已确认。汇总发布结果，交给知识沉淀。"},
-			},
-		},
-		pipeline.Column{
-			Key:          ArchiveSummaryKey,
-			Name:         "产物汇总",
-			Category:     statusCategoryStarted,
-			Color:        archiveColor,
-			Description:  "汇总各阶段产物与门禁记录，生成沉淀文档草稿。",
-			Instructions: "汇总各阶段产物与九道门禁记录，生成沉淀文档草稿；内容留待人工确认。",
-			Executor: pipeline.Executor{
-				Kind:  pipeline.ExecutorAgent,
-				Agent: pipeline.Agent{Name: "Archivist", Brief: "汇总需求各阶段产物与门禁记录，生成沉淀文档草稿", Instructions: "你是知识沉淀归档员。汇总根需求各阶段产物与门禁记录，生成沉淀文档草稿；文档内容与归档决定留待人工确认。不要自行推进归档门禁。"},
-			},
-		},
-		pipeline.Column{
-			Key:          ArchiveConfirmKey,
-			Name:         "归档确认",
-			Category:     statusCategoryStarted,
-			Color:        gateColor,
-			Description:  "工作区管理员或项目负责人确认沉淀文档，放行归档。",
-			Instructions: "确认沉淀文档汇总完整、产物与门禁记录齐全；通过后放行归档。",
-			Executor:     pipeline.Executor{Kind: pipeline.ExecutorMember},
-		},
-		pipeline.Column{
-			Key:          ArchivedStatusKey,
-			Name:         "沉淀完成",
-			Category:     statusCategoryDone,
-			Color:        releasedColor,
-			Description:  "沉淀文档已归档，需求全链路完成。",
-			Instructions: "沉淀文档已归档，需求从客户调研到知识沉淀的全链路完成。",
-			Executor: pipeline.Executor{
-				Kind:  pipeline.ExecutorAgent,
-				Agent: pipeline.Agent{Name: "Archivist", Brief: "汇总需求各阶段产物与门禁记录，生成沉淀文档草稿", Instructions: "你是知识沉淀归档员。文档已确认，完成归档并结束流水线。"},
-			},
-		},
-	)
 	return pipeline.Declaration{
 		WorkflowName:        WorkflowName,
 		WorkflowDescription: WorkflowDescription,
@@ -190,10 +138,10 @@ func declaration() pipeline.Declaration {
 	}
 }
 
-// agentInstructions is the compact system prompt for a station's agent: what
+// agentInstructions is the compact system prompt for a stage's agent: what
 // it produces, what it leaves to a person, and that it never advances a gate.
-func agentInstructions(station stationSeed) string {
-	return strings.TrimSpace(fmt.Sprintf("你负责工位「%s」。你产出草稿与校验结果，决策与签字由人完成。\n\n## 交付\n%s\n\n不要自行推进门禁——门禁由人确认。", station.Name, station.Work))
+func agentInstructions(stage stageSeed) string {
+	return strings.TrimSpace(fmt.Sprintf("你负责阶段「%s」。你产出草稿与校验结果，决策与签字由人完成。\n\n## 交付\n%s\n\n不要自行推进人工审核——由人确认。", stage.Name, stage.Work))
 }
 
 // Store is the slice of the generated query set seeding needs.
@@ -205,7 +153,7 @@ type Store interface {
 	CreateAgent(ctx context.Context, arg db.CreateAgentParams) (db.Agent, error)
 	ListSquads(ctx context.Context, workspaceID pgtype.UUID) ([]db.Squad, error)
 	CreateSquad(ctx context.Context, arg db.CreateSquadParams) (db.Squad, error)
-	ListSquadMembers(ctx context.Context, workspaceID pgtype.UUID) ([]db.SquadMember, error)
+	ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]db.SquadMember, error)
 	AddSquadMember(ctx context.Context, arg db.AddSquadMemberParams) (db.SquadMember, error)
 	ListIssueWorkflows(ctx context.Context, workspaceID pgtype.UUID) ([]db.IssueWorkflow, error)
 	CreateIssueWorkflow(ctx context.Context, arg db.CreateIssueWorkflowParams) (db.IssueWorkflow, error)
@@ -244,6 +192,85 @@ func (pipelineStore) AddSquadMember(context.Context, db.AddSquadMemberParams) (d
 // leaves what a workspace already has untouched.
 func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID) error {
 	return pipeline.Ensure(ctx, pipelineStore{q}, workspaceID, ownerID, declaration())
+}
+
+// upgradeStore is the seeding store plus the workflow rewrite Upgrade needs.
+type upgradeStore interface {
+	Store
+	UpdateIssueWorkflow(ctx context.Context, arg db.UpdateIssueWorkflowParams) (db.IssueWorkflow, error)
+}
+
+// Upgrade seeds the unified pipeline and rewrites an existing unified workflow
+// to the current eight-stage declaration in place, keeping the workflow id and
+// every project binding intact. A second pass writes nothing.
+func Upgrade(ctx context.Context, q upgradeStore, workspaceID, ownerID pgtype.UUID) error {
+	if err := Ensure(ctx, q, workspaceID, ownerID); err != nil {
+		return err
+	}
+	steps, err := declarationSteps(ctx, q, workspaceID, ownerID)
+	if err != nil {
+		return err
+	}
+	workflows, err := q.ListIssueWorkflows(ctx, workspaceID)
+	if err != nil {
+		return fmt.Errorf("list issue workflows: %w", err)
+	}
+	for _, workflow := range workflows {
+		if !samePipelineName(workflow.Name, WorkflowName) {
+			continue
+		}
+		if workflow.InitialStatusKey == InitialStatusKey &&
+			workflow.Description == WorkflowDescription &&
+			string(workflow.Steps) == string(steps) {
+			return nil
+		}
+		if _, err := q.UpdateIssueWorkflow(ctx, db.UpdateIssueWorkflowParams{
+			Name:             WorkflowName,
+			Description:      WorkflowDescription,
+			InitialStatusKey: InitialStatusKey,
+			Steps:            steps,
+			ID:               workflow.ID,
+			WorkspaceID:      workspaceID,
+		}); err != nil {
+			return fmt.Errorf("update unified workflow: %w", err)
+		}
+		return nil
+	}
+	return fmt.Errorf("workspace %s has no unified workflow after seeding", uuidText(workspaceID))
+}
+
+// declarationSteps encodes the eight-stage declaration against the agents the
+// workspace has now, so an upgraded workflow points at real roster ids.
+func declarationSteps(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID) ([]byte, error) {
+	agents, err := q.ListAllAgents(ctx, workspaceID)
+	if err != nil {
+		return nil, fmt.Errorf("list agents: %w", err)
+	}
+	byName := make(map[string]pgtype.UUID, len(agents))
+	for _, row := range agents {
+		byName[strings.ToLower(strings.TrimSpace(row.Name))] = row.ID
+	}
+	steps := make([]workflowStep, 0, len(stageSeeds))
+	for _, stage := range stageSeeds {
+		handler := pipeline.StoredHandler{Type: handlerTypeMember, ID: uuidText(ownerID)}
+		if !stage.Human {
+			id, ok := byName[strings.ToLower(strings.TrimSpace(stage.Agent))]
+			if !ok {
+				return nil, fmt.Errorf("agent %q was not seeded", stage.Agent)
+			}
+			handler = pipeline.StoredHandler{Type: handlerTypeAgent, ID: uuidText(id)}
+		}
+		steps = append(steps, workflowStep{
+			StatusKey:    stageKey(stage.Number),
+			Handler:      handler,
+			Instructions: stage.Work,
+		})
+	}
+	encoded, err := json.Marshal(steps)
+	if err != nil {
+		return nil, fmt.Errorf("encode unified workflow steps: %w", err)
+	}
+	return encoded, nil
 }
 
 // uuidText renders an id the way a workflow step stores it.
