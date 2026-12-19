@@ -31,6 +31,11 @@ const base = { requirementType: "标准" as const, startPhase: "调研" as const
 
 describe("requirement lifecycle (derived seven states)", () => {
   it("maps candidate, analyzing, ready, dev, released, archived and cancelled states", () => {
+    expect(requirementLifecycle({ ...base, statusKey: "design_spec", approvedGates: [] }).state).toBe("analyzing");
+    expect(requirementLifecycle({ ...base, statusKey: "ready", approvedGates: [] }).state).toBe("ready_for_dev");
+    expect(requirementLifecycle({ ...base, statusKey: "in_progress", approvedGates: [] }).state).toBe("in_dev");
+    expect(requirementLifecycle({ ...base, statusKey: "biz_audit", approvedGates: [] }).state).toBe("in_dev");
+    expect(requirementLifecycle({ ...base, statusKey: "ready_to_release", approvedGates: [] }).state).toBe("in_dev");
     expect(requirementLifecycle({ ...base, statusKey: "backlog" }).state).toBe("candidate");
     expect(requirementLifecycle({ ...base, statusKey: "station_1" }).state).toBe("candidate");
     expect(requirementLifecycle({ ...base, statusKey: "station_3" }).state).toBe("analyzing");
