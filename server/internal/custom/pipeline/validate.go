@@ -72,6 +72,7 @@ func Validate(decl Declaration) error {
 			if index > 0 && !handedTo {
 				return invalid("column %q is handed to a person but no agent or squad handles a column before it: it is only read as a gate between two AI stages, and only the first column may be a person's entry station", column.Key)
 			}
+		case ExecutorNone:
 		}
 	}
 
@@ -87,6 +88,12 @@ func Validate(decl Declaration) error {
 		}
 		if err := validateExecutor(column); err != nil {
 			return err
+		}
+		if column.ConfirmBeforeAdvance && column.Executor.Kind != ExecutorAgent && column.Executor.Kind != ExecutorSquad {
+			return invalid("column %q waits for confirmation but is not handled by an agent or squad", column.Key)
+		}
+		if column.Skippable && (column.Category == "done" || column.Category == "closed") {
+			return invalid("column %q is terminal and cannot be skippable", column.Key)
 		}
 		for _, route := range []string{column.NextStatusKey, column.BackStatusKey} {
 			if route != "" && (route == column.Key || !keys[route]) {
@@ -133,7 +140,7 @@ func validateExecutor(column Column) error {
 		if !members[agentKey(squad.Leader)] {
 			return invalid("squad %q is led by %q, which is not one of its members", squad.Name, squad.Leader)
 		}
-	case ExecutorMember:
+	case ExecutorMember, ExecutorNone:
 	default:
 		return invalid("column %q has unknown executor %q", column.Key, executor.Kind)
 	}

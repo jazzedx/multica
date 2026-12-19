@@ -38,11 +38,13 @@ type StoredHandler struct {
 // without a route stores no next/back key at all, so the engine keeps falling
 // back to board order.
 type StoredStep struct {
-	StatusKey     string        `json:"status_key"`
-	Handler       StoredHandler `json:"handler"`
-	Instructions  string        `json:"instructions"`
-	NextStatusKey string        `json:"next_status_key,omitempty"`
-	BackStatusKey string        `json:"back_status_key,omitempty"`
+	StatusKey            string        `json:"status_key"`
+	Handler              StoredHandler `json:"handler"`
+	Instructions         string        `json:"instructions"`
+	ConfirmBeforeAdvance bool          `json:"confirm_before_advance,omitempty"`
+	Skippable            bool          `json:"skippable,omitempty"`
+	NextStatusKey        string        `json:"next_status_key,omitempty"`
+	BackStatusKey        string        `json:"back_status_key,omitempty"`
 }
 
 // Store is the slice of the generated query set seeding needs.
@@ -80,7 +82,8 @@ func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl
 	if err := q.LockIssueStatusCatalog(ctx, workspaceID); err != nil {
 		return fmt.Errorf("lock issue status catalog: %w", err)
 	}
-	if err := ensureStatuses(ctx, q, workspaceID, decl); err != nil {
+	resolvedKeys, err := ensureStatuses(ctx, q, workspaceID, decl)
+	if err != nil {
 		return err
 	}
 	agentIDs, err := ensureAgents(ctx, q, workspaceID, ownerID, decl)
@@ -91,7 +94,7 @@ func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID, decl
 	if err != nil {
 		return err
 	}
-	workflow, err := ensureWorkflow(ctx, q, workspaceID, ownerID, decl, agentIDs, squadIDs)
+	workflow, err := ensureWorkflow(ctx, q, workspaceID, ownerID, decl, resolvedKeys, agentIDs, squadIDs)
 	if err != nil {
 		return err
 	}
@@ -104,10 +107,13 @@ func sameName(a, b string) bool {
 	return strings.EqualFold(strings.TrimSpace(a), strings.TrimSpace(b))
 }
 
-// ensureStatuses creates the columns the pipeline is missing. A key that exists
-// is kept even when its name changed, and a name that another key already holds
-// is skipped: the status catalog is unique on both, so creating either would
-// fail, and a member's own status wins over a seeded one.
+// ensureStatuses creates the columns the pipeline is missing and returns the
+// status key each declared column resolves to. A key that exists active is
+// kept even when its name changed; with ReuseNamedStatuses an active status
+// holding a missing column's name is reused under its own key; a name that
+// another key already holds is otherwise skipped: the status catalog is unique
+// on both, so creating either would fail, and a member's own status wins over
+// a seeded one.
 //
 // Skipping is only safe while the column's key ends up on an active status. An
 // archived row still owns its key and its name, so a workspace that archived
@@ -115,49 +121,69 @@ func sameName(a, b string) bool {
 // have. The pass therefore decides everything before it writes anything: one
 // such column fails the whole pass, nothing is created, and the caller's
 // transaction rolls back what it had already written.
-func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl Declaration) error {
+func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl Declaration) (map[string]string, error) {
 	existing, err := q.ListIssueStatusEntries(ctx, db.ListIssueStatusEntriesParams{
 		WorkspaceID:     workspaceID,
 		IncludeArchived: true,
 	})
 	if err != nil {
-		return fmt.Errorf("list issue statuses: %w", err)
+		return nil, fmt.Errorf("list issue statuses: %w", err)
 	}
 	keys := make(map[string]bool, len(existing))
 	names := make(map[string]bool, len(existing))
 	active := make(map[string]bool, len(existing))
+	activeKeyByName := make(map[string]string, len(existing))
 	for _, row := range existing {
+		name := strings.ToLower(strings.TrimSpace(row.Name))
 		keys[row.Key] = true
-		names[strings.ToLower(strings.TrimSpace(row.Name))] = true
+		names[name] = true
 		if !row.ArchivedAt.Valid {
 			active[row.Key] = true
+			if _, taken := activeKeyByName[name]; !taken {
+				activeKeyByName[name] = row.Key
+			}
 		}
 	}
+	resolved := make(map[string]string, len(decl.Columns))
+	used := make(map[string]string, len(decl.Columns))
 	var create []Column
 	var missing []string
 	for _, column := range decl.Columns {
+		name := strings.ToLower(strings.TrimSpace(column.Name))
+		key := ""
 		switch {
-		case keys[column.Key]:
+		case keys[column.Key] && active[column.Key]:
 			// The workspace already has this key; keep it whatever it is called.
-		case names[strings.ToLower(column.Name)]:
-			// Another key already holds the name, so this one cannot be created.
-		default:
-			create = append(create, column)
-			keys[column.Key] = true
-			names[strings.ToLower(column.Name)] = true
-			active[column.Key] = true
-			continue
-		}
-		if !active[column.Key] {
+			key = column.Key
+		case decl.ReuseNamedStatuses && activeKeyByName[name] != "":
+			// Another active status already holds this name under its own key.
+			key = activeKeyByName[name]
+		case keys[column.Key] || names[name]:
+			// The key is archived or another key already holds the name, so
+			// this one cannot be created.
 			reason := "another status already holds that name"
 			if keys[column.Key] {
 				reason = "the status under that key is archived"
 			}
 			missing = append(missing, fmt.Sprintf("column %q needs an active status under key %q (%s)", column.Name, column.Key, reason))
+			continue
+		default:
+			create = append(create, column)
+			keys[column.Key] = true
+			names[name] = true
+			active[column.Key] = true
+			activeKeyByName[name] = column.Key
+			key = column.Key
 		}
+		if other, taken := used[key]; taken {
+			missing = append(missing, fmt.Sprintf("columns %q and %q both resolve to status key %q", other, column.Key, key))
+			continue
+		}
+		used[key] = column.Key
+		resolved[column.Key] = key
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("workspace %s cannot seed this pipeline: %s", UUIDText(workspaceID), strings.Join(missing, "; "))
+		return nil, fmt.Errorf("workspace %s cannot seed this pipeline: %s", UUIDText(workspaceID), strings.Join(missing, "; "))
 	}
 	for _, column := range create {
 		if _, err := q.CreateIssueStatusEntry(ctx, db.CreateIssueStatusEntryParams{
@@ -169,10 +195,22 @@ func ensureStatuses(ctx context.Context, q Store, workspaceID pgtype.UUID, decl 
 			Color:       column.Color,
 			Icon:        "",
 		}); err != nil {
-			return fmt.Errorf("create status %q: %w", column.Key, err)
+			return nil, fmt.Errorf("create status %q: %w", column.Key, err)
 		}
 	}
-	return nil
+	return resolved, nil
+}
+
+// resolvedKey maps a declared status key to the status key seeding resolved
+// it to; an empty key stays empty.
+func resolvedKey(resolved map[string]string, declared string) string {
+	if declared == "" {
+		return ""
+	}
+	if key, ok := resolved[declared]; ok {
+		return key
+	}
+	return declared
 }
 
 // declaredAgents lists every roster entry the pipeline needs, in column order
@@ -395,6 +433,7 @@ func ensureWorkflow(
 	q Store,
 	workspaceID, ownerID pgtype.UUID,
 	decl Declaration,
+	resolvedKeys map[string]string,
 	agentIDs, squadIDs map[string]pgtype.UUID,
 ) (db.IssueWorkflow, error) {
 	existing, err := q.ListIssueWorkflows(ctx, workspaceID)
@@ -406,7 +445,7 @@ func ensureWorkflow(
 			return row, nil
 		}
 	}
-	steps, err := encodeSteps(ownerID, decl, agentIDs, squadIDs)
+	steps, err := encodeSteps(ownerID, decl, resolvedKeys, agentIDs, squadIDs)
 	if err != nil {
 		return db.IssueWorkflow{}, err
 	}
@@ -414,7 +453,7 @@ func ensureWorkflow(
 		WorkspaceID:      workspaceID,
 		Name:             decl.WorkflowName,
 		Description:      decl.WorkflowDescription,
-		InitialStatusKey: decl.InitialStatusKey,
+		InitialStatusKey: resolvedKey(resolvedKeys, decl.InitialStatusKey),
 		Steps:            steps,
 		OwnerID:          ownerID,
 	})
@@ -430,6 +469,7 @@ func ensureWorkflow(
 func encodeSteps(
 	ownerID pgtype.UUID,
 	decl Declaration,
+	resolvedKeys map[string]string,
 	agentIDs, squadIDs map[string]pgtype.UUID,
 ) ([]byte, error) {
 	steps := make([]StoredStep, 0, len(decl.Columns))
@@ -439,11 +479,13 @@ func encodeSteps(
 			return nil, err
 		}
 		steps = append(steps, StoredStep{
-			StatusKey:     column.Key,
-			Handler:       handler,
-			Instructions:  column.Instructions,
-			NextStatusKey: column.NextStatusKey,
-			BackStatusKey: column.BackStatusKey,
+			StatusKey:            resolvedKey(resolvedKeys, column.Key),
+			Handler:              handler,
+			Instructions:         column.Instructions,
+			ConfirmBeforeAdvance: column.ConfirmBeforeAdvance,
+			Skippable:            column.Skippable,
+			NextStatusKey:        resolvedKey(resolvedKeys, column.NextStatusKey),
+			BackStatusKey:        resolvedKey(resolvedKeys, column.BackStatusKey),
 		})
 	}
 	encoded, err := json.Marshal(steps)
@@ -473,6 +515,8 @@ func resolveHandler(
 		return StoredHandler{Type: ExecutorSquad, ID: UUIDText(id)}, nil
 	case ExecutorMember:
 		return StoredHandler{Type: ExecutorMember, ID: UUIDText(ownerID)}, nil
+	case ExecutorNone:
+		return StoredHandler{Type: ExecutorNone}, nil
 	default:
 		return StoredHandler{}, fmt.Errorf("column %q has unknown executor %q", column.Key, column.Executor.Kind)
 	}

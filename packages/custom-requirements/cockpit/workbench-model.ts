@@ -71,18 +71,12 @@ const DEV_STATUS_KEYS = new Set([
   "gate_8",
   "station_9",
   "gate_9",
-  "dev_build",
-  "dev_gate_design",
-  "dev_verify",
-  "dev_gate_evidence",
-  "dev_candidate",
   "archive_summary",
   "archive_confirm",
 ]);
 
 const ANALYSIS_STATUS_KEYS = new Set([
   "stage_2",
-  "dev_baseline",
   "station_2",
   "gate_2",
   "station_3",
@@ -105,9 +99,6 @@ const CANDIDATE_STATUS_KEYS = new Set([
 const RELEASED_STATUS_KEYS = new Set([
   "stage_7",
   "released",
-  "dev_release",
-  "dev_released",
-  "dev_acceptance",
 ]);
 
 const RETRO_DONE_STATUS_KEYS = new Set(["stage_8"]);

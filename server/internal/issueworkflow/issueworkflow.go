@@ -156,6 +156,13 @@ type Step struct {
 	StatusKey     string  `json:"status_key"`
 	Handler       Handler `json:"handler"`
 	Instructions  string  `json:"instructions"`
+	// ConfirmBeforeAdvance holds an agent or squad column after its run ends:
+	// the handler is told not to move the issue on and a person confirms the
+	// next stage. It is kept for the status map and the brief.
+	ConfirmBeforeAdvance bool `json:"confirm_before_advance,omitempty"`
+	// Skippable marks a stage a person may jump over when confirming the
+	// stage before it. Terminal statuses cannot be skipped.
+	Skippable     bool    `json:"skippable,omitempty"`
 	NextStatusKey string  `json:"next_status_key,omitempty"`
 	BackStatusKey string  `json:"back_status_key,omitempty"`
 }
@@ -180,11 +187,13 @@ func (s Step) HandsOff() bool {
 // storedStep is a step as the workflow row stores it; a step without a
 // handoff is just its status key.
 type storedStep struct {
-	StatusKey     string   `json:"status_key"`
-	Handler       *Handler `json:"handler,omitempty"`
-	Instructions  string   `json:"instructions,omitempty"`
-	NextStatusKey string   `json:"next_status_key,omitempty"`
-	BackStatusKey string   `json:"back_status_key,omitempty"`
+	StatusKey            string   `json:"status_key"`
+	Handler              *Handler `json:"handler,omitempty"`
+	Instructions         string   `json:"instructions,omitempty"`
+	ConfirmBeforeAdvance bool     `json:"confirm_before_advance,omitempty"`
+	Skippable            bool     `json:"skippable,omitempty"`
+	NextStatusKey        string   `json:"next_status_key,omitempty"`
+	BackStatusKey        string   `json:"back_status_key,omitempty"`
 }
 
 // Decode parses a stored workflow row.
@@ -209,11 +218,13 @@ func DecodeSteps(raw []byte) ([]Step, error) {
 	steps := make([]Step, len(stored))
 	for i, s := range stored {
 		steps[i] = Step{
-			StatusKey:     s.StatusKey,
-			Handler:       Handler{Type: HandlerNone},
-			Instructions:  s.Instructions,
-			NextStatusKey: s.NextStatusKey,
-			BackStatusKey: s.BackStatusKey,
+			StatusKey:            s.StatusKey,
+			Handler:              Handler{Type: HandlerNone},
+			Instructions:         s.Instructions,
+			ConfirmBeforeAdvance: s.ConfirmBeforeAdvance,
+			Skippable:            s.Skippable,
+			NextStatusKey:        s.NextStatusKey,
+			BackStatusKey:        s.BackStatusKey,
 		}
 		if s.Handler != nil && s.Handler.Type != "" {
 			steps[i].Handler = *s.Handler
@@ -235,7 +246,13 @@ func DecodeKeys(raw []byte) ([]string, error) {
 func EncodeSteps(steps []Step) ([]byte, error) {
 	stored := make([]storedStep, len(steps))
 	for i, s := range steps {
-		stored[i] = storedStep{StatusKey: s.StatusKey, NextStatusKey: s.NextStatusKey, BackStatusKey: s.BackStatusKey}
+		stored[i] = storedStep{
+			StatusKey:            s.StatusKey,
+			ConfirmBeforeAdvance: s.ConfirmBeforeAdvance,
+			Skippable:            s.Skippable,
+			NextStatusKey:        s.NextStatusKey,
+			BackStatusKey:        s.BackStatusKey,
+		}
 		if s.HandsOff() {
 			h := s.Handler
 			stored[i].Handler = &h
@@ -270,6 +287,18 @@ func (d Definition) Limits() bool {
 func (d Definition) Has(key string) bool {
 	_, ok := d.Step(key)
 	return ok
+}
+
+// DefaultStatus is where a new issue starts in this workflow: todo when the
+// workflow lists it, else its first step. Custom pipelines may omit todo.
+func (d Definition) DefaultStatus() string {
+	if d.Has(StartStatus) {
+		return StartStatus
+	}
+	if len(d.Steps) > 0 {
+		return d.Steps[0].StatusKey
+	}
+	return StartStatus
 }
 
 // Step returns the step for a status key.
@@ -477,8 +506,20 @@ func Validate(name, description string, steps []Step, isDefault bool, catalog ma
 		if err := ValidateHandoff(s, def); err != nil {
 			return err
 		}
+		if s.Skippable && isTerminalStatus(s.StatusKey, catalog) {
+			return invalid("status %q is terminal and cannot be skipped", s.StatusKey)
+		}
 	}
 	return nil
+}
+
+// isTerminalStatus reports whether key is a done or closed status, reading
+// the workspace catalog first and the built-ins when it has no row.
+func isTerminalStatus(key string, catalog map[string]CatalogEntry) bool {
+	if entry, ok := catalog[key]; ok {
+		return entry.Category == issuestatus.CategoryDone || entry.Category == issuestatus.CategoryClosed
+	}
+	return key == issuestatus.Done || key == issuestatus.Cancelled
 }
 
 // NormalizeHandoff trims a handoff and drops fields its handler type does
@@ -500,6 +541,9 @@ func NormalizeHandoff(s Step) Step {
 	s.Instructions = strings.TrimSpace(s.Instructions)
 	if s.Handler.Type == HandlerNone {
 		s.Instructions = ""
+	}
+	if s.Handler.Type != HandlerAgent && s.Handler.Type != HandlerSquad {
+		s.ConfirmBeforeAdvance = false
 	}
 	s.NextStatusKey = strings.TrimSpace(s.NextStatusKey)
 	s.BackStatusKey = strings.TrimSpace(s.BackStatusKey)
@@ -525,6 +569,9 @@ func ValidateHandoff(s Step, def Definition) error {
 	}
 	if s.HandsOff() && !AcceptsHandoff(s.StatusKey) {
 		return invalid("issues entering %q cannot be handed off", s.StatusKey)
+	}
+	if s.ConfirmBeforeAdvance && s.Handler.Type != HandlerAgent && s.Handler.Type != HandlerSquad {
+		return invalid("status %q waits for confirmation but is not handled by an agent or squad", s.StatusKey)
 	}
 	if utf8.RuneCountInString(s.Instructions) > MaxInstructionsRunes {
 		return invalid("instructions must be at most %d characters", MaxInstructionsRunes)
@@ -654,7 +701,7 @@ func MoveTarget(def Definition, currentKey string, categoryOf func(string) strin
 			return s.StatusKey
 		}
 	}
-	return StartStatus
+	return def.DefaultStatus()
 }
 
 // NotInWorkflowError explains a status write the project's workflow rejects.
@@ -890,7 +937,10 @@ func Brief(in BriefInput) string {
 		if !terminal {
 			next = in.Workflow.nextStatus(in.StatusKey, in.EffectiveStatus)
 		}
-		if next != "" {
+		switch {
+		case step.ConfirmBeforeAdvance:
+			fmt.Fprintf(&b, "Step done      → leave the issue at `%s`; a person confirms the next stage\n", in.StatusKey)
+		case next != "":
 			fmt.Fprintf(&b, "Step done      → multica issue status %s %s%s\n", in.IssueIdentifier, next, handsOffTo(next))
 		}
 	}

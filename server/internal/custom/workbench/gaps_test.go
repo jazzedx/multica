@@ -386,7 +386,8 @@ func TestGapQuestionsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 }
 
 func TestDefaultReplyTimeoutStaysUnderWebProxyLimit(t *testing.T) {
-	if defaultReplyTimeout >= 30*time.Second {
-		t.Fatalf("defaultReplyTimeout = %s, want under the 30s Web proxy timeout", defaultReplyTimeout)
+	const webProxyTimeout = 120 * time.Second
+	if defaultReplyTimeout >= webProxyTimeout {
+		t.Fatalf("defaultReplyTimeout = %s, want under the %s Web proxy timeout", defaultReplyTimeout, webProxyTimeout)
 	}
 }

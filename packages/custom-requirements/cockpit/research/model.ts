@@ -1,6 +1,7 @@
 import type { IssuePriority } from "@multica/core/types";
 import {
   attachmentDownloadPath,
+  attachmentIdFromDownloadURL,
   attachmentIdFromLocalUploadURL,
 } from "@multica/core/types/attachment-url";
 
@@ -81,6 +82,11 @@ export interface MaterialAttachment {
 export function materialAttachmentHref(url: string): string {
   const id = attachmentIdFromLocalUploadURL(url);
   return id ? attachmentDownloadPath(id) : url;
+}
+
+/** Resolves a persisted material attachment link to its downloadable attachment id. */
+export function materialAttachmentId(url: string): string | undefined {
+  return attachmentIdFromLocalUploadURL(url) ?? attachmentIdFromDownloadURL(url);
 }
 
 export interface KnowledgeBaseMaterial {
@@ -823,6 +829,83 @@ export function appendMaterialAttachment(content: string, attachment: MaterialAt
   const rebuilt = [...section, link];
   const merged = [...lines.slice(0, headingIndex), lines[headingIndex]!, ...rebuilt, "", ...lines.slice(end)];
   return `${merged.join("\n").trimEnd()}\n`;
+}
+
+export const MAX_AUTO_ATTACHMENT_TEXT_CHARS = 12000;
+
+const PLAIN_TEXT_ATTACHMENT_EXTENSIONS = [
+  "md",
+  "markdown",
+  "txt",
+  "text",
+  "csv",
+  "tsv",
+  "json",
+  "yaml",
+  "yml",
+  "xml",
+  "html",
+  "htm",
+  "log",
+] as const;
+
+/** Whether an attachment is plain text the browser can read into 可检索文本. */
+export function isPlainTextAttachment(filename: string): boolean {
+  const trimmed = filename.trim();
+  const dot = trimmed.lastIndexOf(".");
+  if (dot <= 0 || dot === trimmed.length - 1) return false;
+  const ext = trimmed.slice(dot + 1).toLowerCase();
+  return (PLAIN_TEXT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+const OFFICE_DOCUMENT_ATTACHMENT_EXTENSIONS = ["docx", "xlsx", "pptx"] as const;
+
+/** Whether an attachment is an Office document parsed by the server extractor. */
+export function isOfficeDocumentAttachment(filename: string): boolean {
+  const trimmed = filename.trim();
+  const dot = trimmed.lastIndexOf(".");
+  if (dot <= 0 || dot === trimmed.length - 1) return false;
+  const ext = trimmed.slice(dot + 1).toLowerCase();
+  return (OFFICE_DOCUMENT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
+}
+
+/** Whether an attachment's text can be filled into 可检索文本 automatically. */
+export function isAutoExtractableAttachment(filename: string): boolean {
+  return isPlainTextAttachment(filename) || isOfficeDocumentAttachment(filename);
+}
+
+/** Parses the `{ text }` reply of the attachment text extraction endpoint. */
+export function parseAttachmentTextResult(raw: unknown): { text: string } | null {
+  const record = asRecord(raw);
+  if (!record || typeof record.text !== "string") return null;
+  return { text: record.text };
+}
+
+/** Reads the `## 可检索文本` section out of a material document body. */
+export function parseMaterialSearchableText(content: string): string {
+  const lines = content.replace(/\r\n?/g, "\n").split("\n");
+  let inSection = false;
+  const collected: string[] = [];
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (/^##\s+/.test(line)) {
+      if (inSection) break;
+      inSection = /^##\s+可检索文本\s*$/.test(line);
+      continue;
+    }
+    if (inSection) collected.push(rawLine);
+  }
+  return collected.join("\n").replace(/<!--[\s\S]*?-->/g, "").trim();
+}
+
+/** Appends newly read attachment text to an existing material body once. */
+export function appendSearchableText(current: string, addition: string): string {
+  const base = current.trim();
+  const extra = addition.trim();
+  if (!extra) return base;
+  if (!base) return extra;
+  if (base.includes(extra)) return base;
+  return `${base}\n\n${extra}`;
 }
 
 export function materialTypeForFile(filename: string): MaterialType {

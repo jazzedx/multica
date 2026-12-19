@@ -94,18 +94,13 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   }
   if (
     statusKey === "gate_7" ||
-    statusKey === "station_8" ||
-    statusKey === "dev_verify" ||
-    statusKey === "dev_gate_evidence" ||
-    statusKey === "dev_candidate"
+    statusKey === "station_8"
   ) {
     return "gate_8";
   }
   if (
     statusKey === "gate_6" ||
-    statusKey === "station_7" ||
-    statusKey === "dev_build" ||
-    statusKey === "dev_gate_design"
+    statusKey === "station_7"
   ) {
     return "gate_7";
   }

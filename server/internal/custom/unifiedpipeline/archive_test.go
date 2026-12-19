@@ -227,7 +227,7 @@ func TestArchiveOnTerminalOnlyFiresEnteringTerminalRoot(t *testing.T) {
 		t.Fatalf("child archive = %v, %v", created, err)
 	}
 	otherWorkflow := archiveTestInput(root, ArchiveConfirmKey)
-	otherWorkflow.WorkflowName = "人机协作研发流水线"
+	otherWorkflow.WorkflowName = "其他流水线"
 	if created, err := ArchiveOnTerminal(context.Background(), starter, otherWorkflow); err != nil || created {
 		t.Fatalf("other workflow archive = %v, %v", created, err)
 	}

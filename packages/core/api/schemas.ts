@@ -721,6 +721,8 @@ const IssueWorkflowStepSchema = z.object({
   status_key: z.string(),
   handler: IssueWorkflowHandlerSchema.default({ type: "none" }),
   instructions: z.string().default(""),
+  confirm_before_advance: z.boolean().optional(),
+  skippable: z.boolean().optional(),
   next_status_key: z.string().optional(),
   back_status_key: z.string().optional(),
 }).loose();

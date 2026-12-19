@@ -488,6 +488,42 @@ func TestEnsureKeepsAMembersRenamedColumn(t *testing.T) {
 	}
 }
 
+// A workspace whose catalog already holds a column's name under another key
+// can still take the pipeline: with ReuseNamedStatuses the column takes over
+// that active status and the workflow's initial key and routes are remapped to
+// its key, while no second status of that name is created.
+func TestEnsureReusesAnExistingStatusOfTheSameName(t *testing.T) {
+	store := &fakeStore{statuses: []db.IssueStatus{{
+		ID: newUUID(), Key: "legacy_stage", Name: "阶段一", Category: "started",
+	}}}
+	decl := validDeclaration()
+	decl.ReuseNamedStatuses = true
+	decl.Columns[1].BackStatusKey = "stage_1"
+
+	// Without the flag the same declaration is refused instead of remapped.
+	withoutReuse := validDeclaration()
+	if err := Ensure(context.Background(), store, newUUID(), newUUID(), withoutReuse); err == nil {
+		t.Fatal("Ensure seeded a duplicate-named column without ReuseNamedStatuses")
+	}
+
+	seed(t, store, decl)
+
+	if len(store.statuses) != 3 {
+		t.Fatalf("seeded %d statuses, want 3 (legacy_stage is reused, gate_1 and stage_2 created)", len(store.statuses))
+	}
+	workflow := store.workflows[0]
+	if workflow.InitialStatusKey != "legacy_stage" {
+		t.Fatalf("initial status key = %q, want the reused legacy_stage", workflow.InitialStatusKey)
+	}
+	steps := decodeSteps(t, workflow.Steps)
+	if steps[0].StatusKey != "legacy_stage" {
+		t.Fatalf("column 1 key = %q, want legacy_stage", steps[0].StatusKey)
+	}
+	if steps[1].BackStatusKey != "legacy_stage" {
+		t.Fatalf("column 2 back route = %q, want the remapped legacy_stage", steps[1].BackStatusKey)
+	}
+}
+
 func TestEnsureRejectsAnInvalidDeclarationBeforeTouchingTheStore(t *testing.T) {
 	decl := validDeclaration()
 	decl.Columns[1].Executor = Executor{Kind: ExecutorMember}

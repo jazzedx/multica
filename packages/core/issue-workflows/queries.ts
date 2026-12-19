@@ -62,6 +62,17 @@ export function isFixedWorkflowStatus(statusKey: string): boolean {
   return FIXED_STATUSES.has(statusKey);
 }
 
+/**
+ * The status a new issue starts on in `workflow`: its first listed column, or
+ * todo when workflows are unknown or empty. Custom pipelines may not list todo,
+ * so callers creating an issue must not hardcode it.
+ */
+export function workflowStartStatus(
+  workflow: Pick<IssueWorkflow, "steps"> | null | undefined,
+): string {
+  return workflow?.steps[0]?.status_key ?? "todo";
+}
+
 /** Whether a fixed status may be left out of a workflow. */
 export function isOptionalWorkflowStatus(statusKey: string): boolean {
   return OPTIONAL_STATUSES.has(statusKey);

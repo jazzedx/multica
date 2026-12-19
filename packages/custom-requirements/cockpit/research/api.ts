@@ -6,6 +6,7 @@ import {
   parseKnowledgeBaseChanges,
   parseKnowledgeDraftReply,
   parseResearchAssistantReply,
+  parseAttachmentTextResult,
   parseWorkbenchAssistantReply,
   type ConfirmationSheetResult,
   type GapQuestionsReply,
@@ -52,6 +53,22 @@ export async function fetchKnowledgeBaseChanges(projectId: string): Promise<Know
 export const RESEARCH_ASSISTANT_ENDPOINT = "/api/workbench/assistant";
 export const KNOWLEDGE_DRAFTS_ENDPOINT = "/api/workbench/knowledge-drafts";
 export const KNOWLEDGE_ENTRIES_ENDPOINT = "/api/workbench/knowledge-entries";
+
+/**
+ * Extracts plain text from an Office document attachment (.docx/.xlsx/.pptx)
+ * on the server so delivered materials can fill 可检索文本 automatically.
+ */
+export async function fetchAttachmentExtractedText(
+  attachmentId: string,
+  workspaceId: string,
+): Promise<string> {
+  const raw = await api.request(`/api/attachments/${encodeURIComponent(attachmentId)}/text`, {
+    headers: { "X-Workspace-Slug": "", "X-Workspace-ID": workspaceId },
+  });
+  const parsed = parseAttachmentTextResult(raw);
+  if (!parsed) throw new Error("附件正文提取返回内容无法识别");
+  return parsed.text;
+}
 
 export interface KnowledgeEntryWritePayload {
   projectId: string;

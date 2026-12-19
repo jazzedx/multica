@@ -200,7 +200,7 @@ describe("useDeliveryRequirements", () => {
       {
         id: "wf-1",
         workspace_id: "ws-1",
-        name: "人机协作研发流水线",
+        name: "统一研发流水线",
         description: "",
         is_default: false,
         owner_id: null,

@@ -72,6 +72,23 @@ describe("workflow schemas (MUL-7420)", () => {
     expect(parsed.steps[0]).toEqual({ status_key: "todo", handler: { type: "none" }, instructions: "" });
   });
 
+  it("parses confirm_before_advance and skippable flags", () => {
+    const parsed = IssueWorkflowSchema.parse({
+      ...baseWorkflow,
+      steps: [
+        {
+          status_key: "flow_design",
+          handler: { type: "agent", id: "agent-1" },
+          instructions: "输出方案",
+          confirm_before_advance: true,
+          skippable: true,
+        },
+      ],
+    });
+    expect(parsed.steps[0]?.confirm_before_advance).toBe(true);
+    expect(parsed.steps[0]?.skippable).toBe(true);
+  });
+
   it("falls back to an empty plan on a malformed dry run", () => {
     const parsed = parseWithFallback(
       { plan: { required: 5 } },

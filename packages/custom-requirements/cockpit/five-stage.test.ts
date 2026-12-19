@@ -23,7 +23,7 @@ function requirement(overrides: Partial<Requirement>): Requirement {
 }
 
 describe("five-stage model", () => {
-  it("maps every unified workflow column and legacy dev column onto a stage", () => {
+  it("maps every unified workflow column onto a stage", () => {
     expect(fiveStageOfStatusKey("station_1")).toBe("research");
     expect(fiveStageOfStatusKey("gate_1")).toBe("research");
     expect(fiveStageOfStatusKey("station_2")).toBe("analysis");
@@ -36,9 +36,6 @@ describe("five-stage model", () => {
     expect(fiveStageOfStatusKey("archive_summary")).toBe("retro");
     expect(fiveStageOfStatusKey("archive_confirm")).toBe("retro");
     expect(fiveStageOfStatusKey("archived")).toBe("retro");
-    expect(fiveStageOfStatusKey("dev_baseline")).toBe("analysis");
-    expect(fiveStageOfStatusKey("dev_build")).toBe("development");
-    expect(fiveStageOfStatusKey("dev_release")).toBe("release");
     expect(fiveStageOfStatusKey("unknown")).toBeNull();
     expect(fiveStageOfStatusKey(null)).toBeNull();
   });

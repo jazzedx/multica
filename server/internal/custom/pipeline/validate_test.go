@@ -62,6 +62,44 @@ func validDeclaration() Declaration {
 	}
 }
 
+func TestValidateRejectsConfirmationOnANonAgentColumn(t *testing.T) {
+	decl := validDeclaration()
+	// The person gate is not handled by an agent or squad.
+	decl.Columns[1].ConfirmBeforeAdvance = true
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "waits for confirmation") {
+		t.Fatalf("Validate = %v, want a confirmation rejection", err)
+	}
+}
+
+func TestValidateRejectsASkippableTerminalColumn(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[2].Category = "done"
+	decl.Columns[2].Skippable = true
+	if err := Validate(decl); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Fatalf("Validate = %v, want a terminal skip rejection", err)
+	}
+}
+
+func TestValidateAcceptsNoneExecutorAndStageFlags(t *testing.T) {
+	decl := validDeclaration()
+	decl.Columns[0].ConfirmBeforeAdvance = true
+	decl.Columns[0].Skippable = true
+	decl.Columns[1].Skippable = true
+	decl.Columns = append(decl.Columns,
+		Column{
+			Key: "entry", Name: "待办", Category: "unstarted", Color: "#64748b",
+			Description: "入口", Instructions: "入口", Executor: Executor{Kind: ExecutorNone},
+		},
+		Column{
+			Key: "done", Name: "Done", Category: "done", Color: "#16a34a",
+			Description: "完成", Instructions: "完成", Executor: Executor{Kind: ExecutorNone},
+		},
+	)
+	if err := Validate(decl); err != nil {
+		t.Fatalf("Validate: %v", err)
+	}
+}
+
 func TestValidateAcceptsAWellFormedDeclaration(t *testing.T) {
 	if err := Validate(validDeclaration()); err != nil {
 		t.Fatalf("Validate: %v", err)

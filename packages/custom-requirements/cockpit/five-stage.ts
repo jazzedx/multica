@@ -23,14 +23,12 @@ export const FIVE_STAGES: readonly FiveStageDefinition[] = [
 
 /**
  * Workflow column keys mapped onto the five stages. The unified workflow is
- * the source; the `dev_*` keys are the retired five-stage line's columns,
- * kept so an un-backfilled workspace still lands on a stage.
+ * the source; these are its previous 22-column keys.
  */
 export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
   station_1: "research",
   gate_1: "research",
 
-  dev_baseline: "analysis",
   station_2: "analysis",
   gate_2: "analysis",
   station_3: "analysis",
@@ -46,18 +44,10 @@ export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
   gate_7: "development",
   station_8: "development",
   gate_8: "development",
-  dev_build: "development",
-  dev_gate_design: "development",
-  dev_verify: "development",
-  dev_gate_evidence: "development",
-  dev_candidate: "development",
 
   station_9: "release",
   gate_9: "release",
   released: "release",
-  dev_acceptance: "release",
-  dev_release: "release",
-  dev_released: "release",
 
   archive_summary: "retro",
   archive_confirm: "retro",

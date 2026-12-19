@@ -3496,9 +3496,10 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	statusExplicit := req.Status != ""
 	status := req.Status
 	if status == "" {
-		status = "todo"
+		status = issueworkflow.StartStatus
 	}
 	priority := req.Priority
 	if priority == "" {
@@ -3609,14 +3610,36 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if err := issueworkflow.CheckStatusOutsideProject(outside, status); err != nil {
-			writeIssueWorkflowError(w, err)
-			return
+			if !statusExplicit && outside != nil {
+				initial := outside.DefaultStatus()
+				if initial != status {
+					status, ok = h.resolveIssueStatusKey(w, r, wsUUID, initial)
+					if !ok {
+						return
+					}
+				}
+			}
+			if err := issueworkflow.CheckStatusOutsideProject(outside, status); err != nil {
+				writeIssueWorkflowError(w, err)
+				return
+			}
 		}
 	}
 	if createWorkflow != nil {
 		if err := issueworkflow.CheckStatus(createWorkflow, status); err != nil {
-			writeIssueWorkflowError(w, err)
-			return
+			if !statusExplicit {
+				initial := createWorkflow.DefaultStatus()
+				if initial != status {
+					status, ok = h.resolveIssueStatusKey(w, r, wsUUID, initial)
+					if !ok {
+						return
+					}
+				}
+			}
+			if err := issueworkflow.CheckStatus(createWorkflow, status); err != nil {
+				writeIssueWorkflowError(w, err)
+				return
+			}
 		}
 		if req.AssigneeType == nil && req.AssigneeID == nil {
 			if step, ok := createWorkflow.Step(status); ok && step.HandsOff() {

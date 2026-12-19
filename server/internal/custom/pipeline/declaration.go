@@ -17,6 +17,10 @@ const (
 	ExecutorAgent  = "agent"
 	ExecutorSquad  = "squad"
 	ExecutorMember = "member"
+	// ExecutorNone parks the column without handing the issue to anyone. It is
+	// how a linear pipeline declares entry or terminal columns the board keeps
+	// as plain statuses (todo, done, cancelled).
+	ExecutorNone = "none"
 )
 
 // Limits mirrored from the status catalog and the workflow engine, which both
@@ -43,6 +47,13 @@ type Declaration struct {
 	// InitialStatusKey is the column an issue enters the pipeline on. It must
 	// be one of Columns.
 	InitialStatusKey string
+	// ReuseNamedStatuses lets a column whose key is missing take over the
+	// workspace's existing active status of the same name instead of failing:
+	// the column is addressed by that status's key and the workflow's routes
+	// and initial key are remapped to it. It keeps a second pipeline seedable
+	// in a workspace whose catalog already holds a status of that name (for
+	// example another pipeline's 开发 column).
+	ReuseNamedStatuses bool
 	// Columns are the pipeline's columns in flow order.
 	Columns []Column
 }
@@ -63,6 +74,14 @@ type Column struct {
 	Instructions string
 	// Executor is who an issue entering the column is handed to.
 	Executor Executor
+	// ConfirmBeforeAdvance holds an agent or squad column after its run ends:
+	// the handler is told not to move the issue on and a person confirms the
+	// next stage. It applies only to agent and squad columns.
+	ConfirmBeforeAdvance bool
+	// Skippable lets a person confirm the next stage past this one: the stage
+	// is offered as skippable and can be jumped over with one action. Terminal
+	// columns cannot be skippable.
+	Skippable bool
 	// NextStatusKey and BackStatusKey optionally pin where an issue goes when
 	// it moves on or is sent back. Empty means the board order decides.
 	NextStatusKey string
@@ -72,7 +91,7 @@ type Column struct {
 // Executor names who an issue entering a column is handed to. Only the field
 // matching Kind is read.
 type Executor struct {
-	// Kind is ExecutorAgent, ExecutorSquad or ExecutorMember.
+	// Kind is ExecutorAgent, ExecutorSquad, ExecutorMember or ExecutorNone.
 	Kind string
 	// Agent is the roster entry to seed when Kind is ExecutorAgent.
 	Agent Agent

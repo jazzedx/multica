@@ -4,7 +4,7 @@ import type {
   IssueWorkflowHandler,
   SetWorkflowHandoffRequest,
 } from "@multica/core/types";
-import { STATION_WORKFLOW_NAME, UNIFIED_WORKFLOW_NAME } from "../model";
+import { UNIFIED_WORKFLOW_NAME } from "../model";
 import type {
   CollabSetup,
   FlowConfig,
@@ -19,28 +19,27 @@ import { withScopeGate } from "./scope";
 /**
  * The requirement flow as Multica data.
  *
- * The flow is the nine-station workflow the server seeds
- * (`server/internal/custom/stationflow`): a persisted set of columns, each
+ * The flow is the full-chain workflow the server seeds
+ * (`server/internal/custom/unifiedpipeline`): a persisted set of columns, each
  * with its own handler, alternating an agent station and a person gate. This
  * module only translates that workflow into the page's chain and reports what
  * the workspace is missing; it never invents a step, a handler or a leader,
  * and it never writes a workflow of its own.
  */
 
-/** Whether this workflow is one of the seeded requirement pipelines, by the name a person sees. */
-function isStationWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
-  const name = workflow.name.trim();
-  return name === STATION_WORKFLOW_NAME || name === UNIFIED_WORKFLOW_NAME;
+/** Whether this workflow is the seeded requirement pipeline, by the name a person sees. */
+function isRequirementWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
+  return workflow.name.trim() === UNIFIED_WORKFLOW_NAME;
 }
 
-/** A column of the unified eight-stage pipeline (stage_1 … stage_8). */
+/** A stage column of the unified (stage_N) or linear (flow_*) pipelines. */
 function isStageKey(key: string): boolean {
-  return /^stage_\d+$/.test(key);
+  return /^stage_\d+$/.test(key) || /^flow_[a-z]+$/.test(key);
 }
 
 /**
  * The workflow the issue's project actually runs: the one its project binds,
- * else the workspace's nine-station workflow by name, else null. A project
+ * else the workspace's unified workflow by name, else null. A project
  * binds a workflow under any name, so the binding wins over the name. Default
  * is never used: it is the platform's parking/closing board, not this page's
  * pipeline, and an explicitly bound Default is treated as "no requirement
@@ -53,13 +52,13 @@ export function findCollabWorkflow(
   const own = workflows.filter((workflow) => !workflow.is_default);
   if (projectId) {
     const bound = own.filter((workflow) => workflow.project_ids.includes(projectId));
-    const namedBound = bound.filter(isStationWorkflow);
+    const namedBound = bound.filter(isRequirementWorkflow);
     if (namedBound.length > 0) return namedBound[0]!;
     // One binding is the project's flow whatever it is called; several without
     // a known name is ambiguous, and the page says it has no flow to draw.
     if (bound.length === 1) return bound[0]!;
   }
-  const named = own.filter(isStationWorkflow);
+  const named = own.filter(isRequirementWorkflow);
   return named.length > 0 ? named[0]! : null;
 }
 
@@ -101,7 +100,7 @@ function rowsOf(workflow: IssueWorkflow, statusNames: Readonly<Record<string, st
 
 /**
  * A person-handled column that is the last human checkpoint before an agent
- * takes over is the flow's gate: in the nine-station workflow every `gate_n`
+ * takes over is the flow's gate: in the unified workflow every `gate_n`
  * column sits between two agent stations. A person column followed by another
  * person column is a step; without a step before it or after it there is
  * nothing to gate.
@@ -110,7 +109,7 @@ function gateIndexesOf(rows: readonly WorkflowRow[]): Set<number> {
   const indexes = new Set<number>();
   for (let index = 1; index < rows.length; index += 1) {
     if (rows[index]?.handler?.kind !== "member") continue;
-    // A unified-pipeline stage handled by a person (人工审核) is its own stage
+    // A pipeline stage handled by a person (人工审核 / 审核) is its own stage
     // card and carries its own review gate, not a folded legacy gate column.
     if (isStageKey(rows[index]!.key)) continue;
     const next = rows[index + 1]?.handler;
@@ -195,7 +194,7 @@ export function flowFromWorkflow(
     });
   });
 
-  // Each unified-pipeline person stage (人工审核) is also its own approval
+  // Each pipeline person stage (人工审核 / 审核) is also its own approval
   // gate: approving it completes that stage and unlocks every later stage.
   rows.forEach((row, index) => {
     if (!isStageKey(row.key) || row.handler?.kind !== "member") return;

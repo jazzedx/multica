@@ -144,7 +144,6 @@ export interface RequirementLifecycleView {
 }
 
 const ANALYSIS_STATUS_KEYS = new Set([
-  "dev_baseline",
   "station_2",
   "gate_2",
   "station_3",
@@ -164,11 +163,6 @@ const DEV_STATUS_KEYS = new Set([
   "gate_8",
   "station_9",
   "gate_9",
-  "dev_build",
-  "dev_gate_design",
-  "dev_verify",
-  "dev_gate_evidence",
-  "dev_candidate",
 ]);
 
 /** Whether a standard requirement in this column needs gate/artifact evidence from its timeline. */
@@ -177,7 +171,7 @@ export function statusNeedsGateEvidence(statusKey: string | null | undefined): b
   return ANALYSIS_STATUS_KEYS.has(key) || DEV_STATUS_KEYS.has(key);
 }
 
-const RELEASED_STATUS_KEYS = new Set(["released", "dev_release", "dev_released", "dev_acceptance"]);
+const RELEASED_STATUS_KEYS = new Set(["released"]);
 const ARCHIVED_STATUS_KEYS = new Set(["archived"]);
 const TERMINATED_NAME = /终止|取消/;
 const RELEASED_NAME = /已发布/;

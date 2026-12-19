@@ -7,7 +7,7 @@ export const PIPELINE_COPY = {
   start: {
     title: "启动需求",
     description:
-      "填写主题与已知信息，页面会创建调研简报与需求项 Issue，并打开人机协同工作台；需求按九工位流水线推进。",
+      "填写主题与已知信息，页面会创建调研简报与需求项 Issue，并打开人机协同工作台；需求按统一研发流水线推进。",
     fields: {
       title: "需求主题",
       targetUsers: "目标用户",
@@ -28,7 +28,7 @@ export const PIPELINE_COPY = {
     submitting: "正在创建…",
     notSeeded: "当前工作区尚未播种需求管理默认值（需求池 / 调研 / PRD 目录），无法创建需求项。",
     noPipeline:
-      "当前工作区还没有九工位流水线（工作流「人机协作研发流水线」或绑定它的项目），无法启动需求。",
+      "当前工作区还没有统一研发流水线（工作流「统一研发流水线」或绑定它的项目），无法启动需求。",
     failed: "操作失败：",
   },
   priority: {

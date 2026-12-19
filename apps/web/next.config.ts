@@ -45,6 +45,11 @@ const nextConfig: NextConfig = {
   agentRules: false,
   transpilePackages: ["@multica/core", "@multica/custom-omac", "@multica/custom-overview", "@multica/custom-requirements", "@multica/ui", "@multica/views", "@multica/ee"],
   experimental: {
+    // Workbench assistant replies call a reasoning-capable model that can take
+    // 30–100s. Next's rewrite proxy defaults to 30s and turns a slower upstream
+    // into a bare 500; keep this above the server's reply timeout
+    // (server/internal/custom/workbench/assistant.go defaultReplyTimeout).
+    proxyTimeout: 120_000,
     // Workspace pages are client components over TanStack Query, so a route's
     // RSC payload is the same on every visit. Reusing a visited or prefetched
     // one for 30s lets a click (an Inbox notification, back to an issue just

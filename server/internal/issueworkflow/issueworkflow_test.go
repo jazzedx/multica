@@ -163,6 +163,84 @@ func TestEncodeStepsRoundTripsHandoffs(t *testing.T) {
 	}
 }
 
+func TestEncodeStepsRoundTripsStageFlags(t *testing.T) {
+	steps := []Step{
+		{StatusKey: "todo", Handler: Handler{Type: HandlerNone}},
+		{
+			StatusKey: "implement", Handler: Handler{Type: HandlerAgent, ID: testAgentID},
+			Instructions: "Build it.", ConfirmBeforeAdvance: true, Skippable: true,
+			NextStatusKey: "code_review", BackStatusKey: "todo",
+		},
+		{StatusKey: "code_review", Handler: Handler{Type: HandlerMember, ID: testAgentID}, Instructions: "Review.", Skippable: true},
+		{StatusKey: "done", Handler: Handler{Type: HandlerNone}},
+		{StatusKey: "cancelled", Handler: Handler{Type: HandlerNone}},
+	}
+	raw, err := EncodeSteps(steps)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := DecodeSteps(raw)
+	if err != nil || !reflect.DeepEqual(got, steps) {
+		t.Fatalf("DecodeSteps = %+v, %v; want %+v", got, err, steps)
+	}
+}
+
+func TestNormalizeHandoffClearsConfirmOnAPersonColumn(t *testing.T) {
+	step := NormalizeHandoff(Step{
+		StatusKey: "code_review", Handler: Handler{Type: HandlerMember, ID: testAgentID},
+		ConfirmBeforeAdvance: true, Skippable: true,
+	})
+	if step.ConfirmBeforeAdvance || !step.Skippable {
+		t.Fatalf("normalized person step = %+v, want confirm cleared and skippable kept", step)
+	}
+}
+
+func TestValidateHandoffRejectsConfirmOnAPersonColumn(t *testing.T) {
+	def := devDefinition()
+	step := Step{
+		StatusKey: "code_review", Handler: Handler{Type: HandlerMember, ID: testAgentID},
+		ConfirmBeforeAdvance: true,
+	}
+	if err := ValidateHandoff(step, def); err == nil || !strings.Contains(err.Error(), "waits for confirmation") {
+		t.Fatalf("ValidateHandoff = %v, want a confirmation rejection", err)
+	}
+}
+
+func TestValidateRejectsASkippableTerminalStatus(t *testing.T) {
+	_, _, steps := Normalize("x", "", stepsFor([]string{"implement"}))
+	for i := range steps {
+		if steps[i].StatusKey == "implement" {
+			steps[i].Skippable = true
+		}
+	}
+	if err := Validate("x", "", steps, false, testCatalog()); err != nil {
+		t.Fatalf("a skippable work stage is valid: %v", err)
+	}
+	for i := range steps {
+		if steps[i].StatusKey == "done" {
+			steps[i].Skippable = true
+		}
+	}
+	if err := Validate("x", "", steps, false, testCatalog()); err == nil || !strings.Contains(err.Error(), "terminal") {
+		t.Fatalf("Validate = %v, want a terminal skip rejection", err)
+	}
+}
+
+func TestBriefHoldsAConfirmStage(t *testing.T) {
+	def := withHandoffs(devDefinition(), []Step{{
+		StatusKey: "implement", Handler: Handler{Type: HandlerAgent, ID: testAgentID},
+		Instructions: "Implement it.", ConfirmBeforeAdvance: true,
+	}})
+	in := BriefInput{Workflow: def, StatusKey: "implement", IssueIdentifier: "MUL-1"}
+	if got := Brief(in); !strings.Contains(got, "a person confirms the next stage") {
+		t.Fatalf("status-map brief must hold the agent at the stage:\n%s", got)
+	}
+	in.StepCommands = true
+	if got := Brief(in); !strings.Contains(got, "leave the issue at `implement`") {
+		t.Fatalf("legacy brief must tell the agent not to move the issue:\n%s", got)
+	}
+}
+
 func TestNextStatusFallsBackToTheNextColumn(t *testing.T) {
 	def := devDefinition()
 	if got := def.NextStatus("implement"); got != "code_review" {
@@ -224,6 +302,17 @@ func TestMoveTargetPrefersSameStatusThenCategory(t *testing.T) {
 	}
 	if got := MoveTarget(def, "elsewhere", category); got != StartStatus {
 		t.Fatalf("a category the workflow lacks moved to %q, want todo", got)
+	}
+}
+
+func TestMoveTargetFallsBackToTheFirstListedStatusWithoutTodo(t *testing.T) {
+	def := Definition{Name: "统一研发流水线", Steps: stepsFor([]string{"stage_1", "stage_2", "done"})}
+	if got := def.DefaultStatus(); got != "stage_1" {
+		t.Fatalf("DefaultStatus = %q, want the first listed status", got)
+	}
+	category := func(string) string { return "unstarted" }
+	if got := MoveTarget(def, "elsewhere", category); got != "stage_1" {
+		t.Fatalf("MoveTarget = %q, want the workflow's first listed status", got)
 	}
 }
 

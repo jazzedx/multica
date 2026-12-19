@@ -18,10 +18,10 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// collabWorkflowName mirrors STATION_WORKFLOW_NAME in
-// packages/custom-requirements/model.ts: the nine-station workflow the
+// unifiedWorkflowName mirrors UNIFIED_WORKFLOW_NAME in
+// packages/custom-requirements/model.ts: the full-chain workflow the
 // workbench page reads when a project binds no workflow of its own.
-const collabWorkflowName = "人机协作研发流水线"
+const unifiedWorkflowName = "统一研发流水线"
 
 // maxTurnRunes caps one conversation turn in the prompt. The timeline is
 // context, not the question: a single long comment must not crowd out the
@@ -596,7 +596,7 @@ func pickWorkflow(workflows []db.IssueWorkflow, project db.Project) db.IssueWork
 		if project.WorkflowID.Valid && workflow.ID == project.WorkflowID {
 			return workflow
 		}
-		if named == nil && workflow.Name == collabWorkflowName {
+		if named == nil && workflow.Name == unifiedWorkflowName {
 			named = &workflows[i]
 		}
 	}

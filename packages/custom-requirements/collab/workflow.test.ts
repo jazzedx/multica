@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { IssueWorkflow, IssueWorkflowStep } from "@multica/core/types";
-import { STATION_WORKFLOW_NAME } from "../model";
+import { LINEAR_WORKFLOW_NAME, UNIFIED_WORKFLOW_NAME } from "../model";
 import type { WorkbenchDirectory } from "./workbench-types";
 import {
   collabSetupFromWorkflow,
@@ -43,7 +43,7 @@ function workflow(over: Partial<IssueWorkflow> = {}): IssueWorkflow {
   return {
     id: "wf-1",
     workspace_id: "ws-1",
-    name: STATION_WORKFLOW_NAME,
+    name: UNIFIED_WORKFLOW_NAME,
     description: "",
     is_default: false,
     owner_id: "user-1",
@@ -90,7 +90,7 @@ function directory(over: Partial<WorkbenchDirectory> = {}): WorkbenchDirectory {
 }
 
 describe("findCollabWorkflow", () => {
-  it("优先项目绑定的工作流，其次工作区自己的九工位流水线", () => {
+  it("优先项目绑定的工作流，其次工作区自己的统一研发流水线", () => {
     const own = workflow();
     const bound = workflow({ id: "wf-2", project_ids: ["project-1"] });
     expect(findCollabWorkflow([own, bound], "project-1")).toBe(bound);
@@ -110,7 +110,7 @@ describe("findCollabWorkflow", () => {
     expect(findCollabWorkflow([first, second], "project-1")).toBeNull();
   });
 
-  it("没有九工位流水线时返回 null，不回退到 Default", () => {
+  it("没有统一研发流水线时返回 null，不回退到 Default", () => {
     const other = workflow({ id: "wf-default", name: "Default", is_default: true });
     expect(findCollabWorkflow([other], null)).toBeNull();
     expect(findCollabWorkflow([], "project-1")).toBeNull();
@@ -267,7 +267,7 @@ describe("collabSetupFromWorkflow", () => {
     ]);
   });
 
-  it("九工位流水线读成九个工位、九道门禁", () => {
+  it("统一研发流水线读成九个工位、九道门禁", () => {
     const names: Record<string, string> = {};
     const steps: IssueWorkflowStep[] = [];
     for (let number = 1; number <= 9; number += 1) {
@@ -440,6 +440,59 @@ describe("unified eight-stage workflow", () => {
       currentStep: "stage_7",
       approvedGates: ["stage_6_review"],
     });
+  });
+});
+
+describe("linear six-stage workflow", () => {
+  const LINEAR_NAMES = {
+    flow_design: "方案设计",
+    flow_dev: "开发",
+    stage_4: "业务测试",
+    flow_review: "审核",
+    flow_merge: "代码合并",
+  } as const;
+
+  function linearWorkflow(): IssueWorkflow {
+    return workflow({
+      name: LINEAR_WORKFLOW_NAME,
+      project_ids: ["project-linear"],
+      steps: [
+        step("todo", { type: "none" }),
+        step("flow_design", { type: "agent", id: "agent-design" }, "输出方案"),
+        step("flow_dev", { type: "agent", id: "agent-dev" }, "实现代码"),
+        step("stage_4", { type: "agent", id: "agent-test" }, "执行测试"),
+        step("flow_review", { type: "member", id: REQUESTER_USER }, "人工审核"),
+        step("flow_merge", { type: "agent", id: "agent-merge" }, "完成合并"),
+        step("done", { type: "none" }),
+        step("cancelled", { type: "none" }),
+      ],
+    });
+  }
+
+  it("通过项目绑定识别线性研发流水线，不抢占工作区兜底流程", () => {
+    const linear = linearWorkflow();
+    expect(findCollabWorkflow([linear], "project-linear")).toBe(linear);
+    expect(findCollabWorkflow([linear], null)).toBeNull();
+  });
+
+  it("读成五个中间阶段卡，审核既是阶段卡又是门禁", () => {
+    const { config } = flowFromWorkflow(linearWorkflow(), LINEAR_NAMES);
+    expect(config.steps.map((entry) => [entry.order, entry.id, entry.title])).toEqual([
+      [1, "flow_design", "方案设计"],
+      [2, "flow_dev", "开发"],
+      [3, "stage_4", "业务测试"],
+      [4, "flow_review", "审核"],
+      [5, "flow_merge", "代码合并"],
+    ]);
+    expect(config.gates).toEqual([
+      {
+        id: "flow_review_review",
+        title: "审核",
+        summary: "人工审核",
+        afterStep: "flow_review",
+        unlocks: ["flow_merge"],
+      },
+    ]);
   });
 });
 

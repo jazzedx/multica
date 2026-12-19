@@ -46,13 +46,13 @@ const assistantModel = ""
 // an essay, and the caller's own timeout bounds the wait.
 const maxCompletionTokens int64 = 2000
 
-// defaultReplyTimeout bounds one reply end to end. The local Web entry proxies
-// /api/* with a 30s upstream timeout and turns anything slower into a bare
-// 500, so model calls must finish (or report a structured timeout) before it.
-// 25s leaves headroom for reading the project context and writing the JSON
-// response. If long-running extraction needs more than 30s, the Web proxy
-// timeout has to be raised explicitly first.
-const defaultReplyTimeout = 25 * time.Second
+// defaultReplyTimeout bounds one reply end to end. Reasoning-capable models
+// (e.g. glm-5.3-flash) can take 30–100s for a workbench answer or extraction,
+// so the budget leaves room for them. The Web entry's rewrite proxy timeout
+// (apps/web/next.config.ts experimental.proxyTimeout) and the client request
+// timeouts in the research workbench must stay above this value so a slow
+// model gets a structured timeout reply instead of a bare 500 or an abort.
+const defaultReplyTimeout = 100 * time.Second
 
 // maxMessageRunes caps the question a caller may ask. The endpoint is a
 // workbench assistant, not a document ingestion path.

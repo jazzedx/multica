@@ -1,12 +1,8 @@
-package devpipeline
+package linearflow
 
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"os"
-	"os/signal"
-	"syscall"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
@@ -14,22 +10,18 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// defaultDatabaseURL is the local development database the backfill command
-// falls back to when DATABASE_URL is not set.
-const defaultDatabaseURL = "postgres://multica:multica@localhost:5432/multica?sslmode=disable"
-
 // BackfillResult counts what one backfill pass did.
 type BackfillResult struct {
 	// Workspaces is every workspace the pass looked at.
 	Workspaces int
-	// Seeded is how many of them were seeded.
+	// Seeded is how many workspaces were seeded successfully.
 	Seeded int
-	// Skipped is how many had no owner member to hand the gates to.
+	// Skipped is how many had no owner member to attribute the seed to.
 	Skipped int
 }
 
-// target is one workspace to seed and the member its gates belong to. OwnerID
-// is invalid when the workspace has no owner.
+// target is one workspace to backfill and the member its 审核 stage belongs to.
+// OwnerID is invalid when the workspace has no owner.
 type target struct {
 	WorkspaceID pgtype.UUID
 	OwnerID     pgtype.UUID
@@ -49,28 +41,18 @@ SELECT w.id,
  WHERE w.deletion_pending_at IS NULL
  ORDER BY w.id`
 
-// Backfill seeds the five-stage pipeline into every existing workspace. Each
-// workspace is seeded in its own transaction, so one failure leaves the
-// workspaces before it committed, and seeding is idempotent: a second pass only
-// fills what is still missing.
+// Backfill seeds the linear pipeline into every existing workspace. Each
+// workspace is handled in its own transaction, so one failure leaves the
+// workspaces before it committed and names the one that broke. Ensure leaves
+// what a workspace already has untouched, so a second pass writes nothing.
 func Backfill(ctx context.Context, pool *pgxpool.Pool) (BackfillResult, error) {
 	targets, err := listTargets(ctx, pool)
 	if err != nil {
 		return BackfillResult{}, err
 	}
-	var result BackfillResult
-	for _, t := range targets {
-		result.Workspaces++
-		if !t.OwnerID.Valid {
-			result.Skipped++
-			continue
-		}
-		if err := seedWorkspace(ctx, pool, t); err != nil {
-			return result, fmt.Errorf("seed workspace %s: %w", uuid.UUID(t.WorkspaceID.Bytes), err)
-		}
-		result.Seeded++
-	}
-	return result, nil
+	return seedTargets(ctx, targets, func(ctx context.Context, t target) error {
+		return seedWorkspace(ctx, pool, t)
+	})
 }
 
 func listTargets(ctx context.Context, pool *pgxpool.Pool) ([]target, error) {
@@ -94,6 +76,24 @@ func listTargets(ctx context.Context, pool *pgxpool.Pool) ([]target, error) {
 	return targets, nil
 }
 
+// seedTargets seeds every owned target, stopping at the first failure so an
+// operator sees the workspace that broke.
+func seedTargets(ctx context.Context, targets []target, seed func(context.Context, target) error) (BackfillResult, error) {
+	var result BackfillResult
+	for _, t := range targets {
+		result.Workspaces++
+		if !t.OwnerID.Valid {
+			result.Skipped++
+			continue
+		}
+		if err := seed(ctx, t); err != nil {
+			return result, fmt.Errorf("seed workspace %s: %w", uuid.UUID(t.WorkspaceID.Bytes), err)
+		}
+		result.Seeded++
+	}
+	return result, nil
+}
+
 func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
@@ -107,34 +107,5 @@ func seedWorkspace(ctx context.Context, pool *pgxpool.Pool, t target) error {
 	if err := tx.Commit(ctx); err != nil {
 		return fmt.Errorf("commit transaction: %w", err)
 	}
-	return nil
-}
-
-// RunBackfillCommand seeds the pipeline into every workspace that already
-// exists, and is the body of cmd/backfill_dev_pipeline. It runs until the
-// first failure so an operator sees the workspace that broke.
-func RunBackfillCommand() error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-
-	url := os.Getenv("DATABASE_URL")
-	if url == "" {
-		url = defaultDatabaseURL
-	}
-	pool, err := pgxpool.New(ctx, url)
-	if err != nil {
-		return fmt.Errorf("connect to database: %w", err)
-	}
-	defer pool.Close()
-	if err := pool.Ping(ctx); err != nil {
-		return fmt.Errorf("ping database: %w", err)
-	}
-
-	result, err := Backfill(ctx, pool)
-	if err != nil {
-		return err
-	}
-	slog.Info("five-stage pipeline backfill complete",
-		"workspaces", result.Workspaces, "seeded", result.Seeded, "skipped", result.Skipped)
 	return nil
 }

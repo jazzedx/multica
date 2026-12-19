@@ -179,7 +179,7 @@ Seams in upstream files:
 | `packages/views/locales/*.ts` (all 9 locales) | import + register the `requirements` namespace | Low. Registry shape. |
 | `packages/views/i18n/resources-types.ts` | declare the `requirements` namespace in the global `Resources` interface | Low. Registry shape. |
 | `apps/web/package.json` | `@multica/custom-requirements` dependency | Low. |
-| `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages` | Low. |
+| `apps/web/next.config.ts` | `@multica/custom-requirements` in `transpilePackages`; `experimental.proxyTimeout: 120000` so `/api/workbench/assistant` model calls are not cut off by Next's 30s rewrite proxy default (stays above the server's 100s reply budget) | Low. Build/proxy registration only. |
 | `apps/web/app/globals.css` | one `@source` line for `packages/custom-requirements` | Low. Without it the pipeline page's Tailwind classes are never generated (verified: `from-sky-500`, `border-primary/25`, `bg-gradient-to-r` and 7 more appear only here). Re-apply after a merge that rewrites the `@source` block. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/new/page.tsx` | one-line route re-export of the start page | Low. Own route. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/requirements/collab/[issueId]/page.tsx` | thin client route rendering `RequirementWorkbench` | Low. Own route. |
@@ -188,10 +188,8 @@ Seams in upstream files:
 Rules of thumb, unchanged: customization logic stays in the custom packages;
 these seams stay additive. The requirement vocabulary (`需求`, `来源:*`,
 `需求池`, the property names) is defined once in `requirementmgmt` and mirrored
-in `packages/custom-requirements/model.ts`, and the nine-station workflow's
-name is defined once in `stationflow` and mirrored there as
-`STATION_WORKFLOW_NAME` — change both sides together. The unified workflow's
-name is defined once in `unifiedpipeline` as `WorkflowName` and mirrored in
+in `packages/custom-requirements/model.ts`. The unified workflow's name is
+defined once in `unifiedpipeline` as `WorkflowName` and mirrored in
 `packages/custom-requirements/model.ts` as `UNIFIED_WORKFLOW_NAME` — change both
 sides together.
 
@@ -298,7 +296,10 @@ the requirement issue.
   workbench-chat turns and the workspace directory. For issue-scoped
   questions, document bodies and attachment contents are never read;
   project-scoped questions read only the project's knowledge-base tree (below).
-  Upstream failures degrade to an unavailable answer after a 30s timeout.
+  Upstream failures degrade to an unavailable answer after a 100s timeout
+  (above it sit the 115s client request budget and the 120s Next rewrite proxy
+  timeout, so a slow reasoning model yields a structured timeout reply rather
+  than a bare 500 or a client abort).
 
 Seams in upstream files:
 
@@ -329,10 +330,12 @@ allocates stable category-prefixed ids from the fresh catalog, skips titles
 already present, and saves the entries as `待确认` through
 `POST /api/workbench/knowledge-entries` (batched `entries` upsert, human-only
 confirmation still enforced server-side); a person still edits or locks them to
-`已确认`. Material detail exposes a
-「生成知识草稿」 button and a pasted drop-box note triggers the same extraction
-after the material doc is created (files without searchable text wait for
-manual transcription). Tests live in `server/internal/custom/workbench/drafts_test.go`.
+`已确认`. Material detail's 「提炼知识」 button and an archived drop-box note
+call `POST /api/workbench/knowledge-drafts` directly and write the returned
+entries as `待确认` in one step; the research assistant's draft-review card
+remains available for previewing and confirming drafts into `已确认` (files
+without searchable text wait for manual transcription or auto-read
+attachments). Tests live in `server/internal/custom/workbench/drafts_test.go`.
 
 Additional upstream seam for this endpoint:
 
@@ -358,144 +361,46 @@ ids, and marks `待确认` / `已废弃` entries as such instead of presenting t
 confirmed. Tests live in `server/internal/custom/workbench/retrieval_test.go`
 and `project_test.go`. No new table, route or upstream seam was added.
 
-## server/internal/custom/stationflow (CUST-7, nine-station pipeline)
+### Office document attachment text extraction (research materials)
 
-`agent-pipeline/` is a CodeBuddy team pack: nine stations, nine gates, run from
-inside the IDE with `hooks/gate.py` keeping the gate records in
-`gates/G{n}.json`. This package is the same pipeline expressed as platform data,
-so the requirement workbench draws it and the platform — not a hook script — is
-what stops an issue at a gate.
+Delivering a material with a Word, Excel or PowerPoint attachment fills its
+`可检索文本` automatically so the user does not have to transcribe it manually
+before 提炼知识. `server/internal/custom/knowledgebase/document_text.go` reads the
+XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
+(`xl/sharedStrings.xml` + `xl/worksheets/sheetN.xml`) and `.pptx`
+(`ppt/slides/slideN.xml`) zip packages, bounded to 20000 runes and 16 MiB per
+decompressed part. Other formats (PDF, audio, images, legacy `.doc`/`.xls`/`.ppt`)
+keep the manual 「补录正文」 path.
 
-It is retired as a new-workspace pipeline: `CreateWorkspace` no longer seeds it
-and the `station_seed.go` adapter is gone (the unified pipeline, CUST-11, is the
-one a new workspace gets). The package, its declaration, `stationflow.Ensure`
-and `server/cmd/backfill_station_flow` stay for reading and migrating workspaces
-that already carry this workflow.
+The frontend (`packages/custom-requirements/cockpit/research/`) reads plain-text
+attachments in the browser and calls the extraction endpoint for Office
+documents during delivery, material-detail upload, draft hydration and when a
+material without searchable text is opened. Extracted text is written into the
+material doc's `## 可检索文本` section and existing auto-extraction runs as soon
+as the material has text. Tests live in
+`server/internal/custom/knowledgebase/document_text_test.go` and
+`packages/custom-requirements/cockpit/research/{model,research-workbench}.test.*`.
 
-Seeding creates, per workspace:
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText`; no extraction logic in the handler | Low. Adapter only. |
+| `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
 
-- 19 status columns: `station_1`…`station_9` (`started`, blue) each followed by
-  `gate_1`…`gate_9` (`started`, grey), plus `released` (`done`, green). None of
-  them is a built-in status, so the workbench keeps every column on the main
-  chain.
-- 9 agents (`Researcher`, `ProductAnalyst`, `PRDWriter`, `Designer`, `Architect`,
-  `Splitter`, `Developer`, `Tester`, `Releaser`) whose `instructions` are the
-  condensed form of `agent-pipeline/agents/*.md`: what the station produces, what
-  it must leave to a person, and that it must never advance a gate itself.
-- One workflow, `人机协作研发流水线`, whose `steps` alternate agent column and
-  member column and end with `released`. The trailing column is not decoration:
-  `gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts` reads a
-  member-handled column as a gate only when an agent handles the column after it,
-  so without a column past gate 9 the last gate would render as a station.
-- One project, `人机协作研发流水线`, bound to that workflow. `project.workflow_id`
-  is how an issue finds its flow; an issue outside the project falls back to the
-  workspace's requirement flow.
+## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
-Seeding is idempotent and additive, in the same style as CUST-5: a status, agent,
-workflow or project whose key or name already exists is left exactly as it is, so
-a member's later edit survives a re-run. It takes the status-catalog lock first,
-so a concurrent create and backfill cannot both seed one workspace.
-`server/cmd/backfill_station_flow` seeds every workspace that already exists, in
-one transaction per workspace.
-
-Seeding itself is not in this package any more. `stationSeeds` is turned into a
-`pipeline.Declaration` — the columns in flow order, the executor of each column
-(an agent, a squad or a person), its instruction and its optional next and back
-columns — and `server/internal/custom/pipeline/` validates the declaration and
-writes it. The rules above (status-catalog lock first, key-or-name idempotency,
-archived agents reused, a same-named workflow returned untouched, a same-titled
-project kept) live there, and the nine-station rows they write are unchanged.
-A second pipeline is a second declaration, not a second copy of the seeding
-code. `pipeline` is a custom package that imports only `server/pkg/...`, so the
-dependency graph stays acyclic; `stationflow` imports it, never the reverse.
-
-The station order, the gate each station hands to, and the human-confirmation
-rule come from `agent-pipeline/agents/pipeline-lead.md`; the seeded instructions
-are a summary of the pack's agent definitions, not a replacement for them. Change
-the two together.
-
-The workbench reads this workflow: it resolves an issue's flow through its
-project's binding and falls back to `WorkflowName` (`STATION_WORKFLOW_NAME` in
-`packages/custom-requirements/model.ts`), so a seeded project's nine stations
-render and an issue outside the project still finds the pipeline. The page
-creates no workflow of its own; a workspace without this workflow is told so.
-
-No upstream seams remain: the `CreateWorkspace` call and
-`server/internal/handler/station_seed.go` were removed when the unified pipeline
-replaced this one as the new-workspace seed.
+The nine-station pipeline is retired and its package, declaration, tests,
+`server/cmd/backfill_station_flow` command, team pack in `agent-pipeline/` and
+PRD in `docs/flow.md` are deleted. New workspaces seed only the unified
+pipeline (CUST-11); no legacy name, status key or backfill compatibility is
+kept, and the workbench backend falls back to `统一研发流水线`.
 
 
-## server/internal/custom/devpipeline (CUST-8, five-stage AI R&D pipeline)
+## server/internal/custom/devpipeline retired (CUST-8, five-stage AI R&D pipeline)
 
-A second pipeline in the same workspace as CUST-7: five R&D stages separated by
-human gates — 确认基线 → AI 设计开发 → 独立验证与候选 → 人类业务验收 → 发布与反馈.
-Where the nine-station pipeline hands a column to one agent, this one hands the
-build, verification and candidate columns to squads, which is why it is a
-separate declaration rather than more `stationSeeds` rows.
-
-It is retired as a new-workspace pipeline: `CreateWorkspace` no longer seeds it
-and the `dev_pipeline_seed.go` adapter and its DB-level test are gone (the
-unified pipeline, CUST-11, is the one a new workspace gets). The package, its
-declaration, `devpipeline.Ensure` and `server/cmd/backfill_dev_pipeline` stay
-for reading and migrating workspaces that already carry this workflow.
-
-Seeding creates, per workspace:
-
-- 9 status columns, all prefixed `dev_` so they never collide with the nine-station
-  keys: `dev_baseline` (entry station, handed to a person) → `dev_build` (squad) →
-  `dev_gate_design` (gate) → `dev_verify` (squad) → `dev_gate_evidence` (gate) →
-  `dev_candidate` (squad) → `dev_acceptance` (gate) → `dev_release` (agent) →
-  `dev_released` (`done`).
-- 2 squads — `研发交付小队` (`研发编排 Leader` leading `研发架构 Architect` and
-  `研发实现 Developer`) and `质量保障小队` (`质量审查 Reviewer` leading `质量验证 QA`)
-  — plus a sixth agent, `发布 Agent`, for the release and terminal columns.
-- One workflow, `AI 研发流水线`, and one project of the same title bound to it.
-
-Three gates carry a `BackStatusKey` so a rejection returns work to the stage that
-can fix it: `dev_gate_design` → `dev_build`, `dev_gate_evidence` → `dev_verify`,
-`dev_acceptance` → `dev_build`. No column pins a `NextStatusKey`, so an issue
-advances by board order.
-
-A person-handled column is a gate only between two AI stages: the workbench
-(`gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts`) reads it
-as one when an agent or squad handles the column after it and a column before it
-already has a handler. `dev_baseline` is the first column, so no AI stage
-precedes it — it is the pipeline's entry station, where a person freezes the
-baseline before any agent runs, and the workbench draws it as a station rather
-than a gate. `pipeline.Validate` states that rule: apart from the first column,
-a person column with no agent or squad column before it is rejected, as is one
-an agent or squad does not follow.
-
-The agent instructions carry the hard constraints as shared constants rather
-than per-agent prose — never advance a gate, a 3-round rework cap past which
-automatic rework stops and escalates, red lines escalate but never auto-downgrade,
-evidence must come from real run records and artifacts, Reviewer may not change
-the acceptance expectations, QA re-verifies the same commit, the candidate build
-is based on the final merge SHA, and release stays inside the G5 authorization
-and promotes the same artifact. Tests assert on that text, so a copy change
-cannot quietly drop a rule.
-
-**Names must stay distinct from CUST-7.** Seeding reuses an existing status,
-agent, squad, workflow or project by key or name, so a collision would hand this
-pipeline's issues to the nine-station executor, whose instructions are a
-different contract. That is why the keys are `dev_*`, the terminal column is
-`研发已发布` rather than `已发布`, and the agents are prefixed 研发/质量/发布.
-`TestTheTwoPipelinesDoNotShareRows` seeds both pipelines into one in-memory store
-and fails if either workflow picks up the other's columns or executors.
-
-Seeding goes through `server/internal/custom/pipeline/`, which owns validation
-and the writes; this package is the declaration and nothing else.
-`server/cmd/backfill_dev_pipeline` seeds every workspace that already exists, in
-one transaction per workspace. Seeding reuses a status the workspace already has
-under the column's key or name, so a workspace whose catalog cannot give every
-column an active status — an archived row still owns the key or the name — is
-refused with an error naming the workspace, the column and the key, and the pass
-writes nothing at all.
-
-No upstream seams remain: the `CreateWorkspace` call,
-`server/internal/handler/dev_pipeline_seed.go` and
-`server/internal/handler/dev_pipeline_seed_test.go` were removed when the
-unified pipeline replaced this one as the new-workspace seed.
+The five-stage AI R&D pipeline is retired and its package, declaration, tests
+and `server/cmd/backfill_dev_pipeline` command are deleted. New workspaces seed
+only the unified pipeline (CUST-11); no legacy name or `dev_*` key mapping is
+kept.
 
 ## packages/custom-devpipeline retired; PR head SHA retained (CUST-10, API response field)
 
@@ -526,27 +431,23 @@ it is actually showing rather than label the head SHA that way.
 ## server/internal/custom/unifiedpipeline (CUST-11, unified full-chain pipeline)
 
 The one full-chain R&D pipeline a new workspace opens onto: a single
-`IssueWorkflow` that runs from customer research through knowledge capture. A
-new workspace gets only this pipeline; the legacy stationflow / devpipeline
-packages (CUST-7, CUST-8) stay for the backfill that reads old workspaces. It is
-built on the nine-station base — agent station alternating with person gate,
-G1-G9 human gates — and appends an archive block.
+`IssueWorkflow` that runs from requirement clarification through retrospective
+knowledge capture. A new workspace gets only this pipeline; the legacy
+stationflow / devpipeline seed packages (CUST-7, CUST-8) are deleted.
 
 Seeding creates, per workspace:
 
-- 22 status columns: `station_1`…`station_9` (`started`, blue) alternating with
-  `gate_1`…`gate_9` (`started`, grey), then `released` (`done`, green), then
-  `archive_summary` (`started`, purple), `archive_confirm` (`started`, grey) and
-  `archived` (`done`, green). The nine-station keys are shared with CUST-7 so
-  agents and statuses are reused and a backfill maps old rows by key.
-- 10 agents: the nine station agents plus `Archivist`, which drafts and files
-  the archive doc. Station instructions are a condensed form of the same
-  station roles in CUST-7.
-- One workflow, `统一研发流水线`, whose steps alternate agent column and member
-  column and end on the agent terminal `archived`. The trailing agent column is
-  required: `gateIndexesOf` in `packages/custom-requirements/collab/workflow.ts`
-  reads a member-handled column as a gate only when an agent handles the column
-  after it, and `pipeline.Validate` rejects a person column that ends the chain.
+- Eight status columns: `stage_1`…`stage_5` (`started`, blue), `stage_6`
+  (`started`, grey, the person-handled 人工审核 column with review gate key
+  `stage_6_review`), `stage_7` (`started`, green, 合并/上线), and `stage_8`
+  (`done`, purple, 复盘/知识沉淀).
+- Six agents across the seven agent-handled stages: Clarifier, Architect,
+  Developer, Tester, Archivist and Releaser.
+- One workflow, `统一研发流水线`, whose seven agent columns surround the one
+  member-handled `stage_6` column. `gateIndexesOf` in
+  `packages/custom-requirements/collab/workflow.ts` reads a member-handled
+  column as a gate only when an agent handles the column after it, and
+  `pipeline.Validate` rejects a person column that ends the chain.
 - One project, `统一研发流水线`, bound to that workflow. `project.workflow_id` is
   how an issue finds its flow.
 
@@ -557,20 +458,12 @@ reuse as CUST-7 and CUST-8. `unifiedpipeline` imports `pipeline`, never the
 reverse, so the dependency graph stays acyclic.
 
 The backfill (`backfill.go`, command `server/cmd/backfill_unified_pipeline`)
-seeds the unified pipeline into a workspace that predates it, then moves issues
-off the two retired lines onto the unified project, one transaction per
-workspace. Nine-station issues share their status keys with this workflow, so
-only their project is rebound. Five-stage issues are re-keyed in flow order:
-`dev_baseline`→`gate_6`, `dev_build`→`station_7`,
-`dev_gate_design`→`gate_7`, `dev_verify`→`station_8`,
-`dev_gate_evidence`→`gate_8`, `dev_candidate`→`station_9`,
-`dev_acceptance`→`gate_9`, `dev_release`→`released`,
-`dev_released`→`archive_summary` (the old terminal enters the new
-knowledge-capture block so a released requirement can receive the archive doc).
-Only `status` and `project_id` are written; `parent_issue_id` and every other
-field are left alone, so the issue tree survives. Re-running is a no-op: moved
-issues are no longer under a legacy project, and seeding leaves a workspace's
-own renamed columns, agents and projects untouched.
+upgrades the unified pipeline in a workspace that predates it, one transaction
+per workspace. Issues already in the unified project are re-keyed from the
+previous 22-column keys (`station_*` / `gate_*` / `released` / `archive_*`) onto
+the eight-stage keys. Only `status` is written, so the issue tree survives.
+Re-running is a no-op, and seeding leaves a workspace's own renamed columns,
+agents and projects untouched.
 
 The workflow name is defined once here as `WorkflowName`;
 `packages/custom-requirements/model.ts` mirrors it as `UNIFIED_WORKFLOW_NAME` —
@@ -1046,11 +939,11 @@ route or migration: the cockpit composes two existing read models.
   existing Spec status label (`missing/draft/clarifying/finalized`), since no
   numeric Spec version exists in the data yet.
 - Five-stage mapping: `cockpit/five-stage.ts` is the single mapping from
-  unified workflow columns (plus the retired `dev_*` keys) onto the five
-  stages, with status-name and projection-group fallbacks. The existing
-  delivery console keeps its own four-phase rail untouched in this step.
-- `FIVE_STAGE_BY_STATUS` covers the 22 unified columns and legacy dev keys;
-  change it with `server/internal/custom/unifiedpipeline` / `devpipeline`.
+  unified workflow columns onto the five stages, with status-name and
+  projection-group fallbacks. The existing delivery console keeps its own
+  four-phase rail untouched in this step.
+- `FIVE_STAGE_BY_STATUS` covers the previous unified columns; change it with
+  `server/internal/custom/unifiedpipeline`.
 - `packages/custom-requirements` now depends on `@multica/custom-omac` (a
   custom→custom workspace dependency; `custom-omac` does not import
   `custom-requirements`, so the graph stays acyclic).
@@ -1372,3 +1265,69 @@ XHB 明确调研成稿 / 会议纪要与会议总结归调研工作台，文档�
 | --- | --- | --- |
 | `server/internal/custom/knowledgebase/conventions.go` | `StageCategories` 新增 `StageCategoryResearchReport = "调研成稿"` / `StageCategoryMeetingNotes = "会议纪要"` | Low. Own custom package; existing categories and parsing unchanged. |
 | `server/internal/custom/workbench/workshop.go` | 新增 `ResearchReportStageID` / `ResearchMeetingStageID` 固定系统提示词与 stage dispatch；4A 架构提示词补充保留人工编辑说明 | Low. Own custom package; existing docs prompts/JSON shape unchanged. |
+
+## server/internal/custom/linearflow + packages/custom-requirements/linear-flow (CUST-17, linear six-stage pipeline)
+
+Independent six-stage linear R&D pipeline seeded next to the unified pipeline:
+`待办 → 方案设计 → 开发 → 业务测试 → 审核 → 代码合并`, plus built-in `done` / `cancelled`.
+Each stage hands off to one fixed handler: agent stages run `FlowDesigner` /
+`FlowDeveloper` / `FlowTester` / `FlowMerger`, review (`flow_review`) is handled by
+the workspace owner (`member`), and entry/terminal columns use the `none` handler.
+Agent stages carry `confirm_before_advance`: their brief and instructions hold the
+issue at the current status after the run, and a person confirms the next stage.
+The stages marked `skippable` (方案设计 / 业务测试 / 审核 in the seed) can be jumped over
+when confirming the preceding stage; both flags are editable per column in the
+workflow editor. Status keys are `todo`, `flow_design`, `flow_dev`, `stage_4`
+(shared with the unified pipeline's 业务测试 because workspace status names are
+unique), `flow_review`, `flow_merge`, `done`, `cancelled`. The declaration sets
+`ReuseNamedStatuses`, so a workspace that already has an active status with the
+same name (for example `开发` under `station_7`) keeps that status and the
+declaration's initial/next/back routing is remapped onto the resolved keys
+(`flow_dev` becomes `station_7` on such workspaces).
+
+New workspaces seed it inside the creation transaction after the unified pipeline;
+existing workspaces get it through `go run ./cmd/backfill_linear_pipeline`
+(idempotent: existing workflows, projects, agents, statuses are kept). On the
+issue page, `LinearFlowBar` shows the current stage and offers the confirm/skip
+move when the issue's project is bound to `线性研发流水线`.
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/linearflow/{seed,backfill,command}.go` | New custom package: declaration (`ReuseNamedStatuses`), `Ensure`, per-workspace backfill, `RunBackfillCommand` | Low. Own custom package; seeds only missing rows and validates before writing. |
+| `server/cmd/backfill_linear_pipeline/main.go` | New command entry over `linearflow.RunBackfillCommand` | Low. Own command; nothing upstream imports it. |
+| `server/internal/custom/pipeline/declaration.go` | `ExecutorNone` constant; `Column.ConfirmBeforeAdvance` / `Skippable` fields; `Declaration.ReuseNamedStatuses` | Low. Additive fields on the custom pipeline declaration. |
+| `server/internal/custom/pipeline/validate.go` | Accept `ExecutorNone`; reject confirmation on non-agent/squad columns and skippable terminal columns | Low. Only tightens validation for declarations that set the new flags. |
+| `server/internal/custom/pipeline/seed.go` | `StoredStep`/`encodeSteps` carry `confirm_before_advance` and `skippable`; `resolveHandler` maps `ExecutorNone` to handler `none`; `ensureStatuses` returns resolved keys, and `ensureWorkflow`/`encodeSteps` remap initial, next and back routes when `ReuseNamedStatuses` matches an existing status by name | Low. Additive JSON fields; existing declarations encode as before; reuse path only runs for declarations that opt in. |
+| `server/internal/issueworkflow/issueworkflow.go` | Additive optional `Step`/`storedStep` fields (`confirm_before_advance`, `skippable`), decode/encode round-trip, `NormalizeHandoff` clears confirmation off agent/squad columns, `Validate`/`ValidateHandoff` reject confirmation on non-agent columns and skippable terminal statuses; legacy step-command briefs tell a confirm stage to hold the issue | **Medium.** Touches upstream workflow engine structs and validation; edits are additive and JSON round-trip is covered by `TestEncodeStepsRoundTripsStageFlags`. Re-apply on merges touching `issueworkflow`. |
+| `server/internal/issueworkflow/statusmap.go` | Status map entries note confirmation/skip; current confirm stage adds a "do not move the issue" instruction | Low. Additive brief lines only for steps carrying the new flags. |
+| `server/internal/handler/issue_workflow.go` | New optional `confirm_before_advance` / `skippable` payload/input fields mapped in `stepToPayload`, `payloadToStep`, `resolveStepInputs` | Low. Additive fields; omitted fields stay false. |
+| `server/internal/handler/linear_pipeline_seed.go` | New thin handler adapter calling `linearflow.Ensure` | Low. Own file, mirrors `unified_pipeline_seed.go`. |
+| `server/internal/handler/workspace.go` | One `if !h.seedLinearPipeline(...)` call after `seedUnifiedPipeline` in `CreateWorkspace` | Low. Registry-style call; re-apply on merges touching workspace creation seeding. |
+| `packages/core/types/issue-workflow.ts` | Optional `confirm_before_advance` / `skippable` on `IssueWorkflowStep` and `SetWorkflowHandoffRequest` | Low. Additive optional fields. |
+| `packages/core/api/schemas.ts` | Optional boolean fields in `IssueWorkflowStepSchema` | Low. Additive; older servers omit them. |
+| `packages/views/workflows/handoff-form.tsx` | Editor checkboxes for confirmation/skip, `savedHandoff`/`sameStep`/save payload/brief preview pass the flags through | Low. Additive editing controls; existing handoffs without flags behave as before. |
+| `packages/views/workflows/workflow-editor-page.tsx` | Draft `Handoff` type, `draftFrom`, `hasHandoff` and full-save payload carry the flags | Low. Additive field passthrough. |
+| `packages/views/locales/*/issues.json` (all 9 locales) | `workflows.handoff.{confirm_before_advance,confirm_before_advance_hint,skippable,skippable_hint}` copy | Low. Additive i18n keys. |
+| `packages/custom-requirements/model.ts` | `LINEAR_WORKFLOW_NAME` constant | Low. Own custom package. |
+| `packages/custom-requirements/collab/workflow.ts` | Treat `flow_*` stage keys like unified `stage_*` keys so the member `审核` stage is a stage card with its own review gate | Low. Extends the existing unified-pipeline rule; legacy nine-station gates and workspace fallback order unchanged. |
+| `packages/custom-requirements/linear-flow/{model,model.test,linear-flow-panel,copy,index}.ts(x)` | New custom files: stage plan model, confirm/skip bar with Chinese copy constants, tests | Low. Own custom package. |
+| `packages/custom-requirements/package.json` | Export `./linear-flow` | Low. Registry line. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | Mount `<LinearFlowBar issueId={id} />` next to `RequirementCoveragePanel` | Low. Thin mount point; the bar renders nothing outside the linear workflow. |
+
+## 工作流无 `todo` 时的起始状态兜底（自定义流水线）
+
+自定义流水线（如 `统一研发流水线`）的状态由 `pipeline` 包直接写入，
+不经过 `issueworkflow.Validate`，因此工作流可以不含 `todo`。原实现假定所有工作流都保留
+`todo`：创建 Issue 弹窗会把不允许的状态重置为 `todo`，后端未传状态时也默认 `todo`，
+项目迁移的 `MoveTarget` 同样兜底 `todo`，导致提交被拒并返回
+`status "todo" is not part of this project's workflow ...`。
+
+修复为「起始状态取工作流首个状态，仅在工作流未知/为空时回落 `todo`」：
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/issueworkflow/issueworkflow.go` | `Definition.DefaultStatus()` 返回 `todo`（若列出）或首个步骤；`MoveTarget` 兜底改为 `DefaultStatus()` | **Medium.** Upstream workflow engine helper used by create/move paths; registered in the existing `issueworkflow` seam. |
+| `server/internal/handler/issue.go` | `CreateIssue` 在请求未显式指定状态时，若默认 `todo` 不在项目/默认工作流内，改用该工作流的 `DefaultStatus()` 并重新校验 | **Medium.** Inside upstream `CreateIssue` body; explicit invalid statuses are still rejected. Covered by `TestCreateIssueWithoutStatusStartsOnTheWorkflowFirstStatus`. |
+| `packages/core/issue-workflows/queries.ts`、`packages/core/issue-workflows/index.ts` | 新增导出 `workflowStartStatus(workflow)`（首列，未知/空回落 `todo`） | Low. Pure helper, additive export. |
+| `packages/views/modals/create-issue.tsx` | 状态兜底、工作流切换重置与状态字段默认隐藏判断改用 `workflowStartStatus(createWorkflow)` | Low. Only changes the fallback when a workflow rejects the current status; ordinary workflows starting at `todo` keep behavior. |
+| `packages/core/issue-workflows/queries.test.ts`、`packages/views/modals/create-issue.test.tsx` | 覆盖无 `todo` 工作流的起始状态与创建提交 | Low. Tests only. |

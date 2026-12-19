@@ -1,3 +1,0 @@
-# 门禁记录目录
-
-运行期由 `gate.py advance` 写入 `G1.json` … `G9.json`，checklist 为 `G{n}.checklist.md`。此文件仅用于占位。

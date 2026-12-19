@@ -2695,6 +2695,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// (MUL-3130). The handler self-resolves the workspace
 			// from the attachment row.
 			r.Get("/api/attachments/{id}/content", h.GetAttachmentContent)
+			// Custom: extract plain text from Office documents (.docx/.xlsx/.pptx)
+			// so delivered materials fill 可检索文本 automatically.
+			r.Get("/api/attachments/{id}/text", h.ExtractAttachmentText)
 			r.Delete("/api/attachments/{id}", h.DeleteAttachment)
 
 			// Comments

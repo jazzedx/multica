@@ -10,21 +10,6 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// seedLegacyLines puts the two retired pipelines in a workspace the way their
-// own seed commands would have, so the backfill sees a real old workspace.
-func seedLegacyLines(f *fakeStore, workspaceID pgtype.UUID) (pgtype.UUID, pgtype.UUID) {
-	stationWorkflow := db.IssueWorkflow{ID: newUUID(), WorkspaceID: workspaceID, Name: legacyStationWorkflowName}
-	devWorkflow := db.IssueWorkflow{ID: newUUID(), WorkspaceID: workspaceID, Name: legacyDevWorkflowName}
-	f.workflows = append(f.workflows, stationWorkflow, devWorkflow)
-
-	stationProject, devProject := newUUID(), newUUID()
-	f.projects = append(f.projects,
-		db.Project{ID: stationProject, WorkspaceID: workspaceID, Title: legacyStationProjectTitle, WorkflowID: stationWorkflow.ID},
-		db.Project{ID: devProject, WorkspaceID: workspaceID, Title: legacyDevProjectTitle, WorkflowID: devWorkflow.ID},
-	)
-	return stationProject, devProject
-}
-
 func unifiedFrom(f *fakeStore, t *testing.T) (pgtype.UUID, db.Project) {
 	t.Helper()
 	for _, workflow := range f.workflows {
@@ -52,74 +37,69 @@ func issueByID(t *testing.T, f *fakeStore, id pgtype.UUID) migrationIssue {
 	return migrationIssue{}
 }
 
-func TestMigrateWorkspaceMovesOldIssuesOntoUnifiedPipeline(t *testing.T) {
+func TestMigrateWorkspaceReKeysPreviousUnifiedColumns(t *testing.T) {
 	f := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
-	stationProject, devProject := seedLegacyLines(f, workspaceID)
-	parent := newUUID()
-	stationIssue, devIssue, releasedIssue := newUUID(), newUUID(), newUUID()
-	f.issues = []migrationIssue{
-		{ID: stationIssue, Status: "station_3", ProjectID: stationProject, ParentIssueID: parent},
-		{ID: devIssue, Status: "dev_build", ProjectID: devProject, ParentIssueID: parent},
-		{ID: releasedIssue, Status: "dev_released", ProjectID: devProject},
-	}
-
-	moved, err := migrateWorkspace(context.Background(), f, target{WorkspaceID: workspaceID, OwnerID: ownerID})
-	if err != nil {
-		t.Fatalf("migrateWorkspace: %v", err)
-	}
-	if moved != 3 {
-		t.Errorf("migrated %d issues, want 3", moved)
+	if err := Ensure(context.Background(), f, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
 	}
 	_, unifiedProject := unifiedFrom(f, t)
 
-	gotStation := issueByID(t, f, stationIssue)
-	if gotStation.ProjectID != unifiedProject.ID {
-		t.Errorf("station issue project = %v, want unified project", gotStation.ProjectID)
+	parent := newUUID()
+	oldIssue, releasedIssue, currentIssue := newUUID(), newUUID(), newUUID()
+	f.issues = []migrationIssue{
+		{ID: oldIssue, Status: "station_3", ProjectID: unifiedProject.ID, ParentIssueID: parent},
+		{ID: releasedIssue, Status: "archived", ProjectID: unifiedProject.ID},
+		{ID: currentIssue, Status: "stage_3", ProjectID: unifiedProject.ID, ParentIssueID: parent},
 	}
-	if gotStation.Status != "stage_1" {
-		t.Errorf("station issue status = %q, want stage_1", gotStation.Status)
+
+	if err := migrateWorkspace(context.Background(), f, target{WorkspaceID: workspaceID, OwnerID: ownerID}); err != nil {
+		t.Fatalf("migrateWorkspace: %v", err)
 	}
-	gotDev := issueByID(t, f, devIssue)
-	if gotDev.ProjectID != unifiedProject.ID || gotDev.Status != "stage_3" {
-		t.Errorf("dev_build issue = %+v, want unified project and stage_3", gotDev)
+	if f.issueWrites != 2 {
+		t.Errorf("issue writes = %d, want 2", f.issueWrites)
+	}
+
+	gotOld := issueByID(t, f, oldIssue)
+	if gotOld.Status != "stage_1" {
+		t.Errorf("station_3 issue status = %q, want stage_1", gotOld.Status)
+	}
+	if gotOld.ParentIssueID != parent {
+		t.Errorf("parent link was overwritten: %v, want %v", gotOld.ParentIssueID, parent)
 	}
 	gotReleased := issueByID(t, f, releasedIssue)
-	if gotReleased.ProjectID != unifiedProject.ID || gotReleased.Status != "stage_5" {
-		t.Errorf("dev_released issue = %+v, want unified project and stage_5", gotReleased)
+	if gotReleased.Status != "stage_8" {
+		t.Errorf("archived issue status = %q, want stage_8", gotReleased.Status)
 	}
-	if gotStation.ParentIssueID != parent || gotDev.ParentIssueID != parent {
-		t.Errorf("parent links were overwritten: station=%v dev=%v, want %v", gotStation.ParentIssueID, gotDev.ParentIssueID, parent)
-	}
-	if f.issueWrites != 3 {
-		t.Errorf("issue writes = %d, want 3", f.issueWrites)
+	gotCurrent := issueByID(t, f, currentIssue)
+	if gotCurrent.Status != "stage_3" {
+		t.Errorf("current issue status = %q, want stage_3", gotCurrent.Status)
 	}
 }
 
 func TestMigrateWorkspaceIsIdempotentAndKeepsRenamedStatuses(t *testing.T) {
 	f := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
-	stationProject, devProject := seedLegacyLines(f, workspaceID)
 	// A workspace that renamed an eight-stage status keeps its own column after
 	// both passes: seeding is keyed by status key, not by name.
 	f.statuses = append(f.statuses, db.IssueStatus{ID: newUUID(), WorkspaceID: workspaceID, Key: "stage_3", Name: "自定义开发"})
+	if err := Ensure(context.Background(), f, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	_, unifiedProject := unifiedFrom(f, t)
 	f.issues = []migrationIssue{
-		{ID: newUUID(), Status: "stage_3", ProjectID: stationProject},
-		{ID: newUUID(), Status: "dev_verify", ProjectID: devProject},
+		{ID: newUUID(), Status: "station_7", ProjectID: unifiedProject.ID},
+		{ID: newUUID(), Status: "stage_3", ProjectID: unifiedProject.ID},
 	}
 
 	tg := target{WorkspaceID: workspaceID, OwnerID: ownerID}
-	if _, err := migrateWorkspace(context.Background(), f, tg); err != nil {
+	if err := migrateWorkspace(context.Background(), f, tg); err != nil {
 		t.Fatalf("first migrateWorkspace: %v", err)
 	}
 	workflows, projects, statuses, writes := len(f.workflows), len(f.projects), len(f.statuses), f.issueWrites
 
-	second, err := migrateWorkspace(context.Background(), f, tg)
-	if err != nil {
+	if err := migrateWorkspace(context.Background(), f, tg); err != nil {
 		t.Fatalf("second migrateWorkspace: %v", err)
-	}
-	if second != 0 {
-		t.Errorf("second pass migrated %d issues, want 0", second)
 	}
 	if f.issueWrites != writes {
 		t.Errorf("second pass wrote %d issues, want no new writes", f.issueWrites-writes)
@@ -142,17 +122,20 @@ func TestMigrateWorkspaceIsIdempotentAndKeepsRenamedStatuses(t *testing.T) {
 func TestMigrateWorkspaceLeavesUnknownStatusesInPlace(t *testing.T) {
 	f := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
-	stationProject, _ := seedLegacyLines(f, workspaceID)
+	if err := Ensure(context.Background(), f, workspaceID, ownerID); err != nil {
+		t.Fatalf("Ensure: %v", err)
+	}
+	_, unifiedProject := unifiedFrom(f, t)
 	unrelated := newUUID()
-	f.issues = []migrationIssue{{ID: unrelated, Status: "todo", ProjectID: stationProject}}
+	f.issues = []migrationIssue{{ID: unrelated, Status: "todo", ProjectID: unifiedProject.ID}}
 
-	if _, err := migrateWorkspace(context.Background(), f, target{WorkspaceID: workspaceID, OwnerID: ownerID}); err != nil {
+	if err := migrateWorkspace(context.Background(), f, target{WorkspaceID: workspaceID, OwnerID: ownerID}); err != nil {
 		t.Fatalf("migrateWorkspace: %v", err)
 	}
 	if f.issueWrites != 0 {
 		t.Errorf("wrote %d issues, want none for an unmapped status", f.issueWrites)
 	}
-	if got := issueByID(t, f, unrelated); got.ProjectID != stationProject || got.Status != "todo" {
+	if got := issueByID(t, f, unrelated); got.ProjectID != unifiedProject.ID || got.Status != "todo" {
 		t.Errorf("unrelated issue was changed: %+v", got)
 	}
 }

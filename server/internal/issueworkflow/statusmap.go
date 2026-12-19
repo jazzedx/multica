@@ -54,6 +54,9 @@ func statusMapBrief(in BriefInput) string {
 	case step.HandsOff():
 		fmt.Fprintf(&b, "You are handling the %q step of %s.\n", in.statusName(in.StatusKey), in.IssueIdentifier)
 		writeStepInstructions(&b, step)
+		if step.ConfirmBeforeAdvance {
+			b.WriteString("\nDo not move the issue to another status when this step is done: leave it at this status and comment the result; a person confirms the next stage.\n")
+		}
 	}
 	// A status without a handler needs no introduction: the runtime rules
 	// say its work stays with the assignee (MUL-8231).
@@ -108,6 +111,12 @@ func writeStatusMapEntry(b *strings.Builder, in BriefInput, s Step) {
 	}
 	if len(routes) > 0 {
 		fmt.Fprintf(b, "    Routes: %s.\n", strings.Join(routes, ", "))
+	}
+	if s.ConfirmBeforeAdvance {
+		b.WriteString("    Waits for a person to confirm before advancing.\n")
+	}
+	if s.Skippable {
+		b.WriteString("    Can be skipped when confirming the stage before it.\n")
 	}
 }
 

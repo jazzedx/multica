@@ -6,6 +6,7 @@ import {
   allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
+  appendSearchableText,
   applyMaterialSelection,
   assistantTraceComment,
   buildDraftConflictDiff,
@@ -31,13 +32,19 @@ import {
   hasKnowledgeEntry,
   isLockedEntry,
   isMaterialExtracted,
+  isAutoExtractableAttachment,
+  isOfficeDocumentAttachment,
   isOpenQuestion,
+  isPlainTextAttachment,
+  parseAttachmentTextResult,
+  parseMaterialSearchableText,
   isRevisionConflict,
   isPendingEntry,
   isPendingMaterial,
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
   materialAttachmentHref,
+  materialAttachmentId,
   materialDisplayName,
   materialSourceAnchor,
   matchesResearchFilter,
@@ -1803,5 +1810,61 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
     expect(
       buildDraftConflictDiff(null, { title: "x", content: "y", source: "MAT-002" }).degraded,
     ).toBe(true);
+  });
+});
+
+describe("plain-text attachment reading helpers", () => {
+  it("recognizes plain-text attachment names by extension", () => {
+    expect(isPlainTextAttachment("新人上手操作手册.md")).toBe(true);
+    expect(isPlainTextAttachment("notes.TXT")).toBe(true);
+    expect(isPlainTextAttachment("rules.csv")).toBe(true);
+    expect(isPlainTextAttachment("访谈.pdf")).toBe(false);
+    expect(isPlainTextAttachment("截图.png")).toBe(false);
+    expect(isPlainTextAttachment("无扩展名")).toBe(false);
+    expect(isPlainTextAttachment(".md")).toBe(false);
+  });
+
+  it("appends attachment text to the material body once", () => {
+    expect(appendSearchableText("", "  手册正文  ")).toBe("手册正文");
+    expect(appendSearchableText("测试", "手册正文")).toBe("测试\n\n手册正文");
+    expect(appendSearchableText("测试\n\n手册正文", "手册正文")).toBe("测试\n\n手册正文");
+    expect(appendSearchableText("测试", "   ")).toBe("测试");
+  });
+
+  it("resolves attachment ids from stable download and legacy upload URLs", () => {
+    const attachmentId = "11111111-1111-1111-1111-111111111111";
+    expect(materialAttachmentId(`/api/attachments/${attachmentId}/download`)).toBe(attachmentId);
+    expect(
+      materialAttachmentId(
+        `/uploads/workspaces/22222222-2222-2222-2222-222222222222/${attachmentId}.md`,
+      ),
+    ).toBe(attachmentId);
+    expect(materialAttachmentId("https://files/访谈.pdf")).toBeUndefined();
+  });
+});
+
+describe("office document attachment extraction helpers", () => {
+  it("recognizes Word, Excel and PowerPoint attachments", () => {
+    expect(isOfficeDocumentAttachment("液压支架设计计算引擎梳理.docx")).toBe(true);
+    expect(isOfficeDocumentAttachment("规则表.XLSX")).toBe(true);
+    expect(isOfficeDocumentAttachment("汇报.pptx")).toBe(true);
+    expect(isOfficeDocumentAttachment("访谈.pdf")).toBe(false);
+    expect(isOfficeDocumentAttachment("notes.md")).toBe(false);
+    expect(isOfficeDocumentAttachment("无扩展名")).toBe(false);
+    expect(isAutoExtractableAttachment("notes.md")).toBe(true);
+    expect(isAutoExtractableAttachment("规则表.xlsx")).toBe(true);
+    expect(isAutoExtractableAttachment("访谈.pdf")).toBe(false);
+  });
+
+  it("parses extracted text payloads and material searchable sections", () => {
+    expect(parseAttachmentTextResult({ text: "提取正文" })).toEqual({ text: "提取正文" });
+    expect(parseAttachmentTextResult({ text: 1 })).toBeNull();
+    expect(parseAttachmentTextResult(null)).toBeNull();
+    expect(
+      parseMaterialSearchableText(
+        "- 素材类型：访谈纪要\n\n## 可检索文本\n\n正文第一段\n<!-- 备注 -->\n第二段\n\n## 附件\n\n- [制度.docx](/api/attachments/att-1/download)\n",
+      ),
+    ).toBe("正文第一段\n\n第二段");
+    expect(parseMaterialSearchableText("- 素材类型：访谈纪要\n\n## 附件\n\n- [a.docx](u)\n")).toBe("");
   });
 });

@@ -11,6 +11,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import type { IssueWorkflow, IssueWorkflowStep, Project } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
+import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -48,11 +49,32 @@ function modeOf(handler: IssueWorkflowStep["handler"]): HandoffMode {
  * The parts of a handoff that are saved. Instructions and next/back statuses
  * reach an agent's or squad leader's brief.
  */
-export function savedHandoff<T extends Pick<IssueWorkflowStep, "handler" | "instructions" | "next_status_key" | "back_status_key">>(
-  step: T,
-): T {
+export function savedHandoff<
+  T extends Pick<
+    IssueWorkflowStep,
+    "handler" | "instructions" | "confirm_before_advance" | "skippable" | "next_status_key" | "back_status_key"
+  >,
+>(step: T): T {
   if (step.handler.type === "agent" || step.handler.type === "squad") return step;
-  return { ...step, instructions: "", next_status_key: undefined, back_status_key: undefined };
+  if (step.handler.type === "member" || step.handler.type === "project_lead") {
+    // A person-handled column can still be skipped when confirming the stage
+    // before it, but it carries no instructions or routes.
+    return {
+      ...step,
+      instructions: "",
+      confirm_before_advance: false,
+      next_status_key: undefined,
+      back_status_key: undefined,
+    };
+  }
+  return {
+    ...step,
+    instructions: "",
+    confirm_before_advance: false,
+    skippable: false,
+    next_status_key: undefined,
+    back_status_key: undefined,
+  };
 }
 
 function sameStep(a: IssueWorkflowStep, b: IssueWorkflowStep): boolean {
@@ -60,6 +82,8 @@ function sameStep(a: IssueWorkflowStep, b: IssueWorkflowStep): boolean {
     a.handler.type === b.handler.type &&
     (a.handler.id ?? "") === (b.handler.id ?? "") &&
     a.instructions === b.instructions &&
+    !!a.confirm_before_advance === !!b.confirm_before_advance &&
+    !!a.skippable === !!b.skippable &&
     (a.next_status_key ?? "") === (b.next_status_key ?? "") &&
     (a.back_status_key ?? "") === (b.back_status_key ?? "")
   );
@@ -151,6 +175,8 @@ export function WorkflowHandoffForm({
         statusKey,
         handler: out.handler,
         instructions: out.instructions,
+        confirm_before_advance: out.confirm_before_advance,
+        skippable: out.skippable,
         next_status_key: out.next_status_key,
         back_status_key: out.back_status_key,
         copyForProjectId: copyFor?.id,
@@ -301,6 +327,8 @@ export function HandoffFields({
   const labelOf = useStatusLabel(wsId);
   const catalog = useIssueStatuses(wsId);
   const mode = modeOf(step.handler);
+  const category = catalog.categoryOf(step.status_key);
+  const terminal = category === "done" || category === "closed";
   // Not derived from the status key: a step for a status still to be created
   // goes by a draft id that need not be a valid element id.
   const instructionsId = useId();
@@ -360,6 +388,21 @@ export function HandoffFields({
                       {t(($) => $.workflows.handoff.project_lead_hint)}
                     </p>
                   )}
+                  {option.mode === "member" && !terminal && (
+                    <div className="mt-2">
+                      <label className="flex cursor-pointer items-center gap-2.5 text-body">
+                        <Checkbox
+                          checked={!!step.skippable}
+                          disabled={!canEdit}
+                          onCheckedChange={(v) => onPatch({ skippable: v === true })}
+                        />
+                        {t(($) => $.workflows.handoff.skippable)}
+                      </label>
+                      <p className="ml-6 mt-1 text-caption leading-5 text-muted-foreground">
+                        {t(($) => $.workflows.handoff.skippable_hint)}
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -384,6 +427,36 @@ export function HandoffFields({
               onChange={(e) => onPatch({ instructions: e.target.value })}
             />
           </Field>
+          <div className="space-y-2">
+            <div>
+              <label className="flex cursor-pointer items-center gap-2.5 text-body">
+                <Checkbox
+                  checked={!!step.confirm_before_advance}
+                  disabled={!canEdit}
+                  onCheckedChange={(v) => onPatch({ confirm_before_advance: v === true })}
+                />
+                {t(($) => $.workflows.handoff.confirm_before_advance)}
+              </label>
+              <p className="ml-6 mt-1 text-caption leading-5 text-muted-foreground">
+                {t(($) => $.workflows.handoff.confirm_before_advance_hint)}
+              </p>
+            </div>
+            {!terminal && (
+              <div>
+                <label className="flex cursor-pointer items-center gap-2.5 text-body">
+                  <Checkbox
+                    checked={!!step.skippable}
+                    disabled={!canEdit}
+                    onCheckedChange={(v) => onPatch({ skippable: v === true })}
+                  />
+                  {t(($) => $.workflows.handoff.skippable)}
+                </label>
+                <p className="ml-6 mt-1 text-caption leading-5 text-muted-foreground">
+                  {t(($) => $.workflows.handoff.skippable_hint)}
+                </p>
+              </div>
+            )}
+          </div>
           <NextBackFields
             step={step}
             workflow={workflow}
@@ -650,6 +723,8 @@ export function BriefPreviewDialog({
         ...(projectId ? { project_id: projectId } : {}),
         handler: step.handler,
         instructions: step.instructions,
+        confirm_before_advance: step.confirm_before_advance,
+        skippable: step.skippable,
         next_status_key: step.next_status_key,
         back_status_key: step.back_status_key,
       }),

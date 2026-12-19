@@ -110,8 +110,7 @@ func DevGateTitle(gateID string) (string, bool) {
 }
 
 var analysisStatusKeys = map[string]bool{
-	"dev_baseline": true,
-	"station_2":    true, "gate_2": true,
+	"station_2": true, "gate_2": true,
 	"station_3": true, "gate_3": true,
 	"station_4": true, "gate_4": true,
 	"station_5": true, "gate_5": true,
@@ -122,12 +121,10 @@ var devStatusKeys = map[string]bool{
 	"station_7": true, "gate_7": true,
 	"station_8": true, "gate_8": true,
 	"station_9": true, "gate_9": true,
-	"dev_build": true, "dev_gate_design": true, "dev_verify": true,
-	"dev_gate_evidence": true, "dev_candidate": true,
 }
 
 var releasedStatusKeys = map[string]bool{
-	"released": true, "dev_release": true, "dev_released": true, "dev_acceptance": true,
+	"released": true,
 }
 
 // StageAvailability is one five-stage slot; a lightweight requirement's

@@ -19,11 +19,7 @@ import { useOptionalNavigation } from "@multica/views/navigation";
 import { useDeliveryRequirements } from "../delivery-control/use-delivery-requirements";
 import { COCKPIT_COPY } from "./copy";
 import { DocsWorkbench } from "./docs";
-import {
-  buildFiveStageTrack,
-  fiveStageOfRequirement,
-  type FiveStageTrackItem,
-} from "./five-stage";
+import { fiveStageOfRequirement } from "./five-stage";
 import {
   requirementProgress,
   type RequirementProgress,
@@ -57,9 +53,7 @@ export interface CockpitPageProps {
 /**
  * FDE workbench shell: shared header (three-workbench switcher, persistent
  * project and requirement selectors) over the active workbench's slice of the
- * project requirement pool. The non-clickable five-stage progress rail is
- * hidden on the research workbench to keep its vertical space for the
- * viewport-locked four-zone workbench.
+ * project requirement pool.
  *
  * `?project=` is the single source of truth for shared project context;
  * `?req=` selects a requirement in the shared pool. Missing project context
@@ -113,10 +107,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         ? projectRows.find((row) => row.id === reqParam || row.issueId === reqParam) ?? null
         : null,
     [projectRows, reqParam],
-  );
-  const track = useMemo(
-    () => buildFiveStageTrack(projectRows, selected?.id ?? null),
-    [projectRows, selected?.id],
   );
   const { context: requirementContext, prd } = useRequirementContext(selected);
 
@@ -281,10 +271,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         ) : null}
       </PageHeader>
 
-      {workbench !== "research" && track.some((stage) => stage.count > 0) ? (
-        <FiveStageTrack track={track} />
-      ) : null}
-
       {projectState.status !== "ready" ? (
         <ProjectStatePanel
           state={projectState}
@@ -433,36 +419,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         </section>
       )}
     </div>
-  );
-}
-
-function FiveStageTrack({ track }: { track: readonly FiveStageTrackItem[] }) {
-  return (
-    <section
-      aria-label={COCKPIT_COPY.stageTrackLabel}
-      className="grid shrink-0 grid-cols-5 gap-2 border-b px-4 py-2.5 sm:px-6"
-    >
-      {track.map((stage) => (
-        <div
-          key={stage.key}
-          data-stage={stage.key}
-          data-active={stage.active}
-          data-count={stage.count}
-          className={cn(
-            "flex min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2",
-            stage.active ? "border-primary/40 bg-primary/5" : "border-border bg-card",
-          )}
-        >
-          <div className="min-w-0">
-            <div className="truncate text-label font-medium">{stage.label}</div>
-            <div className="truncate text-caption text-muted-foreground">{stage.detail}</div>
-          </div>
-          <Badge variant={stage.active ? "secondary" : "outline"} className="shrink-0 tabular-nums">
-            {COCKPIT_COPY.stageCount(stage.count)}
-          </Badge>
-        </div>
-      ))}
-    </section>
   );
 }
 

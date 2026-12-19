@@ -11,6 +11,7 @@ import {
   workflowAllowsStatus,
   workflowMiddleKeys,
   workflowNextStatus,
+  workflowStartStatus,
   workflowStep,
 } from "./queries";
 
@@ -106,6 +107,17 @@ describe("workflow helpers (MUL-7420)", () => {
     expect(statusAcceptsHandoff("blocked")).toBe(true);
     expect(statusAcceptsHandoff("backlog")).toBe(false);
     expect(statusAcceptsHandoff("done")).toBe(false);
+  });
+
+  it("starts a new issue on the workflow's first column, even without todo", () => {
+    expect(workflowStartStatus(defaultWorkflow)).toBe("backlog");
+    expect(
+      workflowStartStatus({
+        steps: [manual("stage_1"), manual("stage_2"), manual("done")],
+      }),
+    ).toBe("stage_1");
+    expect(workflowStartStatus(null)).toBe("todo");
+    expect(workflowStartStatus({ steps: [] })).toBe("todo");
   });
 
   it("points a step at the next column unless it names its own", () => {

@@ -19,8 +19,6 @@ export const COCKPIT_COPY = {
   },
   selectedRequirement: "已选需求",
   noRequirementSelected: "未选择需求",
-  stageTrackLabel: "五阶段进度",
-  stageCount: (count: number) => String(count),
 
   projectSelectorLabel: "项目选择器",
   requirementSelectorLabel: "需求选择器",

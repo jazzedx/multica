@@ -42,21 +42,21 @@ export const DEFAULT_START_PHASE: Readonly<Record<RequirementType, RequirementSt
 export const SOURCE_TRACE_HEADING = "## 来源追溯";
 
 /**
- * The nine-station workflow `server/internal/custom/stationflow` seeds
- * (`stationflow.WorkflowName`). It is the one flow a requirement runs: the
- * workbench resolves an issue's flow through its project's binding and falls
- * back to this name, and the start page files new requirements under a project
- * bound to it. Change both together.
- */
-export const STATION_WORKFLOW_NAME = "人机协作研发流水线";
-
-/**
  * The unified full-chain workflow `server/internal/custom/unifiedpipeline`
  * seeds (`unifiedpipeline.WorkflowName`). The four-block stage model finds it
- * by this name; the sidebar entry and the backfill command read the same
- * pipeline. Change both sides together.
+ * by this name; the workbench and the sidebar entry read the same pipeline.
+ * Change both sides together.
  */
 export const UNIFIED_WORKFLOW_NAME = "统一研发流水线";
+
+/**
+ * The six-stage linear workflow `server/internal/custom/linearflow` seeds
+ * (`linearflow.WorkflowName`): 待办→方案设计→开发→业务测试→审核→代码合并, with
+ * per-stage confirmation and skippable stages. The workbench recognises it by
+ * this name and the issue page's stage bar reads its flags. Change both sides
+ * together.
+ */
+export const LINEAR_WORKFLOW_NAME = "线性研发流水线";
 
 export const REQUIREMENT_SOURCES = ["客户", "内部", "用户反馈", "工单", "其他"] as const;
 export type RequirementSource = (typeof REQUIREMENT_SOURCES)[number];

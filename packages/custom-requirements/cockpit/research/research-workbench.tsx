@@ -60,6 +60,7 @@ import {
 import {
   askWorkbenchAssistant,
   extractKnowledgeDrafts,
+  fetchAttachmentExtractedText,
   fetchProjectKnowledgeBase,
   requestConfirmationSheet,
   writeKnowledgeEntry,
@@ -72,11 +73,12 @@ import {
 } from "./copy";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
+  MAX_AUTO_ATTACHMENT_TEXT_CHARS,
   PRIORITY_OPTIONS,
   RESEARCH_DOMAINS,
-  allocateDraftEntries,
   allocateDraftEntriesForMaterials,
   appendMaterialAttachment,
+  appendSearchableText,
   applyMaterialSelection,
   assistantTraceComment,
   buildDraftConflictDiff,
@@ -96,14 +98,18 @@ import {
   filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
+  isAutoExtractableAttachment,
   isLockedEntry,
   isMaterialExtracted,
+  isOfficeDocumentAttachment,
+  isPlainTextAttachment,
   isRevisionConflict,
   isOpenQuestion,
   isPendingMaterial,
   knowledgeLinkedToMaterial,
   matchesResearchFilter,
   materialAttachmentHref,
+  materialAttachmentId,
   materialDisplayName,
   materialDocTitle,
   materialTypeForFile,
@@ -112,6 +118,7 @@ import {
   normalizeMaterialIdList,
   orderEntriesPendingFirst,
   parseMaterialAttachments,
+  parseMaterialSearchableText,
   parseModuleContent,
   parseStoredDraftEntries,
   replaceMaterialSearchableText,
@@ -141,6 +148,7 @@ import {
   type KnowledgeBaseMaterial,
   type KnowledgeEntryAction,
   type KnowledgeEntryDraft,
+  type MaterialAttachment,
   type ProjectKnowledgeBase,
   type ResearchChangeFilter,
   type ResearchDomain,
@@ -156,7 +164,6 @@ import { ResearchDeliverablePanel } from "./research-deliverable";
 
 type CanvasView = "cards" | "graph";
 type ChangeFilter = ResearchChangeFilter;
-type MaterialFilter = "all" | "pending";
 /** 仅决定打开投递弹窗时的初始焦点：粘贴文本聚焦正文，上传文件聚焦附件按钮。 */
 type DeliverMode = "text" | "file";
 type ArbitrateDecisionCode = "adopt_new" | "keep_existing" | "merge_branch";
@@ -171,13 +178,13 @@ export type ResearchAgentTimeouts = Partial<Record<ResearchAgentIntent, number>>
 
 /**
  * Client-side timeout budget per assistant intent. It is intentionally longer
- * than the server's proxy-safe budget so a structured server timeout or an
+ * than the server's reply budget (100s) so a structured server timeout or an
  * upstream failure arrives first, while a hung connection still ends.
  */
 export const RESEARCH_AGENT_REQUEST_TIMEOUTS: Record<ResearchAgentIntent, number> = {
-  auto: 60_000,
-  extract_drafts: 90_000,
-  gap_questions: 90_000,
+  auto: 115_000,
+  extract_drafts: 115_000,
+  gap_questions: 115_000,
 };
 
 function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
@@ -261,6 +268,110 @@ function abortError(): Error {
 
 function oversizedFileName(files: File[]): string | null {
   return files.find((file) => file.size > MAX_FILE_SIZE)?.name ?? null;
+}
+
+async function readPlainTextFile(file: File): Promise<string> {
+  if (!isPlainTextAttachment(file.name)) return "";
+  try {
+    if (typeof file.text === "function") return (await file.text()).trim();
+    return await new Promise<string>((resolve) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(typeof reader.result === "string" ? reader.result.trim() : "");
+      reader.onerror = () => resolve("");
+      reader.readAsText(file);
+    });
+  } catch {
+    return "";
+  }
+}
+
+interface MaterialUpload {
+  id: string;
+  name: string;
+  url: string;
+  file: File;
+}
+
+function clipAttachmentText(text: string, remaining: number): string {
+  return Array.from(text).slice(0, remaining).join("");
+}
+
+/**
+ * Reads newly uploaded attachments into 可检索文本: plain-text files in the
+ * browser, Office documents (.docx/.xlsx/.pptx) through the server extractor.
+ */
+async function extractUploadedAttachmentText(
+  uploads: readonly MaterialUpload[],
+  wsId: string,
+): Promise<string> {
+  let remaining = MAX_AUTO_ATTACHMENT_TEXT_CHARS;
+  const parts: string[] = [];
+  for (const upload of uploads) {
+    if (remaining <= 0) break;
+    let text = "";
+    if (isPlainTextAttachment(upload.file.name)) {
+      text = await readPlainTextFile(upload.file);
+    } else if (isOfficeDocumentAttachment(upload.file.name)) {
+      const attachmentId = upload.id || materialAttachmentId(upload.url);
+      if (!attachmentId) continue;
+      try {
+        text = (await fetchAttachmentExtractedText(attachmentId, wsId)).trim();
+      } catch {
+        text = "";
+      }
+    } else {
+      continue;
+    }
+    if (!text) continue;
+    const clipped = clipAttachmentText(text, remaining);
+    if (!clipped) continue;
+    parts.push(clipped);
+    remaining -= Array.from(clipped).length;
+  }
+  return parts.join("\n\n");
+}
+
+async function readStoredAttachmentText(
+  attachment: MaterialAttachment,
+  wsId: string,
+  cache: Map<string, string>,
+): Promise<string> {
+  if (!isAutoExtractableAttachment(attachment.name)) return "";
+  const attachmentId = materialAttachmentId(attachment.url);
+  if (!attachmentId) return "";
+  const cached = cache.get(attachmentId);
+  if (cached !== undefined) return cached;
+  let text = "";
+  try {
+    if (isPlainTextAttachment(attachment.name)) {
+      text = (await api.getAttachmentTextContent(attachmentId, { workspaceId: wsId })).text.trim();
+    } else {
+      text = (await fetchAttachmentExtractedText(attachmentId, wsId)).trim();
+    }
+  } catch {
+    return "";
+  }
+  cache.set(attachmentId, text);
+  return text;
+}
+
+async function readStoredAttachmentsText(
+  attachments: readonly MaterialAttachment[],
+  wsId: string,
+  cache: Map<string, string>,
+): Promise<string> {
+  let remaining = MAX_AUTO_ATTACHMENT_TEXT_CHARS;
+  let combined = "";
+  for (const attachment of attachments) {
+    if (remaining <= 0) break;
+    const text = await readStoredAttachmentText(attachment, wsId, cache);
+    if (!text) continue;
+    const clipped = clipAttachmentText(text, remaining);
+    if (!clipped) continue;
+    combined = appendSearchableText(combined, clipped);
+    remaining -= Array.from(clipped).length;
+  }
+  return combined;
 }
 
 function readStoredPendingDrafts(storageKey: string): DraftKnowledgeEntry[] {
@@ -413,7 +524,6 @@ export function ResearchWorkbench({
   const [view, setView] = useState<CanvasView>("cards");
   const [diffEnabled, setDiffEnabled] = useState(false);
   const [filter, setFilter] = useState<ChangeFilter>("all");
-  const [materialFilter, setMaterialFilter] = useState<MaterialFilter>("all");
   const [navQuery, setNavQuery] = useState("");
   const [selectedEntryId, setSelectedEntryId] = useState<string | null>(null);
   const [previewMaterialId, setPreviewMaterialId] = useState<string | null>(null);
@@ -426,7 +536,6 @@ export function ResearchWorkbench({
     docTitle: string;
   } | null>(null);
   const [busy, setBusy] = useState(false);
-  const [draftBusyMaterialId, setDraftBusyMaterialId] = useState<string | null>(null);
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [deliverSeedNote, setDeliverSeedNote] = useState("");
@@ -440,7 +549,105 @@ export function ResearchWorkbench({
   const [referencedMaterialIds, setReferencedMaterialIds] = useState<string[]>([]);
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget | null>(null);
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
-  const draftBusyRef = useRef(false);
+  const [extractingMaterialIds, setExtractingMaterialIds] = useState<readonly string[]>([]);
+  const extractingMaterialKeysRef = useRef(new Set<string>());
+  const extractMaterialKnowledge = async (material: DraftMaterialInput) => {
+    const materialId = material.materialId.trim();
+    const key = materialId.toUpperCase();
+    if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
+    if (!material.searchableText.trim()) {
+      setNotice(RESEARCH_COPY.materialExtractNoText);
+      return;
+    }
+    const pendingCount = pendingDrafts.filter(
+      (draft) => draft.source.trim().toUpperCase() === key,
+    ).length;
+    if (pendingCount > 0) {
+      setNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
+      return;
+    }
+    extractingMaterialKeysRef.current.add(key);
+    setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+    setNotice(RESEARCH_COPY.materialExtractGenerating(materialId));
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, agentTimeouts?.extract_drafts ?? RESEARCH_AGENT_REQUEST_TIMEOUTS.extract_drafts);
+    try {
+      const result = await extractKnowledgeDrafts({
+        projectId: project.id,
+        materialIds: [materialId],
+        signal: controller.signal,
+      });
+      if (!result.available) {
+        setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
+        return;
+      }
+      if (result.entries.length === 0) {
+        setNotice(RESEARCH_COPY.materialExtractEmpty);
+        return;
+      }
+      const fresh = await fetchProjectKnowledgeBase(project.id);
+      const allocated = allocateDraftEntriesForMaterials(fresh, [material], result.entries);
+      if (allocated.length === 0) {
+        setNotice(RESEARCH_COPY.materialExtractEmpty);
+        return;
+      }
+      const byCategory = new Map<string, typeof allocated>();
+      for (const entry of allocated) {
+        const list = byCategory.get(entry.categoryKey);
+        if (list) list.push(entry);
+        else byCategory.set(entry.categoryKey, [entry]);
+      }
+      let written = 0;
+      for (const [categoryKey, entries] of byCategory) {
+        const category = fresh.knowledge.find((item) => item.key === categoryKey);
+        const docSummary = category?.documents.find((doc) => doc.id);
+        if (!category || !docSummary) continue;
+        const doc = await api.getDoc(docSummary.id);
+        await writeKnowledgeEntry({
+          projectId: project.id,
+          categoryKey,
+          docId: doc.id,
+          baseRevision: doc.revision,
+          action: "upsert",
+          entries: entries.map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            content: entry.content,
+            source: entry.source,
+            relatedRequirements: entry.relatedRequirements,
+            status: "待确认",
+          })),
+          message: `从素材 ${materialId} 提炼知识`,
+        });
+        written += entries.length;
+      }
+      if (written === 0) {
+        setNotice(RESEARCH_COPY.materialExtractEmpty);
+        return;
+      }
+      knowledgeBase.refresh();
+      setCanvasMode("research");
+      setActiveDomain("all");
+      setFilter("all");
+      setNavQuery("");
+      setSelectedEntryId(allocated[0]?.id ?? null);
+      setNotice(RESEARCH_COPY.materialExtractDone(written, materialId));
+    } catch (error) {
+      setNotice(
+        timedOut
+          ? RESEARCH_COPY.agentTimeout
+          : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`,
+      );
+    } finally {
+      clearTimeout(timer);
+      extractingMaterialKeysRef.current.delete(key);
+      setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+    }
+  };
 
   const draftStorageKey = researchDraftStorageKey(wsId, project.id);
   const [draftStorageKeyState, setDraftStorageKeyState] = useState(draftStorageKey);
@@ -666,113 +873,6 @@ export function ResearchWorkbench({
       message,
     });
     knowledgeBase.refresh();
-  };
-
-  const generateDrafts = async (material: DraftMaterialInput) => {
-    if (draftBusyRef.current) return;
-    const materialId = material.materialId.trim();
-    if (!materialId) {
-      setNotice(RESEARCH_COPY.materialDraftMissing);
-      return;
-    }
-    const existingDrafts = pendingDrafts.filter(
-      (draft) => draft.source.trim().toUpperCase() === materialId.toUpperCase(),
-    ).length;
-    if (existingDrafts > 0) {
-      setNotice(RESEARCH_COPY.draftPendingExisting(existingDrafts));
-      return;
-    }
-    if (!material.searchableText.trim()) {
-      setNotice(RESEARCH_COPY.materialDraftNoText);
-      return;
-    }
-    const input: DraftMaterialInput = { ...material, materialId };
-    draftBusyRef.current = true;
-    setDraftBusyMaterialId(materialId);
-    setNotice(RESEARCH_COPY.draftGeneratingNotice(materialId));
-    const controller = new AbortController();
-    let timedOut = false;
-    const timer = setTimeout(() => {
-      timedOut = true;
-      controller.abort();
-    }, agentTimeouts?.extract_drafts ?? RESEARCH_AGENT_REQUEST_TIMEOUTS.extract_drafts);
-    try {
-      const result = await extractKnowledgeDrafts({
-        projectId: project.id,
-        materialIds: [materialId],
-        signal: controller.signal,
-      });
-      if (!result.available) {
-        setNotice(`${RESEARCH_COPY.draftUnavailable}${result.reason}`);
-        return;
-      }
-      if (result.entries.length === 0) {
-        setNotice(RESEARCH_COPY.draftEmpty);
-        return;
-      }
-      const fresh = await fetchProjectKnowledgeBase(project.id);
-      const allocated = allocateDraftEntries(fresh, input, result.entries);
-      if (allocated.length === 0) {
-        setNotice(RESEARCH_COPY.draftEmpty);
-        return;
-      }
-      const byCategory = new Map<string, typeof allocated>();
-      for (const entry of allocated) {
-        const list = byCategory.get(entry.categoryKey);
-        if (list) list.push(entry);
-        else byCategory.set(entry.categoryKey, [entry]);
-      }
-      let written = 0;
-      for (const [categoryKey, entries] of byCategory) {
-        const category = fresh.knowledge.find((item) => item.key === categoryKey);
-        const docSummary = category?.documents.find((doc) => doc.id);
-        if (!category || !docSummary) continue;
-        const doc = await api.getDoc(docSummary.id);
-        await writeKnowledgeEntry({
-          projectId: project.id,
-          categoryKey,
-          docId: doc.id,
-          baseRevision: doc.revision,
-          action: "upsert",
-          entries: entries.map((entry) => ({
-            id: entry.id,
-            title: entry.title,
-            content: entry.content,
-            source: entry.source,
-            relatedRequirements: entry.relatedRequirements,
-            status: entry.status,
-          })),
-          message: `从素材 ${materialId} 生成知识草稿`,
-        });
-        written += entries.length;
-      }
-      if (written === 0) {
-        setNotice(RESEARCH_COPY.draftEmpty);
-        return;
-      }
-      knowledgeBase.refresh();
-      // The drafts land directly in their category groups: drop any
-      // filter/search that would hide them and focus the first new card.
-      setCanvasMode("research");
-      setActiveDomain("all");
-      setFilter("all");
-      setNavQuery("");
-      setMaterialFilter("all");
-      if (allocated[0]) {
-        setSelectedEntryId(allocated[0].id);
-      }
-      setNotice(RESEARCH_COPY.draftSaved(written, materialId));
-    } catch (error) {
-      setNotice(
-        timedOut
-          ? RESEARCH_COPY.agentTimeout
-          : `${RESEARCH_COPY.draftFailed}${errorText(error)}`,
-      );
-    } finally {
-      clearTimeout(timer);
-      draftBusyRef.current = false;
-      setDraftBusyMaterialId(null);
-    }
   };
 
   const saveEntry = async (draft: KnowledgeEntryDraft) => {
@@ -1083,7 +1183,6 @@ export function ResearchWorkbench({
     setCanvasMode("research");
     setView("cards");
     setFilter("all");
-    setMaterialFilter("all");
     setNavQuery("");
     setSelectedEntryId(null);
     setPreviewMaterialId(null);
@@ -1276,7 +1375,6 @@ export function ResearchWorkbench({
             focusMaterialId={focusMaterialId}
             canvasMode={canvasMode}
             navQuery={navQuery}
-            materialFilter={materialFilter}
             selectedMaterialIds={selectedMaterialIds}
             onNavQuery={setNavQuery}
             onSelectDomain={selectDomain}
@@ -1285,7 +1383,6 @@ export function ResearchWorkbench({
             onSelectOutput={selectOutput}
             onSelectDeliverable={selectDeliverable}
             deliverableCount={catalog ? researchDeliverableDocs(catalog).length : 0}
-            onMaterialFilter={setMaterialFilter}
             onToggleMaterialSelection={toggleMaterialSelected}
             onSelectMaterials={selectMaterials}
             candidateCount={candidates.length}
@@ -1326,7 +1423,9 @@ export function ResearchWorkbench({
             </div>
           ) : (
             <StructuredCanvas
+              wsId={wsId}
               catalog={catalog!}
+              extractingMaterialIds={extractingMaterialIds}
               changes={entryChanges}
               view={view}
               onView={setView}
@@ -1371,8 +1470,7 @@ export function ResearchWorkbench({
               onGoDocsAnalysis={() => goDocsAnalysis(selected?.id ?? null)}
               onCreateCandidate={createCandidateFromEntry}
               refreshKnowledgeBase={knowledgeBase.refresh}
-              draftBusyMaterialId={draftBusyMaterialId}
-              onGenerateDrafts={(material) => void generateDrafts(material)}
+              onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
@@ -1424,7 +1522,7 @@ export function ResearchWorkbench({
           catalog={catalog}
           refreshKnowledgeBase={knowledgeBase.refresh}
           onMaterialCreated={handleMaterialCreated}
-          onGenerateDrafts={(material) => void generateDrafts(material)}
+          onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
           onArchived={setDeliverStatus}
           focusTick={deliverOpen ? focusDropTick : 0}
           entryMode={deliverMode}
@@ -1451,7 +1549,6 @@ function NavTree({
   focusMaterialId,
   canvasMode,
   navQuery,
-  materialFilter,
   selectedMaterialIds,
   onNavQuery,
   onSelectDomain,
@@ -1460,7 +1557,6 @@ function NavTree({
   onSelectOutput,
   onSelectDeliverable,
   deliverableCount,
-  onMaterialFilter,
   onToggleMaterialSelection,
   onSelectMaterials,
   candidateCount,
@@ -1476,7 +1572,6 @@ function NavTree({
   focusMaterialId: string | null;
   canvasMode: "research" | "output" | "deliverable";
   navQuery: string;
-  materialFilter: MaterialFilter;
   selectedMaterialIds: readonly string[];
   onNavQuery: (value: string) => void;
   onSelectDomain: (key: ResearchDomainKey | "all") => void;
@@ -1485,7 +1580,6 @@ function NavTree({
   onSelectOutput: () => void;
   onSelectDeliverable: () => void;
   deliverableCount: number;
-  onMaterialFilter: (filter: MaterialFilter) => void;
   onToggleMaterialSelection: (materialId: string, selected: boolean) => void;
   onSelectMaterials: (materialIds: readonly string[], selected: boolean) => void;
   candidateCount: number;
@@ -1494,7 +1588,6 @@ function NavTree({
   onOpenDeliver: (trigger?: HTMLElement | null) => void;
   pendingDrafts: readonly DraftKnowledgeEntry[];
 }) {
-  const query = navQuery.trim();
   const pendingDraftCountByMaterial = new Map<string, number>();
   for (const draft of pendingDrafts) {
     const key = draft.source.trim().toUpperCase();
@@ -1502,12 +1595,9 @@ function NavTree({
     pendingDraftCountByMaterial.set(key, (pendingDraftCountByMaterial.get(key) ?? 0) + 1);
   }
   const pendingDraftMaterialIds = Array.from(pendingDraftCountByMaterial.keys());
-  const pendingMaterialsCount = catalog.materials.filter((material) =>
-    isPendingMaterial(material, catalog, pendingDraftMaterialIds),
-  ).length;
   const visibleMaterials = filterResearchMaterials(
     catalog.materials,
-    materialFilter,
+    "all",
     navQuery,
     catalog,
     pendingDraftMaterialIds,
@@ -1579,32 +1669,6 @@ function NavTree({
           ) : null}
         </h3>
         {catalog.materials.length > 0 ? (
-          <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
-            {[
-              { key: "all" as const, label: RESEARCH_COPY.materialFilterAll, count: catalog.materials.length },
-              { key: "pending" as const, label: RESEARCH_COPY.materialFilterPending, count: pendingMaterialsCount },
-            ].map((item) => (
-              <button
-                key={item.key}
-                type="button"
-                data-material-filter={item.key}
-                aria-pressed={materialFilter === item.key}
-                onClick={() => onMaterialFilter(item.key)}
-                className={cn(
-                  "rounded-md px-2 py-0.5 text-caption transition-colors duration-150 motion-reduce:transition-none hover:text-foreground",
-                  focusRing(),
-                  materialFilter === item.key
-                    ? "bg-surface font-medium text-foreground shadow-sm"
-                    : "text-muted-foreground",
-                )}
-              >
-                {item.label}
-                <span className="ml-1 tabular-nums opacity-70">{item.count}</span>
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {catalog.materials.length > 0 ? (
           <div className="flex min-w-0 flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1.5">
               <Checkbox
@@ -1644,9 +1708,7 @@ function NavTree({
           </p>
         ) : visibleMaterials.length === 0 ? (
           <p data-materials-empty className="text-caption text-muted-foreground">
-            {materialFilter === "pending" && !query
-              ? RESEARCH_COPY.navPendingMaterialsEmpty
-              : RESEARCH_COPY.materialEmpty}
+            {RESEARCH_COPY.materialEmpty}
           </p>
         ) : (
           <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 gap-0.5">
@@ -1747,7 +1809,7 @@ function NavTree({
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.scopeAll}</span>
             </button>
           </li>
-          {RESEARCH_DOMAINS.map((domain) => {
+          {CORE_RESEARCH_DOMAINS.map((domain) => {
             const count = domainEntries(catalog, domain.key).length;
             const active = activeDomain === domain.key && !focusMaterialId && canvasMode === "research";
             return (
@@ -1801,6 +1863,23 @@ function NavTree({
               <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
             </button>
           </li>
+          <li>
+            <button
+              type="button"
+              data-domain="other"
+              aria-pressed={activeDomain === "other" && !focusMaterialId && canvasMode === "research"}
+              onClick={() => onSelectDomain("other")}
+              className={cn(
+                navRowClass,
+                activeDomain === "other" && !focusMaterialId && canvasMode === "research" && navRowActive,
+              )}
+            >
+              <span className="min-w-0 flex-1 truncate">{OTHER_DOMAIN.title}</span>
+              <Badge variant="outline" className="shrink-0 tabular-nums">
+                {domainEntries(catalog, "other").length}
+              </Badge>
+            </button>
+          </li>
         </ul>
       </section>
     </nav>
@@ -1819,7 +1898,9 @@ const filterPillClass =
 const filterPillActive = "bg-surface font-medium text-foreground shadow-sm";
 
 function StructuredCanvas({
+  wsId,
   catalog,
+  extractingMaterialIds,
   changes,
   view,
   onView,
@@ -1848,14 +1929,15 @@ function StructuredCanvas({
   onGoDocsAnalysis,
   onCreateCandidate,
   refreshKnowledgeBase,
-  draftBusyMaterialId,
-  onGenerateDrafts,
+  onExtractMaterial,
   query,
   onClearQuery,
   onFocusDrop,
   topActions,
 }: {
+  wsId: string;
   catalog: ProjectKnowledgeBase;
+  extractingMaterialIds: readonly string[];
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
   onView: (view: CanvasView) => void;
@@ -1884,8 +1966,7 @@ function StructuredCanvas({
   onGoDocsAnalysis: () => void;
   onCreateCandidate: (row: CanvasEntry) => void;
   refreshKnowledgeBase: () => void;
-  draftBusyMaterialId: string | null;
-  onGenerateDrafts: (material: DraftMaterialInput) => void;
+  onExtractMaterial: (material: DraftMaterialInput) => void;
   query: string;
   onClearQuery: () => void;
   onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
@@ -1995,11 +2076,12 @@ function StructuredCanvas({
 
       {view === "cards" && focusMaterial ? (
         <MaterialDetail
+          wsId={wsId}
           catalog={catalog}
           material={focusMaterial}
+          extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
           refreshKnowledgeBase={refreshKnowledgeBase}
-          draftBusyMaterialId={draftBusyMaterialId}
-          onGenerateDrafts={onGenerateDrafts}
+          onExtractMaterial={onExtractMaterial}
           onSelectEntryId={onSelectEntryId}
         />
       ) : null}
@@ -3195,6 +3277,9 @@ function AssistantPanel({
   agentTimeouts?: ResearchAgentTimeouts;
 }) {
   const queryClient = useQueryClient();
+  const updateDoc = useUpdateDoc();
+  const attachmentTextCacheRef = useRef(new Map<string, string>());
+  const hydratingDraftRef = useRef(false);
   const [turns, setTurns] = useState<ConversationTurn[]>(() =>
     pendingDrafts.length > 0
       ? [
@@ -3278,6 +3363,54 @@ function AssistantPanel({
   const contextMaterials = resolvedContext.materialIds
     .map((id) => materialsByKey.get(id))
     .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
+
+  /**
+   * Reads auto-extractable attachments already stored on the materials into
+   * their 可检索文本 before extraction, so file-only materials do not need to
+   * be re-uploaded or transcribed manually.
+   */
+  const hydrateTextAttachments = async (materialIds: readonly string[]) => {
+    let updated = false;
+    for (const materialId of materialIds) {
+      const material = materialsByKey.get(materialId.trim().toUpperCase());
+      if (!material?.docId) continue;
+      const attachments = material.attachments.filter(
+        (attachment) =>
+          isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
+      );
+      if (attachments.length === 0) continue;
+      const addition = await readStoredAttachmentsText(
+        attachments,
+        wsId,
+        attachmentTextCacheRef.current,
+      );
+      if (!addition) continue;
+      const nextText = appendSearchableText(material.searchableText, addition);
+      if (nextText === material.searchableText.trim()) continue;
+      try {
+        const doc = await api.getDoc(material.docId);
+        await updateDoc.mutateAsync({
+          id: doc.id,
+          baseRevision: doc.revision,
+          content: replaceMaterialSearchableText(doc.content, nextText),
+          message: `读入文本附件正文 ${attachments.map((attachment) => attachment.name).join("、")}`,
+        });
+        updated = true;
+      } catch {
+        // Stale revisions or unreadable attachments must not block extraction
+        // from the text the material already has.
+      }
+    }
+    if (updated) refreshKnowledgeBase();
+    return updated;
+  };
+
+  const materialHasTextSource = (material: KnowledgeBaseMaterial) =>
+    material.searchableText.trim().length > 0 ||
+    material.attachments.some(
+      (attachment) =>
+        isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
+    );
 
   const capsuleLabel =
     resolvedContext.source === "selection"
@@ -3667,53 +3800,52 @@ function AssistantPanel({
     );
   };
 
-  const sendExtractSelectedChip = () => {
-    if (sending) return;
+  const sendExtractChip = () => {
+    if (sending || hydratingDraftRef.current) return;
     if (catalog.materials.length === 0) {
       appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
       return;
     }
-    if (resolvedContext.materialIds.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoSelection);
-      return;
-    }
-    const scopeIds = new Set(
-      resolvedContext.materialIds.map((id) => id.trim().toUpperCase()),
-    );
-    const pendingCount = pendingDrafts.filter((draft) =>
-      scopeIds.has(draft.source.trim().toUpperCase()),
-    ).length;
-    if (pendingCount > 0) {
-      appendNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
-      return;
-    }
-    const scopedMaterials = resolvedContext.materialIds
-      .map((id) => materialsByKey.get(id))
-      .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
-    if (!scopedMaterials.some((material) => material.searchableText.trim().length > 0)) {
-      appendNotice(RESEARCH_COPY.assistantDraftNoSearchableText);
-      return;
-    }
-    const materialIds = resolvedContext.materialIds;
-    void executeRequest(
-      {
-        intent: "extract_drafts",
-        message: RESEARCH_COPY.chipExtractSelected,
-        context: {
-          scope: resolvedContext.scope,
-          materialIds,
-          previewMaterialId: resolvedContext.previewMaterialId ?? undefined,
-          entryId: contextRef,
-        },
-      },
-      { userText: RESEARCH_COPY.chipExtractSelected },
-    );
-  };
-
-  const sendExtractUnextractedChip = () => {
-    if (sending) return;
-    if (catalog.materials.length === 0) {
-      appendNotice(RESEARCH_COPY.agentFriendlyNoMaterial);
+    const runExtraction = (
+      materialIds: string[],
+      context: WorkbenchAssistantRequestContext,
+    ) => {
+      hydratingDraftRef.current = true;
+      void (async () => {
+        try {
+          await hydrateTextAttachments(materialIds);
+        } finally {
+          hydratingDraftRef.current = false;
+        }
+        void executeRequest(
+          { intent: "extract_drafts", message: RESEARCH_COPY.chipExtract, context },
+          { userText: RESEARCH_COPY.chipExtract },
+        );
+      })();
+    };
+    if (resolvedContext.materialIds.length > 0) {
+      const materialIds = resolvedContext.materialIds;
+      const scopeIds = new Set(materialIds.map((id) => id.trim().toUpperCase()));
+      const pendingCount = pendingDrafts.filter((draft) =>
+        scopeIds.has(draft.source.trim().toUpperCase()),
+      ).length;
+      if (pendingCount > 0) {
+        appendNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
+        return;
+      }
+      const scopedMaterials = materialIds
+        .map((id) => materialsByKey.get(id))
+        .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
+      if (!scopedMaterials.some((material) => materialHasTextSource(material))) {
+        appendNotice(RESEARCH_COPY.assistantDraftNoSearchableText);
+        return;
+      }
+      runExtraction(materialIds, {
+        scope: resolvedContext.scope,
+        materialIds,
+        previewMaterialId: resolvedContext.previewMaterialId ?? undefined,
+        entryId: contextRef,
+      });
       return;
     }
     const unextractedAll = catalog.materials.filter((material) => !isMaterialExtracted(material, catalog));
@@ -3726,33 +3858,28 @@ function AssistantPanel({
     const pendingInScope = pendingDrafts.filter((draft) =>
       unextractedIds.has(draft.source.trim().toUpperCase()),
     ).length;
+    if (pendingInScope > 0) appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
     const withoutPending = unextractedAll.filter(
       (material) => !pendingDraftMaterialIds.has(material.materialId.trim().toUpperCase()),
     );
     const unextracted = withoutPending
-      .filter((material) => material.searchableText.trim().length > 0)
+      .filter((material) => materialHasTextSource(material))
       .map((material) => material.materialId);
     if (unextracted.length === 0) {
-      if (pendingInScope > 0) {
-        appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
-        return;
+      if (pendingInScope === 0) {
+        appendNotice(
+          unextractedAll.length > 0
+            ? RESEARCH_COPY.assistantDraftNoSearchableText
+            : RESEARCH_COPY.agentFriendlyNoUnextracted,
+        );
       }
-      appendNotice(
-        unextractedAll.length > 0
-          ? RESEARCH_COPY.assistantDraftNoSearchableText
-          : RESEARCH_COPY.agentFriendlyNoUnextracted,
-      );
       return;
     }
-    if (pendingInScope > 0) appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
-    void executeRequest(
-      {
-        intent: "extract_drafts",
-        message: RESEARCH_COPY.chipExtractUnextracted,
-        context: { scope: "selection", materialIds: unextracted, entryId: contextRef },
-      },
-      { userText: RESEARCH_COPY.chipExtractUnextracted },
-    );
+    runExtraction(unextracted, {
+      scope: "selection",
+      materialIds: unextracted,
+      entryId: contextRef,
+    });
   };
 
   const sendGapChip = () => {
@@ -3875,9 +4002,9 @@ function AssistantPanel({
           content: draft.content,
           source: draft.source,
           relatedRequirements: draft.relatedRequirements,
-          status: "待确认",
+          status: "已确认",
         },
-        message: `助手整理素材 ${draft.source} 写入知识草稿`,
+        message: `确认知识草稿入库 ${draft.id}（来源 ${draft.source}）`,
       });
       removePendingDrafts([draft.id]);
       recordDraftOutcome(draft.id, { kind: "written", entryId: draft.id });
@@ -3950,9 +4077,9 @@ function AssistantPanel({
               content: draft.content,
               source: draft.source,
               relatedRequirements: draft.relatedRequirements,
-              status: "待确认",
+              status: "已确认",
             })),
-            message: `助手批量写入 ${group.length} 条知识草稿`,
+            message: `批量确认 ${group.length} 条知识草稿入库`,
           });
           writtenIds.push(...group.map((draft) => draft.id));
         } catch (failure) {
@@ -5098,23 +5225,12 @@ function AssistantPanel({
             type="button"
             size="xs"
             variant="outline"
-            data-agent-chip="extract_selected"
-            onClick={sendExtractSelectedChip}
+            data-agent-chip="extract"
+            onClick={sendExtractChip}
             disabled={sending || catalog.materials.length === 0}
             title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
           >
-            {RESEARCH_COPY.chipExtractSelected}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            data-agent-chip="extract_unextracted"
-            onClick={sendExtractUnextractedChip}
-            disabled={sending || catalog.materials.length === 0}
-            title={catalog.materials.length === 0 ? RESEARCH_COPY.agentChipDisabledNoMaterial : undefined}
-          >
-            {RESEARCH_COPY.chipExtractUnextracted}
+            {RESEARCH_COPY.chipExtract}
           </Button>
           <Button
             type="button"
@@ -5319,12 +5435,14 @@ async function archiveMaterial({
   note,
   title,
   files,
+  wsId,
   createDoc,
 }: {
   catalog: ProjectKnowledgeBase;
   note: string;
   title?: string;
   files: readonly File[];
+  wsId: string;
   createDoc: (input: CreateDocRequest) => Promise<unknown>;
 }): Promise<ArchivedMaterial> {
   const materialsFolderId = catalog.tree.folders.materials.id;
@@ -5332,7 +5450,18 @@ async function archiveMaterial({
     throw new Error(RESEARCH_COPY.knowledgeBaseMissing);
   }
   const materialId = nextMaterialId(catalog.materials);
-  const searchableText = note.trim();
+  const uploads: MaterialUpload[] = [];
+  for (const selected of files) {
+    const attachment = await api.uploadFile(selected);
+    uploads.push({
+      id: attachment.id ?? "",
+      name: attachment.filename || selected.name,
+      url: attachment.markdown_url || attachment.download_url || attachment.url,
+      file: selected,
+    });
+  }
+  const attachmentText = await extractUploadedAttachmentText(uploads, wsId);
+  const searchableText = appendSearchableText(note, attachmentText);
   const primaryFile = files[0];
   const name = deriveMaterialName({
     title,
@@ -5352,11 +5481,10 @@ async function archiveMaterial({
     status: "待处理",
     searchableText,
   });
-  for (const selected of files) {
-    const attachment = await api.uploadFile(selected);
+  for (const upload of uploads) {
     content = appendMaterialAttachment(content, {
-      name: attachment.filename || selected.name,
-      url: attachment.markdown_url || attachment.download_url || attachment.url,
+      name: upload.name,
+      url: upload.url,
     });
   }
   await createDoc({
@@ -5410,7 +5538,7 @@ function DeliverDialog({
   catalog,
   refreshKnowledgeBase,
   onMaterialCreated,
-  onGenerateDrafts,
+  onExtractMaterial,
   onArchived,
   focusTick,
   entryMode,
@@ -5423,7 +5551,7 @@ function DeliverDialog({
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
-  onGenerateDrafts: (material: DraftMaterialInput) => void;
+  onExtractMaterial: (material: DraftMaterialInput) => void;
   onArchived: (message: string) => void;
   focusTick: number;
   entryMode: DeliverMode;
@@ -5507,6 +5635,7 @@ function DeliverDialog({
         note,
         title: materialTitle,
         files,
+        wsId,
         createDoc: createDoc.mutateAsync,
       });
       setNote("");
@@ -5521,7 +5650,11 @@ function DeliverDialog({
       );
       onOpenChange(false);
       if (archived.searchableText) {
-        onGenerateDrafts({ materialId: archived.materialId, searchableText: archived.searchableText, relatedRequirements: [] });
+        onExtractMaterial({
+          materialId: archived.materialId,
+          searchableText: archived.searchableText,
+          relatedRequirements: [],
+        });
       }
     } catch (failure) {
       setError(`${RESEARCH_COPY.dropFailed}${errorText(failure)}`);
@@ -5652,18 +5785,20 @@ function DeliverDialog({
 // ---------------------------------------------------------------------------
 
 function MaterialDetail({
+  wsId,
   catalog,
   material,
+  extracting,
   refreshKnowledgeBase,
-  draftBusyMaterialId,
-  onGenerateDrafts,
+  onExtractMaterial,
   onSelectEntryId,
 }: {
+  wsId: string;
   catalog: ProjectKnowledgeBase;
   material: KnowledgeBaseMaterial;
+  extracting: boolean;
   refreshKnowledgeBase: () => void;
-  draftBusyMaterialId: string | null;
-  onGenerateDrafts: (material: DraftMaterialInput) => void;
+  onExtractMaterial: (material: DraftMaterialInput) => void;
   onSelectEntryId: (entryId: string) => void;
 }) {
   const updateDoc = useUpdateDoc();
@@ -5674,6 +5809,8 @@ function MaterialDetail({
     enabled: Boolean(docId),
     staleTime: 0,
   });
+  const attachmentTextCacheRef = useRef(new Map<string, string>());
+  const hydrateAttemptedRef = useRef<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [bodyText, setBodyText] = useState(material.searchableText);
   const [saving, setSaving] = useState(false);
@@ -5690,8 +5827,9 @@ function MaterialDetail({
     () => knowledgeLinkedToMaterial(catalog, material.materialId),
     [catalog, material.materialId],
   );
-  const draftBusy = draftBusyMaterialId === material.materialId;
   const attachments = parseMaterialAttachments(docQuery.data?.content ?? "");
+  const materialDoc = docQuery.data;
+  const refetchDoc = docQuery.refetch;
   const currentMaterialName = materialDisplayName(material);
   const displayName = nameOverride ?? currentMaterialName;
 
@@ -5701,6 +5839,42 @@ function MaterialDetail({
     setNameDraft(currentMaterialName);
     setRenameError(null);
   }, [material.materialId, material.docId, currentMaterialName]);
+
+  useEffect(() => {
+    if (!docId || !materialDoc || editing || material.searchableText.trim()) return;
+    const autoAttachments = parseMaterialAttachments(materialDoc.content).filter(
+      (attachment) =>
+        isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
+    );
+    if (autoAttachments.length === 0) return;
+    const key = `${docId}:${autoAttachments.map((attachment) => `${attachment.name}:${attachment.url}`).join("|")}`;
+    if (hydrateAttemptedRef.current === key) return;
+    hydrateAttemptedRef.current = key;
+    void (async () => {
+      const addition = await readStoredAttachmentsText(
+        autoAttachments,
+        wsId,
+        attachmentTextCacheRef.current,
+      );
+      if (!addition) return;
+      try {
+        const fresh = await api.getDoc(docId);
+        const currentText = parseMaterialSearchableText(fresh.content);
+        const nextText = appendSearchableText(currentText, addition);
+        if (nextText === currentText.trim()) return;
+        await updateDoc.mutateAsync({
+          id: docId,
+          baseRevision: fresh.revision,
+          content: replaceMaterialSearchableText(fresh.content, nextText),
+          message: `自动解析附件正文 ${autoAttachments.map((attachment) => attachment.name).join("、")}`,
+        });
+        refreshKnowledgeBase();
+        await refetchDoc();
+      } catch {
+        // Unreadable or unsupported attachments keep the manual 补录正文 path.
+      }
+    })();
+  }, [docId, materialDoc, editing, material.searchableText, refreshKnowledgeBase, updateDoc, wsId, refetchDoc]);
 
   const saveName = async () => {
     if (!docId || renameBusy) return;
@@ -5768,27 +5942,45 @@ function MaterialDetail({
     setUploading(true);
     setUploadError(null);
     try {
-      const uploads: { name: string; url: string }[] = [];
+      const uploads: MaterialUpload[] = [];
       for (const selected of selectedFiles) {
         const attachment = await api.uploadFile(selected);
         uploads.push({
+          id: attachment.id ?? "",
           name: attachment.filename || selected.name,
           url: attachment.markdown_url || attachment.download_url || attachment.url,
+          file: selected,
         });
       }
+      const attachmentText = await extractUploadedAttachmentText(uploads, wsId);
       const fresh = await api.getDoc(docId);
+      const currentText = parseMaterialSearchableText(fresh.content) || material.searchableText.trim();
+      const nextBody = appendSearchableText(currentText, attachmentText);
+      const hasNewText = nextBody !== currentText;
       let content = fresh.content;
       for (const upload of uploads) {
-        content = appendMaterialAttachment(content, upload);
+        content = appendMaterialAttachment(content, { name: upload.name, url: upload.url });
+      }
+      if (hasNewText) {
+        content = replaceMaterialSearchableText(content, nextBody);
       }
       await updateDoc.mutateAsync({
         id: docId,
         baseRevision: fresh.revision,
         content,
-        message: `上传素材附件 ${uploads.map((upload) => upload.name).join("、")}`,
+        message: hasNewText
+          ? `上传素材附件并读入正文 ${uploads.map((upload) => upload.name).join("、")}`
+          : `上传素材附件 ${uploads.map((upload) => upload.name).join("、")}`,
       });
       refreshKnowledgeBase();
       await docQuery.refetch();
+      if (hasNewText) {
+        onExtractMaterial({
+          materialId: material.materialId,
+          searchableText: nextBody,
+          relatedRequirements: material.relatedRequirements,
+        });
+      }
     } catch (error) {
       setUploadError(`${RESEARCH_COPY.materialUploadFailed}${errorText(error)}`);
     } finally {
@@ -5870,12 +6062,10 @@ function MaterialDetail({
               type="button"
               size="xs"
               variant="outline"
-              disabled={!docId || draftBusyMaterialId !== null || !material.searchableText.trim()}
-              aria-busy={draftBusy}
-              onClick={() => onGenerateDrafts(material)}
+              disabled={!docId || !material.searchableText.trim() || extracting}
+              onClick={() => onExtractMaterial(material)}
             >
-              {draftBusy ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : null}
-              {draftBusy ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
+              {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
             {!editing ? (
               <Button type="button" size="xs" variant={material.searchableText.trim() ? "outline" : "default"} disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
