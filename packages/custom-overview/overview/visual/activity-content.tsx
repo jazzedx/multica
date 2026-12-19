@@ -266,6 +266,8 @@ export function EventFeed({
   focus,
   title,
   showTask = true,
+  heading = true,
+  pagerTarget,
 }: {
   index: GraphIndex;
   events: GraphEvent[];
@@ -275,6 +277,13 @@ export function EventFeed({
   title?: string;
   /** Off when the list is already scoped to one task, so its link is not repeated on every row. */
   showTask?: boolean;
+  /** Off where something else (a tab) already names and counts the list. */
+  heading?: boolean;
+  /**
+   * Where to render the page controls instead of the list's own header row,
+   * e.g. beside the tabs above it. Null while that element is not mounted.
+   */
+  pagerTarget?: HTMLElement | null;
 }) {
   const { t } = useT("overview");
   const { stamp, shortStamp, eventTitle } = useActivityText(timeZone);
@@ -293,18 +302,29 @@ export function EventFeed({
       : 0;
   const end = events.length - page * 12;
   const last = events.slice(Math.max(0, end - 12), end).reverse();
+  const pager = (
+    <PlotPager
+      page={page}
+      total={Math.ceil(events.length / 12)}
+      onPage={(p) => setHistory({ page: p, first, last: newest, count: events.length })}
+    />
+  );
+  const ownPager = pagerTarget === undefined;
   return (
     <div className="viz-events">
-      <div className="viz-row gap-2">
-        <h3 className="truncate font-medium">{title ?? t(($) => $.viz_activity)}</h3>
-        <span className="viz-note">{events.length}</span>
-        <span className="ml-auto" />
-        <PlotPager
-          page={page}
-          total={Math.ceil(events.length / 12)}
-          onPage={(p) => setHistory({ page: p, first, last: newest, count: events.length })}
-        />
-      </div>
+      {(heading || ownPager) && (
+        <div className="viz-row gap-2">
+          {heading && (
+            <>
+              <h3 className="truncate font-medium">{title ?? t(($) => $.viz_activity)}</h3>
+              <span className="viz-note">{events.length}</span>
+            </>
+          )}
+          <span className="ml-auto" />
+          {ownPager && pager}
+        </div>
+      )}
+      {pagerTarget && createPortal(pager, pagerTarget)}
       <ol key={page} className="viz-feed">
         {!last.length && <li className="viz-note">{t(($) => $.viz_no_events)}</li>}
         {last.map((e, i) => {

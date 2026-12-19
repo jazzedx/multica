@@ -1,5 +1,5 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Crown, Pin, Users, X } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import type { GraphTeam } from "../../graph-data";
@@ -23,6 +23,7 @@ import {
   runMatrix,
   sameSeat,
   seatsFor,
+  seatsPerPage,
   squadCalendar,
   teamSummary,
   type Selection,
@@ -36,14 +37,31 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
   const { t } = useT("overview");
   const name = useActorText();
   const [handoffs, setHandoffs] = useState(false);
-  const teams = useMemo(() => teamSummary(index, events), [index, events]);
-  const active = teams.findIndex((s) => s.team.id === focusedSquad);
+  const metric = handoffs ? "delegations" : "runs";
+  // The picker is ranked by the metric of the active lens.
+  const teams = useMemo(() => teamSummary(index, events, metric), [index, events, metric]);
+  // The squad on screen is held by id, so re-ranking the picker (a lens,
+  // range or project change) never swaps it for whichever squad now ranks
+  // first. Only a squad that left the data falls back to the first one.
+  const [shownSquad, setShownSquad] = useState<string>();
+  const wanted = focusedSquad ?? shownSquad;
+  const active = wanted ? teams.findIndex((s) => s.team.id === wanted) : -1;
   const selected = active < 0 ? 0 : active;
+  const selectedId = teams[selected]?.team.id;
+  if (selectedId !== shownSquad) setShownSquad(selectedId);
   const { ref, width } = usePlotSize();
-  const perPage = Math.max(1, Math.min(6, Math.floor((width - 100) / 160)));
+  // Before the first measure, assume a full row rather than flash a single card.
+  const perPage = width ? Math.max(1, Math.min(6, Math.floor((width - 100) / 160))) : 6;
   const pages = Math.ceil(teams.length / perPage);
-  const page = Math.floor(selected / perPage);
-  const peak = teams.reduce((best, row) => Math.max(best, handoffs ? row.delegations : row.runs), 1);
+  // Turning a picker page only browses; the selection changes on a click. A
+  // page of its own is dropped when the ranking changes, so the picker opens
+  // on the selected squad again.
+  const [browse, setBrowse] = useState<{ page: number; metric: string } | null>(null);
+  const page = Math.min(
+    pages - 1,
+    browse && browse.metric === metric ? browse.page : Math.floor(selected / perPage),
+  );
+  const peak = teams.reduce((best, row) => Math.max(best, row[metric]), 1);
   const team = teams[selected]?.team;
   // The lens counts are the selected squad's, the same numbers its card shows.
   const lenses: Lens<SquadLens>[] = [
@@ -60,11 +78,17 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
       caption={<span className="viz-note viz-date">{t(($) => $.viz_seat_hint)}</span>}
       tools={toolbar}
     >
-      <div className="viz-squad-list" ref={ref} role="group" aria-label={t(($) => $.squads)}>
+      <div
+        className="viz-squad-list"
+        ref={ref}
+        role="group"
+        aria-label={t(($) => $.squads)}
+        style={{ "--picker-size": perPage } as CSSProperties}
+      >
         {teams.slice(page * perPage, (page + 1) * perPage).map((item) => {
           const a = index.actors.get(item.team.id);
           const label = name(a);
-          const count = handoffs ? item.delegations : item.runs;
+          const count = item[metric];
           return (
             <button
               type="button"
@@ -86,7 +110,7 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
             </button>
           );
         })}
-        <PlotPager page={page} total={pages} onPage={(p) => onSquadChange(teams[p * perPage]!.team.id)} />
+        <PlotPager page={page} total={pages} onPage={(p) => setBrowse({ page: p, metric })} />
       </div>
       {team ? (
         <>
@@ -111,6 +135,8 @@ export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
   );
 }
 
+const TASKS_PER_PAGE = 12;
+
 function SquadActivity({
   index,
   today,
@@ -133,7 +159,8 @@ function SquadActivity({
   const [seatPage, setSeatPage] = useState(0);
   const [taskPage, setTaskPage] = useState(0);
   const [showTasks, setShowTasks] = useState(false);
-  const { ref, width } = usePlotSize();
+  const [pagerSlot, setPagerSlot] = useState<HTMLDivElement | null>(null);
+  const { ref, width, height, fixed } = useGridBox();
   const records = useMemo(() => teamRecords(team.id, events), [events, team]);
   const stream = useMemo(
     () => (handoffs ? records.stream.filter((e) => e.kind === "delegated") : records.stream),
@@ -145,7 +172,8 @@ function SquadActivity({
     () => (play.index === null ? stream : stream.slice(0, play.index + 1)),
     [play.index, stream],
   );
-  const columns = Math.min(28, Math.max(5, Math.floor((width - (width < 480 ? 100 : 150)) / 30)));
+  const compact = width < 480;
+  const columns = Math.min(28, Math.max(5, Math.floor((width - (compact ? 100 : 150)) / 30)));
   const grid = useMemo(
     () => squadCalendar(stream, timeZone, startDate, today, columns),
     [stream, timeZone, startDate, today, columns],
@@ -153,39 +181,54 @@ function SquadActivity({
   const seats = useMemo(() => seatsFor(index, team, records.stream), [team, records, index]);
   const matrix = useMemo(() => runMatrix(shown, grid), [shown, grid]);
   const summary = useMemo(() => activitySummary(shown), [shown]);
-  const perPage = width < 480 ? 4 : 5;
+  // With a fixed-height chart area the rows per page follow its height; a
+  // content-sized chart keeps a fixed number of rows.
+  const perPage = seatsPerPage(height, compact, fixed);
   const pinned = selection && (selection.column == null || selection.span === grid.span) ? selection : null;
   const pages = Math.max(1, Math.ceil(seats.length / perPage));
-  const focus =
-    current && isRun(current) && current.to ? { actor: current.to, column: grid.buckets.get(current) } : null;
+  const focus = useMemo(
+    () =>
+      current && isRun(current) && current.to ? { actor: current.to, column: grid.buckets.get(current) } : null,
+    [current, grid],
+  );
+  // Hover only emphasises the chart; the side panel follows a click (or the playback).
   const follow = pinned ?? focus;
   const cursor = follow ? seats.findIndex((entry) => entry.actor.id === follow.actor) : -1;
   const page = cursor < 0 ? Math.min(seatPage, pages - 1) : Math.floor(cursor / perPage);
   const visible = seats.slice(page * perPage, (page + 1) * perPage);
   const active = pinned ?? hover ?? focus;
-  const chosen = active?.column != null ? grid.periods[active.column] : null;
-  const participant = active ? index.actors.get(active.actor) : null;
   const metric = handoffs ? t(($) => $.viz_handoff) : t(($) => $.viz_runs);
-  const filtered = useMemo(() => cellEvents(shown, active, grid), [shown, active, grid]);
+  const reading = active ? index.actors.get(active.actor) : null;
+  const readCount = active
+    ? (matrix.rows.get(active.actor) ?? [])
+        .filter((_, column) => active.column == null || column === active.column)
+        .reduce((sum, n) => sum + n, 0)
+    : 0;
+  const readPeriod = active?.column != null ? grid.periods[active.column] : null;
+  const participant = follow ? index.actors.get(follow.actor) : null;
+  const chosen = follow?.column != null ? grid.periods[follow.column] : null;
+  const filtered = useMemo(() => cellEvents(shown, follow, grid), [shown, follow, grid]);
   const linked = useMemo(() => {
-    if (!active && !handoffs && play.index === null) return assignedOrHandled(tasks, team.id, records.ids);
+    if (!follow && !handoffs && play.index === null) return assignedOrHandled(tasks, team.id, records.ids);
     const ids = new Set(filtered.map((e) => e.issue));
     return tasks.filter((t) => ids.has(t.id));
-  }, [active, handoffs, play.index, records, tasks, team.id, filtered]);
-  const listPage = Math.min(taskPage, Math.max(0, Math.ceil(linked.length / 10) - 1));
+  }, [follow, handoffs, play.index, records, tasks, team.id, filtered]);
+  const taskPages = Math.ceil(linked.length / TASKS_PER_PAGE);
+  const listPage = Math.min(taskPage, Math.max(0, taskPages - 1));
   const clear = () => {
     pin(null);
     setHover(null);
     setTaskPage(0);
   };
   const choose = (next: Selection) => {
-    setHover(null);
     pin(sameSeat(pinned, next) ? null : { ...next, span: grid.span });
     setSeatPage(page);
     setTaskPage(0);
     if (play.playing) play.seek(play.index);
   };
   const leader = team.leader ? index.actors.get(team.leader) : null;
+  const recordsTab = t(($) => $.viz_records_tab, { count: filtered.length });
+  const tasksTab = t(($) => $.viz_tasks_tab, { count: linked.length });
   return (
     <>
       <LensDetails
@@ -230,6 +273,8 @@ function SquadActivity({
           <div className="viz-grid-wrap" ref={ref}>
             <SquadGrid
               width={width}
+              height={fixed ? height : undefined}
+              rows={Math.min(seats.length, perPage)}
               seats={visible}
               periods={grid.periods}
               matrix={matrix}
@@ -241,47 +286,49 @@ function SquadActivity({
             />
           </div>
           <div className="viz-grid-caption viz-note">
-            {participant ? (
+            {reading ? (
               <span className="viz-grid-readout">
                 {pinned && <Pin />}
-                <b className="truncate">{actorName(participant)}</b> {chosen && periodLabel(chosen)} ·{" "}
-                {metric} {filtered.length}
+                <b className="truncate">{actorName(reading)}</b> {readPeriod && periodLabel(readPeriod)} ·{" "}
+                {metric} {readCount}
               </span>
             ) : (
               <span>{matrix.peak ? t(($) => $.viz_squad_hint) : t(($) => $.viz_no_events)}</span>
             )}
-            <span className="viz-grid-legend viz-row gap-2" data-summary={!!participant || undefined}>
-              {metric} <b>0</b>
-              <span className="viz-grid-scale" />
-              <b>{matrix.peak}</b>
-            </span>
+            {!!matrix.peak && (
+              <span className="viz-grid-legend" data-summary={!!reading || undefined}>
+                {metric} · {t(($) => $.viz_peak, { count: matrix.peak })}
+              </span>
+            )}
           </div>
         </div>
         <aside className="viz-aside">
-          <div className="viz-switch self-start">
-            <PlotButton
-              title={t(($) => $.viz_activity)}
-              onClick={() => setShowTasks(false)}
-              active={!showTasks}
-            >
-              {t(($) => $.viz_activity)}
-            </PlotButton>
-            <PlotButton
-              title={t(($) => $.viz_task_links)}
-              onClick={() => setShowTasks(true)}
-              active={showTasks}
-            >
-              {t(($) => $.viz_task_links)} · {linked.length}
-            </PlotButton>
+          {/* The tabs name and count both lists; the shown list's pager sits
+              on their row. */}
+          <div className="viz-aside-tabs">
+            <div className="viz-switch">
+              <PlotButton title={recordsTab} onClick={() => setShowTasks(false)} active={!showTasks}>
+                {recordsTab}
+              </PlotButton>
+              <PlotButton title={tasksTab} onClick={() => setShowTasks(true)} active={showTasks}>
+                {tasksTab}
+              </PlotButton>
+            </div>
+            {showTasks ? (
+              <div key="tasks" className="viz-aside-pager">
+                <PlotPager page={listPage} total={taskPages} onPage={setTaskPage} />
+              </div>
+            ) : (
+              // The record list renders its pager into this element.
+              <div key="records" ref={setPagerSlot} className="viz-aside-pager" />
+            )}
           </div>
           {participant && (
             <div className="viz-profile">
               <div className="viz-row gap-1.5">
-                <b className="truncate">{actorName(participant)}</b>
                 {pinned && <Pin />}
-                <span className="viz-note ml-auto">
-                  {metric} {filtered.length}
-                </span>
+                <b className="truncate">{actorName(participant)}</b>
+                <span className="ml-auto" />
                 <PlotButton
                   title={t(($) => $.viz_close)}
                   onClick={() => {
@@ -298,14 +345,13 @@ function SquadActivity({
           {showTasks ? (
             <div className="viz-events">
               <ol className="viz-feed">
-                {linked.slice(listPage * 10, listPage * 10 + 10).map((task) => (
+                {linked.slice(listPage * TASKS_PER_PAGE, (listPage + 1) * TASKS_PER_PAGE).map((task) => (
                   <li key={task.id}>
                     <TaskJump task={task} index={index} />
                   </li>
                 ))}
                 {!linked.length && <li className="viz-note">{t(($) => $.viz_none)}</li>}
               </ol>
-              <PlotPager page={listPage} total={Math.ceil(linked.length / 10)} onPage={setTaskPage} />
             </div>
           ) : (
             <EventFeed
@@ -313,7 +359,8 @@ function SquadActivity({
               events={filtered}
               timeZone={timeZone}
               focus={current}
-              title={t(($) => $.viz_record_count)}
+              heading={false}
+              pagerTarget={pagerSlot}
               onPick={(event) => {
                 clear();
                 play.seek(stream.indexOf(event));
@@ -333,4 +380,34 @@ function SquadActivity({
       />
     </>
   );
+}
+
+/**
+ * The chart area's size, and whether it has a fixed height. CSS marks that
+ * case with `--grid-fit: 1` (the fill layout above the stacked breakpoint),
+ * so the plot reads the same breakpoint the stylesheet applies instead of
+ * comparing a rounded width with it. A content-sized area would only read
+ * back the rows it already holds.
+ */
+function useGridBox() {
+  const ref = useRef<HTMLDivElement>(null);
+  const [box, setBox] = useState({ width: 0, height: 0, fixed: false });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => {
+      const fixed = getComputedStyle(el).getPropertyValue("--grid-fit").trim() === "1";
+      const width = el.clientWidth,
+        height = el.clientHeight;
+      if (!width || !height) return;
+      setBox((old) =>
+        old.width === width && old.height === height && old.fixed === fixed ? old : { width, height, fixed },
+      );
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+  return { ref, ...box };
 }
