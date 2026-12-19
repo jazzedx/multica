@@ -594,7 +594,7 @@
   .viz-history[data-zoomed]:active { cursor:grabbing; }
   .viz-time-tick { font-size:var(--text-caption); }
   .viz-time-line { transition:opacity 150ms var(--viz-curve); }
-  .viz-event-count { font-weight:600; font-size:11px; pointer-events:none; }
+  .viz-event-count { font-weight:600; font-size:var(--text-micro); pointer-events:none; }
   .viz-time-dot circle { transition:stroke-width 150ms var(--viz-curve); }
   .viz-time-dot:is(:focus-visible,:hover) > circle:first-of-type { stroke:var(--viz-ink); stroke-width:1.2; }
   .viz-track-name { display:flex; flex-direction:column; gap:2px; justify-content:center; position:absolute; inset-inline-start:0; padding-inline:6px; text-align:left; color:var(--viz-ink); }
@@ -606,18 +606,37 @@
   .viz-history-stage .viz-pan-tools { margin-top:auto; }
   .viz-history-stage .viz-zoom { min-width:40px; }
   .viz-events .viz-pager { gap:1px; white-space:nowrap; }
+  /* The rows sit in a box of their own. Where the stage has a fixed height
+     (fill layout, wide frame) the box takes what is left, --track-fit tells
+     the plot to fit its page size to it, and the rows start at the top so a
+     short last page does not drift. It only scrolls when even one page cannot
+     fit (the six rows of an expanded task in a short frame). Elsewhere the
+     rows size the box. */
+  .viz-track-fit { display:flex; flex-direction:column; flex:1; min-width:0; }
+  .viz-track-fit > .viz-tracks { flex:none; }
+  @container plot (width > 860px) {
+    .viz-frame[data-fill] .viz-track-fit { --track-fit:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+    .viz-frame[data-fill] .viz-track-fit > .viz-tracks { margin:0 var(--viz-gap); }
+  }
+  /* The row pager sits with the zoom controls, under the rows it pages. */
+  .viz-track-tools { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; min-width:0; margin-left:auto; }
+  .viz-track-tools > .viz-pager { gap:2px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  .viz-track-tools > .viz-pager + .viz-row { padding-left:12px; border-left:1px solid var(--viz-line); }
+  .viz-history-stage .viz-pan-tools .viz-pager { display:flex; }
   @container plot (max-width:860px) {
     .viz-track-area { min-height:320px; }
     .viz-timeline-key { gap:6px 10px; }
-    .viz-history-stage .viz-pan-tools .viz-note { display:block; margin-inline:auto; }
+    .viz-history-stage .viz-pan-tools > .viz-note { display:block; margin-inline:auto; }
     .viz-history-stage .viz-pan-tools { gap:4px; }
+    .viz-track-tools { margin-inline:auto; justify-content:center; }
   }
   @container plot (max-width:540px) {
     .viz-tracks { margin-inline:9px; }
     .viz-track-name { font-size:var(--text-caption); padding-inline:3px; }
     .viz-timeline-key { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
     .viz-frame[data-viz=tasks] .viz-actions .viz-search { min-width:100%; }
-    .viz-history-stage .viz-pan-tools .viz-note { width:100%; text-align:center; }
+    .viz-history-stage .viz-pan-tools > .viz-note { width:100%; text-align:center; }
+    .viz-track-tools > .viz-pager + .viz-row { padding-left:0; border-left:0; }
   }
 }
 

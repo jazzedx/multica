@@ -28,6 +28,8 @@ export type PlotProps = SceneData & {
   toolbar?: ReactNode;
   /** Changes when the data window or snapshot changes; plots key their inner state on it. */
   resetKey: string;
+  /** Changes when the range or project changes, but not on a refresh. */
+  filterKey?: string;
 };
 export const actorColor = (actor: GraphActor) =>
   ink({ agent: "aqua", squad: "amber", member: "iris" }[actor.kind]!);

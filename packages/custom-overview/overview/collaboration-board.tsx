@@ -191,7 +191,8 @@ function GraphStage({
   // The plots stay mounted when a filter or the snapshot changes (their
   // toolbar lives inside them, and fullscreen must survive); each folds this
   // key into the key of its inner, data-bound part instead.
-  const resetKey = [selected, start, graph.asOf].join("/");
+  const filterKey = [selected, start].join("/");
+  const resetKey = [filterKey, graph.asOf].join("/");
   const fresh = calendar.date(graph.asOf) === today;
   const shown = clock(graph.asOf, fresh);
   // The name carries the full stamp and, when it is not already part of it
@@ -243,7 +244,7 @@ function GraphStage({
       </button>
     </>
   );
-  const plot = { ...scene, toolbar, resetKey };
+  const plot = { ...scene, toolbar, resetKey, filterKey };
   return (
     <div className="viz-fill-slot">
       {view === "squads" ? (
