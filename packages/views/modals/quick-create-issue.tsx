@@ -805,7 +805,7 @@ export function AgentCreatePanel({
                   type="button"
                   onClick={() => setIsExpanded(!isExpanded)}
                   aria-label={isExpanded ? t(($) => $.common.collapse_tooltip) : t(($) => $.common.expand_tooltip)}
-                  className="rounded-sm p-1.5 opacity-70 hover:opacity-100 hover:bg-accent/60 transition-all cursor-pointer"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors cursor-pointer"
                 >
                   {isExpanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
                 </button>
@@ -819,7 +819,7 @@ export function AgentCreatePanel({
                   type="button"
                   onClick={onClose}
                   aria-label={t(($) => $.common.close)}
-                  className="rounded-sm p-1.5 opacity-70 hover:opacity-100 hover:bg-accent/60 transition-all cursor-pointer"
+                  className="rounded-sm p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent/60 transition-colors cursor-pointer"
                 >
                   <XIcon className="size-4" />
                 </button>
