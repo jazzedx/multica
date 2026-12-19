@@ -7,7 +7,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 Multica is a platform where people and AI agents work together. This tutorial starts from an empty workspace and walks through the entire lifecycle end to end:
 
-- creating a workspace and navigating **Work**, **Team**, **Chat**, and **Autopilot**
+- creating a workspace and navigating its six spaces: **Work**, **Boards**, **Docs**, **Team**, **Chat**, and **Autopilot**
 - connecting your computer and configuring agents (both manually and through chat)
 - delivering code through issues, inspecting runs, and previewing live with **Environments**
 - tuning agent instructions and pairing an **Engineer** with a read-only **Reviewer**
@@ -49,7 +49,7 @@ Fill in three fields:
 
 Creating it opens the new workspace. Take a moment to note the layout:
 
-- **App rail (far left)**: your workspace switcher, **New issue** (`C`), **Search** (`⌘K`), the four main spaces (**Work**, **Team**, **Chat**, **Auto**), and **Settings** at the bottom.
+- **App rail (far left)**: your workspace switcher, **New issue** (`C`), **Search** (`⌘K`), six spaces (**Work**, **Boards**, **Docs**, **Team**, **Chat**, **Auto**), and **Help** and **Settings** at the bottom.
 - **Work panel (beside the rail)**: **Inbox** at the top, followed by built-in and saved **Views** and **Projects**.
 - **Bottom status bar**: shows active agents on the left and **Ask Multica** quick chat (`⌘J`) on the right.
 
@@ -59,6 +59,13 @@ The issue list is empty for now — the next steps bring agents in to populate i
 
 </Step>
 </Steps>
+
+## Find your way around
+
+- **Six spaces in the rail.** **Work** holds the inbox, issues, views and projects; **Team** holds agents, squads, runtimes and skills; **Boards**, **Docs**, **Chat** and **Auto** (Autopilots) each open their own pages. **Help** and **Settings** sit at the bottom of the rail.
+- **Boards.** The Boards panel has five sections — **Overview**, **Delivery**, **Collaboration**, **Engineering & ops** and **Usage** — and also holds **Code activity** and **Servers**; see [Boards](/boards). These pages only show data: repositories and servers are connected in **Settings**, under **Integrations** and **Infrastructure**.
+- **Jump to a page.** Press `⌘K` (`Ctrl+K` on Windows and Linux) and type a page's name or an old name. Every board, every Settings page and Member chats can be found this way (results appear in the **Pages** or **Go to** group): typing "Task board" finds **Delivery efficiency**.
+- **See everything at once.** **Help → Feature map** lists every screen by space and section, with one line on what each is for, and starts with three first steps: connect a machine, create an agent, assign an issue.
 
 ## Connect your computer
 
@@ -140,7 +147,7 @@ In **Chat**, start a conversation with **Engineer** and ask it to create an empt
 
 ![Engineer confirming personal-website was created and registered](/images/docs/tutorial-chat-create-repo.webp)
 
-Click the **Settings** gear at the bottom of the app rail and open **Code** under **Connections & extensions**. Confirm `personal-website` appears under **Repositories**, and click **Connect GitHub** to authorize the repository. Once connected:
+Click the **Settings** gear at the bottom of the app rail and open **Code repositories** under **Integrations**. Confirm `personal-website` appears under **Repositories**, and click **Connect GitHub** to authorize the repository. Once connected:
 
 - pull requests that reference an issue ID (such as `SITE-1`) link to the issue automatically;
 - PR diff stats and CI check status appear directly in the issue sidebar;
@@ -305,7 +312,7 @@ One issue now hosts two specialized agents — Engineer builds and fixes, Review
 
 ## Merge and close out
 
-Ask `@Engineer` in a comment to merge PR #1 and close out the issue. Engineer merges into `main`, deletes the feature branch, re-verifies the build, and reports back. The PR card flips to **Merged**, the dev environment stops cleanly, and `SITE-1` moves to **Done** (with GitHub PR merge automation configured in **Settings → Code**):
+Ask `@Engineer` in a comment to merge PR #1 and close out the issue. Engineer merges into `main`, deletes the feature branch, re-verifies the build, and reports back. The PR card flips to **Merged**, the dev environment stops cleanly, and `SITE-1` moves to **Done** (with GitHub PR merge automation configured in **Settings → Code repositories**):
 
 ![SITE-1 marked Done with PR #1 merged and Engineer's confirmation comment](/images/docs/tutorial-issue-done.webp)
 
@@ -438,7 +445,7 @@ Invited teammates create issues, `@`-mention shared agents, inspect Environments
 
 As your work grows beyond a couple of issues, Multica gives you clean structure to scale this exact loop:
 
-- **Spaces** keep day-to-day focus separate: **Work** (Inbox, saved Views, Projects), **Team** (Agents, Squads, Skills, Runtimes, Analytics), **Chat**, and **Autopilot**.
+- **Spaces** keep day-to-day focus separate: **Work** (Inbox, saved Views, Projects), **Boards** (every board, Code activity and Servers), **Docs**, **Team** (Agents, Squads, Skills, Runtimes, Analytics), **Chat**, and **Autopilot**.
 - **Projects** group related issues under shared instructions, repositories, folders, progress forecasts, and optional custom [Workflows](/workflows) that hand off between stages automatically.
 
 Looking back at the full arc: starting from an empty workspace, you connected your computer, built four specialized agents, shipped and previewed your first PR with Environments, encoded feedback into instructions and reusable skills, handed coordination to a squad, and automated weekly audits with Autopilot. By the end, your job narrows to setting direction and signing off on results.

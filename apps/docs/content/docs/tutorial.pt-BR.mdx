@@ -7,7 +7,7 @@ import { Step, Steps } from "fumadocs-ui/components/steps";
 
 O Multica é uma plataforma onde pessoas e agentes de IA trabalham juntos. Este tutorial começa em um espaço de trabalho vazio e percorre todo o ciclo de ponta a ponta:
 
-- criar um espaço de trabalho e navegar por **Trabalho**, **Equipe**, **Chat** e **Automação**
+- criar um espaço de trabalho e navegar pelos seis espaços: **Trabalho**, **Quadros**, **Docs**, **Equipe**, **Chat** e **Automação**
 - conectar seu computador e configurar agentes (tanto manualmente quanto pelo chat)
 - entregar código por meio de tarefas, inspecionar execuções e visualizar ao vivo com **Ambientes**
 - ajustar instruções de agentes e combinar um **Engineer** com um **Reviewer** somente leitura
@@ -49,7 +49,7 @@ Preencha três campos:
 
 Ao criar, o novo espaço de trabalho é aberto. Observe o layout por um instante:
 
-- **Barra lateral principal (extrema esquerda)**: seletor de espaço de trabalho, **Nova tarefa** (`C`), **Busca** (`⌘K`), os quatro espaços principais (**Trabalho**, **Equipe**, **Chat**, **Auto**) e **Configurações** na parte inferior.
+- **Barra lateral principal (extrema esquerda)**: seletor de espaço de trabalho, **Nova tarefa** (`C`), **Busca** (`⌘K`), os seis espaços (**Trabalho**, **Quad.**, **Docs**, **Equipe**, **Chat**, **Auto**) e **Ajuda** e **Configurações** na parte inferior.
 - **Painel Trabalho (ao lado da barra)**: **Caixa de entrada** no topo, seguida por **Visualizações** integradas e salvas e **Projetos**.
 - **Barra de status inferior**: mostra agentes ativos à esquerda e o chat rápido **Perguntar ao Multica** (`⌘J`) à direita.
 
@@ -59,6 +59,15 @@ A lista de tarefas está vazia por enquanto — as próximas etapas trazem agent
 
 </Step>
 </Steps>
+
+## Como se orientar
+
+Alguns rótulos ainda aparecem em inglês: **Go to**, **Feature map**, os nomes das seções e **Integrations** / **Infrastructure**.
+
+- **Seis espaços na barra.** **Trabalho** reúne a caixa de entrada, as tarefas, as visualizações e os projetos; **Equipe** reúne agentes, squads, runtimes e skills; **Quad.** (Quadros), **Docs**, **Chat** e **Auto** (Autopilots) abrem as próprias páginas. **Ajuda** e **Configurações** ficam na parte inferior da barra.
+- **Quadros.** O painel de quadros tem cinco seções — **Overview**, **Delivery**, **Collaboration**, **Engineering & ops** e **Usage** — e também traz **Code activity** e **Servidores**; veja [Quadros](/boards). Essas páginas só mostram dados: repositórios e servidores são conectados em **Configurações**, em **Integrations** e **Infrastructure**.
+- **Ir direto a uma página.** Pressione `⌘K` (`Ctrl+K` no Windows e no Linux) e digite o nome da página ou um nome antigo. Todos os quadros, todas as páginas de configurações e Member chats podem ser encontrados assim (os resultados aparecem no grupo **Páginas** ou **Go to**): digitar "Task board" encontra **Delivery efficiency**.
+- **Ver tudo de uma vez.** **Ajuda → Feature map** lista cada tela por espaço e seção, com uma linha sobre sua finalidade, e começa com três primeiros passos: conectar uma máquina, criar um agente, atribuir uma tarefa.
 
 ## Conecte seu computador
 
@@ -140,7 +149,7 @@ No **Chat**, inicie uma conversa com **Engineer** e peça que crie um repositór
 
 ![Engineer confirmando que personal-website foi criado e registrado](/images/docs/tutorial-chat-create-repo.webp)
 
-Clique na engrenagem de **Configurações** na parte inferior da barra lateral e abra **Código** em **Conexões e extensões**. Confirme que `personal-website` aparece em **Repositórios** e clique em **Conectar GitHub** para autorizar o repositório. Depois de conectado:
+Clique na engrenagem de **Configurações** na parte inferior da barra lateral e abra **Código** em **Integrations**. Confirme que `personal-website` aparece em **Repositórios** e clique em **Conectar GitHub** para autorizar o repositório. Depois de conectado:
 
 - pull requests que mencionam o ID de uma tarefa (como `SITE-1`) são vinculados automaticamente à tarefa;
 - estatísticas de diff do PR e status das verificações de CI aparecem diretamente na barra lateral da tarefa;
@@ -437,7 +446,7 @@ Colegas convidados criam tarefas, mencionam agentes compartilhados com `@`, insp
 
 À medida que o trabalho cresce além de algumas tarefas, o Multica oferece uma estrutura limpa para escalar exatamente esse mesmo ciclo:
 
-- **Espaços** mantêm o foco do dia a dia organizado: **Trabalho** (Caixa de entrada, Visualizações salvas, Projetos), **Equipe** (Agentes, Squads, Skills, Runtimes, Análises), **Chat** e **Automação**.
+- **Espaços** mantêm o foco do dia a dia organizado: **Trabalho** (Caixa de entrada, Visualizações salvas, Projetos), **Quadros** (todos os quadros, Code activity e Servidores), **Docs**, **Equipe** (Agentes, Squads, Skills, Runtimes, Análises), **Chat** e **Automação**.
 - **Projetos** agrupam tarefas relacionadas sob instruções compartilhadas, repositórios, pastas, previsões de progresso e [Fluxos de trabalho](/workflows) personalizados opcionais que fazem a transição entre etapas automaticamente.
 
 Olhando para toda a jornada: partindo de um espaço de trabalho vazio, você conectou seu computador, criou quatro agentes especializados, entregou e pré-visualizou seu primeiro PR com Ambientes, transformou feedback em instruções e skills reutilizáveis, delegou a coordenação para um squad e automatizou auditorias semanais com Automação. No fim, seu papel se concentra em definir a direção e aprovar os resultados.
