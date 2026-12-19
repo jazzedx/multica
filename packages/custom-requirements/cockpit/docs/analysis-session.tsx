@@ -46,6 +46,7 @@ export interface AnalysisSessionPanelProps {
   onSend: (message: string) => Promise<void>;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
+  agentPrompt?: { text: string; nonce: number } | null;
 }
 
 /**
@@ -66,11 +67,13 @@ export function AnalysisSessionPanel({
   onSend,
   onOpenStageDoc,
   onOpenKnowledge,
+  agentPrompt,
 }: AnalysisSessionPanelProps) {
   const issueId = requirement.issueId ?? requirement.id;
   const createComment = useCreateComment(issueId);
   const slug = useWorkspaceSlug();
   const initializedFor = useRef<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
   const [input, setInput] = useState("");
   const [inputError, setInputError] = useState<string | null>(null);
 
@@ -79,6 +82,13 @@ export function AnalysisSessionPanel({
     setInputError(null);
     initializedFor.current = null;
   }, [requirement.id]);
+
+  useEffect(() => {
+    if (!agentPrompt) return;
+    setInput(agentPrompt.text);
+    setInputError(null);
+    inputRef.current?.focus();
+  }, [agentPrompt]);
 
   useEffect(() => {
     if (!timelineReady) return;
@@ -445,6 +455,7 @@ export function AnalysisSessionPanel({
             {DOCS_COPY.analysisSessionInputLabel}
           </label>
           <Textarea
+            ref={inputRef}
             id="analysis-session-input"
             aria-label={DOCS_COPY.analysisSessionInputLabel}
             value={input}

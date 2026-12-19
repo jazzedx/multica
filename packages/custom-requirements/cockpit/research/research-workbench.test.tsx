@@ -3352,6 +3352,7 @@ describe("ResearchWorkbench viewport-bounded layout (MULT-136)", () => {
     expect(layout.className).toContain("grid-cols-1");
     expect(layout.className).toContain("overflow-y-auto");
     expect(layout.className).toContain("lg:overflow-hidden");
+    expect(layout.className).toContain("lg:grid-rows-[minmax(0,1fr)]");
 
     const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
     expect(layout.contains(nav)).toBe(true);

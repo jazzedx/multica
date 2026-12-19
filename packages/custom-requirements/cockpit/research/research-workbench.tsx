@@ -1028,7 +1028,7 @@ export function ResearchWorkbench({
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}

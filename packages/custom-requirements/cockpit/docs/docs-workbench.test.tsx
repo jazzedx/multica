@@ -3704,3 +3704,610 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
     expect(knowledgeAttempts).toBeGreaterThanOrEqual(2);
   });
 });
+
+function evidenceCatalogRaw() {
+  const base = studioCatalogRaw();
+  return {
+    ...base,
+    knowledge: [
+      ...base.knowledge,
+      {
+        key: "oq",
+        title: "待确认问题",
+        prefix: "OQ",
+        documents: [{ id: "doc-oq", title: "待确认问题", revision: 2 }],
+        entries: [
+          {
+            id: "OQ-001",
+            title: "支付方式？",
+            content: "待业务确认",
+            source: "需求：REQ-0241",
+            related_requirements: ["REQ-0241"],
+            status: "待确认",
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function evidenceDocs(): Record<string, DocRecord> {
+  const docs = studioDocs();
+  docs["doc-br"] = {
+    id: "doc-br",
+    title: "业务规则",
+    revision: 2,
+    content: [
+      "# 业务规则",
+      "",
+      "### BR-004 超期退货特批限额",
+      "- 标题：超期退货特批限额",
+      "- 内容：超期 VIP 客户金额 ≤ 5000 元可特批",
+      "- 来源：素材：M-001",
+      "- 关联需求：REQ-0241",
+      "- 状态：已确认",
+      "",
+      "### BR-005 超期 30 天禁用",
+      "- 标题：超期 30 天禁用",
+      "- 内容：超期超过 30 天禁止申请",
+      "- 来源：素材：M-001",
+      "- 关联需求：REQ-0241",
+      "- 状态：待确认",
+      "",
+    ].join("\n"),
+  };
+  docs["doc-oq"] = {
+    id: "doc-oq",
+    title: "待确认问题",
+    revision: 2,
+    content: [
+      "# 待确认问题",
+      "",
+      "### OQ-001 支付方式？",
+      "- 标题：支付方式？",
+      "- 内容：待业务确认",
+      "- 来源：需求：REQ-0241",
+      "- 关联需求：REQ-0241",
+      "- 状态：待确认",
+      "",
+    ].join("\n"),
+  };
+  return docs;
+}
+
+function parseEntryBlocks(content: string) {
+  const blocks: { id: string; fields: Record<string, string> }[] = [];
+  let current: { id: string; fields: Record<string, string> } | null = null;
+  for (const rawLine of content.split("\n")) {
+    const line = rawLine.trim();
+    const heading = /^###\s+(\S+)\s+(.*)$/.exec(line);
+    if (heading) {
+      current = { id: heading[1]!, fields: { title: (heading[2] ?? "").trim() } };
+      blocks.push(current);
+      continue;
+    }
+    if (!current) continue;
+    const field = /^-\s+(标题|内容|来源|状态)[：:]\s*(.*)$/.exec(line);
+    if (!field) continue;
+    const value = (field[2] ?? "").trim();
+    if (field[1] === "内容") current.fields.content = value;
+    else if (field[1] === "来源") current.fields.source = value;
+    else if (field[1] === "状态") current.fields.status = value;
+    else if (field[1] === "标题") current.fields.title = value;
+  }
+  return blocks;
+}
+
+function syncCatalogFromDocs() {
+  const raw = mocks.catalogRaw as {
+    knowledge?: {
+      documents?: { id: string; revision?: number }[];
+      entries?: Record<string, unknown>[];
+    }[];
+  };
+  for (const category of raw.knowledge ?? []) {
+    for (const docRef of category.documents ?? []) {
+      const doc = mocks.docs[docRef.id];
+      if (!doc) continue;
+      docRef.revision = doc.revision;
+      for (const block of parseEntryBlocks(doc.content)) {
+        const entry = (category.entries ?? []).find(
+          (item) => (item as { id?: string }).id === block.id,
+        );
+        if (entry) Object.assign(entry, block.fields);
+      }
+    }
+  }
+}
+
+function setupEvidence() {
+  mocks.catalogRaw = evidenceCatalogRaw();
+  mocks.docs = evidenceDocs();
+  mocks.issueDescription =
+    "支持超期退货特批。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001\n- 知识条目：BR-004、BR-005、BR-999、OQ-001";
+  const original = mocks.updateDoc.getMockImplementation() as (input: {
+    id: string;
+    content: string;
+    baseRevision: number;
+  }) => Promise<unknown>;
+  mocks.updateDoc.mockImplementation(async (input) => {
+    const updated = await original(input);
+    syncCatalogFromDocs();
+    return updated;
+  });
+}
+
+describe("MULT-132 evidence panel and left queue linkage", () => {
+  it("groups real catalog evidence without auto-confirming or mixing pending into confirmed", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
+    );
+    const confirmedGroup = container.querySelector('[data-evidence-group="confirmed"]') as HTMLElement;
+    const pendingGroup = container.querySelector('[data-evidence-group="pending"]') as HTMLElement;
+    const oqGroup = container.querySelector('[data-evidence-group="openQuestions"]') as HTMLElement;
+
+    expect(confirmedGroup.querySelector('[data-evidence-confirmed="BR-004"]')).toBeTruthy();
+    expect(confirmedGroup.querySelector('[data-evidence-confirmed="BR-005"]')).toBeNull();
+    expect(confirmedGroup.querySelector('[data-evidence-pending="BR-005"]')).toBeNull();
+
+    expect(pendingGroup.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy();
+    expect(pendingGroup.querySelector('[data-evidence-confirmed="BR-005"]')).toBeNull();
+    expect(pendingGroup.textContent).toContain("超期 30 天禁用");
+    expect(pendingGroup.textContent).toContain("来源：素材：M-001");
+
+    expect(oqGroup.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy();
+    expect(oqGroup.textContent).toContain("支付方式？");
+    expect(oqGroup.textContent).toContain("处置：未记录");
+
+    expect(container.querySelector("[data-evidence-panel]")?.textContent).not.toContain("BR-999");
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(container.querySelector('[data-context-view="evidence"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+
+    fireEvent.click(
+      confirmedGroup.querySelector(
+        '[data-evidence-confirmed="BR-004"] [data-evidence-action="open"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="business_rule"]')?.getAttribute(
+          "aria-pressed",
+        ),
+      ).toBe("true"),
+    );
+  });
+
+  it("confirms a pending entry on click, writes back to 02 业务知识 and updates catalog and sidebar", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="confirm"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    const updated = mocks.docs["doc-br"]!;
+    expect(updated.content).toContain("### BR-005 超期 30 天禁用");
+    expect(updated.content).toContain("- 内容：超期超过 30 天禁止申请");
+    expect(updated.content).toContain("- 来源：素材：M-001；需求：REQ-0241");
+    expect(updated.content).toContain("- 状态：已确认");
+    expect(
+      mocks.timelineComments.some(
+        (comment) =>
+          comment.content.includes("analysis:writeback") &&
+          comment.content.includes("entry=BR-005"),
+      ),
+    ).toBe(true);
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeNull();
+    expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull();
+    expect(
+      container.querySelector('[data-evidence-panel] [role="status"]')?.textContent,
+    ).toContain("已确认并写回 02 业务知识：BR-005");
+    expect(mocks.onChanged).toHaveBeenCalled();
+  });
+
+  it("revises content and status through the inline form and persists after refresh", async () => {
+    setupEvidence();
+    const first = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      first.container.querySelector(
+        '[data-evidence-action="revise"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+    const form = first.container.querySelector(
+      '[data-evidence-revise-form="BR-005"]',
+    ) as HTMLElement;
+    expect(form).toBeTruthy();
+    fireEvent.change(
+      first.container.querySelector("#evidence-revise-content-BR-005") as HTMLElement,
+      { target: { value: "超期超过 45 天禁止申请" } },
+    );
+    fireEvent.change(
+      first.container.querySelector("#evidence-revise-status-BR-005") as HTMLSelectElement,
+      { target: { value: "已确认" } },
+    );
+    fireEvent.click(within(form).getByRole("button", { name: "保存修订" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 内容：超期超过 45 天禁止申请");
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeNull();
+    expect(
+      first.container.querySelector('[data-evidence-panel] [role="status"]')?.textContent,
+    ).toContain("已修订并写回 02 业务知识：BR-005");
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    const confirmed = second.container.querySelector(
+      '[data-evidence-confirmed="BR-005"]',
+    ) as HTMLElement;
+    expect(confirmed.textContent).toContain("超期超过 45 天禁止申请");
+    expect(confirmed.textContent).toContain("已确认");
+  });
+
+  it("blocks confirming when a normalized same-title entry is already confirmed and never overwrites", async () => {
+    setupEvidence();
+    const raw = mocks.catalogRaw as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const rules = raw.knowledge.find((category) => category.key === "business_rule");
+    rules?.entries.push({
+      id: "BR-006",
+      title: "超期30天禁用！",
+      content: "已确认口径：超过 30 天一律禁用",
+      source: "需求：REQ-0241",
+      related_requirements: ["REQ-0241"],
+      status: "已确认",
+    });
+    const before = mocks.docs["doc-br"]!.content;
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="confirm"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("BR-006");
+    expect(alert.textContent).toContain("冲突");
+    expect(container.querySelector('[data-evidence-panel] [role="alert"]')?.textContent).toContain(
+      "已阻止覆盖",
+    );
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(mocks.docs["doc-br"]!.content).toBe(before);
+    expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy();
+    expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy();
+  });
+
+  it("answers an open question, persists the answer and decision comment, and removes it from unresolved queues", async () => {
+    setupEvidence();
+    mocks.timelineComments = [
+      ...mocks.timelineComments,
+      {
+        type: "comment",
+        content: [
+          "/note",
+          "<!-- analysis:decision requirement=REQ-0241 -->",
+          "",
+          "G2 范围与 OQ 处理记录：",
+          "",
+          "- 范围：退货特批",
+          "- 排除项：财务结算",
+          "- OQ-002：转需求｜责任人：张三｜说明：后续版本",
+        ].join("\n"),
+        created_at: "2026-12-16T01:00:00Z",
+      },
+    ];
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="answer"][data-evidence-id="OQ-001"]',
+      ) as HTMLElement,
+    );
+    const form = container.querySelector(
+      '[data-evidence-answer-form="OQ-001"]',
+    ) as HTMLElement;
+    fireEvent.change(container.querySelector("#evidence-answer-OQ-001") as HTMLElement, {
+      target: { value: "支持微信支付" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "提交回答" }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-oq"]!.content).toContain("回答：支持微信支付");
+    expect(mocks.docs["doc-oq"]!.content).toContain("- 状态：已确认");
+    const decision = mocks.timelineComments
+      .map((comment) => comment.content)
+      .find(
+        (content) =>
+          content.includes("OQ-001：关闭") && content.includes("已回答：支持微信支付"),
+      );
+    expect(decision).toBeTruthy();
+    expect(decision).toContain("OQ-002：转需求｜责任人：张三");
+    expect(decision).toContain("- 范围：退货特批");
+    expect(decision).toContain("- 排除项：财务结算");
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-oq="OQ-001"]')).toBeNull(),
+    );
+    expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeNull();
+    expect(
+      container.querySelector('[data-evidence-panel] [role="status"]')?.textContent,
+    ).toContain("已回答并关闭未决 OQ：OQ-001");
+    expect(mocks.onChanged).toHaveBeenCalled();
+  });
+
+  it("defers an open question through the decision comment and keeps the disposition after refresh", async () => {
+    setupEvidence();
+    const first = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      first.container.querySelector(
+        '[data-evidence-action="defer"][data-evidence-id="OQ-001"]',
+      ) as HTMLElement,
+    );
+
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-oq="OQ-001"]')?.textContent).toContain(
+        "处置：延后",
+      ),
+    );
+    const decision = mocks.timelineComments.find((comment) =>
+      comment.content.includes("OQ-001：延后"),
+    );
+    expect(decision?.content).toContain("说明：已延期，待后续确认");
+    expect(
+      first.container.querySelector('[data-evidence-panel] [role="status"]')?.textContent,
+    ).toContain("已延期未决 OQ：OQ-001");
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-evidence-oq="OQ-001"]')?.textContent).toContain(
+        "处置：延后",
+      ),
+    );
+    expect(second.container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy();
+  });
+
+  it("prefills and focuses the analysis session input for 问 Agent without sending or fabricating a reply", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="ask-agent"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+
+    const input = (await screen.findByLabelText("向分析助手提问")) as HTMLTextAreaElement;
+    await waitFor(() => {
+      expect(input.value).toContain("BR-005");
+      expect(input.value).toContain("超期 30 天禁用");
+      expect(document.activeElement).toBe(input);
+    });
+    expect(mocks.assistantRequests).toHaveLength(0);
+    expect(container.querySelectorAll("[data-analysis-turn]")).toHaveLength(0);
+  });
+
+  it("shows a failed writeback error and succeeds on retry", async () => {
+    setupEvidence();
+    const original = mocks.updateDoc.getMockImplementation() as (input: {
+      id: string;
+      content: string;
+      baseRevision: number;
+    }) => Promise<unknown>;
+    let attempts = 0;
+    mocks.updateDoc.mockImplementation(async (input) => {
+      attempts += 1;
+      if (attempts === 1) throw new Error("网络异常");
+      return original(input);
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="confirm"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("操作失败");
+    expect(alert.textContent).toContain("网络异常");
+    expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy();
+    expect(container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeNull();
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-evidence-action="confirm"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    expect(attempts).toBe(2);
+    expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull();
+  });
+
+  it("jumps from 待你拍板 items to the studio evidence view and locates the entry", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+
+    openWork("library");
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-005"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy(),
+    );
+    await waitFor(() => {
+      const located = container.querySelector(
+        '[data-evidence-pending="BR-005"][data-evidence-located="true"]',
+      );
+      expect(located).toBeTruthy();
+    });
+
+    openWork("library");
+    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-evidence-oq="OQ-001"][data-evidence-located="true"]'),
+      ).toBeTruthy(),
+    );
+    expect(
+      container.querySelector('[data-context-view="evidence"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+  });
+
+  it("offers a library fallback when a 待你拍板 item is not part of the selected requirement evidence", async () => {
+    setupEvidence();
+    const raw = mocks.catalogRaw as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const rules = raw.knowledge.find((category) => category.key === "business_rule");
+    rules?.entries.push({
+      id: "BR-007",
+      title: "未关联规则的待确认条目",
+      content: "尚未关联到当前需求",
+      source: "素材：M-001",
+      related_requirements: [],
+      status: "待确认",
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BR-007"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-007"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-locate-missing="BR-007"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    fireEvent.click(
+      container.querySelector('[data-evidence-action="open-library"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="business_rule"]')?.getAttribute(
+          "aria-pressed",
+        ),
+      ).toBe("true"),
+    );
+  });
+
+  it("shows stale upstream hints with an open-document action and empty evidence states", async () => {
+    setupEvidence();
+    mocks.docs["doc-ued"] = {
+      ...mocks.docs["doc-ued"]!,
+      content: [
+        "- 项目：项目一",
+        "- 关联需求：REQ-0241",
+        "- 文档类型：UED",
+        "- 状态/版本说明：v1",
+        "- 来源知识条目：BR-004",
+        "- 上游 revision：PRD doc-prd@1",
+        "",
+        "## 正文",
+        "",
+        "## REQ-001 超期退货特批申请",
+        "- 字段：申请金额",
+        "",
+      ].join("\n"),
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-stale-kind="ued"]')).toBeTruthy(),
+    );
+    const staleItem = container.querySelector(
+      '[data-evidence-stale-kind="ued"]',
+    ) as HTMLElement;
+    expect(staleItem.textContent).toContain("revision 1→2");
+    const openDoc = staleItem.querySelector(
+      '[data-evidence-action="open-doc"]',
+    ) as HTMLElement;
+    expect(openDoc).toBeTruthy();
+    fireEvent.click(openDoc);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+  });
+
+  it("renders empty evidence groups without dead actions when the requirement has no evidence", async () => {
+    mocks.catalogRaw = {
+      ...baseCatalogRaw(),
+      materials: [],
+      knowledge: [],
+      stage_docs: [],
+    };
+    mocks.docs = baseDocs();
+    mocks.issueDescription = "无来源追溯的需求";
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-evidence-group="confirmed"]')?.textContent).toContain(
+      "当前需求暂无已确认知识",
+    );
+    expect(container.querySelector('[data-evidence-group="pending"]')?.textContent).toContain(
+      "当前需求暂无待确认知识",
+    );
+    expect(container.querySelector('[data-evidence-group="openQuestions"]')?.textContent).toContain(
+      "当前需求暂无未决 OQ",
+    );
+    expect(container.querySelector('[data-evidence-group="stale"]')?.textContent).toContain(
+      "暂无过期或冲突提示",
+    );
+    expect(container.querySelectorAll("[data-evidence-action]")).toHaveLength(0);
+  });
+});

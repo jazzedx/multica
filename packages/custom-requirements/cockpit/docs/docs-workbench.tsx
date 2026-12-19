@@ -28,6 +28,7 @@ import {
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
+import { EvidencePanel, type EvidenceLocateRequest } from "./evidence-panel";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
   PRIORITY_OPTIONS,
@@ -78,6 +79,7 @@ import {
 type DocsWorkType = "studio" | "workshop" | "library";
 type StudioMode = "analysis" | "manual";
 type LibraryTab = "stageDocs" | "knowledge";
+type ContextView = "evidence" | "context";
 
 const WORK_TYPE_ORDER: readonly DocsWorkType[] = ["studio", "workshop", "library"];
 const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
@@ -312,6 +314,9 @@ export function DocsWorkbench({
   const [knowledgeCategoryKey, setKnowledgeCategoryKey] = useState<string | null>(null);
   const [showCreate, setShowCreate] = useState(false);
   const [createdNotice, setCreatedNotice] = useState<string | null>(null);
+  const [contextView, setContextView] = useState<ContextView>("context");
+  const [locateRequest, setLocateRequest] = useState<EvidenceLocateRequest | null>(null);
+  const [agentPrompt, setAgentPrompt] = useState<{ text: string; nonce: number } | null>(null);
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
 
@@ -321,6 +326,13 @@ export function DocsWorkbench({
   );
   const selectedRow =
     selected && requirements.some((row) => row.id === selected.id) ? selected : null;
+  const selectedRowId = selectedRow?.id ?? null;
+
+  useEffect(() => {
+    setContextView(selectedRowId ? "evidence" : "context");
+    setLocateRequest(null);
+    setAgentPrompt(null);
+  }, [selectedRowId]);
   const gateTodos = useMemo(() => gateQueue(analysisRows), [analysisRows]);
   const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
   const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
@@ -363,6 +375,28 @@ export function DocsWorkbench({
     setLibraryTab("knowledge");
     if (work !== "library") setLibraryReturnWork(work);
     setWork("library");
+  };
+
+  const openQueueEntry = (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => {
+    if (!selectedRow) {
+      openKnowledgeWork(categoryForEntry(catalog, entry.id)?.key ?? null);
+      return;
+    }
+    setStudioMode("analysis");
+    setWork("studio");
+    setContextView("evidence");
+    setLocateRequest((previous) => ({
+      kind,
+      id: entry.id,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  };
+
+  const askAgentFromEvidence = (text: string) => {
+    setStudioMode("analysis");
+    setWork("studio");
+    setContextView("evidence");
+    setAgentPrompt((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
   };
 
   const openStageDoc = (docId: string) => {
@@ -413,6 +447,7 @@ export function DocsWorkbench({
         onToggleSupplement={toggleSupplement}
         onSelectRequirement={selectRequirementForStudio}
         onOpenKnowledge={openKnowledgeWork}
+        onOpenQueueEntry={openQueueEntry}
         onOpenStageCategory={openStageWork}
         onOpenLibrary={() => {
           if (work !== "library") setLibraryReturnWork(work);
@@ -446,6 +481,7 @@ export function DocsWorkbench({
           onOpenWorkbench={onOpenWorkbench}
           onOpenStageDoc={openStageDoc}
           onOpenKnowledge={openKnowledgeWork}
+          agentPrompt={agentPrompt}
         />
       ) : work === "workshop" ? (
         <section
@@ -499,6 +535,8 @@ export function DocsWorkbench({
       )}
 
       <ContextPanel
+        wsId={wsId}
+        projectId={project.id}
         work={work}
         selectedRow={selectedRow}
         summary={summary}
@@ -506,9 +544,18 @@ export function DocsWorkbench({
         workshopUnfinalized={workshopItems.length}
         pendingKnowledgeCount={pendingKnowledge.length}
         unresolvedQuestionCount={unresolvedOq.length}
+        catalog={catalog}
         catalogLoading={catalogLoading}
         catalogError={knowledgeBase.isError}
         catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+        onRefreshCatalog={knowledgeBase.refresh}
+        onChanged={onChanged}
+        onOpenStageDoc={openStageDoc}
+        onOpenKnowledge={openKnowledgeWork}
+        onAskAgent={askAgentFromEvidence}
+        locateRequest={locateRequest}
+        contextView={contextView}
+        onSelectContextView={setContextView}
       />
     </div>
   );
@@ -541,6 +588,7 @@ interface WorkSidebarProps {
   onToggleSupplement: () => void;
   onSelectRequirement: (requirementId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
+  onOpenQueueEntry: (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => void;
   onOpenStageCategory: (category: StageDocCategory | "全部") => void;
   onOpenLibrary: () => void;
   onOpenWorkshop: () => void;
@@ -565,6 +613,7 @@ function WorkSidebar({
   onToggleSupplement,
   onSelectRequirement,
   onOpenKnowledge,
+  onOpenQueueEntry,
   onOpenStageCategory,
   onOpenLibrary,
   onOpenWorkshop,
@@ -631,9 +680,7 @@ function WorkSidebar({
                     <button
                       type="button"
                       data-pending-knowledge={entry.id}
-                      onClick={() =>
-                        onOpenKnowledge(categoryForEntry(catalog, entry.id)?.key ?? null)
-                      }
+                      onClick={() => onOpenQueueEntry("knowledge", entry)}
                       className={itemClass}
                     >
                       <span className="break-words text-label font-medium">
@@ -663,9 +710,7 @@ function WorkSidebar({
                     <button
                       type="button"
                       data-unresolved-oq={entry.id}
-                      onClick={() =>
-                        onOpenKnowledge(categoryForEntry(catalog, entry.id)?.key ?? null)
-                      }
+                      onClick={() => onOpenQueueEntry("oq", entry)}
                       className={itemClass}
                     >
                       <span className="break-words text-label font-medium">
@@ -919,6 +964,7 @@ interface StudioWorkspaceProps {
   onOpenWorkbench: (href: string | undefined) => void;
   onOpenStageDoc: (docId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
+  agentPrompt?: { text: string; nonce: number } | null;
 }
 
 function StudioWorkspace({
@@ -939,6 +985,7 @@ function StudioWorkspace({
   onOpenWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
+  agentPrompt,
 }: StudioWorkspaceProps) {
   const emptyState = (
     <div
@@ -1047,6 +1094,7 @@ function StudioWorkspace({
                     onOpenWorkbench={onOpenWorkbench}
                     onOpenStageDoc={onOpenStageDoc}
                     onOpenKnowledge={onOpenKnowledge}
+                    agentPrompt={agentPrompt}
                   />
                 )
               ) : (
@@ -1168,6 +1216,8 @@ function LibraryWorkspace({
 }
 
 interface ContextPanelProps {
+  wsId: string;
+  projectId: string;
   work: DocsWorkType;
   selectedRow: WorkbenchRequirement | null;
   summary: DocsCatalogSummary;
@@ -1175,12 +1225,23 @@ interface ContextPanelProps {
   workshopUnfinalized: number;
   pendingKnowledgeCount: number;
   unresolvedQuestionCount: number;
+  catalog: DocsCatalog | null;
   catalogLoading: boolean;
   catalogError: boolean;
   catalogReady: boolean;
+  onRefreshCatalog: () => void;
+  onChanged: () => void;
+  onOpenStageDoc: (docId: string) => void;
+  onOpenKnowledge: (categoryKey?: string | null) => void;
+  onAskAgent: (prompt: string) => void;
+  locateRequest: EvidenceLocateRequest | null;
+  contextView: ContextView;
+  onSelectContextView: (view: ContextView) => void;
 }
 
 function ContextPanel({
+  wsId,
+  projectId,
   work,
   selectedRow,
   summary,
@@ -1188,11 +1249,26 @@ function ContextPanel({
   workshopUnfinalized,
   pendingKnowledgeCount,
   unresolvedQuestionCount,
+  catalog,
   catalogLoading,
   catalogError,
   catalogReady,
+  onRefreshCatalog,
+  onChanged,
+  onOpenStageDoc,
+  onOpenKnowledge,
+  onAskAgent,
+  locateRequest,
+  contextView,
+  onSelectContextView,
 }: ContextPanelProps) {
   const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
+  const showEvidence =
+    work === "studio" &&
+    Boolean(selectedRow) &&
+    catalogReady &&
+    Boolean(catalog) &&
+    contextView === "evidence";
   return (
     <aside
       aria-label={DOCS_COPY.contextTitle}
@@ -1200,6 +1276,28 @@ function ContextPanel({
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-3"
     >
       <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.contextTitle}</h2>
+
+      {work === "studio" && selectedRow ? (
+        <div
+          role="group"
+          aria-label={DOCS_COPY.contextViewLabel}
+          className="flex flex-wrap items-center gap-1.5"
+        >
+          {(["evidence", "context"] as const).map((view) => (
+            <Button
+              key={view}
+              type="button"
+              size="xs"
+              variant={contextView === view ? "default" : "outline"}
+              aria-pressed={contextView === view}
+              data-context-view={view}
+              onClick={() => onSelectContextView(view)}
+            >
+              {view === "evidence" ? DOCS_COPY.contextViewEvidence : DOCS_COPY.contextViewContext}
+            </Button>
+          ))}
+        </div>
+      ) : null}
 
       <section aria-label={DOCS_COPY.contextWorkTitle} data-context-work={work} className="grid gap-1.5">
         <h3 className="text-label font-semibold">{DOCS_COPY.contextWorkTitle}</h3>
@@ -1234,31 +1332,46 @@ function ContextPanel({
         )}
       </section>
 
-      <section aria-label={DOCS_COPY.contextSummaryTitle} data-context-summary className="grid gap-1.5">
-        <h3 className="text-label font-semibold">{DOCS_COPY.contextSummaryTitle}</h3>
-        {catalogLoading ? (
-          <QueueState loading text={DOCS_COPY.contextLoading} />
-        ) : catalogError ? (
-          <QueueState text={DOCS_COPY.contextError} destructive />
-        ) : catalogReady ? (
-          <ul className="grid gap-1 text-caption text-muted-foreground">
-            <li data-context-summary-item="stageDocs">
-              {DOCS_COPY.contextSummaryStageDocs(summary.stageDocs)}
-            </li>
-            <li data-context-summary-item="knowledge">
-              {DOCS_COPY.contextSummaryKnowledge(summary.knowledgeEntries)}
-            </li>
-            <li data-context-summary-item="pendingKnowledge">
-              {DOCS_COPY.contextSummaryPendingKnowledge(pendingKnowledgeCount)}
-            </li>
-            <li data-context-summary-item="openQuestions">
-              {DOCS_COPY.contextSummaryOpenQuestions(unresolvedQuestionCount)}
-            </li>
-          </ul>
-        ) : (
-          <p className="text-caption text-muted-foreground">{DOCS_COPY.contextEmpty}</p>
-        )}
-      </section>
+      {showEvidence && catalog && selectedRow ? (
+        <EvidencePanel
+          wsId={wsId}
+          projectId={projectId}
+          requirement={selectedRow}
+          catalog={catalog}
+          onRefreshCatalog={onRefreshCatalog}
+          onChanged={onChanged}
+          onOpenStageDoc={onOpenStageDoc}
+          onOpenKnowledge={onOpenKnowledge}
+          onAskAgent={onAskAgent}
+          locate={locateRequest}
+        />
+      ) : (
+        <section aria-label={DOCS_COPY.contextSummaryTitle} data-context-summary className="grid gap-1.5">
+          <h3 className="text-label font-semibold">{DOCS_COPY.contextSummaryTitle}</h3>
+          {catalogLoading ? (
+            <QueueState loading text={DOCS_COPY.contextLoading} />
+          ) : catalogError ? (
+            <QueueState text={DOCS_COPY.contextError} destructive />
+          ) : catalogReady ? (
+            <ul className="grid gap-1 text-caption text-muted-foreground">
+              <li data-context-summary-item="stageDocs">
+                {DOCS_COPY.contextSummaryStageDocs(summary.stageDocs)}
+              </li>
+              <li data-context-summary-item="knowledge">
+                {DOCS_COPY.contextSummaryKnowledge(summary.knowledgeEntries)}
+              </li>
+              <li data-context-summary-item="pendingKnowledge">
+                {DOCS_COPY.contextSummaryPendingKnowledge(pendingKnowledgeCount)}
+              </li>
+              <li data-context-summary-item="openQuestions">
+                {DOCS_COPY.contextSummaryOpenQuestions(unresolvedQuestionCount)}
+              </li>
+            </ul>
+          ) : (
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.contextEmpty}</p>
+          )}
+        </section>
+      )}
     </aside>
   );
 }
