@@ -225,6 +225,7 @@ export function Contributors({
         continue;
       }
       prev.commits += c.commits;
+      prev.upstream_commits = (prev.upstream_commits ?? 0) + (c.upstream_commits ?? 0);
       prev.merges += c.merges;
       for (const metric of [
         "additions",
@@ -235,11 +236,16 @@ export function Contributors({
         prev[metric] = sumLines(prev[metric], c[metric]);
     }
   }
+  const teamCount = (c: Contributor) => c.commits - (c.upstream_commits ?? 0);
   const contributors = Array.from(byAuthor.values()).sort(
     (a, b) =>
-      b.commits + b.merges - (a.commits + a.merges) ||
+      teamCount(b) - teamCount(a) ||
+      b.merges - a.merges ||
+      b.commits - a.commits ||
       a.name.localeCompare(b.name),
   );
+  const upstreamTotal = contributors.reduce((n, c) => n + (c.upstream_commits ?? 0), 0);
+  const teamTotal = contributors.reduce((n, c) => n + teamCount(c), 0);
   if (!contributors.length)
     return (
       <Section title={t("contributors")}>
@@ -255,7 +261,18 @@ export function Contributors({
         <table className="w-full text-left text-body">
           <thead className="text-caption text-muted-foreground">
             <tr>
-              {(["author", "commits", "merges"] as const).map((k) => (
+              <th className="p-3">{t("author")}</th>
+              {upstreamTotal > 0 && (
+                <>
+                  <th className="whitespace-nowrap p-3">
+                    {t("team_commits")} · {teamTotal.toLocaleString()}
+                  </th>
+                  <th className="whitespace-nowrap p-3">
+                    {t("upstream_commits")} · {upstreamTotal.toLocaleString()}
+                  </th>
+                </>
+              )}
+              {(["commits", "merges"] as const).map((k) => (
                 <th className="p-3" key={k}>
                   {t(k)}
                 </th>
@@ -273,6 +290,12 @@ export function Contributors({
                     <small className="text-muted-foreground">{t(c.kind)}</small>
                   )}
                 </td>
+                {upstreamTotal > 0 && (
+                  <>
+                    <td className="p-3 tabular-nums">{teamCount(c)}</td>
+                    <td className="p-3 tabular-nums">{c.upstream_commits ?? 0}</td>
+                  </>
+                )}
                 <td className="p-3">
                   {c.commits}{" "}
                   <Delta added={c.additions} removed={c.deletions} />
@@ -317,6 +340,7 @@ export function Timeline({
         title: c.subject,
         time: c.committed_at,
         author: c.author,
+        upstream: c.upstream,
         attribution: c.attribution,
         agent: c.agent_name,
         additions: c.additions,
@@ -402,6 +426,7 @@ export function Timeline({
                     {e.title}
                   </strong>
                   <span className="block truncate text-caption text-muted-foreground">
+                    {e.type === "commit" && e.upstream && <>{t("upstream_commits")} · </>}
                     {e.author} ·{" "}
                     {e.attribution === "agent" && e.agent
                       ? e.agent

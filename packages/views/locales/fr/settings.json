@@ -2889,6 +2889,8 @@
     "unconfigured": "Connexion à l’hébergeur requise",
     "unsupported": "Hébergeur non pris en charge",
     "partial_activity": "Les totaux couvrent uniquement l’activité reçue.",
+    "team_commits": "Commits de l’équipe",
+    "upstream_commits": "Commits en amont",
     "contributors": "Contributions par auteur",
     "author": "Auteur",
     "changes": "Fichiers modifiés",

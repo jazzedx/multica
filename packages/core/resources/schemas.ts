@@ -132,6 +132,7 @@ const summary = z.object({
   merge_deletions: metric,
 });
 const commit = z.object({
+  upstream: z.boolean().optional(),
   sha: z.string(),
   subject: z.string(),
   author: z.string(),
@@ -163,6 +164,7 @@ export const activitySchema = z.object({
         kind: attribution,
         agent_id: optionalText,
         commits: count,
+        upstream_commits: count.optional(),
         merges: count.default(0),
         additions: metric,
         deletions: metric,

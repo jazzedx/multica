@@ -2870,6 +2870,8 @@
     "unconfigured": "코드 호스트 연결 필요",
     "unsupported": "지원하지 않는 코드 호스트",
     "partial_activity": "통계에는 코드 호스트가 반환한 활동만 포함됩니다.",
+    "team_commits": "팀 커밋",
+    "upstream_commits": "업스트림 커밋",
     "contributors": "작성자별 기여",
     "author": "작성자",
     "changes": "변경된 파일",

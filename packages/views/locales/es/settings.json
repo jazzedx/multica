@@ -2893,6 +2893,8 @@
     "unconfigured": "Se requiere conexión al alojamiento de código",
     "unsupported": "Alojamiento no compatible",
     "partial_activity": "Los totales incluyen solo la actividad recibida.",
+    "team_commits": "Commits del equipo",
+    "upstream_commits": "Commits de origen",
     "contributors": "Contribuciones por autor",
     "author": "Autor",
     "changes": "Archivos modificados",

@@ -53,7 +53,7 @@ function Page({ url, children }: { url: string; children: ReactNode }) {
   );
 }
 describe("workspace resource details", () => {
-  it("aggregates commit and merge metrics on three summary cards", async () => {
+  it("keeps merge requests out of commit totals and separates upstream commits across repositories", async () => {
     const repositories = ["alpha", "beta"].map((id) => ({
       id,
       name: id,
@@ -73,6 +73,18 @@ describe("workspace resource details", () => {
       };
       return {
         summary,
+        contributors: [
+          {
+            name: "Contributor",
+            kind: "unattributed",
+            commits: summary.commits,
+            upstream_commits: first ? 8 : 3,
+            additions: 1,
+            deletions: 0,
+            merge_additions: 0,
+            merge_deletions: 0,
+          },
+        ],
         buckets: [{ ...summary, date: new Date().toISOString().slice(0, 10) }],
         commits: [],
         merges: [],
@@ -86,11 +98,13 @@ describe("workspace resource details", () => {
         <RepositoriesPage />
       </Page>,
     );
-    await screen.findByText("21,234");
+    await screen.findByText("1,234");
+    expect(screen.getByText("Team commits · 26")).toBeInTheDocument();
+    expect(screen.getByText("Upstream commits · 11")).toBeInTheDocument();
     for (const [label, value] of [
-      ["Commit count", "45"],
-      ["Lines added", "21,234"],
-      ["Lines deleted", "4,000"],
+      ["Commit count", "37"],
+      ["Lines added", "1,234"],
+      ["Lines deleted", "0"],
     ] as const) {
       const card = screen.getByText(label, { selector: "dt" }).parentElement;
       expect(card?.querySelector("dd")).toHaveTextContent(value);

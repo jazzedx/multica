@@ -38,8 +38,8 @@ var (
 )
 
 type Commit struct {
-	firstParent string
-	parentCount int
+	Parents     []string  `json:"parents,omitempty"`
+	Upstream    bool      `json:"upstream,omitempty"`
 	SHA         string    `json:"sha"`
 	Subject     string    `json:"subject"`
 	Author      string    `json:"author"`
@@ -114,7 +114,8 @@ type Client struct {
 	// ReadProject receives a provider-generated, project-relative GET path including its query.
 	ReadProject func(context.Context, string) (*http.Response, error)
 	// Stats, when set, supplies and keeps commit line counts across windows.
-	Stats StatsStore
+	Stats   StatsStore
+	Archive CommitArchive
 	// budget overrides how long a window waits for line counts. Zero selects
 	// statBudget; tests set it short.
 	budget time.Duration
@@ -350,19 +351,11 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 	if err != nil {
 		return h, err
 	}
-	seen := make(map[string]bool, len(first))
-	for _, v := range first {
-		if !seen[v.SHA] {
-			seen[v.SHA] = true
-			h.Commits = append(h.Commits, v)
-		}
-	}
-	var rest []Commit
-	var restPartial, mergesPartial bool
+	var commitsPartial, mergesPartial bool
 	group, gctx := errgroup.WithContext(ctx)
 	group.Go(func() error {
 		var err error
-		rest, restPartial, err = c.commitPages(gctx, 2, next, since, until, seen)
+		h.Commits, commitsPartial, err = c.commitWindow(gctx, since, until, first, next)
 		return err
 	})
 	group.Go(func() error {
@@ -373,8 +366,7 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 	if err := group.Wait(); err != nil {
 		return h, err
 	}
-	h.Commits = append(h.Commits, rest...)
-	h.Partial = restPartial || mergesPartial
+	h.Partial = commitsPartial || mergesPartial
 	// Line counts cost one diff per commit at the host. Resolve them from the
 	// store first, then read only what is still unknown under a short budget.
 	c.resolveCommitStats(ctx, &h)
@@ -458,26 +450,6 @@ func (c Client) commitPage(ctx context.Context, p int, since, until time.Time) (
 		}
 	}
 	return commits, hasNext(headers, len(rows)), nil
-}
-
-// commitPages reads the pages after the first one, stopping at maxPages. A
-// provider that still has pages past the cap makes the history partial.
-func (c Client) commitPages(ctx context.Context, from int, next bool, since, until time.Time, seen map[string]bool) ([]Commit, bool, error) {
-	commits := []Commit{}
-	for p := from; next && p <= maxPages; p++ {
-		rows, more, err := c.commitPage(ctx, p, since, until)
-		if err != nil {
-			return commits, false, err
-		}
-		for _, v := range rows {
-			if !seen[v.SHA] {
-				seen[v.SHA] = true
-				commits = append(commits, v)
-			}
-		}
-		next = more
-	}
-	return commits, next, nil
 }
 
 // MergedPulls returns a bounded set of provider-confirmed merges. Gitea's

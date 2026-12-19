@@ -17,9 +17,9 @@ type Metric = keyof Metrics;
 const modes = ["trend_events", "trend_lines"] as const;
 type Mode = (typeof modes)[number];
 
-const eventKeys = ["commits", "merges"] as const;
-const additionKeys = ["commit_additions", "merge_additions"] as const;
-const deletionKeys = ["commit_deletions", "merge_deletions"] as const;
+const eventKeys = ["commits"] as const;
+const additionKeys = ["commit_additions"] as const;
+const deletionKeys = ["commit_deletions"] as const;
 
 const cards = [
   { keys: eventKeys, title: "commit_count", color: "bg-chart-2" },

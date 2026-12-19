@@ -2241,12 +2241,26 @@ type RemoteAppOauthClient struct {
 	CreatedAt               pgtype.Timestamptz `json:"created_at"`
 }
 
+type RepositoryActivityHistory struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RepositoryID string             `json:"repository_id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	History      []byte             `json:"history"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+}
+
 type RepositoryCommitStat struct {
 	RepositoryID string             `json:"repository_id"`
 	Sha          string             `json:"sha"`
 	Additions    int64              `json:"additions"`
 	Deletions    int64              `json:"deletions"`
 	ComputedAt   pgtype.Timestamptz `json:"computed_at"`
+}
+
+type RepositoryUpstream struct {
+	WorkspaceID  pgtype.UUID `json:"workspace_id"`
+	RepositoryID string      `json:"repository_id"`
+	CommitShas   []string    `json:"commit_shas"`
 }
 
 type RuntimeProfile struct {

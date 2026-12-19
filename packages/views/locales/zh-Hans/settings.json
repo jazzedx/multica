@@ -2870,6 +2870,8 @@
     "unconfigured": "需要配置代码托管连接",
     "unsupported": "暂不支持此托管平台",
     "partial_activity": "统计仅包含托管平台已返回的活动。",
+    "team_commits": "团队提交",
+    "upstream_commits": "上游提交",
     "contributors": "贡献明细",
     "author": "作者",
     "changes": "变更文件",

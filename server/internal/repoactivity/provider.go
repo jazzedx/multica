@@ -44,16 +44,12 @@ type wireCommit struct {
 
 func (r wireCommit) commit(provider string) (Commit, error) {
 	v := Commit{SHA: r.SHA, Author: r.Commit.Author.Name, CommittedAt: r.Commit.Committer.Date, Attribution: "unattributed"}
-	v.parentCount = len(r.Parents)
-	if len(r.Parents) > 0 {
-		v.firstParent = r.Parents[0].SHA
+	for _, parent := range r.Parents {
+		v.Parents = append(v.Parents, parent.SHA)
 	}
 	msg := r.Commit.Message
 	if provider == "gitlab" {
-		v.parentCount = len(r.ParentIDs)
-		if len(r.ParentIDs) > 0 {
-			v.firstParent = r.ParentIDs[0]
-		}
+		v.Parents = r.ParentIDs
 		v.SHA, v.Author, v.CommittedAt, msg = r.ID, r.AuthorName, r.CommittedDate, r.Message
 	}
 	if !SHA.MatchString(v.SHA) || v.CommittedAt.IsZero() {
@@ -189,7 +185,7 @@ func (c Client) mergeStats(ctx context.Context, v *Merge, cached map[string]Comm
 		if commit.Attribution == "unknown_agent" {
 			v.Attribution = "unknown_agent"
 		}
-		if commit.statsKnown() && (commit.parentCount > 1 || v.squash || (SHA.MatchString(v.baseSHA) && v.baseSHA == commit.firstParent)) {
+		if commit.statsKnown() && (len(commit.Parents) > 1 || v.squash || (SHA.MatchString(v.baseSHA) && len(commit.Parents) == 1 && v.baseSHA == commit.Parents[0])) {
 			v.StatsSource = "landing_commit"
 			v.Additions, v.Deletions = commit.Additions, commit.Deletions
 			return nil

@@ -115,7 +115,7 @@ async function readActivityPage(
 }
 
 // A board needs the entire merge window, independently of how many rows
-// fit in its table. The provider currently caps each sweep at 4 x 25 rows.
+// fit in its table. The API paginates details independently of the totals.
 // Older servers may return smaller pages. Preserve the first summary once.
 export const activityWindowOptions = (
   ws: string,

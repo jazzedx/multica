@@ -2870,6 +2870,8 @@
     "unconfigured": "コードホストの接続が必要です",
     "unsupported": "未対応のコードホスト",
     "partial_activity": "集計には取得できた活動のみ含まれます。",
+    "team_commits": "チームのコミット",
+    "upstream_commits": "上流のコミット",
     "contributors": "作成者別の貢献",
     "author": "作成者",
     "changes": "変更ファイル",

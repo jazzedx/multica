@@ -2893,6 +2893,8 @@
     "unconfigured": "Conexão ao host de código necessária",
     "unsupported": "Host de código não compatível",
     "partial_activity": "Os totais incluem apenas a atividade recebida.",
+    "team_commits": "Commits da equipe",
+    "upstream_commits": "Commits upstream",
     "contributors": "Contribuições por autor",
     "author": "Autor",
     "changes": "Arquivos alterados",

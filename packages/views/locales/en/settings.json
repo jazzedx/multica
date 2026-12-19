@@ -2893,6 +2893,8 @@
     "unconfigured": "Code host connection required",
     "unsupported": "Unsupported code host",
     "partial_activity": "Totals cover only the activity the code host returned.",
+    "team_commits": "Team commits",
+    "upstream_commits": "Upstream commits",
     "contributors": "Contributions by author",
     "author": "Author",
     "changes": "Changed files",

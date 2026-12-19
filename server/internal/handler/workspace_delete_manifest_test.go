@@ -166,6 +166,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
 	"quick_action":                       workspaceDelete,
+	"repository_activity_history":        workspaceDelete,
+	"repository_upstream":                workspaceDelete,
 	"repository_commit_stats":            workspaceDeleteKeep, // Derived line counts under a workspace-derived repository hash; no workspace-scoped content, and a re-created repository reuses them.
 	"runtime_profile":                    workspaceDelete,
 	"schema_migrations":                  workspaceDeleteKeep,

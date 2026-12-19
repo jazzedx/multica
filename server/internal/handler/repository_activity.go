@@ -234,10 +234,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	// Commit line counts survive restarts and replicas here: a host diff that
 	// costs seconds is paid once for that commit, not on every board load.
 	c.Stats = activityStatsStore{h: h, repoID: repoID}
+	archive := activityArchive{db: h.DB, ws: ws, member: member.UserID, repo: repoID}
+	if h.DB != nil && member.UserID.Valid {
+		c.Archive = archive
+	}
 	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
 		hist, err := c.History(ctx, a.since, a.until)
 		if err != nil {
 			return hist, err
+		}
+		if h.DB != nil {
+			if err := archive.markUpstream(ctx, hist.Commits); err != nil {
+				return hist, errActivityProvenance
+			}
 		}
 		if err := h.attributeActivity(ctx, ws, c, &hist); err != nil {
 			return hist, errActivityProvenance
@@ -373,6 +382,7 @@ func (s activityStatsStore) Save(ctx context.Context, counts map[string]repoacti
 
 type activityCounts struct {
 	Commits         int  `json:"commits"`
+	UpstreamCommits int  `json:"upstream_commits"`
 	Merges          int  `json:"merges"`
 	CommitAdditions *int `json:"commit_additions"`
 	CommitDeletions *int `json:"commit_deletions"`
@@ -431,7 +441,7 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	summary := emptyActivityCounts()
 	contributors := map[string]*activityContributor{}
 	days := map[string]*activityBucket{}
-	record := func(merge bool, date time.Time, author, kind, agent, id string, adds, dels *int) {
+	record := func(merge, upstream bool, date time.Time, author, kind, agent, id string, adds, dels *int) {
 		summary.add(merge, adds, dels)
 		day := date.In(loc).Format(time.DateOnly)
 		if days[day] == nil {
@@ -450,13 +460,18 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 		}
 		v := contributors[key]
 		v.add(merge, adds, dels)
+		if upstream {
+			summary.UpstreamCommits++
+			days[day].UpstreamCommits++
+			v.UpstreamCommits++
+		}
 		v.Additions, v.Deletions = v.CommitAdditions, v.CommitDeletions
 	}
 	for _, v := range hist.Commits {
-		record(false, v.CommittedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
+		record(false, v.Upstream, v.CommittedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
 	for _, v := range hist.Merges {
-		record(true, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
+		record(true, false, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
 	people := make([]*activityContributor, 0, len(contributors))
 	for _, v := range contributors {

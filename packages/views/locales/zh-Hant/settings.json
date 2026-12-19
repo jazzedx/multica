@@ -2870,6 +2870,8 @@
     "unconfigured": "需要設定程式碼託管連線",
     "unsupported": "尚未支援此託管平台",
     "partial_activity": "統計僅包含託管平台已傳回的活動。",
+    "team_commits": "團隊提交",
+    "upstream_commits": "上游提交",
     "contributors": "貢獻明細",
     "author": "作者",
     "changes": "變更檔案",
