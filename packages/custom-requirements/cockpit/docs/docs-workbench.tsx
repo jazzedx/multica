@@ -76,6 +76,16 @@ import {
   workshopDocsFromCatalog,
   type WorkshopDocMeta,
 } from "./workshop-model";
+import {
+  WorkshopCitationsPanel,
+  WorkshopPreviewPanel,
+  WorkshopVersionsPanel,
+} from "./workshop-workspace-panels";
+import type {
+  WorkshopEntryRequest,
+  WorkshopRightTab,
+  WorkshopWorkspaceSnapshot,
+} from "./workshop-workspace-model";
 
 type DocsWorkType = "studio" | "workshop" | "library";
 type StudioMode = "analysis" | "manual";
@@ -318,6 +328,10 @@ export function DocsWorkbench({
   const [contextView, setContextView] = useState<ContextView>("evidence");
   const [locateRequest, setLocateRequest] = useState<EvidenceLocateRequest | null>(null);
   const [agentPrompt, setAgentPrompt] = useState<{ text: string; nonce: number } | null>(null);
+  const [workshopSnapshot, setWorkshopSnapshot] = useState<WorkshopWorkspaceSnapshot | null>(null);
+  const [workshopContextView, setWorkshopContextView] = useState<WorkshopRightTab>("preview");
+  const [workshopEntryRequest, setWorkshopEntryRequest] =
+    useState<WorkshopEntryRequest | null>(null);
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
 
@@ -417,6 +431,23 @@ export function DocsWorkbench({
     setWork("workshop");
   };
 
+  const openWorkshopFromLibrary = (category: StageDocCategory | "全部", requirementId: string | null) => {
+    setWork("workshop");
+    setWorkshopContextView("preview");
+    setWorkshopEntryRequest((previous) => ({
+      nonce: (previous?.nonce ?? 0) + 1,
+      docId: null,
+      stageCategory: category === "全部" ? null : category,
+      requirementId,
+    }));
+  };
+
+  useEffect(() => {
+    if (work !== "workshop") {
+      setWorkshopEntryRequest((current) => (current ? null : current));
+    }
+  }, [work]);
+
   const toggleSupplement = () => {
     setShowCreate((value) => !value);
     setWork("studio");
@@ -497,12 +528,6 @@ export function DocsWorkbench({
           data-work-workspace="workshop"
           className="flex min-w-0 flex-col gap-3"
         >
-          <header className="min-w-0">
-            <p className="text-caption text-muted-foreground">{DOCS_COPY.workEyebrows.workshop}</p>
-            <h2 className="mt-0.5 break-words font-heading text-title-sm font-semibold">
-              {DOCS_COPY.workTypes.workshop}
-            </h2>
-          </header>
           <CatalogContent {...catalogState}>
             {(readyCatalog) => (
               <WorkshopZone
@@ -515,6 +540,9 @@ export function DocsWorkbench({
                 onRefreshCatalog={knowledgeBase.refresh}
                 onChanged={onChanged}
                 onOpenStageDoc={openStageDoc}
+                initialSession={workshopSnapshot}
+                entryRequest={workshopEntryRequest}
+                onWorkspaceStateChange={setWorkshopSnapshot}
               />
             )}
           </CatalogContent>
@@ -530,7 +558,7 @@ export function DocsWorkbench({
           onReturnToWork={() => {
             if (libraryReturnWork) setWork(libraryReturnWork);
           }}
-          onOpenWorkshop={openWorkshopWork}
+          onOpenWorkshop={() => openWorkshopFromLibrary(stageCategory, selectedRow?.id ?? null)}
           stageCategory={stageCategory}
           onSelectStageCategory={setStageCategory}
           selectedDocId={selectedDocId}
@@ -564,6 +592,9 @@ export function DocsWorkbench({
         locateRequest={locateRequest}
         contextView={contextView}
         onSelectContextView={setContextView}
+        workshopSnapshot={workshopSnapshot}
+        workshopContextView={workshopContextView}
+        onSelectWorkshopContextView={setWorkshopContextView}
       />
     </div>
   );
@@ -1176,7 +1207,13 @@ function LibraryWorkspace({
               {DOCS_COPY.libraryBack(DOCS_COPY.workTypes[returnWork])}
             </Button>
           ) : null}
-          <Button type="button" size="sm" variant="outline" onClick={onOpenWorkshop}>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            data-library-generate
+            onClick={onOpenWorkshop}
+          >
             {DOCS_COPY.libraryGenerate}
           </Button>
         </div>
@@ -1248,6 +1285,9 @@ interface ContextPanelProps {
   locateRequest: EvidenceLocateRequest | null;
   contextView: ContextView;
   onSelectContextView: (view: ContextView) => void;
+  workshopSnapshot: WorkshopWorkspaceSnapshot | null;
+  workshopContextView: WorkshopRightTab;
+  onSelectWorkshopContextView: (view: WorkshopRightTab) => void;
 }
 
 function ContextPanel({
@@ -1272,6 +1312,9 @@ function ContextPanel({
   locateRequest,
   contextView,
   onSelectContextView,
+  workshopSnapshot,
+  workshopContextView,
+  onSelectWorkshopContextView,
 }: ContextPanelProps) {
   const nextGate = selectedRow ? nextGateForStatus(selectedRow.statusKey) : null;
   const showStudioTabs = work === "studio" && Boolean(selectedRow);
@@ -1339,7 +1382,46 @@ function ContextPanel({
         )}
       </section>
 
-      {studioReady && catalog && selectedRow ? (
+      {work === "workshop" ? (
+        <>
+          <div
+            role="group"
+            aria-label={DOCS_COPY.workshop.rightTabsLabel}
+            data-workshop-right-tabs
+            className="flex flex-wrap items-center gap-1.5"
+          >
+            {(["preview", "citations", "versions"] as const).map((tab) => (
+              <Button
+                key={tab}
+                type="button"
+                size="xs"
+                variant={workshopContextView === tab ? "default" : "outline"}
+                aria-pressed={workshopContextView === tab}
+                data-workshop-right-tab={tab}
+                onClick={() => onSelectWorkshopContextView(tab)}
+              >
+                {DOCS_COPY.workshop.rightTabs[tab]}
+              </Button>
+            ))}
+          </div>
+          {workshopContextView === "preview" ? (
+            <WorkshopPreviewPanel snapshot={workshopSnapshot} />
+          ) : workshopContextView === "citations" ? (
+            <WorkshopCitationsPanel
+              snapshot={workshopSnapshot}
+              catalog={catalog}
+              onOpenStageDoc={onOpenStageDoc}
+              onOpenKnowledge={onOpenKnowledge}
+            />
+          ) : (
+            <WorkshopVersionsPanel
+              wsId={wsId}
+              snapshot={workshopSnapshot}
+              onOpenStageDoc={onOpenStageDoc}
+            />
+          )}
+        </>
+      ) : studioReady && catalog && selectedRow ? (
         contextView === "artifacts" ? (
           <StudioArtifactsPanel
             wsId={wsId}
