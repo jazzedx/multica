@@ -145,10 +145,10 @@ func (h *Handler) notifyDefinitionSetup(ctx context.Context, issue db.Issue, set
 	}
 	details, _ := json.Marshal(map[string]string{"definition_id": uuidToString(setup.source.ID), "reason": "squad_definition_setup"})
 	title := "Choose your computer for " + setup.source.Name
-	body := "Open " + setup.source.Name + " in Agents, bind your own computer and mention the shared definition again."
+	body := "Open the shared agent " + setup.source.Name + " in Agents, choose your own computer to create your copy, then mention the agent again."
 	if user, err := h.Queries.GetUser(ctx, setup.user); err == nil && strings.HasPrefix(user.Language.String, "zh") {
 		title = "请为「" + setup.source.Name + "」绑定自己的电脑"
-		body = "打开共享定义，选择自己的电脑。绑定后，请在任务中再次提及该智能体。"
+		body = "打开共享智能体，选择你的电脑创建你的副本。之后请在任务中再次提及该智能体。"
 	}
 	_, _, err = inbox.Deliver(ctx, h.Queries, h.Bus, inbox.Notification{Params: db.CreateInboxItemParams{
 		ID: dbid.NewV7(), WorkspaceID: issue.WorkspaceID, RecipientType: "member", RecipientID: setup.user, Type: "task_failed", Severity: "action_required", IssueID: issue.ID,

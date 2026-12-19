@@ -333,7 +333,7 @@ func (h *Handler) CreateSquad(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if ownerOnlyDefinitionAgent(leaderAgent) {
-		writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
+		writeError(w, http.StatusBadRequest, "a shared agent cannot lead a squad")
 		return
 	}
 
@@ -500,12 +500,12 @@ func (h *Handler) UpdateSquad(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if ownerOnlyDefinitionAgent(newLeader) {
-			writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
+			writeError(w, http.StatusBadRequest, "a shared agent cannot lead a squad")
 			return
 		}
 		shared, err := qtx.HasSquadDefinition(r.Context(), db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: squad.WorkspaceID, MemberID: lid})
 		if err != nil || shared {
-			writeError(w, http.StatusBadRequest, "a shared definition cannot lead a squad")
+			writeError(w, http.StatusBadRequest, "a shared agent cannot lead a squad")
 			return
 		}
 		// Ensure new leader is a squad member; auto-add if not.
@@ -997,7 +997,7 @@ func (h *Handler) AddSquadMember(w http.ResponseWriter, r *http.Request) {
 		}
 		if req.UsePersonalRuntime {
 			if !h.requestIsUser(r, member.UserID) || isMachineCredentialActor(r) || !h.canUseSquadDefinition(r.Context(), agent, member.UserID) {
-				writeError(w, http.StatusForbidden, "shared definition unavailable")
+				writeError(w, http.StatusForbidden, "shared agent unavailable")
 				return
 			}
 			sm, err = h.Queries.AddSquadDefinition(r.Context(), db.AddSquadDefinitionParams{SquadID: squad.ID, MemberID: agent.ID, Role: req.Role})
@@ -1010,7 +1010,7 @@ func (h *Handler) AddSquadMember(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if ownerOnlyDefinitionAgent(agent) {
-				writeError(w, http.StatusBadRequest, "add a shared definition as a personal-runtime role")
+				writeError(w, http.StatusBadRequest, "add a shared agent as a personal-runtime role")
 				return
 			}
 			sm, err = h.Queries.AddSquadMember(r.Context(), params)

@@ -1921,7 +1921,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 	if req.DefinitionSourceID != "" {
 		locked, err := qtx.GetMemberForUpdate(r.Context(), member.ID)
 		if err != nil || locked.UserID != parseUUID(ownerID) || locked.WorkspaceID != wsUUID || locked.Role == "guest" {
-			writeError(w, http.StatusForbidden, "shared definition unavailable")
+			writeError(w, http.StatusForbidden, "shared agent unavailable")
 			return
 		}
 	}
@@ -1946,7 +1946,7 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if _, ok := h.sharedDefinition(r.Context(), db.Agent{WorkspaceID: wsUUID, OwnerID: parseUUID(ownerID), DefinitionSourceID: sourceID}); !ok {
-			writeError(w, http.StatusForbidden, "shared definition is unavailable")
+			writeError(w, http.StatusForbidden, "shared agent is unavailable")
 			return
 		}
 		if req.DefinitionSquadID != "" {
@@ -2942,7 +2942,7 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			source, allowed := h.sharedDefinition(r.Context(), locked)
 			if !allowed || locked.ArchivedAt.Valid || locked.OwnerID != member.UserID || runtime.OwnerID != locked.OwnerID ||
 				!h.canUseSquadDefinition(r.Context(), source, locked.OwnerID) || !h.canBindSquadDefinition(r.Context(), squadID, locked.WorkspaceID, source.ID, locked.OwnerID) {
-				writeError(w, http.StatusForbidden, "shared definition unavailable")
+				writeError(w, http.StatusForbidden, "shared agent unavailable")
 				return
 			}
 			if locked.RuntimeID.Valid {

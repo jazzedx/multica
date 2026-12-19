@@ -443,7 +443,7 @@ func renderMemberRow(ctx context.Context, q *db.Queries, m db.SquadMember, skill
 			if !ag.ShareDefinition || ag.PermissionMode != "public_to" {
 				return ""
 			}
-			role = strings.TrimSpace(role + " (shared definition; mention this ID to run on the original requester's computer)")
+			role = strings.TrimSpace(role + " (shared agent; mention this ID to run on the original requester's computer)")
 		}
 		// Agents carry skills; surfacing them lets the leader delegate by
 		// capability instead of guessing from the free-text role label.

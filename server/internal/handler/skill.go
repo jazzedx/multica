@@ -3114,7 +3114,7 @@ func (h *Handler) ListAgentSkills(w http.ResponseWriter, r *http.Request) {
 
 	source, ok := h.sharedDefinition(r.Context(), agent)
 	if !ok {
-		writeError(w, http.StatusForbidden, "shared definition unavailable")
+		writeError(w, http.StatusForbidden, "shared agent unavailable")
 		return
 	}
 	skills, err := h.Queries.ListAgentSkillSummaries(r.Context(), source.ID)

@@ -535,7 +535,7 @@ func (h *Handler) validateHandoffHandler(ctx context.Context, r *http.Request, q
 			return http.StatusBadRequest, "assignee_id does not refer to an agent of this workspace"
 		}
 		if agent.ShareDefinition {
-			return http.StatusBadRequest, "a shared definition cannot handle a workflow step"
+			return http.StatusBadRequest, "a shared agent cannot handle a workflow step"
 		}
 	}
 	return 0, ""

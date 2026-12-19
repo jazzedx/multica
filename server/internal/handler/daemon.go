@@ -3675,8 +3675,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		var allowed bool
 		if squadSource, allowed = h.squadDefinitionClaimAllowed(r.Context(), *task, agent, runtime.OwnerID); !allowed {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
-				"Shared definition unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
-				"error_definition_access", http.StatusForbidden, "shared squad definition unavailable")
+				"Shared agent unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
+				"error_definition_access", http.StatusForbidden, "shared squad agent unavailable")
 		}
 	}
 	definitionID := agent.ID
@@ -3688,8 +3688,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		}
 		if !allowed || !task.OriginatorUserID.Valid || task.OriginatorUserID != agent.OwnerID {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
-				"Shared definition unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
-				"error_definition_access", http.StatusForbidden, "shared definition unavailable")
+				"Shared agent unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
+				"error_definition_access", http.StatusForbidden, "shared agent unavailable")
 		}
 		agent.Description, agent.Instructions = source.Description, source.Instructions
 		definitionID = source.ID
@@ -5464,7 +5464,7 @@ func (h *Handler) ResolveTaskSkillBundles(w http.ResponseWriter, r *http.Request
 	}
 	source, ok := h.sharedDefinition(r.Context(), personal)
 	if !ok {
-		writeError(w, http.StatusForbidden, "shared definition unavailable")
+		writeError(w, http.StatusForbidden, "shared agent unavailable")
 		return
 	}
 	allowed, err := h.TaskService.LoadRequestedAgentSkillBundles(r.Context(), source.ID, wanted)

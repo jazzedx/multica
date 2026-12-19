@@ -1918,7 +1918,7 @@ func (h *Handler) validateAutopilotAssigneeForSave(
 		// issues would fail for everyone else. The FOR SHARE lock above
 		// serializes this with UpdateAgent turning sharing on.
 		if agent.ShareDefinition {
-			writeError(w, http.StatusBadRequest, "a shared definition cannot be an Autopilot assignee")
+			writeError(w, http.StatusBadRequest, "a shared agent cannot be an Autopilot assignee")
 			return false
 		}
 		if requireRuntime && !agent.RuntimeID.Valid {

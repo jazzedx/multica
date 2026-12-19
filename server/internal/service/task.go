@@ -1785,7 +1785,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		}
 	}
 	if definitionID.Valid && (!attr.UserID.Valid || attr.UserID != agent.OwnerID) {
-		return db.AgentTaskQueue{}, fmt.Errorf("shared definition requires the original member")
+		return db.AgentTaskQueue{}, fmt.Errorf("shared agent requires the original member")
 	}
 	// No precise human resolved → owner_fallback (accountable = agent owner), or
 	// refuse the enqueue if the workspace is fail-closed (MUL-4302 §3.5).
