@@ -191,13 +191,14 @@ describe("palette Go to group", () => {
 
   it("offers member chat history to admins only", () => {
     renderPalette();
+    // The legacy name still finds it.
     type("all chat history");
-    expect(groupRows(GO_TO).some((row) => row.startsWith("All chat history"))).toBe(false);
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Member chats"))).toBe(false);
     cleanup();
     state.role = "admin";
     renderPalette();
     type("all chat history");
-    expect(groupRows(GO_TO)[0]).toMatch(/^All chat history/);
+    expect(groupRows(GO_TO)[0]).toMatch(/^Member chats/);
   });
 
   it("offers the feedback hub only with its flag on", () => {

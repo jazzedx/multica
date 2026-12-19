@@ -752,7 +752,9 @@ describe("SearchCommand", () => {
       await user.type(input(), ">new");
 
       await rowText("New project");
-      expect(renderedValues().every((v) => v.startsWith("command:"))).toBe(true);
+      // Navigation rows (Pages, and the fork's Go to group) stay available
+      // under '>'; objects found by search do not.
+      expect(renderedValues().every((v) => /^(command|page|goto):/.test(v))).toBe(true);
       expect(api("searchIssues")).not.toHaveBeenCalled();
     });
 
