@@ -491,6 +491,14 @@ describe("research workbench presentation helpers", () => {
       modules: 0,
       flows: 0,
       rules: 1,
+      conflicts: 0,
+      materials: 1,
+      locked: 1,
+    });
+    expect(researchStats(catalog, { "OQ-001": change("conflict") })).toEqual({
+      modules: 0,
+      flows: 0,
+      rules: 1,
       conflicts: 1,
       materials: 1,
       locked: 1,
@@ -538,48 +546,77 @@ describe("research workbench presentation helpers", () => {
     expect(evidenceForEntry(catalog, { ...baseEntry, source: "客户访谈" })).toEqual([]);
   });
 
-  it("classifies entries from doc-version change history", () => {
+  it("classifies entries from doc-version change history and only flags real conflicts", () => {
     const br = catalog.knowledge[0]!.entries[0]!;
     const oq = catalog.knowledge[1]!.entries[0]!;
     expect(researchEntryChangeKind(br, change("added"))).toBe("locked");
-    expect(researchEntryChangeKind(oq, change("added"))).toBe("conflict");
+    // New or revised pending OQs follow their normal change kind, not conflict.
+    expect(researchEntryChangeKind(oq, change("added"))).toBe("added");
+    expect(researchEntryChangeKind(oq, change("revised"))).toBe("revised");
+    expect(researchEntryChangeKind(oq, change("unchanged"))).toBe("stable");
+    expect(researchEntryChangeKind(oq)).toBe("stable");
+    // Only an explicit server conflict signal (change="conflict" or conflict=true) is conflict.
+    expect(researchEntryChangeKind(oq, change("conflict"))).toBe("conflict");
+    expect(researchEntryChangeKind(oq, { ...change("revised"), conflict: true })).toBe("conflict");
+    expect(researchEntryChangeKind(oq, { ...change("added"), conflict: true })).toBe("conflict");
     // Field issues alone do not make an entry a conflict; the change signal stays visible.
     expect(researchEntryChangeKind({ ...baseEntry, issues: ["缺来源"] }, change("added"))).toBe("added");
     // A confirmed open question leaves the conflict bucket.
-    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("added"))).toBe("locked");
-    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("added"))).toBe("stable");
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-101", status: "已确认" }, change("conflict"))).toBe("locked");
+    expect(researchEntryChangeKind({ ...baseEntry, id: "OQ-102", status: "已废弃" }, change("conflict"))).toBe("stable");
     expect(researchEntryChangeKind({ ...baseEntry, status: "已废弃" }, change("revised"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry, change("revised"))).toBe("revised");
     expect(researchEntryChangeKind(baseEntry, change("added"))).toBe("added");
     expect(researchEntryChangeKind(baseEntry, change("unchanged"))).toBe("stable");
     expect(researchEntryChangeKind(baseEntry)).toBe("stable");
     expect(isPendingEntry({ ...baseEntry, status: "已确认" })).toBe(false);
+    expect(isPendingEntry({ ...baseEntry, status: "已废弃" })).toBe(false);
     expect(isPendingEntry(baseEntry)).toBe(true);
   });
 
-  it("counts change filters over a visible entry set", () => {
+  it("counts mutually exclusive filter buckets that reconcile with the total", () => {
     const entries = [
       baseEntry, // added
       { ...baseEntry, id: "BR-101" }, // revised
-      { ...baseEntry, id: "OQ-100" }, // conflict (open question)
+      { ...baseEntry, id: "OQ-100" }, // real conflict
       { ...baseEntry, id: "BR-102", status: "已确认" }, // locked
-      { ...baseEntry, id: "BR-103", status: "已废弃" }, // stable
+      { ...baseEntry, id: "BR-103", status: "已废弃" }, // deprecated
+      { ...baseEntry, id: "TM-001" }, // pending, unchanged
+      { ...baseEntry, id: "PN-001" }, // added pending -> only added
     ];
     const changes: Record<string, EntryChangeInfo> = {
       "BR-100": change("added"),
       "BR-101": change("revised"),
-      "OQ-100": change("added"),
+      "OQ-100": change("conflict"),
       "BR-102": change("added"),
       "BR-103": change("added"),
+      "TM-001": change("unchanged"),
+      "PN-001": change("added"),
     };
-    expect(researchFilterCounts(entries, changes)).toEqual({
-      all: 5,
-      added: 1,
+    const counts = researchFilterCounts(entries, changes);
+    expect(counts).toEqual({
+      all: 7,
+      added: 2,
       revised: 1,
       conflict: 1,
       locked: 1,
-      pending: 2,
+      pending: 1,
+      deprecated: 1,
     });
+    expect(
+      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
+    ).toBe(counts.all);
+    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "pending")).toBe(false);
+    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "added")).toBe(true);
+    expect(matchesResearchFilter(entries[1]!, changes["BR-101"], "revised")).toBe(true);
+    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "conflict")).toBe(true);
+    expect(matchesResearchFilter(entries[2]!, changes["OQ-100"], "pending")).toBe(false);
+    expect(matchesResearchFilter(entries[3]!, changes["BR-102"], "locked")).toBe(true);
+    expect(matchesResearchFilter(entries[4]!, changes["BR-103"], "deprecated")).toBe(true);
+    expect(matchesResearchFilter(entries[5]!, changes["TM-001"], "pending")).toBe(true);
+    // PN-001 is new and pending; it must be counted in added only, never both.
+    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "added")).toBe(true);
+    expect(matchesResearchFilter(entries[6]!, changes["PN-001"], "pending")).toBe(false);
     expect(researchFilterCounts([])).toEqual({
       all: 0,
       added: 0,
@@ -587,9 +624,37 @@ describe("research workbench presentation helpers", () => {
       conflict: 0,
       locked: 0,
       pending: 0,
+      deprecated: 0,
     });
-    expect(matchesResearchFilter(entries[0]!, changes["BR-100"], "pending")).toBe(true);
-    expect(matchesResearchFilter(entries[3]!, changes["BR-102"], "pending")).toBe(false);
+  });
+
+  it("reconciles the 20-entry workbench example: 12 deprecated + 4 locked + 2 pending + 1 added + 1 conflict", () => {
+    const entries: KnowledgeBaseEntry[] = [];
+    const changes: Record<string, EntryChangeInfo> = {};
+    for (let index = 1; index <= 12; index += 1) {
+      entries.push({ ...baseEntry, id: `BR-${100 + index}`, status: "已废弃" });
+    }
+    for (let index = 1; index <= 4; index += 1) {
+      entries.push({ ...baseEntry, id: `BR-${200 + index}`, status: "已确认" });
+    }
+    entries.push({ ...baseEntry, id: "TM-001" }, { ...baseEntry, id: "BP-001" });
+    entries.push({ ...baseEntry, id: "PN-001" });
+    entries.push({ ...baseEntry, id: "OQ-002" });
+    changes["PN-001"] = change("added");
+    changes["OQ-002"] = change("conflict");
+    const counts = researchFilterCounts(entries, changes);
+    expect(counts).toEqual({
+      all: 20,
+      added: 1,
+      revised: 0,
+      conflict: 1,
+      locked: 4,
+      pending: 2,
+      deprecated: 12,
+    });
+    expect(
+      counts.added + counts.revised + counts.conflict + counts.locked + counts.pending + counts.deprecated,
+    ).toBe(counts.all);
   });
 
   it("reads persisted constraint category and impact", () => {
@@ -1443,6 +1508,25 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
       })?.entries["BR-001"]?.previous,
     ).toBeUndefined();
 
+    const conflictChanges = parseKnowledgeBaseChanges({
+      project_id: "p1",
+      entries: {
+        "OQ-001": {
+          change: "conflict",
+          doc_id: "d-oq",
+          revision: 2,
+          revision_number: 2,
+          conflict_reason: "与 BR-001 冲突",
+        },
+        "BR-001": { change: "revised", conflict: true },
+      },
+    });
+    expect(conflictChanges?.entries["OQ-001"]?.change).toBe("conflict");
+    expect(conflictChanges?.entries["OQ-001"]?.conflict).toBe(true);
+    expect(conflictChanges?.entries["OQ-001"]?.conflictReason).toBe("与 BR-001 冲突");
+    expect(conflictChanges?.entries["BR-001"]?.conflict).toBe(true);
+    expect(conflictChanges?.entries["BR-001"]?.change).toBe("revised");
+
     expect(
       parseKnowledgeDraftReply({
         available: true,
@@ -1512,7 +1596,11 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
     });
 
     expect(entryReviewState(br, change("unchanged"))).toBe("confirmed");
-    expect(entryReviewState(oq, change("unchanged"))).toBe("conflict");
+    expect(entryReviewState(oq, change("unchanged"))).toBe("pending");
+    expect(entryReviewState(oq, change("added"))).toBe("added");
+    expect(entryReviewState(oq, change("revised"))).toBe("revised");
+    expect(entryReviewState(oq, change("conflict"))).toBe("conflict");
+    expect(entryReviewState(oq, { ...change("revised"), conflict: true })).toBe("conflict");
     expect(entryReviewState({ ...br, status: "待确认" }, change("added"))).toBe("added");
     expect(entryReviewState({ ...br, status: "待确认" }, change("revised"))).toBe("revised");
     expect(entryReviewState({ ...br, status: "待确认" }, change("unchanged"))).toBe("pending");

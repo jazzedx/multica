@@ -482,6 +482,27 @@ function clickDomain(key: string) {
   fireEvent.click(document.querySelector(`[data-domain="${key}"]`) as HTMLElement);
 }
 
+function entryChange(change: string, extra: Record<string, unknown> = {}) {
+  return {
+    change,
+    doc_id: "doc-entry",
+    revision: 2,
+    version_number: 2,
+    previous_version: 1,
+    changed_fields: [],
+    ...extra,
+  };
+}
+
+const OQ_PREVIOUS_SNAPSHOT = {
+  id: "OQ-001",
+  title: "发票旧规则",
+  content: "纸质发票需盖章",
+  source: "MAT-001",
+  related_requirements: [],
+  status: "已确认",
+};
+
 function openDeliverPanel() {
   fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverOpen }));
 }
@@ -503,7 +524,7 @@ describe("ResearchWorkbench three-column layout", () => {
     const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
     expect((nav.querySelector('[data-domain="rule"]') as HTMLElement).textContent).toContain(RESEARCH_COPY.navEntryCount(1));
     expect((nav.querySelector('[data-domain="flow"]') as HTMLElement).textContent).toContain(RESEARCH_COPY.navEntryCount(0));
-    expect((nav.querySelector('[data-domain="conflict"]') as HTMLElement).textContent).toContain("1");
+    expect((nav.querySelector('[data-domain="conflict"]') as HTMLElement).textContent).toContain("0");
     expect((nav.querySelector('[data-domain="output"]') as HTMLElement).textContent).toContain("1");
 
     const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
@@ -521,8 +542,10 @@ describe("ResearchWorkbench three-column layout", () => {
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
     const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
     expect(oq).toBeTruthy();
-    expect(oq.getAttribute("data-kind")).toBe("conflict");
-    expect(within(oq).getByText(RESEARCH_COPY.conflictBadge)).toBeTruthy();
+    await waitFor(() => expect(oq.getAttribute("data-kind")).toBe("added"));
+    expect(within(oq).queryByText(RESEARCH_COPY.conflictBadge)).toBeNull();
+    expect(oq.querySelector("[data-conflict-block]")).toBeNull();
+    expect(within(oq).getByText(RESEARCH_COPY.knowledgePendingBadge)).toBeTruthy();
 
     expect(screen.queryByText(/G[2-5]/)).toBeNull();
     expect(screen.queryByText(/阶段文档/)).toBeNull();
@@ -538,13 +561,14 @@ describe("ResearchWorkbench three-column layout", () => {
     const aside = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
     const group = document.querySelector('[data-group="rule"]') as HTMLElement;
     const card = document.querySelector('[data-entry="BR-001"]') as HTMLElement;
-    const conflict = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
 
     expect(nav.getAttribute("data-surface")).toBe("rail");
     expect(aside.getAttribute("data-surface")).toBe("rail");
     expect(group.getAttribute("data-surface")).toBe("canvas");
     expect(card.getAttribute("data-surface")).toBe("card");
-    expect(conflict.getAttribute("data-kind")).toBe("conflict");
+    await waitFor(() => expect(oq.getAttribute("data-kind")).toBe("added"));
+    expect(oq.getAttribute("data-kind")).not.toBe("conflict");
 
     // Cards read as the raised surface against the group canvas, not the reverse.
     expect(card.className).not.toMatch(/(^|\s)bg-background(\s|$)/);
@@ -556,7 +580,7 @@ describe("ResearchWorkbench three-column layout", () => {
 
     const confirmed = within(card).getByText(RESEARCH_COPY.lockedBadge);
     expect(confirmed.getAttribute("data-status-tone")).toBe("confirmed");
-    const pending = within(conflict).getByText(RESEARCH_COPY.knowledgePendingBadge);
+    const pending = within(oq).getByText(RESEARCH_COPY.knowledgePendingBadge);
     expect(pending.getAttribute("data-status-tone")).toBe("pending");
   });
 
@@ -741,31 +765,193 @@ describe("ResearchWorkbench material verification and intake", () => {
 });
 
 describe("ResearchWorkbench structured canvas", () => {
-  it("shows per-status filter counts that stay stable when a filter is selected", async () => {
+  it("shows mutually exclusive filter counts that stay stable when a filter is selected", async () => {
     renderWorkbench();
     await waitForCatalog();
     await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-kind")).toBe("added"));
 
-    // Scoped set: BR-001 (locked) + OQ-001 (conflict).
+    // Scoped set: BR-001 (locked) + OQ-001 (added pending OQ).
     const countOf = (key: string) =>
       (document.querySelector(`[data-filter="${key}"]`) as HTMLElement).textContent ?? "";
+    expect(countOf("all")).toContain(RESEARCH_COPY.filterAll);
     expect(countOf("all")).toContain("2");
     expect(countOf("locked")).toContain("1");
-    expect(countOf("conflict")).toContain("1");
-    expect(countOf("added")).toContain("0");
+    expect(countOf("added")).toContain("1");
+    expect(countOf("pending")).toContain("0");
+    expect(countOf("revised")).toContain("0");
+    expect(countOf("conflict")).toContain("0");
+    expect(countOf("deprecated")).toContain("0");
+    expect(document.querySelectorAll("[data-filter]")).toHaveLength(7);
 
-    fireEvent.click(document.querySelector('[data-filter="conflict"]') as HTMLElement);
+    fireEvent.click(document.querySelector('[data-filter="added"]') as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
     expect(document.querySelector('[data-entry="BR-001"]')).toBeNull();
     // Counts still describe the full scoped set, not just the filtered rows.
     expect(countOf("all")).toContain("2");
     expect(countOf("locked")).toContain("1");
+    expect(countOf("added")).toContain("1");
+
+    fireEvent.click(document.querySelector('[data-filter="conflict"]') as HTMLElement);
+    expect(await screen.findByText(RESEARCH_COPY.filterEmpty)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.clearFilter }));
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+  });
+
+  it("renders pending OQ entries in the 待确认问题（OQ） group instead of 冲突待决", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-kind")).toBe("added"));
+
+    const oqGroup = document.querySelector('[data-group="conflict"]') as HTMLElement;
+    expect(oqGroup).toBeTruthy();
+    expect(oqGroup.textContent).toContain(RESEARCH_COPY.oqGroupTitle);
+    expect(oqGroup.querySelector("[data-conflict-block]")).toBeNull();
+    const groupHeading = oqGroup.querySelector("button") as HTMLElement;
+    expect(groupHeading.textContent).not.toContain(RESEARCH_COPY.navConflicts);
+    expect(groupHeading.textContent).toContain(RESEARCH_COPY.oqGroupTitle);
+    const oq = oqGroup.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    expect(oq.getAttribute("data-kind")).toBe("added");
+    expect(oq.getAttribute("data-review-state")).toBe("added");
+    expect(oq.querySelector('[data-asset-category="RULE"]')).toBeTruthy();
+    expect(oq.textContent).toContain("电子发票待确认");
+    expect(oq.querySelector("[data-conflict-diff]")).toBeNull();
+    expect(oq.querySelector("[data-conflict-degraded]")).toBeNull();
+    expect(oq.querySelector("[data-arbitrate]")).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictAdoptNew })).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictKeepExisting })).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictMerge })).toBeNull();
+    expect(within(oq).queryByText(RESEARCH_COPY.conflictArbitrationTitle)).toBeNull();
+    expect(within(oq).queryByText(RESEARCH_COPY.conflictOldMissing)).toBeNull();
+  });
+
+  it("renders structured IF/THEN/ELSE fields on pending OQ cards with normal RULE styling", async () => {
+    const fixture = catalogFixture() as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const oq = fixture.knowledge.find((category) => category.key === "open_question")!.entries[0]!;
+    oq.condition = "已支付";
+    oq.action = "自动对账";
+    oq.exception = "超期人工核对";
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-kind")).toBe("added"));
+
+    const card = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    expect(card.textContent).toContain("IF");
+    expect(card.textContent).toContain("已支付");
+    expect(card.textContent).toContain("THEN");
+    expect(card.textContent).toContain("自动对账");
+    expect(card.textContent).toContain("ELSE");
+    expect(card.textContent).toContain("超期人工核对");
+    expect(card.querySelector("[data-conflict-block]")).toBeNull();
+  });
+
+  it("reconciles filter counts across added, revised, conflict, locked, pending and deprecated buckets", async () => {
+    const fixture = catalogFixture() as {
+      knowledge: { key: string; entries: Record<string, unknown>[] }[];
+    };
+    const rule = fixture.knowledge.find((category) => category.key === "business_rule")!;
+    const oq = fixture.knowledge.find((category) => category.key === "open_question")!;
+    rule.entries.push(
+      {
+        id: "BR-002",
+        title: "新增规则",
+        content: "新增规则内容",
+        source: "MAT-001",
+        related_requirements: [],
+        status: "待确认",
+        line: 5,
+        issues: [],
+      },
+      {
+        id: "BR-003",
+        title: "待确认规则",
+        content: "待人工确认",
+        source: "MAT-001",
+        related_requirements: [],
+        status: "待确认",
+        line: 6,
+        issues: [],
+      },
+      {
+        id: "BR-004",
+        title: "废弃规则",
+        content: "已停用",
+        source: "MAT-001",
+        related_requirements: [],
+        status: "已废弃",
+        line: 7,
+        issues: [],
+      },
+    );
+    oq.entries.push(
+      {
+        id: "OQ-002",
+        title: "待确认问题",
+        content: "仍然待确认",
+        source: "MAT-001",
+        related_requirements: [],
+        status: "待确认",
+        line: 4,
+        issues: [],
+      },
+      {
+        id: "OQ-003",
+        title: "修订问题",
+        content: "已修订",
+        source: "MAT-001",
+        related_requirements: [],
+        status: "待确认",
+        line: 5,
+        issues: [],
+      },
+    );
+    mocks.catalog = fixture;
+    mocks.changesEntries = {
+      "BR-001": entryChange("unchanged"),
+      "OQ-001": entryChange("conflict", { previous: OQ_PREVIOUS_SNAPSHOT }),
+      "BR-002": entryChange("added"),
+      "BR-003": entryChange("unchanged"),
+      "BR-004": entryChange("unchanged"),
+      "OQ-002": entryChange("unchanged"),
+      "OQ-003": entryChange("revised", { previous: OQ_PREVIOUS_SNAPSHOT }),
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-kind")).toBe("conflict"));
+
+    const countOf = (key: string) =>
+      (document.querySelector(`[data-filter="${key}"]`) as HTMLElement).textContent ?? "";
+    expect(countOf("all")).toContain("7");
+    expect(countOf("added")).toContain("1");
+    expect(countOf("revised")).toContain("1");
+    expect(countOf("conflict")).toContain("1");
+    expect(countOf("locked")).toContain("1");
+    expect(countOf("pending")).toContain("2");
+    expect(countOf("deprecated")).toContain("1");
+    const total = ["added", "revised", "conflict", "locked", "pending", "deprecated"].reduce(
+      (sum, key) => sum + Number(countOf(key).replace(/.*?(\d+)$/, "$1")),
+      0,
+    );
+    expect(total).toBe(7);
+
+    fireEvent.click(document.querySelector('[data-filter="deprecated"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-004"]')).toBeTruthy());
+    expect(document.querySelector('[data-entry="BR-001"]')).toBeNull();
+    expect(document.querySelector('[data-entry="OQ-001"]')).toBeNull();
+
+    fireEvent.click(document.querySelector('[data-filter="pending"]') as HTMLElement);
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-003"]')).toBeTruthy());
+    expect(document.querySelector('[data-entry="OQ-002"]')).toBeTruthy();
+    expect(document.querySelector('[data-entry="BR-002"]')).toBeNull();
+    expect(document.querySelector('[data-entry="BR-004"]')).toBeNull();
   });
 
   it("jumps an open question to the docs analysis entry for the selected candidate", async () => {
     renderWorkbench();
     await waitForCatalog();
-    clickDomain("conflict");
 
     const entry = await waitFor(() => {
       const node = document.querySelector('[data-entry="OQ-001"]');
@@ -871,17 +1057,14 @@ describe("ResearchWorkbench structured canvas", () => {
     expect(mocks.createDoc).not.toHaveBeenCalled();
   });
 
-  it("creates an open question from the conflict view through the server write endpoint", async () => {
+  it("creates an open question from the conflict filter through the server write endpoint", async () => {
     renderWorkbench();
     await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
     clickDomain("conflict");
-
-    const group = await waitFor(() => {
-      const node = document.querySelector('[data-group="conflict"]');
-      if (!node) throw new Error("conflict group missing");
-      return node as HTMLElement;
-    });
-    fireEvent.click(within(group).getByRole("button", { name: RESEARCH_COPY.addOpenQuestion }));
+    expect(await screen.findByText(RESEARCH_COPY.filterEmpty)).toBeTruthy();
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    fireEvent.click(within(center).getByRole("button", { name: RESEARCH_COPY.addOpenQuestion }));
     expect((screen.getByLabelText(RESEARCH_COPY.knowledgeIdLabel) as HTMLInputElement).value).toBe("OQ-002");
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryTitleLabel), { target: { value: "导出格式" } });
     fireEvent.change(screen.getByLabelText(RESEARCH_COPY.entryContentLabel), { target: { value: "导出格式待确认" } });
@@ -899,11 +1082,17 @@ describe("ResearchWorkbench structured canvas", () => {
   });
 
   it("arbitrates a conflict through the server action without appending to 内容", async () => {
+    mocks.changesEntries = {
+      "OQ-001": entryChange("conflict", { previous: OQ_PREVIOUS_SNAPSHOT }),
+    };
     renderWorkbench();
     await waitForCatalog();
-    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+    const oq = await waitFor(() => {
+      const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
+      if (!node || node.getAttribute("data-kind") !== "conflict") throw new Error("conflict card missing");
+      return node;
+    });
 
-    const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
     fireEvent.click(within(oq).getByRole("button", { name: RESEARCH_COPY.conflictMerge }));
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
     const write = mocks.knowledgeWrites[0]!;
@@ -1560,14 +1749,26 @@ describe("ResearchWorkbench review fixes", () => {
   });
 
   it("keeps the conflict nav, filter and per-domain counts in sync", async () => {
+    mocks.changesEntries = {
+      "BR-001": entryChange("unchanged"),
+      "OQ-001": entryChange("conflict", { previous: OQ_PREVIOUS_SNAPSHOT }),
+    };
     renderWorkbench();
     await waitForCatalog();
-    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    await waitFor(() => expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-kind")).toBe("conflict"));
+
+    const nav = screen.getByRole("navigation", { name: RESEARCH_COPY.zonesLabel });
+    expect(nav.querySelector('[data-domain="conflict"]')?.textContent).toContain("1");
+    expect(document.querySelector('[data-filter="conflict"]')?.textContent).toContain("1");
 
     clickDomain("conflict");
     expect(document.querySelector('[data-domain="conflict"]')?.getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector('[data-domain="all"]')?.getAttribute("aria-pressed")).toBe("false");
     expect(document.querySelector('[data-filter="conflict"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector('[data-entry="OQ-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-entry="BR-001"]')).toBeNull();
+    const oqGroup = document.querySelector('[data-group="conflict"]') as HTMLElement;
+    expect(oqGroup.textContent).toContain(RESEARCH_COPY.oqGroupTitle);
 
     clickDomain("rule");
     expect(document.querySelector('[data-filter="conflict"]')?.textContent).toContain("0");
@@ -1679,7 +1880,7 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
     expect(document.querySelector("[data-deliver-open]")).toBeTruthy();
     const filterGroup = screen.getByRole("group", { name: RESEARCH_COPY.filterLabel });
-    for (const key of ["all", "pending", "added", "revised", "conflict", "locked"]) {
+    for (const key of ["all", "pending", "added", "revised", "conflict", "locked", "deprecated"]) {
       expect(filterGroup.querySelector(`[data-filter="${key}"]`)).toBeTruthy();
     }
     expect(filterGroup.querySelector('[data-filter="all"]')?.getAttribute("aria-pressed")).toBe("true");
@@ -3107,17 +3308,17 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect(within(rule).getByRole("button", { name: RESEARCH_COPY.unlockAction })).toBeTruthy();
 
     const oq = document.querySelector('[data-entry="OQ-001"]') as HTMLElement;
+    await waitFor(() => expect(oq.getAttribute("data-kind")).toBe("added"));
     expect(oq.querySelector('[data-asset-category="RULE"]')).toBeTruthy();
-    expect(oq.querySelector('[data-review-status="conflict"]')?.textContent).toContain(
-      RESEARCH_COPY.conflictBadge,
-    );
-    expect(oq.querySelector("[data-conflict-diff]")).toBeTruthy();
-    expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("电子发票待确认");
-    expect(oq.querySelector('[data-conflict-column="incoming"]')?.textContent).toContain("电子发票待确认");
-    expect(oq.querySelector("[data-conflict-degraded]")?.textContent).toContain(
-      RESEARCH_COPY.conflictOldMissing,
-    );
+    expect(oq.getAttribute("data-review-state")).toBe("added");
+    expect(oq.querySelector('[data-review-status="conflict"]')).toBeNull();
+    expect(oq.querySelector("[data-conflict-block]")).toBeNull();
+    expect(oq.querySelector("[data-conflict-diff]")).toBeNull();
+    expect(oq.querySelector("[data-conflict-degraded]")).toBeNull();
+    expect(oq.querySelector("[data-arbitrate]")).toBeNull();
+    expect(within(oq).queryByText(RESEARCH_COPY.conflictArbitrationTitle)).toBeNull();
     expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardConfirmAdopt} OQ-001` })).toBeTruthy();
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.knowledgeEditEntry} OQ-001` })).toBeTruthy();
     expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardIgnore} OQ-001` })).toBeTruthy();
 
     fireEvent.click(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardIgnore} OQ-001` }));
@@ -3129,14 +3330,47 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect(await screen.findByText(RESEARCH_COPY.cardIgnored("OQ-001"))).toBeTruthy();
   });
 
-  it("arbitrates conflict cards with structured decision codes and keeps the legacy action compatible", async () => {
+  it("explains a real conflict without a previous snapshot and keeps confirm/edit/ignore instead of fake diff or arbitration", async () => {
+    mocks.changesEntries = {
+      "OQ-001": entryChange("conflict"),
+    };
     renderWorkbench();
     await waitForCatalog();
     const oq = await waitFor(() => {
       const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
-      if (!node) throw new Error("conflict card missing");
+      if (!node || node.getAttribute("data-kind") !== "conflict") throw new Error("conflict card missing");
       return node;
     });
+
+    expect(oq.getAttribute("data-review-state")).toBe("conflict");
+    expect(oq.querySelector('[data-review-status="conflict"]')?.textContent).toContain(RESEARCH_COPY.conflictBadge);
+    expect(oq.querySelector("[data-conflict-block]")).toBeTruthy();
+    expect(oq.querySelector("[data-conflict-degraded]")?.textContent).toContain(RESEARCH_COPY.conflictOldMissing);
+    expect(oq.querySelector("[data-conflict-diff]")).toBeNull();
+    expect(oq.querySelector("[data-conflict-column]")).toBeNull();
+    expect(oq.querySelector("[data-arbitrate]")).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictAdoptNew })).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictKeepExisting })).toBeNull();
+    expect(within(oq).queryByRole("button", { name: RESEARCH_COPY.conflictMerge })).toBeNull();
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardConfirmAdopt} OQ-001` })).toBeTruthy();
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.knowledgeEditEntry} OQ-001` })).toBeTruthy();
+    expect(within(oq).getByRole("button", { name: `${RESEARCH_COPY.cardIgnore} OQ-001` })).toBeTruthy();
+  });
+
+  it("arbitrates conflict cards with structured decision codes and keeps the legacy action compatible", async () => {
+    const conflictChanges = {
+      "OQ-001": entryChange("conflict", { previous: OQ_PREVIOUS_SNAPSHOT }),
+    };
+    mocks.changesEntries = conflictChanges;
+    renderWorkbench();
+    await waitForCatalog();
+    const oq = await waitFor(() => {
+      const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
+      if (!node || node.getAttribute("data-kind") !== "conflict") throw new Error("conflict card missing");
+      return node;
+    });
+    expect(oq.querySelector("[data-conflict-diff]")).toBeTruthy();
+    expect(oq.querySelector("[data-conflict-degraded]")).toBeNull();
 
     fireEvent.click(within(oq).getByRole("button", { name: RESEARCH_COPY.conflictAdoptNew }));
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
@@ -3151,11 +3385,12 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
 
     cleanup();
     resetFixtures();
+    mocks.changesEntries = conflictChanges;
     renderWorkbench();
     await waitForCatalog();
     const keepOq = await waitFor(() => {
       const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
-      if (!node) throw new Error("conflict card missing");
+      if (!node || node.getAttribute("data-kind") !== "conflict") throw new Error("conflict card missing");
       return node;
     });
     fireEvent.click(within(keepOq).getByRole("button", { name: RESEARCH_COPY.conflictKeepExisting }));
@@ -3167,35 +3402,31 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect(keep.entry).toBeUndefined();
   });
 
-  it("uses the previous-version snapshot for the left column and degrades honestly when absent", async () => {
+  it("uses the previous-version snapshot for the left column of a real conflict and degrades honestly when absent", async () => {
     mocks.changesEntries = {
       "OQ-001": {
-        change: "revised",
+        change: "conflict",
         doc_id: "doc-oq",
         revision: 2,
         version_number: 2,
         previous_version: 1,
         changed_fields: ["content"],
-        previous: {
-          id: "OQ-001",
-          title: "发票旧规则",
-          content: "纸质发票需盖章",
-          source: "MAT-001",
-          status: "已确认",
-        },
+        previous: OQ_PREVIOUS_SNAPSHOT,
       },
     };
     renderWorkbench();
     await waitForCatalog();
     const oq = await waitFor(() => {
       const node = document.querySelector('[data-entry="OQ-001"]') as HTMLElement | null;
-      if (!node) throw new Error("conflict card missing");
+      if (!node || node.getAttribute("data-kind") !== "conflict") throw new Error("conflict card missing");
       return node;
     });
     expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("纸质发票需盖章");
     expect(oq.querySelector('[data-conflict-column="existing"]')?.textContent).toContain("发票旧规则");
     expect(oq.querySelector('[data-conflict-column="incoming"]')?.textContent).toContain("电子发票待确认");
     expect(oq.querySelector("[data-conflict-degraded]")).toBeNull();
+    expect(oq.querySelector('[data-arbitrate="adopt_new"]')).toBeTruthy();
+    expect(oq.querySelector('[data-arbitrate="keep_existing"]')).toBeTruthy();
   });
 
   it("shows amber draft conflict diff and arbitrates adopt_new against the existing entry", async () => {

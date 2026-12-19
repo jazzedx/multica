@@ -215,7 +215,7 @@ interface CandidateSeed {
 const CONFLICT_DOMAIN: ResearchDomain = {
   key: "mod",
   code: "OQ",
-  title: RESEARCH_COPY.navConflicts,
+  title: RESEARCH_COPY.oqGroupTitle,
   categoryKeys: [],
 };
 
@@ -390,7 +390,7 @@ export function ResearchWorkbench({
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const draftBusyRef = useRef(false);
 
-  const stats = useMemo(() => researchStats(catalog), [catalog]);
+  const stats = useMemo(() => researchStats(catalog, entryChanges), [catalog, entryChanges]);
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
     if (!catalog) return [];
     const result: CanvasEntry[] = [];
@@ -1682,6 +1682,7 @@ function StructuredCanvas({
     { key: "revised", label: RESEARCH_COPY.filterRevised },
     { key: "conflict", label: RESEARCH_COPY.filterConflict },
     { key: "locked", label: RESEARCH_COPY.filterLocked },
+    { key: "deprecated", label: RESEARCH_COPY.filterDeprecated },
   ];
   const filterLabel = (label: string, count: number) => `${label}（${count}）`;
 
@@ -2162,42 +2163,45 @@ function KnowledgeCard({
             <p data-conflict-degraded className="text-caption text-muted-foreground">
               {RESEARCH_COPY.conflictOldMissing}
             </p>
-          ) : null}
-          <ConflictDiffColumns diff={conflictDiff} />
-          <div className="flex flex-wrap gap-1.5">
-            <Button
-              type="button"
-              size="xs"
-              data-arbitrate="adopt_new"
-              onClick={() =>
-                onArbitrate({
-                  decision: RESEARCH_COPY.conflictAdoptNew,
-                  decisionCode: "adopt_new",
-                  entry: entryToDraft(entry),
-                })
-              }
-            >
-              <Check aria-hidden="true" />
-              {RESEARCH_COPY.conflictAdoptNew}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-arbitrate="keep_existing"
-              onClick={() =>
-                onArbitrate({
-                  decision: RESEARCH_COPY.conflictKeepExisting,
-                  decisionCode: "keep_existing",
-                })
-              }
-            >
-              {RESEARCH_COPY.conflictKeepExisting}
-            </Button>
-            <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>
-              {RESEARCH_COPY.conflictMerge}
-            </Button>
-          </div>
+          ) : (
+            <>
+              <ConflictDiffColumns diff={conflictDiff} />
+              <div className="flex flex-wrap gap-1.5">
+                <Button
+                  type="button"
+                  size="xs"
+                  data-arbitrate="adopt_new"
+                  onClick={() =>
+                    onArbitrate({
+                      decision: RESEARCH_COPY.conflictAdoptNew,
+                      decisionCode: "adopt_new",
+                      entry: entryToDraft(entry),
+                    })
+                  }
+                >
+                  <Check aria-hidden="true" />
+                  {RESEARCH_COPY.conflictAdoptNew}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-arbitrate="keep_existing"
+                  onClick={() =>
+                    onArbitrate({
+                      decision: RESEARCH_COPY.conflictKeepExisting,
+                      decisionCode: "keep_existing",
+                    })
+                  }
+                >
+                  {RESEARCH_COPY.conflictKeepExisting}
+                </Button>
+                <Button type="button" size="xs" variant="outline" onClick={() => onArbitrate(RESEARCH_COPY.conflictMerge)}>
+                  {RESEARCH_COPY.conflictMerge}
+                </Button>
+              </div>
+            </>
+          )}
         </div>
       ) : null}
 
