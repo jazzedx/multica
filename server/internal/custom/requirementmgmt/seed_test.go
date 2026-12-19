@@ -285,6 +285,7 @@ func TestEnsureSeedsEveryDefaultOnAnEmptyWorkspace(t *testing.T) {
 
 	wantProperties := map[string]string{
 		"类型": "select", "来源": "select", "目标版本": "text",
+		RequirementLevelPropertyName: "select",
 		RequirementTypePropertyName: "select", StartPhasePropertyName: "select",
 	}
 	if len(f.properties) != len(wantProperties) {

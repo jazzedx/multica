@@ -107,6 +107,30 @@ func requirementTypeOf(issue db.Issue, definitions []db.IssueProperty) (string, 
 	return requirementType, startPhase
 }
 
+// requirementLevelOf reads 需求层级 off an issue's property bag; missing or
+// unknown values return empty string.
+func requirementLevelOf(issue db.Issue, definitions []db.IssueProperty) string {
+	values := map[string]json.RawMessage{}
+	if len(issue.Properties) > 0 {
+		_ = json.Unmarshal(issue.Properties, &values)
+	}
+	if def := findProperty(definitions, requirementmgmt.RequirementLevelPropertyName); def != nil {
+		nameByID, _ := propertyOptions(def.Config)
+		var stored string
+		if raw, ok := values[util.UUIDToString(def.ID)]; ok && json.Unmarshal(raw, &stored) == nil {
+			switch nameByID[stored] {
+			case requirementmgmt.RequirementLevelLabel(requirementmgmt.LevelEpic):
+				return requirementmgmt.LevelEpic
+			case requirementmgmt.RequirementLevelLabel(requirementmgmt.LevelFeatureStory):
+				return requirementmgmt.LevelFeatureStory
+			case requirementmgmt.RequirementLevelLabel(requirementmgmt.LevelTask):
+				return requirementmgmt.LevelTask
+			}
+		}
+	}
+	return ""
+}
+
 func issueHasLabel(labels []db.IssueLabel, name string) bool {
 	for _, label := range labels {
 		if strings.TrimSpace(label.Name) == name {
@@ -202,8 +226,8 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	}
 	requirementType, _ := requirementTypeOf(issue, properties)
 	isDevGate := requirementmgmt.IsDevGate(req.GateID)
-	if requirementType == requirementmgmt.RequirementTypeLightweight && !isDevGate {
-		writeError(w, http.StatusConflict, "轻量需求跳过 G2–G5 分析门禁")
+	if requirementType == requirementmgmt.RequirementTypeLightweight && !isDevGate && !requirementmgmt.AnalysisGateAllowed(requirementType, req.GateID) {
+		writeError(w, http.StatusConflict, "轻量通道仅需一次合并设计确认（gate_4），跳过 G2/G3/G5")
 		return
 	}
 
@@ -219,6 +243,11 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		contents = append(contents, comment.Content)
 	}
 	approved, artifacts := requirementmgmt.ReadFlowMarkers(contents)
+	children, err := h.Queries.ListChildIssues(r.Context(), issue.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load requirement children")
+		return
+	}
 
 	problems := []string{}
 	knowledgeStatus := map[string]string{}
@@ -228,18 +257,13 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	if isDevGate {
 		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
 		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
-			children, err := h.Queries.ListChildIssues(r.Context(), issue.ID)
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, "failed to load requirement children")
-				return
-			}
 			if len(children) == 0 {
 				problems = append(problems, "G6 需要先完成需求拆分（至少一个子任务或合同任务）")
 			}
 		}
 	} else {
-		problems = append(problems, requirementmgmt.AnalysisGateProblems(req.GateID, approved)...)
-		problems = append(problems, requirementmgmt.GateArtifactProblems(req.GateID, artifacts, req.ArchitectureChanged)...)
+		problems = append(problems, requirementmgmt.ChannelGateProblems(requirementType, req.GateID, approved)...)
+		problems = append(problems, requirementmgmt.GateArtifactProblemsForType(requirementType, req.GateID, artifacts, req.ArchitectureChanged)...)
 		if req.GateID == requirementmgmt.GateRange || req.GateID == requirementmgmt.GatePRD || req.GateID == requirementmgmt.GateDesign || req.GateID == requirementmgmt.GateContract {
 			if issue.ProjectID.Valid {
 				if project, err := h.Queries.GetProjectInWorkspace(r.Context(), db.GetProjectInWorkspaceParams{
@@ -266,6 +290,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		}
 		if req.GateID == requirementmgmt.GateRange {
 			problems = append(problems, requirementmgmt.G2RangeProblems(issue.Description.String, contents, knowledgeStatus)...)
+			problems = append(problems, requirementmgmt.G2SplitPackageProblems(issue.Description.String, contents, len(children))...)
 		}
 		if req.GateID == requirementmgmt.GateContract {
 			problems = append(problems, requirementmgmt.G5KnowledgeProblems(issue.Description.String, contents, knowledgeStatus)...)
@@ -273,6 +298,33 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	}
 
 	report := requirementmgmt.AnalysisArtifacts(artifacts)
+	if req.GateID == requirementmgmt.GateAcceptance {
+		if report.CurrentPRD == nil {
+			problems = append(problems, "G8 预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
+		} else if docUUID, parseErr := util.ParseUUID(report.CurrentPRD.DocID); parseErr == nil {
+			if doc, docErr := h.Queries.GetDoc(r.Context(), db.GetDocParams{ID: docUUID, WorkspaceID: workspaceUUID}); docErr == nil {
+				tasks := []requirementmgmt.TaskCardTrace{}
+				for _, child := range children {
+					grandchildren, childErr := h.Queries.ListChildIssues(r.Context(), child.ID)
+					if childErr != nil {
+						continue
+					}
+					for _, task := range grandchildren {
+						tasks = append(tasks, requirementmgmt.ParseTaskCardTrace(
+							util.UUIDToString(task.ID), task.Title, task.Description.String,
+						))
+					}
+				}
+				entries := requirementmgmt.ParseGWTEntries(doc.Content)
+				problems = append(problems, requirementmgmt.G8UncoveredGWTProblems(entries, tasks)...)
+				problems = append(problems, requirementmgmt.TaskTraceProblems(requirementmgmt.TaskTraceInput{
+					Tasks:           tasks,
+					Entries:         entries,
+					ContractVersion: requirementmgmt.ContractVersionFromPRD(doc.Content),
+				})...)
+			}
+		}
+	}
 	kinds := []struct {
 		label    string
 		artifact *requirementmgmt.RequirementArtifact
@@ -289,11 +341,15 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 				label    string
 				artifact *requirementmgmt.RequirementArtifact
 			}{"PRD", report.CurrentPRD},
-			struct {
-				label    string
-				artifact *requirementmgmt.RequirementArtifact
-			}{"UED", report.CurrentUED},
 		)
+		if requirementType != requirementmgmt.RequirementTypeLightweight {
+			kinds = append(kinds,
+				struct {
+					label    string
+					artifact *requirementmgmt.RequirementArtifact
+				}{"UED", report.CurrentUED},
+			)
+		}
 	case requirementmgmt.GateContract:
 		kinds = append(kinds,
 			struct {
@@ -343,6 +399,9 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		}
 		if req.GateID == requirementmgmt.GatePRD && kind.label == "PRD" {
 			problems = append(problems, requirementmgmt.G3PRDProblems(doc.Content, knowledgeStatus, materialIDs)...)
+		}
+		if req.GateID == requirementmgmt.GateDesign && requirementType == requirementmgmt.RequirementTypeLightweight && kind.label == "PRD" {
+			problems = append(problems, requirementmgmt.LightweightDesignProblems(doc.Content)...)
 		}
 		if req.GateID == requirementmgmt.GateDesign {
 			copied := doc
@@ -498,6 +557,32 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		return
 	}
 	approved = append(approved, req.GateID)
+	rootLevel := requirementLevelOf(issue, properties)
+	if rootLevel == "" {
+		rootLevel = requirementmgmt.LevelEpic
+	}
+	syncChildren := make([]requirementmgmt.GateSyncNode, 0, len(children))
+	for _, child := range children {
+		level := requirementLevelOf(child, properties)
+		if level == "" {
+			level = requirementmgmt.LevelFeatureStory
+		}
+		syncChildren = append(syncChildren, requirementmgmt.GateSyncNode{ID: util.UUIDToString(child.ID), Level: level})
+	}
+	statusSync := []map[string]string{}
+	for _, write := range requirementmgmt.PlanGateSync(requirementType, req.GateID, requirementmgmt.GateSyncNode{ID: util.UUIDToString(issue.ID), Level: rootLevel}, syncChildren) {
+		targetUUID, parseErr := util.ParseUUID(write.ID)
+		if parseErr != nil {
+			continue
+		}
+		if _, updateErr := h.Queries.UpdateIssueStatus(r.Context(), db.UpdateIssueStatusParams{
+			ID: targetUUID, Status: write.Status, WorkspaceID: workspaceUUID,
+		}); updateErr != nil {
+			slog.Warn("requirement gate: status sync failed", append(logger.RequestAttrs(r), "issue_id", write.ID, "status", write.Status, "error", updateErr)...)
+			continue
+		}
+		statusSync = append(statusSync, map[string]string{"issueId": write.ID, "status": write.Status})
+	}
 	sort.SliceStable(docs, func(i, j int) bool { return docs[i].Kind < docs[j].Kind })
 	writeJSON(w, http.StatusOK, map[string]any{
 		"issueId":           util.UUIDToString(issue.ID),
@@ -505,6 +590,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		"gateTitle":         title,
 		"approvedGates":     approved,
 		"recordedDocuments": docs,
+		"statusSync":        statusSync,
 		"comment":           content,
 	})
 }

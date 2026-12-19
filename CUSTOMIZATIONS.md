@@ -215,6 +215,29 @@ slot: the launch logic, idempotency marker and copy live in the custom package,
 and the workbench address comes from `requirementWorkbench` in
 `packages/core/paths`.
 
+### Workflow stage alignment and channel configs (MULT-148)
+
+`packages/custom-requirements/workflow-stages.ts` owns the explicit mapping
+from the unified state spine (`station_1`–`station_9` / `gate_1`–`gate_9`,
+archive keys and the existing v1.1 / eight-stage / linear keys) onto the fixed
+seven workbench stages (`需求分析/拆分 → 开发方案设计 → 开发 → 业务测试 →
+人工审核 → 打回或者合并上线 → 复盘`, MULT-144 wording). Lifecycle statuses
+(`backlog`, `todo`, `cancelled`, `done`) are whitelisted and ignored so they
+never occupy or shift a stage slot. Human-handled steps fold into their stage
+card as gates with distinct canonical `G<n>` labels (or an independent `H<n>`
+label for human steps without a canonical gate) and per-gate checklists; only the
+active member-handled gate exposes approve/return actions, AI steps never do.
+`STANDARD_CHANNEL_WORKFLOW` and `LIGHTWEIGHT_CHANNEL_WORKFLOW` (Story entry →
+merged G3/G4 design confirmation → development → test → release/retro) use only
+existing status keys and both go through `mapWorkflowToStages`.
+
+`packages/custom-requirements/stage-artifacts.ts` aggregates sub-issues,
+`03 阶段文档` (parsing the metadata header), comments (`analysis-package`,
+`/note`, `pipeline:*`), attachments, linked MRs and return records into the
+same fixed seven stage product areas, always returning seven groups and leaving
+unresolvable records in `unassigned` rather than inventing a stage. Both modules
+are pure and unit-tested; no upstream file or seam was added.
+
 ### Analysis station workspace (packages/custom-requirements/collab)
 
 The collaboration workbench's product-analysis station renders a three-pane
@@ -1384,3 +1407,22 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `packages/custom-requirements/flowpilot/*` | 新增前端护栏面板、模型、文案与测试 | Low. Own custom package. |
 | `packages/custom-requirements/package.json` | 导出 `./flowpilot` | Low. Registry line. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | 挂载 `<FlowpilotPanel issueId={id} />` | Low. Thin mount point; panel renders nothing outside v1.1. |
+
+## 需求管理 P2：L0→L1 拆分、门禁状态同步与 GWT 可追溯（MULT-149）
+
+`server/internal/custom/requirementmgmt` 新增 P2 纯模型与校验：
+
+- `p2_level_split.go`：新增「需求层级」属性（L0 包需求 / L1 Feature/Story / L2 Task），L0→L1 拆分硬规则（INVEST 可独立验收+可独立交付、禁止按前端/后端/数据库等技术层拆分、NFR 六项前移到 L0 且 L1 继承标注受影响质量属性），G2 拆分签认项与 `G2SplitPackageProblems`。
+- `p2_channel.go`：按需求类型/标签自动选择标准/轻量通道；轻量通道跳过 G2/G5，仅保留 `gate_4` 合并一次人工确认（覆盖 G3/G4）；轻量合并设计稿模板与内嵌契约字段自动校验；`PlanGateSync` 计算门禁通过后的根/子 Issue 状态同步（标准 G2–G4 → `gate_2…gate_4`，G5 根 `gate_5` / L1 → `station_6`；轻量合并确认 → `station_7`）。
+- `p2_gwt.go`：解析可验证 Given-When-Then 条目；校验 L2 任务卡必须引用 L1 GWT 与当前契约版本，并提供 G8 前未覆盖 GWT 清单。
+- `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts` 及单测：与后端一致的纯前端模型并导出到 `cockpit/docs/index.ts`。
+- `packages/custom-requirements/workflow-stages.ts`：标准通道 `station_2` 与轻量通道 `station_1` 补充拆分/合并设计稿 instructions，G2 清单补充拆分清单、INVEST、NFR 继承签认项。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p2_{level_split,channel,gwt}.go` | 新增 P2 纯模型：需求层级与拆分校验、双通道门禁/同步计划、GWT 追溯与未覆盖清单 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/seed.go` | 新增「需求层级」属性种子（L0/L1/L2 固定 option id） | Low. Additive property seed; idempotent seeding unchanged. |
+| `server/internal/custom/requirementmgmt/p2_*_test.go`、`seed_test.go` | 新增 P2 单测并更新属性种子断言 | Low. Tests only. |
+| `server/internal/handler/requirement_flow.go` | Gate decision 接入通道门禁规则（轻量仅 `gate_4` 合并确认）、轻量合并设计稿校验、G2 拆分包预检，以及通过后按 `PlanGateSync` 同步根/子 Issue 状态并在响应返回 `statusSync` | **Medium.** Upstream handler body seam; gate handler 仍为 member（`RequireHumanActor`），标准 G2→G5 顺序不变。Re-apply on merges touching `requirement_flow.go`. |
+| `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts`、`*.test.ts`、`index.ts` | 新增前端纯模型、单测与导出 | Low. Own custom package. |
+| `packages/custom-requirements/workflow-stages.ts` | G2 清单与双通道拆分 instructions 补齐 | Low. Additive copy/config in own custom package. |
