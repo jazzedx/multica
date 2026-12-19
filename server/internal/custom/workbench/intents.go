@@ -41,6 +41,7 @@ type assistantResult struct {
 	Kind      string            `json:"kind"`
 	Available bool              `json:"available"`
 	Reason    string            `json:"reason,omitempty"`
+	Retryable bool              `json:"retryable,omitempty"`
 	Entries   []draftItem       `json:"entries,omitempty"`
 	Questions []gapQuestionItem `json:"questions,omitempty"`
 }
@@ -61,9 +62,9 @@ type assistantIntentAvailableReply struct {
 }
 
 var (
-	errProjectNotFound       = errors.New("project not found")
-	errMaterialNotFound      = errors.New("material not found")
-	errKnowledgeBaseUnavail  = errors.New("knowledge base unavailable")
+	errProjectNotFound      = errors.New("project not found")
+	errMaterialNotFound     = errors.New("material not found")
+	errKnowledgeBaseUnavail = errors.New("knowledge base unavailable")
 )
 
 // normalizeRequestContext resolves the effective material scope for a
@@ -181,7 +182,7 @@ func (e Endpoint) replyExtractDraftsIntent(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: outcome.reason})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
 		return
 	}
 	reply := draftResultReply(outcome.entries)
@@ -224,7 +225,7 @@ func writeProjectLookupError(w http.ResponseWriter, err error, message string) {
 }
 
 type intentStep struct {
-	Intent      string `json:"intent"`
+	Intent      string   `json:"intent"`
 	MaterialIDs []string `json:"materialIds,omitempty"`
 }
 
@@ -359,6 +360,7 @@ func (e Endpoint) replyAutoIntent(w http.ResponseWriter, r *http.Request, reques
 				Kind:      "drafts",
 				Available: outcome.available,
 				Reason:    outcome.reason,
+				Retryable: !outcome.available && retryableReason(outcome.reason),
 				Entries:   outcome.entries,
 			})
 		case IntentGapQuestions:
@@ -378,6 +380,7 @@ func (e Endpoint) replyAutoIntent(w http.ResponseWriter, r *http.Request, reques
 				Kind:      "gap_questions",
 				Available: outcome.available,
 				Reason:    outcome.reason,
+				Retryable: !outcome.available && retryableReason(outcome.reason),
 				Questions: outcome.questions,
 			})
 		case IntentQuestion:
@@ -395,7 +398,12 @@ func (e Endpoint) replyAutoIntent(w http.ResponseWriter, r *http.Request, reques
 			} else {
 				lastReason = outcome.reason
 				replies = append(replies, outcome.reason)
-				results = append(results, assistantResult{Kind: "question", Available: false, Reason: outcome.reason})
+				results = append(results, assistantResult{
+					Kind:      "question",
+					Available: false,
+					Reason:    outcome.reason,
+					Retryable: retryableReason(outcome.reason),
+				})
 			}
 		}
 	}
@@ -403,7 +411,7 @@ func (e Endpoint) replyAutoIntent(w http.ResponseWriter, r *http.Request, reques
 		if lastReason == "" {
 			lastReason = reasonUpstreamFailed
 		}
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: lastReason})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(lastReason))
 		return
 	}
 	reply := strings.Join(replies, " ")

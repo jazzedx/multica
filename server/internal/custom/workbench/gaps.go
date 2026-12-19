@@ -314,7 +314,7 @@ func (e Endpoint) answerGapQuestions(w http.ResponseWriter, r *http.Request, req
 		return
 	}
 	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: outcome.reason})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
 		return
 	}
 	questions := outcome.questions
@@ -372,7 +372,7 @@ func (e Endpoint) answerGapQuestionsForProject(rctx context.Context, request Req
 	defer cancel()
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, gapSystemPrompt, gapCtx.prompt(project.Title), 0, maxGapCompletionTokens)
 	if err != nil {
-		return gapExtractionOutcome{available: false, reason: reasonUpstreamFailed}, nil
+		return gapExtractionOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
 	}
 	questions, ok := parseGapQuestionReply(raw, gapCtx)
 	if !ok {
@@ -385,12 +385,12 @@ func (e Endpoint) answerGapQuestionsForProject(rctx context.Context, request Req
 }
 
 var gapQuestionTypes = map[string]bool{
-	"missing_rule":         true,
-	"missing_process":      true,
-	"missing_role":         true,
-	"ambiguous_term":       true,
-	"missing_boundary":     true,
-	"unresolved_conflict":  true,
+	"missing_rule":        true,
+	"missing_process":     true,
+	"missing_role":        true,
+	"ambiguous_term":      true,
+	"missing_boundary":    true,
+	"unresolved_conflict": true,
 }
 
 func normalizeGapTitle(value string) string {

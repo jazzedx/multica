@@ -46,11 +46,13 @@ const assistantModel = ""
 // an essay, and the caller's own timeout bounds the wait.
 const maxCompletionTokens int64 = 2000
 
-// defaultReplyTimeout bounds one reply end to end. An upstream that hangs must
-// degrade the chat to the comment thread, not hold the request open; it still
-// needs headroom for reasoning-capable models (e.g. glm-5.3-flash), whose
-// workbench extraction calls can take 30–100s.
-const defaultReplyTimeout = 120 * time.Second
+// defaultReplyTimeout bounds one reply end to end. The local Web entry proxies
+// /api/* with a 30s upstream timeout and turns anything slower into a bare
+// 500, so model calls must finish (or report a structured timeout) before it.
+// 25s leaves headroom for reading the project context and writing the JSON
+// response. If long-running extraction needs more than 30s, the Web proxy
+// timeout has to be raised explicitly first.
+const defaultReplyTimeout = 25 * time.Second
 
 // maxMessageRunes caps the question a caller may ask. The endpoint is a
 // workbench assistant, not a document ingestion path.
@@ -69,6 +71,7 @@ const markerCommentLimit = 500
 // copy, not diagnostics: the page falls back to the comment thread and says why.
 const (
 	reasonModelUnconfigured = "服务端未配置模型，助手不可用"
+	reasonModelTimeout      = "模型响应超时"
 	reasonUpstreamFailed    = "助手暂时不可用"
 	reasonBadModelOutput    = "助手返回的内容无法解析"
 )
@@ -163,6 +166,32 @@ type oqSuggestion struct {
 type unavailableReply struct {
 	Available bool   `json:"available"`
 	Reason    string `json:"reason"`
+	// Retryable tells the client whether replaying the same request can
+	// succeed without changing anything else. A model timeout or an upstream
+	// failure is retryable; an unconfigured model or unusable output is not.
+	Retryable bool `json:"retryable,omitempty"`
+}
+
+func retryableReason(reason string) bool {
+	return reason == reasonModelTimeout || reason == reasonUpstreamFailed
+}
+
+func unavailableReplyFor(reason string) unavailableReply {
+	return unavailableReply{
+		Reason:    reason,
+		Retryable: retryableReason(reason),
+	}
+}
+
+// modelFailureReason maps a model call error to the product reason. A context
+// deadline means this endpoint's own budget ran out; anything else is an
+// upstream failure. Both stay HTTP 200 so the Web proxy never turns them into
+// a bare 500.
+func modelFailureReason(err error, ctx context.Context) string {
+	if errors.Is(err, context.DeadlineExceeded) || errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return reasonModelTimeout
+	}
+	return reasonUpstreamFailed
 }
 
 // Reply answers one workbench question.
@@ -190,9 +219,13 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	}
 
 	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonModelUnconfigured})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
 		return
 	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+	defer cancel()
+	r = r.WithContext(ctx)
 
 	if request.Intent == IntentGapQuestions {
 		e.answerGapQuestions(w, r, request, actor)
@@ -245,24 +278,17 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		system = analysisSystemPrompt
 	}
 
-	timeout := e.Timeout
-	if timeout <= 0 {
-		timeout = defaultReplyTimeout
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), timeout)
-	defer cancel()
-
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, system, promptText, 0, maxCompletionTokens)
 	if err != nil {
 		slog.Warn("workbench assistant model call failed", "issue_id", request.IssueID, "error", err)
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonUpstreamFailed})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(modelFailureReason(err, ctx)))
 		return
 	}
 
 	reply, ok := parseModelReply(raw)
 	if !ok {
 		slog.Warn("workbench assistant model output was unusable", "issue_id", request.IssueID)
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonBadModelOutput})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonBadModelOutput))
 		return
 	}
 	answer := availableReply{Available: true, Reply: reply}
@@ -300,7 +326,7 @@ func (e Endpoint) writeProjectQuestionReply(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: outcome.reason})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
 		return
 	}
 	writeJSON(w, http.StatusOK, outcome.answer)
@@ -340,7 +366,7 @@ func (e Endpoint) answerProjectQuestion(rctx context.Context, request Request, a
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPromptForStage(request.StageID), facts.prompt(request.Message), 0, maxCompletionTokens)
 	if err != nil {
 		slog.Warn("workbench assistant model call failed", "project_id", request.ProjectID, "error", err)
-		return projectAnswerOutcome{available: false, reason: reasonUpstreamFailed}, nil
+		return projectAnswerOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
 	}
 
 	parsed, ok := parseProjectReply(raw, facts)

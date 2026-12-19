@@ -107,9 +107,13 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	}
 
 	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: reasonModelUnconfigured})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
 		return
 	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+	defer cancel()
+	r = r.WithContext(ctx)
 
 	workspaceID := util.UUIDToString(actor.WorkspaceID)
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
@@ -121,7 +125,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 	if !result.available {
-		writeJSON(w, http.StatusOK, unavailableReply{Reason: result.reason})
+		writeJSON(w, http.StatusOK, unavailableReplyFor(result.reason))
 		return
 	}
 	writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: result.entries})
@@ -198,7 +202,7 @@ func (e Endpoint) extractDraftsForProject(rctx context.Context, request draftReq
 
 	raw, err := e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, draftPrompt(project.Title, usable, existing), 0, maxDraftCompletionTokens)
 	if err != nil {
-		return draftExtractionOutcome{available: false, reason: reasonUpstreamFailed}, nil
+		return draftExtractionOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
 	}
 	drafts, ok := parseDraftReply(raw)
 	if !ok {

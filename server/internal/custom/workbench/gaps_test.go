@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -358,5 +359,34 @@ func TestGapQuestionsCapCountAndLengths(t *testing.T) {
 	}
 	if got := []rune(first.Reason); len(got) > maxGapQuestionReasonRunes+1 {
 		t.Fatalf("reason runes = %d, want <= %d", len(got), maxGapQuestionReasonRunes+1)
+	}
+}
+
+func TestGapQuestionsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{enabled: true, block: true}
+
+	var out unavailableReply
+	callGapQuestions(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, gapQuestion()).
+		Want(http.StatusOK).
+		JSON(&out)
+
+	if out.Available {
+		t.Fatalf("response = %+v, want unavailable on model timeout", out)
+	}
+	if out.Reason != reasonModelTimeout {
+		t.Fatalf("reason = %q, want %q", out.Reason, reasonModelTimeout)
+	}
+	if !out.Retryable {
+		t.Fatal("retryable = false, want true so the page can offer a retry")
+	}
+	if model.calls != 1 {
+		t.Fatalf("model calls = %d, want 1", model.calls)
+	}
+}
+
+func TestDefaultReplyTimeoutStaysUnderWebProxyLimit(t *testing.T) {
+	if defaultReplyTimeout >= 30*time.Second {
+		t.Fatalf("defaultReplyTimeout = %s, want under the 30s Web proxy timeout", defaultReplyTimeout)
 	}
 }
