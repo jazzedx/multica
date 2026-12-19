@@ -62,6 +62,7 @@
     "./billing": "./billing/index.ts",
     "./boards/use-board-day": "./boards/use-board-day.ts",
     "./boards": "./boards/index.ts",
+    "./explain": "./explain/index.ts",
     "./dashboard": "./dashboard/index.ts",
     "./layout/page-header": "./layout/page-header.tsx",
     "./issues/utils/status-label": "./issues/utils/status-label.ts",
