@@ -530,8 +530,17 @@ describe("ResearchWorkbench three-column layout", () => {
     expect((nav.querySelector('[data-domain="output"]') as HTMLElement).textContent).toContain("1");
 
     const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
-    expect(within(center).getByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    const moreButton = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    expect(moreButton.getAttribute("aria-expanded")).toBe("false");
+    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    fireEvent.click(moreButton);
+    expect(moreButton.getAttribute("aria-expanded")).toBe("true");
+    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.exportSheet })).toBeTruthy();
+    expect(within(center).getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush })).toBeTruthy();
+    fireEvent.click(moreButton);
+    expect(moreButton.getAttribute("aria-expanded")).toBe("false");
     expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
 
     expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
@@ -1043,13 +1052,15 @@ describe("ResearchWorkbench structured canvas", () => {
     renderWorkbench();
     await waitForCatalog();
 
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.exportSheet }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.toolbarMore }));
+    fireEvent.click(screen.getByRole("menuitem", { name: RESEARCH_COPY.exportSheet }));
     await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }]));
     expect(
       await screen.findByText(RESEARCH_COPY.exportSheetReady("项目一 调研确认单")),
     ).toBeTruthy();
 
-    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.lockAndPush }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.toolbarMore }));
+    fireEvent.click(screen.getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush }));
     await waitFor(() => expect(mocks.sheetCalls).toEqual([{ lockedOnly: false }, { lockedOnly: true }]));
     expect(
       await screen.findByText(
@@ -2283,13 +2294,11 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     await waitForCatalog();
     panel = openPanel();
     const beforeNoMaterials = mocks.request.mock.calls.length;
+    const emptyExtractChip = panel.querySelector('[data-agent-chip="extract_selected"]') as HTMLButtonElement;
+    expect(emptyExtractChip.disabled).toBe(true);
+    expect(emptyExtractChip.getAttribute("title")).toBe(RESEARCH_COPY.agentChipDisabledNoMaterial);
     clickChip(panel, "extract_selected");
-    const notice = await waitFor(() => {
-      const node = panel.querySelector("[data-agent-notice]") as HTMLElement | null;
-      if (!node?.textContent?.includes(RESEARCH_COPY.agentFriendlyNoMaterial)) throw new Error("notice missing");
-      return node;
-    });
-    expect(within(notice).queryByRole("button")).toBeNull();
+    expect(panel.querySelector("[data-agent-notice]")).toBeNull();
     expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
   });
 
@@ -2887,14 +2896,11 @@ describe("ResearchWorkbench assistant gap questions", () => {
     const emptyGuide = panel.querySelector("[data-agent-empty]") as HTMLElement;
     expect(emptyGuide.textContent).toContain(RESEARCH_COPY.agentEmptyGuide);
     const beforeNoMaterials = mocks.request.mock.calls.length;
+    const emptyGapChip = panel.querySelector('[data-agent-chip="gap_scan"]') as HTMLButtonElement;
+    expect(emptyGapChip.disabled).toBe(true);
     clickChip(panel, "gap_scan");
-    const notice = await waitFor(() => {
-      const node = panel.querySelector("[data-agent-notice]") as HTMLElement | null;
-      if (!node?.textContent?.includes(RESEARCH_COPY.agentFriendlyNoMaterial)) throw new Error("notice missing");
-      return node;
-    });
+    expect(panel.querySelector("[data-agent-notice]")).toBeNull();
     expect(mocks.request.mock.calls.length).toBe(beforeNoMaterials);
-    expect(within(notice).queryByRole("button")).toBeNull();
     cleanup();
 
     resetFixtures();
@@ -4390,5 +4396,173 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(await screen.findByText(RESEARCH_COPY.draftEmpty)).toBeTruthy();
     expect(screen.getByText(RESEARCH_COPY.dropDone("MAT-002"))).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+  });
+});
+
+describe("ResearchWorkbench stage-5 canvas noise and toolbar hierarchy (MULT-140)", () => {
+  function addRule(
+    fixture: Record<string, unknown>,
+    entry: { id: string; title: string; content: string; status: string },
+  ) {
+    const rule = (fixture.knowledge as { key: string; entries: Record<string, unknown>[] }[]).find(
+      (category) => category.key === "business_rule",
+    )!;
+    rule.entries.push({
+      ...entry,
+      source: "MAT-001",
+      related_requirements: [],
+      line: 9,
+      issues: [],
+    });
+  }
+
+  it("folds deprecated cards by default, expands them in place and still finds them by search", async () => {
+    const fixture = catalogFixture();
+    addRule(fixture, { id: "BR-002", title: "待确认规则", content: "待人工确认", status: "待确认" });
+    addRule(fixture, { id: "BR-003", title: "废弃旧规则", content: "已停用旧口径", status: "已废弃" });
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    expect(document.querySelector('[data-entry="BR-002"]')).toBeTruthy();
+    expect(document.querySelector('[data-entry="BR-003"]')).toBeNull();
+    const fold = document.querySelector('[data-deprecated-fold="rule"]') as HTMLButtonElement;
+    expect(fold).toBeTruthy();
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    expect(fold.textContent).toContain("已废弃 1 条");
+    expect(fold.textContent).toContain(RESEARCH_COPY.deprecatedFoldExpand);
+    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain("4");
+    expect(document.querySelector('[data-filter="deprecated"]')?.textContent).toContain("1");
+
+    fireEvent.click(fold);
+    const expandedCard = await waitFor(() => {
+      const node = document.querySelector('[data-entry="BR-003"]') as HTMLElement | null;
+      if (!node) throw new Error("deprecated card missing after expand");
+      return node;
+    });
+    expect(expandedCard.getAttribute("data-review-state")).toBe("deprecated");
+    expect(within(expandedCard).getByRole("button", { name: "编辑 BR-003" })).toBeTruthy();
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(fold.textContent).toContain(RESEARCH_COPY.deprecatedFoldCollapse);
+    fireEvent.click(fold);
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-003"]')).toBeNull());
+
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.navSearch), {
+      target: { value: "废弃旧规则" },
+    });
+    expect(await waitFor(() => document.querySelector('[data-entry="BR-003"]'))).toBeTruthy();
+    expect(document.querySelector('[data-deprecated-fold="rule"]')).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.navSearchClear }));
+    fireEvent.click(document.querySelector('[data-filter="deprecated"]') as HTMLElement);
+    expect(await waitFor(() => document.querySelector('[data-entry="BR-003"]'))).toBeTruthy();
+    expect(document.querySelector('[data-entry="BR-001"]')).toBeNull();
+  });
+
+  it("disables inapplicable chips on a zero-material project and collapses consecutive duplicate notices", async () => {
+    const empty = catalogFixture({ materials: [] });
+    empty.knowledge = empty.knowledge.map((category) => ({ ...category, entries: [] }));
+    mocks.catalog = empty;
+    const { unmount } = renderWorkbench();
+    await waitForCatalog();
+
+    const panel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    for (const key of ["extract_selected", "extract_unextracted", "gap_scan"]) {
+      const chip = panel.querySelector(`[data-agent-chip="${key}"]`) as HTMLButtonElement;
+      expect(chip.disabled).toBe(true);
+      expect(chip.getAttribute("title")).toBe(RESEARCH_COPY.agentChipDisabledNoMaterial);
+      fireEvent.click(chip);
+      fireEvent.click(chip);
+    }
+    expect(panel.querySelectorAll("[data-agent-notice]")).toHaveLength(0);
+    unmount();
+
+    resetFixtures();
+    const noText = catalogFixture();
+    (noText.materials as Record<string, unknown>[])[0]!.searchable_text = "";
+    mocks.catalog = noText;
+    renderWorkbench();
+    await waitForCatalog();
+    const nextPanel = screen.getByRole("complementary", { name: RESEARCH_COPY.agentRailTitle });
+    fireEvent.click(nextPanel.querySelector('[data-agent-chip="gap_scan"]') as HTMLElement);
+    fireEvent.click(nextPanel.querySelector('[data-agent-chip="gap_scan"]') as HTMLElement);
+    await waitFor(() => expect(nextPanel.querySelector("[data-agent-notice]")).toBeTruthy());
+    const notices = Array.from(nextPanel.querySelectorAll("[data-agent-notice]"));
+    expect(notices).toHaveLength(1);
+    expect(notices[0]?.textContent).toContain(RESEARCH_COPY.assistantGapNoSearchableText);
+  });
+
+  it("renders graph overview nodes with readable titles, status badges, domain counts and card location", async () => {
+    const fixture = catalogFixture();
+    addRule(fixture, { id: "BR-002", title: "废弃规则", content: "旧规则", status: "已废弃" });
+    mocks.catalog = fixture;
+    mocks.changesEntries = {
+      "BR-001": entryChange("unchanged"),
+      "OQ-001": entryChange("added"),
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.viewGraph }));
+    await waitFor(() => expect(document.querySelector("[data-graph-view]")).toBeTruthy());
+
+    const ruleSection = document.querySelector('[data-graph-domain="rule"]') as HTMLElement;
+    expect(ruleSection).toBeTruthy();
+    expect(ruleSection.textContent).toContain("业务规则");
+    expect(ruleSection.textContent).toContain(RESEARCH_COPY.expandedCount(2));
+    const confirmedNode = ruleSection.querySelector('[data-graph-node="BR-001"]') as HTMLElement;
+    expect(confirmedNode.getAttribute("data-graph-status")).toBe("confirmed");
+    expect(confirmedNode.textContent).toContain("退款规则");
+    expect(confirmedNode.querySelector('[data-graph-status-badge="confirmed"]')?.textContent).toContain(
+      RESEARCH_COPY.lockedBadge,
+    );
+    expect(confirmedNode.className).not.toContain("truncate");
+    const deprecatedNode = ruleSection.querySelector('[data-graph-node="BR-002"]') as HTMLElement;
+    expect(deprecatedNode.getAttribute("data-graph-status")).toBe("deprecated");
+    expect(deprecatedNode.querySelector('[data-graph-status-badge="deprecated"]')?.textContent).toContain(
+      RESEARCH_COPY.knowledgeDeprecatedBadge,
+    );
+
+    const oqNode = document.querySelector('[data-graph-node="OQ-001"]') as HTMLElement;
+    expect(oqNode.getAttribute("data-graph-status")).toBe("pending");
+    expect(oqNode.querySelector('[data-graph-status-badge="pending"]')?.textContent).toContain(
+      RESEARCH_COPY.knowledgePendingBadge,
+    );
+    expect(oqNode.querySelector('[data-graph-change-badge="added"]')?.textContent).toContain(
+      RESEARCH_COPY.reviewAdded,
+    );
+
+    fireEvent.click(confirmedNode);
+    await waitFor(() => expect(document.querySelector("[data-graph-view]")).toBeNull());
+    const returnedCard = await waitFor(() => {
+      const node = document.querySelector('[data-entry="BR-001"]') as HTMLElement | null;
+      if (!node) throw new Error("located card missing");
+      return node;
+    });
+    expect(returnedCard.getAttribute("data-selected")).toBe("true");
+  });
+
+  it("keeps only deliver and diff toggle on the toolbar and closes the more menu on escape", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    const center = screen.getByRole("region", { name: RESEARCH_COPY.overviewTitle });
+    expect(within(center).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    expect(within(center).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.exportSheet })).toBeNull();
+    expect(within(center).queryByRole("button", { name: RESEARCH_COPY.lockAndPush })).toBeNull();
+    expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull();
+
+    const more = within(center).getByRole("button", { name: RESEARCH_COPY.toolbarMore });
+    fireEvent.click(more);
+    const menu = await within(center).findByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel });
+    expect(within(menu).getAllByRole("menuitem")).toHaveLength(2);
+    fireEvent.keyDown(document, { key: "Escape" });
+    await waitFor(() =>
+      expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
+    );
   });
 });
