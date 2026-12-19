@@ -32,6 +32,7 @@
   "devDependencies": {
     "@multica/eslint-config": "workspace:*",
     "@multica/tsconfig": "workspace:*",
+    "@testing-library/react": "catalog:",
     "@types/d3-shape": "catalog:",
     "@types/node": "catalog:",
     "@types/react": "catalog:",
@@ -39,6 +40,7 @@
     "@typescript/native": "catalog:",
     "eslint": "catalog:",
     "eslint-plugin-i18next": "catalog:",
+    "jsdom": "catalog:",
     "typescript": "catalog:",
     "vitest": "catalog:"
   }

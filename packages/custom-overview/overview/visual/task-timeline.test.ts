@@ -7,6 +7,7 @@ import {
   portion,
   rangeFor,
   throughCursor,
+  timelineCounts,
   viewRange,
 } from "./task-timeline";
 import type { GraphEvent, GraphTask } from "../../graph-data";
@@ -54,4 +55,15 @@ it("preserves all events in a dense track, bounds zoom and handles simultaneous 
   expect(viewRange(range, 4, 40)).toEqual({ from: 15, to: 20 });
   expect(portion(2, rangeFor(events.slice(1, 3)))).toBe(0.5);
   expect(visible(400)).toEqual([0, 1, 2, 3, 4, 5]);
+});
+
+it("counts each lens over the tasks that match the search; runs include handoffs", () => {
+  expect(timelineCounts(tasks, events, "")).toEqual({
+    all: events.length,
+    status: events.filter((e) => e.kind === "changed").length,
+    runs: events.filter((e) => e.kind === "run" || e.kind === "delegated").length,
+  });
+  const release = timelineCounts(tasks, events, "release");
+  expect(release.all).toBe(events.filter((e) => e.issue === "two").length);
+  expect(release.status).toBe(0);
 });
