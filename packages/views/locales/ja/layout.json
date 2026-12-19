@@ -1,7 +1,7 @@
 {
   "nav": {
     "overview": "概要",
-    "repositories": "リポジトリ",
+    "repositories": "Code activity",
     "servers": "サーバー",
     "inbox": "インボックス",
     "chat": "チャット",
@@ -12,7 +12,7 @@
     "agents": "エージェント",
     "squads": "スクワッド",
     "usage": "分析",
-    "boards": "Collaboration",
+    "boards": "Delivery efficiency",
     "runtimes": "ランタイム",
     "skills": "スキル",
     "apps": "アプリ",

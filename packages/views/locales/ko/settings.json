@@ -2864,7 +2864,7 @@
     "no_contributors": "선택한 기간에 기록된 기여가 없습니다.",
     "load_average": "평균 부하",
     "load_intervals": "1 / 5 / 15분",
-    "repositories": "저장소",
+    "repositories": "Code activity",
     "repository": "저장소",
     "servers": "서버",
     "loading": "리소스 불러오는 중…",

@@ -2933,7 +2933,7 @@
     "no_contributors": "За выбранный период вклад не зарегистрирован.",
     "load_average": "Средняя нагрузка",
     "load_intervals": "1 / 5 / 15 минут",
-    "repositories": "Репозитории",
+    "repositories": "Code activity",
     "repository": "Репозиторий",
     "servers": "Серверы",
     "loading": "Загрузка ресурсов…",

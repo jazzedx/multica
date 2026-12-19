@@ -2864,7 +2864,7 @@
     "no_contributors": "所选时段没有贡献记录。",
     "load_average": "系统平均负载",
     "load_intervals": "1 / 5 / 15 分钟",
-    "repositories": "代码仓",
+    "repositories": "代码活动",
     "repository": "代码仓",
     "servers": "服务器",
     "loading": "正在加载资源...",

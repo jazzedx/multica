@@ -2,8 +2,8 @@
   "title": "协作看板",
   "nav": {
     "section": "协作看板",
-    "task": "任务看板",
-    "pipeline": "流水线看板",
+    "task": "交付效率",
+    "pipeline": "代码流水线",
     "ops": "运维看板",
     "delivery": "项目交付",
     "workbench": "个人工作台"
@@ -16,7 +16,7 @@
     "nav_label": "分页"
   },
   "task": {
-    "title": "任务看板",
+    "title": "交付效率",
     "tabs": {
       "panel": "主面板",
       "list": "列表",
@@ -286,7 +286,7 @@
     }
   },
   "pipeline": {
-    "title": "流水线看板",
+    "title": "代码流水线",
     "range": "统计范围",
     "scope": "聚合仓",
     "scope_unknown": "未配置",
@@ -392,7 +392,7 @@
     "sync_auto_hint": "每 {{minutes}} 分钟自动拉取仓库活动；点按可立即刷新",
     "footer_data_as_of": "界面数据截至 {{time}}（每分钟自动刷新）。",
     "no_ready_title": "还没有已连接的代码仓",
-    "no_ready_desc": "流水线看板展示已连接代码仓的提交与合入。在代码连接设置里连接代码仓后，数据会自动出现在这里。",
+    "no_ready_desc": "代码流水线展示已连接代码仓的提交与合入。在代码连接设置里连接代码仓后，数据会自动出现在这里。",
     "current_version": "当前版本",
     "agent_commit_ratio": "智能体提交占比",
     "agent_commit_ratio_sub": "{{agent}} / {{total}} 次提交",

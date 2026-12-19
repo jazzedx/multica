@@ -2887,7 +2887,7 @@
     "no_contributors": "No contributions recorded in this period.",
     "load_average": "Load average",
     "load_intervals": "1 / 5 / 15 minutes",
-    "repositories": "Repositories",
+    "repositories": "Code activity",
     "repository": "Repository",
     "servers": "Servers",
     "loading": "Loading resources...",

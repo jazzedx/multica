@@ -2864,7 +2864,7 @@
     "no_contributors": "選択期間に貢献の記録はありません。",
     "load_average": "平均負荷",
     "load_intervals": "1 / 5 / 15 分",
-    "repositories": "リポジトリ",
+    "repositories": "Code activity",
     "repository": "リポジトリ",
     "servers": "サーバー",
     "loading": "リソースを読み込み中…",

@@ -2,8 +2,8 @@
   "title": "Collaboration boards",
   "nav": {
     "section": "Collaboration boards",
-    "task": "Task board",
-    "pipeline": "Pipeline board",
+    "task": "Delivery efficiency",
+    "pipeline": "Code pipeline",
     "ops": "Ops board",
     "delivery": "Project delivery",
     "workbench": "My workbench"
@@ -16,7 +16,7 @@
     "nav_label": "Pagination"
   },
   "task": {
-    "title": "Task board",
+    "title": "Delivery efficiency",
     "tabs": {
       "panel": "Main panel",
       "list": "List",
@@ -286,7 +286,7 @@
     }
   },
   "pipeline": {
-    "title": "Pipeline board",
+    "title": "Code pipeline",
     "range": "Range",
     "scope": "Aggregate repo",
     "scope_unknown": "Not configured",
@@ -392,7 +392,7 @@
     "sync_auto_hint": "Repository activity refreshes every {{minutes}} min; click to refresh now",
     "footer_data_as_of": "On-screen data as of {{time}} (auto-refresh every minute).",
     "no_ready_title": "No connected repository yet",
-    "no_ready_desc": "The pipeline board shows commits and merges from connected repositories. Connect one in code settings and its activity will appear here.",
+    "no_ready_desc": "Code pipeline shows commits and merges from connected repositories. Connect one in code settings and its activity will appear here.",
     "current_version": "Current version",
     "agent_commit_ratio": "Agent commit share",
     "agent_commit_ratio_sub": "{{agent}} / {{total}} commits",
@@ -870,7 +870,7 @@
     "sync_refreshing": "Refreshing…",
     "sync_auto_hint": "Refreshes about every {{minutes}} minutes. Click to update your workbench.",
     "all_issues": "All project tasks",
-    "collaboration": "Agent collaboration",
+    "collaboration": "Agent collaboration analysis",
     "inbox": "Open mentions and messages",
     "mine_link": "See my actions ({{count}})",
     "workflow_error": "Workflow or project data unavailable. Showing visible tasks together.",

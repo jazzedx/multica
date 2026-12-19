@@ -181,6 +181,40 @@ describe("feature registry", () => {
     });
   });
 
+  it("names the Boards rows and sections as agreed", () => {
+    const rows = FEATURE_ENTRIES.filter((item) => item.space === "boards").map((item) => [
+      item.id,
+      resolve("en", item.label),
+      resolve("zh-Hans", item.label),
+    ]);
+    expect(rows).toEqual([
+      ["boards_overview", "Overview", "总览"],
+      ["boards_workbench", "My workbench", "个人工作台"],
+      ["boards_delivery", "Project delivery", "项目交付"],
+      ["boards_efficiency", "Delivery efficiency", "交付效率"],
+      ["boards_missions", "Task breakdown", "任务拆解"],
+      ["boards_agents", "Agent collaboration", "智能体协作"],
+      ["boards_squads", "Squad activity", "小队动态"],
+      ["boards_tasks", "Task timeline", "任务时间线"],
+      ["boards_pipeline", "Code pipeline", "代码流水线"],
+      ["boards_code_activity", "Code activity", "代码活动"],
+      ["boards_ops", "Ops board", "运维看板"],
+      ["boards_servers", "Servers", "服务器"],
+      ["boards_usage", "Usage & cost", "用量与成本"],
+    ]);
+    const sections = FEATURE_SECTIONS.filter((section) => section.space === "boards").map((section) => [
+      resolve("en", section.label),
+      resolve("zh-Hans", section.label),
+    ]);
+    expect(sections).toEqual([
+      ["Overview", "概览"],
+      ["Delivery", "交付"],
+      ["Collaboration", "协作"],
+      ["Engineering & ops", "研发与运维"],
+      ["Usage", "用量"],
+    ]);
+  });
+
   it("orders the Boards sections and rows as the panel shows them", () => {
     const boards = FEATURE_SECTIONS.filter((section) => section.space === "boards").map((section) => [
       section.id,

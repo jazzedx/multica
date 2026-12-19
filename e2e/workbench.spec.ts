@@ -36,7 +36,9 @@ test("personal queue includes manual work, separates idle tasks and updates on r
     const btn = (name: string) => page.getByRole("button", { name, exact: true });
     const link = (name: string) => page.getByRole("link", { name, exact: true });
     await page.goto("/" + workspace.slug + "/boards");
-    await expect(page.getByText("Agent collaboration", { exact: true })).toBeVisible({ timeout: 20000 });
+    await expect(page.getByRole("heading", { name: "Agent collaboration analysis", exact: true })).toBeVisible({
+      timeout: 20000,
+    });
     await expect(link("All project tasks")).toBeVisible();
     await expect(btn("Bench case 1")).toBeVisible();
     await link("See my actions (2)").click();

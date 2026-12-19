@@ -158,7 +158,7 @@ describe("workspace resource details", () => {
     ).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "b.txt" }));
     await screen.findByText("+b.txt changed");
-    expect(screen.getByRole("link", { name: "Repositories" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Code activity" })).toHaveAttribute(
       "href",
       "/acme/repositories?days=3&type=commit&focus=ref",
     );

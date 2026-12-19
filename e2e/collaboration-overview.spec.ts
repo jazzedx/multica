@@ -44,7 +44,7 @@ test("the run graph opens the selected squad and never silently switches to anot
     await page.getByRole("link", { name: "Run graph", exact: true }).click();
     const path = "/" + ws.slug + "/overview?board=squads&squad=";
     await expect(page).toHaveURL((url) => url.pathname + url.search === path + target);
-    const frame = page.locator('iframe[title="Squad view"]');
+    const frame = page.locator('iframe[title="Squad activity"]');
     const panel = page.locator('[data-viz="squads"]');
     const chosen = panel.getByRole("button", { name: "Inspection team", exact: true });
     await expect(chosen).toHaveAttribute("aria-pressed", "true");
@@ -96,7 +96,7 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
       second.seedTableIssues([{ title: "Beta item" }]),
     ]);
     expect(issues[0]!.number).toBe(other[0]!.number);
-    const frame = page.locator('iframe[title="Task view"]');
+    const frame = page.locator('iframe[title="Task timeline"]');
     const contents = frame.contentFrame();
     const snapshot = async () =>
       JSON.parse((await contents.locator("#snapshot").textContent())!).issues as {

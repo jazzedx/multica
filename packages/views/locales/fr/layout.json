@@ -1,7 +1,7 @@
 {
   "nav": {
     "overview": "Vue d’ensemble",
-    "repositories": "Dépôts",
+    "repositories": "Code activity",
     "servers": "Serveurs",
     "inbox": "Boîte de réception",
     "chat": "Discussion",
@@ -12,7 +12,7 @@
     "agents": "Agents",
     "squads": "Squads",
     "usage": "Statistiques",
-    "boards": "Collaboration",
+    "boards": "Delivery efficiency",
     "runtimes": "Runtimes",
     "skills": "Skills",
     "apps": "Apps",
