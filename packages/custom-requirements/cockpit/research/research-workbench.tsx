@@ -34,6 +34,7 @@ import {
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
@@ -380,6 +381,9 @@ export function ResearchWorkbench({
   const [focusDropTick, setFocusDropTick] = useState(0);
   const [deliverOpen, setDeliverOpen] = useState(false);
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
+  const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
+  const deliverTriggerRef = useRef<HTMLElement | null>(null);
+  const deliverWasOpenRef = useRef(false);
   const [selectedMaterialIds, setSelectedMaterialIds] = useState<string[]>([]);
   const [referencedMaterialIds, setReferencedMaterialIds] = useState<string[]>([]);
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget | null>(null);
@@ -775,11 +779,26 @@ export function ResearchWorkbench({
     }
   };
 
-  const openDeliver = (mode: DeliverMode | MouseEvent = "text") => {
+  const openDeliver = (mode: DeliverMode = "text", trigger?: HTMLElement | null) => {
+    if (deliverOpen) {
+      if (trigger) deliverTriggerRef.current = trigger;
+      setDeliverOpen(false);
+      return;
+    }
+    deliverTriggerRef.current =
+      trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setDeliverMode(mode === "file" ? "file" : "text");
     setDeliverOpen(true);
     setFocusDropTick((tick) => tick + 1);
   };
+
+  useEffect(() => {
+    if (deliverWasOpenRef.current && !deliverOpen) {
+      const trigger = deliverTriggerRef.current;
+      if (trigger && document.contains(trigger)) trigger.focus();
+    }
+    deliverWasOpenRef.current = deliverOpen;
+  }, [deliverOpen]);
 
   const toggleMaterialSelected = (materialId: string, selected: boolean) => {
     setSelectedMaterialIds((current) => toggleMaterialSelection(current, materialId, selected));
@@ -949,7 +968,7 @@ export function ResearchWorkbench({
           type="button"
           size="xs"
           variant="outline"
-          onClick={() => openDeliver()}
+          onClick={(event) => openDeliver("text", event.currentTarget)}
           aria-label={RESEARCH_COPY.topDeliverOpen}
           aria-expanded={deliverOpen}
           aria-controls="research-deliver-panel"
@@ -995,12 +1014,21 @@ export function ResearchWorkbench({
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
     >
       {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
+      {deliverStatus ? (
+        <p
+          role="status"
+          data-deliver-status
+          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          {deliverStatus}
+        </p>
+      ) : null}
 
       {knowledgeGate(
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1025,37 +1053,7 @@ export function ResearchWorkbench({
             candidateCount={candidates.length}
             selectedEntryId={selectedEntryId}
             deliverOpen={deliverOpen}
-            onOpenDeliver={openDeliver}
-            deliverPanel={
-              <div
-                id="research-deliver-panel"
-                hidden={!deliverOpen}
-                className="grid min-w-0 grid-cols-1 gap-2 rounded-lg border bg-background p-2"
-              >
-                <div className="flex min-w-0 items-center justify-between gap-2">
-                  <h4 className="min-w-0 flex-1 break-words text-caption font-semibold">{RESEARCH_COPY.dropTitle}</h4>
-                  <button
-                    type="button"
-                    aria-label={RESEARCH_COPY.deliverClose}
-                    onClick={() => setDeliverOpen(false)}
-                    className={cn("shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
-                  >
-                    <X className="size-3.5" aria-hidden="true" />
-                  </button>
-                </div>
-                <DropBox
-                  wsId={wsId}
-                  projectId={project.id}
-                  catalog={catalog!}
-                  refreshKnowledgeBase={knowledgeBase.refresh}
-                  onMaterialCreated={handleMaterialCreated}
-                  onGenerateDrafts={(material) => void generateDrafts(material)}
-                  focusTick={deliverOpen ? focusDropTick : 0}
-                  entryMode={deliverMode}
-                  onModeChange={setDeliverMode}
-                />
-              </div>
-            }
+            onOpenDeliver={(trigger) => openDeliver("text", trigger)}
           />
 
           {canvasMode === "deliverable" ? (
@@ -1168,6 +1166,23 @@ export function ResearchWorkbench({
           onCancel={() => setEditing(null)}
         />
       ) : null}
+
+      {catalog ? (
+        <DeliverDialog
+          open={deliverOpen}
+          onOpenChange={setDeliverOpen}
+          wsId={wsId}
+          projectId={project.id}
+          catalog={catalog}
+          refreshKnowledgeBase={knowledgeBase.refresh}
+          onMaterialCreated={handleMaterialCreated}
+          onGenerateDrafts={(material) => void generateDrafts(material)}
+          onArchived={setDeliverStatus}
+          focusTick={deliverOpen ? focusDropTick : 0}
+          entryMode={deliverMode}
+          onModeChange={setDeliverMode}
+        />
+      ) : null}
     </div>
   );
 }
@@ -1204,7 +1219,6 @@ function NavTree({
   selectedEntryId,
   deliverOpen,
   onOpenDeliver,
-  deliverPanel,
 }: {
   catalog: ProjectKnowledgeBase;
   stats: ReturnType<typeof researchStats>;
@@ -1228,8 +1242,7 @@ function NavTree({
   candidateCount: number;
   selectedEntryId: string | null;
   deliverOpen: boolean;
-  onOpenDeliver: () => void;
-  deliverPanel: React.ReactNode;
+  onOpenDeliver: (trigger?: HTMLElement | null) => void;
 }) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const query = navQuery.trim();
@@ -1295,7 +1308,7 @@ function NavTree({
               aria-expanded={deliverOpen}
               aria-controls="research-deliver-panel"
               title={RESEARCH_COPY.deliverOpen}
-              onClick={onOpenDeliver}
+              onClick={(event) => onOpenDeliver(event.currentTarget)}
               className={cn(
                 "flex size-5 shrink-0 items-center justify-center rounded-md border bg-background text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
                 focusRing(),
@@ -1308,7 +1321,6 @@ function NavTree({
         {catalog.materials.length > 0 ? (
           <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.navEvidenceHint}</p>
         ) : null}
-        {deliverPanel}
         {catalog.materials.length > 0 ? (
           <div role="group" aria-label={RESEARCH_COPY.materialFilterLabel} className="inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-lg bg-background/70 p-0.5">
             {[
@@ -1652,7 +1664,7 @@ function StructuredCanvas({
   onGenerateDrafts: (material: DraftMaterialInput) => void;
   query: string;
   onClearQuery: () => void;
-  onFocusDrop: (mode?: DeliverMode) => void;
+  onFocusDrop: (mode?: DeliverMode, trigger?: HTMLElement | null) => void;
   topActions: React.ReactNode;
 }) {
   const domainTitle = focusMaterial
@@ -1803,7 +1815,7 @@ function StructuredCanvas({
                     type="button"
                     data-coldstart-entry={entry.key}
                     aria-label={entry.title}
-                    onClick={() => onFocusDrop(entry.mode)}
+                    onClick={(event) => onFocusDrop(entry.mode, event.currentTarget)}
                     className={cn(
                       "grid min-w-0 gap-1.5 rounded-lg border border-surface-border bg-surface p-3 text-left shadow-[var(--surface-shadow)] transition-colors duration-150 motion-reduce:transition-none hover:border-primary/40",
                       focusRing(),
@@ -1815,7 +1827,7 @@ function StructuredCanvas({
                 ))}
               </div>
               <div className="flex justify-center">
-                <Button type="button" size="sm" data-primary-deliver onClick={() => onFocusDrop()}>
+                <Button type="button" size="sm" data-primary-deliver onClick={(event) => onFocusDrop("text", event.currentTarget)}>
                   {RESEARCH_COPY.emptyDropCta}
                 </Button>
               </div>
@@ -4832,23 +4844,29 @@ function StagedFiles({
   );
 }
 
-function DropBox({
+function DeliverDialog({
+  open,
+  onOpenChange,
   wsId,
   projectId,
   catalog,
   refreshKnowledgeBase,
   onMaterialCreated,
   onGenerateDrafts,
+  onArchived,
   focusTick,
   entryMode,
   onModeChange,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   wsId: string;
   projectId: string;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   onMaterialCreated: (materialId: string) => void;
   onGenerateDrafts: (material: DraftMaterialInput) => void;
+  onArchived: (message: string) => void;
   focusTick: number;
   entryMode: DeliverMode;
   onModeChange: (mode: DeliverMode) => void;
@@ -4860,10 +4878,19 @@ function DropBox({
   const [dragActive, setDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [emptyError, setEmptyError] = useState(false);
-  const [done, setDone] = useState<string | null>(null);
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
+
+  const requestClose = () => {
+    if (sending) return;
+    onOpenChange(false);
+  };
+
+  const handleOpenChange = (next: boolean) => {
+    if (!next && sending) return;
+    onOpenChange(next);
+  };
 
   useEffect(() => {
     const textarea = noteRef.current;
@@ -4872,17 +4899,17 @@ function DropBox({
     if (textarea.scrollHeight > 0) {
       textarea.style.height = `${Math.min(textarea.scrollHeight, 176)}px`;
     }
-  }, [note]);
+  }, [note, open]);
 
   useEffect(() => {
-    if (focusTick <= 0) return;
+    if (!open || focusTick <= 0) return;
     if (modeRef.current === "file") {
       document.getElementById("research-drop-attachment")?.focus();
       return;
     }
     noteRef.current?.scrollIntoView?.({ block: "center" });
     noteRef.current?.focus();
-  }, [focusTick]);
+  }, [focusTick, open]);
 
   const addFiles = (incoming: File[]) => {
     if (incoming.length === 0) return;
@@ -4890,7 +4917,6 @@ function DropBox({
     setFiles((current) => [...current, ...incoming]);
     setEmptyError(false);
     setError(oversized ? `${RESEARCH_COPY.dropFailed}${RESEARCH_COPY.uploadFileTooLarge(oversized)}` : null);
-    setDone(null);
   };
 
   const removeFile = (index: number) => {
@@ -4912,7 +4938,6 @@ function DropBox({
     setSending(true);
     setError(null);
     setEmptyError(false);
-    setDone(null);
     try {
       const archived = await archiveMaterial({
         catalog,
@@ -4922,13 +4947,14 @@ function DropBox({
       });
       setNote("");
       setFiles([]);
-      setDone(
+      refreshKnowledgeBase();
+      onMaterialCreated(archived.materialId);
+      onArchived(
         archived.searchableText
           ? RESEARCH_COPY.dropDone(archived.materialId)
           : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
-      refreshKnowledgeBase();
-      onMaterialCreated(archived.materialId);
+      onOpenChange(false);
       if (archived.searchableText) {
         onGenerateDrafts({ materialId: archived.materialId, searchableText: archived.searchableText, relatedRequirements: [] });
       }
@@ -4940,29 +4966,58 @@ function DropBox({
   };
 
   return (
-    <form
-      onSubmit={submit}
-      aria-label={RESEARCH_COPY.dropTitle}
-      className={cn(
-        "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
-        dragActive && "bg-primary/5 ring-1 ring-primary/40",
-      )}
-      onDragOver={(event) => {
-        if (!event.dataTransfer?.types?.includes("Files")) return;
-        event.preventDefault();
-        setDragActive(true);
-      }}
-      onDragLeave={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
-        setDragActive(false);
-      }}
-      onDrop={(event) => {
-        event.preventDefault();
-        setDragActive(false);
-        if (sending) return;
-        addFiles(Array.from(event.dataTransfer?.files ?? []));
-      }}
-    >
+    <Dialog open={open} onOpenChange={handleOpenChange}>
+      <DialogContent
+        id="research-deliver-panel"
+        data-deliver-dialog
+        showCloseButton={false}
+        initialFocus={() =>
+          modeRef.current === "file" ? document.getElementById("research-drop-attachment") : noteRef.current
+        }
+        className="min-w-0 grid-cols-1 gap-3 sm:max-w-[480px]"
+      >
+        <DialogHeader className="min-w-0 gap-0">
+          <div className="flex min-w-0 items-center justify-between gap-2">
+            <DialogTitle className="min-w-0 flex-1 break-words text-caption font-semibold">
+              {RESEARCH_COPY.dropTitle}
+            </DialogTitle>
+            <button
+              type="button"
+              aria-label={RESEARCH_COPY.deliverClose}
+              onClick={requestClose}
+              disabled={sending}
+              className={cn(
+                "shrink-0 rounded-sm p-0.5 text-muted-foreground hover:text-foreground disabled:cursor-not-allowed disabled:opacity-50",
+                focusRing(),
+              )}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
+          </div>
+        </DialogHeader>
+        <form
+          onSubmit={submit}
+          aria-label={RESEARCH_COPY.dropTitle}
+          className={cn(
+            "grid min-w-0 w-full grid-cols-1 gap-2 rounded-md transition-colors duration-150 motion-reduce:transition-none",
+            dragActive && "bg-primary/5 ring-1 ring-primary/40",
+          )}
+          onDragOver={(event) => {
+            if (!event.dataTransfer?.types?.includes("Files")) return;
+            event.preventDefault();
+            setDragActive(true);
+          }}
+          onDragLeave={(event) => {
+            if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+            setDragActive(false);
+          }}
+          onDrop={(event) => {
+            event.preventDefault();
+            setDragActive(false);
+            if (sending) return;
+            addFiles(Array.from(event.dataTransfer?.files ?? []));
+          }}
+        >
       <div
         role="group"
         aria-label={RESEARCH_COPY.dropModeLabel}
@@ -5038,15 +5093,26 @@ function DropBox({
           />
         ) : null}
         <StagedFiles files={files} onRemove={removeFile} disabled={sending} />
-        <Button type="submit" size="xs" className="ml-auto shrink-0" disabled={sending}>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          className="ml-auto shrink-0"
+          disabled={sending}
+          onClick={requestClose}
+        >
+          {RESEARCH_COPY.materialCancelEdit}
+        </Button>
+        <Button type="submit" size="xs" className="shrink-0" disabled={sending}>
           {sending ? RESEARCH_COPY.dropSending : RESEARCH_COPY.dropSend}
         </Button>
       </div>
       {error ? <ErrorLine>{error}</ErrorLine> : null}
       {!error && emptyError ? <ErrorLine>{RESEARCH_COPY.dropQuestionRequired}</ErrorLine> : null}
-      {done ? <p role="status" className="min-w-0 break-words rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">{done}</p> : null}
       <span className="sr-only">{wsId} {projectId}</span>
-    </form>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }
 

@@ -122,6 +122,7 @@ export interface RequirementAnalysisProps {
   onOpenWorkbench: (href: string | undefined) => void;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
+  agentPrompt?: { text: string; nonce: number } | null;
 }
 
 function errorText(error: unknown): string {
@@ -880,6 +881,7 @@ export function RequirementAnalysis({
   onOpenWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
+  agentPrompt,
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
   const timeline = useQuery(issueTimelineOptions(issueId));
@@ -2703,6 +2705,7 @@ export function RequirementAnalysis({
         }}
         onOpenStageDoc={onOpenStageDoc}
         onOpenKnowledge={onOpenKnowledge}
+        agentPrompt={agentPrompt}
       />
 
       <div
