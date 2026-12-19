@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useSearchStore } from "@multica/core/command-bar";
@@ -10,7 +10,8 @@ import { createQueryClient } from "@multica/core/query-client";
 import { RESOURCES } from "../locales";
 import { SearchCommand } from "./search-command";
 
-// Fork palette behaviour: the feedback command's hub naming.
+// Fork palette behaviour: the registry-backed Go to group and the feedback
+// command's hub naming.
 
 const state = vi.hoisted(() => ({
   role: "member" as string,
@@ -97,6 +98,21 @@ function type(text: string) {
   fireEvent.change(input, { target: { value: text } });
 }
 
+/** Option rows under the group headed `heading`, by accessible text. */
+function groupRows(heading: string): string[] {
+  const group = screen.queryAllByRole("group").find((node) => node.getAttribute("aria-labelledby") &&
+    document.getElementById(node.getAttribute("aria-labelledby")!)?.textContent === heading);
+  if (!group) return [];
+  return within(group).queryAllByRole("option").map((row) => row.textContent ?? "");
+}
+
+/** Every option row's text, in every group. */
+function allRows(): string[] {
+  return screen.queryAllByRole("option").map((row) => row.textContent ?? "");
+}
+
+const GO_TO = "Go to";
+
 beforeEach(() => {
   state.role = "member";
   state.push.mockReset();
@@ -123,6 +139,124 @@ describe("palette feedback command", () => {
     const row = screen.getByRole("option", { name: /^Send to Feedback hub$/ });
     act(() => fireEvent.click(row));
     expect(state.openModal).toHaveBeenCalledWith("feedback");
+  });
+});
+
+describe("palette Go to group", () => {
+  it("finds a Boards row by its current name and shows its purpose", () => {
+    renderPalette();
+    type("usage & cost");
+    const rows = groupRows(GO_TO);
+    expect(rows[0]).toMatch(/^Usage & cost/);
+    expect(rows[0]).toContain("How many tokens agents used");
+  });
+
+  it("finds Boards rows by legacy names and by the other language's name", () => {
+    renderPalette();
+    type("token usage");
+    expect(groupRows(GO_TO)[0]).toMatch(/^Usage & cost/);
+    type("主任务");
+    expect(groupRows(GO_TO)[0]).toMatch(/^Task breakdown/);
+    type("用量与成本");
+    expect(groupRows(GO_TO)[0]).toMatch(/^Usage & cost/);
+  });
+
+  it("finds Settings tabs in either language", () => {
+    renderPalette("zh-Hans");
+    type("标签");
+    expect(groupRows("前往").some((row) => row.startsWith("标签"))).toBe(true);
+    cleanup();
+    renderPalette();
+    type("labels");
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Labels"))).toBe(true);
+  });
+
+  it("navigates to the destination", () => {
+    renderPalette();
+    type("token usage");
+    const group = screen.getAllByRole("group").find((node) =>
+      within(node).queryByRole("option", { name: /^Usage & cost/ }),
+    )!;
+    act(() => fireEvent.click(within(group).getByRole("option", { name: /^Usage & cost/ })));
+    expect(state.push).toHaveBeenCalledWith("/acme/overview?board=usage");
+  });
+
+  it("offers member chat history to admins only", () => {
+    renderPalette();
+    type("all chat history");
+    expect(groupRows(GO_TO).some((row) => row.startsWith("All chat history"))).toBe(false);
+    cleanup();
+    state.role = "admin";
+    renderPalette();
+    type("all chat history");
+    expect(groupRows(GO_TO)[0]).toMatch(/^All chat history/);
+  });
+
+  it("offers the feedback hub only with its flag on", () => {
+    renderPalette();
+    type("feedback hub");
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Feedback hub"))).toBe(false);
+    cleanup();
+    configStore.getState().setFeatureFlags({ [EXPERIENCE_FEEDBACK_V1_FLAG]: true });
+    renderPalette();
+    type("feedback hub");
+    expect(groupRows(GO_TO)[0]).toMatch(/^Feedback hub/);
+  });
+
+  it("lists a destination the Pages group already has once, under Pages, with the registry's keywords", () => {
+    renderPalette();
+    // "Repositories" is the old name of Code activity, a Pages row.
+    type("repos");
+    expect(allRows().filter((row) => row.startsWith("Code activity"))).toHaveLength(1);
+    expect(groupRows("Pages")).toContain("Code activity");
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Code activity"))).toBe(false);
+    // A legacy name that only the registry knows still finds the Pages row.
+    type("流水线看板");
+    expect(allRows().filter((row) => row.startsWith("Code pipeline"))).toHaveLength(1);
+    type("任务看板");
+    expect(groupRows("Pages")).toContain("Delivery efficiency");
+    expect(groupRows(GO_TO).some((row) => row.startsWith("Delivery efficiency"))).toBe(false);
+  });
+
+  it("gives a Pages row the registry's icon for the same destination", () => {
+    renderPalette();
+    type("delivery efficiency");
+    const row = screen.getAllByRole("option").find((node) => node.textContent === "Delivery efficiency");
+    const icon = row?.querySelector("svg")?.getAttribute("class") ?? "";
+    // The Boards panel and feature map draw /boards with ChartGantt, not
+    // the Overview's LayoutDashboard.
+    expect(icon).toMatch(/chart-gantt/);
+    expect(icon).not.toMatch(/layout-dashboard/);
+  });
+
+  it("lists a space's destinations when the space or section name is typed", () => {
+    renderPalette("zh-Hans");
+    type("看板");
+    const rows = groupRows("前往");
+    // Boards whose own names do not contain the word still show.
+    expect(rows.some((row) => row.startsWith("运维看板"))).toBe(true);
+    expect(rows.some((row) => row.startsWith("个人工作台"))).toBe(true);
+    expect(rows.length).toBeGreaterThan(1);
+    // A row that matched on its own name stays ahead of place matches.
+    expect(rows[0]).toMatch(/^运维看板/);
+    type("基础设施");
+    expect(groupRows("前往").some((row) => row.startsWith("中转站"))).toBe(true);
+  });
+
+  it("keeps rows that match on their own words ahead of a whole space", () => {
+    renderPalette();
+    // "settings" is both the Settings space and a keyword of General; the
+    // space must not push General out of the five rows.
+    type("settings");
+    const rows = groupRows(GO_TO);
+    expect(rows[0]).toMatch(/^General/);
+    expect(rows.length).toBe(5);
+  });
+
+  it("shows at most five Go to rows", () => {
+    renderPalette();
+    type("settings");
+    expect(groupRows(GO_TO).length).toBeLessThanOrEqual(5);
   });
 });
 

@@ -5,6 +5,7 @@
   "page_placeholder": "Filtrar...",
   "breadcrumb_aria": "Menu atual",
   "groups": {
+    "goto": "Go to",
     "pages": "Páginas",
     "views": "Visualizações",
     "commands": "Comandos",

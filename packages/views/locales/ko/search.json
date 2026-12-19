@@ -5,6 +5,7 @@
   "page_placeholder": "필터...",
   "breadcrumb_aria": "현재 메뉴",
   "groups": {
+    "goto": "Go to",
     "pages": "페이지",
     "views": "뷰",
     "commands": "명령어",

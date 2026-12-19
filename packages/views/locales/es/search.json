@@ -3,6 +3,7 @@
   "description": "Busca, ejecuta comandos o encarga trabajo a un agente",
   "placeholder": "Busca o escribe lo que necesitas hacer...",
   "groups": {
+    "goto": "Go to",
     "pages": "Páginas",
     "views": "Vistas",
     "commands": "Comandos",

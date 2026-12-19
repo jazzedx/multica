@@ -5,6 +5,7 @@
   "page_placeholder": "Фильтр...",
   "breadcrumb_aria": "Текущее меню",
   "groups": {
+    "goto": "Go to",
     "pages": "Страницы",
     "views": "Представления",
     "commands": "Команды",

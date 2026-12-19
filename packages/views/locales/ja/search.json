@@ -5,6 +5,7 @@
   "page_placeholder": "絞り込み...",
   "breadcrumb_aria": "現在のメニュー",
   "groups": {
+    "goto": "Go to",
     "pages": "ページ",
     "views": "ビュー",
     "commands": "コマンド",

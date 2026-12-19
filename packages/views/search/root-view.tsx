@@ -34,7 +34,9 @@ import type { BestMatch, HandToAgentSeed, RootModel } from "./use-root-model";
 
 const EMPTY_UNREAD_SUMMARY: InboxWorkspaceUnread[] = [];
 
-// Group render order when scores tie. Lower first.
+// Group render order when scores tie. Lower first. "goto" (registry
+// destinations) yields ties to docs, projects and issues so a word that is
+// both a screen name and in issue titles keeps the issues in view.
 const TYPE_ORDER = [
   "context",
   "pages",
@@ -46,6 +48,7 @@ const TYPE_ORDER = [
   "docs",
   "projects",
   "issues",
+  "goto",
   "autopilots",
   "chats",
   "skills",
@@ -101,7 +104,7 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
       node: (
         <PaletteGroup key="pages" heading={t(($) => $.groups.pages)}>
           {model.pages.map(({ item: page }) => {
-            const PageIcon = routeIconForPath(p[page.key]());
+            const PageIcon = page.icon ?? routeIconForPath(p[page.key]());
             return (
               <CommandPrimitive.Item
                 data-mc="palette-item"
@@ -119,6 +122,37 @@ export function RootView({ model, rawQuery }: { model: RootModel; rawQuery: stri
                   <HighlightText text={page.label} query={query} />
                 </span>
               </CommandPrimitive.Item>
+            );
+          })}
+        </PaletteGroup>
+      ),
+    });
+  }
+  if (model.goto.length > 0) {
+    // Registry destinations the Pages group does not list: Boards rows,
+    // Settings tabs, the feedback hub, member chat history. The purpose is
+    // the row's secondary text.
+    groups.push({
+      key: "goto",
+      type: "goto",
+      score: model.goto[0]!.score,
+      node: (
+        <PaletteGroup key="goto" heading={t(($) => $.groups.goto)}>
+          {model.goto.map(({ item }) => {
+            const Icon = item.icon;
+            return (
+              <ObjectRow
+                key={item.id}
+                value={`goto:${item.id}`}
+                icon={<Icon className={ROW_ICON_CLASS} />}
+                title={item.name}
+                query={query}
+                detail={item.purpose}
+                onSelect={() => {
+                  useCommandFrecencyStore.getState().recordUse(`goto:${item.id}`);
+                  palette.navigate(item.href);
+                }}
+              />
             );
           })}
         </PaletteGroup>

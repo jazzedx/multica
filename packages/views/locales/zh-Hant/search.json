@@ -5,6 +5,7 @@
   "page_placeholder": "篩選...",
   "breadcrumb_aria": "目前選單",
   "groups": {
+    "goto": "Go to",
     "pages": "頁面",
     "views": "檢視",
     "commands": "命令",

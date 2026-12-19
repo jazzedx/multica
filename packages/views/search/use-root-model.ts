@@ -15,10 +15,12 @@ import { WORKSPACE_PAGES, type WorkspacePageKey } from "@multica/core/paths";
 import { useIsGuest } from "@multica/core/permissions";
 import { partitionAggregatedSearchResults } from "@multica/core/search/cancelled-rank";
 import type { SearchDocResult, SearchIssueResult, SearchProjectResult } from "@multica/core/types";
+import type { IconComponent } from "@multica/ui/icons";
 import { useComposioAvailable } from "../common/use-composio-available";
 import { useT } from "../i18n";
 import { useAgentCommandGroup, useAutopilotCommandGroup, useChatCommandGroup, useInboxCommandGroup, useProjectCommandGroup } from "./commands/context-commands";
 import { useGlobalCommands } from "./commands/global-commands";
+import { GOTO_ROW_LIMIT, scoreGotoEntry, useGotoSource, type GotoEntry } from "./goto-source";
 import { useIssueCommandGroup } from "./commands/issue-commands";
 import { withCursorLast } from "./issue-target";
 import { parseScope, scoreRow, scoreText, type SearchScope } from "./matching";
@@ -72,6 +74,7 @@ export interface NavPage {
   key: WorkspacePageKey;
   label: string;
   keywords: string[];
+  icon?: IconComponent;
 }
 
 export type BestMatch =
@@ -99,6 +102,8 @@ export interface RootModel {
   contextGroups: (PaletteCommandGroup & { score: number })[];
   commands: Scored<PaletteCommand>[];
   pages: Scored<NavPage>[];
+  /** Registry destinations the Pages group does not list (Boards rows, Settings tabs, ...). */
+  goto: Scored<GotoEntry>[];
   objects: ObjectHits;
   server: { results: SearchResults; isLoading: boolean; stale: boolean };
   partitioned: ReturnType<typeof partitionAggregatedSearchResults>;
@@ -229,14 +234,20 @@ export function useRootModel(
   const frecency = useCommandFrecencyStore(selectCommandFrecencyEntries);
 
   const appsAvailable = useComposioAvailable();
+  const navPageKeys = useMemo(
+    () => NAV_PAGE_KEYS.filter((key) => key !== "apps" || appsAvailable),
+    [appsAvailable],
+  );
+  const gotoSource = useGotoSource(navPageKeys);
   const navPages = useMemo<NavPage[]>(
     () =>
-      NAV_PAGE_KEYS.filter((key) => key !== "apps" || appsAvailable).map((key) => ({
+      navPageKeys.map((key) => ({
         key,
         label: tNav(($) => $.nav[WORKSPACE_PAGES[key].navKey]),
-        keywords: PAGE_KEYWORDS[key],
+        keywords: [...PAGE_KEYWORDS[key], ...(gotoSource.pageKeywords.get(key) ?? [])],
+        icon: gotoSource.pageIcons.get(key),
       })),
-    [tNav, appsAvailable],
+    [tNav, navPageKeys, gotoSource],
   );
 
   return useMemo<RootModel>(() => {
@@ -259,6 +270,7 @@ export function useRootModel(
     let contextGroups: RootModel["contextGroups"] = [];
     let commands: Scored<PaletteCommand>[] = [];
     let pages: Scored<NavPage>[] = [];
+    let goto: Scored<GotoEntry>[] = [];
     if (!q) {
       if (scope === "all") {
         contextGroups = orderedGroups
@@ -297,6 +309,14 @@ export function useRootModel(
         })
         .filter((entry) => entry.score > 0)
         .sort((a, b) => b.score - a.score);
+      goto = gotoSource.entries
+        .map((entry) => ({
+          item: entry,
+          score: withTierFrecency(scoreGotoEntry(entry, q), frecencyOf(`goto:${entry.id}`)),
+        }))
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .slice(0, GOTO_ROW_LIMIT);
     }
 
     const { results, stale } = server;
@@ -396,6 +416,7 @@ export function useRootModel(
       results.issues.length > 0 ||
       results.projects.length > 0 ||
       pages.length > 0 ||
+      goto.length > 0 ||
       commands.length > 0 ||
       contextGroups.length > 0;
 
@@ -422,6 +443,7 @@ export function useRootModel(
       contextGroups,
       commands,
       pages,
+      goto,
       objects: visibleObjects,
       server,
       partitioned,
@@ -444,6 +466,7 @@ export function useRootModel(
     docSearch,
     frecency,
     globalCommands,
+    gotoSource,
     inboxGroup,
     issueContext,
     navPages,
