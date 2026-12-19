@@ -16,7 +16,6 @@
     "./project-entry": "./project-entry/index.ts",
     "./collab": "./collab/index.ts",
     "./dispatch": "./dispatch/index.ts",
-    "./delivery-control": "./delivery-control/index.ts",
     "./cockpit": "./cockpit/index.ts",
     "./cockpit/workbench-model": "./cockpit/workbench-model.ts"
   },

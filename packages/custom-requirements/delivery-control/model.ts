@@ -12,36 +12,9 @@ import type {
   RequirementType,
 } from "../model";
 
-export type DeliveryTab = "overview" | "requirements";
-export type PhaseId = "discovery" | "development" | "release" | "archive";
-export type PhaseIcon = "check" | "code" | "launch" | "report";
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
 export type SpecStatus = "missing" | "draft" | "clarifying" | "finalized";
-
-export interface DeliveryPhase {
-  id: PhaseId;
-  label: string;
-  detail: string;
-  count: string;
-  icon: PhaseIcon;
-  color: string;
-  active: boolean;
-}
-
-export interface OverviewStep {
-  name: string;
-  tag: string;
-  icon: "check" | "analysis" | "code";
-  neutral: boolean;
-}
-
-export interface RequirementGroup {
-  id: RequirementGroupId;
-  name: string;
-  caption: string;
-  color: string;
-}
 
 export interface SliceProgress {
   done: number;
@@ -105,54 +78,6 @@ export interface Requirement {
 export interface OpenQuestionItem {
   text: string;
   blocking: boolean;
-}
-
-export interface RequirementTodoEntry {
-  key: string;
-  requirement: Requirement;
-  todo: RequirementTodo;
-}
-
-export const OVERVIEW_STEPS: readonly OverviewStep[] = [
-  { name: "调研", tag: "参考调研模板", icon: "check", neutral: false },
-  { name: "分析", tag: "与用户需要合成", icon: "analysis", neutral: true },
-  { name: "需求基线", tag: "产出产物清单", icon: "code", neutral: true },
-];
-
-export const REQUIREMENT_GROUPS: readonly RequirementGroup[] = [
-  { id: "human", name: "等待人类", caption: "待基线确认 / 验收待定", color: "#f7bf65" },
-  { id: "ai", name: "AI 执行中", caption: "研发中 / 交付中 / 部署中", color: "#47d7ff" },
-  { id: "milestone", name: "结果里程碑", caption: "已验证 / 已交付 / 已部署 / 上线确认", color: "#52e0ad" },
-  { id: "abnormal", name: "异常", caption: "暂停 / 返回待处理 / 已驳回", color: "#f87171" },
-  { id: "terminal", name: "终态", caption: "已终止", color: "#64748b" },
-];
-
-const PHASE_META: Record<
-  PhaseId,
-  { label: string; detail: string; icon: PhaseIcon; color: string }
-> = {
-  discovery: { label: "需求", detail: "等待人类 / 需求池", icon: "check", color: "#52e0ad" },
-  development: { label: "研发", detail: "AI 执行中", icon: "code", color: "#47d7ff" },
-  release: { label: "上线", detail: "结果里程碑", icon: "launch", color: "#f7bf65" },
-  archive: { label: "归档", detail: "异常 / 终态", icon: "report", color: "#a78bfa" },
-};
-
-/** Requirements grouped in the mockup's fixed order, skipping empty groups. */
-export function getGroupedRequirements(
-  requirements: readonly Requirement[],
-  groups: readonly RequirementGroup[] = REQUIREMENT_GROUPS,
-): { group: RequirementGroup; rows: Requirement[] }[] {
-  return groups
-    .map((group) => ({ group, rows: requirements.filter((row) => row.group === group.id) }))
-    .filter((entry) => entry.rows.length > 0);
-}
-
-/** Number of requirements in a group, used by the list header count. */
-export function countRequirements(
-  group: RequirementGroupId,
-  requirements: readonly Requirement[],
-): number {
-  return requirements.filter((row) => row.group === group).length;
 }
 
 const BUILTIN_STATUS_CATEGORY: Record<string, IssueStatusCategory> = {
@@ -328,62 +253,4 @@ export function requirementFromIssue(
   };
   if (issue.project_id) row.projectId = issue.project_id;
   return row;
-}
-
-/** Explicit human todos across the loaded requirements, in row order. */
-export function getRequirementTodos(requirements: readonly Requirement[]): RequirementTodoEntry[] {
-  const entries: RequirementTodoEntry[] = [];
-  for (const requirement of requirements) {
-    requirement.todos.forEach((todo, index) => {
-      entries.push({ key: `${requirement.id}:${todo.kind}:${index}`, requirement, todo });
-    });
-  }
-  return entries;
-}
-
-/** The four-phase track, counting each phase from the loaded requirements. */
-export function buildDeliveryPhases(requirements: readonly Requirement[]): DeliveryPhase[] {
-  const countOf = (...groups: RequirementGroupId[]) =>
-    groups.reduce((total, group) => total + countRequirements(group, requirements), 0);
-  const phases: { id: PhaseId; count: number }[] = [
-    { id: "discovery", count: countOf("human") },
-    { id: "development", count: countOf("ai") },
-    { id: "release", count: countOf("milestone") },
-    { id: "archive", count: countOf("abnormal", "terminal") },
-  ];
-  return phases.map(({ id, count }) => {
-    const meta = PHASE_META[id];
-    return {
-      id,
-      label: meta.label,
-      detail: meta.detail,
-      count: count > 0 ? String(count) : "—",
-      icon: meta.icon,
-      color: meta.color,
-      active: id === "discovery",
-    };
-  });
-}
-
-export interface MikaRuntimeCandidate {
-  id: string;
-  status?: string;
-  provider?: string;
-}
-
-/**
- * The runtime Mika bootstraps on when a requirement chat starts: an online
- * runtime first, skipping the cloud provider the product keeps off agents.
- */
-export function pickDefaultMikaRuntime(
-  runtimes: readonly MikaRuntimeCandidate[],
-): string | null {
-  const usable = runtimes.filter((runtime) => runtime.provider !== "qoder_cloud");
-  const online = usable.find((runtime) => runtime.status === "online");
-  return online?.id ?? usable[0]?.id ?? null;
-}
-
-/** Resolve the `?tab` query value to a known console tab. */
-export function tabFromParam(value: string | null | undefined): DeliveryTab {
-  return value === "requirements" ? "requirements" : "overview";
 }

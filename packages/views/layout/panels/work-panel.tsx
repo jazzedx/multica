@@ -19,8 +19,7 @@ import { inboxTabFromParam } from "../../inbox/components/inbox-view";
 import { IssueContextMenuProvider } from "../../issues/actions";
 import { useIssueViewActions } from "../../issue-views/use-view-actions";
 import { useT } from "../../i18n";
-import { Network } from "@multica/ui/icons";
-import { PanelBody, PanelHeader, PanelLink, PanelList, isPathWithin } from "../panel-nav";
+import { PanelBody, PanelHeader, isPathWithin } from "../panel-nav";
 import { INBOX_LIST, InboxSection, useInboxSectionRows } from "./inbox-section";
 import { PinnedSection, usePanelPins } from "./pinned-section";
 import { useKeptActiveItem } from "./sidebar-tree";
@@ -256,31 +255,6 @@ export function WorkPanel() {
               litSource={litSource}
               actions={viewActions}
             />
-          )}
-
-          {wsId && (
-            <PanelList className="mt-5">
-              <PanelLink
-                href={p.delivery()}
-                label="交付控制台"
-                active={isPathWithin(pathname, p.delivery())}
-                icon={<Network className="size-4" />}
-              />
-              <PanelLink
-                href={p.delivery()}
-                label="概览"
-                active={isPathWithin(pathname, p.delivery()) && searchParams.get("tab") !== "requirements"}
-                icon={<span className="size-4" aria-hidden />}
-                className="text-caption"
-              />
-              <PanelLink
-                href={`${p.delivery()}?tab=requirements`}
-                label="需求管理"
-                active={isPathWithin(pathname, p.delivery()) && searchParams.get("tab") === "requirements"}
-                icon={<span className="size-4" aria-hidden />}
-                className="text-caption"
-              />
-            </PanelList>
           )}
 
           {wsId && (
