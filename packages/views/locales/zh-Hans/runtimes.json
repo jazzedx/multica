@@ -1,7 +1,7 @@
 {
   "machine_kind": {
     "settings_link": "服务账号与守护进程登录",
-    "settings_link_hint": "在设置 > 自托管云端中管理",
+    "settings_link_hint": "在\"设置 → 自托管云端\"中管理",
     "kind_label": "类型",
     "labels_label": "标签",
     "personal": "个人电脑",

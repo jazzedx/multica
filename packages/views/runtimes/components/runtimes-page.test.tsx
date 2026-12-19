@@ -261,7 +261,7 @@ describe("RuntimesPage", () => {
     expect(screen.getByText("gpu")).toBeInTheDocument();
   });
 
-  describe("link to Settings > Self-hosted cloud", () => {
+  describe("link to Settings → Self-hosted cloud", () => {
     const selfHostedRuntime = () =>
       makeRuntime({
         id: "rt-hosted",
@@ -277,15 +277,15 @@ describe("RuntimesPage", () => {
       async (role) => {
         renderPage({ runtimes: [makeRuntime(), selfHostedRuntime()], role });
         const link = screen.getByRole("link", { name: /Service account & daemon login/ });
-        expect(link).toHaveAttribute("href", "/settings?tab=self-hosted");
+        expect(link).toHaveAttribute("href", "/settings?tab=self-hosted&section=service-account");
 
         await userEvent.setup().click(screen.getByRole("button", { name: "Add runtime" }));
         const menu = await screen.findByRole("menu");
         const item = within(menu)
           .getAllByRole("menuitem")
           .find((el) => el.textContent?.includes("Service account & daemon login"));
-        expect(item).toHaveAttribute("href", "/settings?tab=self-hosted");
-        expect(item).toHaveTextContent("Managed in Settings > Self-hosted cloud");
+        expect(item).toHaveAttribute("href", "/settings?tab=self-hosted&section=service-account");
+        expect(item).toHaveTextContent("Managed in Settings → Self-hosted cloud");
       },
     );
 
