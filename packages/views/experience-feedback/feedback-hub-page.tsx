@@ -420,8 +420,8 @@ export function FeedbackHubPage() {
     return (
       <CollectionPageState
         icon={MessageSquare}
-        title="体验反馈"
-        description="当前环境未开启 experience_feedback_v1。"
+        title={t(($) => $.feedback_board.hub)}
+        description={t(($) => $.feedback_board.not_enabled)}
       />
     );
   }
@@ -548,8 +548,8 @@ export function FeedbackHubPage() {
         {listQuery.isError && !list ? (
           <CollectionPageState
             icon={TriangleAlert}
-            title="体验反馈"
-            description="列表加载失败"
+            title={t(($) => $.feedback_board.hub)}
+            description={t(($) => $.feedback_board.load_failed)}
             tone="destructive"
             actions={
               <>

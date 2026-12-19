@@ -14,7 +14,8 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
   useCurrentMember: () => member,
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
-vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
+const flag = vi.hoisted(() => ({ on: true }));
+vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => flag.on }));
 const nav = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   replaceSearch: undefined as undefined | ((next: URLSearchParams) => void),
@@ -113,6 +114,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   nav.searchParams = new URLSearchParams();
   nav.replaceSearch = undefined;
+  flag.on = true;
 });
 
 function renderHub(
@@ -296,6 +298,14 @@ describe("Feedback hub list errors", () => {
     expect(screen.getByLabelText("搜索标题")).toBeInTheDocument();
     expect(screen.getByText("Total 40")).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("says the hub is off in plain words, without the flag key", () => {
+    flag.on = false;
+    renderHub("member");
+    const alert = screen.getByRole("alert");
+    expect(alert).toHaveTextContent("此服务器未开启体验反馈。");
+    expect(alert.textContent).not.toContain("experience_feedback");
   });
 
   it("shows the error inside the table with a way out of the filters", async () => {
