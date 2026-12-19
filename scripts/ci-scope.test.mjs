@@ -149,6 +149,12 @@ function productionNeeds(gate, outputs) {
   }));
 }
 
+test("push filtering has the previous revision without retaining checkout credentials", () => {
+  const checkout = jobs.changes.split("      - name: Setup Node.js")[0];
+  assert.match(checkout, /^          fetch-depth: 0$/m);
+  assert.match(checkout, /^          persist-credentials: false$/m);
+});
+
 for (const gate of ["frontend", "backend"]) {
   test(`production ${gate} gate matches every dependency, condition and scope output`, () => {
     const mapping = productionMapping(gate);

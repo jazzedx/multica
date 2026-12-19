@@ -45,6 +45,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6.1.0
         with:
+          # A push can span many commits. Fetch its base before checkout
+          # removes credentials so paths-filter never needs a second login.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Setup Node.js
