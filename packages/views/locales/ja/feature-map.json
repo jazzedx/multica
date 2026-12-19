@@ -58,7 +58,7 @@
     },
     "boards_efficiency": {
       "purpose": "Where tasks pile up, how long they wait, and which need a person to review.",
-      "keywords": "delivery efficiency, task board, collaboration boards, collaboration"
+      "keywords": "delivery efficiency, task board, collaboration boards"
     },
     "boards_missions": {
       "purpose": "See how each parent task breaks into sub-tasks, in what order they run, and which agents work on them.",
@@ -77,19 +77,19 @@
       "keywords": "task timeline, task view, timeline"
     },
     "boards_pipeline": {
-      "purpose": "Commits, merge requests and builds from the connected repositories.",
+      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
       "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
     },
     "boards_code_activity": {
-      "purpose": "Browse the connected repositories and their recent commits and merges.",
+      "purpose": "Commits, contributors and daily activity of each repository. Repositories are connected in Settings → Code repositories.",
       "keywords": "code activity, repositories, repos, git, commits"
     },
     "boards_ops": {
-      "purpose": "Whether the servers registered in this workspace are healthy.",
+      "purpose": "Which servers or services have a problem and what to handle first: alerts and health scores.",
       "keywords": "ops board, operations, monitoring, health"
     },
     "boards_servers": {
-      "purpose": "Browse the servers connected to this workspace and open one for details.",
+      "purpose": "Each server's CPU, memory, disk and services, one by one. Servers are connected in Settings → Server connections.",
       "keywords": "servers, hosts, machines"
     },
     "boards_usage": {
@@ -106,7 +106,7 @@
     },
     "chat_history": {
       "purpose": "Read every member's conversations with agents, filtered by person, time or keyword.",
-      "keywords": "all chat history, chat history, conversations, audit"
+      "keywords": "member chats, all chat history, chat history, conversations, audit"
     },
     "autopilots": {
       "purpose": "Run agents on a schedule or when an outside event arrives.",
@@ -205,7 +205,7 @@
       "keywords": "quick actions"
     },
     "settings_self_hosted": {
-      "purpose": "Add the workspace's own cloud machines and the service account agents run under.",
+      "purpose": "Add the workspace's own cloud machines and set the service account agents run under.",
       "keywords": "self-hosted cloud, service account, daemon, machines"
     },
     "settings_relays": {

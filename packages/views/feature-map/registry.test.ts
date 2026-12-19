@@ -124,9 +124,24 @@ describe("feature registry", () => {
     expect(Object.keys(zhEntries).sort()).toEqual(ids(FEATURE_ENTRIES).sort());
   });
 
+  it("lists each entry's current English and Chinese names among its keywords", () => {
+    const missing: string[] = [];
+    for (const item of FEATURE_ENTRIES) {
+      const keywords = [
+        ...splitFeatureKeywords(enCopy.entries[item.id].keywords),
+        ...splitFeatureKeywords(zhHansCopy.entries[item.id].keywords),
+      ].map((keyword) => keyword.toLowerCase());
+      for (const lng of ["en", "zh-Hans"] as const) {
+        const name = resolve(lng, item.label);
+        if (!keywords.includes(name.toLowerCase())) missing.push(`${item.id} (${lng}): ${name}`);
+      }
+    }
+    expect(missing).toEqual([]);
+  });
+
   it("keeps every legacy name searchable", () => {
     const legacy: Partial<Record<FeatureId, string[]>> = {
-      boards_efficiency: ["任务看板", "Task board", "协作看板"],
+      boards_efficiency: ["任务看板", "Task board", "协作看板", "Collaboration boards"],
       boards_missions: ["主任务", "Parent tasks"],
       boards_agents: ["智能体关系协同", "Agent relationships"],
       boards_squads: ["小队视角", "Squad view"],
@@ -151,6 +166,15 @@ describe("feature registry", () => {
       ].map((keyword) => keyword.toLowerCase());
       for (const name of names) expect(keywords, `${id}: ${name}`).toContain(name.toLowerCase());
     }
+  });
+
+  it("leaves the bare Collaboration section name to the Boards panel section", () => {
+    const keywords = [
+      ...splitFeatureKeywords(enCopy.entries.boards_efficiency.keywords),
+      ...splitFeatureKeywords(zhHansCopy.entries.boards_efficiency.keywords),
+    ].map((keyword) => keyword.toLowerCase());
+    expect(keywords).not.toContain("collaboration");
+    expect(keywords).not.toContain("协作");
   });
 
   it("resolves every href to a workspace route that lights its own entry", () => {
