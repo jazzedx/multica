@@ -86,10 +86,10 @@ test("a return needs a reason, a resubmission needs new evidence, and approval i
     await expect(page.getByText(note, { exact: true })).toBeVisible();
     expect(await api.getIssue(issue.id)).toMatchObject({ status: "done" });
     await page.getByRole("link", { name: "Open issue", exact: true }).click();
-    await expect(page.getByText(/requested changes · Check the last two examples/).first()).toBeVisible({
+    await expect(page.getByText(/sent it back in review · Check the last two examples/).first()).toBeVisible({
       timeout: 15000,
     });
-    await expect(page.getByText("approved the work", { exact: false }).first()).toBeVisible();
+    await expect(page.getByText("approved it in review", { exact: false }).first()).toBeVisible();
     await page.goto("/" + workspace.slug + "/boards?view=workbench&scope=review");
     await expect(button("My reviews 0")).toBeVisible();
     const log = await db.query(
