@@ -16,6 +16,7 @@ import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { AppLink, useNavigation } from "../navigation";
+import { TeachingEmptyState, useWorkspaceAdmin } from "../explain";
 import { Patch } from "./patch";
 import {
   ActivitySummary,
@@ -47,30 +48,61 @@ export function RepositoriesPage() {
   const all = repos.data?.repositories ?? [];
   const id = searchParams.get("repository") || "";
   const selected = id ? all.filter((r) => r.id === id) : all;
+  // Nothing connected yet: teach what the page shows instead of a dashboard
+  // of empty panels.
+  const firstRun = repos.data?.repositories.length === 0;
   return (
     <ResourcePage
       title={t("repositories")}
+      intro="boards_code_activity"
       actions={
-        <>
-          <select
-            className={selectClass}
-            aria-label={t("repository")}
-            value={id}
-            onChange={(e) => update({ repository: e.target.value || null })}
-          >
-            <option value="">{t("all_repos")}</option>
-            {all.map((r) => (
-              <option key={r.id} value={r.id}>
-                {r.name}
-              </option>
-            ))}
-          </select>
-          <RangePicker />
-        </>
+        firstRun ? null : (
+          <>
+            <select
+              className={selectClass}
+              aria-label={t("repository")}
+              value={id}
+              onChange={(e) => update({ repository: e.target.value || null })}
+            >
+              <option value="">{t("all_repos")}</option>
+              {all.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </select>
+            <RangePicker />
+          </>
+        )
       }
     >
-      <RepositoryDashboard repositories={selected} origin="list" list={repos} />
+      {firstRun ? (
+        <NoRepositoriesState />
+      ) : (
+        <RepositoryDashboard repositories={selected} origin="list" list={repos} />
+      )}
     </ResourcePage>
+  );
+}
+
+function NoRepositoriesState() {
+  const paths = useWorkspacePaths();
+  const t = useResourceText();
+  return (
+    <TeachingEmptyState
+      icon={FolderGit2}
+      title={t("empty_repos_title")}
+      description={t("empty_repos_desc")}
+      adminAction={
+        <AppLink
+          href={`${paths.settings()}?tab=code&section=repositories`}
+          className={buttonVariants({ size: "sm" })}
+        >
+          {t("empty_repos_action")}
+        </AppLink>
+      }
+      memberNote={t("empty_repos_member")}
+    />
   );
 }
 
@@ -168,14 +200,22 @@ function RepositoryDashboard({
       }
     />
   );
-  const settingsLink = (noRepos || unavailableRepo) && (
-    <AppLink
-      href={`${paths.settings()}?tab=code&section=repositories`}
-      className={buttonVariants({ variant: "outline", size: "sm" })}
-    >
-      {t("code_settings")}
-    </AppLink>
-  );
+  // The code settings tab is read-only for members, so only admins get the
+  // link; a member is told whom to ask instead.
+  const admin = useWorkspaceAdmin();
+  const settingsLink =
+    !(noRepos || unavailableRepo) ? null : admin ? (
+      <AppLink
+        href={`${paths.settings()}?tab=code&section=repositories`}
+        className={buttonVariants({ variant: "outline", size: "sm" })}
+      >
+        {t("code_settings")}
+      </AppLink>
+    ) : admin === false ? (
+      <p className="text-label text-muted-foreground">
+        {t(noRepos ? "empty_repos_member" : "unavailable_repo_member")}
+      </p>
+    ) : null;
   const summariesById = new Map(
     ready.map((r, i) => [r.id, { data: summaries[i], query: timeline[i]! }]),
   );

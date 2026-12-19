@@ -2842,6 +2842,15 @@
     "quick_setup_title": "用戶端快速設定"
   },
   "resources": {
+    "empty_repos_title": "No repositories connected yet",
+    "empty_repos_desc": "Once repositories are connected, this page shows their commits, merges, contributors and daily activity for the period you pick.",
+    "empty_repos_action": "Connect repositories",
+    "empty_repos_member": "Ask a workspace owner or admin to connect repositories in Settings.",
+    "empty_servers_title": "No servers connected yet",
+    "empty_servers_desc": "Once servers are connected, this page shows each server's CPU, memory, storage and service health. The ops board reads the same data.",
+    "empty_servers_action": "Add a server connection",
+    "empty_servers_member": "Ask a workspace owner or admin to add a server connection in Settings.",
+    "unavailable_repo_member": "Ask a workspace owner or admin to finish setting up this repository in Settings.",
     "activity_trend": "活動趨勢",
     "commit_count": "提交次數",
     "commit_lines_added": "提交新增行數",
@@ -2918,7 +2927,6 @@
     "unavailable": "無法使用",
     "stale": "取樣已過期",
     "manage_connections": "管理連線",
-    "no_servers": "此工作區尚未設定伺服器連線。",
     "avg_cpu": "平均 CPU 使用率",
     "avg_memory": "平均記憶體使用率",
     "avg_disk": "平均儲存空間使用率",

@@ -2865,6 +2865,15 @@
     "quick_setup_title": "Configuração rápida por cliente"
   },
   "resources": {
+    "empty_repos_title": "No repositories connected yet",
+    "empty_repos_desc": "Once repositories are connected, this page shows their commits, merges, contributors and daily activity for the period you pick.",
+    "empty_repos_action": "Connect repositories",
+    "empty_repos_member": "Ask a workspace owner or admin to connect repositories in Settings.",
+    "empty_servers_title": "No servers connected yet",
+    "empty_servers_desc": "Once servers are connected, this page shows each server's CPU, memory, storage and service health. The ops board reads the same data.",
+    "empty_servers_action": "Add a server connection",
+    "empty_servers_member": "Ask a workspace owner or admin to add a server connection in Settings.",
+    "unavailable_repo_member": "Ask a workspace owner or admin to finish setting up this repository in Settings.",
     "trend_line": "Tendência",
     "activity_trend": "Tendência de atividade",
     "commit_count": "Total de commits",
@@ -2941,7 +2950,6 @@
     "unavailable": "Indisponível",
     "stale": "Amostra desatualizada",
     "manage_connections": "Gerenciar conexões",
-    "no_servers": "Nenhum servidor conectado a este espaço.",
     "avg_cpu": "Uso médio de CPU",
     "avg_memory": "Uso médio de memória",
     "avg_disk": "Uso médio de armazenamento",

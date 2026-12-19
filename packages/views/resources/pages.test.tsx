@@ -1,12 +1,17 @@
 import { useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
-import { describe, it, expect, vi } from "vitest";
+import { afterEach, describe, it, expect, vi } from "vitest";
 import { api } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
+import settingsEn from "../locales/en/settings.json";
 import { NavigationProvider } from "../navigation";
-import { RepositoriesPage, RepositoryActivityPage } from "./repositories";
-import { ServerDetailPage } from "./servers";
+import {
+  RepositoriesPage,
+  RepositoryActivityPage,
+  RepositoryDetailPage,
+} from "./repositories";
+import { ServerDetailPage, ServersPage } from "./servers";
 vi.mock("@multica/core/api", () => ({
   api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
 }));
@@ -231,5 +236,136 @@ describe("workspace resource details", () => {
     expect(screen.getByText("No listening ports found.")).toBeInTheDocument();
     expect(screen.queryByText("Retained")).not.toBeInTheDocument();
     expect(screen.queryByText("No services found.")).not.toBeInTheDocument();
+  });
+});
+describe("first run of the resource list pages", () => {
+  afterEach(() => {
+    access.role = "member";
+  });
+  const noRepositories = () =>
+    vi.spyOn(api, "request").mockImplementation(async (path) =>
+      path.endsWith("/repository-activity") ? { repositories: [] } : [],
+    );
+  const noServers = () =>
+    vi.spyOn(api, "request").mockImplementation(async () => []);
+
+  it("introduces Code activity with its registry purpose under the header", async () => {
+    noRepositories();
+    renderWithI18n(
+      <Page url="/acme/repositories">
+        <RepositoriesPage />
+      </Page>,
+    );
+    const intro = document.querySelector('[data-slot="page-intro"]');
+    expect(intro).toHaveAttribute("data-feature", "boards_code_activity");
+    expect(intro?.textContent).toBeTruthy();
+    expect(intro).toHaveAttribute("title", intro?.textContent ?? "");
+    await screen.findByText("No repositories connected yet");
+  });
+
+  it.each(["owner", "admin"])("sends an %s to Settings > Code", async (role) => {
+    access.role = role;
+    noRepositories();
+    renderWithI18n(
+      <Page url="/acme/repositories">
+        <RepositoriesPage />
+      </Page>,
+    );
+    const action = await screen.findByRole("link", { name: "Connect repositories" });
+    expect(action).toHaveAttribute("href", "/acme/settings?tab=code&section=repositories");
+    expect(screen.queryByText(/Ask a workspace owner or admin/)).toBeNull();
+    // No pickers for a page with nothing to pick.
+    expect(screen.queryByRole("combobox", { name: "Repository" })).toBeNull();
+  });
+
+  it("tells a member whom to ask instead of linking a settings tab", async () => {
+    noRepositories();
+    renderWithI18n(
+      <Page url="/acme/repositories">
+        <RepositoriesPage />
+      </Page>,
+    );
+    expect(
+      await screen.findByText(
+        "Ask a workspace owner or admin to connect repositories in Settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Connect repositories" })).toBeNull();
+  });
+
+  it("sends an admin to Settings > Server connections", async () => {
+    access.role = "admin";
+    noServers();
+    renderWithI18n(
+      <Page url="/acme/servers">
+        <ServersPage />
+      </Page>,
+    );
+    expect(document.querySelector('[data-slot="page-intro"]')).toHaveAttribute(
+      "data-feature",
+      "boards_servers",
+    );
+    const action = await screen.findByRole("link", { name: "Add a server connection" });
+    expect(action).toHaveAttribute("href", "/acme/settings?tab=servers");
+    expect(screen.getByText("No servers connected yet")).toBeInTheDocument();
+  });
+
+  it("tells a member whom to ask about servers", async () => {
+    noServers();
+    renderWithI18n(
+      <Page url="/acme/servers">
+        <ServersPage />
+      </Page>,
+    );
+    expect(
+      await screen.findByText(
+        "Ask a workspace owner or admin to add a server connection in Settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link")).toBeNull();
+  });
+});
+
+describe("a repository that is connected but not ready", () => {
+  afterEach(() => {
+    access.role = "member";
+  });
+  const unconfigured = () =>
+    vi.spyOn(api, "request").mockImplementation(async (path) =>
+      path.endsWith("/repository-activity")
+        ? {
+            repositories: [
+              { id: "repo", name: "alpha", status: "unconfigured", provider: "gitea" },
+            ],
+          }
+        : [],
+    );
+
+  it("tells a member whom to ask to finish its setup", async () => {
+    unconfigured();
+    renderWithI18n(
+      <Page url="/acme/repositories/repo">
+        <RepositoryDetailPage repositoryId="repo" />
+      </Page>,
+    );
+    expect(
+      await screen.findByText(
+        "Ask a workspace owner or admin to finish setting up this repository in Settings.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: settingsEn.resources.code_settings })).toBeNull();
+  });
+
+  it("gives an admin the code settings link instead", async () => {
+    access.role = "admin";
+    unconfigured();
+    renderWithI18n(
+      <Page url="/acme/repositories/repo">
+        <RepositoryDetailPage repositoryId="repo" />
+      </Page>,
+    );
+    const link = await screen.findByRole("link", { name: settingsEn.resources.code_settings });
+    expect(link).toHaveAttribute("href", "/acme/settings?tab=code&section=repositories");
+    expect(screen.queryByText(settingsEn.resources.unavailable_repo_member)).toBeNull();
   });
 });

@@ -15,6 +15,8 @@ import { AppLink, useNavigation } from "../navigation";
 import { useT } from "../i18n";
 import type settings from "../locales/en/settings.json";
 import { useRestoredScrollRef } from "../platform/scroll-restoration";
+import type { FeatureId } from "../feature-map/registry";
+import { PageIntro } from "../explain";
 
 export function useResourceText() {
   const { t } = useT("settings");
@@ -31,9 +33,12 @@ export function ResourcePage({
   actions,
   children,
   back,
+  intro,
 }: {
   title: string;
   breadcrumb?: string;
+  /** Feature whose one-line purpose sits under the header (list pages only). */
+  intro?: FeatureId;
   actions?: ReactNode;
   children: ReactNode;
   back?: { href: string; label: string };
@@ -47,6 +52,7 @@ export function ResourcePage({
           {breadcrumb || title}
         </span>
       </PageHeader>
+      {intro ? <PageIntro feature={intro} /> : null}
       <main
         className="min-h-0 flex-1 overflow-auto"
         ref={scrollRef}

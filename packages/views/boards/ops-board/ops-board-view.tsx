@@ -4,8 +4,10 @@ import { useBoardClock } from "../use-board-clock";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Server } from "@multica/ui/icons";
-import { Button } from "@multica/ui/components/ui/button";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { useT } from "../../i18n";
+import { TeachingEmptyState } from "../../explain";
 import { CollectionPageState } from "../../layout/collection-page";
 import { AppLink } from "../../navigation";
 import { useBoardsT } from "../i18n";
@@ -28,6 +30,7 @@ export function OpsBoardView({
   onHeaderSync?: (state: BoardHeaderSyncState | null) => void;
 }) {
   const { t } = useBoardsT();
+  const { t: tSettings } = useT("settings");
   const paths = useWorkspacePaths();
   const board = useOpsBoard();
   const { refetch } = board;
@@ -108,15 +111,19 @@ export function OpsBoardView({
 
   if (board.total === 0) {
     return (
-      <CollectionPageState
+      <TeachingEmptyState
         icon={Server}
         title={t(($) => $.ops.empty_title)}
         description={t(($) => $.ops.empty_description)}
-        actions={
-          <Button variant="outline" size="sm" nativeButton={false} render={<AppLink href={paths.servers()} />}>
-            {t(($) => $.ops.empty_action)}
-          </Button>
+        adminAction={
+          <AppLink
+            className={buttonVariants({ size: "sm" })}
+            href={`${paths.settings()}?tab=servers`}
+          >
+            {tSettings(($) => $.resources.empty_servers_action)}
+          </AppLink>
         }
+        memberNote={tSettings(($) => $.resources.empty_servers_member)}
       />
     );
   }

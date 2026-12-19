@@ -2842,6 +2842,15 @@
     "quick_setup_title": "客户端快捷配置"
   },
   "resources": {
+    "empty_repos_title": "还没有连接代码仓库",
+    "empty_repos_desc": "连接代码仓库后，这里会按所选时段显示各代码仓的提交、合并、贡献者和每日活动。",
+    "empty_repos_action": "连接代码仓库",
+    "empty_repos_member": "请联系工作区所有者或管理员在设置中连接代码仓库。",
+    "empty_servers_title": "还没有接入服务器",
+    "empty_servers_desc": "接入服务器后，这里会显示每台服务器的 CPU、内存、存储和服务健康状况，运维看板也读取这些数据。",
+    "empty_servers_action": "添加服务器连接",
+    "empty_servers_member": "请联系工作区所有者或管理员在设置中添加服务器连接。",
+    "unavailable_repo_member": "请联系工作区所有者或管理员在设置中完成这个代码仓的配置。",
     "activity_trend": "活动趋势",
     "commit_count": "提交次数",
     "commit_lines_added": "提交增加行数",
@@ -2918,7 +2927,6 @@
     "unavailable": "不可用",
     "stale": "采样已过期",
     "manage_connections": "管理连接",
-    "no_servers": "此工作区尚未配置服务器连接。",
     "avg_cpu": "平均 CPU 使用率",
     "avg_memory": "平均内存使用率",
     "avg_disk": "平均存储使用率",

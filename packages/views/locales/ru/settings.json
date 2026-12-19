@@ -2911,6 +2911,15 @@
     "quick_setup_title": "Быстрая настройка клиента"
   },
   "resources": {
+    "empty_repos_title": "No repositories connected yet",
+    "empty_repos_desc": "Once repositories are connected, this page shows their commits, merges, contributors and daily activity for the period you pick.",
+    "empty_repos_action": "Connect repositories",
+    "empty_repos_member": "Ask a workspace owner or admin to connect repositories in Settings.",
+    "empty_servers_title": "No servers connected yet",
+    "empty_servers_desc": "Once servers are connected, this page shows each server's CPU, memory, storage and service health. The ops board reads the same data.",
+    "empty_servers_action": "Add a server connection",
+    "empty_servers_member": "Ask a workspace owner or admin to add a server connection in Settings.",
+    "unavailable_repo_member": "Ask a workspace owner or admin to finish setting up this repository in Settings.",
     "trend_line": "Динамика",
     "activity_trend": "Динамика активности",
     "commit_count": "Число коммитов",
@@ -2987,7 +2996,6 @@
     "unavailable": "Недоступно",
     "stale": "Устаревший замер",
     "manage_connections": "Управление подключениями",
-    "no_servers": "В рабочей области нет подключённых серверов.",
     "avg_cpu": "Средняя загрузка ЦП",
     "avg_memory": "Средняя загрузка памяти",
     "avg_disk": "Средняя загрузка дисков",

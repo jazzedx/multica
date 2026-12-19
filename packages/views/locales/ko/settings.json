@@ -2842,6 +2842,15 @@
     "quick_setup_title": "클라이언트 빠른 설정"
   },
   "resources": {
+    "empty_repos_title": "No repositories connected yet",
+    "empty_repos_desc": "Once repositories are connected, this page shows their commits, merges, contributors and daily activity for the period you pick.",
+    "empty_repos_action": "Connect repositories",
+    "empty_repos_member": "Ask a workspace owner or admin to connect repositories in Settings.",
+    "empty_servers_title": "No servers connected yet",
+    "empty_servers_desc": "Once servers are connected, this page shows each server's CPU, memory, storage and service health. The ops board reads the same data.",
+    "empty_servers_action": "Add a server connection",
+    "empty_servers_member": "Ask a workspace owner or admin to add a server connection in Settings.",
+    "unavailable_repo_member": "Ask a workspace owner or admin to finish setting up this repository in Settings.",
     "trend_line": "추세선",
     "activity_trend": "활동 추이",
     "commit_count": "커밋 횟수",
@@ -2918,7 +2927,6 @@
     "unavailable": "사용 불가",
     "stale": "오래된 샘플",
     "manage_connections": "연결 관리",
-    "no_servers": "연결된 서버가 없습니다.",
     "avg_cpu": "평균 CPU 사용률",
     "avg_memory": "평균 메모리 사용률",
     "avg_disk": "평균 저장 공간 사용률",

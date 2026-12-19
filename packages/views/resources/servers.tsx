@@ -35,6 +35,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { RelayRouteName } from "../settings/components/relay-access";
 import { AppLink } from "../navigation";
+import { TeachingEmptyState } from "../explain";
 import {
   panel,
   QueryState,
@@ -156,11 +157,13 @@ export function ServersPage() {
   );
   const services = sampledServices.flatMap((s) => s.services);
   const hasServices = sampledServices.length > 0;
+  const firstRun = list.data?.length === 0;
   return (
     <ResourcePage
       title={t("servers")}
+      intro="boards_servers"
       actions={
-        manage && (
+        manage && !firstRun && (
           <AppLink
             className={buttonVariants({ variant: "outline", size: "sm" })}
             href={`${paths.settings()}?tab=servers`}
@@ -170,76 +173,92 @@ export function ServersPage() {
         )
       }
     >
-      <QueryState
-        loading={list.isPending}
-        error={list.error}
-        retry={list.refetch}
-        empty={servers.length ? undefined : t("no_servers")}
-      >
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <Metric
-            title={t("avg_cpu")}
-            icon={Cpu}
-            value={percent(cpu)}
-            usage={cpu}
-          />
-          <Metric
-            title={t("avg_memory")}
-            icon={Layers}
-            value={percent(mem)}
-            usage={mem}
-          />
-          <Metric
-            title={t("avg_disk")}
-            icon={HardDrive}
-            value={percent(disk)}
-            usage={disk}
-          />
-          <Metric
-            title={t("healthy_services")}
-            icon={Activity}
-            value={
-              hasServices
-                ? `${services.filter((s) => s.health === "healthy").length}/${services.length}`
-                : "—"
-            }
-          />
-        </div>
-        <Section title={t("hosts")}>
-          <div className={cn(panel, "divide-y overflow-hidden")}>
-            {servers.map((s, i) => {
-              const q = queries[i]!;
-              return (
-                <div key={s.id}>
-                  <AppLink className={rowClass} href={paths.serverDetail(s.id)}>
-                    <Server className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info" />
-                    <div className="min-w-0 flex-1">
-                      <strong className="block truncate text-body">
-                        {s.name}
-                      </strong>
-                      <span className="text-caption text-muted-foreground">
-                        {s.protocol.toUpperCase()} · {s.host}:{s.port}
-                        {manage && <> · <RelayRouteName wsId={ws} relayId={s.relay_id} /></>}
-                      </span>
-                    </div>
-                    {q.data && (
-                      <div className="text-right">
-                        <SampleStatus sample={q.data} />
-                        <div className="text-caption text-muted-foreground">
-                          <Timestamp value={q.data.sampled_at} />
-                        </div>
-                      </div>
-                    )}
-                    {q.isPending && <small>{t("loading")}</small>}
-                    <ChevronRight className="size-4" />
-                  </AppLink>
-                  {q.error && <QueryState error={q.error} retry={q.refetch} />}
-                </div>
-              );
-            })}
+      {firstRun ? (
+        <TeachingEmptyState
+          icon={Server}
+          title={t("empty_servers_title")}
+          description={t("empty_servers_desc")}
+          adminAction={
+            <AppLink
+              className={buttonVariants({ size: "sm" })}
+              href={`${paths.settings()}?tab=servers`}
+            >
+              {t("empty_servers_action")}
+            </AppLink>
+          }
+          memberNote={t("empty_servers_member")}
+        />
+      ) : (
+        <QueryState
+          loading={list.isPending}
+          error={list.error}
+          retry={list.refetch}
+        >
+          <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+            <Metric
+              title={t("avg_cpu")}
+              icon={Cpu}
+              value={percent(cpu)}
+              usage={cpu}
+            />
+            <Metric
+              title={t("avg_memory")}
+              icon={Layers}
+              value={percent(mem)}
+              usage={mem}
+            />
+            <Metric
+              title={t("avg_disk")}
+              icon={HardDrive}
+              value={percent(disk)}
+              usage={disk}
+            />
+            <Metric
+              title={t("healthy_services")}
+              icon={Activity}
+              value={
+                hasServices
+                  ? `${services.filter((s) => s.health === "healthy").length}/${services.length}`
+                  : "—"
+              }
+            />
           </div>
-        </Section>
-      </QueryState>
+          <Section title={t("hosts")}>
+            <div className={cn(panel, "divide-y overflow-hidden")}>
+              {servers.map((s, i) => {
+                const q = queries[i]!;
+                return (
+                  <div key={s.id}>
+                    <AppLink className={rowClass} href={paths.serverDetail(s.id)}>
+                      <Server className="size-8 shrink-0 rounded-md bg-info/10 p-1.5 text-info" />
+                      <div className="min-w-0 flex-1">
+                        <strong className="block truncate text-body">
+                          {s.name}
+                        </strong>
+                        <span className="text-caption text-muted-foreground">
+                          {s.protocol.toUpperCase()} · {s.host}:{s.port}
+                          {manage && <> · <RelayRouteName wsId={ws} relayId={s.relay_id} /></>}
+                        </span>
+                      </div>
+                      {q.data && (
+                        <div className="text-right">
+                          <SampleStatus sample={q.data} />
+                          <div className="text-caption text-muted-foreground">
+                            <Timestamp value={q.data.sampled_at} />
+                          </div>
+                        </div>
+                      )}
+                      {q.isPending && <small>{t("loading")}</small>}
+                      <ChevronRight className="size-4" />
+                    </AppLink>
+                    {q.error && <QueryState error={q.error} retry={q.refetch} />}
+                  </div>
+                );
+              })}
+            </div>
+          </Section>
+        </QueryState>
+      )}
     </ResourcePage>
   );
 }
