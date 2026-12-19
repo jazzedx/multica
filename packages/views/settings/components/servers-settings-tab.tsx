@@ -15,7 +15,7 @@ import {
   type Protocol,
   type ServerConnection,
 } from "@multica/core/resources";
-import { Plus, Server, ShieldCheck } from "@multica/ui/icons";
+import { Plus, Server, ShieldCheck, SquareTerminal } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import {
@@ -37,29 +37,104 @@ import {
   useResourceText,
 } from "../../resources/shared";
 import { useT } from "../../i18n";
+import { CollectionPageState } from "../../layout/collection-page";
 import {
   RelayRouteField,
   RelayRouteName,
   useValidateRelay,
 } from "./relay-access";
-import { SettingsTab } from "./settings-layout";
+import { SettingsReadOnlyNotice, SettingsTab } from "./settings-layout";
 
 export function ServersSettingsTab() {
   const ws = useWorkspaceId();
   const { role, isLoading } = useCurrentMember(ws);
-  const t = useResourceText();
+  const { t } = useT("settings");
   return (
-    <SettingsTab title={t("servers")} scope="workspace">
+    <SettingsTab
+      title={t(($) => $.page.tabs.servers)}
+      description={t(($) => $.server_connections.description)}
+      scope="workspace"
+    >
       {isLoading ? (
         <QueryState loading />
       ) : role === "owner" || role === "admin" ? (
         <ConnectionList key={ws} ws={ws} />
       ) : (
-        <QueryState empty={t("admin_only")} />
+        <>
+          <SettingsReadOnlyNotice wsId={ws} />
+          <ReadOnlyConnectionList key={ws} ws={ws} />
+        </>
       )}
     </SettingsTab>
   );
 }
+
+/**
+ * First-run state of the connection list: what will appear here, then the
+ * first step for an admin or whom a member should ask.
+ */
+function ServerConnectionsEmptyState({
+  canManage,
+  action,
+}: {
+  canManage: boolean;
+  action?: ReactNode;
+}) {
+  const { t } = useT("settings");
+  return (
+    <CollectionPageState
+      icon={SquareTerminal}
+      title={t(($) => $.server_connections.empty_title)}
+      description={t(($) =>
+        canManage
+          ? $.server_connections.empty_admin
+          : $.server_connections.empty_member,
+      )}
+      actions={canManage ? action : undefined}
+      className="rounded-xl border border-surface-border"
+    />
+  );
+}
+/** The connection list as members see it: what exists, without controls. */
+function ReadOnlyConnectionList({ ws }: { ws: string }) {
+  const t = useResourceText();
+  const paths = useWorkspacePaths();
+  const connections = useServers(ws);
+  if (!connections.isPending && !connections.error && !connections.data?.length) {
+    return <ServerConnectionsEmptyState canManage={false} />;
+  }
+  return (
+    <div className="space-y-4">
+      <h2 className="text-title-sm font-semibold">{t("connections")}</h2>
+      <QueryState
+        loading={connections.isPending}
+        error={connections.error}
+        retry={connections.refetch}
+      >
+        <div className={cn(panel, "divide-y")}>
+          {connections.data?.map((s) => (
+            <div key={s.id} className="flex flex-wrap items-center gap-3 p-4">
+              <Server className="size-5 text-muted-foreground" />
+              <div className="min-w-0 flex-1">
+                <h3 className="break-words text-body font-medium">{s.name}</h3>
+                <p className="break-all text-caption text-muted-foreground">
+                  {s.protocol.toUpperCase()} · {s.host}:{s.port}
+                </p>
+              </div>
+              <AppLink
+                className={buttonVariants({ variant: "ghost", size: "xs" })}
+                href={paths.serverDetail(s.id)}
+              >
+                {t("view")}
+              </AppLink>
+            </div>
+          ))}
+        </div>
+      </QueryState>
+    </div>
+  );
+}
+
 function ConnectionList({ ws }: { ws: string }) {
   const t = useResourceText();
   const paths = useWorkspacePaths();
@@ -113,20 +188,29 @@ function ConnectionList({ ws }: { ws: string }) {
       setPending(false);
     }
   };
+  const addButton = (
+    <Button size="sm" onClick={() => setEdit("new")}>
+      <Plus />
+      {t("new_connection")}
+    </Button>
+  );
+  const empty =
+    !connections.isPending && !connections.error && !connections.data?.length;
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-title-sm font-semibold">{t("connections")}</h2>
-        <Button size="sm" onClick={() => setEdit("new")}>
-          <Plus />
-          {t("new_connection")}
-        </Button>
-      </div>
+      {!empty && (
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-title-sm font-semibold">{t("connections")}</h2>
+          {addButton}
+        </div>
+      )}
+      {empty ? (
+        <ServerConnectionsEmptyState canManage action={addButton} />
+      ) : (
       <QueryState
         loading={connections.isPending}
         error={connections.error}
         retry={connections.refetch}
-        empty={!connections.data?.length ? t("no_servers") : undefined}
       >
         <div className={cn(panel, "divide-y")}>
           {connections.data?.map((s) => {
@@ -189,6 +273,7 @@ function ConnectionList({ ws }: { ws: string }) {
           })}
         </div>
       </QueryState>
+      )}
       {edit && (
         <ConnectionForm
           ws={ws}

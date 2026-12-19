@@ -5,7 +5,9 @@ import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, errorCode, type api } from "@multica/core/api";
 import { RelayInUseSchema, type RelayRoute, type WorkspaceRelay } from "@multica/core/workspace";
+import { memberListOptions } from "@multica/core/workspace/queries";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useCurrentMember } from "@multica/core/permissions";
 import {
   workspaceMcpServersOptions,
   workspaceRelayRoutingOptions,
@@ -44,7 +46,9 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@multica/ui/components/ui/dialog";
+import { ArrowLeftRight } from "@multica/ui/icons";
 import { useT } from "../../i18n";
+import { CollectionPageState } from "../../layout/collection-page";
 import { AppLink, useAppOrigin, useNavigation } from "../../navigation";
 import {
   SettingsTab,
@@ -66,7 +70,49 @@ import {
 
 export function RelaysTab() {
   const wsId = useWorkspaceId();
-  return <WorkspaceRelays key={wsId} wsId={wsId} />;
+  const { role, isLoading } = useCurrentMember(wsId);
+  // The relay list is an owner/admin endpoint, so other viewers never ask
+  // for it: they get what relays are and whom to ask, read-only.
+  if (role === "owner" || role === "admin") return <WorkspaceRelays key={wsId} wsId={wsId} />;
+  // No role once loading is over means the member list failed: the viewer may
+  // be an admin, so offer a retry instead of telling them to ask one.
+  if (!isLoading && role === null) return <UnknownRoleRelays wsId={wsId} />;
+  return <MemberRelays wsId={wsId} loading={isLoading} />;
+}
+
+function UnknownRoleRelays({ wsId }: { wsId: string }) {
+  const { t } = useT("settings");
+  const members = useQuery(memberListOptions(wsId));
+  return (
+    <SettingsTab title={t(($) => $.relays.title)} description={t(($) => $.relays.description)} scope="workspace">
+      <div role="alert">
+        {t(($) => $.relays.load_error)}{" "}
+        <Button size="sm" variant="outline" onClick={() => void members.refetch()}>
+          {t(($) => $.relays.retry)}
+        </Button>
+      </div>
+    </SettingsTab>
+  );
+}
+
+/**
+ * Relays for a viewer who cannot manage them. Says nothing about which relays
+ * exist, or whether any do: the list is not theirs to read.
+ */
+function MemberRelays({ wsId, loading }: { wsId: string; loading: boolean }) {
+  const { t } = useT("settings");
+  return (
+    <SettingsTab title={t(($) => $.relays.title)} description={t(($) => $.relays.description)} scope="workspace">
+      {loading ? (
+        <p role="status">{t(($) => $.relays.loading)}</p>
+      ) : (
+        <>
+          <SettingsReadOnlyNotice wsId={wsId} />
+          <p className="text-body text-muted-foreground">{t(($) => $.relays.empty_member)}</p>
+        </>
+      )}
+    </SettingsTab>
+  );
 }
 
 function WorkspaceRelays({ wsId }: { wsId: string }) {
@@ -123,12 +169,15 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
       {t(($) => $.relays.register)}
     </Button>
   );
+  // An empty list offers the button in its empty state instead.
+  const headerAction = site || relays.length === 0 ? undefined : registerButton;
   return (
     <SettingsTab
       title={site?.name ?? t(($) => $.relays.title)}
+      description={site ? undefined : t(($) => $.relays.description)}
       scope="workspace"
       breadcrumb={site && <AppLink className="text-muted-foreground hover:underline" href={listHref}>{t(($) => $.relays.title)}</AppLink>}
-      actions={site ? undefined : registerButton}
+      actions={headerAction}
     >
       {list.data && !list.data.can_manage && (
         <SettingsReadOnlyNotice wsId={wsId} />
@@ -182,13 +231,11 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
         </>
       ) : (
         canManage && (
+          relays.length === 0 ? (
+            <RelaysEmptyState action={registerButton} />
+          ) : (
           <SettingsSection title={t(($) => $.relays.sites)}>
             <SettingsCard>
-              {relays.length === 0 && (
-                <p className="p-4 text-body text-muted-foreground">
-                  {t(($) => $.relays.empty)}
-                </p>
-              )}
               {relays.map((r) => (
                 <SettingsRow
                   key={r.id}
@@ -218,6 +265,7 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
               ))}
             </SettingsCard>
           </SettingsSection>
+          )
         )
       )}
       {canManage && relays.length > 0 && (
@@ -251,6 +299,20 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
         <RegisterDialog wsId={wsId} onClose={() => setRegister(false)} />
       )}
     </SettingsTab>
+  );
+}
+
+/** First-run state of the relay list: what will appear here, then the first step. */
+function RelaysEmptyState({ action }: { action?: React.ReactNode }) {
+  const { t } = useT("settings");
+  return (
+    <CollectionPageState
+      icon={ArrowLeftRight}
+      title={t(($) => $.relays.empty_title)}
+      description={t(($) => $.relays.empty_admin)}
+      actions={action}
+      className="rounded-xl border border-surface-border"
+    />
   );
 }
 

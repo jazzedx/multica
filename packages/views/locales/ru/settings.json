@@ -1,5 +1,15 @@
 {
+  "server_connections": {
+    "description": "Connections to your servers over SSH, Telnet, SFTP or FTP. Agents use them to run commands on a server, and the ops board and Boards → Servers show each server's health.",
+    "empty_title": "No server connections yet",
+    "empty_admin": "Each connection shows up here with its address and protocol, and you can test it from here. Choose Add server connection, enter the server's address and sign-in details, then test it.",
+    "empty_member": "Owners and admins add server connections here; agents use them to sign in to servers. Ask one of them to add a server you need."
+  },
   "relays": {
+    "description": "A relay is a small program on a machine inside your network that can reach internal systems such as GitLab, servers and MCP servers; the workspace reaches those systems through it. You need one only when they can't be reached from the internet.",
+    "empty_title": "No relays yet",
+    "empty_admin": "Registered relays show up here with their status and the services that go through them. To add one, choose Register relay and name it, then run the commands it shows on that machine: install the CLI, run multica relay register and enter the one-time code, and start the relay in the background.",
+    "empty_member": "Relays are managed by owners and admins. If an agent needs an internal system it can't reach from the internet, ask one of them.",
     "routing": "Выбор ретранслятора для сервиса",
     "configure": "Настроить",
     "pinned": "Фиксированный",
@@ -84,7 +94,6 @@
     "register": "Зарегистрировать ретранслятор",
     "sites": "Зарегистрированные ретрансляторы",
     "name": "Название ретранслятора",
-    "empty": "Нет зарегистрированных ретрансляторов",
     "details": "Подробнее",
     "services": "Связанные сервисы",
     "none": "Нет связанных сервисов",

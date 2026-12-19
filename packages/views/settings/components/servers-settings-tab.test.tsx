@@ -97,7 +97,31 @@ describe("server connection settings", () => {
     expect(
       screen.queryByRole("button", { name: "Add server connection" }),
     ).not.toBeInTheDocument();
-    expect(screen.getByText(/Only workspace admins/)).toBeInTheDocument();
+    // Same pattern as the other admin-managed tabs: a read-only notice, then
+    // a member empty state that says whom to ask.
+    expect(screen.getByRole("note")).toHaveTextContent("View only");
+    expect(screen.getByText("No server connections yet")).toBeInTheDocument();
+    expect(screen.getByText(/Ask one of them to add a server you need/)).toBeInTheDocument();
+  });
+  it("lists existing connections read-only for members", () => {
+    state.role = "member";
+    state.editing = true;
+    setup();
+    expect(screen.getByRole("note")).toHaveTextContent("View only");
+    expect(screen.getByText("Build")).toBeInTheDocument();
+    expect(screen.getByText("SSH · host:22")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View" })).toHaveAttribute("href", "/ws/servers/s");
+    expect(screen.queryByText("No server connections yet")).not.toBeInTheDocument();
+    for (const name of ["Add server connection", "Test connection", "Edit", "Revoke"]) {
+      expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
+    }
+  });
+  it("says what the tab is for and teaches the first step on an empty list", () => {
+    setup();
+    expect(screen.getByText(/Agents use them to run commands on a server/)).toBeInTheDocument();
+    expect(screen.getByText("No server connections yet")).toBeInTheDocument();
+    expect(screen.getByText(/enter the server's address and sign-in details/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Add server connection" })).toHaveLength(1);
   });
   it("uses protocol defaults and supports only password authentication on legacy protocols", () => {
     setup();

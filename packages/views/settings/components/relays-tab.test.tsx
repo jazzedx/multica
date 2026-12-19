@@ -9,7 +9,12 @@ import { ApiError, api } from "@multica/core/api";
 import { renderWithI18n } from "../../test/i18n";
 import { RelaysTab } from "./relays-tab";
 
+const viewer = vi.hoisted(() => ({ role: "admin" as string | null }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws1" }));
+vi.mock("@multica/core/permissions", async (original) => ({
+  ...(await original<typeof import("@multica/core/permissions")>()),
+  useCurrentMember: () => ({ userId: "u1", role: viewer.role, member: null, isLoading: false }),
+}));
 vi.mock("@multica/core/api", async (original) => ({
   ...(await original<typeof import("@multica/core/api")>()),
   api: {
@@ -57,6 +62,7 @@ function setup(origin = "https://connected.example.test") {
 }
 beforeEach(() => {
   vi.resetAllMocks();
+  viewer.role = "admin";
   vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
     relays: [site],
     can_manage: true,
@@ -186,14 +192,53 @@ describe("workspace relay settings", () => {
     ).toBeVisible();
   });
 
-  it("hides details and avoids requesting policies when an older API denies management", async () => {
-    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [site], can_manage: false });
+  // The relay list is an owner/admin endpoint: a member's request is refused.
+  it("never asks for the relay list as a member and says whom to ask", async () => {
+    viewer.role = "member";
     setup();
     expect(await screen.findByRole("note")).toBeVisible();
+    expect(screen.getByText(/A relay is a small program on a machine inside your network/)).toBeVisible();
+    expect(screen.getByText(/Relays are managed by owners and admins/)).toBeVisible();
+    // Neither that relays exist nor that none do.
+    expect(screen.queryByText("No relays yet")).toBeNull();
     expect(screen.queryByText("Workshop")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
     expect(screen.queryByRole("button", { name: "Register relay" })).toBeNull();
+    expect(api.listWorkspaceRelays).not.toHaveBeenCalled();
     expect(api.getWorkspaceRelayRouting).not.toHaveBeenCalled();
-    expect(screen.queryByRole("button", { name: /Pause|Resume|Make primary/ })).toBeNull();
+  });
+
+  // No role after loading means the member list failed; the viewer may be an
+  // admin, so the page must not tell them to ask one.
+  it("offers a retry instead of the member explanation when the viewer's role is unknown", async () => {
+    viewer.role = null;
+    vi.mocked(api.listMembers).mockResolvedValue([]);
+    setup();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load relay information.");
+    expect(screen.queryByText(/Relays are managed by owners and admins/)).toBeNull();
+    const calls = vi.mocked(api.listMembers).mock.calls.length;
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(vi.mocked(api.listMembers).mock.calls.length).toBeGreaterThan(calls));
+    expect(api.listWorkspaceRelays).not.toHaveBeenCalled();
+  });
+
+  it("still offers a retry when an admin's relay list fails to load", async () => {
+    vi.mocked(api.listWorkspaceRelays).mockRejectedValue(new ApiError("Server error", 500, "Server error"));
+    setup();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not load relay information.");
+    expect(screen.getByRole("button", { name: "Retry" })).toBeVisible();
+  });
+
+  it("explains relays and teaches the registration step on an empty list", async () => {
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [], can_manage: true });
+    const { user } = setup();
+    expect(await screen.findByText("No relays yet")).toBeVisible();
+    expect(screen.getByText(/A relay is a small program on a machine inside your network/)).toBeVisible();
+    expect(screen.getByText(/run multica relay register and enter the one-time code/)).toBeVisible();
+    const register = screen.getAllByRole("button", { name: "Register relay" });
+    expect(register).toHaveLength(1);
+    await user.click(register[0]!);
+    expect(await screen.findByRole("dialog", { name: "Register relay" })).toBeVisible();
   });
 
   it("confirms a pause, then resumes the same relay from its details", async () => {
@@ -244,7 +289,7 @@ describe("workspace relay settings", () => {
     expect(await dialog.findByRole("alert")).toHaveTextContent("Git connections: 2 · MCP servers: 1 · Servers: 3");
     vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [], can_manage: true });
     await user.click(dialog.getByRole("button", { name: "Delete record" }));
-    expect(await screen.findByText("No relays registered")).toBeVisible();
+    expect(await screen.findByText("No relays yet")).toBeVisible();
     expect(api.deleteWorkspaceRelay).toHaveBeenCalledWith("ws1", site.id);
     expect(api.revokeWorkspaceRelay).not.toHaveBeenCalled();
   });
@@ -263,7 +308,7 @@ describe("workspace relay settings", () => {
     expect(screen.getByRole("link", { name: "Relays", hidden: true })).toHaveAttribute("href", "/acme/settings?tab=relays");
     vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [], can_manage: true });
     reject(new ApiError("Not found", 404, "Not found"));
-    expect(await screen.findByText("No relays registered")).toBeVisible();
+    expect(await screen.findByText("No relays yet")).toBeVisible();
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
