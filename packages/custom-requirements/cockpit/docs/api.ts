@@ -1,5 +1,6 @@
 import { api } from "@multica/core/api";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
+import { requestWorkbenchEndpoint } from "../../workbench-async";
 import {
   ANALYSIS_STAGE_ID,
   parseAnalysisAssistantReply,
@@ -55,7 +56,7 @@ export async function askDocsAssistant(input: {
   const contextLine = input.contextRefs?.length
     ? `\n已挂载上下文：${input.contextRefs.join("、")}`
     : "";
-  const raw = await api.request("/api/workbench/assistant", {
+  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify({
       projectId: input.projectId,
@@ -71,7 +72,7 @@ export async function askWorkshopAssistant(input: {
   projectId: string;
   message: string;
 }): Promise<AssistantReply> {
-  const raw = await api.request("/api/workbench/assistant", {
+  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify({
       projectId: input.projectId,
@@ -87,7 +88,7 @@ export async function askArchitectureAssistant(input: {
   projectId: string;
   message: string;
 }): Promise<AssistantReply> {
-  const raw = await api.request("/api/workbench/assistant", {
+  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify({
       projectId: input.projectId,
@@ -104,7 +105,7 @@ export async function askAnalysisAssistant(input: {
   projectId: string;
   message: string;
 }): Promise<AnalysisAssistantReply> {
-  const raw = await api.request("/api/workbench/assistant", {
+  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify({
       issueId: input.issueId,

@@ -11,29 +11,56 @@ import (
 )
 
 // sequenceModel returns scripted responses in order so one test can drive
-// classifier + capability calls (or a compound request) deterministically.
+// compound capability calls deterministically.
 type sequenceModel struct {
 	enabled   bool
 	responses []string
 	calls     int
 	prompts   []string
 	systems   []string
+	tasks     map[string]TaskState
 }
 
-func (m *sequenceModel) Enabled() bool { return m.enabled }
+func (m *sequenceModel) ResolveAssistant(_ context.Context, _ Actor) (AgentRef, *Unavailable) {
+	if !m.enabled {
+		return AgentRef{}, &Unavailable{Reason: ReasonAssistantUnconfigured}
+	}
+	return AgentRef{}, nil
+}
 
-func (m *sequenceModel) GenerateJSON(_ context.Context, _ string, systemPrompt, userPrompt string, _ float64, _ int64) (string, error) {
+func (m *sequenceModel) EnqueueTask(_ context.Context, req TaskEnqueue) (string, error) {
 	index := m.calls
 	if index >= len(m.responses) {
 		index = len(m.responses) - 1
 	}
 	m.calls++
-	m.prompts = append(m.prompts, userPrompt)
-	m.systems = append(m.systems, systemPrompt)
-	if len(m.responses) == 0 {
-		return "", nil
+	m.prompts = append(m.prompts, req.UserPrompt)
+	m.systems = append(m.systems, req.SystemPrompt)
+	if m.tasks == nil {
+		m.tasks = map[string]TaskState{}
 	}
-	return m.responses[index], nil
+	raw := ""
+	if len(m.responses) > 0 && index >= 0 {
+		raw = m.responses[index]
+	}
+	result, _ := json.Marshal(map[string]string{"output": raw})
+	m.tasks[req.ID] = TaskState{ID: req.ID, Status: "completed", Context: req.Context, Result: result}
+	return req.ID, nil
+}
+
+func (m *sequenceModel) LoadTask(_ context.Context, taskID string) (TaskState, error) {
+	if task, ok := m.tasks[taskID]; ok {
+		return task, nil
+	}
+	return TaskState{}, ErrTaskNotFound
+}
+
+func (m *sequenceModel) CancelTask(_ context.Context, _ Actor, taskID string) error {
+	if task, ok := m.tasks[taskID]; ok {
+		task.Status = "cancelled"
+		m.tasks[taskID] = task
+	}
+	return nil
 }
 
 func TestAssistantExtractDraftsIntentReturnsResultsAndValidatesScope(t *testing.T) {
@@ -47,7 +74,7 @@ func TestAssistantExtractDraftsIntentReturnsResultsAndValidatesScope(t *testing.
 	}
 
 	var out assistantIntentAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId": testProjectID,
 		"intent":    IntentExtractDrafts,
 		"message":   "整理所选素材为知识草稿",
@@ -118,7 +145,7 @@ func TestAssistantExtractDraftsIntentReturnsResultsAndValidatesScope(t *testing.
 		t.Run(tc.name, func(t *testing.T) {
 			freshStore := projectWorkbenchStore(t)
 			freshModel := &fakeModel{enabled: true, raw: `{"entries":[]}`}
-			callAssistant(t, Endpoint{Store: freshStore, Model: freshModel}, tc.body).Want(tc.status)
+			callAssistant(t, Endpoint{Store: freshStore, Runner: freshModel}, tc.body).Want(tc.status)
 			if freshModel.calls != 0 {
 				t.Fatalf("model calls = %d, want none for a rejected request", freshModel.calls)
 			}
@@ -137,7 +164,7 @@ func TestAssistantAutoIntentRoutesDeterministicCompoundSteps(t *testing.T) {
 	}
 
 	var out assistantIntentAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId": testProjectID,
 		"intent":    IntentAuto,
 		"message":   "先整理所选素材，再扫描知识缺口",
@@ -167,56 +194,54 @@ func TestAssistantAutoIntentRoutesDeterministicCompoundSteps(t *testing.T) {
 	}
 }
 
-func TestAssistantAutoIntentUsesClassifierAndDegradesToQuestion(t *testing.T) {
-	t.Run("model classifier routes gap questions", func(t *testing.T) {
+func TestAssistantAutoIntentRoutesWithoutServerModel(t *testing.T) {
+	t.Run("ambiguous message defaults to a project question", func(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &sequenceModel{
 			enabled: true,
 			responses: []string{
-				`{"steps":[{"intent":"gap_questions"}]}`,
-				`{"questions":[{"title":"接口异常如何处理？","content":"补充","gapType":"missing_rule","reason":"未说明","sources":["MAT-001"],"priority":"medium"}]}`,
-			},
-		}
-		var out assistantIntentAvailableReply
-		callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
-			"projectId": testProjectID,
-			"intent":    IntentAuto,
-			"message":   "帮我看看这些访谈没有覆盖的地方",
-		}).Want(http.StatusOK).JSON(&out)
-		if !out.Available || out.Intent != IntentGapQuestions || len(out.Results) != 1 {
-			t.Fatalf("response = %+v, want gap_questions intent from classifier", out)
-		}
-		if out.Results[0].Kind != "gap_questions" || len(out.Results[0].Questions) != 1 {
-			t.Fatalf("results = %+v, want one gap question", out.Results)
-		}
-		if model.calls != 2 {
-			t.Fatalf("model calls = %d, want classifier + gap", model.calls)
-		}
-	})
-
-	t.Run("bad classifier output falls back to a question", func(t *testing.T) {
-		store := projectWorkbenchStore(t)
-		model := &sequenceModel{
-			enabled: true,
-			responses: []string{
-				"not a json plan",
 				`{"reply":"知识库中说明了签收后 7 天内可退款。","grounded":true,"citations":[{"type":"knowledge","id":"BR-001"}],"suggestedQuestions":[]}`,
 			},
 		}
 		var out projectAvailableReply
-		callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
+		callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
 			"projectId": testProjectID,
 			"intent":    IntentAuto,
 			"message":   "随便聊聊",
 		}).Want(http.StatusOK).JSON(&out)
 		if !out.Available || !strings.Contains(out.Reply, "签收后 7 天内可退款") {
-			t.Fatalf("response = %+v, want fallback project question reply", out)
+			t.Fatalf("response = %+v, want project question reply", out)
 		}
 		if len(out.Citations) != 1 || out.Citations[0].ID != "BR-001" {
 			t.Fatalf("citations = %+v, want validated BR-001 citation", out.Citations)
 		}
-		if model.calls != 2 {
-			t.Fatalf("model calls = %d, want classifier + question", model.calls)
+		if model.calls != 1 {
+			t.Fatalf("model calls = %d, want only the question call", model.calls)
+		}
+	})
+
+	t.Run("explicit gap phrasing routes gap questions directly", func(t *testing.T) {
+		store := projectWorkbenchStore(t)
+		model := &sequenceModel{
+			enabled: true,
+			responses: []string{
+				`{"questions":[{"title":"接口异常如何处理？","content":"补充","gapType":"missing_rule","reason":"未说明","sources":["MAT-001"],"priority":"medium"}]}`,
+			},
+		}
+		var out assistantIntentAvailableReply
+		callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
+			"projectId": testProjectID,
+			"intent":    IntentAuto,
+			"message":   "帮我扫描知识缺口",
+		}).Want(http.StatusOK).JSON(&out)
+		if !out.Available || out.Intent != IntentGapQuestions || len(out.Results) != 1 {
+			t.Fatalf("response = %+v, want gap_questions intent", out)
+		}
+		if out.Results[0].Kind != "gap_questions" || len(out.Results[0].Questions) != 1 {
+			t.Fatalf("results = %+v, want one gap question", out.Results)
+		}
+		if model.calls != 1 {
+			t.Fatalf("model calls = %d, want only the gap call", model.calls)
 		}
 	})
 
@@ -229,7 +254,7 @@ func TestAssistantAutoIntentUsesClassifierAndDegradesToQuestion(t *testing.T) {
 			},
 		}
 		var out assistantIntentAvailableReply
-		callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
+		callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
 			"projectId": testProjectID,
 			"intent":    IntentAuto,
 			"message":   "请把这份访谈整理成知识草稿",
@@ -261,7 +286,7 @@ func TestAssistantQuestionContextFiltersMaterialsAndValidatesQuotes(t *testing.T
 	}
 
 	var out projectAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId": testProjectID,
 		"intent":    IntentQuestion,
 		"message":   "客户希望怎样查询订单？",
@@ -284,7 +309,7 @@ func TestAssistantQuestionContextFiltersMaterialsAndValidatesQuotes(t *testing.T
 	// Narrow scope again: only MAT-001 should reach the prompt.
 	model2 := &fakeModel{enabled: true, raw: `{"reply":"回答。","grounded":false,"citations":[],"suggestedQuestions":[]}`}
 	var scoped projectAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model2}, map[string]any{
+	callAssistant(t, Endpoint{Store: store, Runner: model2}, map[string]any{
 		"projectId": testProjectID,
 		"intent":    IntentQuestion,
 		"message":   "未选素材说了什么？",
@@ -323,7 +348,7 @@ func TestAssistantRejectsMalformedContextBeforeReading(t *testing.T) {
 	req := testutil.JSONRequest(http.MethodPost, "/api/workbench/assistant", string(raw))
 	actor := Actor{UserID: mustUUID(t, testUserID), WorkspaceID: mustUUID(t, testWorkspaceID)}
 	testutil.Call(t, func(w http.ResponseWriter, r *http.Request) {
-		Endpoint{Store: store, Model: model}.Reply(w, r, actor)
+		Endpoint{Store: store, Runner: model}.Reply(w, r, actor)
 	}, req).Want(http.StatusBadRequest)
 	if len(store.reads) != 0 || model.calls != 0 {
 		t.Fatalf("reads = %v, model calls = %d, want none for rejected context", store.reads, model.calls)

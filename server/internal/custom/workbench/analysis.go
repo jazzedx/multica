@@ -55,25 +55,25 @@ type analysisKnowledgeFact struct {
 }
 
 type analysisStageDocFact struct {
-	DocID      string
-	Title      string
-	Revision   int64
-	Category   string
-	MatchedBy  string
+	DocID     string
+	Title     string
+	Revision  int64
+	Category  string
+	MatchedBy string
 }
 
 type analysisFacts struct {
-	projectTitle     string
-	issueTitle       string
-	description      string
-	trace            requirementmgmt.SourceTrace
-	decision         requirementmgmt.AnalysisDecision
-	materials        []analysisMaterialFact
-	knowledge        []analysisKnowledgeFact
-	openQuestions    []analysisKnowledgeFact
-	stageDocs        []analysisStageDocFact
-	gaps             []string
-	conversation     []chatTurn
+	projectTitle  string
+	issueTitle    string
+	description   string
+	trace         requirementmgmt.SourceTrace
+	decision      requirementmgmt.AnalysisDecision
+	materials     []analysisMaterialFact
+	knowledge     []analysisKnowledgeFact
+	openQuestions []analysisKnowledgeFact
+	stageDocs     []analysisStageDocFact
+	gaps          []string
+	conversation  []chatTurn
 }
 
 var stageDocMention = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)

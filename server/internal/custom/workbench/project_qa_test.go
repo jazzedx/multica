@@ -37,7 +37,7 @@ func TestProjectReplyReturnsValidatedStructuredFields(t *testing.T) {
 	}`}
 
 	var out projectAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, projectQuestion()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, projectQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -120,7 +120,7 @@ func TestProjectReplyUngroundedAnswerAndFakeGrounding(t *testing.T) {
 			model := &fakeModel{enabled: true, raw: testCase.raw}
 
 			var out projectAvailableReply
-			callAssistant(t, Endpoint{Store: store, Model: model}, projectQuestion()).
+			callAssistant(t, Endpoint{Store: store, Runner: model}, projectQuestion()).
 				Want(http.StatusOK).
 				JSON(&out)
 
@@ -146,7 +146,7 @@ func TestProjectReplyIsBackwardCompatibleWithPlainReplyModelOutput(t *testing.T)
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{enabled: true, raw: `{"reply":"签收后 7 天内可退款。"}`}
 
-	response := callAssistant(t, Endpoint{Store: store, Model: model}, projectQuestion()).
+	response := callAssistant(t, Endpoint{Store: store, Runner: model}, projectQuestion()).
 		Want(http.StatusOK)
 
 	var raw map[string]any
@@ -185,7 +185,7 @@ func TestProjectReplyUnavailableHasNoStructuredAnswer(t *testing.T) {
 			model := &fakeModel{enabled: true, raw: testCase.raw, err: testCase.err}
 
 			var out unavailableReply
-			callAssistant(t, Endpoint{Store: store, Model: model}, projectQuestion()).
+			callAssistant(t, Endpoint{Store: store, Runner: model}, projectQuestion()).
 				Want(http.StatusOK).
 				JSON(&out)
 			if out.Available || strings.TrimSpace(out.Reason) == "" {
