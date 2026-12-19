@@ -116,8 +116,6 @@
   },
   "rail": {
     "boards": "ボード",
-    "repositories": "リポ",
-    "servers": "サーバー",
     "label": "アプリナビゲーション",
     "sheet_description": "ビューとワークスペースを切り替えます。",
     "work": "作業",

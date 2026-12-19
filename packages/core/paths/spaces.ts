@@ -12,8 +12,6 @@ export type AppSpaceId =
   | "docs"
   | "team"
   | "chat"
-  | "repositories"
-  | "servers"
   | "autopilots"
   | "settings";
 
@@ -28,8 +26,6 @@ export const RAIL_SPACES: readonly RailSpaceId[] = [
   "team",
   "chat",
   "autopilots",
-  "repositories",
-  "servers",
 ];
 
 const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
@@ -51,8 +47,10 @@ const SPACE_BY_SEGMENT: Record<string, AppSpaceId> = {
   usage: "team",
   chat: "chat",
   autopilots: "autopilots",
-  repositories: "repositories",
-  servers: "servers",
+  // Code activity and servers are rows of the Boards panel, so their pages
+  // keep it on screen.
+  repositories: "boards",
+  servers: "boards",
   // Feedback is a full-width hub (no Work panel); rail entry is separate from spaces.
   settings: "settings",
 };

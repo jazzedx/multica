@@ -116,8 +116,6 @@
   },
   "rail": {
     "boards": "看板",
-    "repositories": "代码仓",
-    "servers": "服务器",
     "label": "应用导航",
     "sheet_description": "切换视图和工作区。",
     "work": "工作",

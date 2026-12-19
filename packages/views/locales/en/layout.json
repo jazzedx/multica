@@ -118,8 +118,6 @@
   },
   "rail": {
     "boards": "Boards",
-    "repositories": "Repos",
-    "servers": "Servers",
     "label": "App navigation",
     "sheet_description": "Switch views and workspaces.",
     "work": "Work",

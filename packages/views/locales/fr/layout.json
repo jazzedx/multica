@@ -118,8 +118,6 @@
   },
   "rail": {
     "boards": "Tabl.",
-    "repositories": "Dépôts",
-    "servers": "Serv.",
     "label": "Navigation de l'application",
     "sheet_description": "Changer de vue et d'espace de travail.",
     "work": "Travail",

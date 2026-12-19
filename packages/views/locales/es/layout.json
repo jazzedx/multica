@@ -118,8 +118,6 @@
   },
   "rail": {
     "boards": "Tabl.",
-    "repositories": "Repos",
-    "servers": "Serv.",
     "label": "Navegación de la app",
     "sheet_description": "Cambia de vista y de espacio de trabajo.",
     "work": "Trabajo",

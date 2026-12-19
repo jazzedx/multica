@@ -171,14 +171,14 @@ describe("AppRail global actions", () => {
 describe("AppRail order", () => {
   it("lists the spaces in the default order", () => {
     renderRail();
-    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots", "repositories", "servers"]);
+    expect(railOrder()).toEqual(["work", "boards", "docs", "team", "chat", "autopilots"]);
   });
 
   it("follows the saved order", () => {
     const order = ["chat", "work", "boards", "docs", "team", "autopilots"] as const;
     useRailOrderStore.getState().setOrder(order);
     renderRail();
-    expect(railOrder()).toEqual([...order, "repositories", "servers"]);
+    expect(railOrder()).toEqual(order);
   });
 
   // dnd-kit stops the release's click at the document without cancelling
@@ -203,15 +203,18 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/projects/p-1";
     renderRail();
 
-    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots", "/acme/repositories", "/acme/servers"]) {
+    for (const href of ["/acme/issues", "/acme/overview", "/acme/agents", "/acme/chat", "/acme/autopilots"]) {
       expect(link(href)).not.toBeNull();
     }
+    // Code activity and servers are Boards rows, not spaces.
+    expect(link("/acme/repositories")).toBeNull();
+    expect(link("/acme/servers")).toBeNull();
     // Projects belong to the work space, which links to Issues.
     expect(link("/acme/issues")).toHaveAttribute("aria-current", "page");
     expect(link("/acme/agents")).not.toHaveAttribute("aria-current");
   });
 
-  it.each(["/acme/overview", "/acme/boards"])("highlights the same space on %s", (path) => {
+  it.each(["/acme/overview", "/acme/boards", "/acme/repositories/r-1", "/acme/servers"])("highlights the same space on %s", (path) => {
     state.pathname = path;
     renderRail();
     expect(document.querySelector('a[data-space="boards"]')).toHaveAttribute("aria-current", "page");

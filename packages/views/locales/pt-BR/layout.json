@@ -118,8 +118,6 @@
   },
   "rail": {
     "boards": "Quad.",
-    "repositories": "Repos",
-    "servers": "Serv.",
     "label": "Navegação do app",
     "sheet_description": "Alterne entre visualizações e espaços de trabalho.",
     "work": "Tarefas",
