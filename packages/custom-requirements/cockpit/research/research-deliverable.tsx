@@ -46,7 +46,7 @@ import {
   type DeliverableTemplateKey,
   type DeliverableWritebackSuggestion,
 } from "./deliverable-model";
-import { isRevisionConflict, type ProjectKnowledgeBase } from "./model";
+import { isRevisionConflict, materialDisplayName, type ProjectKnowledgeBase } from "./model";
 
 const inputClass =
   "min-h-8 w-full rounded-md border bg-background px-2.5 py-1.5 text-label text-foreground placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:cursor-not-allowed disabled:opacity-50";
@@ -186,6 +186,7 @@ export function ResearchDeliverablePanel({
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
   const [liveDoc, setLiveDoc] = useState<{
     id: string;
     title: string;
@@ -646,12 +647,9 @@ export function ResearchDeliverablePanel({
 
   return (
     <section aria-label={RESEARCH_COPY.deliverable.title} data-research-deliverable className="grid min-h-0 gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.deliverable.title}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.deliverable.hint}</p>
-        </div>
-        <Badge variant="outline">{RESEARCH_COPY.deliverable.existingTitle}</Badge>
+      <div>
+        <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.deliverable.title}</h2>
+        <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.deliverable.hint}</p>
       </div>
 
       {notice ? (
@@ -660,11 +658,17 @@ export function ResearchDeliverablePanel({
         </p>
       ) : null}
 
-      <section aria-label={RESEARCH_COPY.deliverable.existingTitle} className="grid gap-2 rounded-xl border bg-card p-3">
-        <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.existingTitle}</h3>
-        {existingDocs.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.deliverable.existingEmpty}</p>
-        ) : (
+      {existingDocs.length === 0 ? (
+        <p
+          data-deliverable-existing-empty
+          className="flex flex-wrap items-center gap-1.5 rounded-lg border border-dashed bg-muted/20 px-2.5 py-1.5 text-caption text-muted-foreground"
+        >
+          <span className="font-medium text-foreground">{RESEARCH_COPY.deliverable.existingTitle}</span>
+          <span>{RESEARCH_COPY.deliverable.existingEmpty}</span>
+        </p>
+      ) : (
+        <section aria-label={RESEARCH_COPY.deliverable.existingTitle} className="grid gap-2 rounded-xl border bg-card p-3">
+          <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.existingTitle}</h3>
           <ul className="grid gap-1">
             {existingDocs.map((doc) => {
               const meta = doc.versionNote;
@@ -701,8 +705,8 @@ export function ResearchDeliverablePanel({
               );
             })}
           </ul>
-        )}
-      </section>
+        </section>
+      )}
 
       {selectedDocId && liveDoc ? (
         <section aria-label={RESEARCH_COPY.deliverable.detailTitle} className="grid gap-3 rounded-xl border bg-card p-4">
@@ -905,26 +909,37 @@ export function ResearchDeliverablePanel({
         </p>
       ) : (
         <>
-          <div role="tablist" aria-label={RESEARCH_COPY.deliverable.templateLabel} className="flex flex-wrap gap-1.5">
-            {DELIVERABLE_TEMPLATES.map((entry) => (
-              <button
-                key={entry.key}
-                type="button"
-                role="tab"
-                data-deliverable-template={entry.key}
-                aria-selected={entry.key === templateKey}
-                onClick={() => selectTemplate(entry.key)}
-                className={cn(
-                  "rounded-md border px-3 py-1.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
-                  focusRing(),
-                  entry.key === templateKey
-                    ? "border-primary/40 bg-primary/10 font-medium text-primary"
-                    : "bg-card text-muted-foreground hover:bg-muted/40",
-                )}
-              >
-                {entry.label}
-              </button>
-            ))}
+          <div className="grid gap-1">
+            <span className="text-caption font-medium text-muted-foreground">
+              {RESEARCH_COPY.deliverable.templateLabel}
+            </span>
+            <div
+              role="tablist"
+              aria-label={RESEARCH_COPY.deliverable.templateLabel}
+              data-deliverable-template-switch
+              className="inline-flex w-fit max-w-full flex-wrap gap-1 rounded-lg border bg-muted/30 p-1"
+            >
+              {DELIVERABLE_TEMPLATES.map((entry) => (
+                <button
+                  key={entry.key}
+                  type="button"
+                  role="tab"
+                  data-deliverable-template={entry.key}
+                  aria-selected={entry.key === templateKey}
+                  onClick={() => selectTemplate(entry.key)}
+                  className={cn(
+                    "rounded-md border px-3 py-1.5 text-caption transition-colors duration-150 motion-reduce:transition-none",
+                    focusRing(),
+                    entry.key === templateKey
+                      ? "border-primary/50 bg-primary/15 font-semibold text-primary shadow-sm"
+                      : "border-transparent bg-transparent text-muted-foreground hover:bg-background/70",
+                  )}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+            <p className="text-caption text-muted-foreground">{template.description}</p>
           </div>
 
           {step === "params" ? (
@@ -933,11 +948,24 @@ export function ResearchDeliverablePanel({
               onSubmit={submitParams}
               className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2"
             >
-              <div className="sm:col-span-2">
-                <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.paramsTitle}</h3>
-                <p className="mt-0.5 text-caption text-muted-foreground">
-                  {RESEARCH_COPY.deliverable.paramsHint}
-                </p>
+              <div className="sticky top-0 z-10 flex flex-wrap items-start justify-between gap-2 rounded-lg border bg-card/95 p-2.5 shadow-[var(--surface-shadow)] sm:col-span-2">
+                <div className="min-w-0">
+                  <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.paramsTitle}</h3>
+                  <p className="mt-0.5 text-caption text-muted-foreground">
+                    {RESEARCH_COPY.deliverable.paramsHint}
+                  </p>
+                </div>
+                <Button
+                  type="submit"
+                  size="sm"
+                  className="shrink-0"
+                  disabled={busy !== null}
+                  data-deliverable-confirm-params
+                >
+                  {busy === "outline"
+                    ? RESEARCH_COPY.deliverable.outlineGenerating
+                    : RESEARCH_COPY.deliverable.confirmParams}
+                </Button>
               </div>
               <Field id="deliverable-audience" label={RESEARCH_COPY.deliverable.audienceLabel}>
                 <input
@@ -1035,7 +1063,7 @@ export function ResearchDeliverablePanel({
                           <span className="mr-1 font-mono text-caption text-muted-foreground">
                             {material.materialId}
                           </span>
-                          {material.name || material.docTitle}
+                          {materialDisplayName(material)}
                         </span>
                         <span className="shrink-0 text-caption text-muted-foreground">
                           {material.materialType}
@@ -1047,32 +1075,57 @@ export function ResearchDeliverablePanel({
               </fieldset>
 
               <section aria-label={RESEARCH_COPY.deliverable.sourcesTitle} className="grid gap-2 rounded-xl border bg-muted/20 p-3 sm:col-span-2">
-                <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.sourcesTitle}</h3>
-                <SourceList label={RESEARCH_COPY.deliverable.sourceKindMaterial} items={context.materials} />
-                <SourceList label={RESEARCH_COPY.deliverable.sourceKindKnowledge} items={context.knowledge} />
-                <SourceList label={RESEARCH_COPY.deliverable.sourceKindOq} items={context.openQuestions} />
-                {context.gaps.length > 0 ? (
-                  <div className="grid gap-1 rounded-lg border border-primary/30 bg-primary/5 p-2">
-                    <h4 className="text-caption font-medium">{RESEARCH_COPY.deliverable.sourceGapsTitle}</h4>
-                    <ul className="grid gap-0.5">
-                      {context.gaps.map((gap) => (
-                        <li key={gap} data-deliverable-gap={gap} className="break-words text-caption text-muted-foreground">
-                          {gap}
-                        </li>
-                      ))}
-                    </ul>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <h3 className="text-label font-semibold">{RESEARCH_COPY.deliverable.sourcesTitle}</h3>
+                    <p data-deliverable-sources-summary className="text-caption text-muted-foreground">
+                      {RESEARCH_COPY.deliverable.sourcesSummary(
+                        context.materials.length,
+                        context.knowledge.length,
+                        context.openQuestions.length,
+                      )}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    aria-expanded={sourcesOpen}
+                    data-deliverable-sources-toggle
+                    onClick={() => setSourcesOpen((value) => !value)}
+                  >
+                    {sourcesOpen
+                      ? RESEARCH_COPY.deliverable.sourcesCollapse
+                      : RESEARCH_COPY.deliverable.sourcesExpand}
+                  </Button>
+                </div>
+                {sourcesOpen ? (
+                  <div data-deliverable-sources-detail className="grid gap-2">
+                    <SourceList label={RESEARCH_COPY.deliverable.sourceKindMaterial} items={context.materials} />
+                    <SourceList label={RESEARCH_COPY.deliverable.sourceKindKnowledge} items={context.knowledge} />
+                    <SourceList label={RESEARCH_COPY.deliverable.sourceKindOq} items={context.openQuestions} />
                   </div>
                 ) : null}
               </section>
 
+              {context.gaps.length > 0 ? (
+                <section
+                  aria-label={RESEARCH_COPY.deliverable.sourceGapsTitle}
+                  data-deliverable-gaps
+                  className="grid gap-1 rounded-lg border border-primary/30 bg-primary/5 p-2 sm:col-span-2"
+                >
+                  <h4 className="text-caption font-medium">{RESEARCH_COPY.deliverable.sourceGapsTitle}</h4>
+                  <ul className="grid gap-0.5">
+                    {context.gaps.map((gap) => (
+                      <li key={gap} data-deliverable-gap={gap} className="break-words text-caption text-muted-foreground">
+                        {gap}
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+
               {error ? <div className="sm:col-span-2"><ErrorLine>{error}</ErrorLine></div> : null}
-              <div className="sm:col-span-2">
-                <Button type="submit" size="sm" disabled={busy !== null}>
-                  {busy === "outline"
-                    ? RESEARCH_COPY.deliverable.outlineGenerating
-                    : RESEARCH_COPY.deliverable.confirmParams}
-                </Button>
-              </div>
             </form>
           ) : null}
 

@@ -959,7 +959,7 @@ export function SpecStudio({
                           className="flex min-w-0 items-start justify-between gap-1.5 rounded-lg border bg-background px-2 py-1.5"
                         >
                           <div className="min-w-0">
-                            <p className="truncate text-caption font-medium text-foreground">
+                            <p className="break-words text-caption font-medium text-foreground">
                               <span className="mr-1 font-mono text-muted-foreground">
                                 {asset.id}
                               </span>
@@ -1033,7 +1033,7 @@ export function SpecStudio({
                         )}
                       >
                         <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 truncate">{doc.title}</span>
+                        <span className="min-w-0 break-words">{doc.title}</span>
                       </button>
                     </li>
                   ))}
@@ -1070,7 +1070,7 @@ export function SpecStudio({
                         )}
                       >
                         <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                        <span className="min-w-0 truncate">{doc.title}</span>
+                        <span className="min-w-0 break-words">{doc.title}</span>
                       </button>
                     </li>
                   ))}
@@ -1094,7 +1094,7 @@ export function SpecStudio({
                       className="flex min-w-0 items-center gap-1.5 rounded-lg border bg-background px-2 py-1.5 text-caption"
                     >
                       <FileText className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="min-w-0 truncate">{doc.docTitle}</span>
+                      <span className="min-w-0 break-words">{doc.docTitle}</span>
                     </li>
                   ))}
                 </ul>

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { paths } from "@multica/core/paths";
 import { MAX_FILE_SIZE } from "@multica/core/constants/upload";
 import { docCommentsOptions, useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import { useCreateIssue } from "@multica/core/issues";
@@ -86,7 +87,9 @@ import {
   candidateInitialStatus,
   chunkMaterialIds,
   constraintMetaForEntry,
+  deriveMaterialName,
   domainEntries,
+  entryEvidenceQuote,
   entryReviewState,
   entrySourceAnchor,
   evidenceForEntry,
@@ -102,6 +105,7 @@ import {
   knowledgeLinkedToMaterial,
   matchesResearchFilter,
   materialAttachmentHref,
+  materialDisplayName,
   materialDocTitle,
   materialTypeForFile,
   nextKnowledgeId,
@@ -423,6 +427,11 @@ export function ResearchWorkbench({
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const [editing, setEditing] = useState<{ category: KnowledgeBaseCategory; entry?: KnowledgeBaseEntry } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [noticeSheetDoc, setNoticeSheetDoc] = useState<{
+    notice: string;
+    docId: string;
+    docTitle: string;
+  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [draftBusyMaterialId, setDraftBusyMaterialId] = useState<string | null>(null);
   const [focusDropTick, setFocusDropTick] = useState(0);
@@ -850,9 +859,14 @@ export function ResearchWorkbench({
     setBusy(true);
     try {
       const result = await requestConfirmationSheet(project.id, false);
-      setNotice(RESEARCH_COPY.exportSheetReady(result.docTitle));
+      const message = RESEARCH_COPY.exportSheetReady(result.docTitle);
+      setNotice(message);
+      setNoticeSheetDoc(
+        result.docId ? { notice: message, docId: result.docId, docTitle: result.docTitle } : null,
+      );
       knowledgeBase.refresh();
     } catch (error) {
+      setNoticeSheetDoc(null);
       setNotice(errorText(error));
     } finally {
       setBusy(false);
@@ -864,11 +878,14 @@ export function ResearchWorkbench({
     setBusy(true);
     try {
       const result = await requestConfirmationSheet(project.id, true);
-      setNotice(
-        RESEARCH_COPY.lockAndPushDone(result.entryCount || stats.locked, result.docTitle),
+      const message = RESEARCH_COPY.lockAndPushDone(result.entryCount || stats.locked, result.docTitle);
+      setNotice(message);
+      setNoticeSheetDoc(
+        result.docId ? { notice: message, docId: result.docId, docTitle: result.docTitle } : null,
       );
       knowledgeBase.refresh();
     } catch (error) {
+      setNoticeSheetDoc(null);
       setNotice(errorText(error));
     } finally {
       setBusy(false);
@@ -934,7 +951,14 @@ export function ResearchWorkbench({
   };
 
   const openEvidenceEntry = (entry: KnowledgeBaseEntry) => {
-    setEvidenceTarget({ entryId: entry.id, entryTitle: entry.title, label: entry.id });
+    const match = entryEvidenceQuote(catalog, entry);
+    setEvidenceTarget({
+      entryId: entry.id,
+      entryTitle: entry.title,
+      label: entry.id,
+      materialId: match?.materialId,
+      quote: match?.quote,
+    });
   };
 
   const openEvidenceCitation = (citation: AssistantCitation) => {
@@ -950,7 +974,18 @@ export function ResearchWorkbench({
     const entry = catalog?.knowledge
       .flatMap((category) => category.entries)
       .find((item) => item.id.trim().toUpperCase() === citation.id.trim().toUpperCase());
-    if (entry) openEvidenceEntry(entry);
+    if (entry) {
+      const match = entryEvidenceQuote(catalog, entry);
+      setEvidenceTarget({
+        entryId: entry.id,
+        entryTitle: entry.title,
+        label: entry.id,
+        materialId: match?.materialId,
+        quote: citation.quote ?? match?.quote,
+        start: citation.start,
+        end: citation.end,
+      });
+    }
   };
 
   const resolvedContext = useMemo(
@@ -1184,7 +1219,28 @@ export function ResearchWorkbench({
       data-research-workbench
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
     >
-      {notice ? <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{notice}</p> : null}
+      {notice ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+        >
+          <span>{notice}</span>
+          {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
+            <a
+              href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
+              data-sheet-doc-link={noticeSheetDoc.docId}
+              onClick={(event) => {
+                if (!navigation) return;
+                event.preventDefault();
+                navigation.push(paths.workspace(slug).docDetail(noticeSheetDoc.docId));
+              }}
+              className={cn("font-medium text-primary hover:underline", focusRing())}
+            >
+              {RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
+            </a>
+          ) : null}
+        </div>
+      ) : null}
       {deliverStatus ? (
         <p
           role="status"
@@ -1656,7 +1712,7 @@ function NavTree({
                                   onToggleMaterialSelection(material.materialId, checked === true)
                                 }
                                 aria-label={RESEARCH_COPY.materialSelectLabel(
-                                  material.materialId || material.name || RESEARCH_COPY.navMaterialUntitled,
+                                  material.materialId || materialDisplayName(material),
                                 )}
                               />
                               <button
@@ -1669,7 +1725,7 @@ function NavTree({
                                 <span className="min-w-0 flex-1">
                                   <span className="block truncate">
                                     <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                                    {material.name || RESEARCH_COPY.navMaterialUntitled}
+                                    {materialDisplayName(material)}
                                   </span>
                                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                                     <Badge
@@ -2742,7 +2798,7 @@ function EvidencePanel({
   const targetDoc = entryDocId
     ? { id: entryDocId, title: entryDocTitle ?? RESEARCH_COPY.knowledgeTitle }
     : focusMaterial?.docId
-      ? { id: focusMaterial.docId, title: focusMaterial.docTitle || focusMaterial.name }
+      ? { id: focusMaterial.docId, title: `${focusMaterial.materialId} ${materialDisplayName(focusMaterial)}` }
       : indexDoc
         ? { id: indexDoc.id, title: indexDoc.title }
         : fallbackTraceDoc
@@ -2888,6 +2944,11 @@ function EvidenceDrawer({
   const title = target.entryTitle
     ? `${target.entryId ?? ""} ${target.entryTitle}`.trim()
     : target.label ?? activeMaterial?.materialId ?? RESEARCH_COPY.evidenceDrawerTitle;
+  const entry = target.entryId
+    ? catalog.knowledge
+        .flatMap((category) => category.entries)
+        .find((item) => item.id.trim().toUpperCase() === target.entryId!.trim().toUpperCase()) ?? null
+    : null;
 
   return (
     <div
@@ -2914,6 +2975,22 @@ function EvidenceDrawer({
         </button>
         <span className="min-w-0 truncate text-caption font-medium text-muted-foreground">{title}</span>
       </div>
+      {entry ? (
+        <section
+          data-evidence-entry={entry.id}
+          className="grid gap-1 rounded-lg border bg-background p-3"
+        >
+          <span className="text-caption font-medium text-muted-foreground">
+            {RESEARCH_COPY.evidenceDrawerEntryContentLabel}
+          </span>
+          <p
+            data-evidence-entry-content
+            className="whitespace-pre-wrap break-words text-caption text-foreground"
+          >
+            {entry.content}
+          </p>
+        </section>
+      ) : null}
       {materials.length === 0 ? (
         <p role="status" className="text-caption text-muted-foreground">
           {RESEARCH_COPY.evidenceDrawerNoMaterial}
@@ -2942,7 +3019,7 @@ function EvidenceDrawer({
                       : "bg-background text-muted-foreground",
                   )}
                 >
-                  <span className="max-w-36 truncate">{material.name || material.materialId}</span>
+                  <span className="max-w-36 truncate">{materialDisplayName(material)}</span>
                 </button>
               );
             })}
@@ -2958,7 +3035,6 @@ function EvidenceDrawer({
               }}
             />
           ) : null}
-          <p className="text-caption text-muted-foreground">{RESEARCH_COPY.evidenceDrawerDegradedNote}</p>
         </>
       )}
     </div>
@@ -3018,11 +3094,6 @@ function EvidencePreview({
   const range = resolveHighlightRange(body, highlight);
   return (
     <div data-evidence-preview className="grid gap-2 rounded-lg border bg-muted/20 p-3">
-      <div className="flex items-center gap-2 text-caption text-muted-foreground">
-        <span className="min-w-0 flex-1 truncate font-medium text-foreground">
-          {resolved?.name || resolved?.materialId || targetDocId || RESEARCH_COPY.evidenceDrawerTitle}
-        </span>
-      </div>
       {query.isLoading ? (
         <p role="status" className="flex items-center gap-2 text-caption text-muted-foreground">
           <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
@@ -3040,7 +3111,7 @@ function EvidencePreview({
             <mark
               data-evidence-highlight
               aria-label={RESEARCH_COPY.evidenceHighlightLabel}
-              className="rounded bg-warning/30 px-0.5 text-foreground"
+              className="rounded-sm bg-warning/40 px-0.5 font-medium text-foreground"
             >
               {body.slice(range.start, range.end)}
             </mark>
@@ -3056,6 +3127,14 @@ function EvidencePreview({
         )
       ) : attachments.length === 0 ? (
         <p className="text-caption text-muted-foreground">{RESEARCH_COPY.evidenceBodyEmpty}</p>
+      ) : null}
+      {body || !query.isLoading ? (
+        <p
+          data-evidence-status={range ? "highlighted" : "opened"}
+          className="text-caption text-muted-foreground"
+        >
+          {range ? RESEARCH_COPY.evidenceDrawerHighlightedNote : RESEARCH_COPY.evidenceDrawerOpenedNote}
+        </p>
       ) : null}
       {attachments.length > 0 ? (
         <ul className="grid gap-1">
@@ -5198,10 +5277,10 @@ function AssistantPanel({
                 className="inline-flex items-center gap-1 rounded-md border bg-background px-1.5 py-0.5 text-caption"
               >
                 <span className="font-mono text-muted-foreground">{material.materialId}</span>
-                <span className="max-w-24 truncate">{material.name || RESEARCH_COPY.navMaterialUntitled}</span>
+                <span className="max-w-24 truncate">{materialDisplayName(material)}</span>
                 <button
                   type="button"
-                  aria-label={RESEARCH_COPY.contextRemove(material.name || material.materialId)}
+                  aria-label={RESEARCH_COPY.contextRemove(materialDisplayName(material))}
                   onClick={() => onRemoveContextMaterial(material.materialId)}
                   className={cn("rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
                 >
@@ -5227,7 +5306,7 @@ function AssistantPanel({
                   <option key={material.materialId} value={material.materialId}>
                     {RESEARCH_COPY.contextAddOption(
                       material.materialId,
-                      material.name || RESEARCH_COPY.navMaterialUntitled,
+                      materialDisplayName(material),
                     )}
                   </option>
                 ))}
@@ -5367,11 +5446,13 @@ interface ArchivedMaterial {
 async function archiveMaterial({
   catalog,
   note,
+  title,
   files,
   createDoc,
 }: {
   catalog: ProjectKnowledgeBase;
   note: string;
+  title?: string;
   files: readonly File[];
   createDoc: (input: CreateDocRequest) => Promise<unknown>;
 }): Promise<ArchivedMaterial> {
@@ -5382,7 +5463,13 @@ async function archiveMaterial({
   const materialId = nextMaterialId(catalog.materials);
   const searchableText = note.trim();
   const primaryFile = files[0];
-  const name = primaryFile?.name ? primaryFile.name.replace(/\.[^.]+$/, "") : RESEARCH_COPY.navMaterialUntitled;
+  const name = deriveMaterialName({
+    title,
+    note,
+    fileNames: files.map((file) => file.name),
+    materialId,
+    preferFileName: files.length > 0,
+  });
   const materialType = primaryFile ? materialTypeForFile(primaryFile.name) : "访谈纪要";
   let content = renderMaterialDoc({
     materialId,
@@ -5473,6 +5560,7 @@ function DeliverDialog({
 }) {
   const createDoc = useCreateDoc();
   const [note, setNote] = useState("");
+  const [materialTitle, setMaterialTitle] = useState("");
   const [files, setFiles] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
   const [dragActive, setDragActive] = useState(false);
@@ -5542,10 +5630,12 @@ function DeliverDialog({
       const archived = await archiveMaterial({
         catalog,
         note,
+        title: materialTitle,
         files,
         createDoc: createDoc.mutateAsync,
       });
       setNote("");
+      setMaterialTitle("");
       setFiles([]);
       refreshKnowledgeBase();
       onMaterialCreated(archived.materialId);
@@ -5651,6 +5741,23 @@ function DeliverDialog({
       <p data-drop-hint className="min-w-0 break-words text-caption text-muted-foreground">
         {entryMode === "file" ? RESEARCH_COPY.dropFileModeHint : RESEARCH_COPY.dropHint}
       </p>
+      {entryMode === "text" ? (
+        <div className="grid min-w-0 gap-1">
+          <label htmlFor="research-drop-title" className="text-caption font-medium text-muted-foreground">
+            {RESEARCH_COPY.dropTitleLabel}
+          </label>
+          <input
+            id="research-drop-title"
+            data-drop-title
+            aria-label={RESEARCH_COPY.dropTitleLabel}
+            value={materialTitle}
+            onChange={(event) => setMaterialTitle(event.target.value)}
+            disabled={sending}
+            placeholder={RESEARCH_COPY.dropTitlePlaceholder}
+            className={inputClass}
+          />
+        </div>
+      ) : null}
       {entryMode === "file" ? (
         <div
           data-drop-zone
@@ -5669,10 +5776,11 @@ function DeliverDialog({
           />
         </div>
       ) : null}
-      <label htmlFor="research-drop-note" className="sr-only">{RESEARCH_COPY.dropTitle}</label>
+      <label htmlFor="research-drop-note" className="sr-only">{RESEARCH_COPY.dropNoteLabel}</label>
       <textarea
         ref={noteRef}
         id="research-drop-note"
+        aria-label={RESEARCH_COPY.dropNoteLabel}
         value={note}
         onChange={(event) => {
           setNote(event.target.value);
@@ -5747,6 +5855,11 @@ function MaterialDetail({
   const [bodyText, setBodyText] = useState(material.searchableText);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState(false);
+  const [nameDraft, setNameDraft] = useState(() => materialDisplayName(material));
+  const [nameOverride, setNameOverride] = useState<string | null>(null);
+  const [renameBusy, setRenameBusy] = useState(false);
+  const [renameError, setRenameError] = useState<string | null>(null);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [dragActive, setDragActive] = useState(false);
@@ -5756,6 +5869,49 @@ function MaterialDetail({
   );
   const draftBusy = draftBusyMaterialId === material.materialId;
   const attachments = parseMaterialAttachments(docQuery.data?.content ?? "");
+  const currentMaterialName = materialDisplayName(material);
+  const displayName = nameOverride ?? currentMaterialName;
+
+  useEffect(() => {
+    setRenaming(false);
+    setNameOverride(null);
+    setNameDraft(currentMaterialName);
+    setRenameError(null);
+  }, [material.materialId, material.docId, currentMaterialName]);
+
+  const saveName = async () => {
+    if (!docId || renameBusy) return;
+    const nextName = nameDraft.trim();
+    if (!nextName) {
+      setRenameError(RESEARCH_COPY.materialRenameRequired);
+      return;
+    }
+    if (nextName === displayName) {
+      setRenaming(false);
+      setRenameError(null);
+      return;
+    }
+    setRenameBusy(true);
+    setRenameError(null);
+    try {
+      const fresh = await api.getDoc(docId);
+      await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: fresh.revision,
+        title: materialDocTitle(material.materialId, nextName),
+        content: fresh.content,
+        message: `重命名素材 ${material.materialId}：${nextName}`,
+      });
+      setNameOverride(nextName);
+      refreshKnowledgeBase();
+      await docQuery.refetch();
+      setRenaming(false);
+    } catch (error) {
+      setRenameError(`${RESEARCH_COPY.materialRenameFailed}${errorText(error)}`);
+    } finally {
+      setRenameBusy(false);
+    }
+  };
 
   const saveBody = async () => {
     if (!docId || saving) return;
@@ -5820,11 +5976,68 @@ function MaterialDetail({
   return (
     <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
-        <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
-          <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
-          {material.name || material.docTitle}
-        </h3>
-        <p className="mt-1 break-words text-caption text-muted-foreground">{RESEARCH_COPY.canvasVerify(material.name || material.materialId)}</p>
+        <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+          <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
+            <span className="mr-2 font-mono text-label text-muted-foreground">{material.materialId}</span>
+            {displayName}
+          </h3>
+          {docId && !renaming ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-material-rename
+              onClick={() => {
+                setNameDraft(displayName);
+                setRenameError(null);
+                setRenaming(true);
+              }}
+            >
+              {RESEARCH_COPY.materialRename}
+            </Button>
+          ) : null}
+        </div>
+        <p className="mt-1 break-words text-caption text-muted-foreground">
+          {RESEARCH_COPY.canvasVerify(displayName)}
+        </p>
+        {renaming ? (
+          <div className="mt-2 grid min-w-0 gap-1.5">
+            <label htmlFor="research-material-name" className="text-caption font-medium text-muted-foreground">
+              {RESEARCH_COPY.materialRenameLabel}
+            </label>
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <input
+                id="research-material-name"
+                aria-label={RESEARCH_COPY.materialRenameLabel}
+                value={nameDraft}
+                onChange={(event) => {
+                  setNameDraft(event.target.value);
+                  setRenameError(null);
+                }}
+                disabled={renameBusy}
+                placeholder={RESEARCH_COPY.materialRenamePlaceholder}
+                className={cn(inputClass, "min-w-0 flex-1")}
+              />
+              <Button type="button" size="xs" disabled={renameBusy} onClick={() => void saveName()}>
+                {renameBusy ? RESEARCH_COPY.materialRenameSaving : RESEARCH_COPY.materialRenameSave}
+              </Button>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                disabled={renameBusy}
+                onClick={() => {
+                  setRenaming(false);
+                  setNameDraft(displayName);
+                  setRenameError(null);
+                }}
+              >
+                {RESEARCH_COPY.materialCancelEdit}
+              </Button>
+            </div>
+            {renameError ? <ErrorLine>{renameError}</ErrorLine> : null}
+          </div>
+        ) : null}
       </div>
       <section className="grid min-w-0 grid-cols-1 gap-2">
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
@@ -6293,7 +6506,7 @@ function OutputZone({
                     <input type="checkbox" checked={traceMaterials.includes(material.materialId)} onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)} />
                     <span className="min-w-0 truncate">
                       <span className="mr-1 font-mono text-caption text-muted-foreground">{material.materialId}</span>
-                      {material.name}
+                      {materialDisplayName(material)}
                     </span>
                   </label>
                 ))}

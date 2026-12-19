@@ -53,7 +53,10 @@ const mocks = vi.hoisted(() => ({
   assistantError: null as unknown,
   docVersion: null as { content: string; revision?: number } | null,
   docVersions: {} as Record<string, DocVersionRecord[]>,
+  docVersionsErrors: [] as string[],
   persistGateComment: false,
+  timelineError: null as unknown,
+  issueDetailError: null as unknown,
 }));
 
 vi.mock("@multica/core/docs", () => ({
@@ -69,7 +72,10 @@ vi.mock("@multica/core/docs", () => ({
   }),
   docVersionsOptions: (wsId: string, id: string) => ({
     queryKey: ["test-doc-versions", wsId, id],
-    queryFn: async () => mocks.docVersions[id] ?? [],
+    queryFn: async () => {
+      if (mocks.docVersionsErrors.includes(id)) throw new Error("版本历史读取失败");
+      return mocks.docVersions[id] ?? [];
+    },
   }),
   docVersionOptions: (wsId: string, id: string, number: number) => ({
     queryKey: ["test-doc-version", wsId, id, number],
@@ -89,13 +95,19 @@ vi.mock("@multica/core/issues", () => ({
   useCreateIssue: () => ({ mutateAsync: mocks.createIssue }),
   useCreateComment: () => ({ mutateAsync: mocks.createComment }),
   useUpdateIssue: () => ({ mutateAsync: mocks.updateIssue }),
-  issueDetailOptions: (issueId: string) => ({
-    queryKey: ["test-issue-detail", issueId],
-    queryFn: async () => ({ id: issueId, description: mocks.issueDescription }),
+  issueDetailOptions: (wsId: string, issueId: string) => ({
+    queryKey: ["test-issue-detail", wsId, issueId],
+    queryFn: async () => {
+      if (mocks.issueDetailError) throw mocks.issueDetailError;
+      return { id: issueId, description: mocks.issueDescription };
+    },
   }),
   issueTimelineOptions: (issueId: string) => ({
     queryKey: ["test-timeline", issueId],
-    queryFn: async () => mocks.timelineComments,
+    queryFn: async () => {
+      if (mocks.timelineError) throw mocks.timelineError;
+      return mocks.timelineComments;
+    },
   }),
 }));
 
@@ -464,7 +476,10 @@ beforeEach(() => {
   mocks.assistantError = null;
   mocks.docVersion = null;
   mocks.docVersions = {};
+  mocks.docVersionsErrors = [];
   mocks.persistGateComment = false;
+  mocks.timelineError = null;
+  mocks.issueDetailError = null;
   mocks.onSelectRequirement.mockReset();
   mocks.onChanged.mockReset();
   mocks.onOpenWorkbench.mockReset();
@@ -4973,6 +4988,433 @@ describe("MULT-133 conversational workshop workspace and right rail", () => {
       "文档库入口分类：UED",
     );
     expect((screen.getByLabelText(/REQ-0241/) as HTMLInputElement).checked).toBe(true);
+  });
+});
+
+describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
+  it("walks the standard requirement path from G3 risk record through G4 and G5 with refreshed steps and right rail", async () => {
+    mocks.catalogRaw = g3CatalogRaw(g4StageDocs(true));
+    mocks.docs = { ...baseDocs(), "doc-prd": g4PrdDoc(2), "doc-ued": g4UedDoc(2) };
+    mocks.timelineComments = [
+      { type: "comment", content: "/note\n<!-- pipeline:gate gate=gate_2 -->", created_at: "2026-12-16T00:00:00Z" },
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- pipeline:artifact stage=station_3 kind=prd -->\n\nPRD：[PRD - REQ-0241 跨端消息已读同步](mention://doc/doc-prd)",
+        created_at: "2026-12-16T01:00:00Z",
+      },
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- pipeline:gate gate=gate_3 -->\n\nG3 风险签认（2 项）：\n- BIZ-001 待确认知识\n- OQ-001 未决 OQ",
+        created_at: "2026-12-17T00:00:00Z",
+      },
+      {
+        type: "comment",
+        content:
+          "/note\n<!-- pipeline:artifact stage=station_4 kind=ued -->\n\nUED：[UED - REQ-0241 跨端消息已读同步](mention://doc/doc-ued)",
+        created_at: "2026-12-17T01:00:00Z",
+      },
+      { type: "comment", content: G5_DECISION_COMMENT, created_at: "2026-12-17T07:00:00Z" },
+    ];
+    mocks.issueDescription = G4_DESCRIPTION;
+    mocks.persistGateComment = true;
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-g3-risk-record="2"]')).toBeTruthy(),
+    );
+    const g4Card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    expect(
+      container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    const g4Approve = await within(g4Card).findByRole("button", { name: "通过 G4" });
+    await waitFor(() => expect((g4Approve as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(g4Approve);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_4"));
+
+    const g5Card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
+      ).toBe("done"),
+    );
+    const g5Approve = await within(g5Card).findByRole("button", { name: "通过 G5" });
+    await waitFor(() => expect((g5Approve as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(g5Approve);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_5"));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-studio-step="gate_5"]')?.getAttribute("data-step-state"),
+      ).toBe("done"),
+    );
+    expect(container.querySelectorAll("[data-studio-step][data-step-state='done']")).toHaveLength(4);
+    expect(container.querySelector("[data-g5-handoff-notice]")?.textContent).toContain(
+      "已生成 G5 交接清单并写入需求 Issue",
+    );
+    expect(container.querySelectorAll("[data-context-capsule]").length).toBeGreaterThanOrEqual(6);
+    expect(container.querySelector("[data-g3-risk-record]")?.textContent).toContain(
+      "G3 已记录风险（2 项）",
+    );
+
+    fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-studio-artifacts]")).toBeTruthy());
+    expect(container.querySelector("[data-studio-artifacts]")?.textContent).toContain(
+      "PRD - REQ-0241 跨端消息已读同步",
+    );
+  });
+
+  it("walks the evidence path: confirm pending knowledge, write back 02 业务知识, update the left queue and keep the source", async () => {
+    setupEvidence();
+    const first = renderWorkbench({ selected: ROWS[0]! });
+
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
+    );
+    expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy();
+    fireEvent.click(
+      first.container.querySelector(
+        '[data-evidence-action="confirm"][data-evidence-id="BR-005"]',
+      ) as HTMLElement,
+    );
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    const confirmed = first.container.querySelector(
+      '[data-evidence-confirmed="BR-005"]',
+    ) as HTMLElement;
+    expect(confirmed.textContent).toContain("来源：素材：M-001");
+    expect(confirmed.textContent).toContain("已确认");
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull(),
+    );
+    expect(
+      mocks.timelineComments.some(
+        (comment) =>
+          comment.content.includes("analysis:writeback") && comment.content.includes("BR-005"),
+      ),
+    ).toBe(true);
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
+    );
+    expect(second.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull();
+    expect(
+      second.container.querySelector('[data-evidence-confirmed="BR-005"]')?.textContent,
+    ).toContain("来源：素材：M-001");
+  });
+
+  it("walks the workshop path from the library entry through outline, draft, review and finalize with the right rail", async () => {
+    mocks.assistantReplies = [
+      { available: true, reply: "# 需求确认单大纲\n1. 一、确认范围\n2. 二、排除项" },
+      {
+        available: true,
+        reply:
+          "## 一、确认范围\n- 范围：跨端消息已读同步（来源：REQ-0241）\n- 知识：门店补货流程（来源：BIZ-001，待确认）",
+      },
+    ];
+    const { container } = renderWorkbench();
+    openStageLibrary();
+    await waitFor(() => expect(container.querySelector("[data-library-generate]")).toBeTruthy());
+    fireEvent.click(container.querySelector("[data-library-generate]") as HTMLElement);
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    fireEvent.click(
+      container.querySelector('[data-workshop-template="requirement_confirmation"]') as HTMLElement,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+
+    const outline = (await screen.findByLabelText("文档大纲")) as HTMLTextAreaElement;
+    await waitFor(() => expect(outline.value).toContain("需求确认单大纲"));
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain("确认范围"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+
+    const body = (await screen.findByLabelText("文档正文")) as HTMLTextAreaElement;
+    await waitFor(() => expect(body.value).toContain("范围：跨端消息已读同步"));
+    await waitFor(() =>
+      expect(container.querySelector("[data-workshop-preview]")?.textContent).toContain(
+        "范围：跨端消息已读同步",
+      ),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "创建文档" }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const review = await screen.findByRole("region", { name: "审阅与定稿" });
+    await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("AI 草稿"));
+
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="citations"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-workshop-citations]")).toBeTruthy());
+    expect(
+      container.querySelector('[data-workshop-citation-stage-doc="doc-prd"]')?.textContent,
+    ).toContain("doc-prd@2");
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="versions"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-workshop-versions]")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: "提交待审" }));
+    await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("待审"));
+    expect((screen.getByRole("button", { name: "定稿" }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(review).getByRole("button", { name: "应用脱敏处理" }));
+    await waitFor(() =>
+      expect(review.querySelector('[data-redaction-kind="internal_id"]')).toBeNull(),
+    );
+    const ack = within(review).getByRole("button", {
+      name: "确认脱敏检查结果",
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(ack.disabled).toBe(false));
+    fireEvent.click(ack);
+    await waitFor(() =>
+      expect(
+        within(review).getByRole("region", { name: "对外脱敏检查" }).getAttribute(
+          "data-desensitize-ack",
+        ),
+      ).toBe("true"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "定稿" }));
+    await waitFor(() => expect(review.getAttribute("data-workshop-status")).toBe("已定稿"));
+    expect(
+      container.querySelector('[data-workshop-step="review"]')?.getAttribute("data-step-state"),
+    ).toBe("done");
+    expect(container.querySelector('[data-workshop-capsule="scope"]')?.textContent).toContain(
+      "对外版",
+    );
+  });
+
+  it("walks the document library path: stage doc edit, knowledge browse, artifact deep link and candidate creation", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStageLibrary();
+    await waitFor(() => expect(container.querySelector('[data-doc="doc-prd"]')).toBeTruthy());
+
+    fireEvent.click(container.querySelector('[data-stage-filter="UED"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-doc="doc-ued"]')).toBeTruthy());
+    expect(container.querySelector('[data-doc="doc-prd"]')).toBeNull();
+    fireEvent.click(container.querySelector('[data-doc="doc-ued"]') as HTMLElement);
+    const editor = (await screen.findByLabelText("文档正文")) as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: `${editor.value}\n补充说明` } });
+    fireEvent.click(screen.getByRole("button", { name: "保存文档" }));
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.updateDoc.mock.calls[0]?.[0]).toMatchObject({ id: "doc-ued" });
+
+    fireEvent.click(container.querySelector('[data-library-tab="knowledge"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-entry="BIZ-001"]')).toBeTruthy());
+    fireEvent.click(container.querySelector('[data-knowledge-category="oq"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-entry="OQ-001"]')).toBeTruthy());
+
+    fireEvent.click(container.querySelector('[data-work-type="studio"]') as HTMLElement);
+    await screen.findByRole("region", { name: "逐需求分析" });
+    fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-open="doc-prd"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-artifact-open="doc-prd"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    expect(
+      container.querySelector('[data-library-tab="stageDocs"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(screen.getByRole("button", { name: "补充需求/来源" }));
+    const form = await screen.findByRole("form", { name: "补充需求/来源" });
+    fireEvent.change(within(form).getByLabelText("需求标题"), {
+      target: { value: "收口补充需求" },
+    });
+    fireEvent.click(within(form).getByRole("button", { name: "创建候选需求" }));
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalled());
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+  });
+
+  it("offers retry on every catalog failure surface and recovers after retry", async () => {
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    let knowledgeAttempts = 0;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base")) {
+          knowledgeAttempts += 1;
+          if (knowledgeAttempts === 1) throw new Error("知识库服务异常");
+        }
+        return requestImpl(path, init);
+      },
+    );
+    const { container } = renderWorkbench();
+    const pending = screen.getByRole("region", { name: "待你拍板" });
+    const inProgress = screen.getByRole("region", { name: "进行中" });
+    const librarySummary = screen.getByRole("region", { name: "项目文档库" });
+    const context = screen.getByRole("complementary", { name: "上下文" });
+
+    await waitFor(() =>
+      expect(within(context).getByRole("alert").textContent).toContain("项目知识库不可用"),
+    );
+    expect(within(pending).getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(within(inProgress).getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(within(librarySummary).getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(within(context).getByRole("button", { name: "重试" })).toBeTruthy();
+
+    fireEvent.click(within(context).getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
+    );
+    expect(knowledgeAttempts).toBeGreaterThanOrEqual(2);
+    expect(within(context).queryByRole("alert")).toBeNull();
+  });
+
+  it("shows explicit loading states while the knowledge-base catalog is loading", async () => {
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    const release: { resolve: () => void } = { resolve: () => {} };
+    const gate = new Promise<void>((resolve) => {
+      release.resolve = resolve;
+    });
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith("/knowledge-base")) await gate;
+      return requestImpl(path, init);
+    });
+    const { container } = renderWorkbench();
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+    const context = screen.getByRole("complementary", { name: "上下文" });
+    expect(within(sidebar).getAllByText("正在加载项目知识库…").length).toBeGreaterThan(0);
+    expect(within(context).getByText("正在读取上下文…")).toBeTruthy();
+    expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeNull();
+
+    release.resolve();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
+    );
+    expect(within(context).queryByText("正在读取上下文…")).toBeNull();
+  });
+
+  it("shows timeline loading/failure states with retry in the studio and evidence panels, and recovers", async () => {
+    mocks.timelineError = new Error("时间线读取失败");
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const studio = container.querySelector('[data-work-workspace="studio"]') as HTMLElement;
+    const studioError = await waitFor(() => {
+      const found = container.querySelector('[data-studio-timeline-state="error"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(studioError.textContent).toContain("时间线读取失败");
+    const evidenceError = await waitFor(() => {
+      const found = container.querySelector('[data-evidence-timeline-state="error"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(evidenceError.textContent).toContain("时间线读取失败");
+    expect(within(studio).getByRole("button", { name: "重试" })).toBeTruthy();
+    expect(container.querySelectorAll("[data-evidence-timeline-state='error']")).toHaveLength(1);
+
+    mocks.timelineError = null;
+    fireEvent.click(within(studioError).getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-studio-step="gate_2"]')?.getAttribute("data-step-state"),
+      ).toBe("done"),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-timeline-state]')).toBeNull(),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-evidence-pending="BIZ-001"]')).toBeTruthy(),
+    );
+  });
+
+  it("shows a retryable workshop version-history error and recovers", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push({
+      doc_id: "doc-ws",
+      doc_title: "阶段进展周报 - 项目一",
+      revision: 1,
+      category: "阶段交流材料",
+      project: "项目一",
+      related_requirements: ["REQ-0241"],
+      version_note: "AI 草稿 · v1",
+      source_knowledge_ids: ["BIZ-001"],
+    });
+    mocks.docs["doc-ws"] = {
+      id: "doc-ws",
+      title: "阶段进展周报 - 项目一",
+      revision: 1,
+      content: [
+        "- 项目：项目一",
+        "- 文档类型：阶段交流材料",
+        "- 状态/版本说明：AI 草稿 · v1",
+        "- 文档模板：阶段进展周报 / 里程碑汇报",
+        "- 文档状态：AI 草稿",
+        "",
+        "## 正文",
+        "",
+        "## 一、阶段概览",
+        "- 原始内容（来源：BIZ-001，待确认）",
+      ].join("\n"),
+    };
+    mocks.docVersionsErrors = ["doc-ws"];
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-doc-item="doc-ws"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-workshop-doc-item="doc-ws"]') as HTMLElement);
+    await screen.findByRole("region", { name: "审阅与定稿" });
+    fireEvent.click(container.querySelector('[data-workshop-right-tab="versions"]') as HTMLElement);
+    const versionsError = await waitFor(() => {
+      const found = container.querySelector("[data-workshop-versions-error]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(versionsError.textContent).toContain("版本历史暂不可用");
+
+    mocks.docVersionsErrors = [];
+    fireEvent.click(within(versionsError).getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-version-fallback="doc-ws"]')).toBeTruthy(),
+    );
+  });
+
+  it("uses semantic landmarks and pressed buttons without legacy zone tab roles, and keeps visible focus styles", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await screen.findByRole("region", { name: "逐需求分析" });
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
+    );
+
+    expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
+    expect(container.querySelectorAll('[role="tablist"]')).toHaveLength(0);
+    expect(screen.getByRole("complementary", { name: "我的工作" })).toBeTruthy();
+    expect(screen.getByRole("complementary", { name: "上下文" })).toBeTruthy();
+    expect(container.querySelector('[data-work-type="studio"]')?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(
+      container.querySelector('[data-context-view="evidence"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    for (const selector of [
+      '[data-pending-knowledge="BIZ-001"]',
+      '[data-context-capsule="materials"]',
+      '[data-context-view="artifacts"]',
+    ]) {
+      const control = container.querySelector(selector) as HTMLElement | null;
+      expect(control).toBeTruthy();
+      expect(control?.className).toMatch(/focus-visible:(outline|ring)/);
+    }
+    for (const button of container.querySelectorAll(
+      "[data-work-sidebar] button, [data-context-panel] button",
+    )) {
+      const label =
+        (button.textContent ?? "").trim() ||
+        button.getAttribute("aria-label") ||
+        button.getAttribute("title");
+      expect(label).toBeTruthy();
+    }
   });
 });
 

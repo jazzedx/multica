@@ -17,9 +17,11 @@ import {
   candidateInitialStatus,
   categoryForEntry,
   constraintMetaForEntry,
+  deriveMaterialName,
   domainEntries,
   domainForCategoryKey,
   entryBodyText,
+  entryEvidenceQuote,
   entryReviewState,
   entrySourceAnchor,
   evidenceForEntry,
@@ -36,6 +38,7 @@ import {
   knowledgeBaseSummary,
   knowledgeLinkedToMaterial,
   materialAttachmentHref,
+  materialDisplayName,
   materialSourceAnchor,
   matchesResearchFilter,
   nextKnowledgeId,
@@ -539,6 +542,46 @@ describe("research workbench presentation helpers", () => {
     expect(flowStepsForEntry({ flowSteps: "提交申请\n主管审核", flowException: "超时自动退回" })).toEqual({
       main: ["提交申请", "主管审核"],
       exception: ["超时自动退回"],
+    });
+  });
+
+  it("derives material names and hides the legacy placeholder", () => {
+    expect(deriveMaterialName({ materialId: "MAT-002", note: "门店每周一补货。第二句" })).toBe("门店每周一补货");
+    expect(deriveMaterialName({ materialId: "MAT-002", note: `${"长".repeat(40)}` })).toBe("长".repeat(24));
+    expect(deriveMaterialName({ materialId: "MAT-002", title: "门店补货规则", note: "其他内容" })).toBe(
+      "门店补货规则",
+    );
+    expect(
+      deriveMaterialName({
+        materialId: "MAT-002",
+        note: "正文",
+        fileNames: ["现场录音.mp3"],
+        preferFileName: true,
+      }),
+    ).toBe("现场录音");
+    expect(deriveMaterialName({ materialId: "MAT-002", note: "" })).toBe("随手记 MAT-002");
+    expect(
+      materialDisplayName({ materialId: "MAT-001", name: "未命名素材", docTitle: "MAT-001 未命名素材" }),
+    ).toBe("MAT-001");
+    expect(materialDisplayName({ materialId: "MAT-001", name: "", docTitle: "MAT-001 客户访谈" })).toBe(
+      "客户访谈",
+    );
+    expect(materialDisplayName({ materialId: "MAT-001", name: "客户回访", docTitle: "MAT-001 未命名素材" })).toBe(
+      "客户回访",
+    );
+  });
+
+  it("matches entry content against source material text for evidence highlighting", () => {
+    const catalog = parseKnowledgeBase(RAW_CATALOG)!;
+    const br = catalog.knowledge[0]!.entries[0]!;
+    expect(entryEvidenceQuote(catalog, { ...br, content: "客户希望支持导出" })).toEqual({
+      materialId: "MAT-001",
+      quote: "客户希望支持导出",
+    });
+    expect(entryEvidenceQuote(catalog, { ...br, content: "完全不在原文中的结论" })).toBeNull();
+    expect(entryEvidenceQuote(catalog, { ...br, content: "客户希望支持导出。7 天内可退款" })).toEqual({
+      materialId: "MAT-001",
+      quote: "客户希望支持导出",
     });
   });
 
@@ -1701,11 +1744,11 @@ describe("structured review cards, conflict diff and source anchors (MULT-122)",
         collectedAt: "2026-12-01",
         attachments: [{ name: "客户访谈录音.mp3", url: "https://files/a.mp3" }],
       }).label,
-    ).toBe("来源: 客户访谈录音.mp3 · 2026-12-01");
+    ).toBe("来源: 客户访谈 · 2026-12-01");
     expect(evidenceForEntry(catalog, br)).toHaveLength(1);
     expect(entrySourceAnchor(catalog, br)).toEqual({
       materialId: "MAT-001",
-      label: "来源: 访谈.pdf · 客户现场",
+      label: "来源: 客户访谈 · 客户现场",
     });
     expect(entrySourceAnchor(null, { ...br, source: "MAT-009" })).toEqual({
       materialId: null,

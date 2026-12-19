@@ -584,6 +584,46 @@ export function materialDocTitle(materialId: string, name: string): string {
   return `${materialId.trim()} ${name.trim()}`;
 }
 
+export const MATERIAL_UNTITLED_NAME = "未命名素材";
+
+/**
+ * User-facing material name. Legacy docs whose title/name still carries the
+ * placeholder fall back to the material id instead of showing 未命名素材.
+ */
+export function materialDisplayName(
+  material: Pick<KnowledgeBaseMaterial, "materialId" | "name" | "docTitle">,
+): string {
+  const name = material.name?.trim() ?? "";
+  if (name && name !== MATERIAL_UNTITLED_NAME) return name;
+  const fromTitle = (material.docTitle ?? "").trim().replace(/^MAT-\d{3,}\s*/, "").trim();
+  if (fromTitle && fromTitle !== MATERIAL_UNTITLED_NAME) return fromTitle;
+  return material.materialId.trim() || "素材";
+}
+
+/** Derives a recognizable material name from an optional title, note or file. */
+export function deriveMaterialName(input: {
+  title?: string;
+  note?: string;
+  fileNames?: readonly string[];
+  materialId: string;
+  preferFileName?: boolean;
+}): string {
+  const explicit = input.title?.trim();
+  if (explicit) return explicit;
+  const fileName = input.fileNames?.[0]?.trim() ?? "";
+  const fileBase = fileName.replace(/\.[^.]+$/, "").trim();
+  if (input.preferFileName && fileBase) return fileBase;
+  const note = input.note?.trim() ?? "";
+  if (note) {
+    const firstLine = note.split(/\r?\n/).map((line) => line.trim()).find(Boolean) ?? "";
+    const firstSentence = firstLine.split(/[。！？!?；;]/)[0]?.trim() || firstLine;
+    const clipped = Array.from(firstSentence).slice(0, 24).join("").trim();
+    if (clipped) return clipped;
+  }
+  if (fileBase) return fileBase;
+  return `随手记 ${input.materialId}`;
+}
+
 function joinIdField(values: readonly string[]): string {
   const cleaned = values.map((value) => value.trim()).filter(Boolean);
   return cleaned.length > 0 ? cleaned.join("、") : "无";
@@ -968,7 +1008,9 @@ export function flowStepsForEntry(
   return { main: splitFlowValue(entry.flowSteps), exception: splitFlowValue(entry.flowException) };
 }
 
-/** Materials that back a knowledge entry, by cited id or by name in 来源. */
+/**
+ * Materials that back a knowledge entry, by cited id or by name in 来源.
+ */
 export function evidenceForEntry(
   catalog: ProjectKnowledgeBase | null,
   entry: KnowledgeBaseEntry,
@@ -979,6 +1021,37 @@ export function evidenceForEntry(
       entry.sourceMaterialIds.includes(material.materialId) ||
       Boolean(material.materialId && entry.source.includes(material.materialId)),
   );
+}
+
+/**
+ * Finds a verbatim excerpt from an entry inside its source materials so the
+ * evidence drawer only highlights when there is a real match.
+ */
+export function entryEvidenceQuote(
+  catalog: ProjectKnowledgeBase | null,
+  entry: KnowledgeBaseEntry,
+): { materialId: string; quote: string } | null {
+  if (!catalog) return null;
+  const content = entry.content.trim();
+  if (!content) return null;
+  const pieces = content
+    .split(/[。！？!?；;，,\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .sort((left, right) => right.length - left.length);
+  const candidates = [content, ...pieces].filter(
+    (value, index, list) => value.length >= 2 && list.indexOf(value) === index,
+  );
+  for (const material of evidenceForEntry(catalog, entry)) {
+    const body = material.searchableText;
+    if (!body) continue;
+    for (const candidate of candidates) {
+      if (body.includes(candidate)) {
+        return { materialId: material.materialId, quote: candidate };
+      }
+    }
+  }
+  return null;
 }
 
 export type ResearchChangeKind = "added" | "revised" | "conflict" | "locked" | "stable";
@@ -1251,8 +1324,12 @@ export function materialSourceAnchor(
 ): MaterialSourceAnchor {
   const attachment = material.attachments?.[0];
   const display =
+    materialDisplayName({
+      materialId: material.materialId,
+      name: material.name,
+      docTitle: material.docTitle ?? "",
+    }) ||
     attachment?.name?.trim() ||
-    material.name.trim() ||
     material.docTitle?.trim() ||
     material.materialId.trim();
   const source = material.source.trim();

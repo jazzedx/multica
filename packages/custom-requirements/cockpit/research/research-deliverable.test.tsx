@@ -37,6 +37,7 @@ vi.mock("@multica/core/docs", () => ({
   useUpdateDoc: () => ({ mutateAsync: mocks.updateDoc }),
 }));
 
+import { RESEARCH_COPY } from "./copy";
 import { parseKnowledgeBase } from "./model";
 import { ResearchDeliverablePanel } from "./research-deliverable";
 
@@ -242,6 +243,65 @@ afterEach(() => {
 
 beforeEach(() => {
   resetFixtures();
+});
+
+describe("MULT-141 deliverable params clarity", () => {
+  it("keeps the primary CTA on top, collapses sources behind a summary and hides default-behavior gaps", () => {
+    const raw = catalogRaw();
+    mocks.catalogRaw = raw;
+    resetFixtures(raw);
+    render(
+      <ResearchDeliverablePanel
+        project={PROJECT}
+        catalog={parseCatalog(raw)}
+        refreshKnowledgeBase={vi.fn()}
+      />,
+    );
+
+    const cta = screen.getByRole("button", { name: RESEARCH_COPY.deliverable.confirmParams });
+    expect(cta.getAttribute("data-deliverable-confirm-params")).toBe("true");
+    expect(screen.getByRole("tablist", { name: RESEARCH_COPY.deliverable.templateLabel })).toBeTruthy();
+    expect(screen.getAllByText(RESEARCH_COPY.deliverable.existingTitle)).toHaveLength(1);
+    expect(document.querySelector("[data-deliverable-existing-empty]")).toBeTruthy();
+
+    expect(
+      screen.getByText(RESEARCH_COPY.deliverable.sourcesSummary(1, 1, 1)),
+    ).toBeTruthy();
+    const toggle = screen.getByRole("button", { name: RESEARCH_COPY.deliverable.sourcesExpand });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(document.querySelector("[data-deliverable-sources-detail]")).toBeNull();
+    expect(document.querySelector("[data-deliverable-gap]")).toBeNull();
+    expect(screen.queryByText("未选定具体素材，默认引用项目全部原始素材")).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(
+      screen.getByRole("button", { name: RESEARCH_COPY.deliverable.sourcesCollapse }).getAttribute(
+        "aria-expanded",
+      ),
+    ).toBe("true");
+    expect(document.querySelector('[data-deliverable-source="MAT-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-deliverable-source="BR-001"]')).toBeTruthy();
+    expect(document.querySelector('[data-deliverable-source="OQ-001"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.deliverable.sourcesCollapse }));
+    expect(document.querySelector("[data-deliverable-sources-detail]")).toBeNull();
+  });
+
+  it("clears the template tab from the selected state and shows a clearer active treatment", () => {
+    renderPanel();
+    const researchTab = screen.getByRole("tab", { name: "调研成稿 / 调研报告" });
+    const meetingTab = screen.getByRole("tab", { name: "会议纪要 / 会议总结" });
+    expect(researchTab.getAttribute("aria-selected")).toBe("true");
+    expect(researchTab.className).toContain("bg-primary/15");
+    expect(meetingTab.getAttribute("aria-selected")).toBe("false");
+    expect(meetingTab.className).toContain("text-muted-foreground");
+
+    fireEvent.click(meetingTab);
+    expect(meetingTab.getAttribute("aria-selected")).toBe("true");
+    expect(meetingTab.className).toContain("bg-primary/15");
+    expect(researchTab.getAttribute("aria-selected")).toBe("false");
+    expect(researchTab.className).toContain("text-muted-foreground");
+  });
 });
 
 describe("MULT-108 research deliverable panel", () => {
