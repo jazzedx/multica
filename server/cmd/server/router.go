@@ -307,6 +307,10 @@ type RouterOptions struct {
 	// than read here, for the same fail-the-boot-in-main-only reason: the raw
 	// value is validated by parseLLMDisableThinking before the router exists.
 	LLMDisableThinking bool
+	// LLMReasoningEffort carries the parsed MULTICA_LLM_REASONING_EFFORT
+	// override. It follows the same fail-the-boot-in-main-only rule: the raw
+	// value is validated by parseLLMReasoningEffort before the router exists.
+	LLMReasoningEffort string
 	// EmailService optionally overrides the default service.NewEmailService()
 	// instance (primarily for integration tests capturing verification codes).
 	EmailService *service.EmailService
@@ -498,6 +502,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		LLMDefaultModel:                strings.TrimSpace(os.Getenv("MULTICA_LLM_DEFAULT_MODEL")),
 		LLMMaxRetries:                  opts.LLMMaxRetries,
 		LLMDisableThinking:             opts.LLMDisableThinking,
+		LLMReasoningEffort:             opts.LLMReasoningEffort,
 		ServerVersion:                  normalizeServerVersion(version),
 		GitExtraCACerts:                gitca.Load(slog.Default()),
 	}
@@ -1966,6 +1971,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// a non-member.
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
+
+		// v1.1 pipeline guardrails (custom). Same auth-only membership pattern.
+		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)
+		r.With(handler.RequireHumanActor).Post("/api/flowpilot/issues/{id}/sync", h.FlowpilotSync)
 
 		// Attachment download — user-scoped (auth-only), NOT
 		// workspace-scoped. The handler self-resolves the workspace

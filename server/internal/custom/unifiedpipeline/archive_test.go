@@ -154,7 +154,7 @@ func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
 	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
 	root.WorkspaceID = store.workspace.ID
 	store.comments[util.UUIDToString(root.ID)] = []db.Comment{{
-		Content: "<!-- pipeline:gate gate=gate_1 -->\n<!-- pipeline:artifact stage=station_1 --> [调研报告](mention://doc/doc-1)",
+		Content: "<!-- pipeline:gate gate=biz_audit -->\n<!-- pipeline:artifact stage=design_spec --> [调研报告](mention://doc/doc-1)",
 		CreatedAt: pgtype.Timestamptz{
 			Time:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			Valid: true,
@@ -166,7 +166,7 @@ func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
 	store.children[util.UUIDToString(root.ID)] = []db.Issue{feature}
 	starter := &fakeArchiveTransactor{store: store}
 
-	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ReadyToReleaseStatusKey))
 	if err != nil || !created {
 		t.Fatalf("first archive = %v, %v", created, err)
 	}
@@ -177,10 +177,10 @@ func TestArchiveOnTerminalCreatesOneDocWithConfiguredFolder(t *testing.T) {
 	if doc.Title != "导出报表 知识沉淀归档" {
 		t.Fatalf("doc title = %q", doc.Title)
 	}
-	if !strings.Contains(doc.Content, "| 需求调研 | [调研报告](mention://doc/doc-1) |") {
+	if !strings.Contains(doc.Content, "| Design / Spec | [调研报告](mention://doc/doc-1) |") {
 		t.Fatalf("artifact missing from content:\n%s", doc.Content)
 	}
-	if !strings.Contains(doc.Content, "| G1 材料确认 | 已签 |") || !strings.Contains(doc.Content, "| G2 范围确认 | 未签 |") {
+	if !strings.Contains(doc.Content, "| 业务审核 | 已签 |") || !strings.Contains(doc.Content, "| 统一上线 | 未签 |") {
 		t.Fatalf("gate approvals missing from content:\n%s", doc.Content)
 	}
 	if !strings.Contains(doc.Content, "- 需求项：[MUL-100](mention://issue/MUL-100)") ||
@@ -216,17 +216,17 @@ func TestArchiveOnTerminalOnlyFiresEnteringTerminalRoot(t *testing.T) {
 	root.WorkspaceID = store.workspace.ID
 	starter := &fakeArchiveTransactor{store: store}
 
-	released := root
-	released.Status = ReleasedStatusKey
-	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(released, ArchiveConfirmKey)); err != nil || created {
-		t.Fatalf("released archive = %v, %v", created, err)
+	notYet := root
+	notYet.Status = ReadyToReleaseStatusKey
+	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(notYet, BizAuditStatusKey)); err != nil || created {
+		t.Fatalf("ready-to-release archive = %v, %v", created, err)
 	}
 	child := root
 	child.ParentIssueID = util.MustParseUUID("00000000-0000-0000-0000-000000000011")
-	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(child, ArchiveConfirmKey)); err != nil || created {
+	if created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(child, ReadyToReleaseStatusKey)); err != nil || created {
 		t.Fatalf("child archive = %v, %v", created, err)
 	}
-	otherWorkflow := archiveTestInput(root, ArchiveConfirmKey)
+	otherWorkflow := archiveTestInput(root, ReadyToReleaseStatusKey)
 	otherWorkflow.WorkflowName = "其他流水线"
 	if created, err := ArchiveOnTerminal(context.Background(), starter, otherWorkflow); err != nil || created {
 		t.Fatalf("other workflow archive = %v, %v", created, err)
@@ -249,7 +249,7 @@ func TestArchiveOnTerminalSkipsAnExistingDoc(t *testing.T) {
 	root.WorkspaceID = store.workspace.ID
 	starter := &fakeArchiveTransactor{store: store}
 
-	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ReadyToReleaseStatusKey))
 	if err != nil || created {
 		t.Fatalf("duplicate archive = %v, %v", created, err)
 	}
@@ -264,7 +264,7 @@ func TestArchiveOnTerminalBuildsDocWithMissingArtifactsAndGates(t *testing.T) {
 	root.WorkspaceID = store.workspace.ID
 	starter := &fakeArchiveTransactor{store: store}
 
-	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ReadyToReleaseStatusKey))
 	if err != nil || !created {
 		t.Fatalf("archive = %v, %v", created, err)
 	}
@@ -272,8 +272,8 @@ func TestArchiveOnTerminalBuildsDocWithMissingArtifactsAndGates(t *testing.T) {
 	if !strings.Contains(content, "暂无阶段产物。") {
 		t.Fatalf("empty artifact section missing:\n%s", content)
 	}
-	if n := strings.Count(content, "未签"); n != 10 {
-		t.Fatalf("unsigned gate count = %d, want 10", n)
+	if n := strings.Count(content, "未签"); n != 2 {
+		t.Fatalf("unsigned gate count = %d, want 2", n)
 	}
 	parent := store.folders[0]
 	child := store.folders[1]
@@ -307,7 +307,7 @@ func TestArchiveOnTerminalWritesDualDocsWhenBothConfirmed(t *testing.T) {
 	root := archiveTestIssue("00000000-0000-0000-0000-000000000010", "导出报表", ArchivedStatusKey)
 	root.WorkspaceID = store.workspace.ID
 	store.comments[util.UUIDToString(root.ID)] = []db.Comment{{
-		Content: "<!-- pipeline:gate gate=gate_8 -->\n<!-- pipeline:gate gate=archive_confirm -->",
+		Content: "<!-- pipeline:gate gate=biz_audit -->\n<!-- pipeline:gate gate=released -->",
 		CreatedAt: pgtype.Timestamptz{
 			Time:  time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC),
 			Valid: true,
@@ -315,7 +315,7 @@ func TestArchiveOnTerminalWritesDualDocsWhenBothConfirmed(t *testing.T) {
 	}}
 	starter := &fakeArchiveTransactor{store: store}
 
-	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ArchiveConfirmKey))
+	created, err := ArchiveOnTerminal(context.Background(), starter, archiveTestInput(root, ReadyToReleaseStatusKey))
 	if err != nil || !created {
 		t.Fatalf("dual archive = %v, %v", created, err)
 	}
@@ -356,7 +356,7 @@ func TestArchiveOnTerminalTargetsProjectKnowledgeBase(t *testing.T) {
 	root := archiveTestIssue("00000000-0000-0000-0000-000000000011", "导出报表", ArchivedStatusKey)
 	root.ProjectID = util.MustParseUUID("00000000-0000-0000-0000-000000000055")
 
-	input := archiveTestInput(root, ReleasedStatusKey)
+	input := archiveTestInput(root, ReadyToReleaseStatusKey)
 	input.ProjectID = root.ProjectID
 	input.ProjectTitle = "项目一"
 
