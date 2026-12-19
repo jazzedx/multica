@@ -20,20 +20,25 @@ import type { GraphEvent } from "../../graph-data";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import {
-  ActivityMetrics,
   ActivityPlayback,
   EventFeed,
+  LensDetails,
+  LensStrip,
   TaskJump,
   useActivityText,
   eventTone,
+  type Lens,
+  type PlotProps,
   type SceneData,
 } from "./activity-content";
+import { activitySummary } from "./activity-series";
 import { usePlayback } from "./playback";
 import { TimeTracks, sameMoment, type Moment } from "./time-tracks";
 import {
   buildTimeline,
   kinds,
   rangeFor,
+  timelineCounts,
   viewRange,
   throughCursor,
   type TimelineMode,
@@ -41,39 +46,44 @@ import {
 } from "./task-timeline";
 
 const PAGE = 7;
-export function TasksPlot(data: SceneData) {
+export function TasksPlot({ toolbar, resetKey, ...data }: PlotProps) {
   const { t } = useT("overview");
   const [query, setQuery] = useState("");
   const [mode, setMode] = useState<TimelineMode>("all");
-  const [taskId, setTaskId] = useState<string>();
+  const [expanded, setTaskId] = useState<string>();
   const [page, setPage] = useState(0);
+  // A task expanded before the range or project changed may be gone now.
+  const taskId = expanded && data.tasks.some((task) => task.id === expanded) ? expanded : undefined;
   const model = useMemo(
     () => buildTimeline(data.tasks, data.events, query, mode, taskId),
     [data.tasks, data.events, query, mode, taskId],
   );
+  const counts = useMemo(() => timelineCounts(data.tasks, data.events, query), [data.tasks, data.events, query]);
   const change = (next: TimelineMode) => {
     setMode(next);
     setPage(0);
   };
-  const filters = [
-    ["all", t(($) => $.viz_all)],
-    ["status", t(($) => $.viz_changed)],
-    ["runs", t(($) => $.viz_started_run)],
-  ] as const;
+  const lenses: Lens<TimelineMode>[] = [
+    { id: "all", label: t(($) => $.viz_all), count: counts.all },
+    { id: "status", label: t(($) => $.viz_changed), count: counts.status },
+    { id: "runs", label: t(($) => $.viz_runs_and_handoffs), count: counts.runs },
+  ];
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
       id="tasks"
+      fill
       title={t(($) => $.viz_river)}
       icon={<ChartGantt />}
       caption={<span className="viz-note viz-date">{t(($) => $.viz_timeline_hint)}</span>}
       tools={
-        model.detail ? (
-          <PlotButton title={t(($) => $.viz_back_timeline)} onClick={() => setTaskId(undefined)}>
-            <ArrowLeft />
-            {t(($) => $.viz_back_timeline)}
-          </PlotButton>
-        ) : (
-          <>
+        <>
+          {model.detail ? (
+            <PlotButton title={t(($) => $.viz_back_timeline)} onClick={() => setTaskId(undefined)}>
+              <ArrowLeft />
+              {t(($) => $.viz_back_timeline)}
+            </PlotButton>
+          ) : (
             <PlotSearch
               query={query}
               label={t(($) => $.viz_search)}
@@ -82,24 +92,26 @@ export function TasksPlot(data: SceneData) {
                 setQuery(v);
               }}
             />
-            <div className="viz-switch">
-              {filters.map(([id, label]) => (
-                <PlotButton key={id} title={label} active={id === mode} onClick={() => change(id)}>
-                  {label}
-                </PlotButton>
-              ))}
-            </div>
-          </>
-        )
+          )}
+          {toolbar}
+        </>
       }
     >
+      <LensStrip
+        slot={setStrip}
+        lead={model.detail ? <TaskJump index={data.index} task={model.detail} /> : undefined}
+        lenses={model.detail ? undefined : lenses}
+        value={mode}
+        onChange={change}
+      />
       <Timeline
-        key={JSON.stringify([taskId, query, mode])}
+        key={JSON.stringify([resetKey, taskId, query, mode])}
         data={data}
         model={model}
         requested={page}
         onPage={setPage}
         expand={setTaskId}
+        strip={strip}
       />
     </PlotFrame>
   );
@@ -111,8 +123,9 @@ type Props = {
   requested: number;
   onPage: (n: number) => void;
   expand: (id: string) => void;
+  strip: HTMLElement | null;
 };
-function Timeline({ data, model, requested, onPage, expand }: Props) {
+function Timeline({ data, model, requested, onPage, expand, strip }: Props) {
   const { timeZone, index, startDate } = data;
   const { t } = useT("overview");
   const { label, stamp } = useActivityText(timeZone);
@@ -127,6 +140,7 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
     [play.index, stream],
   );
   const current = play.index == null ? undefined : stream[play.index];
+  const summary = useMemo(() => activitySummary(shown), [shown]);
   const follow: Moment | null = current ? { track: detail ? current.kind : current.issue } : null;
   const active = pinned ?? hover ?? follow;
   const pages = Math.max(1, Math.ceil(tracks.length / PAGE));
@@ -224,24 +238,37 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
   const badge = (e: GraphEvent["kind"]) => eventTone({ kind: e });
   return (
     <>
-      <div className="viz-actor-head">
-        {detail ? <TaskJump index={index} task={detail} /> : <ActivityMetrics events={shown} />}
-        {detail ? (
-          <span className="viz-note">
-            {t(($) => $.viz_record_count)} {shown.length}
-          </span>
-        ) : (
-          <PlotPager
-            page={page}
-            total={pages}
-            onPage={(p) => {
-              clear();
-              onPage(p);
-              play.seek(null);
-            }}
-          />
-        )}
-      </div>
+      <LensDetails
+        target={strip}
+        stats={[
+          detail
+            ? { label: t(($) => $.viz_record_count), value: shown.length }
+            : { label: t(($) => $.tasks), value: summary.tasks },
+        ]}
+        extras={
+          <>
+            <span className="viz-timeline-key">
+              {kinds.map((k) => (
+                <span key={k}>
+                  <i style={{ background: badge(k) }} />
+                  {label[k]}
+                </span>
+              ))}
+            </span>
+            {!detail && (
+              <PlotPager
+                page={page}
+                total={pages}
+                onPage={(p) => {
+                  clear();
+                  onPage(p);
+                  play.seek(null);
+                }}
+              />
+            )}
+          </>
+        }
+      />
       <div
         className="viz-stage viz-history-stage"
         onKeyDown={(e) => {
@@ -253,14 +280,6 @@ function Timeline({ data, model, requested, onPage, expand }: Props) {
         }}
       >
         <div className="viz-track-area">
-          <div className="viz-timeline-key">
-            {kinds.map((k) => (
-              <span key={k}>
-                <i style={{ background: badge(k) }} />
-                {label[k]}
-              </span>
-            ))}
-          </div>
           {rows.length ? (
             <TimeTracks
               tracks={rows}

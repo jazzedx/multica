@@ -40,12 +40,11 @@ export async function GET(
   try {
     const signal = AbortSignal.any([controller.signal, request.signal, AbortSignal.timeout(60_000)]);
     const config = { serverUrl, workspaceId, sessionCookie, token, signal };
-    const focusedSquad = board === "squad-roundtable" ? url.searchParams.get("squad") ?? undefined : undefined;
     // Clients send format=graph; the graph is also the answer without it.
     const { graph, warnings } = await collectViewerGraph(config, scope);
     headers.set("x-board-warnings", String(warnings));
+    // The squad board validates ?squad= on the client against the same graph.
     if (
-      (focusedSquad && !graph.teams.some((squad) => squad.id === focusedSquad)) ||
       (board === "task-river" && !graph.tasks.length) ||
       (!graph.tasks.length && !graph.actors.some((a) => a.kind !== "member"))
     ) return new Response(null, { status: 204, headers });

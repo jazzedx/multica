@@ -48,6 +48,20 @@ export function buildTimeline(
   return { stream, tracks, positions, detail };
 }
 
+// How many records each lens holds for the tasks that match the search.
+export function timelineCounts(tasks: GraphTask[], events: GraphEvent[], query: string) {
+  const q = query.toLowerCase().trim();
+  const ids = new Set(tasks.filter((item) => taskMatches(item, q)).map((item) => item.id));
+  const counts: Record<TimelineMode, number> = { all: 0, status: 0, runs: 0 };
+  for (const e of events) {
+    if (!ids.has(e.issue)) continue;
+    counts.all++;
+    if (e.kind === "changed") counts.status++;
+    if (isRun(e)) counts.runs++;
+  }
+  return counts;
+}
+
 export function rangeFor(stream: GraphEvent[], from?: number, to?: number): TimeRange {
   const first = stream[0]?.at ?? from ?? 0;
   const start = from == null ? first : Math.min(from, first);

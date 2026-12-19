@@ -116,7 +116,8 @@
     transition: color 150ms var(--viz-curve), background-color 150ms var(--viz-curve);
   }
   .viz-button svg, .viz-switch button svg { width: 15px; height: 15px; flex: none; }
-  .viz-button:hover:enabled, .viz-switch button:hover { color:var(--viz-ink); background:var(--viz-tint); }
+  /* A busy button stays focusable (aria-disabled, not disabled) and keeps its dim colour on hover. */
+  .viz-button:hover:enabled:not([aria-disabled=true]), .viz-switch button:hover { color:var(--viz-ink); background:var(--viz-tint); }
   .viz-button[aria-pressed=true], .viz-switch button[aria-pressed=true] {
     color: var(--viz-ink);
     background: var(--viz-active);
@@ -438,13 +439,11 @@
 }
 
 @layer components {
-  .viz-actor-head, .viz-activity-metrics, .viz-actor-key, .viz-activity-metrics span, .viz-actor-key span, .viz-find-actor {
+  .viz-actor-key, .viz-actor-key span, .viz-find-actor {
     display:flex; align-items:center; min-width:0;
   }
-  .viz-actor-head { flex-wrap:wrap; justify-content:space-between; padding:12px var(--viz-gap); border-bottom:1px solid var(--viz-line); gap:10px; }
-  .viz-activity-metrics, .viz-actor-key { flex-wrap:wrap; font-size:var(--text-caption); color:var(--viz-muted); gap:6px var(--viz-gap); }
-  .viz-activity-metrics span, .viz-actor-key span { gap:6px; }
-  .viz-activity-metrics b { font-size:var(--text-title-sm); font-weight:600; line-height:1.2; }
+  .viz-actor-key { flex-wrap:wrap; font-size:var(--text-caption); color:var(--viz-muted); gap:6px 14px; }
+  .viz-actor-key span { gap:6px; }
   .viz-actor-key svg, .viz-aside svg { width:15px; height:15px; flex:none; }
   .viz-actor-key > span:nth-of-type(1) svg { color:var(--viz-aqua); }
   .viz-actor-key > span:nth-of-type(2) svg { color:var(--viz-iris); }
@@ -496,9 +495,7 @@
     .viz-stage .viz-aside { order:2; height:auto; border-left:0; border-top:1px solid var(--viz-line); }
     .viz-feed { max-height:214px; }
     .viz-roster { max-height:290px; overflow-y:auto; }
-    .viz-actor-head { padding-block:10px; }
     .viz-actor-key { gap:6px 12px; }
-    .viz-activity-metrics { gap:6px 14px; }
   }
 }
 
@@ -559,8 +556,8 @@
 @layer components {
   .viz-frame[data-viz=tasks] .viz-actions .viz-search { flex:1 1 196px; min-width:min(160px,100%); }
   .viz-history-stage { --stage-height:clamp(554px,51cqw,640px); }
-  .viz-track-area { display:flex; flex-direction:column; min-width:0; gap:8px; }
-  .viz-timeline-key { display:flex; flex-wrap:wrap; align-items:center; gap:7px 16px; padding:16px var(--viz-gap) 4px; font-size:var(--text-caption); color:var(--viz-muted); }
+  .viz-track-area { display:flex; flex-direction:column; min-width:0; gap:8px; padding-top:12px; }
+  .viz-timeline-key { display:flex; flex-wrap:wrap; align-items:center; gap:6px 14px; font-size:var(--text-caption); color:var(--viz-muted); }
   .viz-timeline-key span { display:flex; align-items:center; gap:6px; }
   .viz-timeline-key i { display:block; width:8px; height:8px; border-radius:50%; }
   .viz-tracks { margin:auto var(--viz-gap); position:relative; animation:viz-plot-in 200ms var(--viz-curve); }
@@ -590,8 +587,86 @@
   @container plot (max-width:540px) {
     .viz-tracks { margin-inline:9px; }
     .viz-track-name { font-size:var(--text-caption); padding-inline:3px; }
-    .viz-timeline-key { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; padding-inline:12px; }
+    .viz-timeline-key { display:grid; grid-template-columns:repeat(3,1fr); gap:7px; }
     .viz-frame[data-viz=tasks] .viz-actions .viz-search { min-width:100%; }
     .viz-history-stage .viz-pan-tools .viz-note { width:100%; text-align:center; }
+  }
+}
+
+/* The collaboration boards (agents, squads, tasks): the lens strip, the
+   toolbar controls they keep in the frame header, and the fill-height layout
+   they opt into through PlotFrame's `fill` prop (data-fill). Nothing here
+   applies to the other plots. */
+@layer components {
+  .viz-lens-strip { display:flex; align-items:center; flex-wrap:wrap; flex:none; min-width:0; gap:8px var(--viz-gap); padding:8px var(--viz-gap); border-bottom:1px solid var(--viz-line); font-size:var(--text-caption); color:var(--viz-muted); }
+  .viz-lens-tabs { display:flex; flex-wrap:wrap; align-items:center; gap:2px; min-width:0; }
+  .viz-lens-tabs button { display:flex; align-items:baseline; gap:6px; min-height:30px; padding:4px 10px; border-radius:var(--radius-md); color:var(--viz-muted); font-weight:500; transition:color 150ms var(--viz-curve), background-color 150ms var(--viz-curve); }
+  .viz-lens-tabs button:hover { color:var(--viz-ink); background:var(--viz-tint); }
+  .viz-lens-tabs button[aria-pressed=true] { color:var(--viz-ink); background:var(--viz-active); box-shadow:inset 0 0 0 1px var(--viz-line); }
+  .viz-lens-tabs b { color:var(--viz-ink); font-weight:600; }
+  .viz-lens-slot { display:contents; }
+  .viz-lens-stats { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 16px; margin:0; min-width:0; }
+  .viz-lens-stats > div { display:flex; align-items:baseline; gap:6px; }
+  .viz-lens-stats dd { margin:0; color:var(--viz-ink); font-size:var(--text-label); font-weight:600; }
+  .viz-lens-extras { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; min-width:0; margin-left:auto; }
+  .viz-lens-strip > .viz-jump { max-width:min(100%,420px); }
+  .viz-frame .viz-select { min-height:30px; max-width:200px; padding-block:4px; }
+  .viz-frame .viz-select:focus-visible { outline:2px solid var(--viz-aqua); outline-offset:2px; }
+  .viz-refresh span { font-variant-numeric:tabular-nums; }
+  /* The caption gives way before the header tools have to wrap. */
+  @container plot (max-width: 1180px) {
+    .viz-frame:is([data-viz="agents"],[data-viz="squads"]) .viz-heading .viz-date { display:none; }
+  }
+  @container plot (max-width: 1360px) {
+    .viz-frame[data-viz="tasks"] .viz-heading .viz-date { display:none; }
+  }
+  /* The tasks header holds the most tools (search, project, a four-way range,
+     refresh). From 900px up it aims for one row: the gaps are tighter, the
+     search starts at 160px and grows to 220px, the select is capped, and
+     up to 1360px (where the caption is already hidden) the title gives way
+     first, down to 7rem with an ellipsis, so a longer title (ja, ru, fr) does
+     not push the tools off the row. The tool group keeps its one-line width
+     as its flex basis: if even that does not fit beside the shortened title
+     (a larger font scale), the whole group moves to a row of its own, as on
+     the other boards below 900px, instead of breaking up beside the title. */
+  @container plot (width >= 900px) {
+    .viz-frame[data-viz="tasks"] .viz-toolbar { gap:8px; }
+    .viz-frame[data-viz="tasks"] .viz-actions { flex:1 1 auto; justify-content:flex-end; gap:4px; }
+    .viz-frame[data-viz="tasks"] .viz-actions .viz-search { flex:1 1 160px; min-width:160px; max-width:220px; }
+    .viz-frame[data-viz="tasks"] .viz-select { max-width:160px; }
+  }
+  @container plot (900px <= width <= 1360px) {
+    /* The title takes the space left over, so it is cut only when the row is
+       really tight; the search stays at its 160px start here. */
+    .viz-frame[data-viz="tasks"] .viz-heading { flex:1 0 0%; min-width:7rem; }
+    .viz-frame[data-viz="tasks"] .viz-actions { flex-grow:0; }
+  }
+
+  /* Fill height. The board's scroll column (viz-fill-host) is the size
+     container, because neither the frame nor its slot can query their own
+     width. Above the stacked breakpoint the slot and the frame take the
+     column's height (the frame never below 520px; the column scrolls
+     instead), the stage takes what the header, lens strip and playback leave,
+     and the record list is the only part of the side panel that scrolls. At
+     or below it both stay content-sized, as the stacked layout was. */
+  .viz-fill-host { container:plot-host / inline-size; }
+  .viz-fill-slot { display:flex; flex-direction:column; flex:none; min-width:0; }
+  .viz-frame[data-fill] { flex:none; }
+  @container plot-host (width > 860px) {
+    .viz-fill-slot { flex:1; min-height:0; }
+    .viz-frame[data-fill] { flex:1; min-height:520px; }
+  }
+  /* Expanded, the frame is exactly the viewport. The in-page floor would make
+     the popover fallback (fixed, no UA min-height reset) taller than a short
+     viewport and clip its bottom with nothing to scroll. */
+  .viz-frame[data-fill][data-expanded] { min-height:0; }
+  @container plot (width > 860px) {
+    .viz-frame[data-fill] .viz-stage { flex:1; min-height:0; grid-template-rows:minmax(0,1fr); }
+    .viz-frame[data-fill] .viz-stage > * { min-height:0; }
+    .viz-frame[data-fill] .viz-stage .viz-camera { min-height:0; }
+    .viz-frame[data-fill] .viz-stage :is(.viz-track-area,.viz-squad-chart) { overflow-y:auto; overscroll-behavior:contain; }
+    .viz-frame[data-fill] .viz-aside { height:auto; min-height:0; overflow:hidden; }
+    .viz-frame[data-fill] .viz-aside .viz-roster { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+    .viz-frame[data-fill] .viz-aside .viz-feed { flex:1; min-height:0; padding-bottom:12px; }
   }
 }

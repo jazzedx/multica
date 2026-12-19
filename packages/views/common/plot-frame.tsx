@@ -81,6 +81,7 @@ export function PlotFrame({
   caption,
   children,
   className,
+  fill,
 }: {
   id: PlotId;
   title: string;
@@ -89,6 +90,8 @@ export function PlotFrame({
   caption?: ReactNode;
   children: ReactNode;
   className?: string;
+  /** Let the frame take the height its parent column gives it (opt-in). */
+  fill?: boolean;
 }) {
   const { t } = useT("overview");
   const ref = useRef<HTMLElement>(null);
@@ -160,6 +163,7 @@ export function PlotFrame({
       data-palette={palette}
       data-native={native || undefined}
       data-still={reduce || undefined}
+      data-fill={fill || undefined}
       className={cn("viz-frame", className)}
       aria-label={title}
     >

@@ -4,14 +4,17 @@ import { Crown, Pin, Users, X } from "@multica/ui/icons";
 import { useT } from "@multica/views/i18n";
 import type { GraphTeam } from "../../graph-data";
 import {
-  ActivityMetrics,
   ActivityPlayback,
   EventFeed,
+  LensDetails,
+  LensStrip,
   TaskJump,
   useActorText,
+  type Lens,
+  type PlotProps,
   type SceneData,
 } from "./activity-content";
-import { assignedOrHandled, isRun, teamRecords } from "./activity-series";
+import { activitySummary, assignedOrHandled, isRun, teamRecords } from "./activity-series";
 import { usePlayback } from "./playback";
 import { PlotButton, PlotFrame, usePlotSize } from "@multica/views/common/plot-frame";
 import { PlotPager } from "./plot-controls";
@@ -26,8 +29,9 @@ import {
 } from "./squad-series";
 import { SquadGrid, periodLabel } from "./squad-grid";
 
-type SquadScene = SceneData & { onSquadChange: (id: string) => void };
-export function SquadsPlot(data: SquadScene) {
+type SquadLens = "runs" | "handoffs";
+type SquadScene = PlotProps & { onSquadChange: (id: string) => void };
+export function SquadsPlot({ toolbar, resetKey, ...data }: SquadScene) {
   const { index, events, focusedSquad, onSquadChange } = data;
   const { t } = useT("overview");
   const name = useActorText();
@@ -41,22 +45,20 @@ export function SquadsPlot(data: SquadScene) {
   const page = Math.floor(selected / perPage);
   const peak = teams.reduce((best, row) => Math.max(best, handoffs ? row.delegations : row.runs), 1);
   const team = teams[selected]?.team;
+  // The lens counts are the selected squad's, the same numbers its card shows.
+  const lenses: Lens<SquadLens>[] = [
+    { id: "runs", label: t(($) => $.viz_runs), count: teams[selected]?.runs ?? 0 },
+    { id: "handoffs", label: t(($) => $.viz_handoff), count: teams[selected]?.delegations ?? 0 },
+  ];
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
       id="squads"
+      fill
       title={t(($) => $.viz_team_flow)}
       icon={<Users />}
       caption={<span className="viz-note viz-date">{t(($) => $.viz_seat_hint)}</span>}
-      tools={
-        <div className="viz-switch">
-          <PlotButton title={t(($) => $.viz_runs)} active={!handoffs} onClick={() => setHandoffs(false)}>
-            {t(($) => $.viz_runs)}
-          </PlotButton>
-          <PlotButton title={t(($) => $.viz_handoff)} active={handoffs} onClick={() => setHandoffs(true)}>
-            {t(($) => $.viz_handoff)}
-          </PlotButton>
-        </div>
-      }
+      tools={toolbar}
     >
       <div className="viz-squad-list" ref={ref} role="group" aria-label={t(($) => $.squads)}>
         {teams.slice(page * perPage, (page + 1) * perPage).map((item) => {
@@ -87,7 +89,21 @@ export function SquadsPlot(data: SquadScene) {
         <PlotPager page={page} total={pages} onPage={(p) => onSquadChange(teams[p * perPage]!.team.id)} />
       </div>
       {team ? (
-        <SquadActivity key={team.id + String(handoffs)} {...data} team={team} handoffs={handoffs} />
+        <>
+          <LensStrip
+            slot={setStrip}
+            lenses={lenses}
+            value={handoffs ? "handoffs" : "runs"}
+            onChange={(next) => setHandoffs(next === "handoffs")}
+          />
+          <SquadActivity
+            key={[resetKey, team.id, handoffs].join("/")}
+            {...data}
+            team={team}
+            handoffs={handoffs}
+            strip={strip}
+          />
+        </>
       ) : (
         <p className="viz-note p-8 text-center">{t(($) => $.no_squads)}</p>
       )}
@@ -104,7 +120,12 @@ function SquadActivity({
   events,
   team,
   handoffs,
-}: SceneData & { team: GraphTeam; handoffs: boolean }) {
+  strip,
+}: SceneData & {
+  team: GraphTeam;
+  handoffs: boolean;
+  strip: HTMLElement | null;
+}) {
   const { t } = useT("overview");
   const actorName = useActorText();
   const [selection, pin] = useState<(Selection & { span: number }) | null>(null);
@@ -131,6 +152,7 @@ function SquadActivity({
   );
   const seats = useMemo(() => seatsFor(index, team, records.stream), [team, records, index]);
   const matrix = useMemo(() => runMatrix(shown, grid), [shown, grid]);
+  const summary = useMemo(() => activitySummary(shown), [shown]);
   const perPage = width < 480 ? 4 : 5;
   const pinned = selection && (selection.column == null || selection.span === grid.span) ? selection : null;
   const pages = Math.max(1, Math.ceil(seats.length / perPage));
@@ -166,15 +188,21 @@ function SquadActivity({
   const leader = team.leader ? index.actors.get(team.leader) : null;
   return (
     <>
-      <div className="viz-actor-head">
-        <ActivityMetrics events={shown} executors={matrix.rows.size} />
-        {leader && (
-          <span className="viz-team-leader viz-note">
-            <Crown />
-            {t(($) => $.leader)} <b className="truncate">{actorName(leader)}</b>
-          </span>
-        )}
-      </div>
+      <LensDetails
+        target={strip}
+        stats={[
+          { label: t(($) => $.tasks), value: summary.tasks },
+          { label: t(($) => $.viz_executor), value: matrix.rows.size },
+        ]}
+        extras={
+          leader && (
+            <span className="viz-team-leader viz-note">
+              <Crown />
+              {t(($) => $.leader)} <b className="truncate">{actorName(leader)}</b>
+            </span>
+          )
+        }
+      />
       <div
         className="viz-stage viz-team-stage"
         onKeyDown={(e) => {

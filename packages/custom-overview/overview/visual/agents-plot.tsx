@@ -10,15 +10,18 @@ import { PlotSearch, PlotPager } from "./plot-controls";
 import { MapViewport } from "./map-viewport";
 import { usePlayback } from "./playback";
 import {
-  ActivityMetrics,
   ActivityPlayback,
   ActorGlyph,
   actorColor,
   EventFeed,
+  LensDetails,
+  LensStrip,
   useActorText,
+  type Lens,
+  type PlotProps,
   type SceneData,
 } from "./activity-content";
-import { includeEvent, networkStats } from "./activity-series";
+import { activitySummary, includeEvent, networkStats } from "./activity-series";
 import {
   arrangeOrbit,
   arcBetween,
@@ -33,36 +36,50 @@ import {
 } from "./orbit";
 
 type Scope = "all" | "assigned" | "delegated";
-export function AgentsPlot(data: SceneData) {
+export function AgentsPlot({ toolbar, resetKey, ...data }: PlotProps) {
   const [scope, setScope] = useState<Scope>("all");
   const { t } = useT("overview");
-  const options = [
-    ["all", t(($) => $.viz_all)],
-    ["assigned", t(($) => $.viz_assign)],
-    ["delegated", t(($) => $.viz_handoff)],
-  ] as const;
+  const { events } = data;
+  // Lens counts follow the range and project, never the playback cursor.
+  const lenses = useMemo<Lens<Scope>[]>(() => {
+    let assigned = 0,
+      delegated = 0;
+    for (const e of events) {
+      if (e.kind === "assigned") assigned++;
+      else if (e.kind === "delegated") delegated++;
+    }
+    return [
+      { id: "all", label: t(($) => $.viz_all), count: events.length },
+      { id: "assigned", label: t(($) => $.viz_assign), count: assigned },
+      { id: "delegated", label: t(($) => $.viz_handoff), count: delegated },
+    ];
+  }, [events, t]);
+  // The strip spans the frame, so it doubles as the frame's width probe.
+  const { ref, width } = usePlotSize();
+  const [strip, setStrip] = useState<HTMLDivElement | null>(null);
   return (
     <PlotFrame
       id="agents"
+      fill
       title={t(($) => $.viz_network)}
       icon={<Network />}
       caption={<span className="viz-date viz-note">{t(($) => $.viz_orbit_hint)}</span>}
-      tools={
-        <div className="viz-switch">
-          {options.map(([id, label]) => (
-            <PlotButton key={id} title={label} active={scope === id} onClick={() => setScope(id)}>
-              {label}
-            </PlotButton>
-          ))}
-        </div>
-      }
+      tools={toolbar}
     >
-      <Orbit key={scope} {...data} scope={scope} />
+      <LensStrip ref={ref} slot={setStrip} lenses={lenses} value={scope} onChange={setScope} />
+      <Orbit key={resetKey + "/" + scope} {...data} scope={scope} width={width} strip={strip} />
     </PlotFrame>
   );
 }
 
-function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope }) {
+function Orbit({
+  index,
+  events,
+  timeZone,
+  scope,
+  width,
+  strip,
+}: SceneData & { scope: Scope; width: number; strip: HTMLElement | null }) {
   const { t } = useT("overview");
   const id = useId();
   const reduced = useReducedMotion();
@@ -86,7 +103,7 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
     () => (shown === stream ? all : networkStats(index, shown)),
     [index, shown, all, stream],
   );
-  const { ref, width } = usePlotSize();
+  const summary = useMemo(() => activitySummary(shown), [shown]);
   const compact = !!width && width < 655;
   const scene = compact ? pocket : orbitScene;
   const hub = compact ? pocketOrigin : origin;
@@ -148,32 +165,40 @@ function Orbit({ index, events, timeZone, scope }: SceneData & { scope: Scope })
   const marks = useMemo(() => positions.map((p) => ({ ...p, color: actorColor(p.actor) })), [positions]);
   return (
     <>
-      <div ref={ref} className="viz-actor-head">
-        <ActivityMetrics events={shown} />
-        <div className="viz-actor-key">
-          <PlotPager
-            page={page}
-            total={pages}
-            onPage={(next) => {
-              setPage(next);
-              clear();
-              play.seek(null);
-            }}
-          />
-          <span>
-            <Bot />
-            {labels.agent}
-          </span>
-          <span>
-            <User />
-            {labels.member}
-          </span>
-          <span>
-            <Users />
-            {labels.squad}
-          </span>
-        </div>
-      </div>
+      <LensDetails
+        target={strip}
+        stats={[
+          { label: t(($) => $.viz_actors), value: summary.people },
+          { label: t(($) => $.viz_links), value: stats.pairs.length },
+        ]}
+        extras={
+          <>
+            <span className="viz-actor-key">
+              <span>
+                <Bot />
+                {labels.agent}
+              </span>
+              <span>
+                <User />
+                {labels.member}
+              </span>
+              <span>
+                <Users />
+                {labels.squad}
+              </span>
+            </span>
+            <PlotPager
+              page={page}
+              total={pages}
+              onPage={(next) => {
+                setPage(next);
+                clear();
+                play.seek(null);
+              }}
+            />
+          </>
+        }
+      />
       <div className="viz-stage viz-orbit-stage" data-compact={compact || undefined}>
         <MapViewport
           title={t(($) => $.viz_network)}

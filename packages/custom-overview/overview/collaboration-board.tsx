@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
@@ -8,12 +8,12 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useT } from "@multica/views/i18n";
-import { BoardSelect } from "@multica/views/common/board-select";
+import { useOptionalNavigation } from "@multica/views/navigation";
+import { PlotButton } from "@multica/views/common/plot-frame";
 import { graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { SquadsPlot } from "./visual/squads-plot";
 import { TasksPlot } from "./visual/tasks-plot";
 import { AgentsPlot } from "./visual/agents-plot";
@@ -23,36 +23,73 @@ import type { BoardGraph } from "../graph-data";
 
 const RANGE_DAYS = [0, 7, 30, 90] as const;
 
+type BoardView = "agents" | "tasks" | "squads";
+
 interface CollaborationBoardProps {
-  view: "agents" | "tasks" | "squads";
-  focusedSquad?: string;
+  view: BoardView;
   src: string;
-  emptyMessage?: string;
 }
 
-export function CollaborationBoard(props: CollaborationBoardProps) {
-  const [squad, setSquad] = useState<{ source: string; id: string }>();
-  const selectedTeam = squad?.source === props.src ? squad.id : props.focusedSquad;
+export function CollaborationBoard({ view, src }: CollaborationBoardProps) {
   const viewer = useAuthStore((s) => s.user?.id ?? "");
+  const navigation = useOptionalNavigation();
+  // The picked squad lives in the URL (?squad=) so reload and the squad page's
+  // "Run graph" link land on it. Writing it never refetches: every board reads
+  // the same graph and the squad is chosen on the client.
+  const [localSquad, setLocalSquad] = useState<string>();
+  const urlSquad = navigation ? (navigation.searchParams.get("squad") ?? undefined) : localSquad;
+  const focusedSquad = view === "squads" ? urlSquad : undefined;
+  const writeSquad = (id: string | undefined) => {
+    if (!navigation) {
+      setLocalSquad(id);
+      return;
+    }
+    const params = new URLSearchParams(navigation.searchParams);
+    if (id) params.set("squad", id);
+    else params.delete("squad");
+    if (navigation.replaceSearch) navigation.replaceSearch(params);
+    else navigation.replace(`${navigation.pathname}${params.size ? `?${params}` : ""}`);
+  };
   return (
     <GraphBoard
-      key={viewer + props.src}
-      {...props}
+      key={viewer + src}
+      src={src}
+      view={view}
       viewer={viewer}
-      focusedSquad={selectedTeam}
-      onSquadChange={(id) => setSquad({ source: props.src, id })}
+      focusedSquad={focusedSquad}
+      onSquadChange={writeSquad}
+      onSquadClear={() => writeSquad(undefined)}
     />
+  );
+}
+
+// Loading, error and empty states take the same place the frame will, so the
+// page does not jump when the graph arrives. They are announced: an error as
+// an alert, everything else as a status.
+function StateCard({ children, alert }: { children: ReactNode; alert?: boolean }) {
+  return (
+    <div
+      role={alert ? "alert" : "status"}
+      className="flex min-h-80 flex-1 flex-wrap content-center items-center justify-center gap-3 rounded-xl border bg-card p-6 text-center text-label text-muted-foreground"
+    >
+      {children}
+    </div>
   );
 }
 
 function GraphBoard({
   viewer,
   onSquadChange,
+  onSquadClear,
   src,
   view,
   focusedSquad,
-  emptyMessage,
-}: CollaborationBoardProps & { viewer: string; onSquadChange: (id: string) => void }) {
+}: CollaborationBoardProps & {
+  viewer: string;
+  focusedSquad?: string;
+  onSquadChange: (id: string) => void;
+  onSquadClear: () => void;
+}) {
   const wsId = useWorkspaceId() ?? "";
   const { t } = useT("overview");
   const board = useQuery(graphOptions(wsId, viewer, src));
@@ -62,8 +99,20 @@ function GraphBoard({
     </Button>
   );
   const graph = board.data?.graph;
+  // A squad link that names a squad this viewer cannot see never falls back
+  // to another squad on its own; the viewer can leave it for the board with
+  // the default squad.
+  const missingSquad = !!graph && !!focusedSquad && !graph.teams.some((team) => team.id === focusedSquad);
+  const unavailable = (
+    <StateCard>
+      <span>{t(($) => $.graph_squad_unavailable)}</span>
+      <Button size="sm" variant="outline" onClick={onSquadClear}>
+        {t(($) => $.graph_squad_all)}
+      </Button>
+    </StateCard>
+  );
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-1">
+    <div className="viz-fill-host flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-1">
       {board.data?.partial && (
         <div
           role="alert"
@@ -73,21 +122,26 @@ function GraphBoard({
         </div>
       )}
       {board.isError ? (
-        <div
-          role="alert"
-          className="flex flex-1 items-center justify-center gap-3 text-body text-muted-foreground"
-        >
+        <StateCard alert>
           {t(($) => $.graph_error)} {retry}
-        </div>
+        </StateCard>
       ) : !graph ? (
         board.isPending ? (
-          <Skeleton className="min-h-48 flex-1" aria-label={t(($) => $.loading)} />
-        ) : (
-          <div className="m-auto flex flex-wrap items-center justify-center gap-3 text-label text-muted-foreground">
-            <span>{emptyMessage ?? t(($) => $.graph_empty)}</span>
-            {retry}
+          <div role="status" className="flex min-h-80 flex-1 flex-col">
+            <Skeleton className="flex-1 rounded-xl" />
+            <span className="sr-only">{t(($) => $.loading)}</span>
           </div>
+        ) : focusedSquad ? (
+          // An empty graph (204) cannot hold the linked squad either.
+          unavailable
+        ) : (
+          <StateCard>
+            <span>{t(($) => $.graph_empty)}</span>
+            {retry}
+          </StateCard>
         )
+      ) : missingSquad ? (
+        unavailable
       ) : (
         <GraphStage
           graph={graph}
@@ -109,15 +163,17 @@ function GraphStage({
   focusedSquad,
   refreshing,
   refresh,
-}: Pick<CollaborationBoardProps, "view" | "focusedSquad"> & {
+}: {
   graph: BoardGraph;
+  view: BoardView;
+  focusedSquad?: string;
   onSquadChange: (id: string) => void;
   refreshing: boolean;
   refresh: () => void;
 }) {
   const { t } = useT("overview");
   const { calendar, today } = useBoardDay();
-  const { stamp } = useActivityText(calendar.timeZone);
+  const { stamp, clock } = useActivityText(calendar.timeZone);
   const [days, setDays] = useState(0);
   const [project, setProject] = useState("");
   const index = useMemo(() => indexGraph(graph), [graph]);
@@ -132,58 +188,71 @@ function GraphStage({
     startDate: days ? shiftCalendarDay(today, 1 - days) : undefined,
     focusedSquad,
   };
-  const key = [view, selected, start, graph.asOf].join("/");
-  return (
+  // The plots stay mounted when a filter or the snapshot changes (their
+  // toolbar lives inside them, and fullscreen must survive); each folds this
+  // key into the key of its inner, data-bound part instead.
+  const resetKey = [selected, start, graph.asOf].join("/");
+  const fresh = calendar.date(graph.asOf) === today;
+  const shown = clock(graph.asOf, fresh);
+  // The name carries the full stamp and, when it is not already part of it
+  // (a snapshot from another day shows month/day), the visible text too.
+  const asOf = t(($) => $.viz_refresh_as_of, { time: stamp(graph.asOf) });
+  const refreshName = fresh ? asOf : `${asOf} · ${shown}`;
+  const toolbar = (
     <>
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-        <span className="hidden text-caption text-muted-foreground xl:inline">
-          {t(($) => $.viz_latest)} {stamp(graph.asOf)}
-        </span>
-        <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
-          {!!graph.projects.length && (
-            <BoardSelect
-              ariaLabel={t(($) => $.usage_by_project)}
-              className="w-52"
-              value={selected}
-              onChange={setProject}
-              options={[
-                { value: "", label: t(($) => $.wl_all_projects) },
-                ...graph.projects.map((p) => ({ value: p.id, label: p.name })),
-              ]}
-            />
-          )}
-          <SegmentedToggle
-            size="board"
-            aria-label={t(($) => $.usage_range)}
-            value={String(days)}
-            options={RANGE_DAYS.map((n) => [
-              String(n),
-              n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all),
-            ] as const)}
-            onChange={(next) => setDays(Number(next))}
-          />
-          <Button
-            type="button"
-            variant="outline"
-            size="icon-sm"
-            aria-label={t(($) => $.viz_refresh)}
-            title={t(($) => $.viz_refresh)}
-            disabled={refreshing}
-            onClick={refresh}
-          >
-            <RefreshCw className={cn("size-4", refreshing && "animate-spin motion-reduce:animate-none")} />
-          </Button>
-        </div>
+      {!!graph.projects.length && (
+        <select
+          className="viz-select"
+          aria-label={t(($) => $.usage_by_project)}
+          value={selected}
+          onChange={(e) => setProject(e.target.value)}
+        >
+          <option value="">{t(($) => $.wl_all_projects)}</option>
+          {graph.projects.map((p) => (
+            <option key={p.id} value={p.id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <div className="viz-switch" role="group" aria-label={t(($) => $.usage_range)}>
+        {RANGE_DAYS.map((n) => {
+          const label = n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all);
+          return (
+            <PlotButton key={n} title={label} active={days === n} onClick={() => setDays(n)}>
+              {label}
+            </PlotButton>
+          );
+        })}
       </div>
-      <div className="flex min-w-0 shrink-0 flex-col">
-        {view === "squads" ? (
-          <SquadsPlot key={key} {...scene} onSquadChange={onSquadChange} />
-        ) : view === "tasks" ? (
-          <TasksPlot key={key} {...scene} />
-        ) : (
-          <AgentsPlot key={key} {...scene} />
-        )}
-      </div>
+      {/* Not `disabled` while fetching: that would drop keyboard focus to the
+          page body (and out of fullscreen). Clicks are ignored instead. */}
+      <button
+        type="button"
+        className="viz-button viz-refresh"
+        aria-label={refreshName}
+        title={refreshName}
+        aria-disabled={refreshing || undefined}
+        aria-busy={refreshing || undefined}
+        onClick={() => {
+          if (!refreshing) refresh();
+        }}
+      >
+        <RefreshCw className={cn(refreshing && "animate-spin motion-reduce:animate-none")} />
+        <span>{shown}</span>
+      </button>
     </>
+  );
+  const plot = { ...scene, toolbar, resetKey };
+  return (
+    <div className="viz-fill-slot">
+      {view === "squads" ? (
+        <SquadsPlot {...plot} onSquadChange={onSquadChange} />
+      ) : view === "tasks" ? (
+        <TasksPlot {...plot} />
+      ) : (
+        <AgentsPlot {...plot} />
+      )}
+    </div>
   );
 }

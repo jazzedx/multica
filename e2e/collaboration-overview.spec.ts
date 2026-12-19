@@ -50,13 +50,22 @@ test("the run graph opens the selected squad and never silently switches to anot
     await expect(panel.getByRole("button", { name: "Test leader", exact: true })).toBeVisible();
     await expect(panel.getByRole("slider")).toHaveCount(0);
     const login = { Authorization: "Bearer " + api.getToken() };
-    const squadGraph = "/boards/squad-roundtable?ws=" + ws.id + "&format=graph&squad=";
-    const selected = await request.get(squadGraph + target, { headers: login });
+    // The squad is chosen on the client: the graph is the same for any squad.
+    const selected = await request.get("/boards/squad-roundtable?ws=" + ws.id + "&format=graph", {
+      headers: login,
+    });
     expect(selected.status()).toBe(200);
     const { teams }: { teams: { id: string }[] } = await selected.json();
     expect(teams.map((team) => team.id)).toContain(target);
     const unknown = "00000000-0000-4000-8000-000000000000";
-    expect((await request.get(squadGraph + unknown, { headers: login })).status()).toBe(204);
+    expect(teams.map((team) => team.id)).not.toContain(unknown);
+    // Picking another squad rewrites ?squad= in place.
+    await panel.getByRole("button", { name: "First team", exact: true }).click();
+    await expect(panel.getByRole("button", { name: "First team", exact: true })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(page).not.toHaveURL((url) => url.search.includes(target));
     await page.goto(path + unknown);
     await expect(page.getByText("This squad is unavailable or you do not have access.")).toBeVisible();
     await expect(panel).toHaveCount(0);

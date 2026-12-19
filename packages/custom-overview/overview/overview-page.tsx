@@ -23,6 +23,7 @@ import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
 import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
+import { scopeSearch } from "./board-search";
 import { buildWorkspaceOverview } from "./model";
 import { CollaborationBoard } from "./collaboration-board";
 import { MissionControl } from "./mission-control";
@@ -74,15 +75,10 @@ export function OverviewPage() {
   const changeScope = (next: BoardsScope) => {
     setScope(next);
     if (!navigation) return;
-    const params = new URLSearchParams(navigation.searchParams);
-    if (next === "global") params.set("scope", "global");
-    else params.delete("scope");
-    const query = params.toString();
+    const query = scopeSearch(navigation.searchParams, next).toString();
     navigation.replace(`${navigation.pathname}${query ? `?${query}` : ""}`);
   };
   const scopeParam = scope === "global" ? "scope=global" : `ws=${encodeURIComponent(wsId)}`;
-  const focusedSquad = view === "squads" ? navigation?.searchParams.get("squad") : null;
-  const squadParam = focusedSquad ? `&squad=${encodeURIComponent(focusedSquad)}` : "";
   const scopeLabels: Record<BoardsScope, string> = {
     workspace: t(($) => $.scope_workspace),
     global: t(($) => $.scope_global),
@@ -170,12 +166,7 @@ export function OverviewPage() {
               {view === "agents" ? (
                 <CollaborationBoard view="agents" src={`/boards/agent-relations?${scopeParam}`} />
               ) : view === "squads" ? (
-                <CollaborationBoard
-                  view="squads"
-                  focusedSquad={focusedSquad ?? undefined}
-                  src={`/boards/squad-roundtable?${scopeParam}${squadParam}`}
-                  emptyMessage={focusedSquad ? t(($) => $.graph_squad_unavailable) : undefined}
-                />
+                <CollaborationBoard view="squads" src={`/boards/squad-roundtable?${scopeParam}`} />
               ) : (
                 <CollaborationBoard view="tasks" src={`/boards/task-river?${scopeParam}`} />
               )}
