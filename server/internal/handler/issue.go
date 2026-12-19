@@ -3159,10 +3159,8 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 
 	// Resolve the actor to the agent that will actually run the task. For
 	// agent picks that's the agent itself; for squad picks it's the squad's
-	// leader agent. The leader receives a squad-leader briefing on dispatch
-	// (see daemon.go), matching the behavior of an issue assigned to the
-	// squad — picking a squad here is functionally "ask the squad leader to
-	// create this issue, on behalf of the squad".
+	// leader agent. The leader files the issue on behalf of the squad and
+	// receives its execution briefing when the squad starts the new issue.
 	var agentUUID pgtype.UUID
 	var squadUUID pgtype.UUID
 	if hasSquad {

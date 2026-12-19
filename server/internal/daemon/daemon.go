@@ -3797,7 +3797,9 @@ func (d *Daemon) resolveTaskManagedGitHubToken(ctx context.Context, task Task) (
 	if mode != "bot" {
 		return "", false
 	}
-	if d.client == nil {
+	// Filing needs no access to the workspace's cached repositories. Retain
+	// bot mode so a cross-user task still cannot borrow the host account.
+	if task.isQuickCreate() || d.client == nil {
 		return "", true
 	}
 	seen := make(map[string]struct{})
@@ -9193,6 +9195,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		returnErr = fmt.Errorf("%w after %s", errTaskPrepareTimeout, prepareTimeout)
 	}()
 
+	isQuickCreate := task.isQuickCreate()
+	if isQuickCreate {
+		// Older servers can include project repositories and relay credentials
+		// even though filing the issue needs neither.
+		task.Repos = nil
+		task.RelayGitTokens = nil
+	}
 	// task.Repos is the authoritative repo list for this task — when the
 	// claimed task belongs to a project with github_repo resources the server
 	// has already narrowed it to project repos only. Make sure those URLs are
@@ -9276,8 +9285,10 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		stopPrepareLease()
 	}()
 
-	if err := d.ensureTaskSkillBundles(prepareCtx, &task); err != nil {
-		return TaskResult{}, err
+	if !isQuickCreate {
+		if err := d.ensureTaskSkillBundles(prepareCtx, &task); err != nil {
+			return TaskResult{}, err
+		}
 	}
 	phaseRecorder.Mark(taskPhaseSkillsReady)
 
@@ -9285,12 +9296,16 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	var skills []SkillData
 	var instructions string
 	agentName = task.Agent.Name
-	skills = task.Agent.Skills
-	instructions = task.Agent.Instructions
+	if !isQuickCreate {
+		skills = task.Agent.Skills
+		instructions = task.Agent.Instructions
+	}
 
 	// Prepare isolated execution environment.
 	// Repos are passed as metadata only — the agent checks them out on demand
-	// via `multica repo checkout <url>`.
+	// via `multica repo checkout <url>`. Quick-create tasks deliberately strip
+	// execution-time context (instructions, skills, workspace/project context,
+	// repos, connected apps) so filing stays fast and faithful (MUL-11485).
 	taskCtx := execenv.TaskContextForEnv{
 		IssueID:             task.IssueID,
 		TriggerCommentID:    task.TriggerCommentID,
@@ -9303,45 +9318,47 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		// withheld (rollout missing) and PriorSessionID is an older fallback (or
 		// absent). Seed the brief's continuity disclosure from it; the local
 		// resume gates below only ever OR it to true, so the signal is monotonic.
-		PriorSessionResumeUnavailable:    task.PriorSessionResumeUnavailable,
-		AgentID:                          task.AgentID,
-		AgentName:                        agentName,
-		AgentInstructions:                instructions,
-		AgentSkills:                      convertSkillsForEnv(skills),
-		DisabledRuntimeSkills:            convertDisabledRuntimeSkillsForEnv(task.Agent, task.RuntimeID, provider),
-		Repos:                            convertReposForEnv(task.Repos),
-		ProjectID:                        task.ProjectID,
-		ProjectTitle:                     task.ProjectTitle,
-		ProjectDescription:               task.ProjectDescription,
-		ProjectArchived:                  task.ProjectArchived,
-		ProjectResources:                 convertProjectResourcesForEnv(task.ProjectResources),
-		ChatSessionID:                    task.ChatSessionID,
-		DocID:                            task.DocID,
-		ChatChannelType:                  task.ChatChannelType,
-		ChatChannelDeliversFiles:         task.ChatChannelDeliversFiles,
-		DocsEnabled:                      task.DocsEnabled,
-		AgentQuestionsEnabled:            task.AgentQuestionsEnabled,
-		AutopilotRunID:                   task.AutopilotRunID,
-		AutopilotID:                      task.AutopilotID,
-		AutopilotTitle:                   task.AutopilotTitle,
-		AutopilotDescription:             task.AutopilotDescription,
-		AutopilotSource:                  task.AutopilotSource,
-		AutopilotTriggerPayload:          strings.TrimSpace(string(task.AutopilotTriggerPayload)),
-		QuickCreatePrompt:                task.QuickCreatePrompt,
-		IsSquadLeader:                    taskIsSquadLeader(task),
-		RequestingUserName:               task.RequestingUserName,
-		RequestingUserProfileDescription: task.RequestingUserProfileDescription,
-		InitiatorType:                    task.InitiatorType,
-		InitiatorID:                      task.InitiatorID,
-		InitiatorName:                    task.InitiatorName,
-		InitiatorEmail:                   task.InitiatorEmail,
-		WorkspaceContext:                 task.WorkspaceContext,
-		IssueStatuses:                    convertIssueStatusesForEnv(task.IssueStatuses),
-		IssueStatusesOmitted:             task.IssueStatusesOmitted,
-		ParkedStatusKeys:                 task.ParkedStatusKeys,
-		HasProjectWorkflow:               taskHasProjectWorkflow(task),
-		ProjectWorkflowStatusMap:         taskHasProjectWorkflow(task) && task.ProjectWorkflow.StatusMap,
-		ConnectedApps:                    task.ConnectedApps,
+		PriorSessionResumeUnavailable: task.PriorSessionResumeUnavailable,
+		AgentID:                       task.AgentID,
+		AgentName:                     agentName,
+		AgentInstructions:             instructions,
+		AgentSkills:                   convertSkillsForEnv(skills),
+		DisabledRuntimeSkills:         convertDisabledRuntimeSkillsForEnv(task.Agent, task.RuntimeID, provider),
+		ChatSessionID:                 task.ChatSessionID,
+		DocID:                         task.DocID,
+		ChatChannelType:               task.ChatChannelType,
+		ChatChannelDeliversFiles:      task.ChatChannelDeliversFiles,
+		DocsEnabled:                   task.DocsEnabled,
+		AgentQuestionsEnabled:         task.AgentQuestionsEnabled,
+		AutopilotRunID:                task.AutopilotRunID,
+		AutopilotID:                   task.AutopilotID,
+		AutopilotTitle:                task.AutopilotTitle,
+		AutopilotDescription:          task.AutopilotDescription,
+		AutopilotSource:               task.AutopilotSource,
+		AutopilotTriggerPayload:       strings.TrimSpace(string(task.AutopilotTriggerPayload)),
+		QuickCreatePrompt:             task.QuickCreatePrompt,
+		IsSquadLeader:                 !isQuickCreate && taskIsSquadLeader(task),
+		InitiatorType:                 task.InitiatorType,
+		InitiatorID:                   task.InitiatorID,
+		InitiatorName:                 task.InitiatorName,
+		InitiatorEmail:                task.InitiatorEmail,
+		IssueStatuses:                 convertIssueStatusesForEnv(task.IssueStatuses),
+		IssueStatusesOmitted:          task.IssueStatusesOmitted,
+		ParkedStatusKeys:              task.ParkedStatusKeys,
+		HasProjectWorkflow:            taskHasProjectWorkflow(task),
+		ProjectWorkflowStatusMap:      taskHasProjectWorkflow(task) && task.ProjectWorkflow.StatusMap,
+	}
+	if !isQuickCreate {
+		taskCtx.Repos = convertReposForEnv(task.Repos)
+		taskCtx.ProjectID = task.ProjectID
+		taskCtx.ProjectTitle = task.ProjectTitle
+		taskCtx.ProjectDescription = task.ProjectDescription
+		taskCtx.ProjectArchived = task.ProjectArchived
+		taskCtx.ProjectResources = convertProjectResourcesForEnv(task.ProjectResources)
+		taskCtx.RequestingUserName = task.RequestingUserName
+		taskCtx.RequestingUserProfileDescription = task.RequestingUserProfileDescription
+		taskCtx.WorkspaceContext = task.WorkspaceContext
+		taskCtx.ConnectedApps = task.ConnectedApps
 	}
 
 	// A local_directory task gets a fresh CODEX_HOME but mounts the same
@@ -9448,106 +9465,118 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	var cursorMcpAuthSource string
 	var cursorMcpAuthStore string
 	var cursorUserDataDir string
-	remoteMCPConfig, remoteMCPDiagnostics, remoteMCPBrokers, remoteMCPErr := startTaskRemoteMCPBrokers(
-		prepareCtx, ctx, task.ID, provider, task.RemoteMCPConnections,
-		func(resolveCtx context.Context, contributionID string) (http.Header, error) {
-			return d.client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
-		},
-		taskLog,
-	)
-	if remoteMCPErr != nil {
-		return TaskResult{}, fmt.Errorf("prepare Remote MCP broker: %w", remoteMCPErr)
-	}
-	if remoteMCPBrokers != nil {
-		defer remoteMCPBrokers.Close()
-	}
-	for _, diagnostic := range remoteMCPDiagnostics {
-		taskLog.Warn("Remote MCP degraded", "reason", diagnostic)
-	}
-
-	// Agent-trigger plugin hooks, as a second local MCP server beside the
-	// broker. A failure to start it degrades to no plugin tools rather than
-	// failing the task: an agent that cannot reach a plugin should still work
-	// on the issue, which is the same rule that makes a failing tool call a
-	// tool error rather than a task error.
-	pluginHookTools := task.PluginHookTools
-	if !loadsManagedMcp && len(pluginHookTools) > 0 {
-		taskLog.Info("plugin hook tools skipped: runtime cannot load Multica-managed MCP", "provider", provider)
-		pluginHookTools = nil
-	}
-	pluginHookConfig, pluginHookServer, pluginHookErr := startTaskPluginHookMCP(
-		ctx, task.ID, pluginHookTools,
-		func(callCtx context.Context, taskID, installationID, hookKey string, input json.RawMessage) (json.RawMessage, error) {
-			return d.client.InvokeAgentPluginHook(callCtx, task.RemoteMCPDaemonToken, taskID, installationID, hookKey, input)
-		},
-		taskLog,
-	)
-	if pluginHookErr != nil {
-		taskLog.Warn("plugin hook tools unavailable", "error", pluginHookErr)
-	}
-	if pluginHookServer != nil {
-		defer pluginHookServer.Close()
-	}
-	// Task-scoped Lark/Feishu auth sidecar for native CLI apps (MUL-11014 / MUL-11177).
-	// Degrades softly on startup failure so unrelated task work can proceed.
-	larkSidecar, larkSidecarErr := startTaskLarkSidecar(
-		ctx, task.ID, task.ConnectedApps, task.AppsGatewayToken, d.cfg.ServerBaseURL, nil, taskLog,
-		larkSidecarOptions{
-			Installer: d.larkInstaller(),
-			OnProgress: func(st protocol.CLIToolStatus) {
-				d.reportLarkCLIStatus(ctx, task.RuntimeID, st)
+	var larkSidecar *larkSidecarBroker
+	if isQuickCreate {
+		// Pin an explicitly empty managed MCP set for runtimes with strict
+		// empty-set isolation so personal MCP servers (e.g. ~/.codex/config.toml,
+		// -c mcp_servers.* overrides, ~/.claude.json) never leak into
+		// quick-create runs (MUL-11485).
+		if provider == "codex" || provider == "claude" {
+			effectiveMcpConfig = json.RawMessage(`{"mcpServers":{}}`)
+		}
+	} else {
+		remoteMCPConfig, remoteMCPDiagnostics, remoteMCPBrokers, remoteMCPErr := startTaskRemoteMCPBrokers(
+			prepareCtx, ctx, task.ID, provider, task.RemoteMCPConnections,
+			func(resolveCtx context.Context, contributionID string) (http.Header, error) {
+				return d.client.ResolveRemoteMCPCredential(resolveCtx, task.RemoteMCPDaemonToken, task.ID, contributionID)
 			},
-		},
-	)
-	if larkSidecarErr != nil {
-		taskLog.Warn("lark auth sidecar unavailable", "error", larkSidecarErr)
-	}
-	if larkSidecar != nil {
-		defer larkSidecar.Close()
-	}
-	larkSidecar.AnnotateConnectedApps(task.ConnectedApps)
-	if len(pluginHookConfig) > 0 {
-		merged, mergeErr := mergeTaskRemoteMCPConfig(remoteMCPConfig, pluginHookConfig)
-		if mergeErr != nil {
-			taskLog.Warn("could not merge plugin hook MCP config", "error", mergeErr)
-		} else {
-			remoteMCPConfig = merged
+			taskLog,
+		)
+		if remoteMCPErr != nil {
+			return TaskResult{}, fmt.Errorf("prepare Remote MCP broker: %w", remoteMCPErr)
 		}
-	}
-	if task.Agent != nil {
-		agentMcpConfig = task.Agent.McpConfig
-		if !loadsManagedMcp && task.Agent.AppsOverlayMerged {
-			// Before the runtime merge: with nothing of the user's left, the
-			// run must inherit the runtime's own configuration untouched.
-			agentMcpConfig = task.Agent.McpConfigWithoutApps
-			taskLog.Info("mcp_config: left out the Connected Apps servers; the runtime cannot load them", "provider", provider)
+		if remoteMCPBrokers != nil {
+			defer remoteMCPBrokers.Close()
 		}
-		effectiveMcpConfig = agentMcpConfig
-		if provider == "claude" && task.Agent.AppsOverlayMerged &&
-			inheritsRuntimeMcpConfig(task.Agent.McpConfigWithoutApps) && len(remoteMCPConfig) == 0 {
-			// Let Claude load its own servers and account connectors alongside
-			// Apps. Workspace bindings are already in the pre-Apps config, and
-			// remote servers and plugin hooks still require the managed path.
-			claudeMcpOverlayOnly = true
-		} else if merged, mergeErr := mergeRuntimeAndAgentMcpConfig(provider, resolvedVersion, agentMcpConfig, sanitizeAgentEnv(task.Agent.CustomEnv)); mergeErr != nil {
-			taskLog.Warn("mcp_config: runtime merge failed; using agent configuration only",
-				"provider", provider,
-				"error", mergeErr,
-			)
-		} else {
-			effectiveMcpConfig = merged
+		for _, diagnostic := range remoteMCPDiagnostics {
+			taskLog.Warn("Remote MCP degraded", "reason", diagnostic)
 		}
-		if len(remoteMCPConfig) > 0 {
-			merged, mergeErr := mergeTaskRemoteMCPConfig(effectiveMcpConfig, remoteMCPConfig)
+
+		// Agent-trigger plugin hooks, as a second local MCP server beside the
+		// broker. A failure to start it degrades to no plugin tools rather than
+		// failing the task: an agent that cannot reach a plugin should still work
+		// on the issue, which is the same rule that makes a failing tool call a
+		// tool error rather than a task error.
+		pluginHookTools := task.PluginHookTools
+		if !loadsManagedMcp && len(pluginHookTools) > 0 {
+			taskLog.Info("plugin hook tools skipped: runtime cannot load Multica-managed MCP", "provider", provider)
+			pluginHookTools = nil
+		}
+		pluginHookConfig, pluginHookServer, pluginHookErr := startTaskPluginHookMCP(
+			ctx, task.ID, pluginHookTools,
+			func(callCtx context.Context, taskID, installationID, hookKey string, input json.RawMessage) (json.RawMessage, error) {
+				return d.client.InvokeAgentPluginHook(callCtx, task.RemoteMCPDaemonToken, taskID, installationID, hookKey, input)
+			},
+			taskLog,
+		)
+		if pluginHookErr != nil {
+			taskLog.Warn("plugin hook tools unavailable", "error", pluginHookErr)
+		}
+		if pluginHookServer != nil {
+			defer pluginHookServer.Close()
+		}
+		// Task-scoped Lark/Feishu auth sidecar for native CLI apps (MUL-11014 / MUL-11177).
+		// Degrades softly on startup failure so unrelated task work can proceed.
+		var larkSidecarErr error
+		larkSidecar, larkSidecarErr = startTaskLarkSidecar(
+			ctx, task.ID, task.ConnectedApps, task.AppsGatewayToken, d.cfg.ServerBaseURL, nil, taskLog,
+			larkSidecarOptions{
+				Installer: d.larkInstaller(),
+				OnProgress: func(st protocol.CLIToolStatus) {
+					d.reportLarkCLIStatus(ctx, task.RuntimeID, st)
+				},
+			},
+		)
+		if larkSidecarErr != nil {
+			taskLog.Warn("lark auth sidecar unavailable", "error", larkSidecarErr)
+		}
+		if larkSidecar != nil {
+			defer larkSidecar.Close()
+		}
+		larkSidecar.AnnotateConnectedApps(task.ConnectedApps)
+		if len(pluginHookConfig) > 0 {
+			merged, mergeErr := mergeTaskRemoteMCPConfig(remoteMCPConfig, pluginHookConfig)
 			if mergeErr != nil {
-				return TaskResult{}, fmt.Errorf("merge Remote MCP broker configuration: %w", mergeErr)
+				taskLog.Warn("could not merge plugin hook MCP config", "error", mergeErr)
+			} else {
+				remoteMCPConfig = merged
 			}
-			effectiveMcpConfig = merged
 		}
-		if provider == "cursor" {
-			cursorMcpAuthSource = strings.TrimSpace(task.Agent.CustomEnv[execenv.CursorMcpAuthSourceEnv])
-			cursorMcpAuthStore = execenv.CursorMcpAuthStorePath(d.cfg.Profile, task.AgentID)
-			cursorUserDataDir = execenv.CursorUserDataDir()
+		if task.Agent != nil {
+			agentMcpConfig = task.Agent.McpConfig
+			if !loadsManagedMcp && task.Agent.AppsOverlayMerged {
+				// Before the runtime merge: with nothing of the user's left, the
+				// run must inherit the runtime's own configuration untouched.
+				agentMcpConfig = task.Agent.McpConfigWithoutApps
+				taskLog.Info("mcp_config: left out the Connected Apps servers; the runtime cannot load them", "provider", provider)
+			}
+			effectiveMcpConfig = agentMcpConfig
+			if provider == "claude" && task.Agent.AppsOverlayMerged &&
+				inheritsRuntimeMcpConfig(task.Agent.McpConfigWithoutApps) && len(remoteMCPConfig) == 0 {
+				// Let Claude load its own servers and account connectors alongside
+				// Apps. Workspace bindings are already in the pre-Apps config, and
+				// remote servers and plugin hooks still require the managed path.
+				claudeMcpOverlayOnly = true
+			} else if merged, mergeErr := mergeRuntimeAndAgentMcpConfig(provider, resolvedVersion, agentMcpConfig, sanitizeAgentEnv(task.Agent.CustomEnv)); mergeErr != nil {
+				taskLog.Warn("mcp_config: runtime merge failed; using agent configuration only",
+					"provider", provider,
+					"error", mergeErr,
+				)
+			} else {
+				effectiveMcpConfig = merged
+			}
+			if len(remoteMCPConfig) > 0 {
+				merged, mergeErr := mergeTaskRemoteMCPConfig(effectiveMcpConfig, remoteMCPConfig)
+				if mergeErr != nil {
+					return TaskResult{}, fmt.Errorf("merge Remote MCP broker configuration: %w", mergeErr)
+				}
+				effectiveMcpConfig = merged
+			}
+			if provider == "cursor" {
+				cursorMcpAuthSource = strings.TrimSpace(task.Agent.CustomEnv[execenv.CursorMcpAuthSourceEnv])
+				cursorMcpAuthStore = execenv.CursorMcpAuthStorePath(d.cfg.Profile, task.AgentID)
+				cursorUserDataDir = execenv.CursorUserDataDir()
+			}
 		}
 	}
 	// Decode openclaw-specific runtime_config knobs once so reuse / prepare /
@@ -10192,11 +10221,17 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			return TaskResult{}, fmt.Errorf("protect worktree runtime config: %w", err)
 		}
 	}
+	var promptOptions []PromptOption
+	if isQuickCreate && localAssignment == nil && env.WorkDir == filepath.Join(env.RootDir, "workdir") && task.PriorWorkDir == "" {
+		if draft := stageQuickCreateRequest(env.WorkDir, task); draft != "" {
+			defer os.Remove(filepath.Join(env.WorkDir, draft))
+			promptOptions = append(promptOptions, func(o *promptOpts) { o.requestDraft = draft })
+		}
+	}
 	// An exempt turn runs in the user's directory without having queued for it,
 	// so a sibling coding task may be writing to the same tree right now. That
 	// is the one thing it cannot work out from its own context — tell it.
 	// Worktree mode is excluded: there the tree is this task's private checkout.
-	var promptOptions []PromptOption
 	if localAssignment != nil && !localAssignment.UsesWorktree() && localDirectoryLockExempt(task) {
 		promptOptions = append(promptOptions, WithSharedLocalDirectory())
 	}

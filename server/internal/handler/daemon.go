@@ -3226,6 +3226,19 @@ func (h *Handler) rejectClaimSkillLoad(task *db.AgentTaskQueue, err error) *clai
 	}
 }
 
+// Decode the issue-less quick-create request once. The same test controls
+// execution context loading and assignment, including for older daemons.
+func quickCreateClaimContext(task *db.AgentTaskQueue) (service.QuickCreateContext, bool) {
+	var qc service.QuickCreateContext
+	if task == nil || len(task.Context) == 0 || task.IssueID.Valid || task.ChatSessionID.Valid || task.AutopilotRunID.Valid || task.DocID.Valid {
+		return qc, false
+	}
+	if err := json.Unmarshal(task.Context, &qc); err != nil || qc.Type != service.QuickCreateContextType {
+		return service.QuickCreateContext{}, false
+	}
+	return qc, true
+}
+
 // rejectClaimOnWorkspaceMismatch enforces the claim's tenant boundary against
 // the workspace that OWNS the task's context (issue / chat session / autopilot
 // / quick-create), which is the only authority for MULTICA_WORKSPACE_ID in the
@@ -3564,10 +3577,10 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// Agent questions are always on too; the field stays because installed
 	// daemons teach `multica issue question ask` only when the claim says so.
 	resp.AgentQuestionsEnabled = true
-	// Agent-trigger plugin hooks, as tools. A failure here degrades to no
-	// tools rather than failing the claim: a plugin that cannot be listed must
-	// not stop an agent from working on the issue.
-	if h.PluginService != nil && h.pluginsV1Enabled(r.Context()) {
+	qc, isQuickCreateClaim := quickCreateClaimContext(task)
+	// Agent-trigger plugin hooks, as tools. Quick-create is a single-shot issue
+	// filer and never executes plugin hooks or external MCP tools (MUL-11485).
+	if !isQuickCreateClaim && h.PluginService != nil && h.pluginsV1Enabled(r.Context()) {
 		if tools, toolErr := h.PluginService.AgentHookTools(r.Context(), parseUUID(runtimeWorkspaceID)); toolErr != nil {
 			slog.Warn("plugins: could not list agent hook tools", "workspace_id", runtimeWorkspaceID, "error", toolErr)
 		} else {
@@ -3588,7 +3601,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// comment input. Comment tasks replace this with the ids actually embedded
 	// in the capability-aware response built below.
 	deliveredCommentIDs = []pgtype.UUID{}
-	composioMCPEnabled := h.composioMCPAppsEnabled(r.Context())
+	composioMCPEnabled := !isQuickCreateClaim && h.composioMCPAppsEnabled(r.Context())
 	if composioMCPEnabled {
 		resp.ConnectedApps = parseRuntimeConnectedAppsForClaim(task.RuntimeConnectedApps, task.ID)
 	}
@@ -3722,49 +3735,47 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// The map is assembled per claim and never written back to the agent row,
 	// so a shared agent serves every member with their own credentials and one
 	// member's password can never reach another member's run.
-	if envErr == nil {
+	if !isQuickCreateClaim && envErr == nil {
 		h.injectPoissonAccountEnvForTask(r.Context(), *task, customEnv)
 	}
-	mcpConfig, mcpErr := h.agentMcpConfig(agent)
+	var mcpConfig json.RawMessage
+	var mcpErr error
+	if !isQuickCreateClaim {
+		mcpConfig, mcpErr = h.agentMcpConfig(agent)
+	}
 	if err := errors.Join(envErr, argsErr, mcpErr); err != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 	}
 	// Fold in the workspace MCP servers this agent has been explicitly
-	// given (GH #6062). Only bound AND enabled servers are read, so a
-	// workspace library entry nobody added reaches nothing. Read on every
-	// claim, exactly like the agent column, so an admin's edit or a toggle
-	// lands on the agent's next task with nothing to restart. Errors —
-	// including a failed read — leave the agent config untouched: a broken
-	// shared entry must never take away servers the agent runs with today.
-	if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), agent.ID); err != nil {
-		slog.Warn("daemon claim: load agent mcp servers failed; using agent mcp_config",
-			"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
-	} else if len(bound) > 0 {
-		bindings := make([]WorkspaceMcpBinding, 0, len(bound))
-		for _, server := range bound {
-			// A sealed entry that cannot be opened is a key problem, not a
-			// broken entry: fail like the agent's own settings rather than
-			// launch without a server the agent was given.
-			config, err := h.boundMcpServerConfig(agent.ID, server)
-			if err != nil {
-				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
-			}
-			bindings = append(bindings, WorkspaceMcpBinding{Name: server.Name, Config: config})
-		}
-		if resolved, err := ResolveAgentMcpConfig(bindings, mcpConfig); err != nil {
-			slog.Warn("daemon claim: resolve agent mcp servers failed; falling back to agent mcp_config",
+	// given (GH #6062). Skipped on quick-create (MUL-11485): filing an issue
+	// only runs `multica issue create` and never calls external MCP tools.
+	if !isQuickCreateClaim {
+		if bound, err := h.Queries.ListEnabledAgentMcpServers(r.Context(), agent.ID); err != nil {
+			slog.Warn("daemon claim: load agent mcp servers failed; using agent mcp_config",
 				"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
-		} else {
-			mcpConfig = resolved
+		} else if len(bound) > 0 {
+			bindings := make([]WorkspaceMcpBinding, 0, len(bound))
+			for _, server := range bound {
+				// A sealed entry that cannot be opened is a key problem, not a
+				// broken entry: fail like the agent's own settings rather than
+				// launch without a server the agent was given.
+				config, err := h.boundMcpServerConfig(agent.ID, server)
+				if err != nil {
+					return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
+				}
+				bindings = append(bindings, WorkspaceMcpBinding{Name: server.Name, Config: config})
+			}
+			if resolved, err := ResolveAgentMcpConfig(bindings, mcpConfig); err != nil {
+				slog.Warn("daemon claim: resolve agent mcp servers failed; falling back to agent mcp_config",
+					"task_id", uuidToString(task.ID), "agent_id", uuidToString(agent.ID), "error", err)
+			} else {
+				mcpConfig = resolved
+			}
 		}
 	}
 	// Layer the per-task overlay (set at enqueue from the initiator
 	// user's active integrations — currently Composio) on top of the
-	// agent's saved mcp_config. Overlay wins on server-name collisions
-	// because it carries the live user-scoped session URL. A malformed
-	// overlay is skipped so the agent still runs with its base config, but a
-	// sealed overlay that cannot be opened is a key problem and is handled
-	// like the agent's own settings.
+	// agent's saved mcp_config. Skipped on quick-create (MUL-11485).
 	var overlay json.RawMessage
 	var mcpConfigWithoutApps json.RawMessage
 	appsOverlayMerged := false
@@ -3804,11 +3815,11 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	}
 	// Mint personal query access only in the response to this daemon claim.
 	identity, verified := r.Context().Value(secureDaemonClaimKey{}).(daemonws.ClientIdentity)
-	if verified && h.poissonQuery != nil {
+	if !isQuickCreateClaim && verified && h.poissonQuery != nil {
 		mcpConfig = h.addPoissonQueryForClaim(r.Context(), *task, mcpConfig, identity)
 	}
 	var relayNotice string
-	if verified && slices.Contains(identity.RuntimeIDs, uuidToString(task.RuntimeID)) {
+	if !isQuickCreateClaim && verified && slices.Contains(identity.RuntimeIDs, uuidToString(task.RuntimeID)) {
 		if mcpConfig, relayNotice, err = h.addRelayMCPForClaim(r.Context(), *task, mcpConfig); err != nil {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failSecretUnavailable(err)
 		}
@@ -3821,10 +3832,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if rc := bytes.TrimSpace(agent.RuntimeConfig); len(rc) > 0 && !bytes.Equal(rc, []byte("{}")) && !bytes.Equal(rc, []byte("null")) {
 		runtimeConfig = json.RawMessage(agent.RuntimeConfig)
 	}
+	agentInstructions := agent.Instructions
+	if isQuickCreateClaim {
+		// Quick-create files the issue faithfully without carrying the agent's
+		// execution persona or workflow rules (MUL-11485).
+		agentInstructions = ""
+	}
 	resp.Agent = &TaskAgentData{
 		ID:                    uuidToString(agent.ID),
 		Name:                  agent.Name,
-		Instructions:          agent.Instructions,
+		Instructions:          agentInstructions,
 		CustomEnv:             customEnv,
 		CustomArgs:            customArgs,
 		McpConfig:             mcpConfig,
@@ -3842,38 +3859,32 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	if runtime.Provider == "openclaw" {
 		resp.ModelOverride = openclawModelOverride(agent.RuntimeConfig)
 	}
-	// System agents carry a product-owned instruction layer that ships with
-	// this binary instead of being copied into their row at creation. That
-	// is what makes it hot-updatable: editing the embedded file and
-	// deploying reaches every existing workspace on its next task, with no
-	// migration and no client upgrade. agent.Instructions holds only the
-	// workspace's own notes, so a release can never overwrite them.
-	//
-	// Composing here covers every task kind, because this is the single
-	// place a claimed task's agent payload is assembled.
-	if agent.SystemKey.String == service.MikaSystemKey {
-		resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
-	}
-	if relayNotice != "" {
-		resp.Agent.Instructions += "\n\n" + relayNotice
-	}
-	if useSkillRefs {
-		_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), definitionID, agent.SystemKey.String, legacySkillRedirects)
-		if err != nil {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+	// System instructions and skills belong to execution, not filing.
+	if !isQuickCreateClaim {
+		if agent.SystemKey.String == service.MikaSystemKey {
+			resp.Agent.Instructions = service.ComposeMikaInstructions(agent.Name, agent.Instructions)
 		}
-		agentSkillCount = len(skillRefs)
-		resp.Agent.SkillRefs = skillRefs
-	} else {
-		skills, err := h.TaskService.LoadAgentSkills(r.Context(), definitionID)
-		if err != nil {
-			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+		if relayNotice != "" {
+			resp.Agent.Instructions += "\n\n" + relayNotice
 		}
-		agentSkillCount = len(skills)
-		builtinSkills := h.TaskService.BuiltinSkills(agent.SystemKey.String, legacySkillRedirects)
-		builtinSkillCount = len(builtinSkills)
-		skills = append(skills, builtinSkills...)
-		resp.Agent.Skills = skills
+		if useSkillRefs {
+			_, skillRefs, err := h.TaskService.LoadAgentSkillBundles(r.Context(), definitionID, agent.SystemKey.String, legacySkillRedirects)
+			if err != nil {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+			}
+			agentSkillCount = len(skillRefs)
+			resp.Agent.SkillRefs = skillRefs
+		} else {
+			skills, err := h.TaskService.LoadAgentSkills(r.Context(), definitionID)
+			if err != nil {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.rejectClaimSkillLoad(task, err)
+			}
+			agentSkillCount = len(skills)
+			builtinSkills := h.TaskService.BuiltinSkills(agent.SystemKey.String, legacySkillRedirects)
+			builtinSkillCount = len(builtinSkills)
+			skills = append(skills, builtinSkills...)
+			resp.Agent.Skills = skills
+		}
 	}
 	if !claimResponseAgentIdentityMatches(resp) {
 		responseAgentID := ""
@@ -3981,15 +3992,9 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		// path, so the leader booted with zero squad context and
 		// degraded into doing the work itself instead of orchestrating.
 		//
-		// NOTE: quick-create tasks do NOT reach this block — they have a
-		// NULL issue_id (so the enclosing `task.IssueID.Valid` is false)
-		// and do NOT carry is_leader_task / squad_id columns. They route
-		// their squad through the task CONTEXT JSON (QuickCreateContext.
-		// SquadID) and get their briefing from the separate quick-create
-		// branch further below (search `qc.SquadID`). Do not "unify" the
-		// two by deleting that branch: it also sets resp.SquadID /
-		// resp.SquadName so the new issue defaults to the squad assignee,
-		// and there is no issue row to hang this column-based path on.
+		// Quick-create has no issue yet. The separate qc.SquadID branch
+		// preserves the selected squad as the default assignee. The leader
+		// receives this briefing when the new issue starts.
 		//
 		// We resolve the squad directly from task.SquadID rather than
 		// reverse-looking-up "which squad is this agent the leader of",
@@ -4809,7 +4814,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 
 		// A run_only autopilot has no issue from which to inherit project
 		// context, so its configured project is hydrated here. That gives the
-		// daemon the same resource contract as issue-bound and quick-create
+		// daemon the same resource contract as issue-bound
 		// tasks: project repositories scope the checkout, while local_directory
 		// lets the daemon select the bound path and write its managed manifest.
 		projectCtx, projectErr := h.resolveClaimProjectContext(r.Context(), ap.ProjectID, ap.WorkspaceID)
@@ -4838,147 +4843,134 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// Quick-create task: no issue / chat / autopilot link — workspace and
 	// prompt come from the task's context JSONB. Resolve workspace from
 	// there so the isolation check below has something to compare.
-	hasQuickCreate := false
-	if task.Context != nil && !task.IssueID.Valid && !task.ChatSessionID.Valid && !task.AutopilotRunID.Valid {
-		var qc service.QuickCreateContext
-		if json.Unmarshal(task.Context, &qc) == nil && qc.Type == service.QuickCreateContextType {
-			hasQuickCreate = true
-			resp.QuickCreatePrompt = qc.Prompt
-			resp.QuickCreatePriority = qc.Priority
-			resp.QuickCreateDueDate = qc.DueDate
-			resp.QuickCreateAttachmentIDs = append([]string(nil), qc.AttachmentIDs...)
-			resp.ThreadName = qc.Prompt
-			resp.WorkspaceID = qc.WorkspaceID
-			if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {
-				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+	if isQuickCreateClaim {
+		resp.QuickCreatePrompt = qc.Prompt
+		resp.QuickCreatePriority = qc.Priority
+		resp.QuickCreateDueDate = qc.DueDate
+		resp.QuickCreateAttachmentIDs = append([]string(nil), qc.AttachmentIDs...)
+		resp.ThreadName = qc.Prompt
+		resp.WorkspaceID = qc.WorkspaceID
+		if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, true); failure != nil {
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
+		}
+		if qc.SourceContextID != "" {
+			workspaceID, workspaceErr := util.ParseUUID(qc.WorkspaceID)
+			contextID, contextIDErr := util.ParseUUID(qc.SourceContextID)
+			if workspaceErr != nil || contextIDErr != nil {
+				return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task,
+					"Captured source context is invalid. Start again from the branch point.",
+					taskfailure.ReasonAgentUnknown,
+					"error_source_context_invalid", http.StatusConflict, "captured source context is invalid",
+				)
 			}
-			if qc.SourceContextID != "" {
-				workspaceID, workspaceErr := util.ParseUUID(qc.WorkspaceID)
-				contextID, contextIDErr := util.ParseUUID(qc.SourceContextID)
-				if workspaceErr != nil || contextIDErr != nil {
-					return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(
-						r.Context(), task,
-						"Captured source context is invalid. Start again from the branch point.",
-						taskfailure.ReasonAgentUnknown,
-						"error_source_context_invalid", http.StatusConflict, "captured source context is invalid",
-					)
+			captured, contextErr := h.Queries.GetIssueSourceContextByID(r.Context(), db.GetIssueSourceContextByIDParams{WorkspaceID: workspaceID, ID: contextID})
+			if contextErr != nil && !errors.Is(contextErr, pgx.ErrNoRows) {
+				if _, requeueErr := h.TaskService.RequeueTaskAfterClaimFailure(r.Context(), *task); requeueErr != nil {
+					slog.Error("quick-create claim: requeue after source context lookup failed", "task_id", uuidToString(task.ID), "error", requeueErr)
 				}
-				captured, contextErr := h.Queries.GetIssueSourceContextByID(r.Context(), db.GetIssueSourceContextByIDParams{WorkspaceID: workspaceID, ID: contextID})
-				if contextErr != nil && !errors.Is(contextErr, pgx.ErrNoRows) {
-					if _, requeueErr := h.TaskService.RequeueTaskAfterClaimFailure(r.Context(), *task); requeueErr != nil {
-						slog.Error("quick-create claim: requeue after source context lookup failed", "task_id", uuidToString(task.ID), "error", requeueErr)
-					}
-					return resp, nil, nil, 0, 0, &claimBuildFailure{
-						outcome: "error_source_context_load", status: http.StatusInternalServerError, message: "failed to load captured source context",
-					}
-				}
-				if contextErr != nil || captured.State != "pending" || captured.OriginTaskID != task.ID {
-					return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(
-						r.Context(), task,
-						"Captured source context is no longer available. Start again from the branch point.",
-						taskfailure.ReasonAgentUnknown,
-						"error_source_context_unavailable", http.StatusConflict, "captured source context is unavailable",
-					)
-				}
-				resp.QuickCreateSourceContext = append(json.RawMessage(nil), captured.Snapshot...)
-			}
-			// When the user picked a project in the modal, surface its title
-			// and resources to the daemon so the agent has the same context
-			// it would for an issue-bound task. A prompt-supplied project id
-			// that does not parse is treated as no project at all.
-			var quickCreateProjectID pgtype.UUID
-			if qc.ProjectID != "" {
-				if parsed, err := util.ParseUUID(qc.ProjectID); err == nil {
-					quickCreateProjectID = parsed
+				return resp, nil, nil, 0, 0, &claimBuildFailure{
+					outcome: "error_source_context_load", status: http.StatusInternalServerError, message: "failed to load captured source context",
 				}
 			}
-			projectCtx, projectErr := h.resolveClaimProjectContext(r.Context(), quickCreateProjectID, parseUUID(qc.WorkspaceID))
-			if projectErr != nil {
-				slog.Error("quick-create claim: load project context failed; preserving task for redelivery",
-					"task_id", uuidToString(task.ID),
-					"project_id", qc.ProjectID,
-					"error", projectErr)
-				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{
-					outcome: "error_project_context",
-					status:  http.StatusInternalServerError,
-					message: "failed to load project context",
-				}
+			if contextErr != nil || captured.State != "pending" || captured.OriginTaskID != task.ID {
+				return resp, nil, nil, 0, 0, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task,
+					"Captured source context is no longer available. Start again from the branch point.",
+					taskfailure.ReasonAgentUnknown,
+					"error_source_context_unavailable", http.StatusConflict, "captured source context is unavailable",
+				)
 			}
-			projectCtx.applyTo(&resp)
+			resp.QuickCreateSourceContext = append(json.RawMessage(nil), captured.Snapshot...)
+		}
+		// When the user picked a project in the modal, surface ONLY its
+		// ownership metadata (ID/title/archived) so quick-create files the
+		// issue in the right project without pulling in execution-time
+		// project instructions, repositories, or local_directory resources
+		// (which would otherwise trip the worktree capability gate on older
+		// daemons that support quick-create). Execution-time directory
+		// binding and worktree gating run when the created issue itself is
+		// claimed (MUL-11485).
+		var quickCreateProjectID pgtype.UUID
+		if qc.ProjectID != "" {
+			if parsed, err := util.ParseUUID(qc.ProjectID); err == nil {
+				quickCreateProjectID = parsed
+			}
+		}
+		projectCtx, projectErr := h.resolveClaimProjectOwnership(r.Context(), quickCreateProjectID, parseUUID(qc.WorkspaceID))
+		if projectErr != nil {
+			slog.Error("quick-create claim: load project ownership failed; preserving task for redelivery",
+				"task_id", uuidToString(task.ID),
+				"project_id", qc.ProjectID,
+				"error", projectErr)
+			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, &claimBuildFailure{
+				outcome: "error_project_context",
+				status:  http.StatusInternalServerError,
+				message: "failed to load project context",
+			}
+		}
+		projectCtx.applyOwnershipTo(&resp)
 
-			// Parent-issue resolution for quick-create tasks opened from
-			// "Add sub issue". The handler already verified workspace
-			// membership at submit time; here we re-fetch to pull the
-			// human-readable identifier (e.g. MUL-123) the agent will
-			// reference in the prompt. If the parent was deleted between
-			// submit and claim we surface the UUID anyway — the agent
-			// still passes `--parent <uuid>` and the server-side create
-			// will fail loud, which is a better outcome than silently
-			// dropping the sub-issue intent.
-			if qc.ParentIssueID != "" {
-				parentExists := true
-				if parentUUID, err := util.ParseUUID(qc.ParentIssueID); err == nil {
-					if wsUUID, wsErr := util.ParseUUID(qc.WorkspaceID); wsErr == nil {
-						parent, perr := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
-							ID:          parentUUID,
-							WorkspaceID: wsUUID,
-						})
-						if perr == nil && parent.ID.Valid {
-							if ws, werr := h.Queries.GetWorkspace(r.Context(), wsUUID); werr == nil {
-								resp.ParentIssueIdentifier = ws.IssuePrefix + "-" + strconv.Itoa(int(parent.Number))
-							}
-						} else if qc.SourceContextID != "" && errors.Is(perr, pgx.ErrNoRows) {
-							// A contextual quick-create already owns an immutable
-							// snapshot. If its source was deleted before this first
-							// issue exists, create the eventual target as top-level —
-							// the same state application-layer detach would have
-							// produced had deletion happened just after creation.
-							// Ordinary Add sub-issue keeps its historical fail-loud
-							// behavior when its parent disappears.
-							parentExists = false
-						}
-					}
-				}
-				if parentExists {
-					resp.ParentIssueID = qc.ParentIssueID
-				}
-			}
-
-			// Squad-leader briefing injection for quick-create tasks. When
-			// the user picked a squad in the modal, the task runs on the
-			// squad's leader agent (resolved by the handler). Surface the
-			// same Operating Protocol + Roster + user Instructions that
-			// issue-bound squad tasks see, so the leader can decide to
-			// delegate before opening the issue.
-			if resp.Agent != nil && qc.SquadID != "" {
-				wsUUID, wsErr := util.ParseUUID(qc.WorkspaceID)
-				squadUUID, sqErr := util.ParseUUID(qc.SquadID)
-				if wsErr == nil && sqErr == nil {
-					if squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
-						ID:          squadUUID,
+		// Parent-issue resolution for quick-create tasks opened from
+		// "Add sub issue". The handler already verified workspace
+		// membership at submit time; here we re-fetch to pull the
+		// human-readable identifier (e.g. MUL-123) the agent will
+		// reference in the prompt. If the parent was deleted between
+		// submit and claim we surface the UUID anyway — the agent
+		// still passes `--parent <uuid>` and the server-side create
+		// will fail loud, which is a better outcome than silently
+		// dropping the sub-issue intent.
+		if qc.ParentIssueID != "" {
+			parentExists := true
+			if parentUUID, err := util.ParseUUID(qc.ParentIssueID); err == nil {
+				if wsUUID, wsErr := util.ParseUUID(qc.WorkspaceID); wsErr == nil {
+					parent, perr := h.Queries.GetIssueInWorkspace(r.Context(), db.GetIssueInWorkspaceParams{
+						ID:          parentUUID,
 						WorkspaceID: wsUUID,
-					}); err == nil && uuidToString(squad.LeaderID) == resp.Agent.ID {
-						// Quick-create has no issue yet — there is no parent
-						// status to own on this turn. Once the leader opens the
-						// issue with the squad as assignee, the issue-bound
-						// claim path above grants ownership.
-						briefing := buildSquadLeaderBriefing(r.Context(), h.Queries, squad, false, leaderNoWorkflow, requestHasClientCapability(r, protocol.DaemonCapabilityCLICommentSteerV1))
-						if strings.TrimSpace(resp.Agent.Instructions) == "" {
-							resp.Agent.Instructions = briefing
-						} else {
-							resp.Agent.Instructions = resp.Agent.Instructions + "\n\n" + briefing
+					})
+					if perr == nil && parent.ID.Valid {
+						if ws, werr := h.Queries.GetWorkspace(r.Context(), wsUUID); werr == nil {
+							resp.ParentIssueIdentifier = ws.IssuePrefix + "-" + strconv.Itoa(int(parent.Number))
 						}
-						// Surface the squad identity to the daemon so the
-						// quick-create prompt defaults the new issue's
-						// assignee to the squad, not the leader agent.
-						resp.SquadID = uuidToString(squad.ID)
-						resp.SquadName = squad.Name
-						slog.Debug("injected squad leader briefing for quick-create",
-							"squad_id", uuidToString(squad.ID),
-							"squad_name", squad.Name,
-							"leader_agent_id", resp.Agent.ID,
-						)
+					} else if qc.SourceContextID != "" && errors.Is(perr, pgx.ErrNoRows) {
+						// A contextual quick-create already owns an immutable
+						// snapshot. If its source was deleted before this first
+						// issue exists, create the eventual target as top-level —
+						// the same state application-layer detach would have
+						// produced had deletion happened just after creation.
+						// Ordinary Add sub-issue keeps its historical fail-loud
+						// behavior when its parent disappears.
+						parentExists = false
 					}
+				}
+			}
+			if parentExists {
+				resp.ParentIssueID = qc.ParentIssueID
+			}
+		}
+
+		// Squad identity for quick-create tasks (MUL-11485). Keep surfacing
+		// resp.SquadID / resp.SquadName so `--assignee-picker` (and Qoder)
+		// still assign the newly created issue to the squad. Deliberately
+		// do NOT inject Squad Operating Protocol / Roster / Instructions
+		// here: quick-create only files the issue; the real squad-leader
+		// run starts once the squad-assigned issue is created, and THAT
+		// issue-bound claim receives the full leader briefing.
+		if resp.Agent != nil && qc.SquadID != "" {
+			wsUUID, wsErr := util.ParseUUID(qc.WorkspaceID)
+			squadUUID, sqErr := util.ParseUUID(qc.SquadID)
+			if wsErr == nil && sqErr == nil {
+				if squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
+					ID:          squadUUID,
+					WorkspaceID: wsUUID,
+				}); err == nil && uuidToString(squad.LeaderID) == resp.Agent.ID {
+					resp.SquadID = uuidToString(squad.ID)
+					resp.SquadName = squad.Name
+					slog.Debug("resolved squad ownership for quick-create without leader briefing",
+						"squad_id", uuidToString(squad.ID),
+						"squad_name", squad.Name,
+						"leader_agent_id", resp.Agent.ID,
+					)
 				}
 			}
 		}
@@ -4989,7 +4981,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// "prove ownership, then hydrate" structural rather than per-branch
 	// discipline. This final call is the backstop for a task that reached here
 	// without any branch claiming it.
-	if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, hasQuickCreate); failure != nil {
+	if failure := h.rejectClaimOnWorkspaceMismatch(r.Context(), task, resp.WorkspaceID, runtimeID, runtimeWorkspaceID, isQuickCreateClaim); failure != nil {
 		return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, failure
 	}
 
@@ -5007,12 +4999,8 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		agentSkillCount += ephemeralCount
 	}
 
-	// Workspace-level Context (workspace.context DB column) — the per-workspace
-	// system prompt that workspace owners set in Settings → General. Inject it
-	// into the brief regardless of task kind (issue / chat / autopilot /
-	// quick-create) so every agent running in the workspace sees the same
-	// shared context. Empty string when the owner hasn't set one; the daemon
-	// skips rendering the heading in that case.
+	// All claims need workspace identifiers. Only execution runs need the
+	// workspace instructions and Git author settings.
 	if ws, err := h.Queries.GetWorkspace(r.Context(), parseUUID(resp.WorkspaceID)); err == nil {
 		resp.WorkspaceSlug = ws.Slug
 		if issueNumber > 0 {
@@ -5021,12 +5009,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if resp.ParentIssue != nil && parentIssueNumber > 0 {
 			resp.ParentIssue.Identifier = service.IssueIdentifier(ws.IssuePrefix, parentIssueNumber)
 		}
-		if ws.Context.Valid {
-			resp.WorkspaceContext = ws.Context.String
-		}
-		resp.AgentGitIdentityMode = workspaceAgentGitIdentityMode(ws.Settings)
-		if resp.AgentGitIdentityMode == AgentGitIdentityModeBot {
-			resp.GitHubBotName, resp.GitHubBotEmail = githubBotIdentity(r.Context())
+		if !isQuickCreateClaim {
+			if ws.Context.Valid {
+				resp.WorkspaceContext = ws.Context.String
+			}
+			resp.AgentGitIdentityMode = workspaceAgentGitIdentityMode(ws.Settings)
+			if resp.AgentGitIdentityMode == AgentGitIdentityModeBot {
+				resp.GitHubBotName, resp.GitHubBotEmail = githubBotIdentity(r.Context())
+			}
 		}
 	} else {
 		slog.Warn("task claim: failed to load workspace for context injection",

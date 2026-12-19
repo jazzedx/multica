@@ -1906,16 +1906,15 @@ func (s *TaskService) publishDeferredWorkflowHandoff(ctx context.Context, task d
 // uses RequesterID + WorkspaceID to write the inbox notification.
 //
 // ProjectID is the optional project the user picked in the modal. When
-// non-empty the daemon claim handler resolves the project's title +
-// resources, and the prompt template instructs the agent to pass
+// non-empty the daemon claim handler resolves the project's title without
+// loading its resources. The prompt template instructs the agent to pass
 // `--project <uuid>` so the new issue lands in that project.
 //
 // SquadID is non-empty when the user picked a squad (rather than an agent)
 // in the modal. The task is still enqueued against the squad's leader
 // agent (Queries.CreateQuickCreateTask is agent-scoped); SquadID is the
-// hint the daemon claim handler uses to layer the squad-leader briefing
-// onto the agent's Instructions, matching the behavior of issue-bound
-// tasks assigned to the squad.
+// default assignee for the new issue. The leader receives the squad
+// briefing when it starts work on the issue.
 type QuickCreateContext struct {
 	Type          string   `json:"type"`
 	Prompt        string   `json:"prompt"`
@@ -1955,7 +1954,7 @@ const QuickCreateContextType = "quick_create"
 // squadID is non-empty (Valid) when the user picked a squad as the actor.
 // The handler has already resolved it to the squad's leader agent for
 // agentID; the squadID hint is stamped into the task context so the daemon
-// claim handler can inject the squad-leader briefing on dispatch.
+// claim handler can preserve the selected squad as the default assignee.
 //
 // parentIssueID is optional (zero-valued pgtype.UUID when the user didn't
 // open the modal from "Add sub issue"). The handler is responsible for

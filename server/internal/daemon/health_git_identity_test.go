@@ -354,6 +354,22 @@ func TestResolveTaskManagedGitHubToken_MultiRepoWorkspace(t *testing.T) {
 	}
 }
 
+func TestQuickCreateSkipsManagedGitHubTokenForCachedRepos(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Error("quick-create requested repository access")
+		w.WriteHeader(http.StatusForbidden)
+	}))
+	defer server.Close()
+	d := newTestDaemonForHealth(t, server.URL)
+	d.workspaces["ws-1"] = newWorkspaceState("ws-1", nil, "v1", []RepoData{
+		{URL: "https://github.com/acme/demo"},
+	}, json.RawMessage(`{"agent_git_identity_mode":"bot"}`))
+	tok, botMode := d.resolveTaskManagedGitHubToken(t.Context(), Task{WorkspaceID: "ws-1", QuickCreatePrompt: "Add settings"})
+	if tok != "" || !botMode {
+		t.Fatal("quick-create must preserve bot isolation without a GitHub token")
+	}
+}
+
 func TestRepoCheckoutHandler_BlocksUnattendedAutopilotOwnedByOtherUser(t *testing.T) {
 	const repoURL = "https://github.com/acme/private-repo"
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
