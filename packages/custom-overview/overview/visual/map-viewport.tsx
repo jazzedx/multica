@@ -286,7 +286,12 @@ export function MapViewport({
           >
             <Minus />
           </PlotButton>
-          <button type="button" className="viz-zoom" title={t(($) => $.viz_reset)} onClick={() => zoom(1)}>
+          <button
+            type="button"
+            className="viz-zoom"
+            title={t(($) => $.viz_zoom_actual)}
+            onClick={() => zoom(1)}
+          >
             {Math.round(scale * 100)}%
           </button>
           <PlotButton

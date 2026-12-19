@@ -142,6 +142,12 @@ const frameOf = async (view: string) => {
   return document.querySelector<HTMLElement>(`[data-viz="${view}"]`)!;
 };
 
+/** The value of a plain stat in the lens strip. */
+const stat = (frame: HTMLElement, label: string) =>
+  [...frame.querySelectorAll(".viz-lens-stats > div")]
+    .find((row) => row.querySelector("dt")?.textContent === label)
+    ?.querySelector("dd")?.textContent;
+
 describe("CollaborationBoard shell", () => {
   it("keeps project, range and refresh inside the frame and has no replay toggle", async () => {
     renderBoard("agents");
@@ -241,12 +247,14 @@ describe("CollaborationBoard shell", () => {
     expect(assigned.textContent).toContain("1");
     expect(handoffs.textContent).toContain("1");
     expect(all.getAttribute("aria-pressed")).toBe("true");
+    // Links count actor pairs over the lens stream: Owner–Builder and Builder–Reviewer.
+    await waitFor(() => expect(stat(frame, "Links")).toBe("2"));
     fireEvent.click(handoffs);
     expect(handoffs.getAttribute("aria-pressed")).toBe("true");
     expect(all.getAttribute("aria-pressed")).toBe("false");
     // The lens counts do not follow the lens.
     expect(all.textContent).toContain("5");
-    await waitFor(() => expect(frame.querySelector(".viz-lens-stats")?.textContent).toContain("Links"));
+    await waitFor(() => expect(stat(frame, "Links")).toBe("1"));
   });
 
   it("names the tasks lens for runs and handoffs and counts by lens", async () => {

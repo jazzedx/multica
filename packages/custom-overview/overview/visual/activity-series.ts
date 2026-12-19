@@ -93,6 +93,11 @@ export function networkStats(index: GraphIndex, events: GraphEvent[]) {
   return { activity, ranked, pairs: [...pairs.values()] };
 }
 export type NetworkStats = ReturnType<typeof networkStats>;
+/** Distinct actor pairs that worked together: A→B and B→A are one link. */
+export function linkCount(pairs: NetworkStats["pairs"]) {
+  return new Set(pairs.map((p) => (p.source < p.target ? p.source + "/" + p.target : p.target + "/" + p.source)))
+    .size;
+}
 
 export function teamRecords(teamId: string, events: GraphEvent[]) {
   // An agent can be seated on several teams. Membership alone is not evidence

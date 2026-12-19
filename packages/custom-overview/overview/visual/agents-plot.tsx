@@ -21,10 +21,10 @@ import {
   type PlotProps,
   type SceneData,
 } from "./activity-content";
-import { activitySummary, includeEvent, networkStats } from "./activity-series";
+import { activitySummary, includeEvent, linkCount, networkStats } from "./activity-series";
+import { ink } from "./overview-series";
 import {
   arrangeOrbit,
-  arcBetween,
   orderOrbit,
   orbitScene,
   origin,
@@ -33,7 +33,25 @@ import {
   pocketOrigin,
   pocketRings,
   orbitPage,
+  wireBetween,
+  wireOpacity,
+  wireTone,
+  wireWidth,
+  type WireTone,
 } from "./orbit";
+
+// Node radii in scene units (see .viz-orbit-node), and the room an arrowhead
+// takes in front of its target: its length plus a gap that clears the active
+// node's ring.
+const NODE_RADIUS = 24;
+const HUB_RADIUS = 33;
+const ARROW = 11;
+const ARROW_GAP = 10;
+// One arrowhead per wire colour: the three actor kinds (amber doubles as the
+// playback glow).
+const ARROW_TONES = ["aqua", "iris", "amber"].map(ink);
+// Faint wires first, so traced ones (and the playback glow) are painted on top.
+const toneOrder: Record<WireTone, number> = { dim: 0, faint: 0, normal: 1, trace: 2 };
 
 type Scope = "all" | "assigned" | "delegated";
 export function AgentsPlot({ toolbar, resetKey, ...data }: PlotProps) {
@@ -123,11 +141,33 @@ function Orbit({
   const positions = useMemo(() => arrangeOrbit(list, compact), [list, compact]);
   const points = useMemo(() => new Map(positions.map((p) => [p.actor.id, p])), [positions]);
   const follow = current?.to ?? current?.from;
+  // Hover (and keyboard focus) only lights up the chart; the side panel
+  // follows a pin or the playback cursor, so it does not flicker while the
+  // pointer crosses the dial and its record page is not reset.
   const active = pinned ?? hover ?? follow;
-  const statsOf = active ? stats.activity.get(active) : null;
+  const focused = pinned ?? follow;
+  const related = active ? stats.activity.get(active)?.partners : undefined;
+  const statsOf = focused ? stats.activity.get(focused) : null;
   const actor = statsOf?.actor;
-  const related = statsOf?.partners;
-  const selected = active ? shown.filter((e) => includeEvent(e, active)) : shown;
+  const selected = useMemo(
+    () => (focused ? shown.filter((e) => includeEvent(e, focused)) : shown),
+    [focused, shown],
+  );
+  const hubId = positions[0]?.actor.id;
+  // The width scale is fixed over the whole stream, so arcs do not swell and
+  // shrink while playback rebuilds the graph.
+  const busiest = useMemo(() => all.pairs.reduce((max, p) => Math.max(max, p.count), 0), [all]);
+  const wires = useMemo(
+    () =>
+      stats.pairs
+        .map((pair) => {
+          const tone = wireTone(pair, active, hubId);
+          const glowing = current?.from === pair.source && current.to === pair.target;
+          return { ...pair, tone, rank: glowing ? 3 : toneOrder[tone] };
+        })
+        .sort((a, b) => a.rank - b.rank),
+    [stats.pairs, active, hubId, current],
+  );
   const visible = positions.length;
   const [searchOpen, setSearchOpen] = useState(false);
   const q = query.trim().toLowerCase();
@@ -169,7 +209,8 @@ function Orbit({
         target={strip}
         stats={[
           { label: t(($) => $.viz_actors), value: summary.people },
-          { label: t(($) => $.viz_links), value: stats.pairs.length },
+          // Counted over the whole lens stream, like the actors, not only the nodes on this page.
+          { label: t(($) => $.viz_links), value: linkCount(stats.pairs) },
         ]}
         extras={
           <>
@@ -215,6 +256,21 @@ function Orbit({
                 <stop stopColor="var(--viz-blue)" stopOpacity=".19" />
                 <stop offset="1" stopColor="var(--viz-bg)" stopOpacity="0" />
               </radialGradient>
+              {ARROW_TONES.map((tone, i) => (
+                <marker
+                  key={tone}
+                  id={id + "-arrow-" + i}
+                  viewBox={`0 0 ${ARROW} ${ARROW}`}
+                  refX="0"
+                  refY={ARROW / 2}
+                  markerWidth={ARROW}
+                  markerHeight={ARROW}
+                  markerUnits="userSpaceOnUse"
+                  orient="auto"
+                >
+                  <path d={`M0,0L${ARROW},${ARROW / 2}L0,${ARROW}Z`} fill={tone} />
+                </marker>
+              ))}
             </defs>
             <ellipse
               cx={hub.x}
@@ -230,28 +286,30 @@ function Orbit({
               <circle cx={hub.x} cy={hub.y} r="76" strokeDasharray="2 6" strokeWidth="4" />
               <circle cx={hub.x} cy={hub.y} r="65" />
             </g>
-            {stats.pairs.map(({ source, target, count }, i) => {
+            {wires.map(({ source, target, count, tone }, i) => {
               const a = points.get(source),
                 b = points.get(target);
               if (!a || !b) return null;
-              const path = arcBetween(a, b);
-              const linked = active === source || active === target;
+              const path = wireBetween(
+                a,
+                b,
+                source === hubId ? HUB_RADIUS : NODE_RADIUS,
+                (target === hubId ? HUB_RADIUS : NODE_RADIUS) + ARROW_GAP + ARROW,
+              );
+              const linked = tone === "trace";
               const glowing = current?.from === source && current.to === target;
               const color = glowing ? "var(--viz-amber)" : actorColor(a.actor);
-              const thickness = Math.min(4, 1 + Math.log2(count) * 0.45);
+              const thickness = wireWidth(count, busiest);
+              // Direction is drawn only where the eye is meant to go.
+              const arrow = glowing || tone === "trace" || tone === "normal";
+              const marker = ARROW_TONES.indexOf(color);
               return (
                 <g
                   key={source + "/" + target}
                   className="viz-wire"
-                  style={{ opacity: glowing ? 1 : active ? (linked ? 0.82 : 0.055) : 0.46 }}
+                  style={{ opacity: glowing ? 1 : wireOpacity[tone] }}
                   data-active={linked || undefined}
                 >
-                  <path
-                    d={path}
-                    fill="none"
-                    stroke={color}
-                    strokeWidth={linked ? thickness + 1 : thickness}
-                  />
                   {linked && (
                     <path
                       d={path}
@@ -261,6 +319,13 @@ function Orbit({
                       strokeWidth={thickness + 7}
                     />
                   )}
+                  <path
+                    d={path}
+                    fill="none"
+                    stroke={color}
+                    strokeWidth={linked ? thickness + 1 : thickness}
+                    markerEnd={arrow && marker >= 0 ? `url(#${id}-arrow-${marker})` : undefined}
+                  />
                   {linked && !reduced && (
                     <g>
                       <circle r={glowing ? 6 : 4} fill={color} stroke="var(--viz-bg)" strokeWidth={1}>
@@ -290,7 +355,11 @@ function Orbit({
                 title={[labels[a.kind], name, t(($) => $.viz_record_count) + " " + summary.events].join(
                   " · ",
                 )}
-                aria-label={name}
+                aria-label={t(($) => $.viz_node_label, {
+                  kind: labels[a.kind],
+                  name,
+                  count: summary.events,
+                })}
                 aria-pressed={pinned === a.id}
                 data-center={i === 0 || undefined}
                 data-active={focus || undefined}
