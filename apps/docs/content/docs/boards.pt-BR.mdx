@@ -21,7 +21,7 @@ A página **Painéis** reúne cinco visões do mesmo espaço de trabalho.
 - **Project delivery** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
 - **Delivery efficiency** (antigo painel de tarefas) — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução.
 - **Code pipeline** (antigo painel de pipeline) — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
-- **Ops board** — a saúde do parque de runtimes: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção.
+- **Ops board** — a saúde dos servidores conectados: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção (os servidores são conectados em **Configurações → Server connections**).
 
 Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre **Delivery efficiency**. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
 

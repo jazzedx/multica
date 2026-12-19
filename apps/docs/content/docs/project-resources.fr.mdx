@@ -28,7 +28,7 @@ Un répertoire local ne s'applique qu'au daemon auquel il est lié. Lorsque le d
 
 ## Importer un groupe GitLab
 
-Dans **Paramètres → Code → Ajouter un dépôt** ou **Ressources → Ajouter** du projet, choisissez **Groupe GitLab**. Saisissez l’URL HTTPS du groupe connecté avec le port, incluez éventuellement les sous-groupes et sélectionnez les dépôts. Pour une connexion personnelle, configurez votre identité dans les paramètres. Choisissez une branche commune ou par dépôt. Ajoutez les dépôts seuls ou sélectionnez un ordinateur géré en ligne et un dossier existant accessible en écriture. Les chemins des groupes et les modifications locales sont conservés. Relancez la recherche pour découvrir les nouveaux dépôts et réessayez les échecs individuellement. La ligne de commande reste facultative.
+Dans **Paramètres → Code → Ajouter un dépôt** ou **Ressources → Ajouter** du projet, choisissez **Groupe GitLab**. Saisissez l’URL HTTPS du groupe connecté avec le port, incluez éventuellement les sous-groupes et sélectionnez les dépôts. Pour une connexion personnelle, configurez votre accès dans **Paramètres → Connected accounts**. Choisissez une branche commune ou par dépôt. Ajoutez les dépôts seuls ou sélectionnez un ordinateur géré en ligne et un dossier existant accessible en écriture. Les chemins des groupes et les modifications locales sont conservés. Relancez la recherche pour découvrir les nouveaux dépôts et réessayez les échecs individuellement. La ligne de commande reste facultative.
 
 ```bash
 multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID" --dir . --subgroups --filter api --branch main --interactive

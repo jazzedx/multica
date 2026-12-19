@@ -11,7 +11,7 @@ Once GitHub is connected, Multica automatically links pull requests based on iss
 
 In **Runtime host Git identity** (compatibility) mode, the GitHub integration only reads the repositories authorized at install time. When **Managed Bot identity** is enabled, the GitHub App also issues short-lived repository-scoped tokens to push branches, open pull requests, and — when the installation grants **Issues: Read and write** — comment on or close GitHub issues as the Multica bot.
 
-Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab instances in parallel, with the same PR auto-linking, merge-driven status changes, and CI display. The entry point is **Settings → Code**; see [Self-hosted Git hosting](/vcs-integration). Multica Cloud does not offer this entry point.
+Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab instances in parallel, with the same PR auto-linking, merge-driven status changes, and CI display. The entry point is **Settings → Code repositories**; see [Self-hosted Git hosting](/vcs-integration). Multica Cloud does not offer this entry point.
 
 ## Connect GitHub
 
@@ -21,7 +21,7 @@ A new connection also requires GitHub installation control: a personal installat
 
 <Steps>
 <Step>
-Open **Settings → Code**.
+Open **Settings → Code repositories**.
 </Step>
 <Step>
 In the **GitHub** row, click **Connect GitHub**.
@@ -46,7 +46,7 @@ The **GitHub connection** decides which repositories Multica receives PR events 
 
 ## Feature switches
 
-The **Pull requests & issues** section of **Settings → Code** has these settings. **Pause GitHub features** in the GitHub row's **⋯** menu stops the three switches below without disconnecting the GitHub App.
+The **Pull requests & issues** section of **Settings → Code repositories** has these settings. **Pause GitHub features** in the GitHub row's **⋯** menu stops the three switches below without disconnecting the GitHub App.
 
 | Switch | Effect |
 |---|---|
@@ -107,7 +107,7 @@ Click an entry to open the PR on GitHub. Turning off the **PR sidebar** only hid
 
 ## When merged PRs move an issue
 
-A merged PR doesn't necessarily mean the issue is finished, so the workspace decides what a merge does: **Settings → Code → After PRs merge, move the issue to**. Pick `Done` (the default for new workspaces), another started or done status (a custom one such as *Awaiting regression* works too), or **Don't change**. Workspaces that existed before this setting keep their behavior: if merging didn't always complete their issues, they start on **Don't change**.
+A merged PR doesn't necessarily mean the issue is finished, so the workspace decides what a merge does: **Settings → Code repositories → After PRs merge, move the issue to**. Pick `Done` (the default for new workspaces), another started or done status (a custom one such as *Awaiting regression* works too), or **Don't change**. Workspaces that existed before this setting keep their behavior: if merging didn't always complete their issues, they start on **Don't change**.
 
 An issue moves to the chosen status when all of the following hold:
 
@@ -132,7 +132,7 @@ If one identifier matches an issue in more than one of the connected workspaces 
 
 ## Disconnect
 
-On **Settings → Code**, choose **Disconnect** beside the account you want to remove. Only that installation’s connection to the current workspace is removed; other connections keep receiving events. The App remains installed on GitHub, and existing PR records and links are kept.
+On **Settings → Code repositories**, choose **Disconnect** beside the account you want to remove. Only that installation’s connection to the current workspace is removed; other connections keep receiving events. The App remains installed on GitHub, and existing PR records and links are kept.
 
 To revoke repository authorization on the GitHub side, uninstall the App or adjust its repository scope from your personal or organization GitHub App installations page. After uninstalling, every Multica workspace linked to that installation stops receiving events.
 
@@ -215,7 +215,7 @@ When upgrading an existing deployment, run the regular database migrations first
 make migrate-up
 ```
 
-Restart the API server, then complete the connection in **Settings → Code**.
+Restart the API server, then complete the connection in **Settings → Code repositories**.
 
 </Step>
 </Steps>

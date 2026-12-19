@@ -11,7 +11,7 @@ import { PrLinkDemo } from "@/components/demos/pr-link-demo";
 
 在**沿用运行节点本机身份**（兼容）模式下，GitHub 集成仅读取安装时授权的仓库；启用**托管 Bot 身份**后，GitHub App 还会签发仓库级短效凭证，用于以 Multica Bot 身份推送分支、创建 pull request，并在安装授予 **Issues: Read and write** 时评论或关闭 GitHub issue。
 
-自部署的 Multica 还可以并行连接自托管的 Forgejo、Gitea 或 GitLab 实例，获得同样的 PR 自动关联、合并后改状态和 CI 展示，入口在 **设置 → 代码**，详见[自托管 Git 代码托管](/vcs-integration)。Multica Cloud 不提供该入口。
+自部署的 Multica 还可以并行连接自托管的 Forgejo、Gitea 或 GitLab 实例，获得同样的 PR 自动关联、合并后改状态和 CI 展示，入口在 **设置 → 代码仓库**，详见[自托管 Git 代码托管](/vcs-integration)。Multica Cloud 不提供该入口。
 
 ## 连接 GitHub
 
@@ -21,7 +21,7 @@ import { PrLinkDemo } from "@/components/demos/pr-link-demo";
 
 <Steps>
 <Step>
-打开 **设置 → 代码**。
+打开 **设置 → 代码仓库**。
 </Step>
 <Step>
 在 **GitHub** 一行点击 **连接 GitHub**。
@@ -46,7 +46,7 @@ import { PrLinkDemo } from "@/components/demos/pr-link-demo";
 
 ## 功能开关
 
-**设置 → 代码** 的 **PR 与任务联动** 中有以下设置。在 GitHub 一行的 **⋯** 菜单中选择 **暂停 GitHub 功能** 后，下面三项开关不再生效，但不会断开 GitHub App。
+**设置 → 代码仓库** 的 **PR 与任务联动** 中有以下设置。在 GitHub 一行的 **⋯** 菜单中选择 **暂停 GitHub 功能** 后，下面三项开关不再生效，但不会断开 GitHub App。
 
 | 设置 | 作用 |
 |---|---|
@@ -107,7 +107,7 @@ CI 状态和可合并性来自 Multica 从 GitHub API 拉取的快照，两者�
 
 ## PR 合并后怎样改状态
 
-PR 合并不一定代表任务已完成，所以由工作区决定合并后做什么：**设置 → 代码 → PR 合并后，任务状态改为**。可以选 `Done`（新工作区的默认值）、其他"已开始"或"已完成"类的状态（也可以是自定义状态，例如"待回归"），或者**不改变**。这项设置出现之前就已存在的工作区保持原来的行为：如果以前的合并并不总会完成任务，初始值就是**不改变**。
+PR 合并不一定代表任务已完成，所以由工作区决定合并后做什么：**设置 → 代码仓库 → PR 合并后，任务状态改为**。可以选 `Done`（新工作区的默认值）、其他"已开始"或"已完成"类的状态（也可以是自定义状态，例如"待回归"），或者**不改变**。这项设置出现之前就已存在的工作区保持原来的行为：如果以前的合并并不总会完成任务，初始值就是**不改变**。
 
 以下条件同时成立时，任务会改为选定的状态：
 
@@ -132,7 +132,7 @@ PR 是怎么关联上的，不影响结果：标题、分支名和正文里的 `
 
 ## 断开连接
 
-在 **设置 → 代码** 中，点击目标账号旁的 **断开**。这只移除该安装与当前工作区的连接，其他连接继续接收事件。App 仍安装在 GitHub，已有 PR 记录与关联会保留。
+在 **设置 → 代码仓库** 中，点击目标账号旁的 **断开**。这只移除该安装与当前工作区的连接，其他连接继续接收事件。App 仍安装在 GitHub，已有 PR 记录与关联会保留。
 
 撤销 GitHub 侧的仓库授权，需到个人或组织的 GitHub App installations 页面卸载或调整仓库范围。卸载后，与该 installation 关联的所有 Multica 工作区都会停止接收事件。
 
@@ -215,7 +215,7 @@ GITHUB_APP_PRIVATE_KEY=<完整 PEM 私钥，保留 BEGIN/END 行和换行>
 make migrate-up
 ```
 
-重启 API 服务，再到 **设置 → 代码** 完成连接。
+重启 API 服务，再到 **设置 → 代码仓库** 完成连接。
 
 </Step>
 </Steps>

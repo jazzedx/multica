@@ -101,7 +101,7 @@ Workspace owners and admins can approve backup stations for each service under *
 - **Last used** shows which station last handled a request successfully for that service and when. This temporary record can be empty after a restart.
 - Select **Pause** before maintenance and **Resume** afterward. A pause applies across the workspace. Transfers in progress can finish. New requests fail if no other authorized station is available. Direct connections, including direct access to Gitea, are unaffected.
 
-In **Settings → Servers**, admins can select a primary relay for SSH, SFTP, FTP and Telnet. Adding a backup for SSH or SFTP requires re-entering the credential and verifying the saved host key through the new station. After editing the connection, review the backups again.
+In **Settings → Server connections**, admins can select a primary relay for SSH, SFTP, FTP and Telnet. Adding a backup for SSH or SFTP requires re-entering the credential and verifying the saved host key through the new station. After editing the connection, review the backups again.
 
 When using the separate SSH known_hosts mode, the relay operator can set `"trust_ssh_known_hosts": true` at the top level of `relay/resources.json`. When no explicit server resource matches, the relay accepts only an ordinary host public key recorded for the exact host and port in the relay service account’s `~/.ssh/known_hosts`. Verify the key independently before recording it. For a nondefault port, use `[host]:port`.
 

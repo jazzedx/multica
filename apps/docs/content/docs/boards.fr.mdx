@@ -21,7 +21,7 @@ La page **Tableaux** propose cinq vues du même espace de travail.
 - **Project delivery** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
 - **Delivery efficiency** (anciennement tableau des tâches) — les tâches de l'espace de travail en colonnes par statut, avec la file d'attente, une vue liste et les statistiques d'exécution.
 - **Code pipeline** (anciennement tableau du pipeline) — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
-- **Ops board** — la santé du parc de runtimes : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter.
+- **Ops board** — la santé des serveurs connectés : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter (les serveurs se connectent dans **Paramètres → Server connections**).
 
 Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre **Delivery efficiency**. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
 

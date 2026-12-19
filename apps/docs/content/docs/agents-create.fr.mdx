@@ -227,11 +227,13 @@ multica agent copy <agent-id>
 
 Par défaut, la copie reste sur le même runtime ; ajoutez `--runtime-id` pour la déplacer vers un autre runtime, ce qui requiert aussi `--model`. Les variables d'environnement, la configuration MCP et `runtime_config` ne sont jamais copiés ; le rattachement au runtime lui-même est conservé. Toutes les options dans [Utiliser le CLI](/cli).
 
-## Partager une définition
+## Partager un agent
 
-Après avoir associé votre ordinateur, les deux listes d’agents affichent une seule entrée sous le nom partagé. Ouvrez-la pour gérer vos paramètres personnels. La recherche accepte aussi le nom personnel.
+Les libellés de cette fonction s'affichent pour l'instant en anglais.
 
-Sur la page de l’agent, partagez uniquement sa définition et choisissez les membres autorisés. Chacun choisit son environnement et utilise son agent privé. Description, instructions et compétences sont synchronisées pour les nouvelles tâches. Les identifiants restent séparés. Choisissez un auteur de confiance.
+Sur la page de l’agent, choisissez **Make it a shared agent** et choisissez les membres autorisés. Chacun choisit son propre environnement pour créer sa copie, qui ne s'exécute que pour lui, et l'utilise pour les tâches et le chat. Les nouvelles tâches reprennent la description, les instructions et les compétences les plus récentes de l'agent partagé. Les identifiants et les réglages d'environnement restent séparés. Ne suivez que des auteurs de confiance. Si l'accès à l'environnement est perdu, choisissez-en un autre sur votre copie. **Stop sharing and make private** met fin au partage.
+
+Une fois votre copie créée, les deux listes d'agents affichent une seule entrée au nom de l'agent partagé, marquée **Copy**. **Open my copy** gère vos propres réglages et **View shared agent** ouvre l'original. Vous pouvez toujours chercher par le nom personnel.
 
 ## Étapes suivantes
 

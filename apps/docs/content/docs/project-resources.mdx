@@ -28,7 +28,7 @@ A local directory only applies to the daemon it is bound to. When the daemon exe
 
 ## Import a GitLab group
 
-Choose **GitLab group** under **Settings → Code → Repositories → Add repository** or **Resources → Add** in a project. Enter the HTTPS group URL on a connected GitLab instance, including its port. Choose whether to include subgroups and list repositories. For personal connections, set up your own access in **Settings → Identity**.
+Choose **GitLab group** under **Settings → Code repositories → Repositories → Add repository** or **Resources → Add** in a project. Enter the HTTPS group URL on a connected GitLab instance, including its port. Choose whether to include subgroups and list repositories. For personal connections, set up your own access in **Settings → Connected accounts**.
 
 Search by name or path and select individual repositories or all visible results. For projects, choose a common branch or override individual branches. Add repositories only, or select an online computer you manage and enter the absolute path of a writable folder to also download code. Group paths keep names distinct. List again to find new repositories. Existing links are skipped, local changes and different branches are preserved, and failed rows can be retried individually.
 
@@ -40,11 +40,11 @@ multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID
 
 ## Add a GitHub repository
 
-Open the project, click **Add** in **Resources**, and choose **GitHub repository**. Search for a repository already linked to the workspace, or paste a Git URL. Workspace repositories are managed in **Settings → Code**; once GitHub is connected, the same page offers **Pick from GitHub** to import repositories the App is authorized for.
+Open the project, click **Add** in **Resources**, and choose **GitHub repository**. Search for a repository already linked to the workspace, or paste a Git URL. Workspace repositories are managed in **Settings → Code repositories**; once GitHub is connected, the same page offers **Pick from GitHub** to import repositories the App is authorized for.
 
 Pasting a GitHub branch URL (`https://github.com/owner/repo/tree/branch`) fills in the repository URL and starting branch separately. URL-encoded branch names are decoded; query parameters and page anchors are excluded. Check the starting branch before adding the repository. Changing the repository URL clears the previous starting branch unless the new URL specifies one.
 
-Repositories are not limited to GitHub: any Git URL the runtime can reach works as a repository resource. Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab under **Settings → Code**; see [Self-hosted Git hosting](/vcs-integration).
+Repositories are not limited to GitHub: any Git URL the runtime can reach works as a repository resource. Self-hosted Multica can also connect self-hosted Forgejo, Gitea, or GitLab under **Settings → Code repositories**; see [Self-hosted Git hosting](/vcs-integration).
 
 When creating a project, you can also pick repositories directly under **Repos**. One project can link multiple GitHub repositories.
 

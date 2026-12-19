@@ -101,7 +101,7 @@ Proprietários e administradores do espaço de trabalho podem aprovar relés de 
 - Em cada serviço, **Último uso** mostra qual relé atendeu à última solicitação bem-sucedida e em que momento. Esse registro é temporário e pode ficar vazio após uma reinicialização.
 - Selecione **Pausar** antes da manutenção e **Retomar** ao terminar. A pausa afeta todo o espaço de trabalho. As transferências em andamento podem ser concluídas. Novas solicitações falham se não houver outro relé autorizado disponível. A pausa não afeta conexões diretas, inclusive com o Gitea.
 
-Em **Configurações → Servidores**, administradores escolhem o relé principal para SSH, SFTP, FTP e Telnet. Para adicionar um relé de reserva para SSH ou SFTP, informe novamente a credencial e verifique a chave de host salva pelo novo relé. Revise os relés de reserva após editar a conexão.
+Em **Configurações → Server connections**, administradores escolhem o relé principal para SSH, SFTP, FTP e Telnet. Para adicionar um relé de reserva para SSH ou SFTP, informe novamente a credencial e verifique a chave de host salva pelo novo relé. Revise os relés de reserva após editar a conexão.
 
 No modo SSH known_hosts independente, o operador pode definir `"trust_ssh_known_hosts": true` no nível superior de `relay/resources.json`. Quando nenhum recurso de servidor explícito corresponde à conexão, o relé aceita apenas uma chave pública comum de host registrada para o host e a porta exatos no arquivo `~/.ssh/known_hosts` da conta que executa o relé. Verifique a chave por um canal independente antes de registrá-la. Para portas diferentes da padrão, use `[host]:port`.
 
