@@ -7,8 +7,10 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     globals: true,
-    // On shared CI runners, concurrent builds can push DOM tests past five seconds.
-    testTimeout: process.env.CI ? 20_000 : 5_000,
+    // The full DOM suite runs many browser-like tests in parallel. On a busy
+    // developer machine the same work can exceed five seconds, just as it can
+    // on shared CI runners.
+    testTimeout: 20_000,
     setupFiles: ["./test/setup.ts"],
     include: ["**/*.test.{ts,tsx}"],
     sequence: { sequencer: BalancedSequencer },

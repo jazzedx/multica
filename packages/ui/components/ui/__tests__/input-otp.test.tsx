@@ -1,10 +1,21 @@
 import { render } from "@testing-library/react"
-import { describe, expect, it } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 import { ReducedMotionProvider } from "../../../lib/reduced-motion"
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "../input-otp"
 
 describe("InputOTP motion & invalid feedback", () => {
+  beforeEach(() => {
+    // input-otp schedules a short selection refresh after mount. Keep those
+    // callbacks inside the test's lifecycle so they cannot update jsdom after
+    // the component has been cleaned up.
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
   it("renders animated digit slots and propagates aria-invalid to every slot", () => {
     const { container, rerender } = render(
       <InputOTP maxLength={4} value="12" aria-invalid={false}>

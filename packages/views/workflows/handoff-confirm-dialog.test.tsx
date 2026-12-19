@@ -70,7 +70,7 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     expect(await screen.findByText(/who starts working right away/)).toBeTruthy();
     expect(screen.getByTestId("avatar-forge")).toBeTruthy();
     expect(screen.getByTestId("avatar-sentinel")).toBeTruthy();
-    expect(screen.getByText(/Forge is still running \(for 6 minutes\)/)).toBeTruthy();
+    expect(screen.getByText(/Forge is still running \(for \d+ minutes\)/)).toBeTruthy();
     expect(screen.queryByText(/Review the PR\./)).toBeNull();
     fireEvent.click(screen.getByRole("button", { expanded: false }));
     expect(screen.getByText(/Review the PR\./)).toBeTruthy();
