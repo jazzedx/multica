@@ -110,6 +110,7 @@ type StatsStore interface {
 }
 
 type Client struct {
+	SSH                   *SSHReport
 	Provider, Base, Token string
 	// ReadProject receives a provider-generated, project-relative GET path including its query.
 	ReadProject func(context.Context, string) (*http.Response, error)
@@ -135,6 +136,9 @@ func Key(input string) string {
 	return hex.EncodeToString(sum[:16])
 }
 func (c Client) get(ctx context.Context, path string) (*http.Response, error) {
+	if c.Provider == "ssh" {
+		return nil, ErrDenied
+	}
 	if c.ReadProject != nil {
 		return c.ReadProject(ctx, path)
 	}
@@ -341,6 +345,17 @@ func applyStats(h *History, counts map[string]LineCount) {
 
 func (c Client) History(ctx context.Context, since, until time.Time) (History, error) {
 	h := History{Commits: []Commit{}, Merges: []Merge{}}
+	if c.Provider == "ssh" {
+		if c.SSH == nil {
+			return h, ErrDenied
+		}
+		for _, row := range c.SSH.Commits {
+			if inside(row.CommittedAt, since, until) {
+				h.Commits = append(h.Commits, row)
+			}
+		}
+		return h, nil
+	}
 	// Read the first commit page alone: an empty repository answers 409 there and
 	// must not start a pull scan. The remaining commit pages and the merged pulls
 	// are independent, so a board load waits on them together.
@@ -456,6 +471,9 @@ func (c Client) commitPage(ctx context.Context, p int, since, until time.Time) (
 // commit-to-pull endpoint recognizes a landing SHA but may return 404 for
 // intermediate commits, so a detail lookup can also use this candidate set.
 func (c Client) MergedPulls(ctx context.Context, since, until time.Time) ([]Merge, bool, error) {
+	if c.SSH != nil {
+		return []Merge{}, false, nil
+	}
 	merges := []Merge{}
 	numbers := map[int]bool{}
 	partial := false
@@ -508,6 +526,9 @@ func (c Client) MergedPulls(ctx context.Context, since, until time.Time) ([]Merg
 
 // OpenPulls returns currently open merge requests for pipeline boards.
 func (c Client) OpenPulls(ctx context.Context) ([]Merge, bool, error) {
+	if c.SSH != nil {
+		return []Merge{}, false, nil
+	}
 	merges := []Merge{}
 	numbers := map[int]bool{}
 	partial := false

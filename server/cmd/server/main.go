@@ -774,6 +774,7 @@ func main() {
 		APIRateLimitRedis:   apiRateLimitRedis,
 		CacheRedis:          cacheRedis,
 	})
+	h.SSHActivityDir = os.Getenv("MULTICA_SSH_ACTIVITY_DIR")
 	if err := h.ConfigureSSHSamplers(os.Getenv("MULTICA_SSH_SAMPLER_CONFIG")); err != nil {
 		slog.Error("refusing to start with invalid SSH sampler configuration")
 		os.Exit(1)

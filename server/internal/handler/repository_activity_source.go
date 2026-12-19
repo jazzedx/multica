@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/netip"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,7 +42,10 @@ type repositorySource struct {
 	// token is the requesting member's own binding rather than the connection's.
 	personalConnection *db.VcsConnection
 	personalToken      string
+	sshReport          *repoactivity.SSHReport
 }
+
+var sshRepositorySegment = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9._-]{0,254}$`)
 
 func repositoryURL(raw string) (*url.URL, bool) {
 	s := strings.TrimSpace(raw)
@@ -51,7 +57,7 @@ func repositoryURL(raw string) (*url.URL, bool) {
 		s = "ssh://" + host + "/" + path
 	}
 	u, err := url.Parse(s)
-	if err != nil || u.Hostname() == "" || u.ForceQuery || u.RawQuery != "" || u.Fragment != "" || u.RawPath != "" {
+	if err != nil || u.Hostname() == "" || u.ForceQuery || u.RawQuery != "" || strings.Contains(s, "#") || u.RawPath != "" {
 		return nil, false
 	}
 	switch u.Scheme {
@@ -60,16 +66,31 @@ func repositoryURL(raw string) (*url.URL, bool) {
 			return nil, false
 		}
 	case "ssh":
-		u.User = nil
+		if _, hasPassword := u.User.Password(); hasPassword {
+			return nil, false
+		}
 	default:
 		return nil, false
 	}
 	u.Host = strings.ToLower(u.Host)
 	u.Path = strings.TrimSuffix(strings.TrimRight(u.Path, "/"), ".git")
 	parts := strings.Split(strings.TrimPrefix(u.Path, "/"), "/")
-	if len(parts) < 2 {
-		return nil, false
+	if len(parts) == 1 {
+		if u.Scheme != "ssh" || !sshRepositorySegment.MatchString(parts[0]) ||
+			(u.User != nil && !sshRepositorySegment.MatchString(u.User.Username())) || strings.HasSuffix(u.Host, ":") {
+			return nil, false
+		}
+		if _, err := netip.ParseAddr(u.Hostname()); err != nil && !sshRepositorySegment.MatchString(u.Hostname()) {
+			return nil, false
+		}
+		if port := u.Port(); port != "" {
+			if n, err := strconv.ParseUint(port, 10, 16); err != nil || n == 0 {
+				return nil, false
+			}
+		}
+		return u, true
 	}
+	u.User = nil
 	for _, p := range parts {
 		if p == "" || p == "." || p == ".." || strings.ContainsAny(p, "\\%?#") || strings.IndexFunc(p, unicode.IsControl) >= 0 {
 			return nil, false
@@ -118,7 +139,12 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 		if ok {
 			v.Name = strings.TrimPrefix(u.Path, "/")
 			identity = u.Scheme + "://" + u.Host + u.Path
-			if conn, found := sourceConnection(u, conns); found {
+			// A standalone SSH repository has no provider namespace. Never
+			// infer a hosting API or reuse its credentials by hostname.
+			if u.Scheme == "ssh" && !strings.Contains(v.Name, "/") {
+				v.Provider, v.Status = "ssh", "unconfigured"
+				identity = u.String()
+			} else if conn, found := sourceConnection(u, conns); found {
 				inst, err := url.Parse(conn.InstanceUrl)
 				if err != nil {
 					return nil, err
@@ -274,6 +300,13 @@ func (h *Handler) activitySourcesFor(
 	}
 	for i := range sources {
 		s := &sources[i]
+		if s.Provider == "ssh" {
+			s.sshReport = repoactivity.LoadSSHReport(h.SSHActivityDir, s.ID, time.Now())
+			if s.sshReport != nil {
+				s.Status = "ready"
+			}
+			continue
+		}
 		if boardToken(s) {
 			// A relayed host still has to be reachable through its station
 			// before the token matters, so its route checks stay in place.
@@ -322,6 +355,13 @@ func (h *Handler) activityClient(ctx context.Context, v repositorySource) (repoa
 	}
 	if v.Status != "ready" {
 		return c, done, repoactivity.ErrDenied
+	}
+	if v.Provider == "ssh" {
+		if v.sshReport == nil || v.sshReport.RepositoryID != v.ID {
+			return c, done, repoactivity.ErrDenied
+		}
+		c.SSH = v.sshReport
+		return c, done, nil
 	}
 	if v.relayConnection != nil {
 		client, err := h.activityRelayClient(ctx, v)

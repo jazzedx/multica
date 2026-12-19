@@ -238,6 +238,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	if h.DB != nil && member.UserID.Valid {
 		c.Archive = archive
 	}
+	cacheID := c.CacheID(repoID)
 	loadHistory := func(ctx context.Context) (repoactivity.History, error) {
 		hist, err := c.History(ctx, a.since, a.until)
 		if err != nil {
@@ -265,7 +266,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return hist, nil
 	}
 	if a.openOnly {
-		open, err := h.cachedActivity(ws, member, repoID, a, "open", func() (repoactivity.History, error) {
+		open, err := h.cachedActivity(ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
 			return loadOpen(ctx)
 		})
 		if err != nil {
@@ -276,7 +277,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	if a.mergesOnly {
 		// The prior-window comparison reads merge timings only, so it skips the
 		// commit sweep and the provenance query.
-		hist, err := h.cachedActivity(ws, member, repoID, a, "merges", func() (repoactivity.History, error) {
+		hist, err := h.cachedActivity(ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
 			return repoactivity.History{Merges: merges, Partial: partial}, err
 		})
@@ -299,19 +300,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		reads.Add(2)
 		go func() {
 			defer reads.Done()
-			hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
+			hist, err = h.cachedActivity(ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
 				return loadHistory(ctx)
 			})
 		}()
 		go func() {
 			defer reads.Done()
-			open, openErr = h.cachedActivity(ws, member, repoID, a, "open", func() (repoactivity.History, error) {
+			open, openErr = h.cachedActivity(ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
 				return loadOpen(ctx)
 			})
 		}()
 		reads.Wait()
 	} else {
-		hist, err = h.cachedActivity(ws, member, repoID, a, "history", func() (repoactivity.History, error) {
+		hist, err = h.cachedActivity(ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
 		})
 	}

@@ -238,6 +238,14 @@ func totalFileLines(files []File) (adds, dels int) {
 	return
 }
 func (c Client) Detail(ctx context.Context, sha string) (Detail, error) {
+	if c.SSH != nil {
+		for _, row := range c.SSH.Commits {
+			if row.SHA == sha {
+				return Detail{Commit: row, Files: []File{}, Partial: true}, nil
+			}
+		}
+		return Detail{}, ErrMissing
+	}
 	d := Detail{Files: []File{}}
 	if !SHA.MatchString(sha) {
 		return d, ErrMissing
@@ -363,6 +371,9 @@ func (c Client) labDiff(ctx context.Context, path string) ([]File, bool, error) 
 // Associated resolves a provider-owned PR reference to the delivered branch. A
 // commit may exist before it is merged or outside a dashboard date range.
 func (c Client) Associated(ctx context.Context, sha string) ([]Merge, error) {
+	if c.SSH != nil {
+		return []Merge{}, nil
+	}
 	if !SHA.MatchString(sha) {
 		return nil, ErrMissing
 	}

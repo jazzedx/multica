@@ -320,6 +320,7 @@ type Handler struct {
 	// ActivityHistoryCache reuses an attributed repository-activity window for a
 	// short TTL. Nil leaves every board request reading the code host directly.
 	ActivityHistoryCache *ActivityHistoryCache
+	SSHActivityDir       string
 	// Metrics is the shared business-metrics collector built by main.go.
 	// May be nil in tests / self-hosted with the metrics listener disabled;
 	// every Record* method is nil-safe and obsmetrics.RecordEvent treats a

@@ -6,9 +6,12 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/middleware"
@@ -282,4 +285,128 @@ func TestRepositoryActivityGitHubReadGrant(t *testing.T) {
 	if posts.Load() != 1 || revocations.Load() != 1 {
 		t.Fatal("grant/revocation count mismatch")
 	}
+}
+
+func TestStandaloneSSHActivitySources(t *testing.T) {
+	refs := []workspaceRepoRef{
+		{URL: "ssh://reader@FORGE.test:2222/widget.git"},
+		{URL: "ssh://reader@forge.test:2222/widget"},
+		{URL: "ssh://reader@forge.test:2223/widget.git"},
+		{URL: "reader@forge.test:widget.git"},
+		{URL: "ssh://reader@forge.test/widget.git"},
+		{URL: "ssh://another@forge.test/widget.git"},
+	}
+	raw, err := json.Marshal(refs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ws := db.Workspace{ID: parseUUID(testWorkspaceID), Repos: raw}
+	conns := []db.VcsConnection{{Provider: "gitlab", InstanceUrl: "https://forge.test", BoardTokenEncrypted: "stub"}}
+	sources, err := repositorySources(ws, conns, nil, true)
+	if err != nil || len(sources) != 4 {
+		t.Fatalf("got %d sources, want four distinct SSH locations: %v", len(sources), err)
+	}
+	for _, s := range sources {
+		if s.Name != "widget" || s.Provider != "ssh" || s.Status != "unconfigured" ||
+			s.base != "" || s.boardTokenCiphertext != "" || s.relayConnection != nil || s.personalConnection != nil {
+			t.Errorf("standalone repository inherited host access: %+v", s)
+		}
+	}
+	for _, bad := range []string{
+		"https://forge.test/widget.git", "ssh://user:secret@forge.test/widget.git",
+		"ssh://forge.test:65536/widget", "ssh://forge.test:0/widget", "ssh://forge.test/.git",
+		"ssh://forge.test/..", "ssh://forge.test/a%2fb", "ssh://forge.test/-x", "ssh://forge.test/dir?x=1",
+		"ssh://-bad/widget", "ssh://forge.test/project#", "ssh://forge.test/project#ref", "ssh://forge.test/foo\\bar", "file:///repo.git", "/srv/repo.git",
+	} {
+		if _, ok := repositoryURL(bad); ok {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestSSHActivityAccessAndContributions(t *testing.T) {
+	h := &Handler{Queries: testHandler.Queries, DB: testHandler.DB, SSHActivityDir: t.TempDir(), ActivityHistoryCache: NewActivityHistoryCache(8)}
+	repos := `[{"url":"ssh://reader@forge.test:2222/widget.git"}]`
+	ws := dbfx.Workspace(t, "SSH activity", "ssh-activity", testutil.Cols{"repos": repos})
+	owner := dbfx.User(t, "Sample Author", "ssh-author@example.invalid")
+	guest := dbfx.User(t, "Guest", "ssh-guest@example.invalid")
+	dbfx.Member(t, ws, owner, "member")
+	dbfx.Member(t, ws, guest, "guest")
+	router := chi.NewRouter()
+	router.Route("/api/workspaces/{id}", func(r chi.Router) {
+		r.Use(middleware.RequireWorkspaceMemberFromURL(h.Queries, "id"))
+		h.RegisterRepositoryActivity(r)
+	})
+	get := func(user, path string, status int) map[string]any {
+		t.Helper()
+		req := newRequest("GET", "/api/workspaces/"+ws+"/repository-activity"+path, nil)
+		req.Header.Set("X-User-ID", user)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		var body map[string]any
+		if w.Code != status || json.Unmarshal(w.Body.Bytes(), &body) != nil || strings.Contains(w.Body.String(), "reader@") {
+			t.Fatalf("%s: got %d %s, want %d", path, w.Code, w.Body.String(), status)
+		}
+		return body
+	}
+	ref := get(owner, "", 200)["repositories"].([]any)[0].(map[string]any)
+	id := ref["id"].(string)
+	if ref["status"] != "unconfigured" {
+		t.Fatal(ref)
+	}
+	get(owner, "/"+id, 403)
+	path := filepath.Join(h.SSHActivityDir, id+".json")
+	since := time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+	until := since.Add(24 * time.Hour)
+	sha := strings.Repeat("a", 40)
+	commit := repoactivity.Commit{SHA: sha, Author: "Sample Author", Subject: "Example", CommittedAt: since, Attribution: "unattributed", Additions: new(4), Deletions: new(1)}
+	next := commit
+	next.SHA, next.CommittedAt = strings.Repeat("b", 40), until
+	report := repoactivity.SSHReport{RepositoryID: id, GeneratedAt: time.Now(), Commits: []repoactivity.Commit{commit, next}}
+	publish := func() {
+		t.Helper()
+		data, err := json.Marshal(report)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish()
+	get(guest, "/"+id, 403)
+	get(owner, "/"+id+"?command=log", 400)
+	get(owner, "/"+id+"/commits/"+strings.Repeat("d", 40), 404)
+	detail := get(owner, "/"+id+"/commits/"+sha, 200)
+	if detail["partial"] != true || len(detail["files"].([]any)) != 0 {
+		t.Fatal(detail)
+	}
+	query := "/" + id + "?since=2026-01-02T00:00:00Z&until=2026-01-03T00:00:00Z&include_open=true"
+	check := func(added int) {
+		t.Helper()
+		view := get(owner, query, 200)
+		summary := view["summary"].(map[string]any)
+		if summary["commits"] != float64(1) || summary["commit_additions"] != float64(added) || summary["commit_deletions"] != float64(1) {
+			t.Fatal(summary)
+		}
+		member := db.Member{WorkspaceID: parseUUID(ws), UserID: parseUUID(owner), Role: "member"}
+		totals, status, connected, answered := h.listWorkloadCode(t.Context(), newRequest("GET", "/", nil), member.WorkspaceID, member, since, until)
+		if status != WorkloadCodeOK || connected != 1 || answered != 1 || totals[owner] == nil || totals[owner].commits != 1 || totals[owner].additions != int64(added) {
+			t.Fatalf("workload: %s %d/%d %+v", status, answered, connected, totals[owner])
+		}
+	}
+	check(4)
+	report.Commits[0].Additions = new(8)
+	publish()
+	check(8)
+	report.RepositoryID = strings.Repeat("f", 32)
+	publish()
+	get(owner, query, 403)
+	report.RepositoryID, report.GeneratedAt = id, time.Now().Add(-16*time.Minute)
+	publish()
+	get(owner, query, 403)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	get(owner, query, 403)
 }

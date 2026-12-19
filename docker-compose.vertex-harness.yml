@@ -8,6 +8,7 @@ services:
     extra_hosts:
       - "${MULTICA_MAIL_HOST_ENTRY:-multica-mail.localhost=host-gateway}"
     environment:
+      MULTICA_SSH_ACTIVITY_DIR: /run/multica/ssh-activity
       MULTICA_SSH_SAMPLER_CONFIG: /run/secrets/multica-ssh-samplers
       MULTICA_REVIEW_REMINDER_WORKSPACE_ID: "${MULTICA_REVIEW_REMINDER_WORKSPACE_ID:-}"
       SMTP_FROM_EMAIL: "vertex-ai@vertex-harness.poissonsoft.com"
@@ -26,6 +27,10 @@ services:
       # station runs them against the sites its own bundle names (VTX-87).
       MULTICA_RELAY_PERSONAL_TARGETS: '{"*":["https://gl.poissonsoft.com"]}'
     volumes:
+      - type: bind
+        source: ${MULTICA_SSH_ACTIVITY_DIR:-/etc/multica/ssh-activity}
+        target: /run/multica/ssh-activity
+        read_only: true
       - type: bind
         source: ${MULTICA_SSH_SAMPLER_FILE:-/etc/multica/ssh-samplers.json}
         target: /run/secrets/multica-ssh-samplers
