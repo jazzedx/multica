@@ -241,6 +241,7 @@ import { useShowInSidebar } from "../../layout/panels/show-in-sidebar";
 import { ProgressRing } from "./progress-ring";
 import { IssueSidebarAddRow, useIssueSidebarAddables, type IssueSidebarAddable } from "./issue-sidebar-add-row";
 import { IssueSidebarFooter } from "./issue-sidebar-footer";
+import { IssueReviewSection } from "./issue-review-section";
 import { SystemWakeupChips } from "./system-wakeup-chip";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 import { MetadataSection } from "./metadata-section";
@@ -4703,6 +4704,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           })()}
 
           </div>
+
+          {!guest && <IssueReviewSection issue={issue} />}
 
           {/* Sub-issues — Linear-style */}
           {childIssues.length === 0 && !guest && (
