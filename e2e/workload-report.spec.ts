@@ -4,7 +4,7 @@ import { expect, test } from "@playwright/test";
 import pg from "pg";
 import { TestApiClient } from "./fixtures";
 
-test("weekly reports keep personal spend separate, recover after failure and fit narrow screens", async ({
+test("workload comparison and export keep personal spend separate, recover after failure and fit narrow screens", async ({
   page,
   context,
 }) => {
@@ -69,9 +69,13 @@ test("weekly reports keep personal spend separate, recover after failure and fit
       localStorage.setItem("multica:chat:isOpen", "false");
     }, api.getToken());
     const button = (name: string) => page.getByRole("button", { name, exact: true });
-    const dialog = page.getByRole("dialog");
-    const download = button("Generate & download");
-    let fail = true;
+    // The weekly report dialog was replaced by a Compare mode whose two panes
+    // each load their own date range, plus an "Export data" action that saves
+    // the board as rendered. Fail the first ranged read once the comparison
+    // is armed, so the failure lands on a compare pane rather than on the
+    // board's own deferred code-volume read (which also passes from/to). The
+    // spec arms it only after that read has settled (see below).
+    let fail = false;
     await page.route("**/api/dashboard/workload?**", async (route) => {
       const p = new URL(route.request().url()).searchParams;
       if (p.has("from") && fail) {
@@ -89,6 +93,8 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     const cy = await completed.boundingBox();
     expect(fy?.y).toBe(cy?.y);
     await expect(page.getByText("Reported cost", { exact: true }).first()).toBeVisible();
+    // The board reads in the viewer's own time zone and counts carried work.
+    await expect(page.getByText(/^Cutoff .* · Asia\/Shanghai$/)).toBeVisible();
     // The trend panel draws its lines only once it measures a non-zero box, so a
     // collapsed height (flex-basis beating `height`) silently blanks the chart.
     const trendPlot = page.locator('[data-viz="trend"] .viz-trend-plot');
@@ -98,6 +104,12 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     }
     const plot = page.locator('[data-viz="workload"]');
     const pick = (name: string) => plot.getByRole("button", { name, exact: true });
+    // The headline value is a NumberFlow whose DOM text is a stack of rolling
+    // digits ("0123456789"), so a text check would match any count. Pin the
+    // value as assistive tech reads it, next to its label and hint.
+    await expect(pick("Completed in period")).toMatchAriaSnapshot(
+      '- button "Completed in period": Completed in period 2 1 created earlier',
+    );
     await pick("Completed in period").click();
     const lane = plot.getByRole("button", { name: /^Billing owner · Completed in period 1$/ });
     await lane.press("Enter");
@@ -108,35 +120,58 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     await expect(page.getByRole("row").filter({ hasText: "Billing owner" }).last()).toBeFocused();
     await pick("Clear selection").click();
     await expect(pick("Show details")).toHaveCount(0);
-    await button("Weekly report").click();
-    await expect(dialog.getByRole("alert")).toContainText("Could not generate");
-    await expect(download).toBeDisabled();
-    await dialog.getByRole("button", { name: "Try again" }).click();
-    await expect(download).toBeEnabled();
-    await expect(dialog).toContainText("Asia/Shanghai");
-    await expect(dialog).toContainText("Completed in period 2 · 1 created earlier");
-    await expect(dialog).toContainText("$7.75");
-    await button("Last week").click();
-    await expect(download).toBeEnabled();
-    await expect(dialog).not.toContainText("$7.75");
-    await dialog.locator('input[type="date"]').last().fill("2099-01-01");
-    await expect(download).toBeDisabled();
-    await button("Week to date").click();
-    await expect(download).toBeEnabled();
-    await dialog.getByRole("combobox").selectOption({ label: "Billing owner" });
-    await expect(dialog).toContainText("$1.50");
-    const file = page.waitForEvent("download");
-    await download.click();
-    const html = await readFile(await (await file).path(), "utf8");
-    for (const value of ["$1.50", "Billing owner", "Asia/Shanghai", "1 created earlier"])
-      expect(html).toContain(value);
-    for (const value of ["Report peer", "$6.25", "$7.75", "Reporting project", "<script"])
-      expect(html).not.toContain(value);
-    const offline = await context.newPage();
-    await offline.setViewportSize({ width: 390, height: 844 });
-    await offline.setContent(html);
-    expect(await offline.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await offline.close();
+
+    // Personal spend: the cost section splits the total by member, and one
+    // member's row never absorbs another member's spend.
+    const costs = page.getByRole("table").filter({ has: page.getByRole("columnheader", { name: "Reported cost" }) });
+    await button("Member").click();
+    const ownerCost = costs.getByRole("row").filter({ hasText: "Billing owner" });
+    const peerCost = costs.getByRole("row").filter({ hasText: "Report peer" });
+    await expect(ownerCost).toContainText("$1.50");
+    await expect(ownerCost).not.toContainText("$6.25");
+    await expect(peerCost).toContainText("$6.25");
+    await expect(peerCost).not.toContainText("$1.50");
+    await button("Project costs").click();
+
+    // Recovery: a compare pane whose read fails says so and recovers on retry.
+    // Export stays disabled while the board's deferred code-volume read is
+    // pending, so an enabled Export proves that ranged read has settled and
+    // the armed failure can only hit a compare pane (the board's read stays
+    // mounted, and cached, while compare mode is open).
+    await expect(button("Export data")).toBeEnabled();
+    await expect(page.getByText("No connected repository answered")).toHaveCount(0);
+    fail = true;
+    await button("Compare").click();
+    const failure = page.getByRole("alert").filter({ hasText: "Failed to load comparison data" });
+    const differences = page.getByText("Data differences", { exact: true });
+    await expect(failure).toHaveCount(1);
+    // While one side is missing nothing is compared: no differences are shown.
+    await expect(differences).toHaveCount(0);
+    await failure.getByRole("button", { name: "Try again" }).click();
+    await expect(failure).toHaveCount(0);
+    await expect(differences).toBeVisible();
+    const baseline = page.locator('[data-compare-side="left"]');
+    const compared = page.locator('[data-compare-side="right"]');
+    await expect(baseline).toContainText("Asia/Shanghai");
+    await expect(compared).toContainText("Asia/Shanghai");
+    // Last week saw none of this week's usage or deliveries. Compare panes
+    // carry no cost figures (cost is not a compare metric), so the old
+    // "last week has no $7.75" check is expressed through tokens and the
+    // completed count, the recovered data both panes actually show.
+    await expect(button("Compare this week vs last week")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("row", { name: /^Tokens 0 260 \+260 / })).toBeVisible();
+    await expect(page.getByRole("row", { name: /^Completed in period 0 2 \+2 / })).toBeVisible();
+    // A range ending in the future is refused instead of being read.
+    await compared.locator('input[type="date"]').last().fill("2099-01-01");
+    const invalid = compared.getByRole("alert");
+    await expect(invalid).toContainText("ending no later than today");
+    await button("Compare this week vs last week").click();
+    await expect(invalid).toHaveCount(0);
+    await expect(page.getByRole("row", { name: /^Tokens 0 260 \+260 / })).toBeVisible();
+    await button("Exit compare").click();
+    await expect(page.getByText("$7.75", { exact: true }).first()).toBeVisible();
+
+    // Narrow screen: the cost table fits and scopes the board to one project.
     await page.setViewportSize({ width: 390, height: 844 });
     const projectButton = button("Reporting project");
     await expect(projectButton).toBeVisible();
@@ -148,10 +183,30 @@ test("weekly reports keep personal spend separate, recover after failure and fit
     ).toBe(true);
     await projectButton.click();
     await expect(page.getByText("$7.75", { exact: true })).toHaveCount(0);
-    await button("Weekly report").click();
-    await expect(dialog).toContainText("Reporting project");
-    await expect(dialog).toContainText("$1.50");
-    await expect(dialog).not.toContainText("$7.75");
+    await expect(page.getByRole("combobox", { name: "By project" })).toContainText("Reporting project");
+    await expect(pick("Tokens")).toContainText("Reported cost $1.50");
+
+    // The export saves the project-scoped board: only this project's spend,
+    // no scripts, and it still fits a phone screen offline. The roster lists
+    // every member (Report peer as an all-zero row), so the peer's name may
+    // appear; the peer's spend must not.
+    const file = page.waitForEvent("download");
+    await button("Export data").click();
+    const html = await readFile(await (await file).path(), "utf8");
+    for (const value of ["$1.50", "Billing owner", "Asia/Shanghai", "1 created earlier", "Reporting project"])
+      expect(html).toContain(value);
+    for (const value of ["$6.25", "$7.75", "<script"]) expect(html).not.toContain(value);
+    const offline = await context.newPage();
+    await offline.setViewportSize({ width: 390, height: 844 });
+    await offline.setContent(html);
+    expect(await offline.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    // Within the project scope the peer has no activity: their roster row in
+    // the file carries no spend and no non-zero figure.
+    const peerRow = offline.getByRole("row").filter({ hasText: "Report peer" });
+    await expect(peerRow).toHaveCount(1);
+    await expect(peerRow).not.toContainText("$");
+    await expect(peerRow).toHaveText(/^\s*Report peer\s*Score 0 · total 0[\s0—–-]*$/);
+    await offline.close();
   } finally {
     await db.end();
     await api.cleanup();
