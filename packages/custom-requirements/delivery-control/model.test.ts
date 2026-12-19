@@ -3,19 +3,11 @@
 import { describe, expect, it } from "vitest";
 import type { Issue, Label } from "@multica/core/types";
 import {
-  OVERVIEW_STEPS,
-  buildDeliveryPhases,
-  countRequirements,
-  getGroupedRequirements,
-  getRequirementTodos,
   parseOpenQuestions,
-  pickDefaultMikaRuntime,
   requirementFromIssue,
   requirementGroupOf,
   requirementPriorityOf,
   specStatusOf,
-  tabFromParam,
-  type Requirement,
 } from "./model";
 
 function issue(overrides: Partial<Issue>): Issue {
@@ -46,44 +38,7 @@ function issue(overrides: Partial<Issue>): Issue {
   };
 }
 
-const PROJECTION: Pick<Requirement, "specStatus" | "openQuestions" | "slices" | "todos"> = {
-  specStatus: "draft",
-  openQuestions: 0,
-  slices: { done: 0, total: 0 },
-  todos: [],
-};
-
-const REQUIREMENTS: readonly Requirement[] = [
-  { ...PROJECTION, id: "REQ-1", title: "待基线确认", group: "human", status: "待基线确认", priority: "必达" },
-  { ...PROJECTION, id: "REQ-2", title: "验收待定", group: "human", status: "验收待定", priority: "期望" },
-  { ...PROJECTION, id: "REQ-3", title: "研发中", group: "ai", status: "研发中", priority: "期望" },
-  { ...PROJECTION, id: "REQ-4", title: "已发布", group: "milestone", status: "已发布", priority: "必达" },
-  { ...PROJECTION, id: "REQ-5", title: "暂停", group: "abnormal", status: "暂停", priority: "必达" },
-  { ...PROJECTION, id: "REQ-6", title: "已终止", group: "terminal", status: "已终止", priority: "可选" },
-];
-
 describe("delivery control model", () => {
-  it("groups requirements in the mockup's fixed order", () => {
-    const grouped = getGroupedRequirements(REQUIREMENTS);
-    expect(grouped.map((entry) => entry.group.id)).toEqual([
-      "human",
-      "ai",
-      "milestone",
-      "abnormal",
-      "terminal",
-    ]);
-    expect(grouped.reduce((total, entry) => total + entry.rows.length, 0)).toBe(6);
-  });
-
-  it("skips empty groups", () => {
-    expect(getGroupedRequirements([], undefined)).toEqual([]);
-  });
-
-  it("counts requirements per group", () => {
-    expect(countRequirements("human", REQUIREMENTS)).toBe(2);
-    expect(countRequirements("terminal", REQUIREMENTS)).toBe(1);
-  });
-
   it("maps issue statuses to delivery groups", () => {
     expect(requirementGroupOf(issue({ status: "backlog" }))).toBe("human");
     expect(requirementGroupOf(issue({ status: "todo" }))).toBe("human");
@@ -227,55 +182,5 @@ describe("delivery control model", () => {
         { kind: "question", text: "文案语气？", blocking: false },
       ],
     });
-
-    const todos = getRequirementTodos([
-      REQUIREMENTS[0]!,
-      requirement,
-    ]);
-    expect(todos.map((entry) => `${entry.requirement.id}:${entry.todo.kind}`)).toEqual([
-      "REQ-0241:gate",
-      "REQ-0241:clarification",
-      "REQ-0241:question",
-      "REQ-0241:question",
-    ]);
-  });
-
-  it("builds the phase track from loaded requirements", () => {
-    const phases = buildDeliveryPhases(REQUIREMENTS);
-    expect(phases.map((phase) => phase.id)).toEqual([
-      "discovery",
-      "development",
-      "release",
-      "archive",
-    ]);
-    expect(phases.map((phase) => phase.count)).toEqual(["2", "1", "1", "2"]);
-    expect(phases.filter((phase) => phase.active).map((phase) => phase.id)).toEqual(["discovery"]);
-    expect(buildDeliveryPhases([]).map((phase) => phase.count)).toEqual(["—", "—", "—", "—"]);
-  });
-
-  it("prefers an online non-cloud runtime for Mika", () => {
-    expect(pickDefaultMikaRuntime([])).toBeNull();
-    expect(
-      pickDefaultMikaRuntime([
-        { id: "cloud", status: "online", provider: "qoder_cloud" },
-        { id: "offline", status: "offline", provider: "claude" },
-      ]),
-    ).toBe("offline");
-    expect(
-      pickDefaultMikaRuntime([
-        { id: "offline", status: "offline", provider: "claude" },
-        { id: "online", status: "online", provider: "codex" },
-      ]),
-    ).toBe("online");
-  });
-
-  it("exposes the overview steps", () => {
-    expect(OVERVIEW_STEPS.map((step) => step.name)).toEqual(["调研", "分析", "需求基线"]);
-  });
-
-  it("resolves only the known requirements tab", () => {
-    expect(tabFromParam("requirements")).toBe("requirements");
-    expect(tabFromParam("other")).toBe("overview");
-    expect(tabFromParam(null)).toBe("overview");
   });
 });

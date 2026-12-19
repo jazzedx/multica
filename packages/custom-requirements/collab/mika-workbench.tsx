@@ -1,40 +1,23 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
-import {
-  AlertCircle,
-  Bot,
-  Check,
-  Info,
-  Loader2,
-  Send,
-  ShieldCheck,
-  X,
-} from "@multica/ui/icons";
+import { useQuery } from "@tanstack/react-query";
+import { AlertCircle, Bot, Check, FileText, Info, Loader2, Send, ShieldCheck, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import { useReducedMotion } from "@multica/core/appearance";
-import { buildNetwork } from "./network";
-import { STATUS_META } from "./network";
-import { CollabNetwork, selectionNodeId } from "./graph";
-import { stationCards, type StationCard } from "./projection";
+import { docDetailOptions } from "@multica/core/docs";
+import { stationCards } from "./projection";
 import { SidePanel } from "./side-panel";
 import { ResearchWorkspace } from "./research";
 import { AnalysisWorkspace, type AnalysisWriteBackRequest, type AnalysisWriteBackResult } from "./analysis";
 import type { ResearchBrief } from "./research-brief";
 import type { AnalysisBrief } from "./analysis-brief";
 import { COLLAB_COPY } from "./copy";
-import { isStepUnlocked } from "./config";
-import {
-  handlerLabelOf,
-  handoffBlockerReason,
-  stageHandlerRows,
-  type FixedHandler,
-} from "./handoff";
+import { handoffBlockerReason, type FixedHandler } from "./handoff";
 import type { AnalysisFinding, AnalysisPackage } from "./mika-analysis";
 import type { MikaChatItem } from "./mika-chat";
-import type { CollabGraph, FlowConfig, HandlerRef, StepRunStatus } from "./contract";
+import type { CollabGraph } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot, StepMaterial } from "./workbench-types";
 import type { ChatMessage as IssueChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
@@ -43,38 +26,45 @@ import { PrimaryActionBar } from "./workbench";
 import type { WorkbenchAction, WorkbenchState } from "./workbench-state";
 import { isResearchStep } from "./research-brief";
 import { isAnalysisStep } from "./analysis-brief";
+import {
+  returnTargetStages,
+  stageViewStates,
+  viewOfStep,
+  viewStepIds,
+  type StageBadgeStatus,
+  type StageViewId,
+  type StageViewState,
+} from "./stage-view";
+import {
+  groupProductsByTask,
+  productsOfStage,
+  type ProductKind,
+  type StageProduct,
+  type StageTask,
+} from "./stage-products";
 
-const NOTICE_ICON = {
-  error: AlertCircle,
-  success: Check,
-  info: Info,
-} as const;
-
+const NOTICE_ICON = { error: AlertCircle, success: Check, info: Info } as const;
 const NOTICE_CLASS = {
   error: "border-destructive/30 bg-destructive/5 text-destructive",
   success: "border-emerald-500/30 bg-emerald-500/5 text-emerald-700 dark:text-emerald-300",
   info: "border-border bg-muted/40 text-foreground",
 } as const;
 
-const STATUS_TEXT_CLASS: Record<StepRunStatus, string> = {
-  not_started: "text-muted-foreground",
-  unscheduled: "text-muted-foreground",
-  queued: "text-sky-700 dark:text-sky-300",
-  running: "text-indigo-600 dark:text-indigo-300",
-  waiting_human: "text-amber-700 dark:text-amber-300",
-  failed: "text-red-600 dark:text-red-400",
-  completed: "text-emerald-700 dark:text-emerald-300",
+const BADGE_CLASS: Record<StageBadgeStatus, string> = {
+  not_started: "border-border bg-muted/40 text-muted-foreground",
+  in_progress: "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
+  pending_review: "border-amber-500/50 bg-amber-500/10 text-amber-800 dark:text-amber-200",
+  returned: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300",
+  done: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
 };
 
 export interface MikaHandoffModel {
-  /** The fixed handler of the workflow's first stage; null when it cannot be resolved. */
+  /** The fixed squad handler of stage 2; null when it cannot be resolved. */
   target: FixedHandler | null;
-  /** Plain-words reason why no fixed target exists. */
   problem: string | null;
   handedOff: boolean;
   busy: boolean;
   error: string | null;
-  /** The root issue was assigned but its handoff record could not be written. */
   warning?: string | null;
   onHandoff: () => void;
 }
@@ -94,6 +84,25 @@ export interface MikaChatModelView {
   onAnalyze: () => void;
 }
 
+/** Real products and split tasks for the seven visible stage areas. */
+export interface MikaStageProductModel {
+  tasks: readonly StageTask[];
+  products: readonly StageProduct[];
+  loading: boolean;
+  error: string | null;
+  retry: () => void;
+}
+
+/** Human review / release actions wired to real workflow writes. */
+export interface MikaReviewModel {
+  busy: boolean;
+  error: string | null;
+  notice: string | null;
+  onApprove: () => void;
+  onReturn: (input: { targetViewId: StageViewId; reason: string }) => void;
+  onCompleteRelease: () => void;
+}
+
 export interface MikaWorkbenchProps {
   state: WorkbenchState;
   graph: CollabGraph;
@@ -104,7 +113,6 @@ export interface MikaWorkbenchProps {
   gatekeeper?: Gatekeeper | null;
   requirement?: { title: string; identifier: string } | null;
   source?: string;
-  animate?: boolean;
   canStart?: boolean;
   brief?: { title: string; href: string } | null;
   materials?: readonly StepMaterial[];
@@ -119,116 +127,80 @@ export interface MikaWorkbenchProps {
   analysisConfirmed: boolean;
   onConfirmAnalysis: () => void;
   handoff: MikaHandoffModel;
-}
-
-function StationStatus({ station, locked }: { station: StationCard; locked: boolean }) {
-  if (locked) {
-    return <span className="text-caption text-muted-foreground">{COLLAB_COPY.stage.locked}</span>;
-  }
-  const meta = STATUS_META[station.status];
-  const label =
-    station.status === "waiting_human" && station.gateReady
-      ? COLLAB_COPY.stage.gateWaiting
-      : meta.label;
-  return (
-    <span className={cn("text-caption font-medium", STATUS_TEXT_CLASS[station.status])}>{label}</span>
-  );
+  products: MikaStageProductModel;
+  review: MikaReviewModel;
+  mikaName?: string | null;
+  wsId?: string;
 }
 
 /**
- * The top strip: every stage of the real workflow, in order, with its real
- * status and the fixed handler that owns it. Gates are called out on their
- * own station so a person sees where human confirmation is required. The
- * current stage is the real flow position (`position.currentStep`), falling
- * back to the step the page is asking about when the flow has not started.
+ * Fixed seven-stage product navigation on top. The stage is real: every
+ * card's order/title/handler/status comes from the fixed seven-stage map over
+ * the real Workflow, facts and chat analysis, and clicking one switches the
+ * product area below — status is only a small badge.
  */
 export function StageStrip({
-  config,
-  stations,
-  directory,
+  stages,
   currentId,
   selectedId,
-  lockedIds,
   onSelect,
 }: {
-  config: FlowConfig;
-  stations: readonly StationCard[];
-  directory: WorkbenchDirectory;
-  currentId: string | null;
-  selectedId: string | null;
-  lockedIds: ReadonlySet<string>;
-  onSelect: (stepId: string) => void;
+  stages: readonly StageViewState[];
+  currentId: StageViewId | null;
+  selectedId: StageViewId;
+  onSelect: (stageId: StageViewId) => void;
 }) {
   return (
     <section aria-label={COLLAB_COPY.stage.region} className="min-w-0 shrink-0">
       <ol className="flex items-stretch gap-2 overflow-x-auto px-0.5 pb-1">
-        {stations.map((station) => {
-          const handler = config.steps.find((step) => step.id === station.stepId)?.handler;
-          const current = station.stepId === currentId;
-          const selected = station.stepId === selectedId;
-          const locked = lockedIds.has(station.stepId);
-          const dim = locked || station.status === "not_started" || station.status === "unscheduled";
+        {stages.map((stage) => {
+          const current = stage.id === currentId;
+          const selected = stage.id === selectedId;
           return (
-            <li key={station.stepId} className="flex min-w-[168px] flex-1 shrink-0">
+            <li key={stage.id} className="flex min-w-[148px] flex-1 shrink-0">
               <button
                 type="button"
                 aria-current={current ? "step" : undefined}
                 aria-pressed={selected}
-                aria-label={COLLAB_COPY.stage.detailLabel(station.index, station.title)}
-                onClick={() => onSelect(station.stepId)}
+                aria-label={COLLAB_COPY.stage.detailLabel(stage.order, stage.title)}
+                onClick={() => onSelect(stage.id)}
                 className={cn(
                   "flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                   "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
-                  dim ? "border-border bg-muted/30" : "border-border bg-card",
-                  station.gateId && "border-l-2 border-l-amber-500/70",
-                  station.status === "waiting_human" && current && "border-amber-500/50 bg-amber-500/5",
-                  current && "border-primary ring-2 ring-primary/25",
-                  selected && !current && "ring-2 ring-primary/20",
+                  "border-border bg-card",
+                  selected && "border-primary ring-2 ring-primary/25",
+                  current && !selected && "ring-1 ring-primary/30",
                 )}
               >
                 <span className="flex min-w-0 items-center gap-1.5">
                   <span
                     className={cn(
                       "flex size-5 shrink-0 items-center justify-center rounded-full border text-caption font-semibold",
-                      station.status === "completed" &&
-                        "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
-                      station.status === "waiting_human" && "border-amber-500 bg-amber-500 text-white",
-                      station.status === "running" &&
-                        "border-indigo-500/40 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300",
-                      station.status === "queued" && "border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300",
-                      station.status === "failed" && "border-red-500/40 bg-red-500/10 text-red-600 dark:text-red-400",
-                      (station.status === "not_started" || station.status === "unscheduled") &&
-                        "border-dashed border-border bg-background text-muted-foreground",
+                      selected ? "border-primary bg-primary text-primary-foreground" : "border-border bg-background text-muted-foreground",
                     )}
                   >
-                    {station.status === "completed" ? <Check className="size-3" aria-hidden="true" /> : station.index}
+                    {stage.order}
                   </span>
-                  <span
-                    className={cn(
-                      "min-w-0 flex-1 truncate text-label font-semibold",
-                      dim ? "text-muted-foreground" : "text-foreground",
-                    )}
-                  >
-                    {station.title}
-                  </span>
+                  <span className="min-w-0 flex-1 truncate text-label font-semibold text-foreground">{stage.title}</span>
                 </span>
-                <span className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5">
-                  <StationStatus station={station} locked={locked} />
+                <span className="flex min-w-0 flex-wrap items-center gap-1">
+                  <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[stage.status])}>
+                    {stage.statusLabel}
+                  </span>
                   {current ? (
                     <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-caption font-medium text-primary">
                       {COLLAB_COPY.stage.current}
                     </span>
                   ) : null}
-                  {station.gateId ? (
-                    <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-caption font-medium text-amber-700 dark:text-amber-300">
+                  {stage.gateIds.length > 0 ? (
+                    <span className="inline-flex items-center gap-0.5 rounded-md bg-amber-500/10 px-1.5 py-0.5 text-caption font-medium text-amber-700 dark:text-amber-300">
                       <ShieldCheck className="size-3 shrink-0" aria-hidden="true" />
                       {COLLAB_COPY.stage.gateBadge}
-                      {station.gateTitle ? `${COLLAB_COPY.separator}${station.gateTitle}` : ""}
                     </span>
                   ) : null}
                 </span>
                 <span className="truncate text-caption text-muted-foreground">
-                  {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${handlerLabelOf(handler, directory)}`}
+                  {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${stage.handler.label}`}
                 </span>
               </button>
             </li>
@@ -239,15 +211,7 @@ export function StageStrip({
   );
 }
 
-function FieldList({
-  label,
-  items,
-  empty,
-}: {
-  label: string;
-  items: readonly string[];
-  empty: string;
-}) {
+function FieldList({ label, items, empty }: { label: string; items: readonly string[]; empty: string }) {
   return (
     <div className="flex min-w-0 flex-col gap-0.5">
       <dt className="text-caption font-medium text-muted-foreground">{label}</dt>
@@ -268,6 +232,23 @@ function FieldList({
   );
 }
 
+function AnalysisFields({ pkg }: { pkg: AnalysisPackage }) {
+  const fields = COLLAB_COPY.mika.fields;
+  return (
+    <dl className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <dt className="text-caption font-medium text-muted-foreground">{fields.goal}</dt>
+        <dd className="break-words text-label">{pkg.goal}</dd>
+      </div>
+      <FieldList label={fields.scope} items={pkg.scope} empty={COLLAB_COPY.mika.analysisEmptyList} />
+      <FieldList label={fields.exclusions} items={pkg.exclusions} empty={COLLAB_COPY.mika.analysisEmptyList} />
+      <FieldList label={fields.deliverables} items={pkg.deliverables} empty={COLLAB_COPY.mika.analysisEmptyList} />
+      <FieldList label={fields.acceptance} items={pkg.acceptance} empty={COLLAB_COPY.mika.analysisEmptyList} />
+      <FieldList label={fields.openQuestions} items={pkg.openQuestions} empty={COLLAB_COPY.mika.analysisEmptyList} />
+    </dl>
+  );
+}
+
 function AnalysisCard({
   finding,
   confirmed,
@@ -282,10 +263,7 @@ function AnalysisCard({
   const copy = COLLAB_COPY.mika;
   const pkg: AnalysisPackage | null = finding?.pkg ?? null;
   return (
-    <section
-      aria-label={copy.analysisTitle}
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm"
-    >
+    <section aria-label={copy.analysisTitle} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h3 className="font-heading text-title-sm font-semibold">{copy.analysisTitle}</h3>
         {confirmed ? (
@@ -298,21 +276,7 @@ function AnalysisCard({
       {pkg ? (
         <>
           <p className="text-caption text-muted-foreground">{copy.analysisFrom}</p>
-          <dl className="flex min-w-0 flex-col gap-2">
-            <div className="flex min-w-0 flex-col gap-0.5">
-              <dt className="text-caption font-medium text-muted-foreground">{copy.fields.goal}</dt>
-              <dd className="break-words text-label">{pkg.goal}</dd>
-            </div>
-            <FieldList label={copy.fields.scope} items={pkg.scope} empty={copy.analysisEmptyList} />
-            <FieldList label={copy.fields.exclusions} items={pkg.exclusions} empty={copy.analysisEmptyList} />
-            <FieldList label={copy.fields.deliverables} items={pkg.deliverables} empty={copy.analysisEmptyList} />
-            <FieldList label={copy.fields.acceptance} items={pkg.acceptance} empty={copy.analysisEmptyList} />
-            <FieldList
-              label={copy.fields.openQuestions}
-              items={pkg.openQuestions}
-              empty={copy.analysisEmptyList}
-            />
-          </dl>
+          <AnalysisFields pkg={pkg} />
           {confirmed ? (
             <div className="flex min-w-0 flex-wrap items-center gap-2">
               <p role="status" className="min-w-0 flex-1 text-caption text-emerald-700 dark:text-emerald-300">
@@ -361,10 +325,7 @@ function HandoffCard({
   const shownProblem = target ? null : (problem ?? copy.handoffNoTarget);
   const blockerText = blocker && blocker !== shownProblem ? blocker : null;
   return (
-    <section
-      aria-label={copy.handoffTitle}
-      className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm"
-    >
+    <section aria-label={copy.handoffTitle} className="flex min-w-0 flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 shadow-sm">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
         <h3 className="font-heading text-title-sm font-semibold">{copy.handoffTitle}</h3>
         {handedOff ? (
@@ -397,14 +358,7 @@ function HandoffCard({
         </p>
       ) : (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <Button
-            type="button"
-            size="sm"
-            disabled={blocker !== null || busy}
-            aria-busy={busy}
-            onClick={onHandoff}
-            className="shrink-0"
-          >
+          <Button type="button" size="sm" disabled={blocker !== null || busy} aria-busy={busy} onClick={onHandoff} className="shrink-0">
             {busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
             {busy ? copy.handingOff : copy.handoff}
           </Button>
@@ -428,27 +382,23 @@ function HandoffCard({
 }
 
 function FlowCards({
-  config,
-  stations,
-  directory,
-  currentId,
-  onOpenGate,
+  viewStages,
+  currentViewId,
+  currentStepId,
+  onOpenStageDetail,
+  onOpenReview,
 }: {
-  config: FlowConfig;
-  stations: readonly StationCard[];
-  directory: WorkbenchDirectory;
-  currentId: string | null;
-  onOpenGate: () => void;
+  viewStages: readonly StageViewState[];
+  currentViewId: StageViewId | null;
+  currentStepId: string | null;
+  onOpenStageDetail: (stepId: string) => void;
+  onOpenReview: () => void;
 }) {
   const copy = COLLAB_COPY.mika;
-  const current = currentId ? (stations.find((station) => station.stepId === currentId) ?? null) : null;
-  const gateStation = stations.find((station) => station.gateReady) ?? null;
-  const first = stations[0] ?? null;
-  const allDone = stations.length > 0 && stations.every((station) => station.status === "completed");
-  const handler: HandlerRef | null | undefined = current
-    ? config.steps.find((step) => step.id === current.stepId)?.handler
-    : null;
-  const meta = current ? STATUS_META[current.status] : null;
+  const current = currentViewId ? (viewStages.find((stage) => stage.id === currentViewId) ?? null) : null;
+  const review = viewStages.find((stage) => stage.id === "review") ?? null;
+  const first = viewStages[0] ?? null;
+  const allDone = viewStages.length > 0 && viewStages.every((stage) => stage.status === "done");
   return (
     <section aria-label={copy.stageCardTitle} className="flex min-w-0 flex-col gap-2">
       <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-muted/20 px-3 py-2">
@@ -456,16 +406,19 @@ function FlowCards({
         {current ? (
           <>
             <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-label font-semibold">
-              <span className="break-words">{`${current.index}. ${current.title}`}</span>
-              {meta ? (
-                <span className={cn("text-caption font-medium", STATUS_TEXT_CLASS[current.status])}>
-                  {meta.label}
-                </span>
-              ) : null}
+              <span className="break-words">{`${current.order}. ${current.title}`}</span>
+              <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[current.status])}>
+                {current.statusLabel}
+              </span>
             </p>
             <p className="break-words text-caption text-muted-foreground">
-              {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${handlerLabelOf(handler ?? null, directory)}`}
+              {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${current.handler.label}`}
             </p>
+            {currentStepId ? (
+              <Button type="button" size="sm" variant="outline" className="self-start" onClick={() => onOpenStageDetail(currentStepId)}>
+                {copy.stageDetailAction}
+              </Button>
+            ) : null}
           </>
         ) : allDone ? (
           <p className="text-label">{copy.stageCardAllDone}</p>
@@ -473,14 +426,14 @@ function FlowCards({
           <p className="text-label text-muted-foreground">{copy.stageCardNotStarted(first.title)}</p>
         ) : null}
       </div>
-      {gateStation ? (
+      {review && review.status === "pending_review" ? (
         <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2">
           <p className="inline-flex items-center gap-1.5 text-label font-semibold text-amber-800 dark:text-amber-200">
             <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
             {copy.gateCardTitle}
           </p>
-          <p className="break-words text-label text-foreground">{copy.gateCardWaiting(gateStation.title)}</p>
-          <Button type="button" size="sm" variant="outline" onClick={onOpenGate} className="self-start">
+          <p className="break-words text-label text-foreground">{copy.gateCardWaiting(review.title)}</p>
+          <Button type="button" size="sm" variant="outline" onClick={onOpenReview} className="self-start">
             {copy.gateCardAction}
           </Button>
         </div>
@@ -490,26 +443,26 @@ function FlowCards({
 }
 
 function MikaChatPanel({
-  config,
-  stations,
-  directory,
-  currentId,
+  viewStages,
+  currentViewId,
+  currentStepId,
   chat,
   analysisConfirmed,
   onConfirmAnalysis,
   handoff,
-  onOpenGate,
+  onOpenStageDetail,
+  onOpenReview,
   composerRef,
 }: {
-  config: FlowConfig;
-  stations: readonly StationCard[];
-  directory: WorkbenchDirectory;
-  currentId: string | null;
+  viewStages: readonly StageViewState[];
+  currentViewId: StageViewId | null;
+  currentStepId: string | null;
   chat: MikaChatModelView;
   analysisConfirmed: boolean;
   onConfirmAnalysis: () => void;
   handoff: MikaHandoffModel;
-  onOpenGate: () => void;
+  onOpenStageDetail: (stepId: string) => void;
+  onOpenReview: () => void;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const copy = COLLAB_COPY.mika;
@@ -533,7 +486,7 @@ function MikaChatPanel({
   return (
     <section
       aria-label={copy.region}
-      className="flex min-h-0 min-w-0 flex-1 flex-col rounded-xl border border-border bg-card shadow-sm"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col rounded-xl border border-border bg-card shadow-sm lg:w-[400px] lg:flex-none xl:w-[440px]"
     >
       <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -546,14 +499,7 @@ function MikaChatPanel({
           </div>
         </div>
         {canCompose && chat.items.length > 0 ? (
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={chat.sending || chat.pending}
-            onClick={chat.onAnalyze}
-            className="shrink-0"
-          >
+          <Button type="button" size="sm" variant="outline" disabled={chat.sending || chat.pending} onClick={chat.onAnalyze} className="shrink-0">
             {chat.pending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
             {copy.analyzeCurrent}
           </Button>
@@ -568,10 +514,7 @@ function MikaChatPanel({
           </p>
         ) : null}
         {chat.availability === "unavailable" ? (
-          <p
-            role="alert"
-            className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-label text-destructive"
-          >
+          <p role="alert" className="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-label text-destructive">
             <AlertCircle className="mt-0.5 size-4 shrink-0" aria-hidden="true" />
             <span className="min-w-0 break-words">{chat.unavailableReason ?? copy.unavailable}</span>
           </p>
@@ -604,20 +547,9 @@ function MikaChatPanel({
             {chat.items.length > 0 ? (
               <ol aria-label={copy.region} className="flex min-w-0 flex-col gap-3">
                 {chat.items.map((item) => (
-                  <li
-                    key={item.id}
-                    className={cn(
-                      "flex min-w-0 flex-col gap-1",
-                      item.role === "user" ? "items-end" : "items-start",
-                    )}
-                  >
+                  <li key={item.id} className={cn("flex min-w-0 flex-col gap-1", item.role === "user" ? "items-end" : "items-start")}>
                     <p className="flex items-baseline gap-2 text-caption text-muted-foreground">
-                      <span
-                        className={cn(
-                          "font-medium",
-                          item.role === "assistant" ? "text-primary" : "text-foreground",
-                        )}
-                      >
+                      <span className={cn("font-medium", item.role === "assistant" ? "text-primary" : "text-foreground")}>
                         {item.role === "assistant" ? copy.assistant : copy.viewer}
                       </span>
                       {item.at ? <span>{item.at}</span> : null}
@@ -651,18 +583,13 @@ function MikaChatPanel({
             ) : null}
 
             <FlowCards
-              config={config}
-              stations={stations}
-              directory={directory}
-              currentId={currentId}
-              onOpenGate={onOpenGate}
+              viewStages={viewStages}
+              currentViewId={currentViewId}
+              currentStepId={currentStepId}
+              onOpenStageDetail={onOpenStageDetail}
+              onOpenReview={onOpenReview}
             />
-            <AnalysisCard
-              finding={chat.analysis}
-              confirmed={analysisConfirmed}
-              onConfirm={onConfirmAnalysis}
-              onRevise={focusComposer}
-            />
+            <AnalysisCard finding={chat.analysis} confirmed={analysisConfirmed} onConfirm={onConfirmAnalysis} onRevise={focusComposer} />
             <HandoffCard
               target={handoff.target}
               handedOff={handoff.handedOff}
@@ -694,19 +621,8 @@ function MikaChatPanel({
               rows={2}
               className="min-h-11 flex-1 resize-y text-label"
             />
-            <Button
-              type="button"
-              size="sm"
-              disabled={text.trim().length === 0 || chat.sending}
-              aria-busy={chat.sending}
-              onClick={submit}
-              className="shrink-0"
-            >
-              {chat.sending ? (
-                <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
-              ) : (
-                <Send className="size-4" />
-              )}
+            <Button type="button" size="sm" disabled={text.trim().length === 0 || chat.sending} aria-busy={chat.sending} onClick={submit} className="shrink-0">
+              {chat.sending ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : <Send className="size-4" />}
               {chat.sending ? copy.sending : copy.send}
             </Button>
           </div>
@@ -716,67 +632,423 @@ function MikaChatPanel({
   );
 }
 
-function GraphView({
-  state,
-  graph,
-  directory,
-  network,
-  station,
-  lockedIds,
-  selectedId,
-  animate,
-  dispatch,
+function kindLabel(kind: ProductKind): string {
+  return COLLAB_COPY.stage.kinds[kind];
+}
+
+function ProductCard({ product, onPreview }: { product: StageProduct; onPreview: (product: StageProduct) => void }) {
+  const copy = COLLAB_COPY.stage;
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        onClick={() => onPreview(product)}
+        aria-label={`${copy.preview}：${product.title}`}
+        className="flex h-full w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-sm transition-colors duration-150 hover:bg-muted/30 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+      >
+        <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-caption font-medium text-primary">
+            <FileText className="size-3 shrink-0" aria-hidden="true" />
+            {kindLabel(product.kind)}
+          </span>
+          {product.meta ? (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">{product.meta}</span>
+          ) : null}
+        </span>
+        <span className="break-words text-label font-medium text-foreground">{product.title}</span>
+        {product.description && product.kind !== "analysis" ? (
+          <span className="line-clamp-2 break-words text-caption text-muted-foreground">{product.description}</span>
+        ) : null}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
+          <span>{copy.sourceLabels[product.source]}</span>
+          {product.taskLabel ? (
+            <span className="min-w-0 break-words">{`${copy.taskLabel}${COLLAB_COPY.separator}${product.taskLabel}`}</span>
+          ) : null}
+          {product.versionOrTime ? <span className="shrink-0">{product.versionOrTime}</span> : null}
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function ReviewActions({ stageId, review }: { stageId: "review" | "release"; review: MikaReviewModel }) {
+  const copy = COLLAB_COPY.stage;
+  const targets = returnTargetStages(stageId);
+  const [target, setTarget] = useState<string>(targets[0]?.id ?? "");
+  const [reason, setReason] = useState("");
+  const [localError, setLocalError] = useState<string | null>(null);
+  const submitReturn = () => {
+    if (!target) {
+      setLocalError(copy.reviewTargetRequired);
+      return;
+    }
+    if (!reason.trim()) {
+      setLocalError(copy.reviewReasonRequired);
+      return;
+    }
+    setLocalError(null);
+    review.onReturn({ targetViewId: target as StageViewId, reason });
+  };
+  return (
+    <section
+      aria-label={stageId === "review" ? copy.reviewActionsTitle : copy.releaseActionsTitle}
+      className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-3 py-3 shadow-sm"
+    >
+      <h3 className="font-heading text-title-sm font-semibold">{stageId === "review" ? copy.reviewActionsTitle : copy.releaseActionsTitle}</h3>
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {stageId === "review" ? (
+          <Button type="button" size="sm" disabled={review.busy} onClick={review.onApprove} className="shrink-0">
+            {review.busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+            {review.busy ? copy.reviewSubmitting : copy.reviewApprove}
+          </Button>
+        ) : (
+          <Button type="button" size="sm" disabled={review.busy} onClick={review.onCompleteRelease} className="shrink-0">
+            {review.busy ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+            {review.busy ? copy.reviewSubmitting : copy.releaseComplete}
+          </Button>
+        )}
+        <p className="min-w-0 flex-1 text-caption text-muted-foreground">
+          {stageId === "review" ? copy.reviewApproveHint : copy.releaseCompleteHint}
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2.5">
+        <p className="text-label font-medium">{copy.reviewReturn}</p>
+        <p className="text-caption text-muted-foreground">
+          {stageId === "review" ? copy.reviewReturnHint : copy.releaseReturnHint}
+        </p>
+        <label className="flex min-w-0 flex-col gap-1 text-caption text-muted-foreground">
+          <span>{copy.reviewTarget}</span>
+          <select
+            aria-label={copy.reviewTarget}
+            value={target}
+            onChange={(event) => setTarget(event.target.value)}
+            className="h-8 rounded-lg border border-input bg-background px-2 text-label text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+          >
+            {targets.map((option) => (
+              <option key={option.id} value={option.id}>
+                {`${option.order}. ${option.title}`}
+              </option>
+            ))}
+          </select>
+        </label>
+        <label className="flex min-w-0 flex-col gap-1 text-caption text-muted-foreground">
+          <span>{copy.reviewReason}</span>
+          <Textarea
+            aria-label={copy.reviewReason}
+            value={reason}
+            onChange={(event) => setReason(event.target.value)}
+            placeholder={copy.reviewReasonPlaceholder}
+            rows={2}
+            className="text-label"
+          />
+        </label>
+        <Button type="button" size="sm" variant="destructive" disabled={review.busy} onClick={submitReturn} className="self-start">
+          {review.busy ? copy.reviewSubmitting : copy.reviewReturn}
+        </Button>
+        {localError ? (
+          <p role="alert" className="text-caption text-destructive">
+            {localError}
+          </p>
+        ) : null}
+      </div>
+      {review.error ? (
+        <p role="alert" className="break-words text-caption text-destructive">
+          {copy.reviewActionFailed}
+          {review.error}
+        </p>
+      ) : null}
+      {review.notice ? (
+        <p role="status" className="break-words text-caption text-emerald-700 dark:text-emerald-300">
+          {review.notice}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function StageProductsArea({
+  stage,
+  tasks,
+  products,
+  loading,
+  error,
+  retry,
+  taskFilter,
+  onTaskFilter,
+  review,
+  onPreview,
 }: {
-  state: WorkbenchState;
-  graph: CollabGraph;
-  directory: WorkbenchDirectory;
-  network: ReturnType<typeof buildNetwork>;
-  station: StationCard | null;
-  lockedIds: ReadonlySet<string>;
-  selectedId: string | null;
-  animate: boolean;
-  dispatch: (action: WorkbenchAction) => void;
+  stage: StageViewState;
+  tasks: readonly StageTask[];
+  products: readonly StageProduct[];
+  loading: boolean;
+  error: string | null;
+  retry: () => void;
+  taskFilter: string;
+  onTaskFilter: (taskId: string) => void;
+  review: MikaReviewModel;
+  onPreview: (product: StageProduct) => void;
 }) {
-  const rows = stageHandlerRows(state.config, directory);
+  const copy = COLLAB_COPY.stage;
+  const stageProducts = useMemo(() => productsOfStage(products, stage.id, taskFilter), [products, stage.id, taskFilter]);
+  const groups = useMemo(() => groupProductsByTask(stageProducts), [stageProducts]);
+  const taskState = COLLAB_COPY.panel.taskState as Record<string, string>;
+  const taskStatusLabel = (status: string | null) => (status ? (taskState[status] ?? status) : "");
+  const visibleTasks = taskFilter === "all" ? tasks : tasks.filter((task) => task.id === taskFilter);
+
+  return (
+    <section
+      aria-label={copy.productsRegion}
+      className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto rounded-xl border border-border bg-card p-3 shadow-sm sm:p-4"
+    >
+      <header className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+        <div className="min-w-0">
+          <p className="text-caption font-medium text-muted-foreground">{copy.productsRegion}</p>
+          <h2 className="break-words font-heading text-title-sm font-semibold">
+            {`${stage.order}. ${stage.title}`}
+          </h2>
+          <p className="mt-0.5 text-caption text-muted-foreground">{copy.productsHint}</p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+          <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[stage.status])}>
+            {stage.statusLabel}
+          </span>
+          <span className="rounded-md border border-border bg-muted/30 px-1.5 py-0.5 text-caption text-muted-foreground">
+            {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${stage.handler.label}`}
+          </span>
+        </div>
+      </header>
+
+      {tasks.length > 0 ? (
+        <div role="group" aria-label={copy.taskFilterLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="shrink-0 text-caption text-muted-foreground">{copy.taskFilterLabel}</span>
+          <button
+            type="button"
+            aria-pressed={taskFilter === "all"}
+            onClick={() => onTaskFilter("all")}
+            className={cn(
+              "rounded-md border px-2 py-1 text-caption transition-colors",
+              taskFilter === "all" ? "border-primary bg-primary/10 font-medium text-primary" : "border-border text-muted-foreground hover:bg-muted/40",
+            )}
+          >
+            {copy.allTasks}
+          </button>
+          {tasks.map((task) => (
+            <button
+              key={task.id}
+              type="button"
+              aria-pressed={taskFilter === task.id}
+              onClick={() => onTaskFilter(task.id)}
+              className={cn(
+                "max-w-full truncate rounded-md border px-2 py-1 text-caption transition-colors",
+                taskFilter === task.id ? "border-primary bg-primary/10 font-medium text-primary" : "border-border text-muted-foreground hover:bg-muted/40",
+              )}
+            >
+              {task.identifier}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
+      {stage.id === "analysis" ? (
+        <section aria-label={copy.taskListTitle} className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-muted/20 px-3 py-2.5">
+          <h3 className="text-label font-semibold">{copy.taskListTitle}</h3>
+          {tasks.length === 0 ? (
+            <p className="text-label text-muted-foreground">{copy.taskListEmpty}</p>
+          ) : (
+            <ul className="flex min-w-0 flex-col gap-1.5">
+              {visibleTasks.map((task) => (
+                <li key={task.id} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 rounded-lg border border-border bg-card px-2.5 py-1.5">
+                  <span className="shrink-0 rounded-md bg-primary/10 px-1.5 py-0.5 text-caption font-medium text-primary">
+                    {copy.kinds.task}
+                  </span>
+                  {task.href ? (
+                    <a href={task.href} className="min-w-0 flex-1 truncate text-label font-medium hover:text-primary">
+                      {`${task.identifier} ${task.title}`}
+                    </a>
+                  ) : (
+                    <span className="min-w-0 flex-1 break-words text-label font-medium">{`${task.identifier} ${task.title}`}</span>
+                  )}
+                  {task.status ? <span className="shrink-0 text-caption text-muted-foreground">{taskStatusLabel(task.status)}</span> : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      ) : null}
+
+      {error ? (
+        <div role="alert" className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-label text-destructive">
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <Button type="button" size="sm" variant="outline" onClick={retry} className="shrink-0">
+            {copy.retry}
+          </Button>
+        </div>
+      ) : null}
+
+      {loading && products.length === 0 ? (
+        <p className="flex items-center gap-2 text-label text-muted-foreground" role="status">
+          <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+          {copy.loading}
+        </p>
+      ) : null}
+
+      {!loading && !error ? (
+        stageProducts.length === 0 ? (
+          <div role="status" className="flex min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border px-3 py-3">
+            <p className="text-label font-semibold">{copy.producedEmpty}</p>
+            <p className="text-label text-muted-foreground">{copy.producedBy(stage.handler.label)}</p>
+            <ul className="flex list-disc flex-col gap-0.5 pl-4 text-caption text-muted-foreground">
+              {stage.expected.map((item) => (
+                <li key={item} className="break-words">
+                  {`${item}：${copy.producedEmpty}`}
+                </li>
+              ))}
+            </ul>
+            <p className="text-caption text-muted-foreground">
+              {taskFilter === "all" ? copy.noProductsForStage : copy.noProductsForTask}
+            </p>
+          </div>
+        ) : (
+          <div className="flex min-w-0 flex-col gap-3">
+            {groups.map((group) => (
+              <section key={group.taskId ?? "none"} aria-label={group.taskLabel ?? copy.noTaskGroup} className="flex min-w-0 flex-col gap-1.5">
+                <h3 className="flex min-w-0 flex-wrap items-baseline gap-2 text-label font-semibold">
+                  <span className="break-words">{group.taskLabel ?? copy.noTaskGroup}</span>
+                  <span className="text-caption font-normal text-muted-foreground">{`${group.products.length}`}</span>
+                </h3>
+                <ul className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                  {group.products.map((product) => (
+                    <ProductCard key={product.id} product={product} onPreview={onPreview} />
+                  ))}
+                </ul>
+              </section>
+            ))}
+          </div>
+        )
+      ) : null}
+
+      {stage.id === "review" ? <ReviewActions stageId="review" review={review} /> : null}
+      {stage.id === "release" ? <ReviewActions stageId="release" review={review} /> : null}
+    </section>
+  );
+}
+
+function ProductPreview({ product, wsId, onClose }: { product: StageProduct; wsId: string; onClose: () => void }) {
+  const copy = COLLAB_COPY.stage;
+  const doc = useQuery({
+    ...docDetailOptions(wsId, product.docId ?? ""),
+    enabled: Boolean(product.docId),
+  });
+  const docError = doc.error ? (doc.error instanceof Error ? doc.error.message : String(doc.error)) : null;
+  return (
+    <aside role="complementary" aria-label={copy.previewTitle} className="flex h-full min-h-0 flex-col">
+      <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+        <h2 className="font-heading text-title-sm font-semibold">{copy.previewTitle}</h2>
+        <Button type="button" size="icon-xs" variant="ghost" aria-label={copy.previewClose} onClick={onClose}>
+          <X className="size-4" />
+        </Button>
+      </header>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          <span className="rounded-md bg-primary/10 px-1.5 py-0.5 text-caption font-medium text-primary">{kindLabel(product.kind)}</span>
+          {product.meta ? <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">{product.meta}</span> : null}
+        </div>
+        <h3 className="break-words font-heading text-title-sm font-semibold">{product.title}</h3>
+        <dl className="flex min-w-0 flex-col gap-1 text-caption">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <dt className="shrink-0 text-muted-foreground">{copy.taskLabel}</dt>
+            <dd className="min-w-0 break-words text-label">{product.taskLabel ?? "—"}</dd>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <dt className="shrink-0 text-muted-foreground">{copy.versionOrTime}</dt>
+            <dd className="min-w-0 break-words text-label">{product.versionOrTime ?? "—"}</dd>
+          </div>
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <dt className="shrink-0 text-muted-foreground">{copy.source}</dt>
+            <dd className="min-w-0 break-words text-label">{copy.sourceLabels[product.source]}</dd>
+          </div>
+        </dl>
+        {product.description ? (
+          <p className="whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/20 px-3 py-2 text-label">{product.description}</p>
+        ) : null}
+        {product.analysis ? (
+          <section aria-label={COLLAB_COPY.mika.analysisTitle} className="flex min-w-0 flex-col gap-2">
+            <AnalysisFields pkg={product.analysis} />
+          </section>
+        ) : null}
+        {product.kind === "image" && product.href ? (
+          <img src={product.href} alt={product.title} className="max-w-full rounded-lg border border-border" />
+        ) : null}
+        {product.docId ? (
+          doc.isLoading ? (
+            <p className="flex items-center gap-2 text-label text-muted-foreground" role="status">
+              <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+              {copy.previewLoading}
+            </p>
+          ) : docError ? (
+            <p role="alert" className="break-words text-label text-destructive">
+              {copy.previewFailed}
+              {docError}
+            </p>
+          ) : (
+            <pre className="whitespace-pre-wrap break-words rounded-lg border border-border bg-muted/20 px-3 py-2 font-sans text-label">
+              {doc.data?.content ?? ""}
+            </pre>
+          )
+        ) : null}
+        {product.href ? (
+          <a
+            href={product.href}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-8 w-fit items-center rounded-lg border border-border px-3 text-label font-medium hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {copy.openSource}
+          </a>
+        ) : null}
+      </div>
+    </aside>
+  );
+}
+
+/** Read-only view of the same fixed seven-stage / handler configuration. */
+function GraphView({ viewStages }: { viewStages: readonly StageViewState[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <p className="text-caption text-muted-foreground">{COLLAB_COPY.mika.graphHint}</p>
-      <ul className="flex min-w-0 flex-col gap-1.5">
-        {rows.map((row) => (
-          <li
-            key={row.stepId}
-            className="flex min-w-0 flex-col gap-0.5 rounded-lg border border-border bg-muted/20 px-2.5 py-1.5"
-          >
-            <span className="break-words text-label font-medium">{`${row.order}. ${row.title}`}</span>
-            <span className="break-words text-caption text-muted-foreground">
-              {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${row.handlerLabel}`}
-              {row.gateTitle
-                ? `${COLLAB_COPY.dot}${COLLAB_COPY.stage.gateBadge}${COLLAB_COPY.separator}${row.gateTitle}`
-                : ""}
-            </span>
+      <ol className="flex min-w-0 flex-col gap-2">
+        {viewStages.map((stage) => (
+          <li key={stage.id} className="flex min-w-0 flex-col gap-1 rounded-lg border border-border bg-muted/20 px-2.5 py-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <span className="flex size-5 shrink-0 items-center justify-center rounded-full border border-border bg-background text-caption font-semibold text-muted-foreground">
+                {stage.order}
+              </span>
+              <span className="min-w-0 flex-1 break-words text-label font-semibold">{stage.title}</span>
+              <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[stage.status])}>
+                {stage.statusLabel}
+              </span>
+            </div>
+            <p className="break-words text-caption text-muted-foreground">
+              {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${stage.handler.label}`}
+              {stage.gateIds.length > 0 ? `${COLLAB_COPY.dot}${COLLAB_COPY.stage.gateBadge}` : ""}
+            </p>
+            <p className="break-words text-caption text-muted-foreground">
+              {`${COLLAB_COPY.stage.productsTitle}${COLLAB_COPY.separator}${stage.stepIds.join(" / ") || "—"}`}
+            </p>
           </li>
         ))}
-      </ul>
-      <CollabNetwork
-        network={network}
-        station={station}
-        graph={graph}
-        directory={directory}
-        lockedIds={lockedIds}
-        selectedId={selectedId}
-        density="detail"
-        animate={animate}
-        onSelect={(selection) => dispatch({ type: "select", selection })}
-      />
+      </ol>
     </div>
   );
 }
 
 /**
- * The redesigned collaboration workbench: the real workflow's stages run
- * across the top, and the whole lower area is Mika's chat. Artifacts, gate
- * forms, run details and the read-only graph open in the right-hand drawer on
- * demand, sharing the same `FlowConfig` and run facts as the stage strip.
+ * The reworked collaboration workbench: seven fixed product stages on top
+ * (product navigation, status only as a small badge), the selected stage's
+ * real product area in the main region, and Mika's real chat alongside it.
+ * Previews, stage details and the read-only graph open in the right drawer.
  */
 export function MikaWorkbench({
   state,
@@ -788,7 +1060,6 @@ export function MikaWorkbench({
   gatekeeper = null,
   requirement = null,
   source,
-  animate,
   canStart = true,
   brief = null,
   materials = [],
@@ -803,11 +1074,34 @@ export function MikaWorkbench({
   analysisConfirmed,
   onConfirmAnalysis,
   handoff,
+  products,
+  review,
+  mikaName = null,
+  wsId = "",
 }: MikaWorkbenchProps) {
-  const reduced = useReducedMotion();
-  const moving = animate ?? !reduced;
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [drawerView, setDrawerView] = useState<"panel" | "graph" | null>(null);
+  const [previewProduct, setPreviewProduct] = useState<StageProduct | null>(null);
+  const [pickedStage, setPickedStage] = useState<StageViewId | null>(null);
+  const [taskFilter, setTaskFilter] = useState<string>("all");
+
+  const mapping = useMemo(() => viewStepIds(state.config), [state.config]);
+  const viewStages = useMemo(
+    () =>
+      stageViewStates({
+        config: state.config,
+        graph,
+        facts: snapshot.facts,
+        directory,
+        mikaName: mikaName ?? (chat.availability === "ready" ? COLLAB_COPY.mika.assistant : null),
+        hasAnalysis: chat.analysis !== null,
+        handedOff: handoff.handedOff,
+      }),
+    [state.config, graph, snapshot.facts, directory, mikaName, chat.availability, chat.analysis, handoff.handedOff],
+  );
+  const currentViewId = viewOfStep(mapping, state.position.currentStep);
+  const selectedStageId: StageViewId = pickedStage ?? currentViewId ?? "analysis";
+  const selectedStage = viewStages.find((stage) => stage.id === selectedStageId) ?? viewStages[0]!;
 
   const stations = useMemo(() => stationCards(state.config, graph), [state.config, graph]);
   const primary = primaryActionFor({
@@ -823,51 +1117,22 @@ export function MikaWorkbench({
     gatekeeper,
     canStart,
   });
-  // The stage strip highlights only where the flow really stands; the primary
-  // action's focus is just where a person would act next, never a fake current stage.
-  const currentId = state.position.currentStep;
-  const focusId = currentId ?? primary?.focusId ?? null;
+  const currentStepId = state.position.currentStep;
+  const focusId = currentStepId ?? primary?.focusId ?? null;
   const selectedStepId = useMemo(() => {
     if (state.selection?.kind !== "step") return null;
     const id = state.selection.id;
     if (state.config.steps.some((step) => step.id === id)) return id;
     return state.config.gates.find((gate) => gate.id === id)?.afterStep ?? null;
   }, [state.selection, state.config]);
-  const lockedIds = useMemo(() => {
-    const locked = new Set<string>();
-    for (const station of stations) {
-      if (station.status !== "not_started") continue;
-      if (!isStepUnlocked(state.config, station.stepId, snapshot.facts.approvedGates)) {
-        locked.add(station.stepId);
-      }
-    }
-    return locked;
-  }, [stations, state.config, snapshot.facts.approvedGates]);
-  const network = useMemo(
-    () =>
-      buildNetwork(
-        { config: state.config, graph, snapshot, directory },
-        {
-          expandedSquads: directory.squads.map((squad) => squad.id),
-          layout: "stacked",
-        },
-      ),
-    [state.config, graph, snapshot, directory],
-  );
-  const selectedId = selectionNodeId(state.selection, network);
-  const selectedNode = selectedId ? network.nodes.find((node) => node.id === selectedId) : undefined;
   const focusedStation = useMemo(() => {
-    const candidates = [
-      ...(selectedStepId ? [selectedStepId] : []),
-      ...(selectedNode?.stepIds ?? []),
-      focusId ?? "",
-    ].filter(Boolean);
+    const candidates = [...(selectedStepId ? [selectedStepId] : []), focusId ?? ""].filter(Boolean);
     for (const stepId of candidates) {
       const station = stations.find((candidate) => candidate.stepId === stepId);
       if (station) return station;
     }
     return stations[0] ?? null;
-  }, [selectedStepId, selectedNode, focusId, stations]);
+  }, [selectedStepId, focusId, stations]);
 
   const selection = state.selection;
   const researchMode = Boolean(
@@ -880,22 +1145,27 @@ export function MikaWorkbench({
   );
   const wideDrawer = drawerView === "panel" && (researchMode || analysisMode);
 
+  const selectStage = (stageId: StageViewId) => {
+    setPickedStage(stageId);
+    setTaskFilter("all");
+    setPreviewProduct(null);
+  };
   const openStation = (stepId: string) => {
     dispatch({ type: "select", selection: { kind: "step", id: stepId } });
+    setPreviewProduct(null);
     setDrawerView("panel");
   };
-  const openGate = () => {
-    const gateStation = stations.find((station) => station.gateReady);
-    if (gateStation) openStation(gateStation.stepId);
+  const toggleGraph = () => {
+    setPreviewProduct(null);
+    setDrawerView((view) => (view === "graph" ? null : "graph"));
   };
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
+  const drawerOpen = previewProduct !== null || drawerView !== null;
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4">
+    <div className="relative flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4">
       <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="shrink-0 text-caption font-medium text-muted-foreground">
-          {COLLAB_COPY.page.title}
-        </span>
+        <span className="shrink-0 text-caption font-medium text-muted-foreground">{COLLAB_COPY.page.title}</span>
         {requirement ? (
           <>
             <h1 className="min-w-0 break-words font-heading text-title-sm font-semibold">{requirement.title}</h1>
@@ -906,28 +1176,23 @@ export function MikaWorkbench({
         ) : (
           <h2 className="font-heading text-title-sm font-semibold">{COLLAB_COPY.page.title}</h2>
         )}
-        {source ? (
-          <span className="min-w-0 max-w-full truncate text-caption text-muted-foreground">{source}</span>
-        ) : null}
+        {source ? <span className="min-w-0 max-w-full truncate text-caption text-muted-foreground">{source}</span> : null}
         <Button
           type="button"
           size="sm"
-          variant={drawerView === "graph" ? "default" : "outline"}
-          aria-pressed={drawerView === "graph"}
-          onClick={() => setDrawerView((view) => (view === "graph" ? null : "graph"))}
+          variant={drawerView === "graph" && !previewProduct ? "default" : "outline"}
+          aria-pressed={drawerView === "graph" && !previewProduct}
+          onClick={toggleGraph}
           className="ml-auto shrink-0"
         >
-          {drawerView === "graph" ? COLLAB_COPY.mika.hideGraph : COLLAB_COPY.mika.viewGraph}
+          {drawerView === "graph" && !previewProduct ? COLLAB_COPY.mika.hideGraph : COLLAB_COPY.mika.viewGraph}
         </Button>
       </header>
 
       {state.notice && NoticeIcon ? (
         <div
           role={state.notice.tone === "error" ? "alert" : "status"}
-          className={cn(
-            "flex shrink-0 items-start gap-2 rounded-xl border px-3 py-2 text-label",
-            NOTICE_CLASS[state.notice.tone],
-          )}
+          className={cn("flex shrink-0 items-start gap-2 rounded-xl border px-3 py-2 text-label", NOTICE_CLASS[state.notice.tone])}
         >
           <NoticeIcon className="mt-0.5 size-4 shrink-0" />
           <p className="min-w-0 flex-1 break-words">{state.notice.text}</p>
@@ -944,121 +1209,119 @@ export function MikaWorkbench({
         </div>
       ) : null}
 
-      <StageStrip
-        config={state.config}
-        stations={stations}
-        directory={directory}
-        currentId={currentId}
-        selectedId={selectedStepId}
-        lockedIds={lockedIds}
-        onSelect={openStation}
-      />
+      <StageStrip stages={viewStages} currentId={currentViewId} selectedId={selectedStageId} onSelect={selectStage} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
+        <StageProductsArea
+          stage={selectedStage}
+          tasks={products.tasks}
+          products={products.products}
+          loading={products.loading}
+          error={products.error}
+          retry={products.retry}
+          taskFilter={taskFilter}
+          onTaskFilter={setTaskFilter}
+          review={review}
+          onPreview={setPreviewProduct}
+        />
         <MikaChatPanel
-          config={state.config}
-          stations={stations}
-          directory={directory}
-          currentId={currentId}
+          viewStages={viewStages}
+          currentViewId={currentViewId}
+          currentStepId={currentStepId}
           chat={chat}
           analysisConfirmed={analysisConfirmed}
           onConfirmAnalysis={onConfirmAnalysis}
           handoff={handoff}
-          onOpenGate={openGate}
+          onOpenStageDetail={openStation}
+          onOpenReview={() => selectStage("review")}
           composerRef={composerRef}
         />
-
-        {drawerView ? (
-          <aside
-            role="complementary"
-            aria-label={drawerView === "graph" ? COLLAB_COPY.mika.graphTitle : COLLAB_COPY.mika.drawerTitle}
-            className={cn(
-              "flex min-h-0 min-w-0 shrink-0 flex-col rounded-xl border border-border bg-card shadow-sm",
-              wideDrawer ? "w-full lg:w-[min(820px,62vw)]" : "w-full lg:w-[380px]",
-            )}
-          >
-            <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
-              <h2 className="font-heading text-title-sm font-semibold">
-                {drawerView === "graph" ? COLLAB_COPY.mika.graphTitle : COLLAB_COPY.mika.drawerTitle}
-              </h2>
-              <Button
-                type="button"
-                size="icon-xs"
-                variant="ghost"
-                aria-label={COLLAB_COPY.mika.drawerClose}
-                onClick={() => setDrawerView(null)}
-              >
-                <X className="size-4" />
-              </Button>
-            </header>
-            <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
-              {drawerView === "graph" ? (
-                <GraphView
-                  state={state}
-                  graph={graph}
-                  directory={directory}
-                  network={network}
-                  station={focusedStation}
-                  lockedIds={lockedIds}
-                  selectedId={selectedId}
-                  animate={moving}
-                  dispatch={dispatch}
-                />
-              ) : researchMode && research ? (
-                <ResearchWorkspace
-                  state={state}
-                  graph={graph}
-                  snapshot={snapshot}
-                  directory={directory}
-                  comments={comments}
-                  dispatch={dispatch}
-                  brief={brief}
-                  materials={materials}
-                  uploading={state.busyKey === "materials"}
-                  onUpload={(files) => {
-                    onUploadMaterials?.(files);
-                  }}
-                  setupIssues={setupIssues}
-                  gatekeeper={gatekeeper}
-                  research={research}
-                />
-              ) : analysisMode && analysisBrief && research ? (
-                <AnalysisWorkspace
-                  state={state}
-                  graph={graph}
-                  snapshot={snapshot}
-                  comments={comments}
-                  dispatch={dispatch}
-                  brief={brief}
-                  gatekeeper={gatekeeper}
-                  research={research}
-                  analysis={analysisBrief}
-                  prd={prd}
-                  ued={ued}
-                  onAdoptComment={onAdoptComment}
-                />
-              ) : (
-                <SidePanel
-                  state={state}
-                  graph={graph}
-                  snapshot={snapshot}
-                  directory={directory}
-                  dispatch={dispatch}
-                  gatekeeper={gatekeeper}
-                />
-              )}
-            </div>
-            {drawerView === "panel" &&
-            primary &&
-            focusedStation &&
-            primary.stepId === focusedStation.stepId ? (
-              <div className="shrink-0 border-t border-border p-3">
-                <PrimaryActionBar action={primary} dispatch={dispatch} />
-              </div>
-            ) : null}
-          </aside>
-        ) : null}
       </div>
+
+      {drawerOpen ? (
+        <div
+          role={previewProduct ? undefined : "complementary"}
+          aria-label={
+            previewProduct
+              ? undefined
+              : drawerView === "graph"
+                ? COLLAB_COPY.mika.graphTitle
+                : COLLAB_COPY.mika.drawerTitle
+          }
+          className={cn(
+            "absolute inset-y-3 right-3 z-20 flex w-full flex-col overflow-hidden rounded-xl border border-border bg-card shadow-xl",
+            previewProduct
+              ? "max-w-[460px]"
+              : wideDrawer
+                ? "max-w-[min(820px,78vw)]"
+                : "max-w-[460px]",
+          )}
+        >
+          {previewProduct ? (
+            <ProductPreview product={previewProduct} wsId={wsId} onClose={() => setPreviewProduct(null)} />
+          ) : (
+            <>
+              <header className="flex shrink-0 items-center justify-between gap-2 border-b border-border px-3 py-2">
+                <h2 className="font-heading text-title-sm font-semibold">
+                  {drawerView === "graph" ? COLLAB_COPY.mika.graphTitle : COLLAB_COPY.mika.drawerTitle}
+                </h2>
+                <Button type="button" size="icon-xs" variant="ghost" aria-label={COLLAB_COPY.mika.drawerClose} onClick={() => setDrawerView(null)}>
+                  <X className="size-4" />
+                </Button>
+              </header>
+              <div className="min-h-0 min-w-0 flex-1 overflow-y-auto p-3">
+                {drawerView === "graph" ? (
+                  <GraphView viewStages={viewStages} />
+                ) : researchMode && research ? (
+                  <ResearchWorkspace
+                    state={state}
+                    graph={graph}
+                    snapshot={snapshot}
+                    directory={directory}
+                    comments={comments}
+                    dispatch={dispatch}
+                    brief={brief}
+                    materials={materials}
+                    uploading={state.busyKey === "materials"}
+                    onUpload={(files) => {
+                      onUploadMaterials?.(files);
+                    }}
+                    setupIssues={setupIssues}
+                    gatekeeper={gatekeeper}
+                    research={research}
+                  />
+                ) : analysisMode && analysisBrief && research ? (
+                  <AnalysisWorkspace
+                    state={state}
+                    graph={graph}
+                    snapshot={snapshot}
+                    comments={comments}
+                    dispatch={dispatch}
+                    brief={brief}
+                    gatekeeper={gatekeeper}
+                    research={research}
+                    analysis={analysisBrief}
+                    prd={prd}
+                    ued={ued}
+                    onAdoptComment={onAdoptComment}
+                  />
+                ) : (
+                  <SidePanel state={state} graph={graph} snapshot={snapshot} directory={directory} dispatch={dispatch} gatekeeper={gatekeeper} />
+                )}
+              </div>
+              {drawerView === "panel" &&
+              primary &&
+              focusedStation &&
+              primary.stepId === focusedStation.stepId &&
+              viewOfStep(mapping, primary.stepId) !== "review" ? (
+                <div className="shrink-0 border-t border-border p-3">
+                  <PrimaryActionBar action={primary} dispatch={dispatch} />
+                </div>
+              ) : null}
+            </>
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

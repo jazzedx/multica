@@ -42,9 +42,8 @@ const EMPTY_SLICES: DeliveryRequirementSlices = { research: [], docs: [], dev: [
  * Requirements are issues carrying the seeded `需求` label. Passing a
  * `projectId` scopes the projection to that project and issues the list
  * query with `project_id`; `null` disables the query (no selected project).
- * Omitting the argument keeps the workspace-wide projection the legacy
- * delivery console still consumes. Each row carries the MULT-92 derived
- * lifecycle, workbench slices and source trace.
+ * Omitting the argument keeps the workspace-wide projection. Each row carries
+ * the MULT-92 derived lifecycle, workbench slices and source trace.
  */
 export function useDeliveryRequirements(projectId?: string | null): {
   requirements: readonly Requirement[];

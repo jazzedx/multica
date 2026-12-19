@@ -611,19 +611,12 @@ Seams in upstream files:
 
 ## packages/custom-requirements/delivery-control (CUST-12, delivery control)
 
-A delivery-control surface matching the requirements tab mockup. It lives in
-`packages/custom-requirements/delivery-control` so requirement management and
-the console share one custom package; there is no separate workspace package.
-The feature owns the four-phase status track, the three-step overview flow, the
-grouped requirement table, Chinese copy and tests. The requirements table is
-backed by workspace issues carrying the seeded `需求` label
-(`@multica/core` API + TanStack Query), grouped from issue status/category;
-loading, error and empty states are explicit. `新建需求` opens a fresh Mika chat
-with a requirement-conversation draft (reusing an existing Mika or bootstrapping
-her on the default online runtime), and rows link to the requirement workbench.
-The chat/CLI path creates the real requirement issue; this page only reads
-requirements and starts the conversation — it does not write workflow state
-itself. Each requirement row is an Epic-level projection of Multica data: spec
+The delivery console UI has been removed, along with its Work sidebar entries.
+The retired `/delivery` route still redirects into the research workbench, and
+`packages/custom-requirements/delivery-control` now only keeps the requirement
+data projection consumed by the cockpit (`model.ts`), the spec-status labels
+(`copy.ts`) and `useDeliveryRequirements` (`use-delivery-requirements.ts`).
+Each requirement row is an Epic-level projection of Multica data: spec
 finalization from the triage labels (`ready-for-agent` / `ready-for-human` /
 `needs-info`) and blocking open questions, the unresolved question count parsed
 from the Epic body's `开放问题` section, slice completion from the workspace
@@ -631,7 +624,7 @@ child-progress map, and explicit human todos (gate, clarification and pending
 questions). Gate todos reuse the collab workflow's own gate keys
 (`findCollabWorkflow` / `gateKeysOf`) and link to the requirement workbench,
 where gates are approved or returned through the existing collab workflow gate
-and return mechanism; the console adds no second gate system and performs no
+and return mechanism; no second gate system exists and the package performs no
 writes. Multica remains the agent runtime; the outer delivery workflow stays
 deterministic.
 
@@ -639,12 +632,10 @@ Seams in upstream files:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | one-line route re-export of `DeliveryControlPage` from `@multica/custom-requirements/delivery-control` | Low. Thin adapter only; no workflow behavior. |
-| `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; shared by the nav link and the route. |
-| `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps the Work rail lit. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/delivery/page.tsx` | legacy route redirect into the research workbench via `legacyCockpitRedirectTarget` | Low. Thin adapter only; no workflow behavior. |
+| `packages/core/paths/paths.ts` | `delivery()` workspace path builder | Low. Path registry only; kept for the legacy redirect route. |
+| `packages/core/paths/spaces.ts` | maps the `delivery` segment to the `work` space | Low. Registry entry only; keeps legacy route bucketing stable. |
 | `packages/core/diagnostics/diagnostic-context.ts` | adds the `delivery` route pattern | Low. Bucketing registry only; keeps the path-builder coverage test green. |
-| `packages/views/layout/panels/work-panel.tsx` | one top-level `PanelLink` to the delivery page with a Chinese label, plus two indented child links (`概览` and `需求管理` via `?tab=requirements`) | Low. Thin mount-point links; no custom state, fetching or logic. |
-| `packages/views/layout/panels/work-panel.test.tsx` | delivery-entry regression tests | Low. Test only. |
 | `packages/core/paths/spaces.test.ts` | delivery space-mapping regression case | Low. Test only. |
 
 ## packages/custom-omac (CUST-13, local omac delivery console)
