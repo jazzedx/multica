@@ -10,13 +10,14 @@
     "reselect": "다른 컴퓨터를 선택하세요."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "정의만 공유",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "공유 중지 및 비공개 전환",
-    "help": "각자 실행 환경을 사용하고 설명, 지침, 스킬을 동기화합니다.",
-    "choose": "자신의 실행 환경을 선택하세요. 작성자의 변경 사항이 작업에 적용됩니다.",
-    "open": "내 에이전트 열기",
-    "source": "공유 정의 보기",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "소유자에게 접근 권한을 확인하세요."
   },
   "page": {
@@ -87,6 +88,7 @@
     "access": "접근 권한"
   },
   "row": {
+    "copy": "Copy",
     "you": "나",
     "archived": "보관됨",
     "needs_runtime": "런타임 필요",
@@ -284,6 +286,7 @@
     "discard_confirm": "변경사항 버리기"
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (사본)",
     "name_label": "이름",
     "name_placeholder": "예: 심층 리서치 에이전트",
     "description_label": "설명",
@@ -906,6 +909,7 @@
     "section_model": "모델"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "원래 런타임을 사용할 수 없어 이 복사본은 다른 런타임에서 실행됩니다. 모델, 추론 수준, 속도는 선택한 런타임에서만 유효하므로 초기화되었습니다.",
     "title": "에이전트 만들기",
     "squad_title": "이 스쿼드용 에이전트 만들기",
     "duplicate_title": "{{name}} 복제",

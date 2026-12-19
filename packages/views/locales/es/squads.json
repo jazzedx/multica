@@ -1,16 +1,16 @@
 {
   "binding": {
     "from": "De {{author}}",
-    "shared": "Definición compartida",
+    "shared": "Shared agent",
     "my_copy": "Mi copia «{{name}}»",
     "bound": "Mi equipo vinculado",
     "offline": "Mi equipo vinculado (sin conexión)",
     "unbound": "Vincular en el primer uso",
-    "conflict": "Revisar agentes personales"
+    "conflict": "Check my copies"
   },
   "setup": {
     "title": "Elige tu ordenador",
-    "description": "Estos agentes compartidos usarán tu ordenador. Los agentes personales que falten se crearán automáticamente.",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
     "empty": "Inicia Multica CLI en tu ordenador, accede a este espacio de trabajo y vuelve a intentarlo.",
     "offline": "En espera de conexión",
     "remember": "Recordar este ordenador para este equipo en este dispositivo",
@@ -19,7 +19,7 @@
     "changed": "El equipo ha cambiado. Inténtalo de nuevo.",
     "restore": "Se actualizará la vinculación y se moverán las tareas pendientes a este ordenador."
   },
-  "personal_runtime": "Definición compartida · Equipo del solicitante",
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
     "template_button": "Start from a template",
     "title": "Squads",

@@ -1,16 +1,16 @@
 {
   "binding": {
     "from": "{{author}} 님이 공유",
-    "shared": "공유 정의",
+    "shared": "Shared agent",
     "my_copy": "내 사본 \"{{name}}\"",
     "bound": "내 컴퓨터 연결됨",
     "offline": "내 컴퓨터 연결됨(오프라인)",
     "unbound": "처음 사용할 때 연결",
-    "conflict": "개인 에이전트 확인"
+    "conflict": "Check my copies"
   },
   "setup": {
     "title": "실행할 컴퓨터 선택",
-    "description": "이 공유 에이전트는 내 컴퓨터에서 실행됩니다. 필요한 개인 에이전트는 자동으로 생성됩니다.",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
     "empty": "내 컴퓨터에서 Multica CLI를 시작하고 이 워크스페이스에 로그인한 뒤 다시 시도하세요.",
     "offline": "다시 연결될 때까지 대기",
     "remember": "이 기기에서 이 스쿼드의 기본 컴퓨터 기억하기",
@@ -19,7 +19,7 @@
     "changed": "스쿼드가 변경되었습니다. 다시 시도하세요.",
     "restore": "기존 연결을 변경하고 대기 중인 작업을 이 컴퓨터로 옮깁니다."
   },
-  "personal_runtime": "공유 정의 · 요청자의 컴퓨터에서 실행",
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
     "template_button": "Start from a template",
     "title": "스쿼드",

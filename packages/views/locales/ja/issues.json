@@ -1940,7 +1940,7 @@
       "unused_note": "まだどのプロジェクトも使っていません。プロジェクトのプロパティで選べます。",
       "duplicate": "新しいワークフローとして複製",
       "reuse": "新規プロジェクトで再利用",
-      "reuse_note": "{{name}} をワークスペース公開のプロジェクトにコピーします。直接割り当てた各エージェントを非公開で一度だけ複製し、既定モデルを使います。メンバーとチームは維持します。",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "プロジェクトとワークフローの名前",
       "reuse_repo": "接続済みリポジトリ",
       "reuse_choose": "選択",

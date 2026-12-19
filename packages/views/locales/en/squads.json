@@ -1,16 +1,16 @@
 {
   "binding": {
     "from": "From {{author}}",
-    "shared": "Shared definition",
+    "shared": "Shared agent",
     "my_copy": "My copy \"{{name}}\"",
     "bound": "My computer linked",
     "offline": "My computer linked (offline)",
     "unbound": "Link on first use",
-    "conflict": "Check personal agents"
+    "conflict": "Check my copies"
   },
   "setup": {
     "title": "Choose your computer",
-    "description": "These shared agents will use your computer. Missing personal agents will be created automatically.",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
     "empty": "Start Multica CLI on your computer and sign in to this workspace, then try again.",
     "offline": "Wait for reconnection",
     "remember": "Use this computer by default for this squad on this device",
@@ -19,7 +19,7 @@
     "changed": "The squad changed. Please try again.",
     "restore": "This updates the existing binding and moves queued work to this computer."
   },
-  "personal_runtime": "Shared definition · Requester’s computer",
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
     "template_button": "Start from a template",
     "title": "Squads",

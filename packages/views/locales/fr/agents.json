@@ -10,13 +10,14 @@
     "reselect": "Ordinateur indisponible. Choisissez-en un autre."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "Partager uniquement la définition",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "Arrêter le partage et rendre privé",
-    "help": "Chaque membre utilise son environnement. Description, instructions et compétences restent synchronisées.",
-    "choose": "Choisissez votre environnement privé. Les modifications de l’auteur s’appliqueront à vos tâches.",
-    "open": "Ouvrir mon agent",
-    "source": "Voir la définition partagée",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "Partage indisponible. Vérifiez les droits avec le propriétaire."
   },
   "page": {
@@ -88,6 +89,7 @@
     "access": "Accès"
   },
   "row": {
+    "copy": "Copy",
     "you": "Vous",
     "archived": "Archivé",
     "needs_runtime": "Runtime requis",
@@ -297,6 +299,7 @@
     "discard_confirm": "Abandonner les modifications"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "Le runtime d'origine est indisponible : cette copie s'exécute donc sur un autre. Le modèle, le niveau de réflexion et la vitesse ont été effacés car ils ne valent que pour le runtime sur lequel ils ont été choisis.",
     "title": "Créer un agent",
     "squad_title": "Créer un agent pour ce squad",
     "duplicate_title": "Dupliquer {{name}}",
@@ -446,6 +449,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (copie)",
     "name_label": "Nom",
     "name_placeholder": "ex. Agent de recherche approfondie",
     "description_label": "Description",

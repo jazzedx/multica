@@ -1940,7 +1940,7 @@
       "unused_note": "아직 사용하는 프로젝트가 없습니다. 프로젝트 속성에서 선택하세요.",
       "duplicate": "새 워크플로로 복제",
       "reuse": "새 프로젝트에 재사용",
-      "reuse_note": "{{name}}을 워크스페이스 공개 프로젝트에 복사합니다. 직접 할당된 에이전트는 기본 모델로 한 번씩 비공개 복제됩니다. 멤버와 팀 할당은 유지됩니다.",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "프로젝트 및 워크플로 이름",
       "reuse_repo": "연결된 저장소",
       "reuse_choose": "선택",

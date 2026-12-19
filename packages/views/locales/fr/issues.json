@@ -2014,7 +2014,7 @@
       "unused_note": "Aucun projet ne l’utilise encore. Choisissez-le dans les propriétés d’un projet.",
       "duplicate": "Dupliquer en nouveau workflow",
       "reuse": "Réutiliser dans un projet",
-      "reuse_note": "Copiez {{name}} dans un projet visible par tout l’espace. Chaque agent affecté directement aura une copie privée avec le modèle par défaut. Membres et équipes restent affectés.",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "Nom du projet et du workflow",
       "reuse_repo": "Dépôt connecté",
       "reuse_choose": "Choisir...",

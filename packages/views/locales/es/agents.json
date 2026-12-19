@@ -10,13 +10,14 @@
     "reselect": "Equipo no disponible. Elige otro."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "Compartir solo la definición",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "Dejar de compartir y hacer privado",
-    "help": "Cada miembro usa su entorno. Se sincronizan descripción, instrucciones y habilidades.",
-    "choose": "Elige tu entorno privado. Los cambios del autor se aplicarán a tus tareas.",
-    "open": "Abrir mi agente",
-    "source": "Ver definición compartida",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "Consulta el acceso con el propietario."
   },
   "page": {
@@ -88,6 +89,7 @@
     "access": "Acceso"
   },
   "row": {
+    "copy": "Copy",
     "you": "Tú",
     "archived": "Archivado",
     "needs_runtime": "Necesita un runtime",
@@ -272,6 +274,7 @@
     "qoder_agent": "Qoder Cloud Agents"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "El runtime original no está disponible, así que esta copia se ejecuta en otro. El modelo, el nivel de razonamiento y la velocidad se limpiaron porque solo se aplican al runtime en el que se eligieron.",
     "title": "Crear un agente",
     "squad_title": "Crear un agente para este squad",
     "duplicate_title": "Duplicar {{name}}",
@@ -421,6 +424,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (Copia)",
     "name_label": "Nombre",
     "name_placeholder": "p. ej., Agente de investigación profunda",
     "description_label": "Descripción",

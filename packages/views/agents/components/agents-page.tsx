@@ -250,7 +250,13 @@ function NameCell({ row }: { row: AgentListRow }) {
           <TooltipContent>{VISIBILITY_TOOLTIP.private}</TooltipContent>
         </Tooltip>
       )}
-      {isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>}
+      {/* A private copy of a shared agent carries its source id; the tag
+          tells it apart from the original, which may share its name. */}
+      {agent.definition_source_id ? (
+        <CollectionTag>{t(($) => $.row.copy)}</CollectionTag>
+      ) : (
+        isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>
+      )}
     </>
   );
   if (row.source && row.author) {

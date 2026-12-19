@@ -10,13 +10,14 @@
     "reselect": "所选电脑已不可用，请重新选择。"
   },
   "definition": {
-    "in_use": "该智能体仍在为其他人工作：{{names}}。请先从这些位置移除，再共享定义。",
-    "share": "仅共享智能体定义",
+    "choose_runtime": "选择你的运行时来运行你的副本。作者之后修改的指令和 skill 会同步到你的副本。",
+    "in_use": "该智能体仍在为其他人工作：{{names}}。请先从这些位置移除，再设为共享智能体。",
+    "share": "设为共享智能体",
     "stop": "停止共享并设为私有",
-    "help": "成员使用自己的运行时，自动同步你的角色说明、指令和 skill。",
-    "choose": "选择自己的运行时，创建仅自己可用的智能体。作者后续修改的指令和 skill 将应用到你的任务中。",
-    "open": "打开我的智能体",
-    "source": "查看共享定义",
+    "help": "成员各自使用自己的副本，在自己的运行时上运行；你的角色说明、指令和 skill 会自动同步。",
+    "choose": "选择你的运行时，创建只属于你的副本。作者之后修改的指令和 skill 会同步到你的副本。",
+    "open": "打开我的副本",
+    "source": "查看共享智能体",
     "revoked": "共享已失效，请联系创建者确认权限。"
   },
   "page": {
@@ -87,6 +88,7 @@
     "access": "访问权限"
   },
   "row": {
+    "copy": "副本",
     "you": "你",
     "archived": "已归档",
     "needs_runtime": "需绑定运行时",
@@ -284,6 +286,7 @@
     "discard_confirm": "放弃修改"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "原运行时当前不可用，复制出的智能体已改用其他运行时。模型、思考等级和速度只在所选运行时上有效，因此已被清空。",
     "title": "创建智能体",
     "squad_title": "为小队创建智能体",
     "duplicate_title": "复制 {{name}}",
@@ -428,6 +431,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": "（复制）",
     "name_label": "名称",
     "name_placeholder": "例如：深度研究智能体",
     "description_label": "描述",

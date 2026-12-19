@@ -1940,7 +1940,7 @@
       "unused_note": "暫無專案使用。在專案屬性裡選擇它即可使用。",
       "duplicate": "複製為新工作流",
       "reuse": "重用到新專案",
-      "reuse_note": "將「{{name}}」複製到工作區可見的新專案。每個直接負責步驟的代理只複製一次，僅自己可用，使用目標執行環境預設模型。成員和小隊沿用原指派。",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "專案與工作流程名稱",
       "reuse_repo": "已連接的程式碼倉庫",
       "reuse_choose": "請選擇",

@@ -1,16 +1,16 @@
 {
   "binding": {
     "from": "来自 {{author}}",
-    "shared": "共享定义",
+    "shared": "共享智能体",
     "my_copy": "我的副本 \"{{name}}\"",
     "bound": "已绑定我的电脑",
     "offline": "已绑定我的电脑（离线）",
     "unbound": "首次使用时绑定",
-    "conflict": "请检查个人智能体"
+    "conflict": "请检查你的副本"
   },
   "setup": {
     "title": "选择执行任务的电脑",
-    "description": "以下共享智能体将在你的电脑上运行。系统会自动创建缺少的个人智能体。",
+    "description": "以下共享智能体将在你的电脑上运行。你的副本缺失时会自动创建。",
     "empty": "请在自己的电脑上启动 Multica CLI，登录当前工作区后重试。",
     "offline": "离线，等待上线",
     "remember": "在此设备上为这个小队记住默认电脑",
@@ -19,7 +19,7 @@
     "changed": "小队成员已变化，请重新派发。",
     "restore": "已有的绑定将更新，排队中的任务也会移到这台电脑。"
   },
-  "personal_runtime": "共享定义 · 在发起人的电脑上运行",
+  "personal_runtime": "共享智能体 · 在发起人的电脑上运行",
   "page": {
     "template_button": "从模板创建",
     "title": "小队",

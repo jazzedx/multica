@@ -523,3 +523,27 @@ it.each([
   expect(screen.getByText("Shared")).toBeInTheDocument();
   expect(screen.getByText("Personal")).toBeInTheDocument();
 });
+
+it.each([
+  ["folded under its shared agent", { owner_id: "author", share_definition: true, permission_mode: "public_to" as const }, "Current name"],
+  ["listed on its own", { owner_id: "another-member" }, "Personal"],
+])("tags my copy so it can be told from the shared agent when %s", (_case, source, copyName) => {
+  mocks.agents = [
+    makeAgent({ id: "source", name: "Current name", ...source }),
+    makeAgent({ id: "personal", name: "Personal", definition_source_id: "source" }),
+  ];
+  renderPage();
+  const copyRow = screen.getByText(copyName, { selector: "span" }).closest('[role="row"]') as HTMLElement;
+  expect(copyRow).toHaveAttribute("data-row-id", "personal");
+  expect(within(copyRow).getByText("Copy")).toBeInTheDocument();
+  expect(within(copyRow).queryByText("You")).toBeNull();
+  const sourceRow = document.querySelector('[role="row"][data-row-id="source"]');
+  if (sourceRow) expect(within(sourceRow as HTMLElement).queryByText("Copy")).toBeNull();
+});
+
+it("tags a copy 副本 in Chinese", () => {
+  mocks.agents = [makeAgent({ id: "personal", name: "Personal", definition_source_id: "gone" })];
+  renderPage("zh-Hans");
+  const row = screen.getByText("Personal").closest('[role="row"]') as HTMLElement;
+  expect(within(row).getByText("副本")).toBeInTheDocument();
+});

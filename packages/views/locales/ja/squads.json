@@ -1,16 +1,16 @@
 {
   "binding": {
     "from": "{{author}} から共有",
-    "shared": "共有定義",
+    "shared": "Shared agent",
     "my_copy": "自分のコピー「{{name}}」",
     "bound": "自分の端末を設定済み",
     "offline": "自分の端末を設定済み（オフライン）",
     "unbound": "初回利用時に設定",
-    "conflict": "個人用エージェントを確認"
+    "conflict": "Check my copies"
   },
   "setup": {
     "title": "実行する端末を選択",
-    "description": "以下の共有エージェントは自分の端末で実行されます。必要な個人エージェントは自動作成されます。",
+    "description": "These shared agents will use your computer. Your copy is created automatically where it is missing.",
     "empty": "自分の端末で Multica CLI を起動してこのワークスペースにサインインし、再試行してください。",
     "offline": "再接続を待機",
     "remember": "このデバイスでこのスクワッドの既定の端末を記憶する",
@@ -19,7 +19,7 @@
     "changed": "スクワッドが変更されました。再試行してください。",
     "restore": "既存の設定を更新し、待機中のタスクもこの端末に移動します。"
   },
-  "personal_runtime": "共有定義 · 依頼者の端末で実行",
+  "personal_runtime": "Shared agent · Requester’s computer",
   "page": {
     "template_button": "Start from a template",
     "title": "スクワッド",

@@ -10,13 +10,14 @@
     "reselect": "Компьютер недоступен. Выберите другой."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "Поделиться только определением",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "Закрыть доступ и сделать личным",
-    "help": "Каждый использует свою среду. Описание, инструкции и навыки синхронизируются.",
-    "choose": "Выберите свою среду. Правки автора будут применяться к вашим задачам.",
-    "open": "Открыть моего агента",
-    "source": "Открыть общее определение",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "Проверьте доступ у владельца."
   },
   "page": {
@@ -90,6 +91,7 @@
     "access": "Доступ"
   },
   "row": {
+    "copy": "Copy",
     "you": "Вы",
     "archived": "Архивный",
     "needs_runtime": "Нужна среда выполнения",
@@ -323,6 +325,7 @@
     "discard_confirm": "Отменить изменения"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "Исходная среда выполнения недоступна, поэтому эта копия работает на другой. Модель, уровень рассуждений и скорость были сброшены, так как они применимы только к среде выполнения, для которой были выбраны.",
     "title": "Создание агента",
     "squad_title": "Создать агента для этой команды",
     "duplicate_title": "Дублировать {{name}}",
@@ -482,6 +485,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (копия)",
     "name_label": "Имя",
     "name_placeholder": "например, Deep Research Agent",
     "description_label": "Описание",

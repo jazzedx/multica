@@ -732,7 +732,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                       {t(($) => $.definition.source)}
                     </AppLink>
                   )}
-                  {!agent.runtime_id && t(($) => $.definition.choose)}
+                  {!agent.runtime_id && ` ${t(($) => $.definition.choose_runtime)}`}
                 </p>
               ) : agent.owner_id === currentUserId ? (
                 <div className="space-y-2">

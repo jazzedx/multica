@@ -2007,7 +2007,7 @@
       "unused_note": "Aún no lo usa ningún proyecto. Elígelo en las propiedades de un proyecto.",
       "duplicate": "Duplicar como flujo de trabajo nuevo",
       "reuse": "Reutilizar en un proyecto",
-      "reuse_note": "Copia {{name}} a un proyecto visible para todo el espacio. Cada agente asignado directamente tendrá una copia privada con el modelo predeterminado. Se mantienen miembros y equipos.",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "Nombre del proyecto y del flujo",
       "reuse_repo": "Repositorio conectado",
       "reuse_choose": "Elegir...",

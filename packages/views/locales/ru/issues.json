@@ -2159,7 +2159,7 @@
       "unused_note": "Пока не используется в проектах. Выберите его в свойствах проекта.",
       "duplicate": "Создать копию рабочего процесса",
       "reuse": "В новый проект",
-      "reuse_note": "Скопируйте {{name}} в проект, видимый всему пространству. Каждый назначенный напрямую агент получит одну личную копию с моделью по умолчанию. Участники и команды сохранятся.",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "Название проекта и процесса",
       "reuse_repo": "Подключённый репозиторий",
       "reuse_choose": "Выбрать...",

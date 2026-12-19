@@ -95,7 +95,7 @@ export function ManualCreateAgentPage() {
     runtimes: form.runtimes,
     currentUserId: form.currentUserId,
     fallbackRuntimeId: form.usableRuntimes[0]?.id ?? "",
-    nameSuffix: t(($) => $.create_dialog.duplicate_copy_suffix),
+    nameSuffix: t(($) => $.create_dialog.duplicate_name_suffix),
     canAddInvocationMembers: invocationMembers.isPending ? null : invocationMembers.canAdd,
     onSeed: (duplicated, runtimeReset) => {
       // Only the forced fallback gets the notice; a later manual runtime switch
@@ -226,7 +226,7 @@ export function ManualCreateAgentPage() {
           )}
           {duplicateRuntimeReset && (
             <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
-              {t(($) => $.creation_studio.duplicate_runtime_reset_notice)}
+              {t(($) => $.creation_studio.duplicate_runtime_notice)}
             </div>
           )}
           {!duplicateId ? (

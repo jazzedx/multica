@@ -10,13 +10,14 @@
     "reselect": "This machine is no longer available. Choose another."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "Share definition only",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "Stop sharing and make private",
-    "help": "Members use their own runtimes. Your description, instructions and skills stay in sync.",
-    "choose": "Choose your runtime to use this agent privately. Future edits by the author apply to your tasks.",
-    "open": "Open my agent",
-    "source": "View shared definition",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "Sharing unavailable. Check access with the owner."
   },
   "page": {
@@ -88,6 +89,7 @@
     "access": "Access"
   },
   "row": {
+    "copy": "Copy",
     "you": "You",
     "archived": "Archived",
     "needs_runtime": "Needs a runtime",
@@ -297,6 +299,7 @@
     "discard_confirm": "Discard changes"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "The original runtime is unavailable, so this duplicate runs on another one. Model, thinking level and speed were cleared because they only apply to the runtime they were chosen on.",
     "title": "Create an agent",
     "squad_title": "Create an agent for this squad",
     "duplicate_title": "Duplicate {{name}}",
@@ -446,6 +449,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (duplicate)",
     "name_label": "Name",
     "name_placeholder": "e.g. Deep Research Agent",
     "description_label": "Description",

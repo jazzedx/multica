@@ -346,7 +346,7 @@ describe("SquadDetailPage", () => {
     for (const name of ["My personal copy", "Revoked copy", "Restricted", "Someone else's agent", "Retired", "Already added"]) {
       expect(picker.queryByText(name)).toBeNull();
     }
-    const binding = 'Shared definition · Requester’s computer · My copy "My personal copy" · My computer linked (offline) · Laptop';
+    const binding = 'Shared agent · Requester’s computer · My copy "My personal copy" · My computer linked (offline) · Laptop';
     expect(picker.getByText(binding)).toBeInTheDocument();
     await user.type(search, "personal copy");
     expect(picker.getAllByText("Definition only")).toHaveLength(1);

@@ -2014,7 +2014,7 @@
       "unused_note": "No project uses it yet. Pick it in a project’s properties.",
       "duplicate": "Duplicate as new workflow",
       "reuse": "Reuse in new project",
-      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent gets one private copy using the runtime’s default model. Members and squads stay assigned.",
+      "reuse_note": "Copy {{name}} to a workspace-visible project. Each directly assigned agent is duplicated once as a new agent private to you, using the runtime’s default model; it does not follow later edits to the original. Members and squads stay assigned.",
       "reuse_name": "Project and workflow name",
       "reuse_repo": "Connected repository",
       "reuse_choose": "Choose...",

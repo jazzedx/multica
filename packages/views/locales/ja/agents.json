@@ -10,13 +10,14 @@
     "reselect": "別の端末を選択してください。"
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "定義のみ共有",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "共有を停止し非公開にする",
-    "help": "各自の環境で実行し、説明、指示、スキルを同期します。",
-    "choose": "自分の実行環境を選択してください。作成者の変更がタスクに適用されます。",
-    "open": "自分のエージェントを開く",
-    "source": "共有定義を表示",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "所有者にアクセス権を確認してください。"
   },
   "page": {
@@ -87,6 +88,7 @@
     "access": "アクセス"
   },
   "row": {
+    "copy": "Copy",
     "you": "あなた",
     "archived": "アーカイブ済み",
     "needs_runtime": "ランタイム未設定",
@@ -284,6 +286,7 @@
     "discard_confirm": "変更を破棄"
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (コピー)",
     "name_label": "名前",
     "name_placeholder": "例: ディープリサーチエージェント",
     "description_label": "説明",
@@ -906,6 +909,7 @@
     "section_model": "モデル"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "元のランタイムが利用できないため、このコピーは別のランタイムで実行されます。モデル・思考レベル・速度は選択したランタイムでのみ有効なため、クリアされました。",
     "title": "エージェントを作成",
     "squad_title": "このスクワッド用のエージェントを作成",
     "duplicate_title": "{{name}} を複製",

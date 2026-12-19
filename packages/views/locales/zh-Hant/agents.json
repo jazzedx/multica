@@ -10,13 +10,14 @@
     "reselect": "所選電腦無法使用，請重新選擇。"
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "僅共享智慧體定義",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "停止共享並設為私人",
-    "help": "成員使用自己的執行環境，自動同步你的角色說明、指令和技能。",
-    "choose": "選擇自己的執行環境，建立私人智慧體。作者後續修改的指令和技能將套用到你的任務。",
-    "open": "開啟我的智慧體",
-    "source": "檢視共享定義",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "共享已失效，請聯絡建立者確認權限。"
   },
   "page": {
@@ -87,6 +88,7 @@
     "access": "訪問權限"
   },
   "row": {
+    "copy": "Copy",
     "you": "你",
     "archived": "已歸檔",
     "needs_runtime": "需繫結執行時",
@@ -284,6 +286,7 @@
     "discard_confirm": "放棄修改"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "原執行時當前不可用，副本已改用其他執行時。模型、思考等級和速度只在所選執行時上有效，因此已被清空。",
     "title": "建立 AI 代理",
     "squad_title": "為小隊建立 AI 代理",
     "duplicate_title": "複製 {{name}}",
@@ -428,6 +431,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": "（副本）",
     "name_label": "名稱",
     "name_placeholder": "例如：深度研究 AI 代理",
     "description_label": "描述",

@@ -10,13 +10,14 @@
     "reselect": "Computador indisponível. Escolha outro."
   },
   "definition": {
-    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before sharing its definition.",
-    "share": "Compartilhar apenas a definição",
+    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
+    "share": "Make it a shared agent",
     "stop": "Parar de compartilhar e tornar privado",
-    "help": "Cada membro usa seu ambiente. Descrição, instruções e habilidades ficam sincronizadas.",
-    "choose": "Selecione seu ambiente privado. As alterações do autor valerão para suas tarefas.",
-    "open": "Abrir meu agente",
-    "source": "Ver definição compartilhada",
+    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "open": "Open my copy",
+    "source": "View shared agent",
     "revoked": "Confirme o acesso com o proprietário."
   },
   "page": {
@@ -88,6 +89,7 @@
     "access": "Acesso"
   },
   "row": {
+    "copy": "Copy",
     "you": "Você",
     "archived": "Arquivado",
     "needs_runtime": "Precisa de um runtime",
@@ -297,6 +299,7 @@
     "discard_confirm": "Descartar alterações"
   },
   "creation_studio": {
+    "duplicate_runtime_notice": "O runtime original está indisponível, então esta cópia executa em outro. Modelo, nível de raciocínio e velocidade foram limpos porque se aplicam apenas ao runtime em que foram escolhidos.",
     "title": "Criar um agente",
     "squad_title": "Criar um agente para este squad",
     "duplicate_title": "Duplicar {{name}}",
@@ -446,6 +449,7 @@
     }
   },
   "create_dialog": {
+    "duplicate_name_suffix": " (Cópia)",
     "name_label": "Nome",
     "name_placeholder": "ex.: Agente de pesquisa profunda",
     "description_label": "Descrição",
