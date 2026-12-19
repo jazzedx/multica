@@ -392,8 +392,6 @@
   "viz_overview": "全貌",
   "viz_mission_hint": "点击任务查看前后依赖，拖动下方滑块预演计划",
   "viz_task_links": "关联任务",
-  "viz_interactive": "互动图谱",
-  "viz_detailed": "详细回放",
   "viz_refresh": "刷新记录",
   "viz_replay": "事件回放",
   "viz_activity": "协作记录",

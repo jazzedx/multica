@@ -392,8 +392,6 @@
   "viz_overview": "全体",
   "viz_mission_hint": "タスクを選択して関連を表示、スライダーで計画を確認",
   "viz_task_links": "関連タスク",
-  "viz_interactive": "対話マップ",
-  "viz_detailed": "詳細リプレイ",
   "viz_refresh": "履歴を更新",
   "viz_replay": "イベント再生",
   "viz_activity": "アクティビティ",

@@ -392,8 +392,6 @@
   "viz_overview": "Overview",
   "viz_mission_hint": "Select a task to trace links or scrub through the plan",
   "viz_task_links": "Related tasks",
-  "viz_interactive": "Interactive map",
-  "viz_detailed": "Detailed replay",
   "viz_refresh": "Refresh records",
   "viz_replay": "Event replay",
   "viz_activity": "Activity",

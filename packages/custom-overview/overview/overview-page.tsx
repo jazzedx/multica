@@ -24,7 +24,7 @@ import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
 import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
 import { buildWorkspaceOverview } from "./model";
-import { ArtifactBoard } from "./artifact-board";
+import { CollaborationBoard } from "./collaboration-board";
 import { MissionControl } from "./mission-control";
 import { OverviewDashboard } from "./overview-dashboard";
 import { UsageBoard } from "./usage-board";
@@ -95,7 +95,7 @@ export function OverviewPage() {
     { key: "usage", label: t(($) => $.board_tab_usage), icon: Coins },
     { key: "missions", label: t(($) => $.view_missions), icon: Workflow },
   ];
-  const htmlBoard = view === "agents" || view === "squads" || view === "tasks";
+  const collabBoard = view === "agents" || view === "squads" || view === "tasks";
   const needsGraph = view === "overview" || view === "missions";
   const needsSquads = needsGraph || view === "usage";
   const issuesQuery = useQuery({ ...workspaceOverviewIssuesOptions(wsId), enabled: !!wsId && needsGraph });
@@ -147,7 +147,7 @@ export function OverviewPage() {
           </h1>
         </div>
         <div className="flex shrink-0 items-center gap-3">
-          {htmlBoard && (
+          {collabBoard && (
             <SegmentedToggle
               size="board"
               aria-label={t(($) => $.scope_switcher)}
@@ -164,21 +164,20 @@ export function OverviewPage() {
       </PageHeader>
       <PageIntro feature={overviewBoardFeature(view === "overview" ? null : view)} />
 
-      <div className={cn("min-h-0 flex-1 bg-page-canvas", htmlBoard ? "overflow-hidden" : "overflow-y-auto")}>
-          {htmlBoard ? (
+      <div className={cn("min-h-0 flex-1 bg-page-canvas", collabBoard ? "overflow-hidden" : "overflow-y-auto")}>
+          {collabBoard ? (
             <div className={cn("flex h-full min-h-0 flex-col py-3", PAGE_GUTTER)}>
               {view === "agents" ? (
-                <ArtifactBoard view="agents" src={`/boards/agent-relations?full=1&${scopeParam}`} title={t(($) => $.board_tab_agents)} />
+                <CollaborationBoard view="agents" src={`/boards/agent-relations?${scopeParam}`} />
               ) : view === "squads" ? (
-                <ArtifactBoard
+                <CollaborationBoard
                   view="squads"
                   focusedSquad={focusedSquad ?? undefined}
-                  src={`/boards/squad-roundtable?full=1&${scopeParam}${squadParam}`}
-                  title={t(($) => $.board_tab_squads)}
+                  src={`/boards/squad-roundtable?${scopeParam}${squadParam}`}
                   emptyMessage={focusedSquad ? t(($) => $.graph_squad_unavailable) : undefined}
                 />
               ) : (
-                <ArtifactBoard view="tasks" src={`/boards/task-river?full=1&${scopeParam}`} title={t(($) => $.board_tab_tasks)} />
+                <CollaborationBoard view="tasks" src={`/boards/task-river?${scopeParam}`} />
               )}
             </div>
           ) : (

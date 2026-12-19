@@ -162,8 +162,8 @@ export function issueRunsOptions(issueId: string) {
 export { useTaskMessages as useStageMessages } from "@multica/core/chat/queries";
 export { taskContextReceiptOptions as stageReceiptOptions } from "@multica/core/agents/queries";
 
-// Both representations are private to the current viewer. Keep credentials out of
-// frame URLs, query keys and rendered documents.
+// The graph is private to the current viewer. Keep credentials out of
+// request URLs and query keys.
 export function graphOptions(wsId: string, viewer: string, src: string) {
   return queryOptions({
     queryKey: ["workspaces", wsId, "overview-graph", viewer, src],
@@ -192,28 +192,5 @@ async function fetchView(src: string, signal: AbortSignal) {
     redirect: "error",
     headers: token ? { Authorization: "Bearer " + token } : {},
     signal,
-  });
-}
-
-export function artifactOptions(wsId: string, viewer: string, src: string) {
-  return queryOptions({
-    queryKey: ["workspaces", wsId, "overview-artifact", viewer, src],
-    enabled: !!wsId && !!viewer,
-    gcTime: 0,
-    retry: false,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) => {
-      const response = await fetchView(src, signal);
-      const partial = Number(response.headers.get("x-board-warnings")) > 0;
-      if (response.status === 204) return { html: "", partial };
-      if (!response.ok || !response.headers.get("content-type")?.startsWith("text/html")) {
-        throw new Error("Board document unavailable");
-      }
-      const html = await response.text();
-      if (!html.includes('<script id="snapshot" type="application/json">')) {
-        throw new Error("Missing board data");
-      }
-      return { html, partial };
-    },
   });
 }

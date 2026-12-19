@@ -392,8 +392,6 @@
   "viz_overview": "Vue d’ensemble",
   "viz_mission_hint": "Sélectionnez une tâche ou faites défiler le plan",
   "viz_task_links": "Tâches liées",
-  "viz_interactive": "Carte interactive",
-  "viz_detailed": "Lecture détaillée",
   "viz_refresh": "Actualiser les données",
   "viz_replay": "Relecture des événements",
   "viz_activity": "Activité",

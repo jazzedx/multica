@@ -44,18 +44,22 @@ test("the run graph opens the selected squad and never silently switches to anot
     await page.getByRole("link", { name: "Run graph", exact: true }).click();
     const path = "/" + ws.slug + "/overview?board=squads&squad=";
     await expect(page).toHaveURL((url) => url.pathname + url.search === path + target);
-    const frame = page.locator('iframe[title="Squad activity"]');
     const panel = page.locator('[data-viz="squads"]');
     const chosen = panel.getByRole("button", { name: "Inspection team", exact: true });
     await expect(chosen).toHaveAttribute("aria-pressed", "true");
     await expect(panel.getByRole("button", { name: "Test leader", exact: true })).toBeVisible();
     await expect(panel.getByRole("slider")).toHaveCount(0);
-    await expect(frame).toHaveCount(0);
-    await page.getByRole("button", { name: "Detailed replay", exact: true }).click();
-    await expect(frame.contentFrame().locator("#pick b").first()).toHaveText("Inspection team");
-    await page.goto(path + "00000000-0000-4000-8000-000000000000");
+    const login = { Authorization: "Bearer " + api.getToken() };
+    const squadGraph = "/boards/squad-roundtable?ws=" + ws.id + "&format=graph&squad=";
+    const selected = await request.get(squadGraph + target, { headers: login });
+    expect(selected.status()).toBe(200);
+    const { teams }: { teams: { id: string }[] } = await selected.json();
+    expect(teams.map((team) => team.id)).toContain(target);
+    const unknown = "00000000-0000-4000-8000-000000000000";
+    expect((await request.get(squadGraph + unknown, { headers: login })).status()).toBe(204);
+    await page.goto(path + unknown);
     await expect(page.getByText("This squad is unavailable or you do not have access.")).toBeVisible();
-    await expect(frame).toHaveCount(0);
+    await expect(panel).toHaveCount(0);
   } finally {
     await db.end();
     await api.cleanup();
@@ -87,6 +91,13 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     const boardPath = "/" + a.slug + "/overview?board=tasks";
     const graph = "/boards/task-river?ws=" + a.id;
     const login = { Authorization: "Bearer " + first.getToken() };
+    // The graph JSON is what every board draws; read it directly for checks
+    // that would need hundreds of rows on screen.
+    const graphTasks = async (query: string) => {
+      const response = await request.get("/boards/task-river?" + query + "&format=graph", { headers: login });
+      expect(response.status()).toBe(200);
+      return ((await response.json()) as { tasks: { title: string; workspace?: string }[] }).tasks;
+    };
     await page.goto(boardPath);
     await expect(page.getByText("No activity to show in this view yet.", { exact: true })).toBeVisible({
       timeout: 15000,
@@ -96,14 +107,6 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
       second.seedTableIssues([{ title: "Beta item" }]),
     ]);
     expect(issues[0]!.number).toBe(other[0]!.number);
-    const frame = page.locator('iframe[title="Task timeline"]');
-    const contents = frame.contentFrame();
-    const snapshot = async () =>
-      JSON.parse((await contents.locator("#snapshot").textContent())!).issues as {
-        key: string;
-        n: number;
-        title: string;
-      }[];
     let offline = true;
     await page.route("**/boards/task-river?**", async (route) => {
       if (offline) {
@@ -114,14 +117,11 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     await page.reload();
     const alert = page.getByRole("alert").filter({ hasText: "Could not load collaboration activity" });
     await expect(alert).toBeVisible();
-    await expect(frame).toHaveCount(0);
     offline = false;
     await alert.getByRole("button", { name: "Try again" }).click();
     const timeline = page.locator('[data-viz="tasks"]');
     const search = timeline.getByRole("textbox", { name: "Search ID or title" });
-    const openDetail = page.getByRole("button", { name: "Detailed replay", exact: true });
     await expect(search).toBeVisible();
-    await expect(frame).toHaveCount(0);
     await search.fill("Alpha item 100");
     const item = timeline.getByRole("button", { name: / · Alpha item 100$/ });
     await expect(item).toBeVisible();
@@ -130,25 +130,24 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     await expect(timeline.getByRole("button", { name: "Back to timeline" })).toBeVisible();
     await timeline.getByRole("button", { name: "Back to timeline" }).click();
     await expect(search).toHaveValue("Alpha item 100");
-    await openDetail.click();
-    await expect(contents.locator("#tstage")).toBeVisible({ timeout: 20000 });
-    const rows = await snapshot();
+    const rows = await graphTasks("ws=" + a.id);
     expect(rows).toHaveLength(101);
     expect(rows.map((x) => x.title)).toContain("Alpha item 100");
     expect(rows.map((x) => x.title)).not.toContain("Beta item");
     const membership = await second.addMemberByEmail(email);
     await page.getByRole("button", { name: "All workspaces", exact: true }).click();
     await expect
-      .poll(async () => (await snapshot()).some((x) => x.title === "Beta item"), { timeout: 15000 })
+      .poll(async () => (await graphTasks("scope=global")).some((x) => x.title === "Beta item"), {
+        timeout: 15000,
+      })
       .toBe(true);
-    const all = await snapshot();
-    expect(new Set(all.map((x) => x.n)).size).toEqual(102);
-    expect(all.find((x) => x.title === "Alpha item 0")?.n).not.toBe(
-      all.find((x) => x.title === "Beta item")?.n,
-    );
-    await page.getByRole("button", { name: "Interactive map", exact: true }).click();
+    // Equal issue numbers in two workspaces stay two tasks, each with its own workspace.
+    const all = await graphTasks("scope=global");
+    expect(all).toHaveLength(102);
+    expect(all.find((x) => x.title === "Alpha item 0")?.workspace).toBe(a.id);
+    expect(all.find((x) => x.title === "Beta item")?.workspace).toBe(b.id);
     await search.fill("Beta item");
-    await timeline.getByRole("button", { name: / · Beta item$/ }).click();
+    await timeline.getByRole("button", { name: / · Beta item$/ }).click({ timeout: 15000 });
     await expect(timeline.getByRole("link", { name: /Beta item/ }).first()).toHaveAttribute(
       "href",
       new RegExp("^/" + b.slug + "/"),
@@ -158,18 +157,17 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     await search.fill("Beta item");
     await expect(timeline.getByText("No matching tasks")).toBeVisible();
     await expect(timeline.getByText("Beta item")).toHaveCount(0);
-    await openDetail.click();
-    await expect(contents.locator("#tstage")).toBeVisible({ timeout: 20000 });
-    expect((await snapshot()).map((x) => x.title)).not.toContain("Beta item");
+    expect((await graphTasks("scope=global")).map((x) => x.title)).not.toContain("Beta item");
     for (const slug of ["agent-relations", "squad-roundtable", "task-river"]) {
-      for (const suffix of ["", ".html"]) {
-        const response = await request.get("/boards/" + slug + suffix + "?ws=" + a.id);
+      for (const format of ["", "&format=graph"]) {
+        const response = await request.get("/boards/" + slug + "?ws=" + a.id + format);
         expect(response.status()).toBe(401);
-        expect(await response.text()).not.toContain("snapshot");
-        const data = await request.get("/boards/" + slug + suffix + "?ws=" + a.id + "&format=graph");
-        expect(data.status()).toBe(401);
-        expect(await data.text()).not.toContain("Alpha item");
+        expect(await response.text()).not.toContain("Alpha item");
       }
+      // The retired HTML documents are gone, even for a signed-in viewer.
+      const retired = await request.get("/boards/" + slug + ".html?ws=" + a.id, { headers: login });
+      expect(retired.status()).toBe(404);
+      expect(await retired.text()).not.toContain("Alpha item");
     }
     const privateGraph = await request.get(graph + "&format=graph", { headers: login });
     expect(privateGraph.status()).toBe(200);
@@ -181,13 +179,15 @@ test("collaboration diagrams stay with the viewer, page beyond 100 issues and ha
     const noAccess = await request.get("/boards/task-river?ws=" + b.id, { headers: login });
     expect(noAccess.ok()).toBe(false);
     expect(await noAccess.text()).not.toContain("Beta item");
+    // Without format=graph the route answers with the same graph JSON.
     const cookieView = await request.get(graph, { headers: { Cookie: "multica_auth=" + first.getToken() } });
     expect(cookieView.status()).toBe(200);
     expect(cookieView.headers()["cache-control"]).toContain("no-store");
-    const html = await cookieView.text();
-    expect(html).toContain("Alpha item 100");
-    expect(html).not.toContain("Beta item");
-    expect(html.includes(first.getToken()!)).toBe(false);
+    expect(cookieView.headers()["content-type"]).toContain("application/json");
+    const body = await cookieView.text();
+    expect(body).toContain("Alpha item 100");
+    expect(body).not.toContain("Beta item");
+    expect(body.includes(first.getToken()!)).toBe(false);
     expect(errors).toEqual([]);
   } finally {
     for (const user of [first, second]) {

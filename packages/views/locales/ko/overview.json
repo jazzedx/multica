@@ -392,8 +392,6 @@
   "viz_overview": "전체 보기",
   "viz_mission_hint": "작업을 눌러 연결을 보거나 슬라이더로 계획 확인",
   "viz_task_links": "관련 작업",
-  "viz_interactive": "대화형 지도",
-  "viz_detailed": "상세 재생",
   "viz_refresh": "기록 새로고침",
   "viz_replay": "이벤트 재생",
   "viz_activity": "활동",
