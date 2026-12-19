@@ -75,7 +75,7 @@ export function useValidateRelay(wsId: string) {
     const { data } = await query.refetch({ throwOnError: true });
     if (
       !data?.relays.some(
-        (relay) => relay.id === relayId && relay.status === "online",
+        (relay) => relay.id === relayId && relay.status === "online" && !relay.paused,
       )
     ) {
       throw new Error(t(($) => $.relays.choose));
@@ -95,7 +95,7 @@ export function RelayRouteName({
   const query = useQuery({ ...options, enabled: !!relayId && !!wsId });
   const relay = relayId && query.data?.relays?.find((r) => r.id === relayId);
   return relay
-    ? `${relay.name} · ${t(($) => $.relays[relay.status])}`
+    ? `${relay.name} · ${t(($) => $.relays[relay.paused ? "paused" : relay.status])}`
     : relayId || t(($) => $.relays.direct);
 }
 
@@ -174,8 +174,8 @@ export function RelayRouteField({
     },
     ...relays.map((r) => ({
       value: r.id,
-      label: `${r.name} · ${t(($) => $.relays[r.status])}`,
-      disabled: query.isError || r.status !== "online",
+      label: `${r.name} · ${t(($) => $.relays[r.paused ? "paused" : r.status])}`,
+      disabled: query.isError || r.status !== "online" || !!r.paused,
     })),
   ];
   if (relayId && !relays.some((r) => r.id === relayId)) {

@@ -6,7 +6,7 @@ FROM (SELECT id FROM workspace WHERE id = sqlc.arg(workspace_id)::uuid FOR KEY S
 RETURNING enrollment_expires_at;
 
 -- name: ListWorkspaceRelays :many
-SELECT id, name, platform, last_seen_at,
+SELECT id, name, platform, last_seen_at, paused,
     COALESCE(CASE WHEN runtime_report->>'session' = session_id::text THEN runtime_report->>'runtime' END, '')::text AS runtime,
     CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
          WHEN credential_hash IS NULL THEN 'pending'
@@ -39,12 +39,19 @@ UPDATE workspace_relay SET session_id = NULL WHERE id = $1 AND session_id = sqlc
 
 -- name: RevokeWorkspaceRelay :execrows
 UPDATE workspace_relay SET revoked_at = COALESCE(revoked_at, now()), enrollment_hash = NULL, enrollment_expires_at = NULL,
-    credential_hash = NULL, session_id = NULL WHERE id = $1 AND workspace_id = $2;
+    credential_hash = NULL, session_id = NULL, paused = false WHERE id = $1 AND workspace_id = $2;
+
+-- name: SetWorkspaceRelayPaused :execrows
+UPDATE workspace_relay SET paused = sqlc.arg(paused)::boolean
+WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id)
+    AND revoked_at IS NULL AND credential_hash IS NOT NULL;
 
 -- name: GetActiveWorkspaceRelaySession :one
 -- Use this workspace-scoped lookup again at dispatch time, including after a reconnect.
-SELECT session_id::uuid AS session_id FROM workspace_relay WHERE id = $1 AND workspace_id = $2
-    AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds';
+-- Only maintenance and already-issued invitations can use a paused station.
+SELECT session_id::uuid AS session_id FROM workspace_relay WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id)
+    AND (NOT paused OR sqlc.arg(allow_paused)::boolean) AND revoked_at IS NULL AND credential_hash IS NOT NULL
+    AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds';
 
 -- name: LockWorkspaceRelayForBinding :one
 SELECT id FROM workspace_relay WHERE id = $1 AND workspace_id = $2 AND revoked_at IS NULL FOR SHARE;

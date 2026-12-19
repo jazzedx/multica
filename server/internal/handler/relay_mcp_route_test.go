@@ -116,6 +116,37 @@ func testMCPRelayFallback(t *testing.T, primary, primaryHash, resource, bearer s
 			t.Fatalf("%s did not use the selected station's personal credentials: %d", tc.name, w.Code)
 		}
 	}
+	// Promoting the backup must re-check the target policy and must not
+	// move the original grant, even for a task issued before promotion.
+	views, err := testHandler.routingResources(ctx, parseUUID(testWorkspaceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var current routeSettings
+	for _, v := range views {
+		if v.Resource == resource {
+			current = v.routeSettings
+		}
+	}
+	promote := func(want int) {
+		t.Helper()
+		body := struct {
+			routeSettings
+			Promote string `json:"promote_id"`
+		}{current, backup}
+		req := withURLParam(newRequest("PUT", relayTestOrigin+"/", body), "id", testWorkspaceID)
+		req.TLS = httptest.NewRequest("GET", relayTestOrigin, nil).TLS
+		req.Header.Set("X-User-ID", testUserID)
+		rec := httptest.NewRecorder()
+		testHandler.RelayRouting(rec, req)
+		if rec.Code != want {
+			t.Fatalf("promote: got %d, want %d", rec.Code, want)
+		}
+	}
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+backup+`":[]}`)
+	promote(400)
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{}`)
+	promote(200)
 	service := onesService(primary, resource)
 	if err := store.BindToken(ctx, testUserID, service, "test-member", "fixture-secret", "bound-grant"); err != nil {
 		t.Fatal(err)
@@ -137,7 +168,7 @@ func testMCPRelayFallback(t *testing.T, primary, primaryHash, resource, bearer s
 	for _, route := range routes {
 		if route.Resource == resource && route.Kind == "mcp" {
 			found = true
-			if len(route.Health) != 2 || route.Health[0].ID != primary || route.Health[0].Status != "healthy" || route.Health[1].Status != "healthy" {
+			if route.Primary != backup || route.Bound != primary || route.LastUsed == nil || route.LastUsed.ID != primary || len(route.Health) != 2 || route.Health[1].ID != primary || route.Health[0].Status != "healthy" || route.Health[1].Status != "healthy" {
 				t.Fatalf("incomplete station health: %+v", route.Health)
 			}
 		}

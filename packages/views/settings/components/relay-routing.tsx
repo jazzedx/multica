@@ -28,6 +28,7 @@ import { SettingsCard, SettingsRow, SettingsSection } from "./settings-layout";
 
 type RelayProps = { wsId: string; relays: WorkspaceRelay[] };
 const maxBackups = 8;
+const available = (station?: WorkspaceRelay) => station?.status === "online" && !station.paused;
 
 export function RelayRoutingSection({ wsId, relays, siteId }: RelayProps & { siteId?: string }) {
   const { t } = useT("settings");
@@ -77,7 +78,7 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
   const stale = initial.revision !== route.revision || initial.relayId !== route.relayId;
   const choices = [...new Set([
     ...initial.fallbackIds,
-    ...relays.filter((station) => station.status === "online" && station.id !== initial.relayId)
+    ...relays.filter((station) => available(station) && station.id !== initial.relayId)
       .map((station) => station.id),
     ...selected,
   ])];
@@ -85,20 +86,52 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
   const needsCredential = route.kind === "server" && additions.length > 0;
   const canSave = !saving && !stale && selected.length <= maxBackups &&
     (additions.length > 0 || selected.length !== initial.fallbackIds.length) &&
-    additions.every((id) => byId.get(id)?.status === "online");
+    additions.every((id) => available(byId.get(id)));
   const switched = route.lastSwitch;
+  const lastUsed = route.lastUsed;
+  const eligible = (id: string) => route.fallbackIds.includes(id) && available(byId.get(id)) &&
+    !route.health.some((health) => health.relayId === id && health.status === "paused");
 
   function stationStatus(id: string) {
     const station = byId.get(id);
-    if (!station || station.status !== "online") return t(($) => $.relays[station?.status ?? "unknown"]);
     const health = route.health.find((status) => status.relayId === id);
+    const active = health && health.inFlight > 0 && t(($) => $.relays.active_requests, { value: health.inFlight });
+    if (station?.paused || health?.status === "paused") {
+      return [t(($) => $.relays.paused), active].filter(Boolean).join(" · ");
+    }
+    if (!station || station.status !== "online") return t(($) => $.relays[station?.status ?? "unknown"]);
     if (!health || health.status === "unknown") return t(($) => $.relays.unchecked);
     return [
       t(($) => $.relays[health.status]),
       health.latencyMs > 0 && `${Math.round(health.latencyMs)} ms`,
-      health.inFlight > 0 && t(($) => $.relays.active_requests, { value: health.inFlight }),
+      active,
       health.checkedAt && new Date(health.checkedAt).toLocaleTimeString(),
     ].filter(Boolean).join(" · ");
+  }
+
+  function errorMessage(err: unknown) {
+    const status = err instanceof ApiError ? err.status : 0;
+    if (status === 422) return t(($) => $.relays.verify_failed);
+    if (status === 409) return t(($) => $.relays.routing_changed);
+    if (status === 403) return t(($) => $.relays.manage_required);
+    if (status === 400) return t(($) => $.relays.backup_unavailable);
+    return t(($) => $.relays.save_error);
+  }
+
+  async function promote(id: string) {
+    if (saving || open || !eligible(id)) return;
+    setSaving(true);
+    try {
+      await updateRouting({
+        kind: route.kind, resourceId: route.resourceId, revision: route.revision,
+        relayId: route.relayId, fallbackIds: route.fallbackIds, promoteId: id,
+      });
+      toast.success(t(($) => $.relays.routing_saved, { name: label }));
+    } catch (err) {
+      toast.error(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -119,12 +152,7 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
       toast.success(t(($) => $.relays.routing_saved, { name: label }));
       setOpen(false);
     } catch (err) {
-      const status = err instanceof ApiError ? err.status : 0;
-      if (status === 422) setError(t(($) => $.relays.verify_failed));
-      else if (status === 409) setError(t(($) => $.relays.routing_changed));
-      else if (status === 403) setError(t(($) => $.relays.manage_required));
-      else if (status === 400) setError(t(($) => $.relays.backup_unavailable));
-      else setError(t(($) => $.relays.save_error));
+      setError(errorMessage(err));
     } finally {
       setSaving(false);
     }
@@ -140,10 +168,26 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
       </span>}
       description={
         <div className="break-words">
+          <p className="font-medium text-foreground">
+            {lastUsed ? t(($) => $.relays.last_used, {
+              name: stationName(lastUsed.relayId), time: new Date(lastUsed.at).toLocaleString(),
+            }) : t(($) => $.relays.no_usage)}
+          </p>
           {[route.relayId, ...route.fallbackIds].map((id) => (
-            <p key={id}>
-              {id === route.relayId ? t(($) => $.relays.primary) : t(($) => $.relays.backup)}
-              {" · "}{stationName(id)}{" · "}{stationStatus(id)}
+            <p key={id} className="flex flex-wrap items-center gap-x-2">
+              <span className="min-w-0">
+                {id === route.relayId ? t(($) => $.relays.primary) : t(($) => $.relays.backup)}
+                {" · "}{stationName(id)}{" · "}{stationStatus(id)}
+              </span>
+              {eligible(id) && (
+                <Button
+                  size="xs" variant="outline" disabled={saving}
+                  aria-label={`${t(($) => $.relays.promote)} · ${stationName(id)} · ${label}`}
+                  onClick={() => void promote(id)}
+                >
+                  {t(($) => $.relays.promote)}
+                </Button>
+              )}
             </p>
           ))}
           {switched && (
@@ -164,7 +208,7 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
         }
         setOpen(next);
       }}>
-        <DialogTrigger render={<Button size="sm" variant="outline" aria-label={`${t(($) => $.relays.configure)} · ${label}`} />}>
+        <DialogTrigger disabled={saving} render={<Button size="sm" variant="outline" aria-label={`${t(($) => $.relays.configure)} · ${label}`} />}>
           {t(($) => $.relays.configure)}
         </DialogTrigger>
         <DialogContent className="sm:max-w-md">
@@ -176,6 +220,11 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
             <p className="break-words">{t(($) => $.relays.primary)} · {stationName(initial.relayId)}</p>
             <fieldset className="space-y-2" disabled={saving || stale}>
               <legend className="mb-1 font-medium">{t(($) => $.relays.backups, { max: maxBackups })}</legend>
+              {initial.boundRelayId && initial.boundRelayId !== initial.relayId && (
+                <p className="break-words text-caption text-muted-foreground">
+                  {t(($) => $.relays.bound_hint, { name: stationName(initial.boundRelayId) })}
+                </p>
+              )}
               {choices.length === 0 && (
                 <p className="text-caption text-muted-foreground">{t(($) => $.relays.no_backup)}</p>
               )}
@@ -186,7 +235,7 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
                   <label key={id} className="flex items-center gap-2 py-1">
                     <Checkbox
                       checked={checked}
-                      disabled={saving || stale || (!checked && (selected.length >= maxBackups || station?.status !== "online"))}
+                      disabled={saving || stale || id === initial.boundRelayId || (!checked && (selected.length >= maxBackups || !available(station)))}
                       onCheckedChange={(on) => {
                         setError("");
                         setSelected(on ? [...selected, id] : selected.filter((other) => other !== id));
@@ -194,7 +243,7 @@ function RelayRouteRow({ route, relays, wsId }: RelayProps & { route: RelayRoute
                     />
                     <span className="break-all">{stationName(id)}</span>
                     <span className="text-caption text-muted-foreground">
-                      {t(($) => $.relays[station?.status ?? "unknown"])}
+                      {t(($) => $.relays[station?.paused ? "paused" : station?.status ?? "unknown"])}
                     </span>
                   </label>
                 );

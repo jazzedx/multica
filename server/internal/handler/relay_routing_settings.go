@@ -27,6 +27,8 @@ type routeView struct {
 	Name       string        `json:"name"`
 	AuthType   string        `json:"auth_type,omitempty"`
 	Health     []relayHealth `json:"health"`
+	Bound      string        `json:"bound_relay_id,omitempty"`
+	LastUsed   *relayUse     `json:"last_used,omitempty"`
 	LastSwitch *relaySwitch  `json:"last_switch,omitempty"`
 }
 
@@ -37,19 +39,35 @@ func (h *Handler) routingResources(ctx context.Context, ws pgtype.UUID) ([]route
 	if err != nil {
 		return nil, err
 	}
-	online := make(map[string]bool, len(stations))
+	unavailable := make(map[string]string, len(stations))
 	for _, s := range stations {
-		online[s.ID.String()] = s.Status == "online"
+		if s.Paused {
+			unavailable[s.ID.String()] = "paused"
+		} else if s.Status != "online" {
+			unavailable[s.ID.String()] = "offline"
+		}
 	}
 	out := []routeView{}
-	add := func(kind, id, name, auth string, primary pgtype.UUID, backups []pgtype.UUID, updated time.Time) {
+	add := func(kind, id, name, auth string, primary pgtype.UUID, backups []pgtype.UUID, preferred pgtype.UUID, updated time.Time) {
 		route := relayRoute{Workspace: ws.String(), Kind: kind, Resource: id, Primary: primary.String(), UpdatedAt: updated}
 		ids := []string{route.Primary}
 		for _, b := range backups {
 			ids = append(ids, b.String())
 		}
-		health, last := h.relayMonitor.snapshot(route, ids, online)
-		out = append(out, routeView{routeSettings: routeSettings{Kind: kind, Resource: id, Primary: route.Primary, Revision: updated.UTC().Format(time.RFC3339Nano), Fallbacks: ids[1:]}, Name: name, AuthType: auth, Health: health, LastSwitch: last})
+		// A preferred station changes selection order, never where secrets
+		// are bound. Present the displaced station in the backup list.
+		var bound string
+		if preferred.Valid {
+			if i := slices.Index(ids, preferred.String()); i > 0 {
+				bound = ids[0]
+				ids[0], ids[i] = ids[i], ids[0]
+			}
+		}
+		health, last, used := h.relayMonitor.snapshot(route, ids, unavailable)
+		out = append(out, routeView{
+			routeSettings: routeSettings{Kind: kind, Resource: id, Primary: ids[0], Revision: updated.UTC().Format(time.RFC3339Nano), Fallbacks: ids[1:]},
+			Name:          name, AuthType: auth, Bound: bound, Health: health, LastSwitch: last, LastUsed: used,
+		})
 	}
 	hosts, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, ws)
 	if err != nil {
@@ -57,7 +75,7 @@ func (h *Handler) routingResources(ctx context.Context, ws pgtype.UUID) ([]route
 	}
 	for _, v := range hosts {
 		if v.RelayID.Valid && (v.AuthMode == "personal" || (v.Provider == "gitlab" && v.BoardTokenEncrypted != "")) {
-			add("vcs", v.ID.String(), v.InstanceUrl, "", v.RelayID, v.RelayFallbackIds, v.UpdatedAt.Time)
+			add("vcs", v.ID.String(), v.InstanceUrl, "", v.RelayID, v.RelayFallbackIds, v.PreferredRelayID, v.UpdatedAt.Time)
 		}
 	}
 	tools, err := h.Queries.ListWorkspaceMcpServers(ctx, ws)
@@ -66,10 +84,10 @@ func (h *Handler) routingResources(ctx context.Context, ws pgtype.UUID) ([]route
 	}
 	for _, m := range tools {
 		if m.RelayID.Valid && m.PersonalAuth {
-			add("mcp", m.ID.String(), m.Name, "", m.RelayID, m.RelayFallbackIds, m.UpdatedAt.Time)
+			add("mcp", m.ID.String(), m.Name, "", m.RelayID, m.RelayFallbackIds, m.PreferredRelayID, m.UpdatedAt.Time)
 		}
 	}
-	rows, err := h.DB.Query(ctx, `SELECT id::text,target->>'name',target->>'auth_type',relay_id,relay_fallback_ids,updated_at
+	rows, err := h.DB.Query(ctx, `SELECT id::text,target->>'name',target->>'auth_type',relay_id,relay_fallback_ids,preferred_relay_id,updated_at
  FROM workspace_server WHERE workspace_id=$1 AND relay_id IS NOT NULL AND target->>'protocol' IN ('ssh','sftp')
  AND coalesce(target->>'host_fingerprint','') <> '' ORDER BY target->>'name',id`, ws)
 	if err != nil {
@@ -78,13 +96,13 @@ func (h *Handler) routingResources(ctx context.Context, ws pgtype.UUID) ([]route
 	defer rows.Close()
 	for rows.Next() {
 		var id, name, auth string
-		var primary pgtype.UUID
+		var primary, preferred pgtype.UUID
 		var backups []pgtype.UUID
 		var updated time.Time
-		if err := rows.Scan(&id, &name, &auth, &primary, &backups, &updated); err != nil {
+		if err := rows.Scan(&id, &name, &auth, &primary, &backups, &preferred, &updated); err != nil {
 			return nil, err
 		}
-		add("server", id, name, auth, primary, backups, updated)
+		add("server", id, name, auth, primary, backups, preferred, updated)
 	}
 	return out, rows.Err()
 }
@@ -111,6 +129,7 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		routeSettings
 		Credential string `json:"server_credential"`
+		Promote    string `json:"promote_id"`
 	}
 	if !decodeServer(w, r, &in) {
 		return
@@ -133,20 +152,43 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 		writeError(w, 409, "reload changed resource")
 		return
 	}
+	bound := current.Primary
+	if current.Bound != "" {
+		bound = current.Bound
+		if !slices.Contains(in.Fallbacks, bound) {
+			writeError(w, 400, "restore the bound station before removing it")
+			return
+		}
+	}
 	ids := make([]pgtype.UUID, 0, len(in.Fallbacks))
 	var added []pgtype.UUID
-	for _, raw := range in.Fallbacks {
+	for pos, raw := range in.Fallbacks {
 		id, ok := parseUUIDOrBadRequest(w, raw, "fallback_id")
 		if !ok {
 			return
 		}
-		if id.String() != raw || raw == in.Primary || slices.Contains(ids, id) {
+		if id.String() != raw || raw == in.Primary || slices.Contains(in.Fallbacks[:pos], raw) {
 			writeError(w, 400, "invalid backup relay")
 			return
 		}
-		ids = append(ids, id)
 		if !slices.Contains(current.Fallbacks, raw) {
 			added = append(added, id)
+		}
+		// Convert display order back to the original credential binding.
+		if raw == current.Bound {
+			id = parseUUID(current.Primary)
+		}
+		ids = append(ids, id)
+	}
+	var promote pgtype.UUID
+	if in.Promote != "" {
+		if in.Credential != "" || !slices.Equal(current.Fallbacks, in.Fallbacks) || !slices.Contains(current.Fallbacks, in.Promote) {
+			writeError(w, 400, "only a configured backup can become primary")
+			return
+		}
+		promote, ok = parseUUIDOrBadRequest(w, in.Promote, "promote_id")
+		if !ok {
+			return
 		}
 	}
 	// Validate before testing a server. No credential may be sent to a station
@@ -158,7 +200,11 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	updated, _ := time.Parse(time.RFC3339Nano, current.Revision)
-	args := []any{ws, resource, current.Primary, updated, ids}
+	args := []any{ws, resource, bound, updated, ids}
+	checkTargets := added
+	if promote.Valid && in.Promote != bound {
+		checkTargets = []pgtype.UUID{promote}
+	}
 	set := "relay_fallback_ids=$5,updated_at=clock_timestamp()"
 	switch in.Kind {
 	case "mcp":
@@ -167,14 +213,14 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 409, "reload changed resource")
 			return
 		}
-		if len(added) > 0 {
+		if len(checkTargets) > 0 {
 			config, e := h.storedWorkspaceMcpConfig(server)
 			req, reqErr := relayMCPRequest(config, in.Resource, true)
 			if e != nil || reqErr != nil || !server.PersonalAuth {
 				writeError(w, 400, "invalid tool binding")
 				return
 			}
-			for _, id := range added {
+			for _, id := range checkTargets {
 				if !h.relayPersonalAllowed(id.String(), req.Target, req.Adapter) {
 					writeError(w, 400, "target not permitted on relay")
 					return
@@ -187,7 +233,7 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 409, "reload changed resource")
 			return
 		}
-		for _, id := range added {
+		for _, id := range checkTargets {
 			if !(host.Provider == "gitlab" && host.BoardTokenEncrypted != "") && !h.relayGitTokenAllowed(id.String(), host.Provider, host.InstanceUrl) {
 				writeError(w, 400, "target not permitted on relay")
 				return
@@ -198,8 +244,10 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		set += ",credential=$6"
-		args = append(args, sealed)
+		if !promote.Valid {
+			set += ",credential=$6"
+			args = append(args, sealed)
+		}
 	}
 	tx, err := h.TxStarter.Begin(ctx)
 	if err != nil {
@@ -208,28 +256,51 @@ func (h *Handler) RelayRouting(w http.ResponseWriter, r *http.Request) {
 	}
 	defer tx.Rollback(ctx)
 	q := h.Queries.WithTx(tx)
-	if len(added) > 0 && !checkRelayBinding(w, ctx, q, ws, parseUUID(current.Primary)) {
+	if (len(added) > 0 || promote.Valid) && !checkRelayBinding(w, ctx, q, ws, parseUUID(bound)) {
 		return
+	}
+	if promote.Valid {
+		// The lock serializes promotion against pause and revocation.
+		if in.Promote != bound && !checkRelayBinding(w, ctx, q, ws, promote) {
+			return
+		}
+		if _, err := q.GetActiveWorkspaceRelaySession(ctx, db.GetActiveWorkspaceRelaySessionParams{WorkspaceID: ws, ID: promote}); err != nil {
+			writeError(w, 400, "backup relay unavailable")
+			return
+		}
+		if in.Promote == bound {
+			promote = pgtype.UUID{}
+		}
+		set = "preferred_relay_id=$5,updated_at=clock_timestamp()"
+		args[4] = promote
 	}
 	for _, id := range added {
 		if !checkRelayBinding(w, ctx, q, ws, id) {
 			return
 		}
+		if _, err := q.GetActiveWorkspaceRelaySession(ctx, db.GetActiveWorkspaceRelaySessionParams{WorkspaceID: ws, ID: id}); err != nil {
+			writeError(w, 400, "backup relay unavailable")
+			return
+		}
 	}
-	result, err := tx.Exec(ctx, "UPDATE "+relayTable(in.Kind)+" SET "+set+" WHERE workspace_id=$1 AND id=$2 AND relay_id=$3 AND updated_at=$4", args...)
-	if err != nil {
-		writeError(w, 503, "relay update failed")
+	var changed time.Time
+	err = tx.QueryRow(ctx, "UPDATE "+relayTable(in.Kind)+" SET "+set+" WHERE workspace_id=$1 AND id=$2 AND relay_id=$3 AND updated_at=$4 RETURNING updated_at", args...).Scan(&changed)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeError(w, 409, "reload changed resource")
 		return
 	}
-	if result.RowsAffected() != 1 {
-		writeError(w, 409, "reload changed resource")
+	if err != nil {
+		writeError(w, 503, "relay update failed")
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
 		writeError(w, 503, "relay update failed")
 		return
 	}
-	slog.InfoContext(ctx, "workspace relay routing changed", "workspace_id", wsID, "kind", in.Kind, "resource_id", in.Resource, "user_id", requestUserID(r), "fallback_ids", in.Fallbacks)
+	if in.Promote != "" {
+		h.relayMonitor.promoted(relayRoute{Workspace: wsID, Kind: in.Kind, Resource: in.Resource, UpdatedAt: updated}, changed)
+	}
+	slog.InfoContext(ctx, "workspace relay routing changed", "promote_id", in.Promote, "workspace_id", wsID, "kind", in.Kind, "resource_id", in.Resource, "user_id", requestUserID(r), "fallback_ids", in.Fallbacks)
 	writeJSON(w, 200, map[string]bool{"ok": true})
 }
 
@@ -265,6 +336,11 @@ func (h *Handler) authorizeServerRoute(w http.ResponseWriter, r *http.Request, w
 			writeError(w, 422, "server verification failed")
 			return nil, false
 		}
+	}
+	// Reordering priority within the same verified set does not change
+	// the authenticated data. Keep the original sealed value intact.
+	if slices.Equal(s.fallbacks, ids) {
+		return s.cipher, true
 	}
 	s.fallbacks = ids
 	data, err := h.VCSSecretBox.SealWithAAD([]byte(secret), s.aad())

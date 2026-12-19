@@ -406,7 +406,7 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 			SELECT live.id,$2,$3,$4,$5 FROM live WHERE `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID).Scan(&s.UpdatedAt)
 	} else {
 		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
-			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
+			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',preferred_relay_id=NULL,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
 			WHERE workspace_id=$1 AND id=$2 AND updated_at=$6 AND `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID, s.UpdatedAt).Scan(&s.UpdatedAt)
 	}
 	if errors.Is(e, pgx.ErrNoRows) {

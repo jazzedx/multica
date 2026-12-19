@@ -4,16 +4,18 @@ import { useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { ApiError, errorCode, type api } from "@multica/core/api";
-import { RelayInUseSchema, type WorkspaceRelay } from "@multica/core/workspace";
+import { RelayInUseSchema, type RelayRoute, type WorkspaceRelay } from "@multica/core/workspace";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   workspaceMcpServersOptions,
+  workspaceRelayRoutingOptions,
   workspaceRelaysOptions,
 } from "@multica/core/workspace/queries";
 import {
   useDeleteWorkspaceRelay,
   useRegisterWorkspaceRelay,
   useRevokeWorkspaceRelay,
+  useSetWorkspaceRelayPaused,
   useUpgradeWorkspaceRelay,
 } from "@multica/core/workspace/mutations";
 import { useServers } from "@multica/core/resources";
@@ -159,9 +161,10 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                 .filter(Boolean)
                 .join(" · ")}
             >
-              <Badge variant="secondary">
-                {t(($) => $.relays[site.status])}
-              </Badge>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                <Badge variant="secondary">{t(($) => $.relays[site.status])}</Badge>
+                <RelayPause wsId={wsId} site={site} />
+              </div>
             </SettingsRow>
             {(site.status === "online" || site.status === "offline") && (
               <div className="space-y-1 px-4 py-3.5">
@@ -176,11 +179,6 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
             )}
           </SettingsCard>
           <LinkedServices wsId={wsId} relayId={site.id} canManage={canManage} />
-          {canManage && (
-            <Button variant="destructive" onClick={() => ask(site)}>
-              {t(($) => site.status === "revoked" ? $.relays.delete_record : $.relays.revoke)}
-            </Button>
-          )}
         </>
       ) : (
         canManage && (
@@ -200,19 +198,22 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
                     {(r.status === "online" || r.status === "offline") && <RelayUpgrade wsId={wsId} site={r} canManage={canManage} />}
                   </div>}
                 >
-                  <SettingsCopyButton value={r.id} label={t(($) => $.relays.copy_relay_id, { name: r.name })} />
-                  <AppLink
-                    className={buttonVariants({ size: "sm", variant: "outline" })}
-                    aria-label={`${t(($) => $.relays.details)} · ${r.name}`}
-                    href={settingsHref(nav.pathname, nav.searchParams, "relays", { relay: r.id })}
-                  >
-                    {t(($) => $.relays.details)}
-                  </AppLink>
-                  {canManage && r.status === "revoked" && (
-                    <Button size="sm" variant="destructive" onClick={() => ask(r)}>
-                      {t(($) => $.relays.delete_record)}
-                    </Button>
-                  )}
+                  <div className="flex flex-wrap items-center justify-end gap-2">
+                    <SettingsCopyButton value={r.id} label={t(($) => $.relays.copy_relay_id, { name: r.name })} />
+                    <RelayPause wsId={wsId} site={r} />
+                    <AppLink
+                      className={buttonVariants({ size: "sm", variant: "outline" })}
+                      aria-label={`${t(($) => $.relays.details)} · ${r.name}`}
+                      href={settingsHref(nav.pathname, nav.searchParams, "relays", { relay: r.id })}
+                    >
+                      {t(($) => $.relays.details)}
+                    </AppLink>
+                    {canManage && r.status === "revoked" && (
+                      <Button size="sm" variant="destructive" onClick={() => ask(r)}>
+                        {t(($) => $.relays.delete_record)}
+                      </Button>
+                    )}
+                  </div>
                 </SettingsRow>
               ))}
             </SettingsCard>
@@ -221,6 +222,11 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
       )}
       {canManage && relays.length > 0 && (
         <RelayRoutingSection wsId={wsId} relays={relays} siteId={site?.id} />
+      )}
+      {canManage && site && (
+        <Button variant="destructive" onClick={() => ask(site)}>
+          {t(($) => site.status === "revoked" ? $.relays.delete_record : $.relays.revoke)}
+        </Button>
       )}
       {canManage && (
         <AlertDialog open={Boolean(confirm)} onOpenChange={(open) => { if (!open && !busy) setConfirm(null); }}>
@@ -245,6 +251,54 @@ function WorkspaceRelays({ wsId }: { wsId: string }) {
         <RegisterDialog wsId={wsId} onClose={() => setRegister(false)} />
       )}
     </SettingsTab>
+  );
+}
+
+function RelayPause({ wsId, site }: { wsId: string; site: WorkspaceRelay }) {
+  const { t } = useT("settings");
+  const update = useSetWorkspaceRelayPaused(wsId);
+  const [confirm, setConfirm] = useState(false);
+  if (site.status !== "online" && site.status !== "offline") return null;
+  const label = t(($) => site.paused ? $.relays.resume : $.relays.pause);
+  async function setPaused(paused: boolean) {
+    if (update.isPending) return;
+    try {
+      await update.mutateAsync({ id: site.id, paused });
+      setConfirm(false);
+    } catch (ex) {
+      setConfirm(false);
+      toast.error(t(($) => ex instanceof ApiError && ex.status === 403
+        ? $.relays.manage_required : $.relays.save_error));
+    }
+  }
+  return (
+    <>
+      {site.paused && <Badge variant="secondary">{t(($) => $.relays.paused)}</Badge>}
+      <Button
+        size="sm" variant="outline"
+        aria-label={`${label} · ${site.name}`}
+        disabled={update.isPending}
+        onClick={() => site.paused ? void setPaused(false) : setConfirm(true)}
+      >
+        {label}
+      </Button>
+      <AlertDialog open={confirm && !site.paused} onOpenChange={(open) => {
+        if (!update.isPending) setConfirm(open);
+      }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-words">{t(($) => $.relays.pause_title, { name: site.name })}</AlertDialogTitle>
+            <AlertDialogDescription>{t(($) => $.relays.pause_hint)}</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={update.isPending}>{t(($) => $.poisson.cancel)}</AlertDialogCancel>
+            <Button disabled={update.isPending} aria-busy={update.isPending} onClick={() => void setPaused(true)}>
+              {t(($) => $.relays.pause)}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+    </>
   );
 }
 
@@ -492,9 +546,14 @@ function LinkedServices({ wsId, relayId, canManage }: { wsId: string; relayId: s
   const git = useQuery(vcsConnectionsOptions(wsId));
   const mcp = useQuery(workspaceMcpServersOptions(wsId));
   const servers = useServers(wsId);
+  // Credential bindings stay on the original station after a promotion.
+  const routing = useQuery(workspaceRelayRoutingOptions(wsId));
+  const linked = (kind: RelayRoute["kind"], id: string) => routing.data?.resources.some(
+    (r) => r.kind === kind && r.resourceId === id && (r.relayId === relayId || r.fallbackIds.includes(relayId)),
+  );
   const rows = [
     ...(git.data?.connections ?? [])
-      .filter((c) => c.relay_id === relayId)
+      .filter((c) => c.relay_id === relayId || linked("vcs", c.id))
       .map((c) => ({
         tab: "code",
         id: c.id,
@@ -507,7 +566,7 @@ function LinkedServices({ wsId, relayId, canManage }: { wsId: string; relayId: s
               : t(($) => $.relays.fixed),
       })),
     ...(mcp.data ?? [])
-      .filter((s) => s.relay_id === relayId)
+      .filter((s) => s.relay_id === relayId || linked("mcp", s.id))
       .map((s) => ({
         tab: "mcp",
         id: s.id,
@@ -517,7 +576,7 @@ function LinkedServices({ wsId, relayId, canManage }: { wsId: string; relayId: s
           : t(($) => $.relays.service_identity),
       })),
     ...(servers.data ?? [])
-      .filter((server) => server.relay_id === relayId)
+      .filter((server) => server.relay_id === relayId || linked("server", server.id))
       .map((server) => ({
         tab: "servers",
         id: server.id,
@@ -552,7 +611,7 @@ function LinkedServices({ wsId, relayId, canManage }: { wsId: string; relayId: s
         {!rows.length &&
           git.isSuccess &&
           mcp.isSuccess &&
-          servers.isSuccess && (
+          servers.isSuccess && routing.isSuccess && (
             <p className="p-4 text-body text-muted-foreground">
               {t(($) => $.relays.none)}
             </p>

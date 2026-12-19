@@ -78,7 +78,7 @@ func TestWorkspaceRelayDispatch(t *testing.T) {
 		resp *http.Response
 		err  error
 	}
-	start := func(ctx context.Context, body io.ReadCloser) (chan outcome, *websocket.Conn) {
+	exchange := func(ctx context.Context, req wire.Request, body io.ReadCloser, afterInvite func()) (chan outcome, *websocket.Conn) {
 		t.Helper()
 		out := make(chan outcome, 1)
 		go func() {
@@ -91,6 +91,9 @@ func TestWorkspaceRelayDispatch(t *testing.T) {
 		}
 		if invoke.Type != "invoke" || invoke.ResourceID != req.ResourceID || invoke.Kind != req.Kind || invoke.Operation != req.Operation {
 			t.Fatal("invalid control message")
+		}
+		if afterInvite != nil {
+			afterInvite()
 		}
 		path := "/api/relay/calls/" + invoke.ID
 		dial(path, other, 404)
@@ -115,8 +118,15 @@ func TestWorkspaceRelayDispatch(t *testing.T) {
 			return outcome{}
 		}
 	}
+	// Pause between the invitation and its authenticated data connection.
+	// This transfer must complete, while a new dispatch cannot use the station.
 	payload := bytes.Repeat([]byte("a"), wire.MaxFrameBytes+13)
-	out, c := start(t.Context(), io.NopCloser(bytes.NewReader(payload)))
+	out, c := exchange(t.Context(), req, io.NopCloser(bytes.NewReader(payload)), func() {
+		f.Exec(t, "UPDATE workspace_relay SET paused=true WHERE id=$1", id)
+	})
+	if _, err := h.RelaySessions.Dispatch(t.Context(), testWorkspaceID, id, req, nil); !errors.Is(err, relay.ErrOffline) {
+		t.Fatalf("paused station accepted new work: %v", err)
+	}
 	if err := c.WriteJSON(wire.Response{Type: "response", Status: 201, ContentType: "application/json"}); err != nil {
 		t.Fatal(err)
 	}
@@ -144,6 +154,23 @@ func TestWorkspaceRelayDispatch(t *testing.T) {
 		t.Fatalf("response body: %v", err)
 	}
 	c.Close()
+	// An administrator can still perform station maintenance while paused.
+	upgrade := wire.Request{Kind: "station", Operation: "upgrade", ResourceID: id, Target: "linux/amd64", ContentLength: 1, ReleaseSHA256: sha256Hex([]byte("a")), Auth: wire.Auth{Mode: "fixed"}}
+	maintenance, socket := exchange(t.Context(), upgrade, io.NopCloser(strings.NewReader("a")), nil)
+	if err := socket.WriteJSON(wire.Response{Type: "response", Status: 200}); err != nil {
+		t.Fatal(err)
+	}
+	installed := receive(maintenance)
+	if installed.err != nil || installed.resp.StatusCode != 200 {
+		t.Fatal("maintenance failed", installed.err)
+	}
+	installed.resp.Body.Close()
+	socket.Close()
+	f.Exec(t, "UPDATE workspace_relay SET paused=false WHERE id=$1", id)
+	start := func(ctx context.Context, body io.ReadCloser) (chan outcome, *websocket.Conn) {
+		t.Helper()
+		return exchange(ctx, req, body, nil)
+	}
 	// A stalled upload does not block a second call. Client cancellation releases both its socket and pipe.
 	cancelCtx, cancel := context.WithCancel(t.Context())
 	defer cancel()

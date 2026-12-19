@@ -120,6 +120,14 @@ export function useRegisterWorkspaceRelay(wsId: string) {
   }, [client, wsId]);
 }
 
+export function useSetWorkspaceRelayPaused(wsId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, paused }: { id: string; paused: boolean }) => api.setWorkspaceRelayPaused(wsId, id, paused),
+    onSettled: () => client.invalidateQueries({ queryKey: workspaceKeys.relays(wsId) }),
+  });
+}
+
 export function useRevokeWorkspaceRelay(wsId: string) {
   const client = useQueryClient();
   return useMutation({

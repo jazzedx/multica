@@ -2656,6 +2656,7 @@ type VcsConnection struct {
 	BoardTokenEncrypted    string             `json:"board_token_encrypted"`
 	BoardAccountLogin      string             `json:"board_account_login"`
 	RelayFallbackIds       []pgtype.UUID      `json:"relay_fallback_ids"`
+	PreferredRelayID       pgtype.UUID        `json:"preferred_relay_id"`
 }
 
 type VcsPullRequest struct {
@@ -2863,6 +2864,7 @@ type WorkspaceMcpServer struct {
 	RelayID          pgtype.UUID   `json:"relay_id"`
 	PersonalAuth     bool          `json:"personal_auth"`
 	RelayFallbackIds []pgtype.UUID `json:"relay_fallback_ids"`
+	PreferredRelayID pgtype.UUID   `json:"preferred_relay_id"`
 }
 
 type WorkspaceObjectPurge struct {
@@ -2888,6 +2890,7 @@ type WorkspaceRelay struct {
 	LastSeenAt          pgtype.Timestamptz `json:"last_seen_at"`
 	RevokedAt           pgtype.Timestamptz `json:"revoked_at"`
 	RuntimeReport       []byte             `json:"runtime_report"`
+	Paused              bool               `json:"paused"`
 }
 
 type WorkspaceServer struct {
@@ -2900,6 +2903,7 @@ type WorkspaceServer struct {
 	NextSampleAt     pgtype.Timestamptz `json:"next_sample_at"`
 	RelayID          pgtype.UUID        `json:"relay_id"`
 	RelayFallbackIds []pgtype.UUID      `json:"relay_fallback_ids"`
+	PreferredRelayID pgtype.UUID        `json:"preferred_relay_id"`
 }
 
 type WorkspaceServiceAccount struct {

@@ -111,7 +111,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 				t.Fatal("unexpected relay ID")
 			}
 			if row["status"] == want {
-				fields := 5
+				fields := 6
 				if want == "online" || want == "offline" {
 					fields++
 					if row["upgrade"] == nil {
@@ -130,7 +130,9 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 		}
 	}
 	record := path + "/" + id + "/record"
+	pause := path + "/" + id + "/pause"
 	checkStatus("pending")
+	call(s, "PUT", pause, testToken, `{"paused":true}`, 404)
 	if got := call(s, "DELETE", record, testToken, "", 409)["code"]; got != "relay_not_revoked" {
 		t.Fatalf("pending relay delete code = %v", got)
 	}
@@ -215,6 +217,22 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	checkHash("credential_hash", token)
 	call(s, "POST", "/api/relay/enroll", "", enroll("windows"), 401)
 	checkStatus("offline")
+	call(s, "PUT", pause, "", `{"paused":true}`, 401)
+	call(s, "PUT", pause, memberToken, `{"paused":true}`, 403)
+	call(s, "PUT", otherPath+"/"+id+"/pause", testToken, `{"paused":true}`, 404)
+	call(s, "PUT", path+"/invalid/pause", testToken, `{"paused":true}`, 400)
+	call(testServer, "PUT", pause, testToken, `{"paused":true}`, 400)
+	if call(s, "GET", path+"/"+id, testToken, "", 200)["paused"] != false {
+		t.Fatal("relay was paused without authorization")
+	}
+	for range 2 {
+		if call(s, "PUT", pause, testToken, `{"paused":true}`, 200)["ok"] != true {
+			t.Fatal("pause not acknowledged")
+		}
+	}
+	for _, body := range []string{`{}`, `{"paused":null}`, `{"paused":"false"}`, `{"paused":false,"extra":true}`, `{"paused":false}{}`} {
+		call(s, "PUT", pause, testToken, body, 400)
+	}
 	// A second API process must be able to authenticate against the persisted identity.
 	second := newServer()
 	stubCLIBinaries(t, "linux-amd64")
@@ -235,6 +253,13 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	dial(second, code, 401)
 	first := dial(second, token, 101)
 	checkStatus("online")
+	if call(second, "GET", path+"/"+id, testToken, "", 200)["paused"] != true {
+		t.Fatal("pause was lost on reconnect")
+	}
+	call(second, "PUT", pause, testToken, `{"paused":false}`, 200)
+	if call(s, "GET", path, testToken, "", 200)["relays"].([]any)[0].(map[string]any)["paused"] != false {
+		t.Fatal("resume not reflected in list")
+	}
 	checkUpgrade := func(want string) {
 		t.Helper()
 		row := call(s, "GET", path+"/"+id, testToken, "", 200)
@@ -269,6 +294,7 @@ func TestWorkspaceRelayLifecycle(t *testing.T) {
 	server := f.Insert(t, "workspace_server", testutil.Cols{"id": uuid.NewString(), "workspace_id": ws, "relay_id": id, "target": `{}`, "credential": []byte("fixture")})
 	call(s, "DELETE", path+"/"+id, testToken, "", 204)
 	checkStatus("revoked")
+	call(s, "PUT", pause, testToken, `{"paused":false}`, 404)
 	live.SetReadDeadline(time.Now().Add(2 * time.Second))
 	_, _, err = live.ReadMessage()
 	if !websocket.IsCloseError(err, 1008) {
@@ -314,6 +340,11 @@ func TestWorkspaceRelayRecordConcurrentDelete(t *testing.T) {
 	machine.Body.Close()
 	if machine.StatusCode != 403 {
 		t.Fatalf("agent delete = %d, want 403", machine.StatusCode)
+	}
+	pause := authRequestWithAgent(t, "PUT", "/api/workspaces/"+testWorkspaceID+"/relays/"+id+"/pause", map[string]bool{"paused": true}, getAgentID(t))
+	pause.Body.Close()
+	if pause.StatusCode != 403 {
+		t.Fatalf("agent pause = %d, want 403", pause.StatusCode)
 	}
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

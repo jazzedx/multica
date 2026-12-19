@@ -16,6 +16,7 @@ vi.mock("@multica/core/api", async (original) => ({
     listWorkspaceRelays: vi.fn(),
     getWorkspaceRelayRouting: vi.fn(),
     updateWorkspaceRelayRouting: vi.fn(),
+    setWorkspaceRelayPaused: vi.fn(),
     request: vi.fn(),
     registerWorkspaceRelay: vi.fn(),
     revokeWorkspaceRelay: vi.fn(),
@@ -35,7 +36,7 @@ const site = {
 const backup = { ...site, id: "r2", name: "Spare" };
 const route = {
   resourceId: "service", name: "Search", kind: "mcp" as const, revision: "v1", relayId: site.id,
-  authType: undefined, lastSwitch: undefined,
+  authType: undefined, lastSwitch: undefined, lastUsed: undefined, boundRelayId: undefined,
   health: [{ relayId: site.id, status: "healthy" as const, inFlight: 3, latencyMs: 87, checkedAt: undefined }],
   fallbackIds: [] as string[],
 };
@@ -192,6 +193,30 @@ describe("workspace relay settings", () => {
     expect(screen.queryByText("Workshop")).toBeNull();
     expect(screen.queryByRole("button", { name: "Register relay" })).toBeNull();
     expect(api.getWorkspaceRelayRouting).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: /Pause|Resume|Make primary/ })).toBeNull();
+  });
+
+  it("confirms a pause, then resumes the same relay from its details", async () => {
+    const { user } = setup();
+    const pause = await screen.findByRole("button", { name: /Pause · Workshop/ });
+    await user.click(pause);
+    let dialog = within(screen.getByRole("alertdialog"));
+    expect(dialog.getByText(/new requests/)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Cancel" }));
+    expect(api.setWorkspaceRelayPaused).not.toHaveBeenCalled();
+    await user.click(pause);
+    dialog = within(screen.getByRole("alertdialog"));
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [{ ...site, paused: true }], can_manage: true });
+    await user.click(dialog.getByRole("button", { name: "Pause" }));
+    expect(api.setWorkspaceRelayPaused).toHaveBeenCalledWith("ws1", site.id, true);
+    await screen.findByRole("button", { name: /Resume · Workshop/ });
+    await user.click(screen.getByRole("link", { name: /View details.*Workshop/ }));
+    expect(screen.getByText("Paused")).toBeVisible();
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [site], can_manage: true });
+    await user.click(screen.getByRole("button", { name: /Resume · Workshop/ }));
+    await screen.findByRole("button", { name: /Pause · Workshop/ });
+    expect(api.setWorkspaceRelayPaused).toHaveBeenLastCalledWith("ws1", site.id, false);
+    expect(api.revokeWorkspaceRelay).not.toHaveBeenCalled();
   });
 
   it("requires the connected deployment’s HTTPS origin before issuing a code", async () => {
@@ -304,6 +329,50 @@ describe("service relay selection", () => {
       { ...site, id: "r4", name: "Retired", status: "revoked" },
     ], can_manage: true });
     vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [route] });
+  });
+
+  it("shows the last successful relay without a switch and promotes only the reviewed backup", async () => {
+    const usage = { relayId: site.id, at: "2026-01-01T05:00:00Z" };
+    vi.mocked(api.listWorkspaceMcpServers).mockResolvedValue([{
+      id: route.resourceId, workspace_id: "ws1", name: route.name, relay_id: site.id,
+      personal_auth: true, transport: "http", created_at: usage.at, updated_at: usage.at,
+    }]);
+    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
+      ...route, fallbackIds: [backup.id], lastUsed: usage,
+    }] });
+    const { user } = setup();
+    expect(await screen.findByText(/Last used · Workshop/)).toBeVisible();
+    await user.click(screen.getByRole("link", { name: /View details.*Spare/ }));
+    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{
+      ...route, revision: "v2", relayId: backup.id, fallbackIds: [site.id], lastUsed: usage, boundRelayId: site.id,
+    }] });
+    await user.click(await screen.findByRole("button", { name: /Make primary · Spare/ }));
+    expect(api.updateWorkspaceRelayRouting).toHaveBeenCalledWith("ws1", {
+      resourceId: route.resourceId, kind: "mcp", revision: "v1", relayId: site.id,
+      fallbackIds: [backup.id], promoteId: backup.id,
+    }, undefined);
+    expect(await screen.findByText(/Primary · Spare/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Access settings" })).toHaveAttribute("href", "/acme/settings?tab=mcp");
+    expect(screen.getByText(/Last used · Workshop/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /Configure · MCP/ }));
+    expect(screen.getByRole("checkbox", { name: /Workshop/ })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByText(/restore .* as primary/i)).toBeVisible();
+  });
+
+  it("excludes paused, offline and unapproved relays from promotion", async () => {
+    vi.mocked(api.listWorkspaceRelays).mockResolvedValue({ relays: [
+      site, { ...backup, paused: true }, { ...site, id: "r3", name: "Disconnected", status: "offline" },
+      { ...site, id: "r4", name: "Unapproved" }, { ...site, id: "r5", name: "Maintenance", paused: true },
+    ], can_manage: true });
+    vi.mocked(api.getWorkspaceRelayRouting).mockResolvedValue({ resources: [{ ...route, fallbackIds: [backup.id, "r3"] }] });
+    const { user } = setup();
+    expect(await screen.findByText(/No successful requests/)).toBeVisible();
+    expect(screen.getByText(/Backup · Spare · Paused/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: /Make primary/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: /Configure · MCP/ }));
+    const dialog = within(screen.getByRole("dialog"));
+    expect(dialog.queryByRole("checkbox", { name: /Maintenance/ })).toBeNull();
+    expect(dialog.getByRole("checkbox", { name: /Unapproved/ })).toBeVisible();
   });
 
   it("saves only explicitly selected online backups, shows health and switch history, and can return to fixed routing", async () => {

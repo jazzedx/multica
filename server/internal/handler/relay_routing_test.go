@@ -80,6 +80,87 @@ func TestRelayRouteAdministration(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := relayRoute{Workspace: ws, Kind: "vcs", Resource: resource, Primary: a, ReadOnly: true, UpdatedAt: host.UpdatedAt.Time, Fallbacks: host.RelayFallbackIds}
+	// Promotions reorder existing stations, without creating a new grant
+	// or discarding the original identity. Pinned callers can still use it.
+	swap := func(view routeView, target string) any {
+		return struct {
+			routeSettings
+			Promote string `json:"promote_id"`
+		}{view.routeSettings, target}
+	}
+	refresh := func() routeView {
+		t.Helper()
+		live, err := h.Queries.GetVCSConnectionByID(t.Context(), parseUUID(resource))
+		if err != nil || live.RelayID.String() != a || !slices.Equal(live.RelayFallbackIds, host.RelayFallbackIds) {
+			t.Fatal("changed the original grant", err)
+		}
+		r.UpdatedAt = live.UpdatedAt.Time
+		return call(testUserID, "GET", nil, 200)
+	}
+	checkUse := func(want string, status int) {
+		t.Helper()
+		got := ""
+		res, err := h.dispatchRouted(t.Context(), r, func(_ context.Context, id string) (*http.Response, error) {
+			got = id
+			return &http.Response{StatusCode: status, Body: http.NoBody}, nil
+		})
+		if err != nil || res.StatusCode != status || got != want {
+			t.Fatalf("expected %s, got %s: %v", want, got, err)
+		}
+		res.Body.Close()
+	}
+	if active.LastUsed != nil {
+		t.Fatal("untried primary shown as used")
+	}
+	checkUse(a, 200)
+	active = refresh()
+	if active.LastUsed == nil || active.LastUsed.ID != a || active.LastUsed.At.IsZero() || active.LastSwitch != nil {
+		t.Fatal("first use incorrectly reported")
+	}
+	call(member, "PUT", swap(active, b), 403)
+	call(testUserID, "PUT", swap(active, foreign), 400)
+	call(testUserID, "PUT", swap(active, a), 400)
+	pause := func(paused bool) {
+		dbfx.Exec(t, "UPDATE workspace_relay SET paused=$2 WHERE id=$1", b, paused)
+	}
+	pause(true)
+	call(testUserID, "PUT", swap(active, b), 400)
+	pause(false)
+	call(testUserID, "PUT", swap(active, b), 200)
+	call(testUserID, "PUT", swap(active, b), 409)
+	promoted := refresh()
+	if promoted.Primary != b || promoted.Bound != a || !slices.Equal(promoted.Fallbacks, []string{a}) || promoted.LastUsed == nil || *promoted.LastUsed != *active.LastUsed {
+		t.Fatalf("promotion corrupted bindings or history: %+v", promoted)
+	}
+	invalid := promoted.routeSettings
+	invalid.Fallbacks = []string{}
+	call(testUserID, "PUT", invalid, 400)
+	invalid.Fallbacks = []string{a, a}
+	call(testUserID, "PUT", invalid, 400)
+	checkUse(b, 200)
+
+	if used := refresh().LastUsed; used == nil || used.ID != b {
+		t.Fatal("promotion did not route to backup")
+	}
+	pause(true)
+	if refresh().Health[0].Status != "paused" {
+		t.Fatal("missing pause")
+	}
+	usedBefore := refresh().LastUsed
+	checkUse(a, 403)
+	if used := refresh().LastUsed; used == nil || *used != *usedBefore {
+		t.Fatal("denial incorrectly recorded as use")
+	}
+	checkUse(a, 200)
+	r.Allowed = func(id string) bool { return id == a }
+	pause(false)
+	checkUse(a, 200)
+	r.Allowed = nil
+	call(testUserID, "PUT", swap(promoted, a), 200)
+	active = refresh()
+	if active.Primary != a || active.Bound != "" || !slices.Equal(active.Fallbacks, []string{b}) {
+		t.Fatal("failed to restore original primary")
+	}
 	// A transport failure on an online station must switch over on this read.
 	var attempts []string
 	send := func(ctx context.Context, id string) (*http.Response, error) {
@@ -187,8 +268,8 @@ func TestRelayRouteHealthIsolationAndRecovery(t *testing.T) {
 		t.Fatal("no recovery attempt")
 	}
 	monitor.finish(t.Context(), r, "a", time.Now(), false, true)
-	health, change := monitor.snapshot(r, ids, map[string]bool{"a": true, "b": true})
-	if change == nil || change.To != "a" || health[0].Status != "healthy" {
+	health, change, last := monitor.snapshot(r, ids, nil)
+	if last == nil || last.ID != "a" || change == nil || change.To != "a" || health[0].Status != "healthy" {
 		t.Fatal("route failed to recover")
 	}
 }

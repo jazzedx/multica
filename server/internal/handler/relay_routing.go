@@ -50,8 +50,8 @@ func (h *Handler) onlineRelays(ctx context.Context, r relayRoute) ([]string, err
  JOIN workspace_relay AS station ON station.workspace_id=service.workspace_id AND (station.id=service.relay_id OR station.id=ANY(service.relay_fallback_ids))
  WHERE service.workspace_id=$1 AND service.id=$2 AND service.relay_id=$3 AND service.updated_at=$4 AND service.relay_fallback_ids=$5::uuid[]
  AND primary_station.revoked_at IS NULL AND primary_station.credential_hash IS NOT NULL
- AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL AND station.session_id IS NOT NULL AND station.last_seen_at > now()-interval '90 seconds'
- ORDER BY station.id=service.relay_id DESC,array_position(service.relay_fallback_ids,station.id)`, r.Workspace, r.Resource, r.Primary, r.UpdatedAt, r.Fallbacks)
+ AND NOT station.paused AND station.revoked_at IS NULL AND station.credential_hash IS NOT NULL AND station.session_id IS NOT NULL AND station.last_seen_at > now()-interval '90 seconds'
+ ORDER BY (station.id=service.preferred_relay_id) DESC,station.id=service.relay_id DESC,array_position(service.relay_fallback_ids,station.id)`, r.Workspace, r.Resource, r.Primary, r.UpdatedAt, r.Fallbacks)
 	if err != nil {
 		return nil, err
 	}
@@ -90,11 +90,18 @@ func (r relayRoute) key() relayRouteKey {
 	return relayRouteKey{r.Workspace, r.Kind, r.Resource, r.UpdatedAt.UnixMicro()}
 }
 
+type relayUse struct {
+	ID string    `json:"relay_id"`
+	At time.Time `json:"at"`
+}
+
 type relayHistory struct {
-	health  map[string]*relayHealth
-	last    string
-	change  *relaySwitch
-	touched time.Time
+	health     map[string]*relayHealth
+	last       *relayUse
+	failed     string
+	preferNext bool
+	change     *relaySwitch
+	touched    time.Time
 }
 type relayMonitor struct {
 	mu        sync.Mutex
@@ -103,6 +110,7 @@ type relayMonitor struct {
 }
 
 const relayRetryDelay = 30 * time.Second
+const relayFailurePenalty = 100000
 
 // Measure the service reached via the station, not just its control socket.
 // Expired failures get a new trial on a read. Do not use writes as probes.
@@ -119,12 +127,37 @@ func routeScore(info *relayHealth, now time.Time, read bool) int64 {
 		if read && age >= relayRetryDelay && info.InFlight == 0 {
 			return 0
 		}
-		return 100000 + load
+		return relayFailurePenalty + load
 	}
 	if age > 5*time.Minute {
 		return load + 200
 	}
 	return min(info.Latency, 30000) + load
+}
+
+// A promotion is a preference change, not a successful call. Retain real
+// observations and give the newly preferred station the next eligible request.
+func (m *relayMonitor) promoted(r relayRoute, updated time.Time) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	previous := m.history[r.key()]
+	r.UpdatedAt = updated
+	if previous == nil || m.history[r.key()] != nil {
+		return
+	}
+	next := &relayHistory{
+		health: make(map[string]*relayHealth), last: previous.last, change: previous.change,
+		touched: time.Now(), preferNext: true,
+	}
+	for id, entry := range previous.health {
+		observation := *entry
+		observation.InFlight = 0
+		next.health[id] = &observation
+	}
+	m.history[r.key()] = next
 }
 
 func (m *relayMonitor) begin(r relayRoute, ids []string, now time.Time) string {
@@ -147,15 +180,20 @@ func (m *relayMonitor) begin(r relayRoute, ids []string, now time.Time) string {
 	key := r.key()
 	hist := m.history[key]
 	if hist == nil {
-		hist = &relayHistory{health: make(map[string]*relayHealth), last: r.Primary}
+		hist = &relayHistory{health: make(map[string]*relayHealth)}
 		m.history[key] = hist
 	}
 	hist.touched = now
 	best := ids[0]
-	for _, id := range ids[1:] {
-		if routeScore(hist.health[id], now, r.ReadOnly) < routeScore(hist.health[best], now, r.ReadOnly) {
-			best = id
+	if !hist.preferNext || routeScore(hist.health[best], now, r.ReadOnly) >= relayFailurePenalty {
+		for _, id := range ids[1:] {
+			if routeScore(hist.health[id], now, r.ReadOnly) < routeScore(hist.health[best], now, r.ReadOnly) {
+				best = id
+			}
 		}
+	}
+	if len(ids) > 1 {
+		hist.preferNext = false
 	}
 	if hist.health[best] == nil {
 		hist.health[best] = &relayHealth{ID: best, Status: "unknown"}
@@ -190,18 +228,23 @@ func (m *relayMonitor) finish(ctx context.Context, r relayRoute, id string, star
 		if entry.Status != "unavailable" {
 			slog.WarnContext(ctx, "workspace relay could not reach service", "workspace_id", r.Workspace, "kind", r.Kind, "resource_id", r.Resource, "relay_id", id)
 		}
+		hist.failed = id
 		entry.Status = "unavailable"
 		return
 	}
 	entry.Status = "healthy"
-	if hist.last != id {
-		hist.change = &relaySwitch{From: hist.last, To: id, At: now}
-		slog.InfoContext(ctx, "workspace relay switched", "workspace_id", r.Workspace, "kind", r.Kind, "resource_id", r.Resource, "from", hist.last, "to", id)
-		hist.last = id
+	from := hist.failed
+	if hist.last != nil {
+		from = hist.last.ID
 	}
+	if from != "" && from != id {
+		hist.change = &relaySwitch{From: from, To: id, At: now}
+		slog.InfoContext(ctx, "workspace relay switched", "workspace_id", r.Workspace, "kind", r.Kind, "resource_id", r.Resource, "from", from, "to", id)
+	}
+	hist.last = &relayUse{ID: id, At: now}
 }
 
-func (m *relayMonitor) snapshot(r relayRoute, ids []string, online map[string]bool) ([]relayHealth, *relaySwitch) {
+func (m *relayMonitor) snapshot(r relayRoute, ids []string, unavailable map[string]string) ([]relayHealth, *relaySwitch, *relayUse) {
 	var hist *relayHistory
 	if m != nil {
 		m.mu.Lock()
@@ -214,15 +257,15 @@ func (m *relayMonitor) snapshot(r relayRoute, ids []string, online map[string]bo
 		if hist != nil && hist.health[id] != nil {
 			entry = *hist.health[id]
 		}
-		if !online[id] {
-			entry.Status = "offline"
+		if state := unavailable[id]; state != "" {
+			entry.Status = state
 		}
 		out = append(out, entry)
 	}
 	if hist != nil {
-		return out, hist.change
+		return out, hist.change, hist.last
 	}
-	return out, nil
+	return out, nil, nil
 }
 
 // A permission refusal, invalid operation or application error must never

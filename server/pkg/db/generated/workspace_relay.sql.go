@@ -158,24 +158,27 @@ func (q *Queries) EnrollWorkspaceRelay(ctx context.Context, arg EnrollWorkspaceR
 
 const getActiveWorkspaceRelaySession = `-- name: GetActiveWorkspaceRelaySession :one
 SELECT session_id::uuid AS session_id FROM workspace_relay WHERE id = $1 AND workspace_id = $2
-    AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
+    AND (NOT paused OR $3::boolean) AND revoked_at IS NULL AND credential_hash IS NOT NULL
+    AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
 `
 
 type GetActiveWorkspaceRelaySessionParams struct {
 	ID          pgtype.UUID `json:"id"`
 	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AllowPaused bool        `json:"allow_paused"`
 }
 
 // Use this workspace-scoped lookup again at dispatch time, including after a reconnect.
+// Only maintenance and already-issued invitations can use a paused station.
 func (q *Queries) GetActiveWorkspaceRelaySession(ctx context.Context, arg GetActiveWorkspaceRelaySessionParams) (pgtype.UUID, error) {
-	row := q.db.QueryRow(ctx, getActiveWorkspaceRelaySession, arg.ID, arg.WorkspaceID)
+	row := q.db.QueryRow(ctx, getActiveWorkspaceRelaySession, arg.ID, arg.WorkspaceID, arg.AllowPaused)
 	var session_id pgtype.UUID
 	err := row.Scan(&session_id)
 	return session_id, err
 }
 
 const listWorkspaceRelays = `-- name: ListWorkspaceRelays :many
-SELECT id, name, platform, last_seen_at,
+SELECT id, name, platform, last_seen_at, paused,
     COALESCE(CASE WHEN runtime_report->>'session' = session_id::text THEN runtime_report->>'runtime' END, '')::text AS runtime,
     CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
          WHEN credential_hash IS NULL THEN 'pending'
@@ -195,6 +198,7 @@ type ListWorkspaceRelaysRow struct {
 	Name       string             `json:"name"`
 	Platform   pgtype.Text        `json:"platform"`
 	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
+	Paused     bool               `json:"paused"`
 	Runtime    string             `json:"runtime"`
 	Status     string             `json:"status"`
 }
@@ -213,6 +217,7 @@ func (q *Queries) ListWorkspaceRelays(ctx context.Context, arg ListWorkspaceRela
 			&i.Name,
 			&i.Platform,
 			&i.LastSeenAt,
+			&i.Paused,
 			&i.Runtime,
 			&i.Status,
 		); err != nil {
@@ -275,7 +280,7 @@ func (q *Queries) ReleaseWorkspaceRelaySession(ctx context.Context, arg ReleaseW
 
 const revokeWorkspaceRelay = `-- name: RevokeWorkspaceRelay :execrows
 UPDATE workspace_relay SET revoked_at = COALESCE(revoked_at, now()), enrollment_hash = NULL, enrollment_expires_at = NULL,
-    credential_hash = NULL, session_id = NULL WHERE id = $1 AND workspace_id = $2
+    credential_hash = NULL, session_id = NULL, paused = false WHERE id = $1 AND workspace_id = $2
 `
 
 type RevokeWorkspaceRelayParams struct {
@@ -285,6 +290,26 @@ type RevokeWorkspaceRelayParams struct {
 
 func (q *Queries) RevokeWorkspaceRelay(ctx context.Context, arg RevokeWorkspaceRelayParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeWorkspaceRelay, arg.ID, arg.WorkspaceID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const setWorkspaceRelayPaused = `-- name: SetWorkspaceRelayPaused :execrows
+UPDATE workspace_relay SET paused = $1::boolean
+WHERE id = $2 AND workspace_id = $3
+    AND revoked_at IS NULL AND credential_hash IS NOT NULL
+`
+
+type SetWorkspaceRelayPausedParams struct {
+	Paused      bool        `json:"paused"`
+	ID          pgtype.UUID `json:"id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+}
+
+func (q *Queries) SetWorkspaceRelayPaused(ctx context.Context, arg SetWorkspaceRelayPausedParams) (int64, error) {
+	result, err := q.db.Exec(ctx, setWorkspaceRelayPaused, arg.Paused, arg.ID, arg.WorkspaceID)
 	if err != nil {
 		return 0, err
 	}

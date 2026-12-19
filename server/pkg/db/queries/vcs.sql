@@ -60,7 +60,7 @@ RETURNING *;
 SELECT * FROM vcs_connection WHERE id = $1 AND workspace_id = $2 FOR UPDATE;
 
 -- name: SetWorkspaceVCSRelay :exec
-UPDATE vcs_connection SET relay_fallback_ids = '{}', relay_id = sqlc.narg(relay_id)::uuid, auth_mode = sqlc.arg(auth_mode), access_token_encrypted = sqlc.arg(access_token_encrypted),
+UPDATE vcs_connection SET relay_fallback_ids = '{}', preferred_relay_id = NULL, relay_id = sqlc.narg(relay_id)::uuid, auth_mode = sqlc.arg(auth_mode), access_token_encrypted = sqlc.arg(access_token_encrypted),
   account_login = COALESCE(sqlc.narg(account_login)::text, account_login), updated_at = now()
 WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id);
 
@@ -69,7 +69,7 @@ WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id);
 -- reads act as it, while pushes and pull requests keep acting as each member.
 -- An empty board_token_encrypted clears it.
 UPDATE vcs_connection
-SET relay_fallback_ids = '{}', board_token_encrypted = sqlc.arg(board_token_encrypted),
+SET relay_fallback_ids = '{}', preferred_relay_id = NULL, board_token_encrypted = sqlc.arg(board_token_encrypted),
     board_account_login   = sqlc.arg(board_account_login),
     updated_at            = now()
 WHERE id = sqlc.arg(id) AND workspace_id = sqlc.arg(workspace_id)

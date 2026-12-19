@@ -17,6 +17,7 @@ export const WorkspaceRelaySchema = z.object({
     .catch("unknown"),
   platform: z.string().nullable().catch(null),
   last_seen_at: z.string().nullable().catch(null),
+  paused: z.boolean().optional().catch(undefined),
   upgrade: RelayUpgradeSchema.optional().catch(undefined),
 });
 export const WorkspaceRelaysSchema = z.object({
@@ -43,7 +44,7 @@ export type RelayRegistration = z.infer<typeof RelayRegistrationSchema>;
 const relayId = z.string().min(1);
 const RelayHealthSchema = z.object({
   relay_id: relayId,
-  status: z.enum(["healthy", "unavailable", "offline", "unknown"]).catch("unknown"),
+  status: z.enum(["healthy", "unavailable", "offline", "paused", "unknown"]).catch("unknown"),
   latency_ms: z.number().nonnegative().catch(0),
   in_flight: z.number().int().nonnegative().catch(0),
   checked_at: z.iso.datetime({ offset: true }).optional().catch(undefined),
@@ -62,6 +63,11 @@ const RelayRouteSchema = z.object({
   relay_id: relayId,
   auth_type: z.enum(["password", "private_key"]).optional().catch(undefined),
   fallback_ids: z.array(relayId).nullish(),
+  bound_relay_id: relayId.optional().catch(undefined),
+  last_used: z.object({
+    relay_id: relayId,
+    at: z.iso.datetime({ offset: true }),
+  }).optional().catch(undefined),
   health: z.array(RelayHealthSchema).catch([]),
   last_switch: z.object({
     from: relayId,
@@ -76,6 +82,8 @@ const RelayRouteSchema = z.object({
   authType: row.auth_type,
   relayId: row.relay_id,
   fallbackIds: row.fallback_ids ?? [],
+  boundRelayId: row.bound_relay_id,
+  lastUsed: row.last_used && { relayId: row.last_used.relay_id, at: row.last_used.at },
   health: row.health,
   lastSwitch: row.last_switch,
 }));
@@ -86,7 +94,9 @@ export const RelayRoutingSchema = z.object({
 export const RelayRoutingSavedSchema = z.object({ ok: z.literal(true) });
 export type RelayRouting = z.infer<typeof RelayRoutingSchema>;
 export type RelayRoute = RelayRouting["resources"][number];
-export type RelayRoutingUpdate = Pick<RelayRoute, "kind" | "revision" | "resourceId" | "relayId" | "fallbackIds">;
+export type RelayRoutingUpdate = Pick<RelayRoute, "kind" | "revision" | "resourceId" | "relayId" | "fallbackIds"> & {
+  promoteId?: string;
+};
 
 export const VcsConnectionSchema = z.object({
   id: z.string().min(1),

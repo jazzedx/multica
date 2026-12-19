@@ -104,8 +104,8 @@ func validRequest(r Request) bool {
 	}
 	return false
 }
-func (s *Sessions) active(ctx context.Context, ws, id pgtype.UUID) (pgtype.UUID, error) {
-	session, err := s.queries.GetActiveWorkspaceRelaySession(ctx, db.GetActiveWorkspaceRelaySessionParams{ID: id, WorkspaceID: ws})
+func (s *Sessions) active(ctx context.Context, ws, id pgtype.UUID, allowPaused bool) (pgtype.UUID, error) {
+	session, err := s.queries.GetActiveWorkspaceRelaySession(ctx, db.GetActiveWorkspaceRelaySessionParams{ID: id, WorkspaceID: ws, AllowPaused: allowPaused})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return pgtype.UUID{}, ErrOffline
 	}
@@ -143,7 +143,9 @@ func (s *Sessions) Dispatch(ctx context.Context, workspaceID, relayID string, re
 	if err != nil {
 		return nil, ErrOffline
 	}
-	active, err := s.active(ctx, ws, id)
+	// Paused stations still accept maintenance of their own executable.
+	maintenance := request.ValidStationUpgrade() && request.ResourceID == id.String()
+	active, err := s.active(ctx, ws, id, maintenance)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +277,9 @@ func (s *Sessions) AcceptCall(w http.ResponseWriter, r *http.Request, ws, id pgt
 	}
 	call.claimed = true
 	s.mu.Unlock()
-	active, err := s.active(r.Context(), ws, id)
+	// Pause only stops new dispatches. The invitation was already admitted,
+	// but a revoked or replaced session must never receive its payload.
+	active, err := s.active(r.Context(), ws, id, true)
 	if err != nil || active != call.session.id {
 		http.Error(w, "session unavailable", 403)
 		return

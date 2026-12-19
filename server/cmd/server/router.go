@@ -2322,6 +2322,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.With(handler.RequireHumanActor).Get("/relay-routing", h.RelayRouting)
 					r.With(handler.RequireHumanActor).Put("/relay-routing", h.RelayRouting)
 					r.With(handler.RequireHumanActor).Post("/relays", h.CreateWorkspaceRelay)
+					r.With(handler.RequireHumanActor).Put("/relays/{relayID}/pause", h.SetWorkspaceRelayPaused)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}", h.RevokeWorkspaceRelay)
 					r.With(handler.RequireHumanActor).Delete("/relays/{relayID}/record", h.DeleteWorkspaceRelayRecord)
 					r.With(handler.RequireHumanActor).Post("/relays/{relayID}/upgrade", h.UpgradeWorkspaceRelay)

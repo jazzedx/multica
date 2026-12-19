@@ -204,9 +204,9 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		dbfx.Cleanup(t, "DELETE FROM workspace_server WHERE workspace_id=$1 AND id=$2", testWorkspaceID, saved.ID)
-		update := func(ids []string, secret string, want int) {
+		setRoute := func(primary string, ids []string, secret, promote string, want int) {
 			t.Helper()
-			req := newRequest("PUT", "/workspaces/"+testWorkspaceID+"/relay-routing", map[string]any{"kind": "server", "resource_id": saved.ID, "relay_id": offline, "fallback_ids": ids, "revision": saved.UpdatedAt.UTC().Format(time.RFC3339Nano), "server_credential": secret})
+			req := newRequest("PUT", "/workspaces/"+testWorkspaceID+"/relay-routing", map[string]any{"kind": "server", "resource_id": saved.ID, "relay_id": primary, "promote_id": promote, "fallback_ids": ids, "revision": saved.UpdatedAt.UTC().Format(time.RFC3339Nano), "server_credential": secret})
 			req.TLS = httptest.NewRequest("GET", "https://example.test/", nil).TLS
 			req.Header.Set("X-User-ID", testUserID)
 			rec := httptest.NewRecorder()
@@ -214,6 +214,10 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 			if rec.Code != want || bytes.Contains(rec.Body.Bytes(), []byte(credential)) {
 				t.Fatalf("server route got %d want %d", rec.Code, want)
 			}
+		}
+		update := func(ids []string, secret string, want int) {
+			t.Helper()
+			setRoute(offline, ids, secret, "", want)
 		}
 		refresh := func() {
 			if err := testPool.QueryRow(ctx, `SELECT credential,updated_at,relay_fallback_ids FROM workspace_server WHERE workspace_id=$1 AND id=$2`, testWorkspaceID, saved.ID).Scan(&saved.cipher, &saved.UpdatedAt, &saved.fallbacks); err != nil {
@@ -234,6 +238,13 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 		if len(saved.fallbacks) != 1 || saved.fallbacks[0] != id {
 			t.Fatal("missing server backup")
 		}
+		before := bytes.Clone(saved.cipher)
+		setRoute(offline, []string{station}, "", station, 200)
+		refresh()
+		if !bytes.Equal(saved.cipher, before) {
+			t.Fatal("promotion changed a verified server credential")
+		}
+		setRoute(station, []string{offline}, "", offline, 400)
 		forged := saved
 		forged.fallbacks = nil
 		if _, err := box.OpenWithAAD(saved.cipher, forged.aad()); err == nil {
@@ -244,6 +255,9 @@ func TestWorkspaceServerRelayLifecycle(t *testing.T) {
 			t.Fatal(err)
 		}
 		finish()
+		dbfx.Exec(t, "UPDATE workspace_relay SET session_id=$2,last_seen_at=now() WHERE id=$1", offline, uuid.NewString())
+		setRoute(station, []string{offline}, "", offline, 200)
+		refresh()
 		update([]string{}, "", 200)
 		refresh()
 		if len(saved.fallbacks) != 0 {

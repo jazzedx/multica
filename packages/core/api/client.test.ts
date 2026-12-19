@@ -77,6 +77,44 @@ describe("workspace relay contract", () => {
     await expect(client.getWorkspaceRelayRouting("ws-1")).rejects.toThrow("Invalid relay routing response");
   });
 
+  it("parses recent relay use independently of switch history and ignores malformed fields", async () => {
+    const route = { kind: "server", resource_id: "a", name: "Search", relay_id: "two", revision: "v1" };
+    const at = "2026-03-09T08:30:00Z";
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(Response.json({ resources: [
+        { ...route, last_used: { relay_id: "one", at }, bound_relay_id: "one", health: [{ relay_id: "one", status: "paused" }] },
+        { ...route, last_used: { relay_id: "one", at: "bad" }, bound_relay_id: 7 },
+      ] }))
+      .mockResolvedValueOnce(Response.json({ relays: [
+        { id: "one", name: "Original", status: "online", paused: true },
+        { id: "two", name: "Secondary", status: "online", paused: "no" },
+      ] })));
+    const [first, second] = (await client.getWorkspaceRelayRouting("ws")).resources;
+    expect(first).toMatchObject({ lastUsed: { relayId: "one", at }, boundRelayId: "one", health: [{ status: "paused" }] });
+    expect(second?.lastUsed).toBeUndefined();
+    expect(second?.boundRelayId).toBeUndefined();
+    expect((await client.listWorkspaceRelays("ws")).relays.map((r) => r.paused)).toEqual([true, undefined]);
+  });
+
+  it("sends only the reviewed backup when promoting and validates relay pause responses", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: true }))
+      .mockResolvedValueOnce(Response.json({ ok: 1 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await client.updateWorkspaceRelayRouting("ws", {
+      kind: "server", resourceId: "a", relayId: "primary", fallbackIds: ["backup"], revision: "v1", promoteId: "backup",
+    }, "unused");
+    expect(JSON.parse(fetchMock.mock.calls[0]?.[1].body)).toEqual({
+      kind: "server", revision: "v1", resource_id: "a", relay_id: "primary", fallback_ids: ["backup"], promote_id: "backup",
+    });
+    await client.setWorkspaceRelayPaused("ws/1", "r/1", true);
+    expect(fetchMock).toHaveBeenCalledWith("https://api.example.test/api/workspaces/ws%2F1/relays/r%2F1/pause", expect.objectContaining({
+      method: "PUT", body: JSON.stringify({ paused: true }),
+    }));
+    await expect(client.setWorkspaceRelayPaused("ws", "one", false)).rejects.toThrow("Invalid relay pause confirmation");
+  });
+
   it("saves only approved relay IDs with the reviewed revision and checks the confirmation", async () => {
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(Response.json({ ok: true }))

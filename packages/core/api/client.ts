@@ -7476,13 +7476,23 @@ export class ApiClient {
         resource_id: route.resourceId,
         relay_id: route.relayId,
         fallback_ids: route.fallbackIds,
-        ...(route.kind === "server" && serverCredential ? { server_credential: serverCredential } : {}),
+        promote_id: route.promoteId,
+        ...(route.kind === "server" && !route.promoteId && serverCredential ? { server_credential: serverCredential } : {}),
       }),
     });
     const result = parseWithFallback<{ ok: true } | null>(
       raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
     );
     if (!result) throw new Error("Invalid relay routing confirmation");
+  }
+
+  async setWorkspaceRelayPaused(wsId: string, relayId: string, paused: boolean): Promise<void> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/relays/${encodeURIComponent(relayId)}/pause`;
+    const raw = await this.fetch(endpoint, { method: "PUT", body: JSON.stringify({ paused }) });
+    const result = parseWithFallback<{ ok: true } | null>(
+      raw, RelayRoutingSavedSchema, null, { endpoint, sensitive: true },
+    );
+    if (!result) throw new Error("Invalid relay pause confirmation");
   }
 
   async registerWorkspaceRelay(wsId: string, name: string): Promise<RelayRegistration> {

@@ -66,11 +66,12 @@ type workspaceRelayView struct {
 	Platform   pgtype.Text        `json:"platform"`
 	LastSeenAt pgtype.Timestamptz `json:"last_seen_at"`
 	Status     string             `json:"status"`
+	Paused     bool               `json:"paused"`
 	Upgrade    *relayUpgrade      `json:"upgrade,omitempty"`
 }
 
 func (h *Handler) workspaceRelayView(row db.ListWorkspaceRelaysRow) workspaceRelayView {
-	v := workspaceRelayView{ID: row.ID, Name: row.Name, Platform: row.Platform, LastSeenAt: row.LastSeenAt, Status: row.Status}
+	v := workspaceRelayView{ID: row.ID, Name: row.Name, Platform: row.Platform, LastSeenAt: row.LastSeenAt, Status: row.Status, Paused: row.Paused}
 	if row.Status != "online" && row.Status != "offline" {
 		return v
 	}
@@ -184,6 +185,45 @@ func (h *Handler) EnrollWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, 200, map[string]any{"relay_id": id, "token": token})
 }
+
+func (h *Handler) SetWorkspaceRelayPaused(w http.ResponseWriter, r *http.Request) {
+	wsID, ok := h.serverAccess(w, r, true, false)
+	if !ok || !h.requireRelayTLS(w, r) {
+		return
+	}
+	ws, ok := parseUUIDOrBadRequest(w, wsID, "workspace id")
+	if !ok {
+		return
+	}
+	id, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "relayID"), "relay id")
+	if !ok {
+		return
+	}
+	var req struct {
+		Paused *bool `json:"paused"`
+	}
+	if !decodeServer(w, r, &req) {
+		return
+	}
+	if req.Paused == nil {
+		writeError(w, 400, "paused must be a boolean")
+		return
+	}
+	n, err := h.Queries.SetWorkspaceRelayPaused(r.Context(), db.SetWorkspaceRelayPausedParams{
+		ID: id, WorkspaceID: ws, Paused: *req.Paused,
+	})
+	if err != nil {
+		writeError(w, 503, "relay update unavailable")
+		return
+	}
+	if n == 0 {
+		writeError(w, 404, "enrolled relay not found")
+		return
+	}
+	slog.InfoContext(r.Context(), "workspace relay pause changed", "workspace_id", wsID, "relay_id", id.String(), "user_id", requestUserID(r), "paused", *req.Paused)
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+
 func (h *Handler) RevokeWorkspaceRelay(w http.ResponseWriter, r *http.Request) {
 	ws, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "id"), "workspace id")
 	if !ok {
