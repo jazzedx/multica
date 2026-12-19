@@ -68,36 +68,38 @@ type ExperienceFeedbackSceneView struct {
 
 // experienceFeedbackScenes mirrors the scene keys the web feedback dialog
 // offers (packages/views/experience-feedback/feedback-scene-catalog.ts) so a
-// CLI caller can pick a valid scene_key. Labels are the zh-CN names.
+// CLI caller can pick a valid scene_key. Labels and groups are the zh-CN names
+// the dialog shows; the Boards groups follow the Boards panel sections. Keys
+// never change: stored feedback rows refer to them.
 var experienceFeedbackScenes = []ExperienceFeedbackSceneView{
 	{Key: "work.inbox", Label: "收件箱", Group: "工作"},
 	{Key: "work.my_issues", Label: "我的任务", Group: "工作"},
 	{Key: "work.views", Label: "视图", Group: "工作"},
 	{Key: "work.projects", Label: "项目", Group: "工作"},
-	{Key: "boards.overview", Label: "总览", Group: "协作看板"},
-	{Key: "boards.overview.agents", Label: "智能体", Group: "协作看板"},
-	{Key: "boards.overview.squads", Label: "小队", Group: "协作看板"},
-	{Key: "boards.overview.tasks", Label: "任务", Group: "协作看板"},
-	{Key: "boards.overview.usage", Label: "用量", Group: "协作看板"},
-	{Key: "boards.overview.workload", Label: "负载", Group: "协作看板"},
-	{Key: "boards.overview.missions", Label: "任务视图", Group: "协作看板"},
-	{Key: "boards.collab.task", Label: "任务看板", Group: "协作看板"},
-	{Key: "boards.collab.pipeline", Label: "流水线看板", Group: "协作看板"},
-	{Key: "boards.collab.ops", Label: "运维看板", Group: "协作看板"},
-	{Key: "boards.collab.delivery", Label: "项目交付看板", Group: "协作看板"},
-	{Key: "boards.collab.workbench", Label: "个人工作台", Group: "协作看板"},
+	{Key: "boards.overview", Label: "总览", Group: "看板 · 概览"},
+	{Key: "boards.collab.workbench", Label: "个人工作台", Group: "看板 · 概览"},
+	{Key: "boards.collab.delivery", Label: "项目交付", Group: "看板 · 交付"},
+	{Key: "boards.collab.task", Label: "交付效率", Group: "看板 · 交付"},
+	{Key: "boards.overview.missions", Label: "任务拆解", Group: "看板 · 交付"},
+	{Key: "boards.overview.workload", Label: "工作量", Group: "看板 · 交付"},
+	{Key: "boards.overview.agents", Label: "智能体协作", Group: "看板 · 协作"},
+	{Key: "boards.overview.squads", Label: "小队动态", Group: "看板 · 协作"},
+	{Key: "boards.overview.tasks", Label: "任务时间线", Group: "看板 · 协作"},
+	{Key: "boards.collab.pipeline", Label: "代码流水线", Group: "看板 · 研发与运维"},
+	{Key: "repositories.hub", Label: "代码活动", Group: "看板 · 研发与运维"},
+	{Key: "boards.collab.ops", Label: "运维看板", Group: "看板 · 研发与运维"},
+	{Key: "servers.hub", Label: "服务器", Group: "看板 · 研发与运维"},
+	{Key: "boards.overview.usage", Label: "用量与成本", Group: "看板 · 用量"},
 	{Key: "team.agents", Label: "智能体", Group: "团队"},
 	{Key: "team.squads", Label: "小队", Group: "团队"},
-	{Key: "team.skills", Label: "技能", Group: "团队"},
+	{Key: "team.skills", Label: "Skills", Group: "团队"},
 	{Key: "team.runtimes", Label: "运行时", Group: "团队"},
-	{Key: "team.usage", Label: "用量", Group: "团队"},
-	{Key: "docs.hub", Label: "文档", Group: "体验反馈与其它"},
-	{Key: "chat.hub", Label: "对话", Group: "体验反馈与其它"},
-	{Key: "repositories.hub", Label: "代码仓库", Group: "体验反馈与其它"},
-	{Key: "servers.hub", Label: "服务器", Group: "体验反馈与其它"},
-	{Key: "autopilots.hub", Label: "自动驾驶", Group: "体验反馈与其它"},
+	{Key: "team.usage", Label: "统计", Group: "团队"},
+	{Key: "docs.hub", Label: "知识库", Group: "体验反馈与其它"},
+	{Key: "chat.hub", Label: "聊天", Group: "体验反馈与其它"},
+	{Key: "autopilots.hub", Label: "自动化", Group: "体验反馈与其它"},
 	{Key: "settings.hub", Label: "设置", Group: "体验反馈与其它"},
-	{Key: "feedback.hub", Label: "反馈列表", Group: "体验反馈与其它"},
+	{Key: "feedback.hub", Label: "体验反馈", Group: "体验反馈与其它"},
 }
 
 type ExperienceFeedbackTransitionRequest struct {

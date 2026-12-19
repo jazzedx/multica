@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { boardViewFromParam, BOARD_VIEW_PARAM, BOARD_VIEWS } from "../boards/board-views";
+import { boardViewFromParam, BOARD_VIEW_PARAM } from "../boards/board-views";
 import { useBoardsT } from "../boards/i18n";
 import { useNavigation } from "../navigation";
 import { useT } from "../i18n";
@@ -9,16 +9,6 @@ import { useWorkspacePaths } from "@multica/core/paths";
 
 export type FeedbackSceneItem = { key: string; label: string };
 export type FeedbackSceneGroup = { id: string; label: string; items: FeedbackSceneItem[] };
-
-const BOARD_OVERVIEW_KEYS = [
-  "overview",
-  "agents",
-  "squads",
-  "tasks",
-  "usage",
-  "workload",
-  "missions",
-] as const;
 
 /** Older rows / seeds before catalog keys were normalized. */
 const LEGACY_SCENE_KEY: Record<string, string> = {
@@ -44,7 +34,12 @@ function findSceneEntry(groups: FeedbackSceneGroup[], sceneKey: string) {
   return null;
 }
 
-/** Resolved from the same i18n keys as App Rail + secondary panels. */
+/**
+ * Resolved from the same i18n keys as App Rail + secondary panels. The Boards
+ * scenes follow the Boards panel sections; scene keys never change, because
+ * stored feedback rows and the server catalog
+ * (server/internal/handler/experience_feedback_detail.go) refer to them.
+ */
 export function useFeedbackSceneCatalog(): {
   groups: FeedbackSceneGroup[];
   labelFor: (sceneKey: string) => string;
@@ -54,34 +49,16 @@ export function useFeedbackSceneCatalog(): {
   const { t } = useT("layout");
   const { t: tBoards } = useBoardsT();
   const { t: tOverview } = useT("overview");
+  const { t: tFeatureMap } = useT("feature-map");
+  const { t: tIssues } = useT("issues");
   const p = useWorkspacePaths();
   const { pathname, searchParams } = useNavigation();
 
   return useMemo(() => {
     const work = t(($) => $.spaces.work);
     const team = t(($) => $.spaces.team);
-    const boardsPanel = tOverview(($) => $.boards_panel);
-    const collabTitle = tBoards(($) => $.title);
-
-    const overviewSecondary: Record<string, string> = {
-      overview: tOverview(($) => $.nav_overview),
-      agents: tOverview(($) => $.board_tab_agents),
-      squads: tOverview(($) => $.board_tab_squads),
-      tasks: tOverview(($) => $.board_tab_tasks),
-      usage: tOverview(($) => $.board_tab_usage),
-      workload: tOverview(($) => $.board_tab_workload),
-      missions: tOverview(($) => $.view_missions),
-    };
-
-    const overviewItems: FeedbackSceneItem[] = BOARD_OVERVIEW_KEYS.map((boardKey) => ({
-      key: boardKey === "overview" ? "boards.overview" : `boards.overview.${boardKey}`,
-      label: overviewSecondary[boardKey] ?? boardKey,
-    }));
-
-    const collabItems: FeedbackSceneItem[] = BOARD_VIEWS.map((view) => ({
-      key: `boards.collab.${view}`,
-      label: tBoards(($) => $.nav[view]),
-    }));
+    const boards = t(($) => $.spaces.boards);
+    const boardsSection = (label: string) => `${boards} · ${label}`;
 
     const groups: FeedbackSceneGroup[] = [
       {
@@ -94,8 +71,49 @@ export function useFeedbackSceneCatalog(): {
           { key: "work.projects", label: t(($) => $.nav.projects) },
         ],
       },
-      { id: "boards-overview", label: boardsPanel, items: overviewItems },
-      { id: "boards-collab", label: collabTitle, items: collabItems },
+      {
+        id: "boards-overview",
+        label: boardsSection(tFeatureMap(($) => $.sections.boards_overview)),
+        items: [
+          { key: "boards.overview", label: tOverview(($) => $.nav_overview) },
+          { key: "boards.collab.workbench", label: tBoards(($) => $.nav.workbench) },
+        ],
+      },
+      {
+        id: "boards-delivery",
+        label: boardsSection(tFeatureMap(($) => $.sections.boards_delivery)),
+        items: [
+          { key: "boards.collab.delivery", label: tBoards(($) => $.nav.delivery) },
+          { key: "boards.collab.task", label: tBoards(($) => $.nav.task) },
+          { key: "boards.overview.missions", label: tOverview(($) => $.view_missions) },
+          // Workload is a tab of Project delivery; the key predates the move.
+          { key: "boards.overview.workload", label: tOverview(($) => $.board_tab_workload) },
+        ],
+      },
+      {
+        id: "boards-collaboration",
+        label: boardsSection(tFeatureMap(($) => $.sections.boards_collaboration)),
+        items: [
+          { key: "boards.overview.agents", label: tOverview(($) => $.board_tab_agents) },
+          { key: "boards.overview.squads", label: tOverview(($) => $.board_tab_squads) },
+          { key: "boards.overview.tasks", label: tOverview(($) => $.board_tab_tasks) },
+        ],
+      },
+      {
+        id: "boards-engineering",
+        label: boardsSection(tFeatureMap(($) => $.sections.boards_engineering)),
+        items: [
+          { key: "boards.collab.pipeline", label: tBoards(($) => $.nav.pipeline) },
+          { key: "repositories.hub", label: t(($) => $.nav.repositories) },
+          { key: "boards.collab.ops", label: tBoards(($) => $.nav.ops) },
+          { key: "servers.hub", label: t(($) => $.nav.servers) },
+        ],
+      },
+      {
+        id: "boards-usage",
+        label: boardsSection(tFeatureMap(($) => $.sections.boards_usage)),
+        items: [{ key: "boards.overview.usage", label: tOverview(($) => $.board_tab_usage) }],
+      },
       {
         id: "team",
         label: team,
@@ -113,11 +131,9 @@ export function useFeedbackSceneCatalog(): {
         items: [
           { key: "docs.hub", label: t(($) => $.nav.docs) },
           { key: "chat.hub", label: t(($) => $.nav.chat) },
-          { key: "repositories.hub", label: t(($) => $.nav.repositories) },
-          { key: "servers.hub", label: t(($) => $.nav.servers) },
           { key: "autopilots.hub", label: t(($) => $.nav.autopilots) },
           { key: "settings.hub", label: t(($) => $.nav.settings) },
-          { key: "feedback.hub", label: "反馈列表" },
+          { key: "feedback.hub", label: tIssues(($) => $.feedback_board.hub) },
         ],
       },
     ];
@@ -139,7 +155,7 @@ export function useFeedbackSceneCatalog(): {
       "boards.collab.task";
 
     return { groups, labelFor, sceneLineFor, defaultSceneKey };
-  }, [t, tBoards, tOverview, pathname, searchParams, p]);
+  }, [t, tBoards, tOverview, tFeatureMap, tIssues, pathname, searchParams, p]);
 }
 
 function sceneKeyFromLocation(
