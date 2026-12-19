@@ -536,7 +536,7 @@ export function FeedbackHubPage() {
         memberName={nameOf}
         sourceOptions={showSourceFilter ? sourceOptions : []}
         onChange={updateFilter}
-        onClearAll={() => updateFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER)}
+        onClearAll={clearFilters}
       />
 
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">

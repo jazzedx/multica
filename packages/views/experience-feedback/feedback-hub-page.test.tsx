@@ -351,6 +351,41 @@ describe("Feedback hub status-flow dialog", () => {
 });
 
 describe("Feedback hub URL state", () => {
+  it.each([
+    ["bucket", "accepted"],
+    ["view", "mine_submitted"],
+  ])("clears %s=%s together with the filter chips and returns to page one", async (key, value) => {
+    const urls: string[] = [];
+    nav.searchParams = new URLSearchParams({
+      [key]: value,
+      type: "problem",
+      link_status: "done",
+      q: "crash",
+    });
+    nav.replaceSearch = (next) => urls.push(next.toString());
+    const { last } = renderHub("member");
+    fireEvent.click(await screen.findByText("Total 40"));
+    await waitFor(() =>
+      expect(last()).toMatchObject({
+        [key]: value,
+        type_key: "problem",
+        linked_issue_statuses: "done",
+        q: "crash",
+        page: "2",
+      }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "清空全部" }));
+    await waitFor(() => expect(last().page).toBe("1"));
+    expect(last()).toEqual({ page: "1", page_size: "20", sort: "created_at", order: "desc" });
+    expect(urls.at(-1)).toBe("");
+    expect(screen.getByRole("button", { name: "全部 40" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByLabelText("只看")).toHaveTextContent("全部");
+    expect(screen.getByLabelText("反馈类型")).toHaveTextContent("全部");
+    expect(screen.getByLabelText("搜索标题")).toHaveValue("");
+    expect(screen.queryByLabelText("当前筛选条件")).toBeNull();
+  });
+
   it("reopens the quick view and bucket a copied link carries", async () => {
     const urls: string[] = [];
     nav.searchParams = new URLSearchParams("view=needs_verify&type=problem");
