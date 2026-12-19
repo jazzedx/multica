@@ -15,6 +15,7 @@ import {
   useUpdateIssue,
 } from "@multica/core/issues";
 import { agentListOptions, memberListOptions, squadListOptions } from "@multica/core/workspace/queries";
+import { isMikaAgent } from "@multica/core/onboarding";
 import { projectDetailOptions, projectMembersOptions } from "@multica/core/projects/queries";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import type { TimelineEntry } from "@multica/core/types";
@@ -42,7 +43,23 @@ import {
   workflowPosition,
 } from "./workflow";
 import type { SquadHandoffFact } from "../dispatch/facts";
-import { CollabWorkbench } from "./workbench";
+import { stepsInOrder } from "./config";
+import {
+  createHandoffController,
+  fixedHandoffTarget,
+  handoffBlockerReason,
+  handoffDispatchKey,
+  hasHandoffMarker,
+  issueShowsHandoff,
+} from "./handoff";
+import {
+  analysisConfirmStorageKey,
+  defaultStorage,
+  readStoredValue,
+  writeStoredValue,
+} from "./mika-chat";
+import { MikaWorkbench, type MikaHandoffModel } from "./mika-workbench";
+import { useMikaChat, type MikaAgentRef } from "./use-mika-chat";
 import { primaryActionFor } from "./workbench-actions";
 import {
   initialWorkbenchState,
@@ -114,6 +131,13 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
     enabled: Boolean(projectId),
   });
   const createComment = useCreateComment(issueId);
+  // The workspace's built-in Mika is the agent the page's chat session runs
+  // with; archived or absent Mika is reported honestly by the chat surface.
+  const rawMika = useMemo(() => (agents.data ?? []).find(isMikaAgent), [agents.data]);
+  const mikaAgent = useMemo<MikaAgentRef | null>(
+    () => (rawMika ? { id: rawMika.id, archived: Boolean(rawMika.archived_at) } : null),
+    [rawMika],
+  );
   // The member list only names people; a workspace that does not return it
   // still gets a workbench, with agents and squads resolved by id.
   const memberRows = useMemo(() => members.data ?? (members.error ? [] : undefined), [members.data, members.error]);
@@ -261,6 +285,11 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       issueKey={issue.data.identifier}
       requirementTitle={issue.data.title}
       issueStatus={issue.data.status}
+      issueAssigneeType={issue.data.assignee_type}
+      issueAssigneeId={issue.data.assignee_id}
+      projectId={issue.data.project_id}
+      mikaAgent={mikaAgent}
+      agentsLoaded={agents.isSuccess}
       workflowId={setup.workflowId}
       workflowName={workflow.name}
       instructions={setup.instructions}
@@ -288,6 +317,11 @@ interface SessionProps {
   issueKey: string;
   requirementTitle: string;
   issueStatus: string | null;
+  issueAssigneeType: string | null;
+  issueAssigneeId: string | null;
+  projectId: string | null;
+  mikaAgent: MikaAgentRef | null;
+  agentsLoaded: boolean;
   workflowId: string;
   workflowName: string;
   instructions: Readonly<Record<string, string>>;
@@ -317,6 +351,11 @@ function WorkbenchSession({
   issueKey,
   requirementTitle,
   issueStatus,
+  issueAssigneeType,
+  issueAssigneeId,
+  projectId,
+  mikaAgent,
+  agentsLoaded,
   workflowId,
   workflowName,
   instructions,
@@ -362,6 +401,26 @@ function WorkbenchSession({
   const positionRef = useRef<FlowPosition>({ currentStep: null, approvedGates: [] });
   const instructionsRef = useRef(instructions);
   instructionsRef.current = instructions;
+
+  // The lower half of the page is Mika's real chat session for this
+  // requirement: the session id is remembered per requirement and every
+  // message is stored by the platform, so reloading keeps the history.
+  const storageRef = useRef(defaultStorage());
+  const storage = storageRef.current;
+  const chat = useMikaChat({
+    wsId,
+    issueId,
+    agent: mikaAgent,
+    agentsLoaded,
+    context: {
+      identifier: issueKey,
+      title: requirementTitle,
+      description,
+      projectId,
+      stages: stepsInOrder(state.config).map((step) => ({ title: step.title })),
+    },
+    storage,
+  });
 
   const adapter = useMemo<MulticaCollabAdapter>(
     () => createMulticaDispatchAdapter(createCoreApiGateway(api, wsId), { config: () => configRef.current }),
@@ -498,6 +557,129 @@ function WorkbenchSession({
     },
     [issueId, prdDocId, uedDocId, updateDoc, updateIssue],
   );
+
+  // --- Mika analysis confirmation and the single fixed-squad handoff ---
+  // Confirmation is per analysis content: a revised package has a different
+  // fingerprint and needs a fresh confirmation before anything is dispatched.
+  const [confirmedFingerprint, setConfirmedFingerprint] = useState<string | null>(() =>
+    readStoredValue(storage, analysisConfirmStorageKey(wsId, issueId)),
+  );
+  const analysisFinding = chat.analysis;
+  const analysisConfirmed =
+    analysisFinding !== null && confirmedFingerprint === analysisFinding.fingerprint;
+  const confirmAnalysis = useCallback(() => {
+    if (!analysisFinding) return;
+    setConfirmedFingerprint(analysisFinding.fingerprint);
+    writeStoredValue(storage, analysisConfirmStorageKey(wsId, issueId), analysisFinding.fingerprint);
+  }, [analysisFinding, issueId, storage, wsId]);
+
+  const handoffKey = handoffDispatchKey(issueId);
+  const targetLookup = useMemo(
+    () => fixedHandoffTarget(state.config, directory),
+    [state.config, directory],
+  );
+  const handoffComments = useQuery({
+    queryKey: ["workspaces", "collab", "handoff-comments", wsId, issueId] as const,
+    queryFn: () => api.listComments(issueId),
+  });
+  const [handedOffLocally, setHandedOffLocally] = useState(false);
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [handoffWarning, setHandoffWarning] = useState<string | null>(null);
+  const handoffBusyRef = useRef(false);
+  const updateIssueRef = useRef(updateIssue.mutateAsync);
+  updateIssueRef.current = updateIssue.mutateAsync;
+  const postRef = useRef(post);
+  postRef.current = post;
+  // The controller keeps the in-flight handoff and completed keys for the
+  // whole mounted session, so a double click shares one call and never sends
+  // a second assignment.
+  const handoffControllerRef = useRef<ReturnType<typeof createHandoffController> | null>(null);
+  if (!handoffControllerRef.current) {
+    handoffControllerRef.current = createHandoffController({
+      listComments: () => api.listComments(issueId),
+      updateIssue: (patch) => updateIssueRef.current({ id: issueId, ...patch }),
+      addComment: (content) => postRef.current({ content }),
+    });
+  }
+  const target = targetLookup.target;
+  const platformHandedOff =
+    hasHandoffMarker(handoffComments.data ?? [], handoffKey) ||
+    issueShowsHandoff(
+      { status: issueStatus, assignee_type: issueAssigneeType, assignee_id: issueAssigneeId },
+      target,
+    );
+  const handedOff = handedOffLocally || platformHandedOff;
+
+  // Refs mirror the latest analysis/confirmation/handoff state so the click
+  // handler reads one consistent snapshot without re-creating the callback.
+  const analysisRef = useRef(analysisFinding);
+  analysisRef.current = analysisFinding;
+  const confirmedRef = useRef(analysisConfirmed);
+  confirmedRef.current = analysisConfirmed;
+  const handedOffRef = useRef(handedOff);
+  handedOffRef.current = handedOff;
+  const targetRef = useRef(target);
+  targetRef.current = target;
+  const problemRef = useRef(targetLookup.problem);
+  problemRef.current = targetLookup.problem;
+
+  const onHandoff = useCallback(async () => {
+    if (handoffBusyRef.current) return;
+    const finding = analysisRef.current;
+    const targetNow = targetRef.current;
+    const blocker = handedOffRef.current
+      ? null
+      : handoffBlockerReason({
+          analysis: finding?.pkg ?? null,
+          confirmed: confirmedRef.current,
+          target: targetNow,
+          problem: problemRef.current,
+          busy: false,
+        });
+    if (blocker || !finding || !targetNow) return;
+    handoffBusyRef.current = true;
+    setHandoffBusy(true);
+    setHandoffError(null);
+    setHandoffWarning(null);
+    try {
+      const outcome = await handoffControllerRef.current!.handoff({
+        issueId,
+        analysis: finding.pkg,
+        confirmed: confirmedRef.current,
+        target: targetNow,
+        problem: problemRef.current,
+      });
+      if (outcome.status === "done" || outcome.status === "already") {
+        setHandedOffLocally(true);
+        if (outcome.status === "done") {
+          if (outcome.recordFailed) setHandoffWarning(outcome.warning ?? "");
+          void qc.invalidateQueries({
+            queryKey: ["workspaces", "collab", "handoff-comments", wsId, issueId],
+          });
+          refreshFacts();
+        }
+      } else if (outcome.status === "failed") {
+        setHandoffError(outcome.reason);
+      }
+    } catch (error) {
+      setHandoffError(errorText(error));
+    } finally {
+      handoffBusyRef.current = false;
+      setHandoffBusy(false);
+    }
+  }, [issueId, qc, refreshFacts, wsId]);
+
+  const handoffModel: MikaHandoffModel = {
+    target,
+    problem: targetLookup.problem,
+    handedOff,
+    busy: handoffBusy,
+    error: handoffError,
+    warning: handoffWarning,
+    onHandoff,
+  };
+
   const actionableStepId = useMemo(
     () =>
       primaryActionFor({
@@ -657,7 +839,7 @@ function WorkbenchSession({
           {errorText(factsError)}
         </p>
       ) : null}
-      <CollabWorkbench
+      <MikaWorkbench
         state={state}
         graph={graph}
         snapshot={snapshot}
@@ -672,10 +854,14 @@ function WorkbenchSession({
         canStart={canStart}
         requirement={{ title: requirementTitle, identifier: issueKey }}
         research={research}
-        analysis={analysis}
+        analysisBrief={analysis}
         prd={prd}
         ued={ued}
         onAdoptComment={adoptComment}
+        chat={chat}
+        analysisConfirmed={analysisConfirmed}
+        onConfirmAnalysis={confirmAnalysis}
+        handoff={handoffModel}
         source={`${COLLAB_COPY.workflow.source}${COLLAB_COPY.separator}${workflowName}${COLLAB_COPY.dot}${workflowId}`}
       />
     </>

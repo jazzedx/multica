@@ -72,7 +72,7 @@ function primaryDispatch(
   }
 }
 
-function PrimaryActionBar({
+export function PrimaryActionBar({
   action,
   dispatch,
 }: {
