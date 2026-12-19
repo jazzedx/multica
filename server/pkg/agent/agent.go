@@ -411,6 +411,8 @@ type Config struct {
 	RuntimeID      string
 	DaemonVersion  string
 	CodexVersion   string
+	// CodexDraftOnly confines a fresh drafting session to text generation.
+	CodexDraftOnly bool
 	// CodexInheritUserHooks requests diagnostics for daemon-managed user hooks.
 	CodexInheritUserHooks bool
 	// BuiltinRuntime reports that ExecutablePath is the provider's own

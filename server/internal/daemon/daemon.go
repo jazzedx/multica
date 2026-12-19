@@ -9,6 +9,7 @@ import (
 	"hash/fnv"
 	"io"
 	"log/slog"
+	"maps"
 	"math/rand"
 	"net"
 	"net/http"
@@ -9451,6 +9452,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// LocalWorkDir into execenv. handleTask already validated + locked the
 	// path for worker tasks; leader tasks intentionally skip the assignment.
 	localAssignment, _ := localDirectoryAssignmentForTask(task, d.cfg.DaemonID)
+	draftRequest := codexQuickCreateDraft(task, provider, usesCustomProfileCommand || localAssignment != nil)
+	taskCtx.QuickCreateDraftOnly = draftRequest != nil
 	// Reuse intentionally skipped for local_directory tasks: the prior
 	// WorkDir is the user's own path (always present) but the reuse path
 	// loses the envRoot association the GC loop needs, and re-running
@@ -10211,7 +10214,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	runtimeBrief, err := execenv.InjectRuntimeConfig(env.WorkDir, provider, taskCtx)
 	runtimeBriefWritten := err == nil
 	if err != nil {
-		if execenv.RuntimeBriefInRuleFiles(provider) {
+		if draftRequest != nil || execenv.RuntimeBriefInRuleFiles(provider) {
 			return TaskResult{}, fmt.Errorf("write runtime brief rule files: %w", err)
 		}
 		d.logger.Warn("execenv: inject runtime config failed (non-fatal)", "error", err)
@@ -10222,7 +10225,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		}
 	}
 	var promptOptions []PromptOption
-	if isQuickCreate && localAssignment == nil && env.WorkDir == filepath.Join(env.RootDir, "workdir") && task.PriorWorkDir == "" {
+	if isQuickCreate && draftRequest == nil && localAssignment == nil && env.WorkDir == filepath.Join(env.RootDir, "workdir") && task.PriorWorkDir == "" {
 		if draft := stageQuickCreateRequest(env.WorkDir, task); draft != "" {
 			defer os.Remove(filepath.Join(env.WorkDir, draft))
 			promptOptions = append(promptOptions, func(o *promptOpts) { o.requestDraft = draft })
@@ -10254,7 +10257,13 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			promptOptions = append(promptOptions, WithWorktreeCommitsAllLeftovers())
 		}
 	}
-	prompt, skillInvocation := buildRuntimePrompt(task, provider, env.SkillDirectories, promptOptions...)
+	var prompt string
+	var skillInvocation *agent.SkillInvocation
+	if draftRequest != nil {
+		prompt = codexQuickCreatePrompt(task, draftRequest)
+	} else {
+		prompt, skillInvocation = buildRuntimePrompt(task, provider, env.SkillDirectories, promptOptions...)
+	}
 
 	// Pass task-scoped auth credentials and context so the spawned agent CLI
 	// can call the Multica API and the local daemon (e.g. `multica repo checkout`).
@@ -10307,7 +10316,14 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			}
 		}
 	}
-	if err := configureTaskCLIEnvironment(agentEnv); err != nil {
+	var submitEnv map[string]string
+	if draftRequest != nil {
+		submitEnv = maps.Clone(agentEnv)
+		delete(agentEnv, "MULTICA_TOKEN")
+		delete(agentEnv, "MULTICA_QUICK_CREATE_TASK_ID")
+		delete(agentEnv, "MULTICA_QUICK_CREATE_ATTACHMENT_IDS")
+		agentToken = ""
+	} else if err := configureTaskCLIEnvironment(agentEnv); err != nil {
 		return TaskResult{}, err
 	}
 	// Point Codex to the per-task CODEX_HOME so it discovers skills natively
@@ -10425,7 +10441,9 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	}
 	taskWarmPool := selectTaskWarmPool(d.warmPool, usesCustomProfileCommand, env.LocalWorktree != nil, larkSidecar != nil)
 	// A running relay task owns its Git authorization environment for exactly one process lifetime.
-	if len(relayConfigKeys) > 0 {
+	// One-shot drafts are also isolated: never reuse an executable session or
+	// park the restricted process for another task.
+	if len(relayConfigKeys) > 0 || draftRequest != nil {
 		taskWarmPool = nil
 	}
 	codexShellEnv := agentEnv
@@ -10475,7 +10493,8 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		BuiltinRuntime: !usesCustomProfileCommand,
 		WarmPool:       taskWarmPool,
 
-		CodexInheritUserHooks: d.cfg.CodexInheritUserHooks && env.CodexHooksFallback == "",
+		CodexDraftOnly:        draftRequest != nil,
+		CodexInheritUserHooks: draftRequest == nil && d.cfg.CodexInheritUserHooks && env.CodexHooksFallback == "",
 	}
 	if hermesOverlayActive {
 		// Retire an owner left by a crashed/interrupted daemon before it can
@@ -10961,6 +10980,11 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 	// resuming that older good session. No-op for non-Codex providers
 	// (env.CodexHome == "") and when there is no session.
 	var sessionRolloutMissing bool
+	if draftRequest != nil {
+		// One-shot drafts have no continuation. Do not wait for a resumable
+		// transcript to flush or return a session pointer to the server.
+		result.SessionID = ""
+	}
 	if result.SessionID != "" && !codexSessionResumable(env.CodexHome, result.SessionID, codexRolloutFlushWait) {
 		taskLog.Warn("codex session rollout not present in task CODEX_HOME; withholding resume pointer and flagging continuity gap",
 			"session_id", result.SessionID, "codex_home", env.CodexHome, "status", result.Status)
@@ -10980,6 +11004,16 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 			FailureReason: taskfailure.ReasonProcessCleanupUnconfirmed.String(),
 		}, nil
 	case "completed":
+		if draftRequest != nil {
+			cmd, draftErr := draftCommand(ctx, task, draftRequest, submitEnv, env.WorkDir, result.Output, tools)
+			if draftErr == nil {
+				result.Output, draftErr = submitIssueDraft(cmd, task.WorkspaceID)
+			}
+			if draftErr != nil {
+				return TaskResult{Status: "blocked", Comment: draftErr.Error(), WorkDir: env.WorkDir, EnvRoot: env.RootDir, Usage: usageEntries}, nil
+			}
+			return TaskResult{Status: "completed", Comment: result.Output, WorkDir: env.WorkDir, EnvRoot: env.RootDir, Usage: usageEntries}, nil
+		}
 		if result.Output == "" {
 			// The agent completed successfully but produced no text output.
 			// This is valid — the agent may have done all its work via tool

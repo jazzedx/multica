@@ -476,3 +476,10 @@ func TestBackgroundTaskSafetySlimHardPins(t *testing.T) {
 		t.Errorf("slim Background Task Safety must not reintroduce the ambiguous \"The rules above\" scoping sentence\n---\n%s", out)
 	}
 }
+
+func TestQuickCreateDraftOnlyDoesNotAskAgentToFile(t *testing.T) {
+	brief := buildMetaSkillContent("codex", TaskContextForEnv{QuickCreatePrompt: "input", QuickCreateDraftOnly: true})
+	if !strings.Contains(brief, "Return one JSON object") || strings.Contains(brief, "issue create") || strings.Contains(brief, "CLI") {
+		t.Fatalf("unexpected draft brief: %s", brief)
+	}
+}

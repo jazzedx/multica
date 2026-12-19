@@ -1185,6 +1185,9 @@ func (b *codexBackend) executeOnce(ctx context.Context, prompt string, opts Exec
 		})
 	}
 	codexArgs := buildCodexArgs(opts, b.cfg.Logger)
+	if b.cfg.CodexDraftOnly {
+		codexArgs = append(codexArgs, "-c", "features.shell_tool=false", "-c", "features.unified_exec=false", "-c", "features.apply_patch_freeform=false", "-c", "web_search=\"disabled\"")
+	}
 
 	// Getting a process is the only step that depends on the warm pool.
 	pooled := b.cfg.WarmPool != nil
@@ -2040,6 +2043,11 @@ func (c *codexClient) startOrResumeThread(ctx context.Context, opts ExecOptions,
 		"includeApplyPatchTool":  nil,
 		"experimentalRawEvents":  false,
 		"persistExtendedHistory": true,
+	}
+	if c.cfg.CodexDraftOnly {
+		startParams["sandbox"] = "read-only"
+		startParams["approvalPolicy"] = "never"
+		startParams["includeApplyPatchTool"] = false
 	}
 	applyCodexReasoningEffort(startParams, opts.ThinkingLevel)
 	applyCodexServiceTier(startParams, opts.ServiceTier)
@@ -3133,6 +3141,11 @@ func (c *codexClient) handleServerRequest(raw map[string]json.RawMessage) {
 	var method string
 	_ = json.Unmarshal(raw["method"], &method)
 	c.reportServerRequestToolActivity(method, raw["params"])
+
+	if c.cfg.CodexDraftOnly {
+		c.respondError(id, -32601, "tool requests are unavailable for drafting")
+		return
+	}
 
 	// Auto-approve all exec/patch requests in daemon mode
 	switch method {
