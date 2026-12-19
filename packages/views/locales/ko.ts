@@ -26,9 +26,11 @@ import koUi from "./ko/ui.json";
 import koSquads from "./ko/squads.json";
 import koBilling from "./ko/billing.json";
 import koOverview from "./ko/overview.json";
+import koFeatureMap from "./ko/feature-map.json";
 
 const resources: LocaleResources = {
   overview: koOverview,
+  "feature-map": koFeatureMap,
   docs: koDocs,
   common: koCommon,
   auth: koAuth,

@@ -1,0 +1,223 @@
+{
+  "sections": {
+    "boards_overview": "Overview",
+    "boards_delivery": "Delivery",
+    "boards_collaboration": "Collaboration",
+    "boards_engineering": "Engineering & ops",
+    "boards_usage": "Usage"
+  },
+  "entries": {
+    "work_inbox": {
+      "purpose": "See what changed on the issues you follow and handle each update.",
+      "keywords": "inbox, notifications, mentions, updates"
+    },
+    "work_my_issues": {
+      "purpose": "List the issues assigned to you or your agents.",
+      "keywords": "my issues, assigned to me, my work"
+    },
+    "work_issues": {
+      "purpose": "Browse every issue in the workspace and filter the list your way.",
+      "keywords": "issues, tasks, all issues, list"
+    },
+    "work_views": {
+      "purpose": "Open or create saved filters for issue lists.",
+      "keywords": "views, saved views, filters"
+    },
+    "work_projects": {
+      "purpose": "Group issues into projects and follow how each project is going.",
+      "keywords": "projects"
+    },
+    "boards_overview": {
+      "purpose": "A one-page summary of what agents and people are working on right now.",
+      "keywords": "overview, dashboard, summary"
+    },
+    "boards_workbench": {
+      "purpose": "Your own queue: issues waiting on you and what your agents are doing.",
+      "keywords": "my workbench, workbench, personal, to do"
+    },
+    "boards_delivery": {
+      "purpose": "How close each project is to delivery, and what puts it at risk.",
+      "keywords": "project delivery, delivery, workload, progress"
+    },
+    "boards_efficiency": {
+      "purpose": "Where tasks pile up, how long they wait, and which need a person to review.",
+      "keywords": "delivery efficiency, task board, collaboration boards, collaboration"
+    },
+    "boards_missions": {
+      "purpose": "See how each parent task breaks into sub-tasks, in what order they run, and which agents work on them.",
+      "keywords": "task breakdown, parent tasks, missions, sub-tasks"
+    },
+    "boards_agents": {
+      "purpose": "Which agents hand work to each other, and how often.",
+      "keywords": "agent collaboration, agent relationships, handoffs"
+    },
+    "boards_squads": {
+      "purpose": "What each squad has been doing lately, run by run.",
+      "keywords": "squad activity, squad view, squads"
+    },
+    "boards_tasks": {
+      "purpose": "A timeline of task runs, so you can see what happened and when.",
+      "keywords": "task timeline, task view, timeline"
+    },
+    "boards_pipeline": {
+      "purpose": "Commits, merge requests and builds from the connected repositories.",
+      "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
+    },
+    "boards_code_activity": {
+      "purpose": "Browse the connected repositories and their recent commits and merges.",
+      "keywords": "code activity, repositories, repos, git, commits"
+    },
+    "boards_ops": {
+      "purpose": "Whether the servers registered in this workspace are healthy.",
+      "keywords": "ops board, operations, monitoring, health"
+    },
+    "boards_servers": {
+      "purpose": "Browse the servers connected to this workspace and open one for details.",
+      "keywords": "servers, hosts, machines"
+    },
+    "boards_usage": {
+      "purpose": "How many tokens agents used and what that cost, by agent and over time.",
+      "keywords": "usage & cost, token usage, tokens, cost, spend"
+    },
+    "docs": {
+      "purpose": "Write and find the documents your workspace shares.",
+      "keywords": "docs, knowledge base, wiki, documents"
+    },
+    "chat": {
+      "purpose": "Talk to an agent directly, without opening an issue.",
+      "keywords": "chat, messages, conversation"
+    },
+    "chat_history": {
+      "purpose": "Read every member's conversations with agents, filtered by person, time or keyword.",
+      "keywords": "all chat history, chat history, conversations, audit"
+    },
+    "autopilots": {
+      "purpose": "Run agents on a schedule or when an outside event arrives.",
+      "keywords": "autopilots, automation, schedule, cron, webhook"
+    },
+    "feedback": {
+      "purpose": "Report a problem or idea about the product and follow what happens to it.",
+      "keywords": "feedback hub, feedback, bug report, suggestion"
+    },
+    "team_agents": {
+      "purpose": "Create agents, see what they are doing and change how they work.",
+      "keywords": "agents, all agents, my agents, bots"
+    },
+    "team_squads": {
+      "purpose": "Put agents and people into squads that take on work together.",
+      "keywords": "squads, teams"
+    },
+    "team_skills": {
+      "purpose": "Reusable instructions and tools you can give to agents.",
+      "keywords": "skills, library"
+    },
+    "team_apps": {
+      "purpose": "Connect outside apps and accounts that agents can act in.",
+      "keywords": "apps, connected apps"
+    },
+    "team_runtimes": {
+      "purpose": "The computers and cloud machines agents run on, and whether they are online.",
+      "keywords": "runtimes, machines, computers"
+    },
+    "team_usage": {
+      "purpose": "Charts of runs, tokens and errors across the workspace.",
+      "keywords": "analytics, usage, stats, errors"
+    },
+    "settings_profile": {
+      "purpose": "Change your name and avatar.",
+      "keywords": "profile, account, avatar, name"
+    },
+    "settings_preferences": {
+      "purpose": "Choose your language and how lists and chat behave by default.",
+      "keywords": "preferences, language"
+    },
+    "settings_appearance": {
+      "purpose": "Pick the theme and how dense the screens look.",
+      "keywords": "appearance, theme, dark mode, density"
+    },
+    "settings_notifications": {
+      "purpose": "Decide which events notify you and how.",
+      "keywords": "notifications, email"
+    },
+    "settings_shortcuts": {
+      "purpose": "See and change keyboard shortcuts.",
+      "keywords": "keyboard shortcuts, shortcuts, hotkeys"
+    },
+    "settings_voice_input": {
+      "purpose": "Set up dictation on this computer.",
+      "keywords": "voice input, dictation, microphone"
+    },
+    "settings_change_password": {
+      "purpose": "Change the password you sign in with.",
+      "keywords": "change password, password"
+    },
+    "settings_poisson_account": {
+      "purpose": "Link your own accounts and tokens; agents use them only for work you start.",
+      "keywords": "identity, connected accounts, credentials, code host token"
+    },
+    "settings_tokens": {
+      "purpose": "Create API tokens for scripts and command-line tools.",
+      "keywords": "api tokens, access token, cli"
+    },
+    "settings_workspace": {
+      "purpose": "Rename the workspace and change options that apply to everyone.",
+      "keywords": "general, workspace settings, rename"
+    },
+    "settings_members": {
+      "purpose": "Invite people, change their roles or remove them.",
+      "keywords": "members, invite, roles"
+    },
+    "settings_billing": {
+      "purpose": "See the plan and payment details.",
+      "keywords": "billing, plan, subscription"
+    },
+    "settings_workflows": {
+      "purpose": "Define the steps an issue goes through and reuse them in projects.",
+      "keywords": "workflows, issue statuses, statuses"
+    },
+    "settings_labels": {
+      "purpose": "Create and edit the labels you put on issues.",
+      "keywords": "labels, tags"
+    },
+    "settings_properties": {
+      "purpose": "Add your own fields to issues.",
+      "keywords": "properties, custom fields"
+    },
+    "settings_quick_actions": {
+      "purpose": "Save an agent and prompt you can run on any issue from its sidebar.",
+      "keywords": "quick actions"
+    },
+    "settings_self_hosted": {
+      "purpose": "Add the workspace's own cloud machines and the service account agents run under.",
+      "keywords": "self-hosted cloud, service account"
+    },
+    "settings_relays": {
+      "purpose": "Register relay hosts that let the workspace reach internal services such as GitLab, servers and MCP.",
+      "keywords": "relays, relay, proxy"
+    },
+    "settings_code": {
+      "purpose": "Connect code hosts and repositories so agents can work on code and link merge requests.",
+      "keywords": "code, repositories, github, gitlab"
+    },
+    "settings_servers": {
+      "purpose": "Add, change or remove the server connections used by agents and the ops board.",
+      "keywords": "server connections, servers, ssh"
+    },
+    "settings_channels": {
+      "purpose": "Connect chat tools so agents can receive and send messages there.",
+      "keywords": "messaging, channels"
+    },
+    "settings_mcp": {
+      "purpose": "Add MCP servers whose tools agents can use.",
+      "keywords": "mcp servers, mcp, tools"
+    },
+    "settings_multica_mcp": {
+      "purpose": "Let outside AI clients connect to Multica through MCP.",
+      "keywords": "multica mcp, mcp client"
+    },
+    "settings_plugins": {
+      "purpose": "Install and manage plugins for this workspace.",
+      "keywords": "plugins, extensions"
+    }
+  }
+}

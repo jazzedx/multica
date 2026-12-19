@@ -26,9 +26,11 @@ import jaUi from "./ja/ui.json";
 import jaSquads from "./ja/squads.json";
 import jaBilling from "./ja/billing.json";
 import jaOverview from "./ja/overview.json";
+import jaFeatureMap from "./ja/feature-map.json";
 
 const resources: LocaleResources = {
   overview: jaOverview,
+  "feature-map": jaFeatureMap,
   docs: jaDocs,
   common: jaCommon,
   auth: jaAuth,

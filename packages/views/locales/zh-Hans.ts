@@ -26,9 +26,11 @@ import zhHansUi from "./zh-Hans/ui.json";
 import zhHansSquads from "./zh-Hans/squads.json";
 import zhHansBilling from "./zh-Hans/billing.json";
 import zhHansOverview from "./zh-Hans/overview.json";
+import zhHansFeatureMap from "./zh-Hans/feature-map.json";
 
 const resources: LocaleResources = {
   overview: zhHansOverview,
+  "feature-map": zhHansFeatureMap,
   docs: zhHansDocs,
   common: zhHansCommon,
   auth: zhHansAuth,

@@ -26,9 +26,11 @@ import ruUi from "./ru/ui.json";
 import ruSquads from "./ru/squads.json";
 import ruBilling from "./ru/billing.json";
 import ruOverview from "./ru/overview.json";
+import ruFeatureMap from "./ru/feature-map.json";
 
 const resources: LocaleResources = {
   overview: ruOverview,
+  "feature-map": ruFeatureMap,
   docs: ruDocs,
   common: ruCommon,
   auth: ruAuth,

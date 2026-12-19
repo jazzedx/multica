@@ -26,9 +26,11 @@ import esUi from "./es/ui.json";
 import esSquads from "./es/squads.json";
 import esBilling from "./es/billing.json";
 import esOverview from "./es/overview.json";
+import esFeatureMap from "./es/feature-map.json";
 
 const resources: LocaleResources = {
   overview: esOverview,
+  "feature-map": esFeatureMap,
   docs: esDocs,
   common: esCommon,
   auth: esAuth,

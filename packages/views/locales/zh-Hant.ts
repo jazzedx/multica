@@ -26,9 +26,11 @@ import zhHantUi from "./zh-Hant/ui.json";
 import zhHantSquads from "./zh-Hant/squads.json";
 import zhHantBilling from "./zh-Hant/billing.json";
 import zhHantOverview from "./zh-Hant/overview.json";
+import zhHantFeatureMap from "./zh-Hant/feature-map.json";
 
 const resources: LocaleResources = {
   overview: zhHantOverview,
+  "feature-map": zhHantFeatureMap,
   docs: zhHantDocs,
   common: zhHantCommon,
   auth: zhHantAuth,

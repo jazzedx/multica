@@ -7,7 +7,9 @@ import {
   BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG,
   PLUGINS_V1_FLAG,
 } from "@multica/core/feature-flags";
+import { renderToStaticMarkup } from "react-dom/server";
 import { renderWithI18n } from "../../test/i18n";
+import { FEATURE_SECTIONS, useFeatureLabel, visibleFeatures } from "../../feature-map";
 import { ScrollRestorationProvider } from "../../platform";
 
 // This file tests the settings SHELL — the chrome around the tabs — so every
@@ -669,5 +671,81 @@ describe("SettingsPage search for the browser notifications row", () => {
     expect(
       within(results).getByRole("option", { name: /Show system notifications/ }),
     ).toBeInTheDocument();
+  });
+});
+
+// The feature map lists every Settings tab with its own copy of the tab's
+// icon, section and admin gating. Render the real page and hold the two in
+// step, so regrouping or re-iconing a tab fails here until the registry
+// follows.
+describe("SettingsPage matches the feature registry", () => {
+  type Resolved = { id: string; tab: string; name: string; section: string; adminManaged: boolean; icon: string };
+  const resolved: { entries: Resolved[] } = { entries: [] };
+
+  function RegistryProbe({ role }: { role: "owner" | "member" }) {
+    const resolveLabel = useFeatureLabel();
+    const viewer = {
+      role,
+      flags: { [PLUGINS_V1_FLAG]: true, [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true },
+      capabilities: new Set(["password-auth"] as const),
+    };
+    resolved.entries = visibleFeatures(viewer)
+      .filter((entry) => entry.space === "settings")
+      .map((entry) => ({
+        id: entry.id,
+        tab: entry.target.kind === "settings" ? entry.target.tab : "",
+        name: resolveLabel(entry.label),
+        section: resolveLabel(FEATURE_SECTIONS.find((section) => section.id === entry.section)!.label),
+        adminManaged: entry.adminManaged === true,
+        icon: renderToStaticMarkup(<entry.icon className="size-4 shrink-0" aria-hidden="true" />),
+      }));
+    return null;
+  }
+
+  function renderBoth(role: "owner" | "member") {
+    shell.role = role;
+    configStore.setState({ passwordAuth: true });
+    configStore.getState().setFeatureFlags({ [PLUGINS_V1_FLAG]: true, [BILLING_WORKSPACE_SUBSCRIPTIONS_FLAG]: true });
+    renderWithI18n(
+      <>
+        <SettingsPage />
+        <RegistryProbe role={role} />
+      </>,
+    );
+    return within(nav())
+      .getAllByRole("region")
+      .flatMap((region) =>
+        within(region)
+          .getAllByRole("link")
+          .map((link) => ({
+            tab: new URL(link.getAttribute("href")!, "http://x").searchParams.get("tab"),
+            name: link.textContent,
+            section: within(region).getByRole("heading").textContent,
+            locked: link.querySelector("svg[aria-label]") !== null,
+            icon: link.querySelector("svg[aria-hidden]")!.outerHTML,
+          })),
+      );
+  }
+
+  it("lists the same tabs, in order, with the same names, sections and icons", () => {
+    const page = renderBoth("owner");
+    expect(page.map((item) => item.tab)).toEqual(resolved.entries.map((entry) => entry.tab));
+    for (const [index, entry] of resolved.entries.entries()) {
+      const item = page[index]!;
+      expect({ id: entry.id, name: item.name, section: item.section, icon: item.icon }).toEqual({
+        id: entry.id,
+        name: entry.name,
+        section: entry.section,
+        icon: entry.icon,
+      });
+    }
+  });
+
+  it("locks for a member exactly the tabs the registry marks admin-managed", () => {
+    const page = renderBoth("member");
+    expect(page.map((item) => item.tab)).toEqual(resolved.entries.map((entry) => entry.tab));
+    for (const [index, entry] of resolved.entries.entries()) {
+      expect({ id: entry.id, locked: page[index]!.locked }).toEqual({ id: entry.id, locked: entry.adminManaged });
+    }
   });
 });

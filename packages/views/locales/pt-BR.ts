@@ -26,9 +26,11 @@ import ptBRUi from "./pt-BR/ui.json";
 import ptBRSquads from "./pt-BR/squads.json";
 import ptBRBilling from "./pt-BR/billing.json";
 import ptBROverview from "./pt-BR/overview.json";
+import ptBRFeatureMap from "./pt-BR/feature-map.json";
 
 const resources: LocaleResources = {
   overview: ptBROverview,
+  "feature-map": ptBRFeatureMap,
   docs: ptBRDocs,
   common: ptBRCommon,
   auth: ptBRAuth,
