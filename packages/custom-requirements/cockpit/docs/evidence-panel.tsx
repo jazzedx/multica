@@ -887,12 +887,54 @@ export function EvidencePanel({
     </li>
   );
 
+  const timelineFailed = timeline.isError || issueDetail.isError;
+  const timelinePending = timeline.isLoading || issueDetail.isLoading;
+  const timelineErrorText = errorText(timeline.error ?? issueDetail.error);
+
   return (
     <div ref={rootRef} data-evidence-panel className="grid min-w-0 gap-3">
       <div>
         <h3 className="text-label font-semibold">{DOCS_COPY.evidenceTitle}</h3>
         <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.evidenceHint}</p>
       </div>
+
+      {timelineFailed ? (
+        <div
+          role="alert"
+          data-evidence-timeline-state="error"
+          className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
+        >
+          <p className="flex min-w-0 flex-1 items-start gap-1.5">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {DOCS_COPY.evidenceTimelineFailed(timelineErrorText)}
+            </span>
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              void timeline.refetch();
+              void issueDetail.refetch();
+            }}
+          >
+            {DOCS_COPY.retry}
+          </Button>
+        </div>
+      ) : timelinePending ? (
+        <p
+          role="status"
+          data-evidence-timeline-state="loading"
+          className="flex items-center gap-1.5 rounded-md border border-dashed px-2.5 py-1.5 text-caption text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.evidenceTimelineLoading}
+        </p>
+      ) : null}
 
       {notice ? (
         <p

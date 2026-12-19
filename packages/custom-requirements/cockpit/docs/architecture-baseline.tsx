@@ -467,7 +467,7 @@ export function ArchitectureBaselinePanel({
                 >
                   <span className="flex min-w-0 items-center gap-1.5">
                     <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                    <span className="min-w-0 truncate">{doc.docTitle}</span>
+                    <span className="min-w-0 break-words">{doc.docTitle}</span>
                   </span>
                   <span className="shrink-0 text-caption text-muted-foreground">
                     {DOCS_COPY.docRevision(doc.revision ?? 0)}
@@ -573,7 +573,7 @@ export function ArchitectureBaselinePanel({
                       checked={params.relatedRequirements.includes(row.id)}
                       onChange={() => toggleRelated(row.id)}
                     />
-                    <span className="min-w-0 truncate">
+                    <span className="min-w-0 break-words">
                       <span className="mr-1 font-mono text-caption text-muted-foreground">
                         {row.id}
                       </span>

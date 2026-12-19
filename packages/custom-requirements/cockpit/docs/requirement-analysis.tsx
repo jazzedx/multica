@@ -350,7 +350,7 @@ function CreateStageDocForm({
                   onChange={() => toggle(entry.id)}
                 />
                 <span className="font-mono">{entry.id}</span>
-                <span className="max-w-32 truncate">{entry.title}</span>
+                <span className="min-w-0 break-words">{entry.title}</span>
               </label>
             ))}
           </div>
@@ -2695,12 +2695,52 @@ export function RequirementAnalysis({
       requirement.id;
     onOpenWorkbench(href);
   };
+  const timelineFailed = timeline.isError || issueDetail.isError;
+  const timelinePending = timeline.isLoading || issueDetail.isLoading;
+  const timelineErrorText = errorText(timeline.error ?? issueDetail.error);
 
   return (
     <section
       aria-label={DOCS_COPY.requirementPanelTitle}
       className="flex min-w-0 flex-col gap-4 rounded-xl border bg-background p-4"
     >
+      {timelineFailed ? (
+        <div
+          role="alert"
+          data-studio-timeline-state="error"
+          className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-3 py-2 text-caption text-destructive"
+        >
+          <p className="flex min-w-0 flex-1 items-start gap-1.5">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {DOCS_COPY.studioTimelineFailed(timelineErrorText)}
+            </span>
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => {
+              void timeline.refetch();
+              void issueDetail.refetch();
+            }}
+          >
+            {DOCS_COPY.retry}
+          </Button>
+        </div>
+      ) : timelinePending ? (
+        <div
+          role="status"
+          data-studio-timeline-state="loading"
+          className="flex items-center gap-2 rounded-lg border border-dashed px-3 py-2 text-caption text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.studioTimelineLoading}
+        </div>
+      ) : null}
       <section aria-label={DOCS_COPY.studioStepsLabel} data-studio-steps className="grid gap-2">
         <ol className="grid gap-1.5 sm:grid-cols-2 xl:grid-cols-4">
           {studioSteps.map((step) => (
@@ -2720,7 +2760,7 @@ export function RequirementAnalysis({
                 {step.state === "done" ? (
                   <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
                 ) : null}
-                <span className="truncate">{DOCS_COPY.studioStepLabels[step.gateId]}</span>
+                <span className="min-w-0 break-words">{DOCS_COPY.studioStepLabels[step.gateId]}</span>
               </span>
               <span className="text-caption text-muted-foreground">
                 {step.state === "done"

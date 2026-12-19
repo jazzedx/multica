@@ -863,7 +863,11 @@ function WorkSidebar({
         {catalogLoading ? (
           <QueueState loading text={DOCS_COPY.loadingKnowledgeBase} />
         ) : catalogError ? (
-          <QueueState text={DOCS_COPY.loadKnowledgeBaseFailed} destructive />
+          <QueueState
+            destructive
+            text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
+            onRetry={onRetryCatalog}
+          />
         ) : catalog ? (
           workshopItems.length > 0 ? (
             <div className="grid gap-1">
@@ -916,9 +920,11 @@ function WorkSidebar({
             {DOCS_COPY.loadingKnowledgeBase}
           </p>
         ) : catalogError ? (
-          <p role="alert" className="break-words text-caption text-destructive">
-            {`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
-          </p>
+          <QueueState
+            destructive
+            text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
+            onRetry={onRetryCatalog}
+          />
         ) : catalog ? (
           <>
             <p className="text-caption text-muted-foreground">
@@ -1456,7 +1462,7 @@ function ContextPanel({
           {catalogLoading ? (
             <QueueState loading text={DOCS_COPY.contextLoading} />
           ) : catalogError ? (
-            <QueueState text={DOCS_COPY.contextError} destructive />
+            <QueueState text={DOCS_COPY.contextError} destructive onRetry={onRefreshCatalog} />
           ) : catalogReady ? (
             <ul className="grid gap-1 text-caption text-muted-foreground">
               <li data-context-summary-item="stageDocs">
@@ -1644,7 +1650,7 @@ function SupplementRequirementForm({
                   checked={traceKnowledge.includes(entry.id)}
                   onChange={() => toggle(traceKnowledge, entry.id, setTraceKnowledge)}
                 />
-                <span className="min-w-0 truncate">
+                <span className="min-w-0 break-words">
                   <span className="mr-1 font-mono text-caption text-muted-foreground">{entry.id}</span>
                   {entry.title}
                 </span>
@@ -1670,7 +1676,7 @@ function SupplementRequirementForm({
                   checked={traceMaterials.includes(material.materialId)}
                   onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)}
                 />
-                <span className="min-w-0 truncate">
+                <span className="min-w-0 break-words">
                   <span className="mr-1 font-mono text-caption text-muted-foreground">
                     {material.materialId}
                   </span>
@@ -1931,7 +1937,7 @@ function StageDocsZone({
                       onChange={() => toggleSource(entry.id)}
                     />
                     <span className="font-mono">{entry.id}</span>
-                    <span className="max-w-32 truncate">{entry.title}</span>
+                    <span className="min-w-0 break-words">{entry.title}</span>
                   </label>
                 ))}
               </div>
@@ -2019,7 +2025,7 @@ function StageDocsZone({
                     >
                       <span className="flex min-w-0 items-center gap-1.5">
                         <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                        <span className="min-w-0 flex-1 truncate text-label font-medium">
+                        <span className="min-w-0 flex-1 break-words text-label font-medium">
                           {doc.docTitle}
                         </span>
                       </span>
@@ -2355,7 +2361,7 @@ function KnowledgeZone({
                     activeCategory ? "border-primary/40 bg-primary/5 font-medium" : "bg-card",
                   )}
                 >
-                  <span className="min-w-0 truncate">
+                  <span className="min-w-0 break-words">
                     {category.title}
                     <span className="ml-1.5 font-mono text-caption text-muted-foreground">
                       {category.prefix}
