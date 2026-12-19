@@ -126,8 +126,10 @@ func (h *Handler) dispatchMCPRelay(ctx context.Context, server db.WorkspaceMcpSe
 		return h.RelaySessions.Dispatch(attempt, route.Workspace, station, req, io.NopCloser(bytes.NewReader(call.payload)))
 	}
 	if pinned || len(route.Fallbacks) == 0 {
-		return dispatchRelayMCP(ctx, call.method, func() (*http.Response, error) {
-			return send(ctx, primary)
+		return h.dispatchPinned(ctx, route, func() (*http.Response, error) {
+			return dispatchRelayMCP(ctx, call.method, func() (*http.Response, error) {
+				return send(ctx, primary)
+			})
 		})
 	}
 	return h.dispatchRouted(ctx, route, send)

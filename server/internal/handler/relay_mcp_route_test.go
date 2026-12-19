@@ -123,6 +123,28 @@ func testMCPRelayFallback(t *testing.T, primary, primaryHash, resource, bearer s
 	if w := postTestRelayMCP(resource, bearer); w.Code != http.StatusBadGateway {
 		t.Fatalf("a station-bound grant must stay on its offline station: %d", w.Code)
 	}
+	// A successful pinned call must update only its own station's health.
+	pinned := relayTestCall(t, primary, primaryHash)
+	w, bound := pinned(resource, read, 200, `{"jsonrpc":"2.0","id":1,"result":{}}`)
+	if w.Code != 200 || bound.Auth.PAT != "bound-grant" || bound.Auth.Secret != "" {
+		t.Fatal("grant did not stay on primary")
+	}
+	routes, err := testHandler.routingResources(ctx, parseUUID(testWorkspaceID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, route := range routes {
+		if route.Resource == resource && route.Kind == "mcp" {
+			found = true
+			if len(route.Health) != 2 || route.Health[0].ID != primary || route.Health[0].Status != "healthy" || route.Health[1].Status != "healthy" {
+				t.Fatalf("incomplete station health: %+v", route.Health)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("missing tool service")
+	}
 	if _, err := store.StrictToken(ctx, testUserID, service, "another-member"); !errors.Is(err, poissonaccount.ErrUnavailable) {
 		t.Fatal("stale personal grant treated as an absent token")
 	}

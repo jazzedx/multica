@@ -187,6 +187,9 @@ func (m *relayMonitor) finish(ctx context.Context, r relayRoute, id string, star
 	entry.CheckedAt = &now
 	entry.Latency = elapsed
 	if failed {
+		if entry.Status != "unavailable" {
+			slog.WarnContext(ctx, "workspace relay could not reach service", "workspace_id", r.Workspace, "kind", r.Kind, "resource_id", r.Resource, "relay_id", id)
+		}
 		entry.Status = "unavailable"
 		return
 	}
@@ -273,12 +276,29 @@ func relayAttempt(ctx context.Context, id string, split bool, send func(context.
 	return res, nil
 }
 
+// A station-specific credential still gives us a real observation of the
+// primary. Keep it out of candidate selection and never replay it elsewhere.
+func (h *Handler) dispatchPinned(ctx context.Context, r relayRoute, send func() (*http.Response, error)) (*http.Response, error) {
+	start := time.Now()
+	h.relayMonitor.begin(r, []string{r.Primary}, start)
+	res, err := send()
+	h.recordRelayResult(ctx, r, r.Primary, start, res, err)
+	return res, err
+}
+
+func (h *Handler) recordRelayResult(ctx context.Context, r relayRoute, id string, start time.Time, res *http.Response, err error) bool {
+	failed := ctx.Err() == nil && relayTransportFailure(res, err)
+	success := err == nil && res != nil && res.StatusCode >= 200 && res.StatusCode < 300
+	h.relayMonitor.finish(ctx, r, id, start, failed, success)
+	return failed
+}
+
 func (h *Handler) dispatchRouted(ctx context.Context, r relayRoute, send func(context.Context, string) (*http.Response, error)) (*http.Response, error) {
 	if r.Allowed != nil && !r.Allowed(r.Primary) {
 		return nil, relay.ErrOffline
 	}
 	if len(r.Fallbacks) == 0 {
-		return send(ctx, r.Primary)
+		return h.dispatchPinned(ctx, r, func() (*http.Response, error) { return send(ctx, r.Primary) })
 	}
 	var tried []string
 	for {
@@ -297,9 +317,7 @@ func (h *Handler) dispatchRouted(ctx context.Context, r relayRoute, send func(co
 		id := h.relayMonitor.begin(r, ids, start)
 		again := r.ReadOnly && len(ids) > 1 && len(tried) < 2
 		res, err := relayAttempt(ctx, id, again, send)
-		failed := ctx.Err() == nil && relayTransportFailure(res, err)
-		success := err == nil && res != nil && res.StatusCode >= 200 && res.StatusCode < 300
-		h.relayMonitor.finish(ctx, r, id, start, failed, success)
+		failed := h.recordRelayResult(ctx, r, id, start, res, err)
 		if !again || !failed {
 			return res, err
 		}
