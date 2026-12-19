@@ -62,6 +62,7 @@ vi.mock("./quick-actions-tab", stub("QuickActionsTab"));
 vi.mock("./keyboard-shortcuts-tab", stub("KeyboardShortcutsTab"));
 vi.mock("./plugins-tab", stub("PluginsTab"));
 vi.mock("./relays-tab", stub("RelaysTab"));
+vi.mock("./servers-settings-tab", stub("ServersSettingsTab"));
 vi.mock("./self-hosted-tab", stub("SelfHostedTab"));
 vi.mock("./mcp-tab", stub("McpTab"));
 vi.mock("./multica-mcp-tab", stub("MulticaMcpTab"));
@@ -415,7 +416,8 @@ describe("SettingsPage information architecture", () => {
       "Personal",
       "Workspace",
       "Issues & workflow",
-      "Connections & extensions",
+      "Integrations",
+      "Infrastructure",
     ]);
     const personal = within(nav()).getByRole("region", { name: "Personal" });
     expect(within(personal).queryByRole("link", { name: "Change password" })).toBeNull();
@@ -428,10 +430,20 @@ describe("SettingsPage information architecture", () => {
     expect(within(workspace).getByRole("link", { name: "Members" })).toBeInTheDocument();
     const issues = within(nav()).getByRole("region", { name: "Issues & workflow" });
     expect(within(issues).getByRole("link", { name: "Workflows" })).toBeInTheDocument();
-    const connections = within(nav()).getByRole("region", { name: "Connections & extensions" });
-    for (const name of ["Code", "Messaging", "MCP servers", "Multica MCP"]) {
-      expect(within(connections).getByRole("link", { name })).toBeInTheDocument();
-    }
+    const integrations = within(nav()).getByRole("region", { name: "Integrations" });
+    expect(within(integrations).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Code repositories",
+      "Messaging",
+      "MCP servers",
+      "Multica MCP",
+    ]);
+    const infrastructure = within(nav()).getByRole("region", { name: "Infrastructure" });
+    expect(within(infrastructure).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "Self-hosted cloud",
+      "Relays",
+      "Server connections",
+    ]);
+    expect(within(personal).getByRole("link", { name: "Connected accounts" })).toBeInTheDocument();
   });
 
   it("keeps retired pages out of navigation", () => {
@@ -457,7 +469,7 @@ describe("SettingsPage information architecture", () => {
     navigationState.search = "tab=repositories&github_connected=1";
     renderWithI18n(<SettingsPage />);
     expect(screen.getByText("CodeTab")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Code" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Code repositories" })).toHaveAttribute(
       "aria-current",
       "page",
     );
@@ -497,19 +509,38 @@ describe("SettingsPage information architecture", () => {
     expect(replace).toHaveBeenLastCalledWith("/acme/apps?tab=accounts&connected=notion");
   });
 
-  it("limits relay navigation and direct links to workspace administrators", () => {
-    navigationState.search = "tab=relays&relay=selected";
+  // One small render per case: the full SettingsPage is heavy, and a single
+  // test rendering it a dozen times timed out under a parallel suite run.
+  const lockedTabs = [
+    { tab: "relays", content: "RelaysTab", name: "Relays" },
+    { tab: "servers", content: "ServersSettingsTab", name: "Server connections" },
+  ] as const;
+
+  it.each(lockedTabs)("waits for the role before mounting $tab, then shows it to a member", ({ tab, content }) => {
+    navigationState.search = `tab=${tab}`;
     shell.role = null;
     shell.roleLoading = true;
     const { rerender } = renderWithI18n(<SettingsPage />);
-    expect(screen.queryByText("RelaysTab")).toBeNull();
+    expect(screen.queryByText(content)).toBeNull();
     shell.roleLoading = false;
-    for (const role of ["member", "guest", "admin", "owner", "member"] as const) {
-      shell.role = role;
-      rerender(<SettingsPage />);
-      const admin = role === "admin" || role === "owner";
-      expect(Boolean(screen.queryByRole("link", { name: "Relays" }))).toBe(admin);
-      expect(Boolean(screen.queryByText("RelaysTab"))).toBe(admin);
+    shell.role = "member";
+    rerender(<SettingsPage />);
+    expect(screen.getByText(content)).toBeInTheDocument();
+  });
+
+  it.each(
+    lockedTabs.flatMap((page) => (["member", "guest", "admin", "owner"] as const).map((role) => ({ ...page, role }))),
+  )("shows $tab to a $role locked like other admin-managed pages", ({ tab, content, name, role }) => {
+    navigationState.search = `tab=${tab}`;
+    shell.role = role;
+    renderWithI18n(<SettingsPage />);
+    const link = screen.queryByRole("link", { name: new RegExp(`^${name}`) });
+    // Guests see only their personal pages; everyone else gets the page,
+    // and members see the lock (the page itself shows the read-only notice).
+    expect(Boolean(link)).toBe(role !== "guest");
+    expect(Boolean(screen.queryByText(content))).toBe(role !== "guest");
+    if (link) {
+      expect(Boolean(within(link).queryByLabelText(/Only owners/))).toBe(role === "member");
     }
   });
 

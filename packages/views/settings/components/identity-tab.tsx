@@ -27,7 +27,7 @@ import { PoissonAccountSection, accountErrorKey } from "./poisson-account-tab";
 
 const PROVIDER_LABELS: Record<string, string> = { forgejo: "Forgejo", gitea: "Gitea", gitlab: "GitLab" };
 
-/** Settings → Identity: the member's own credentials, shared across workspaces. */
+/** Settings → Connected accounts: the member's own credentials, shared across workspaces. */
 export function IdentityTab() {
   const { t } = useT("settings");
   return (

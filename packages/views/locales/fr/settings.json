@@ -863,6 +863,7 @@
     "title": "Paramètres",
     "workspace_fallback": "Espace de travail",
     "tabs": {
+      "servers": "Server connections",
       "profile": "Profil",
       "preferences": "Préférences",
       "appearance": "Apparence",
@@ -888,6 +889,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "Personnel",
       "workspace": "Espace de travail",
       "issues": "Tâches et flux de travail",
@@ -3018,7 +3021,7 @@
     "range_end": "Date de fin"
   },
   "identity": {
-    "title": "Identité",
+    "title": "Connected accounts",
     "description": "Vos propres identifiants. Les agents ne les utilisent que pour les tâches et discussions que vous lancez.",
     "code_hosts": "Jetons d’hébergement de code",
     "code_hosts_hint": "Les hébergeurs de code configurés avec le jeton de l’initiateur agissent en votre nom avec le jeton lié ici. Chaque membre lie le sien.",

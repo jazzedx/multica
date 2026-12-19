@@ -8,12 +8,14 @@ import {
 } from "@multica/core/feature-flags";
 import {
   Activity,
+  ArrowLeftRight,
   BarChart3,
   Bell,
   Blocks,
   BookOpenText,
   Bot,
   ChartGantt,
+  Cloud,
   CircleUser,
   Coins,
   CreditCard,
@@ -27,6 +29,7 @@ import {
   Keyboard,
   KeyRound,
   Layers,
+  Link2,
   LayoutDashboard,
   ListChecks,
   ListPlus,
@@ -41,13 +44,16 @@ import {
   Package,
   Palette,
   Plug,
+  PlugZap,
   Server,
   Settings,
   SlidersHorizontal,
+  SquareTerminal,
   Tags,
   User,
   Users,
   Workflow,
+  Wrench,
   Zap,
   type IconComponent,
 } from "@multica/ui/icons";
@@ -145,7 +151,8 @@ export type FeatureSectionId =
   | "settings_personal"
   | "settings_workspace"
   | "settings_issues"
-  | "settings_connections";
+  | "settings_integrations"
+  | "settings_infrastructure";
 
 export interface FeatureSection {
   id: FeatureSectionId;
@@ -180,9 +187,14 @@ export const FEATURE_SECTIONS: readonly FeatureSection[] = [
   { id: "settings_workspace", space: "settings", label: label("settings", ($) => $.page.groups.workspace) },
   { id: "settings_issues", space: "settings", label: label("settings", ($) => $.page.groups.issues) },
   {
-    id: "settings_connections",
+    id: "settings_integrations",
     space: "settings",
-    label: label("settings", ($) => $.page.groups.connections),
+    label: label("settings", ($) => $.page.groups.integrations),
+  },
+  {
+    id: "settings_infrastructure",
+    space: "settings",
+    label: label("settings", ($) => $.page.groups.infrastructure),
   },
 ];
 
@@ -274,14 +286,14 @@ export type FeatureId =
   | "settings_labels"
   | "settings_properties"
   | "settings_quick_actions"
-  | "settings_self_hosted"
-  | "settings_relays"
   | "settings_code"
-  | "settings_servers"
   | "settings_channels"
   | "settings_mcp"
   | "settings_multica_mcp"
-  | "settings_plugins";
+  | "settings_plugins"
+  | "settings_self_hosted"
+  | "settings_relays"
+  | "settings_servers";
 
 export interface FeatureEntry {
   /** Stable id; also the key of its copy under `feature-map:entries`. */
@@ -453,7 +465,7 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     "settings_poisson_account",
     "settings_personal",
     settingsTab("poisson-account"),
-    KeyRound,
+    Link2,
     label("settings", ($) => $.identity.title),
     { guest: true },
   ),
@@ -506,54 +518,60 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     label("settings", ($) => $.page.tabs.quick_actions),
   ),
 
-  // Settings: connections
-  entry(
-    "settings_self_hosted",
-    "settings_connections",
-    settingsTab("self-hosted"),
-    Server,
-    label("settings", ($) => $.self_hosted.title),
-    ADMIN_MANAGED,
-  ),
-  entry("settings_relays", "settings_connections", settingsTab("relays"), Server, label("settings", ($) => $.relays.title), {
-    audience: "admin",
-    adminManaged: true,
-  }),
+  // Settings: integrations
   entry(
     "settings_code",
-    "settings_connections",
+    "settings_integrations",
     settingsTab("code"),
     FolderGit2,
     label("settings", ($) => $.page.tabs.code),
     ADMIN_MANAGED,
   ),
   entry(
-    "settings_servers",
-    "settings_connections",
-    settingsTab("servers"),
-    Server,
-    label("settings", ($) => $.resources.servers),
-    ADMIN_MANAGED,
-  ),
-  entry(
     "settings_channels",
-    "settings_connections",
+    "settings_integrations",
     settingsTab("channels"),
     MessagesSquare,
     label("settings", ($) => $.page.tabs.channels),
   ),
-  entry("settings_mcp", "settings_connections", settingsTab("mcp"), Server, label("settings", ($) => $.page.tabs.mcp), ADMIN_MANAGED),
+  entry("settings_mcp", "settings_integrations", settingsTab("mcp"), Wrench, label("settings", ($) => $.page.tabs.mcp), ADMIN_MANAGED),
   entry(
     "settings_multica_mcp",
-    "settings_connections",
+    "settings_integrations",
     settingsTab("multica-mcp"),
-    Plug,
+    PlugZap,
     label("settings", ($) => $.page.tabs.multica_mcp),
   ),
-  entry("settings_plugins", "settings_connections", settingsTab("plugins"), Blocks, label("settings", ($) => $.page.tabs.plugins), {
+  entry("settings_plugins", "settings_integrations", settingsTab("plugins"), Blocks, label("settings", ($) => $.page.tabs.plugins), {
     flag: PLUGINS_V1_FLAG,
     adminManaged: true,
   }),
+
+  // Settings: infrastructure
+  entry(
+    "settings_self_hosted",
+    "settings_infrastructure",
+    settingsTab("self-hosted"),
+    Cloud,
+    label("settings", ($) => $.self_hosted.title),
+    ADMIN_MANAGED,
+  ),
+  entry(
+    "settings_relays",
+    "settings_infrastructure",
+    settingsTab("relays"),
+    ArrowLeftRight,
+    label("settings", ($) => $.relays.title),
+    ADMIN_MANAGED,
+  ),
+  entry(
+    "settings_servers",
+    "settings_infrastructure",
+    settingsTab("servers"),
+    SquareTerminal,
+    label("settings", ($) => $.page.tabs.servers),
+    ADMIN_MANAGED,
+  ),
 ];
 
 const ENTRY_BY_ID = new Map(FEATURE_ENTRIES.map((item) => [item.id, item]));

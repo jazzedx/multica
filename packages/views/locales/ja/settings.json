@@ -856,6 +856,7 @@
     "title": "設定",
     "workspace_fallback": "ワークスペース",
     "tabs": {
+      "servers": "Server connections",
       "profile": "プロフィール",
       "preferences": "環境設定",
       "appearance": "外観",
@@ -881,6 +882,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "個人",
       "workspace": "ワークスペース",
       "issues": "タスクとワークフロー",
@@ -2995,7 +2998,7 @@
     "save": "接続を保存"
   },
   "identity": {
-    "title": "ID 管理",
+    "title": "Connected accounts",
     "description": "あなた自身の認証情報です。エージェントはあなたが開始したタスクとチャットでのみ使用します。",
     "code_hosts": "コードホストのトークン",
     "code_hosts_hint": "依頼者のトークンを使うコードホストでは、ここで登録したトークンを使ってあなたとして操作します。メンバーごとに自分のトークンを登録します。",

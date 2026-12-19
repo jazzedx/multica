@@ -316,7 +316,7 @@
     "range_label": "Range",
     "range_1d": "Today",
     "range_3d": "Last 3 days",
-    "code_settings": "Code connections",
+    "code_settings": "Open Code repositories",
     "unconfigured_skip": "{{count}} more repo(s) not ready, excluded from stats",
     "connected_title": "Connected repositories",
     "connected_focus": "Focus",

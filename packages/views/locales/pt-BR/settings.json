@@ -863,6 +863,7 @@
     "title": "Configurações",
     "workspace_fallback": "Espaço de trabalho",
     "tabs": {
+      "servers": "Server connections",
       "profile": "Perfil",
       "preferences": "Preferências",
       "appearance": "Aparência",
@@ -888,6 +889,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "Pessoal",
       "workspace": "Espaço de trabalho",
       "issues": "Tarefas e fluxos",
@@ -3018,7 +3021,7 @@
     "save": "Salvar conexão"
   },
   "identity": {
-    "title": "Identidade",
+    "title": "Connected accounts",
     "description": "Suas próprias credenciais. Os agentes só as usam em tarefas e conversas que você inicia.",
     "code_hosts": "Tokens de hospedagem de código",
     "code_hosts_hint": "Hospedagens de código configuradas com o token do solicitante agem como você com o token vinculado aqui. Cada membro vincula o seu.",

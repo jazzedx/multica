@@ -110,7 +110,7 @@
     "loading": "Loading...",
     "retry": "Retry",
     "personal_token": "Initiator’s own token",
-    "personal_token_hint": "Each initiator binds their own token under Settings → Identity. GitLab connections through a relay fall back to the Poisson domain account.",
+    "personal_token_hint": "Each initiator binds their own token under Settings → Connected accounts. GitLab connections through a relay fall back to the Poisson domain account.",
     "token_required": "Enter the token this connection should use.",
     "token_keep_hint": "Leave empty to keep the current token."
   },
@@ -863,6 +863,7 @@
     "title": "Settings",
     "workspace_fallback": "Workspace",
     "tabs": {
+      "servers": "Server connections",
       "profile": "Profile",
       "preferences": "Preferences",
       "appearance": "Appearance",
@@ -881,13 +882,15 @@
       "plugins": "Plugins",
       "mcp": "MCP servers",
       "billing": "Billing",
-      "code": "Code",
+      "code": "Code repositories",
       "channels": "Messaging",
       "workflows": "Workflows",
       "voice_input": "Voice input",
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "Personal",
       "workspace": "Workspace",
       "issues": "Issues & workflow",
@@ -1477,11 +1480,11 @@
     "errors": {
       "missing_authorization": "GitHub did not return user authorization. Retry connecting and complete authorization. If it repeats for an existing installation, ask your Multica operator for help.",
       "installation_not_authorized": "Use the owning GitHub account for a personal installation, or an account with admin access to every authorized repository for an organization. Select at least one repository.",
-      "invalid_state": "This GitHub connection request expired or is invalid. Start the connection again from Settings → Code.",
-      "incomplete_callback": "GitHub returned an incomplete connection response. Start the connection again from Settings → Code.",
-      "bad_workspace": "Could not find the workspace for this connection. Open the intended workspace and retry from Settings → Code.",
+      "invalid_state": "This GitHub connection request expired or is invalid. Start the connection again from Settings → Code repositories.",
+      "incomplete_callback": "GitHub returned an incomplete connection response. Start the connection again from Settings → Code repositories.",
+      "bad_workspace": "Could not find the workspace for this connection. Open the intended workspace and retry from Settings → Code repositories.",
       "verification_failed": "Could not verify your GitHub installation access. Retry connecting; if it repeats, ask your Multica operator to check the GitHub App configuration.",
-      "persist_failed": "Could not save the GitHub connection. Retry from Settings → Code; if it repeats, contact your Multica operator."
+      "persist_failed": "Could not save the GitHub connection. Retry from Settings → Code repositories; if it repeats, contact your Multica operator."
     },
     "feature_co_author_bot_description": "In Managed Bot mode, agents author commits and append the human triggerer as Co-authored-by (omitted when unlinked or on unattended runs)."
   },
@@ -2930,7 +2933,7 @@
     "unknown": "Unknown",
     "all_repos": "All repositories",
     "no_repos": "No repositories connected to this workspace.",
-    "code_settings": "Open code settings",
+    "code_settings": "Open Code repositories",
     "connected_repos": "Connected repositories",
     "ready": "Connected",
     "unconfigured": "Code host connection required",
@@ -3018,12 +3021,12 @@
     "save": "Save connection"
   },
   "identity": {
-    "title": "Identity",
+    "title": "Connected accounts",
     "description": "Your own credentials. Agents use them only for tasks and chats you start.",
     "code_hosts": "Code host tokens",
     "code_hosts_hint": "Code hosts set to use the initiator’s token act as you with the token you bind here. Each member binds their own.",
     "empty": "No code host uses the initiator’s token",
-    "empty_hint": "Workspace admins choose this under Settings → Code.",
+    "empty_hint": "Workspace admins choose this under Settings → Code repositories.",
     "bound": "Bound",
     "not_bound": "Not bound",
     "bound_as": "Acts as {{login}}",

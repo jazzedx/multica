@@ -856,6 +856,7 @@
     "title": "設定",
     "workspace_fallback": "工作區",
     "tabs": {
+      "servers": "Server connections",
       "profile": "個人資料",
       "preferences": "偏好設定",
       "appearance": "外觀",
@@ -881,6 +882,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "個人",
       "workspace": "工作區",
       "issues": "任務與工作流",
@@ -2995,7 +2998,7 @@
     "save": "儲存連線"
   },
   "identity": {
-    "title": "身分管理",
+    "title": "Connected accounts",
     "description": "你自己的憑證。智慧代理僅在你發起的任務和對話中使用。",
     "code_hosts": "程式碼託管身分權杖",
     "code_hosts_hint": "存取身分為「發起人的身分權杖」的程式碼託管服務，會使用你在此綁定的權杖以你的身分操作。每位成員綁定自己的權杖。",

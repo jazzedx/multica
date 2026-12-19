@@ -863,6 +863,7 @@
     "title": "Configuración",
     "workspace_fallback": "Espacio de trabajo",
     "tabs": {
+      "servers": "Server connections",
       "profile": "Perfil",
       "preferences": "Preferencias",
       "appearance": "Apariencia",
@@ -888,6 +889,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "Personal",
       "workspace": "Espacio de trabajo",
       "issues": "Configuración de tareas",
@@ -3018,7 +3021,7 @@
     "save": "Guardar conexión"
   },
   "identity": {
-    "title": "Identidad",
+    "title": "Connected accounts",
     "description": "Tus propias credenciales. Los agentes solo las usan en las tareas y chats que inicias.",
     "code_hosts": "Tokens de alojamiento de código",
     "code_hosts_hint": "Los alojamientos de código configurados con el token del iniciador actúan como tú con el token que vincules aquí. Cada miembro vincula el suyo.",

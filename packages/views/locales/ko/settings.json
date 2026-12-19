@@ -856,6 +856,7 @@
     "title": "설정",
     "workspace_fallback": "워크스페이스",
     "tabs": {
+      "servers": "Server connections",
       "profile": "프로필",
       "preferences": "환경설정",
       "appearance": "모양",
@@ -881,6 +882,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "개인",
       "workspace": "워크스페이스",
       "issues": "태스크 및 워크플로",
@@ -2995,7 +2998,7 @@
     "save": "연결 저장"
   },
   "identity": {
-    "title": "신원 관리",
+    "title": "Connected accounts",
     "description": "내 자격 증명입니다. 에이전트는 내가 시작한 작업과 채팅에서만 사용합니다.",
     "code_hosts": "코드 호스트 토큰",
     "code_hosts_hint": "요청자 토큰을 사용하는 코드 호스트는 여기에서 등록한 토큰으로 나로서 작업합니다. 각 구성원이 자신의 토큰을 등록합니다.",

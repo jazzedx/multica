@@ -877,6 +877,7 @@
     "title": "Настройки",
     "workspace_fallback": "Рабочее пространство",
     "tabs": {
+      "servers": "Server connections",
       "profile": "Профиль",
       "preferences": "Настройки",
       "appearance": "Внешний вид",
@@ -902,6 +903,8 @@
       "multica_mcp": "Multica MCP"
     },
     "groups": {
+      "integrations": "Integrations",
+      "infrastructure": "Infrastructure",
       "personal": "Личное",
       "workspace": "Рабочее пространство",
       "issues": "Задачи и процессы",
@@ -3064,7 +3067,7 @@
     "save": "Сохранить подключение"
   },
   "identity": {
-    "title": "Учётные данные",
+    "title": "Connected accounts",
     "description": "Ваши собственные учётные данные. Агенты используют их только в задачах и чатах, которые запускаете вы.",
     "code_hosts": "Токены хостингов кода",
     "code_hosts_hint": "Хостинги кода с токеном инициатора действуют от вашего имени с токеном, привязанным здесь. Каждый участник привязывает свой.",

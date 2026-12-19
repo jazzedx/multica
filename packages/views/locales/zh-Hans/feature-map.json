@@ -170,7 +170,7 @@
     },
     "settings_poisson_account": {
       "purpose": "绑定你自己的账号和令牌，智能体只在你发起的工作里使用它们。",
-      "keywords": "身份管理, 账号绑定, 凭据, 令牌"
+      "keywords": "账号绑定, 身份管理, 凭据, 令牌, GitLab 令牌, 泊松域账号, 域账号"
     },
     "settings_tokens": {
       "purpose": "为脚本和命令行工具创建 API Token。",
@@ -206,19 +206,19 @@
     },
     "settings_self_hosted": {
       "purpose": "接入工作区自己的云端机器，以及智能体运行时使用的服务账号。",
-      "keywords": "自托管云端, 服务账号"
+      "keywords": "自托管云端, 服务账号, 守护进程, 机器"
     },
     "settings_relays": {
-      "purpose": "注册中转站，让工作区能访问 GitLab、服务器、MCP 等内网服务。",
-      "keywords": "中转站, 中转, 代理"
+      "purpose": "注册中转站：装在内网机器上的小程序，工作区通过它访问 GitLab、服务器和 MCP。",
+      "keywords": "中转站, 中转, 代理, 内网, relay"
     },
     "settings_code": {
       "purpose": "连接代码托管和代码仓库，让智能体可以改代码并关联合并请求。",
-      "keywords": "代码, 代码仓库, 代码托管"
+      "keywords": "代码仓库, 代码, 代码仓, 代码托管, GitHub, GitLab"
     },
     "settings_servers": {
-      "purpose": "添加、修改或移除服务器连接，供智能体和运维看板使用。",
-      "keywords": "服务器连接, 服务器"
+      "purpose": "添加智能体登录服务器用的 SSH 连接，运行状况显示在运维看板和服务器页。",
+      "keywords": "服务器连接, 服务器, SSH, 运维"
     },
     "settings_channels": {
       "purpose": "连接聊天工具，让智能体在里面收发消息。",
@@ -226,11 +226,11 @@
     },
     "settings_mcp": {
       "purpose": "添加 MCP 服务器，让智能体可以使用它们提供的工具。",
-      "keywords": "MCP 服务器, MCP, 工具"
+      "keywords": "MCP 服务器, MCP, 工具, 智能体工具"
     },
     "settings_multica_mcp": {
       "purpose": "让外部 AI 客户端通过 MCP 连接到 Multica。",
-      "keywords": "Multica MCP, MCP 客户端"
+      "keywords": "Multica MCP, MCP 客户端, AI 客户端, 外部客户端"
     },
     "settings_plugins": {
       "purpose": "为工作区安装和管理插件。",

@@ -3,25 +3,29 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { motion } from "motion/react";
 import {
+  ArrowLeftRight,
   Bell,
   Blocks,
+  Cloud,
   CreditCard,
   FolderGit2,
   Keyboard,
   KeyRound,
+  Link2,
   ListPlus,
   Lock,
   MessagesSquare,
   Mic,
   Palette,
-  Plug,
+  PlugZap,
   Search,
-  Server,
   Settings,
   SlidersHorizontal,
+  SquareTerminal,
   Tags,
   User,
   Users,
+  Wrench,
   X,
   Workflow,
   Zap,
@@ -199,7 +203,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
             ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
-            entry("poisson-account", t(($) => $.identity.title), KeyRound, <IdentityTab />),
+            entry("poisson-account", t(($) => $.identity.title), Link2, <IdentityTab />),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },
@@ -259,31 +263,24 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         },
         {
           key: "connections",
-          label: t(($) => $.page.groups.connections),
+          label: t(($) => $.page.groups.integrations),
           entries: [
-            entry("self-hosted", t(($) => $.self_hosted.title), Server, <SelfHostedTab />, {
-              adminOnly: true,
-            }),
-            ...(role === "owner" || role === "admin"
-              ? [entry("relays", t(($) => $.relays.title), Server, <RelaysTab />, { adminOnly: true })]
-              : []),
             entry("code", t(($) => $.page.tabs.code), FolderGit2, <CodeTab />, {
               adminOnly: true,
             }),
-            entry("servers", t(($) => $.resources.servers), Server, <ServersSettingsTab />, { adminOnly: true }),
             entry(
               "channels",
               t(($) => $.page.tabs.channels),
               MessagesSquare,
               <ChannelsTab />,
             ),
-            entry("mcp", t(($) => $.page.tabs.mcp), Server, <McpTab />, {
+            entry("mcp", t(($) => $.page.tabs.mcp), Wrench, <McpTab />, {
               adminOnly: true,
             }),
             entry(
               "multica-mcp",
               t(($) => $.page.tabs.multica_mcp),
-              Plug,
+              PlugZap,
               <MulticaMcpTab />,
             ),
             ...(pluginsEnabled
@@ -293,6 +290,19 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
                   }),
                 ]
               : []),
+          ],
+        },
+        {
+          key: "infrastructure",
+          label: t(($) => $.page.groups.infrastructure),
+          entries: [
+            entry("self-hosted", t(($) => $.self_hosted.title), Cloud, <SelfHostedTab />, {
+              adminOnly: true,
+            }),
+            entry("relays", t(($) => $.relays.title), ArrowLeftRight, <RelaysTab />, { adminOnly: true }),
+            entry("servers", t(($) => $.page.tabs.servers), SquareTerminal, <ServersSettingsTab />, {
+              adminOnly: true,
+            }),
           ],
         },
       ],

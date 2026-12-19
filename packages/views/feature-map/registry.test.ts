@@ -17,6 +17,7 @@ import {
   FEATURE_SECTIONS,
   FEATURE_SPACES,
   activeFeature,
+  featureEntry,
   featureEntriesInSection,
   featureHref,
   isAdminFeature,
@@ -140,6 +141,8 @@ describe("feature registry", () => {
       boards_servers: ["服务器"],
       chat_history: ["全部聊天记录", "All chat history"],
       settings_poisson_account: ["身份管理", "Identity"],
+      settings_code: ["代码", "Code"],
+      settings_servers: ["服务器", "Servers"],
     };
     for (const [id, names] of Object.entries(legacy) as [FeatureId, string[]][]) {
       const keywords = [
@@ -266,15 +269,53 @@ describe("feature registry", () => {
       "labels",
       "properties",
       "quick-actions",
-      "self-hosted",
-      "relays",
       "code",
-      "servers",
       "channels",
       "mcp",
       "multica-mcp",
       "plugins",
+      "self-hosted",
+      "relays",
+      "servers",
     ]);
+  });
+
+  it("splits the workspace's connections into Integrations and Infrastructure", () => {
+    const sections = FEATURE_SECTIONS.filter((section) => section.space === "settings").map((section) => [
+      section.id,
+      resolve("en", section.label),
+      resolve("zh-Hans", section.label),
+      ids(featureEntriesInSection(section.id)),
+    ]);
+    expect(sections.slice(-2)).toEqual([
+      [
+        "settings_integrations",
+        "Integrations",
+        "集成",
+        ["settings_code", "settings_channels", "settings_mcp", "settings_multica_mcp", "settings_plugins"],
+      ],
+      ["settings_infrastructure", "Infrastructure", "基础设施", ["settings_self_hosted", "settings_relays", "settings_servers"]],
+    ]);
+  });
+
+  it("names the renamed Settings tabs as agreed", () => {
+    const names = (["settings_code", "settings_servers", "settings_poisson_account", "settings_self_hosted"] as const).map(
+      (id) => [id, resolve("en", featureEntry(id).label), resolve("zh-Hans", featureEntry(id).label)],
+    );
+    expect(names).toEqual([
+      ["settings_code", "Code repositories", "代码仓库"],
+      ["settings_servers", "Server connections", "服务器连接"],
+      ["settings_poisson_account", "Connected accounts", "账号绑定"],
+      ["settings_self_hosted", "Self-hosted cloud", "自托管云端"],
+    ]);
+  });
+
+  it("gives every Settings tab its own icon", () => {
+    const settings = FEATURE_ENTRIES.filter((item) => item.space === "settings");
+    expect(new Set(settings.map((item) => item.icon)).size).toBe(settings.length);
+    // Boards' Servers read-out keeps the server glyph; managing the
+    // connections in Settings uses a different one.
+    expect(featureEntry("settings_servers").icon).not.toBe(featureEntry("boards_servers").icon);
   });
 });
 
@@ -286,9 +327,8 @@ describe("visibleFeatures", () => {
     for (const role of ["member", null] as const) {
       const visible = ids(visibleFeatures(viewer(role)));
       expect(visible).not.toContain("chat_history");
-      expect(visible).not.toContain("settings_relays");
       // Admin-managed pages stay reachable; members see them read-only.
-      expect(visible).toContain("settings_members");
+      expect(visible).toEqual(expect.arrayContaining(["settings_members", "settings_relays", "settings_servers"]));
     }
   });
 

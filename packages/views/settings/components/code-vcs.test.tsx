@@ -112,7 +112,7 @@ describe("VCSConnectionRows", () => {
     expect(screen.getByText(/bind code host connections here/i)).toBeVisible();
     await user.click(screen.getByRole("radio", { name: "Initiator’s own token" }));
     expect(screen.queryByText(/bind code host connections here/i)).toBeNull();
-    expect(screen.getByText(/Settings → Identity/)).toBeVisible();
+    expect(screen.getByText(/Settings → Connected accounts/)).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(mockUpdate).toHaveBeenCalledWith("ws-1", "vcs-1", { relay_id: "r1", auth_mode: "personal" }));
   });

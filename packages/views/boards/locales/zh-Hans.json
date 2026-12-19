@@ -316,7 +316,7 @@
     "range_label": "时间范围",
     "range_1d": "今天",
     "range_3d": "近 3 天",
-    "code_settings": "代码连接设置",
+    "code_settings": "打开代码仓库设置",
     "unconfigured_skip": "另有 {{count}} 个仓未就绪，未计入统计",
     "connected_title": "已连接代码仓库",
     "connected_focus": "仅看此仓",
