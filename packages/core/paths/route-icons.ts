@@ -34,6 +34,7 @@ export type RouteIconName =
   | "Monitor"
   | "FolderGit2"
   | "Server"
+  | "Megaphone"
   | "BookOpenText"
   | "Plug"
   | "Settings"
@@ -141,7 +142,7 @@ export function pageForSegment(segment: string): WorkspacePageKey | null {
 // Full-width pages with their own rail entries stay out of the shared
 // space navigation and the unfiltered command palette.
 export const STANDALONE_PAGE_ICONS = {
-  feedback: "MessageSquare",
+  feedback: "Megaphone",
 } as const satisfies Record<string, RouteIconName>;
 
 /** Fallback icon name used when a path's route segment has no explicit page. */

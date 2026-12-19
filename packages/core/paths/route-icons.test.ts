@@ -25,7 +25,7 @@ describe("workspace page coverage", () => {
   ]);
 
   it("uses the feedback rail icon without enabling a shared space", () => {
-    expect(resolveRouteIconName(paths.workspace("acme").feedback())).toBe("MessageSquare");
+    expect(resolveRouteIconName(paths.workspace("acme").feedback())).toBe("Megaphone");
     expect(pageForSegment("feedback")).toBeNull();
   });
 

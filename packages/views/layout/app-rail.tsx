@@ -477,47 +477,61 @@ export function AppRail({
       data-slot="app-rail"
       data-mc="app-rail"
       className={cn(
-        "no-scrollbar flex h-full w-14 shrink-0 flex-col items-center overflow-y-auto overflow-x-hidden pt-[15px] pb-2.5",
+        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-[15px]",
         className,
       )}
     >
       {topSlot}
-      <RailWorkspaces />
-      <div className="my-2 flex flex-col items-center gap-1">
-        {!guest && <NewIssueButton className={RAIL_ICON_BUTTON_CLASS} tooltipSide="right" />}
-        <SearchButton className={RAIL_ICON_BUTTON_CLASS} tooltipSide="right" />
+      {/* Only this part scrolls: the footer below stays on screen on a short
+          window without painting over the rail's own fill. */}
+      <div
+        data-slot="app-rail-scroll"
+        className="no-scrollbar flex min-h-0 w-full flex-1 flex-col items-center overflow-y-auto overflow-x-hidden"
+      >
+        <RailWorkspaces />
+        <div className="my-2 flex flex-col items-center gap-1">
+          {!guest && <NewIssueButton className={RAIL_ICON_BUTTON_CLASS} tooltipSide="right" />}
+          <SearchButton className={RAIL_ICON_BUTTON_CLASS} tooltipSide="right" />
+        </div>
+        {!guest && (
+          <DndContext
+            sensors={sensors}
+            collisionDetection={closestCenter}
+            modifiers={DRAG_MODIFIERS}
+            onDragStart={armClickGuard}
+            onDragEnd={onDragEnd}
+            onDragCancel={releaseClickGuard}
+          >
+            <SortableContext items={spaces} strategy={verticalListSortingStrategy}>
+              <ul className="flex flex-col items-center gap-0.5">
+                {spaces.map((id) => (
+                  <SortableRailItem key={id} id={id}>
+                    <RailSpaceLink
+                      space={id}
+                      {...items[id]}
+                      href={id === "work" ? workHref : (shell?.spaceHref(id, items[id].href) ?? items[id].href)}
+                      active={space === id}
+                      badge={badges[id]}
+                    />
+                  </SortableRailItem>
+                ))}
+              </ul>
+            </SortableContext>
+          </DndContext>
+        )}
       </div>
-      {!guest && (
-        <DndContext
-          sensors={sensors}
-          collisionDetection={closestCenter}
-          modifiers={DRAG_MODIFIERS}
-          onDragStart={armClickGuard}
-          onDragEnd={onDragEnd}
-          onDragCancel={releaseClickGuard}
-        >
-          <SortableContext items={spaces} strategy={verticalListSortingStrategy}>
-            <ul className="flex flex-col items-center gap-0.5">
-              {spaces.map((id) => (
-                <SortableRailItem key={id} id={id}>
-                  <RailSpaceLink
-                    space={id}
-                    {...items[id]}
-                    href={id === "work" ? workHref : (shell?.spaceHref(id, items[id].href) ?? items[id].href)}
-                    active={space === id}
-                    badge={badges[id]}
-                  />
-                </SortableRailItem>
-              ))}
-            </ul>
-          </SortableContext>
-          <ul className="mt-0.5 flex flex-col items-center">
-            <ExperienceFeedbackRailEntry />
-          </ul>
-        </DndContext>
-      )}
-      <div className="mt-auto flex flex-col items-center gap-1 pt-2">
+      <div
+        data-slot="app-rail-footer"
+        className="flex w-full shrink-0 flex-col items-center gap-1 pt-2 pb-2.5"
+      >
         {footerSlot}
+        {!guest && (
+          <ExperienceFeedbackRailEntry
+            badge={(count) => (
+              <RailBadgeMark badge={count > 0 ? { kind: "count", value: count, tone: "brand" } : undefined} />
+            )}
+          />
+        )}
         <HelpLauncher />
         <TooltipHint label={t(($) => $.nav.settings)} side="right">
           <AppLink

@@ -26,6 +26,20 @@ const state = vi.hoisted(() => ({
   desktop: false,
   markAllInboxRead: vi.fn(),
   markAllChatsRead: vi.fn(),
+  feedbackEnabled: false,
+  feedbackSummary: { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: false },
+}));
+
+vi.mock("@multica/core/config", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/config")>()),
+  useFeatureEnabled: (key: string) => key === "experience_feedback_v1" && state.feedbackEnabled,
+}));
+vi.mock("@multica/core/experience-feedback/queries", () => ({
+  experienceFeedbackSummaryOptions: (wsId: string) => ({
+    queryKey: ["experience-feedback", wsId, "summary"],
+    queryFn: async () => state.feedbackSummary,
+  }),
+  useExperienceFeedbackPolling: () => {},
 }));
 
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
@@ -152,6 +166,8 @@ beforeEach(() => {
   state.desktop = false;
   state.markAllInboxRead.mockReset();
   state.markAllChatsRead.mockReset();
+  state.feedbackEnabled = false;
+  state.feedbackSummary = { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: false };
   useRailOrderStore.setState({ order: null });
   useSidebarTreeStore.setState({ inboxSettings: DEFAULT_SIDEBAR_INBOX_SETTINGS });
   useAppearanceStore.setState({ ...DEFAULT_APPEARANCE });
@@ -237,6 +253,61 @@ describe("AppRail spaces", () => {
     state.pathname = "/acme/runtimes";
     renderRail();
     expect(link("/acme/agents")).toHaveAttribute("aria-current", "page");
+  });
+});
+
+describe("AppRail feedback entry", () => {
+  const footer = () => document.querySelector<HTMLElement>("[data-slot=app-rail-footer]")!;
+
+  it("stays out of the rail while the feature is off", () => {
+    renderRail();
+    expect(link("/acme/feedback")).toBeNull();
+  });
+
+  it("sits in the footer above Settings, apart from the spaces", () => {
+    state.feedbackEnabled = true;
+    renderRail();
+    const feedback = within(footer()).getByRole("link", { name: "Feedback hub" });
+    expect(feedback).toHaveAttribute("href", "/acme/feedback");
+    expect(railOrder()).not.toContain("feedback");
+    expect(within(footer()).getAllByRole("link")).toEqual([
+      feedback,
+      within(footer()).getByRole("link", { name: "Settings" }),
+    ]);
+  });
+
+  it("keeps the footer out of the scrolling part and paints no fill of its own", () => {
+    state.feedbackEnabled = true;
+    renderRail();
+    const scroller = document.querySelector<HTMLElement>("[data-slot=app-rail-scroll]")!;
+    expect(scroller).toHaveClass("overflow-y-auto");
+    expect(scroller).toContainElement(link("/acme/issues"));
+    expect(scroller).not.toContainElement(footer());
+    expect(footer()).toHaveClass("shrink-0");
+    expect(footer().className).not.toMatch(/\b(bg-|sticky)/);
+    expect(document.querySelector("[data-slot=app-rail]")).not.toHaveClass("overflow-y-auto");
+  });
+
+  it("lights on the hub route only", () => {
+    state.feedbackEnabled = true;
+    state.pathname = "/acme/feedback";
+    const { visit } = renderRail();
+    expect(link("/acme/feedback")).toHaveAttribute("aria-current", "page");
+    // A path that merely contains the word is not the hub.
+    visit("/acme/docs/feedback-notes");
+    expect(link("/acme/feedback")).not.toHaveAttribute("aria-current");
+  });
+
+  it("shows the rail's count badge for feedback waiting on the viewer", async () => {
+    state.feedbackEnabled = true;
+    state.feedbackSummary = { needs_verify_for_reporter: 2, pending_for_admin: 3, can_manage: true };
+    renderRail();
+    await waitFor(() => expect(countBadge("/acme/feedback")).not.toBeNull());
+    // The count is announced with the name, as on the space links.
+    const count = countBadge("/acme/feedback")!.getAttribute("aria-label");
+    expect(count).toMatch(/^\d+$/);
+    const named = within(footer()).getByRole("link", { name: new RegExp(`^Feedback hub\\s*${count}$`) });
+    expect(named).toHaveAttribute("href", "/acme/feedback");
   });
 });
 
