@@ -254,17 +254,9 @@
   },
   "account": {
     "trigger": "Conta",
-    "profile": "Perfil",
+    "personal_settings": "Configurações pessoais",
     "theme": "Tema",
-    "themes": {
-      "light": "Claro",
-      "dark": "Escuro",
-      "system": "Sistema"
-    },
-    "mode": "Modo",
-    "appearance_settings": "Configurações de aparência",
-    "language": "Idioma",
-    "shortcuts": "Atalhos de teclado"
+    "mode": "Modo"
   },
   "collection": {
     "filter": "Filtrar",

@@ -1,13 +1,13 @@
 package handler
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 	"sync"
 	"time"
 
@@ -24,8 +24,6 @@ type WorkspaceMcpToolsResponse struct {
 	Tools []mcpprobe.Tool `json:"tools"`
 	Count int             `json:"count"`
 }
-
-const mcpToolsRequest = `{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}`
 
 // workspaceMcpToolsTTL bounds how often member page views open an upstream
 // session on a direct server, which always uses the stored workspace headers.
@@ -161,20 +159,32 @@ func (h *Handler) listWorkspaceMcpTools(ctx context.Context, r *http.Request, se
 			}
 		}
 	}
-	request.ContentLength = int64(len(mcpToolsRequest))
-	res, err := h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(strings.NewReader(mcpToolsRequest)))
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	if res.StatusCode == http.StatusUnauthorized {
-		return nil, mcpprobe.ErrRejected
-	}
-	if res.StatusCode == http.StatusForbidden {
-		return nil, errProbeRelayRefused
-	}
-	if res.StatusCode < 200 || res.StatusCode >= 300 {
-		return nil, mcpprobe.ErrUnreachable
-	}
-	return mcpprobe.ParseToolsResult(io.LimitReader(res.Body, 2<<20), res.Header.Get("Content-Type"))
+	return mcpprobe.CollectToolPages(func(page int, cursor string) ([]mcpprobe.Tool, string, error) {
+		params := map[string]string{}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		body, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": page + 1, "method": "tools/list", "params": params})
+		if err != nil {
+			return nil, "", err
+		}
+		request.ContentLength = int64(len(body))
+		res, err := dispatchRelayMCP(ctx, "tools/list", func() (*http.Response, error) {
+			return h.RelaySessions.Dispatch(ctx, uuidToString(server.WorkspaceID), uuidToString(server.RelayID), request, io.NopCloser(bytes.NewReader(body)))
+		})
+		if err != nil {
+			return nil, "", err
+		}
+		defer res.Body.Close()
+		if res.StatusCode == http.StatusUnauthorized {
+			return nil, "", mcpprobe.ErrRejected
+		}
+		if res.StatusCode == http.StatusForbidden {
+			return nil, "", errProbeRelayRefused
+		}
+		if res.StatusCode < 200 || res.StatusCode >= 300 {
+			return nil, "", mcpprobe.ErrUnreachable
+		}
+		return mcpprobe.ParseToolPage(res.Body, res.Header.Get("Content-Type"))
+	})
 }

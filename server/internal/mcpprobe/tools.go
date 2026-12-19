@@ -156,68 +156,65 @@ func ListTools(ctx context.Context, client *http.Client, url string, headers map
 	_, _ = io.Copy(io.Discard, io.LimitReader(note.Body, 1<<16))
 	note.Body.Close()
 
-	tools := make([]Tool, 0)
-	cursor := ""
-	seenCursors := map[string]bool{}
-	for page := 0; page < maxToolPages; page++ {
+	return CollectToolPages(func(page int, cursor string) ([]Tool, string, error) {
 		params := map[string]any{}
 		if cursor != "" {
 			params["cursor"] = cursor
 		}
 		res, err := postRPC(ctx, client, url, headers, session, map[string]any{"jsonrpc": "2.0", "id": 2 + page, "method": "tools/list", "params": params})
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
-		reply, err := decodeReply(io.LimitReader(res.Body, maxToolsBody), res.Header.Get("Content-Type"))
-		res.Body.Close()
+		defer res.Body.Close()
+		return ParseToolPage(res.Body, res.Header.Get("Content-Type"))
+	})
+}
+
+// CollectToolPages counts unique callable names. Never present a partial or
+// cyclic listing as a successful count.
+func CollectToolPages(fetch func(int, string) ([]Tool, string, error)) ([]Tool, error) {
+	tools := make([]Tool, 0)
+	cursor := ""
+	seenCursors, seenNames := map[string]bool{}, map[string]bool{}
+	for page := 0; page < maxToolPages; page++ {
+		items, next, err := fetch(page, cursor)
 		if err != nil {
 			return nil, err
 		}
-		var listing struct {
-			Tools      []Tool `json:"tools"`
-			NextCursor string `json:"nextCursor"`
-		}
-		if json.Unmarshal(reply.Result, &listing) != nil {
-			return nil, ErrUnreachable
-		}
-		for _, tool := range listing.Tools {
-			if tool.Name == "" {
+		for _, tool := range items {
+			if strings.TrimSpace(tool.Name) == "" || seenNames[tool.Name] {
 				continue
 			}
-			tools = append(tools, Tool{Name: tool.Name, Description: strings.TrimSpace(tool.Description)})
 			if len(tools) >= maxTools {
-				return tools, nil
+				return nil, ErrUnreachable
 			}
+			seenNames[tool.Name] = true
+			tools = append(tools, Tool{Name: tool.Name, Description: strings.TrimSpace(tool.Description)})
 		}
-		if listing.NextCursor == "" || listing.NextCursor == cursor || seenCursors[listing.NextCursor] {
+		if next == "" {
 			return tools, nil
 		}
-		seenCursors[listing.NextCursor] = true
-		cursor = listing.NextCursor
+		if seenCursors[next] || len(next) > maxToolsBody {
+			return nil, ErrUnreachable
+		}
+		seenCursors[next] = true
+		cursor = next
 	}
-	return tools, nil
+	return nil, ErrUnreachable
 }
 
-// ParseToolsResult reads a JSON-RPC tools/list reply (tolerating SSE framing)
-// and returns its tools. It is the station-side counterpart of ListTools: the
-// relay answers one JSON-RPC message per call.
-func ParseToolsResult(body io.Reader, contentType string) ([]Tool, error) {
-	reply, err := decodeReply(body, contentType)
+// ParseToolPage reads one bounded tools/list reply, including SSE framing.
+func ParseToolPage(body io.Reader, contentType string) ([]Tool, string, error) {
+	reply, err := decodeReply(io.LimitReader(body, maxToolsBody), contentType)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	var listing struct {
-		Tools []Tool `json:"tools"`
+		Tools      []Tool `json:"tools"`
+		NextCursor string `json:"nextCursor"`
 	}
-	if json.Unmarshal(reply.Result, &listing) != nil {
-		return nil, ErrUnreachable
+	if json.Unmarshal(reply.Result, &listing) != nil || listing.Tools == nil {
+		return nil, "", ErrUnreachable
 	}
-	out := make([]Tool, 0, len(listing.Tools))
-	for _, tool := range listing.Tools {
-		if tool.Name == "" {
-			continue
-		}
-		out = append(out, Tool{Name: tool.Name, Description: strings.TrimSpace(tool.Description)})
-	}
-	return out, nil
+	return listing.Tools, listing.NextCursor, nil
 }

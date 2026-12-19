@@ -57,7 +57,7 @@ func TestListToolsHandshakesPagesAndSendsSession(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ListTools: %v", err)
 	}
-	if len(tools) != 3 || tools[0].Name != "a" || tools[0].Description != "first" || tools[2].Name != "c" || tools[2].Description != "third" {
+	if len(tools) != 3 || tools[0].Name != "a" || strings.TrimSpace(tools[0].Description) != "first" || tools[2].Name != "c" || tools[2].Description != "third" {
 		t.Fatalf("tools = %+v", tools)
 	}
 	if len(methods) != 5 || methods[0] != "initialize" || methods[1] != "notifications/initialized" || methods[2] != "tools/list" || methods[3] != "tools/list" || methods[4] != "DELETE" {
@@ -160,20 +160,35 @@ func TestListToolsStopsOnRepeatedCursor(t *testing.T) {
 	defer srv.Close()
 
 	tools, err := ListTools(context.Background(), srv.Client(), srv.URL, nil)
-	if err != nil || len(tools) != 2 || calls != 2 {
+	if err != ErrUnreachable || len(tools) != 0 || calls != 2 {
 		t.Fatalf("tools = %v, calls = %d, err = %v", tools, calls, err)
 	}
 }
 
-func TestParseToolsResultReadsToolsAndErrors(t *testing.T) {
-	tools, err := ParseToolsResult(strings.NewReader(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"a","description":" first "},{"name":"b"}]}}`), "application/json")
-	if err != nil || len(tools) != 2 || tools[0].Description != "first" || tools[1].Name != "b" {
+func TestParseToolPageReadsToolsAndErrors(t *testing.T) {
+	tools, _, err := ParseToolPage(strings.NewReader(`{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"a","description":" first "},{"name":"b"}]}}`), "application/json")
+	if err != nil || len(tools) != 2 || strings.TrimSpace(tools[0].Description) != "first" || tools[1].Name != "b" {
 		t.Fatalf("tools = %+v, err = %v", tools, err)
 	}
-	if _, err := ParseToolsResult(strings.NewReader(`{"jsonrpc":"2.0","id":1,"error":{"code":-32601}}`), "application/json"); err != ErrRejected {
+	if _, _, err := ParseToolPage(strings.NewReader(`{"jsonrpc":"2.0","id":1,"error":{"code":-32601}}`), "application/json"); err != ErrRejected {
 		t.Fatalf("err = %v, want ErrRejected", err)
 	}
-	if _, err := ParseToolsResult(strings.NewReader(`not json`), "application/json"); err != ErrUnreachable {
+	if _, _, err := ParseToolPage(strings.NewReader(`not json`), "application/json"); err != ErrUnreachable {
 		t.Fatalf("err = %v, want ErrUnreachable", err)
+	}
+}
+
+func TestCollectToolPagesCountsUniqueTools(t *testing.T) {
+	tools, err := CollectToolPages(func(page int, cursor string) ([]Tool, string, error) {
+		if page == 0 {
+			return []Tool{{Name: "read", Description: " first "}}, "next", nil
+		}
+		if page != 1 || cursor != "next" {
+			t.Fatal("wrong cursor")
+		}
+		return []Tool{{Name: "read"}, {Name: ""}, {Name: "write"}}, "", nil
+	})
+	if err != nil || len(tools) != 2 || tools[0].Description != "first" || tools[1].Name != "write" {
+		t.Fatalf("got %v %v", tools, err)
 	}
 }

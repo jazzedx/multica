@@ -577,3 +577,27 @@ func TestDashboardWorkloadRemainingSkipsTasksClosedBeforeWindow(t *testing.T) {
 		}
 	}
 }
+
+func TestGetDashboardWorkloadDeferCode(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	request := func(query string) DashboardWorkloadResponse {
+		t.Helper()
+		w := httptest.NewRecorder()
+		testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?tz=UTC&"+query, nil))
+		var data DashboardWorkloadResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+			t.Fatalf("response %d: %s", w.Code, w.Body.String())
+		}
+		return data
+	}
+	first := request("days=7&code=defer")
+	if first.CodeStatus != "pending" || first.CodeReposRead != 0 || len(first.People) == 0 {
+		t.Fatal("deferred response did not isolate code from roster")
+	}
+	full := request(url.Values{"from": {first.From}, "to": {first.To}}.Encode())
+	if full.From != first.From || full.To != first.To || full.CodeStatus == "pending" || full.CodeStatus == "" {
+		t.Fatal("inconsistent final workload")
+	}
+}

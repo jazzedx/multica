@@ -34,6 +34,25 @@ func TestWriteSourceContextErrorHidesInternalDetails(t *testing.T) {
 	}
 }
 
+func TestCommentSubIssueRejectsStaleLabels(t *testing.T) {
+	sourceID := dbfx.Issue(t, "source issue")
+	commentID := dbfx.Comment(t, sourceID, "source comment")
+	var preview sourceContextPreviewResponse
+	testutil.Call(t, testHandler.PreviewCommentSubIssue, withURLParam(newRequest(http.MethodGet,
+		"/api/comments/"+commentID+"/sub-issue-preview", nil), "commentId", commentID)).Want(http.StatusOK).JSON(&preview)
+	var response struct {
+		Code string `json:"code"`
+	}
+	testutil.Call(t, testHandler.CreateCommentSubIssue, withURLParam(newRequest(http.MethodPost,
+		"/api/comments/"+commentID+"/sub-issues", map[string]any{
+			"mode": "manual", "capture_token": preview.CaptureToken,
+			"issue": map[string]any{"title": "stale labels", "label_ids": []string{sourceID}},
+		}), "commentId", commentID)).Want(http.StatusBadRequest).JSON(&response)
+	if response.Code != "invalid_issue_label" {
+		t.Fatalf("expected recoverable label error, got %q", response.Code)
+	}
+}
+
 func TestCommentSubIssueRejectsNULOnlyTitle(t *testing.T) {
 	sourceID := dbfx.Issue(t, "source issue")
 	commentID := dbfx.Comment(t, sourceID, "source comment")

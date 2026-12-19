@@ -1050,6 +1050,9 @@ func TestCreateWorktreeReusesIsolatedGitMetadata(t *testing.T) {
 	}
 
 	// Unpushed commits on HEAD keep the checkout exactly as it is.
+	// A previous task may have used a stale .git URL for the same repo. The next
+	// checkout must refresh it even when there is unpublished work.
+	runGitAuthored(t, first.Path, "remote", "set-url", "origin", sourceRepo+".git")
 	kept := checkout("22222222-2222-2222-2222-222222222222", false)
 	if kept.Kept != KeptLocalWork || kept.BranchName != userBranch || kept.UnpushedCommits != 2 {
 		t.Fatalf("result = %+v, want %s kept with its 2 unpushed commits", kept, userBranch)
@@ -1057,6 +1060,9 @@ func TestCreateWorktreeReusesIsolatedGitMetadata(t *testing.T) {
 	if got := gitHead(t, kept.Path); got != userCommit {
 		t.Fatalf("kept checkout HEAD = %s, want %s", got, userCommit)
 	}
+
+	runGitAuthored(t, kept.Path, "fetch", "origin")
+	runGitAuthored(t, kept.Path, "push", "--dry-run", "origin", userBranch)
 
 	// Fresh moves it to a new branch from the refreshed upstream, but an
 	// earlier task's agent/* branch holding unpushed commits is not pruned.

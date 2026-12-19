@@ -133,22 +133,8 @@ class PersonalSession(mcp_client.HTTPSession):
 def tools(username, password, pat=None):
     session = PersonalSession(MCP_URL, pat).open() if pat else _session(username, password)
     try:
-        listed, cursor = [], None
-        for _ in range(20):
-            reply = session.request('tools/list', {'cursor': cursor} if cursor else {}, request_id=len(listed) + 1)
-            result = reply.get('result') if isinstance(reply, dict) else None
-            if not isinstance(result, dict) or not isinstance(result.get('tools'), list):
-                raise mcp_client.UpstreamError('ONES MCP returned no tool list.')
-            for tool in result['tools']:
-                entry = _trim_listed_tool(tool)
-                if entry is not None:
-                    listed.append(entry)
-                if len(listed) >= MAX_LISTED_TOOLS:
-                    return listed
-            cursor = result.get('nextCursor')
-            if not cursor:
-                return listed
-        return listed
+        return [entry for tool in mcp_client.listed_tools(session, MAX_LISTED_TOOLS)
+                if (entry := _trim_listed_tool(tool)) is not None]
     finally:
         session.close()
 

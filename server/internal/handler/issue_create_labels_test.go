@@ -229,6 +229,12 @@ func TestCreateIssueRejectsUnknownLabelWithoutCreating(t *testing.T) {
 	if w.Code != http.StatusBadRequest {
 		t.Fatalf("CreateIssue: expected 400, got %d: %s", w.Code, w.Body.String())
 	}
+	var response struct {
+		Code string `json:"code"`
+	}
+	if err := json.NewDecoder(w.Body).Decode(&response); err != nil || response.Code != "invalid_issue_label" {
+		t.Fatalf("expected recoverable label error, got %q: %v", response.Code, err)
+	}
 	if got := countIssuesWithTitle(t, title); got != 0 {
 		t.Errorf("expected no issue created on invalid label, found %d", got)
 	}

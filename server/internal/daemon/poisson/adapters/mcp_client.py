@@ -24,6 +24,32 @@ class UpstreamError(Exception):
     """Safe for the model: never carries credentials or raw upstream bodies."""
 
 
+def listed_tools(session, limit=400):
+    """Read bounded, distinct tools without trusting a repeated cursor."""
+    cursor = None
+    cursors, names = set(), set()
+    for page in range(20):
+        reply = session.request('tools/list', {'cursor': cursor} if cursor else {}, request_id=page + 1)
+        result = reply.get('result') if isinstance(reply, dict) else None
+        if not isinstance(result, dict) or not isinstance(result.get('tools'), list):
+            raise UpstreamError('The upstream MCP service returned no tool list.')
+        for tool in result['tools']:
+            name = tool.get('name') if isinstance(tool, dict) else None
+            if not isinstance(name, str) or not name.strip() or name in names:
+                continue
+            if len(names) >= limit:
+                raise UpstreamError('The upstream tool list exceeds the relay limit.')
+            names.add(name)
+            yield tool
+        cursor = result.get('nextCursor')
+        if cursor is None or cursor == '':
+            return
+        if not isinstance(cursor, str) or cursor in cursors or len(cursor) > 65536:
+            raise UpstreamError('Invalid upstream tool list cursor.')
+        cursors.add(cursor)
+    raise UpstreamError('Too many upstream tool list pages.')
+
+
 class Unauthorized(UpstreamError):
     pass
 

@@ -2188,8 +2188,11 @@ func (d *Daemon) evictRepoCacheLockedWithContext(ctx context.Context, barePath s
 	if d.cfg.GCRepoTTL <= 0 {
 		return
 	}
-	// Cheap early-out so an attached repo — the common case — never pays for
-	// the git and filesystem work below.
+	// Recent caches cannot be evicted. Avoid checking every workspace and
+	// starting Git for them. Recheck the stamp below before any eviction.
+	if used, ok := repocache.LastUsed(barePath); ok && time.Since(used) <= d.cfg.GCRepoTTL {
+		return
+	}
 	if d.repoBarePathIsLive(barePath) {
 		return
 	}
@@ -2371,24 +2374,19 @@ func gitPruneHorizonArg(age time.Duration) string {
 }
 
 func (d *Daemon) pruneWorktreeLocked(ctx context.Context, barePath string) {
-	if out, err := runGitGCCommandContext(ctx, barePath, "worktree", "prune"); err != nil {
-		if ctx.Err() != nil {
-			return
+	// Git keeps linked worktree metadata under worktrees/. Only skip pruning
+	// when it is definitely absent, never on permission or other I/O errors.
+	if _, err := os.Lstat(filepath.Join(barePath, "worktrees")); !os.IsNotExist(err) {
+		if out, err := runGitGCCommandContext(ctx, barePath, "worktree", "prune"); err != nil {
+			if ctx.Err() != nil {
+				return
+			}
+			d.logger.Warn("gc: worktree prune failed",
+				"repo", barePath,
+				"output", out,
+				"error", err,
+			)
 		}
-		d.logger.Warn("gc: worktree prune failed",
-			"repo", barePath,
-			"output", out,
-			"error", err,
-		)
-	}
-
-	activeBranches, err := agentWorktreeBranchesContext(ctx, barePath)
-	if err != nil {
-		if ctx.Err() != nil {
-			return
-		}
-		d.logger.Warn("gc: worktree branch scan failed", "repo", barePath, "error", err)
-		return
 	}
 
 	agentBranches, err := listAgentBranchesContext(ctx, barePath)
@@ -2397,6 +2395,22 @@ func (d *Daemon) pruneWorktreeLocked(ctx context.Context, barePath string) {
 			return
 		}
 		d.logger.Warn("gc: agent branch scan failed", "repo", barePath, "error", err)
+		return
+	}
+	// With neither agent refs (including packed refs) nor pending maintenance
+	// there is nothing left to do, so no need to launch Git to list worktrees.
+	markerPath := filepath.Join(barePath, repoMaintenanceMarker)
+	if len(agentBranches) == 0 {
+		if _, err := os.Stat(markerPath); os.IsNotExist(err) {
+			return
+		}
+	}
+	activeBranches, err := agentWorktreeBranchesContext(ctx, barePath)
+	if err != nil {
+		if ctx.Err() != nil {
+			return
+		}
+		d.logger.Warn("gc: worktree branch scan failed", "repo", barePath, "error", err)
 		return
 	}
 
@@ -2419,7 +2433,6 @@ func (d *Daemon) pruneWorktreeLocked(ctx context.Context, barePath string) {
 		}
 		deleted++
 	}
-	markerPath := filepath.Join(barePath, repoMaintenanceMarker)
 	pending := deleted > 0
 	if pending {
 		if err := os.WriteFile(markerPath, []byte(time.Now().UTC().Format(time.RFC3339Nano)+"\n"), 0o600); err != nil {

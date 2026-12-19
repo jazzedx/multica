@@ -3987,7 +3987,9 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if errors.Is(err, service.ErrIssueLabelNotFound) {
-		writeError(w, http.StatusBadRequest, "one or more labels not found in this workspace")
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"code": "invalid_issue_label", "error": "one or more labels not found in this workspace",
+		})
 		return
 	}
 	if errors.Is(err, service.ErrIssueStatusUnavailable) {

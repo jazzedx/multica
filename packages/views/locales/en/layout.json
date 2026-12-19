@@ -254,17 +254,9 @@
   },
   "account": {
     "trigger": "Account",
-    "profile": "Profile",
+    "personal_settings": "Personal settings",
     "theme": "Theme",
-    "themes": {
-      "light": "Light",
-      "dark": "Dark",
-      "system": "System"
-    },
-    "mode": "Mode",
-    "appearance_settings": "Appearance settings",
-    "language": "Language",
-    "shortcuts": "Keyboard shortcuts"
+    "mode": "Mode"
   },
   "collection": {
     "filter": "Filter",

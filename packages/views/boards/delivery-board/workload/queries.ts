@@ -10,7 +10,7 @@ export interface WorkloadScope {
 
 async function getWorkload(scope: WorkloadScope, window: { days: number } | { from: string; to: string }) {
   const data = await api.getDashboardWorkload({
-    ...window, project_id: scope.projectId ?? undefined, tz: scope.timeZone,
+    ...window, ...("days" in window ? { deferCode: true } : {}), project_id: scope.projectId ?? undefined, tz: scope.timeZone,
   });
   // Reject a malformed fallback or an older server ignoring the project
   // filter. A workspace-wide figure must never be labelled as project usage.
@@ -29,6 +29,7 @@ export function dashboardWorkloadOptions(scope: WorkloadScope, days: number, tod
   return queryOptions({
     queryKey: [...workloadKey(scope), "days", days, today],
     queryFn: () => getWorkload(scope, { days }),
+    staleTime: 30_000,
     enabled: !!scope.wsId && !!scope.viewerId,
   });
 }

@@ -3692,13 +3692,15 @@ func (d *Daemon) repoBarePathIsLive(barePath string) bool {
 	if d.repoCache == nil || barePath == "" {
 		return false
 	}
+	dir, base := filepath.Dir(barePath), filepath.Base(barePath)
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for workspaceID, ws := range d.workspaces {
 		matches := func(url string) bool {
-			path := d.repoCache.BarePath(workspaceID, url)
-			return filepath.Dir(path) == filepath.Dir(barePath) &&
-				repocache.BareDirMatchesURL(filepath.Base(barePath), url)
+			// BarePath probes for a legacy checkout on disk. Avoid that I/O
+			// under the daemon lock for unrelated repositories.
+			return repocache.BareDirMatchesURL(base, url) &&
+				filepath.Dir(d.repoCache.BarePath(workspaceID, url)) == dir
 		}
 		for url := range ws.allowedRepoURLs {
 			if matches(url) {
@@ -8402,20 +8404,35 @@ func waitCodexRolloutPresent(ctx context.Context, codexHome, sessionID string) b
 	if codexHome == "" || sessionID == "" {
 		return true
 	}
-	if execenv.CodexResumeRolloutPresent(codexHome, sessionID) {
+	return pollCodexRollout(ctx, func() bool {
+		return execenv.CodexResumeRolloutPresent(codexHome, sessionID)
+	})
+}
+
+func pollCodexRollout(ctx context.Context, present func() bool) bool {
+	if present() {
 		return true
 	}
-	ticker := time.NewTicker(codexRolloutPollInterval)
-	defer ticker.Stop()
+	// A rollout normally appears within the first second. If it stays
+	// missing, avoid scanning the session directories 20 times per second
+	// for the entire run. Always recheck at task completion.
+	start := time.Now()
+	interval := codexRolloutPollInterval
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
 	for {
 		select {
 		case <-ctx.Done():
 			// The rollout may have landed just as the run ended — check once more.
-			return execenv.CodexResumeRolloutPresent(codexHome, sessionID)
-		case <-ticker.C:
-			if execenv.CodexResumeRolloutPresent(codexHome, sessionID) {
+			return present()
+		case <-timer.C:
+			if present() {
 				return true
 			}
+			if time.Since(start) >= time.Second {
+				interval = min(interval*2, 2*time.Second)
+			}
+			timer.Reset(interval)
 		}
 	}
 }

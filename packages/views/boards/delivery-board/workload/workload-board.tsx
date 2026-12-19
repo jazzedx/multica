@@ -14,7 +14,7 @@ import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
 import { BoardSelect } from "../../../common/board-select";
-import { dashboardWorkloadOptions } from "./queries";
+import { dashboardWorkloadOptions, dashboardWorkloadRangeOptions } from "./queries";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
@@ -69,11 +69,16 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const days = range === "daily" ? 1 : range;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
+  // Pin the second read to the exact server window, including the cutoff.
+  // Older servers ignore the hint and return the complete snapshot at once.
+  const pending = workload.data?.code_status === "pending" ? workload.data : undefined;
+  const complete = useQuery(dashboardWorkloadRangeOptions(scope, pending?.from ?? "", pending?.to ?? ""));
+  const report = pending && complete.data ? complete.data : workload.data;
   const [compareMode, setCompareMode] = useState(false);
   const [exportError, setExportError] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
-  const snapshot = useMemo(() => workload.data
-    ? workloadSnapshot(workload.data, "", t(($) => $.wl_unknown))
+  const snapshot = useMemo(() => report
+    ? workloadSnapshot(report, "", t(($) => $.wl_unknown))
     : {
         rows: [],
         summary: summarizeWorkload([]),
@@ -81,8 +86,9 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         codeCoverage: { connected: 0, read: 0 },
         daily: [],
         projectTrends: [],
-      }, [workload.data, t]);
-  const { rows, summary, codeStatus, codeCoverage } = snapshot;
+      }, [report, t]);
+  const { rows, summary, codeCoverage } = snapshot;
+  const codeStatus = snapshot.codeStatus === "pending" && complete.isError ? "unavailable" : snapshot.codeStatus;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
@@ -241,7 +247,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
             <ArrowLeftRight className="size-4" aria-hidden="true" />
             {compareMode ? t(($) => $.wl_compare_exit) : t(($) => $.wl_compare_button)}
           </Button>
-          <Button variant="outline" size="sm" onClick={exportView}>
+          <Button variant="outline" size="sm" disabled={!compareMode && codeStatus === "pending"} onClick={exportView}>
             <Download className="size-4" aria-hidden="true" />
             {t(($) => $.wl_export)}
           </Button>

@@ -251,6 +251,8 @@
     "toast_link_subissues_all_failed": "No se han podido vincular las subtareas",
     "toast_link_subissues_partial": "No se han podido vincular {{failed}} de {{total}} subtareas",
     "toast_link_labels_failed": "No se han podido adjuntar las etiquetas",
+    "unavailable_labels_removed": "Se han quitado del borrador las etiquetas no disponibles. Revisa las etiquetas y vuelve a enviar el formulario.",
+    "labels_refresh_failed": "No se han podido verificar las etiquetas seleccionadas. Revísalas e inténtalo de nuevo.",
     "unavailable_property_removed": "Se eliminó del borrador una propiedad personalizada no disponible. Revísalo antes de enviarlo de nuevo.",
     "switch_to_agent": "Cambiar a agente",
     "switch_to_agent_tooltip": "Cambiar a creación con agente: describe en una línea y deja que el agente la registre",

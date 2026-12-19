@@ -417,7 +417,9 @@ describe("SettingsPage information architecture", () => {
     ]);
     const personal = within(nav()).getByRole("region", { name: "Personal" });
     expect(within(personal).queryByRole("link", { name: "Change password" })).toBeNull();
-    expect(within(personal).getByRole("link", { name: "Preferences" })).toBeInTheDocument();
+    for (const name of ["Profile", "Preferences", "Appearance", "Shortcuts"]) {
+      expect(within(personal).getByRole("link", { name })).toBeInTheDocument();
+    }
     expect(within(personal).getByRole("link", { name: "API tokens" })).toBeInTheDocument();
 
     const workspace = within(nav()).getByRole("region", { name: "Workspace" });

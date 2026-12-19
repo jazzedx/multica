@@ -245,17 +245,9 @@
   },
   "account": {
     "trigger": "アカウント",
-    "profile": "プロフィール",
+    "personal_settings": "個人設定",
     "theme": "テーマ",
-    "themes": {
-      "light": "ライト",
-      "dark": "ダーク",
-      "system": "システム"
-    },
-    "mode": "モード",
-    "appearance_settings": "外観の設定",
-    "language": "言語",
-    "shortcuts": "キーボードショートカット"
+    "mode": "モード"
   },
   "collection": {
     "filter": "フィルター",

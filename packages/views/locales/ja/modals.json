@@ -275,6 +275,8 @@
     "toast_link_subissues_all_failed": "サブタスクをリンクできませんでした",
     "toast_link_subissues_partial": "サブタスク {{total}} 件中 {{failed}} 件をリンクできませんでした",
     "toast_link_labels_failed": "ラベルを付けられませんでした",
+    "unavailable_labels_removed": "利用できないラベルを下書きから削除しました。ラベルを確認し、もう一度送信してください。",
+    "labels_refresh_failed": "選択したラベルを確認できませんでした。ラベルを見直してから再度お試しください。",
     "unavailable_property_removed": "利用できなくなったカスタムプロパティを下書きから削除しました。内容を確認してから再度送信してください。",
     "switch_to_agent": "エージェントに切り替え",
     "switch_to_agent_tooltip": "エージェントで作成に切り替えます。一行で説明すれば、エージェントがタスクを作成します",

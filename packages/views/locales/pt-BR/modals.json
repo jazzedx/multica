@@ -276,6 +276,8 @@
     "toast_link_subissues_all_failed": "Falha ao vincular subtarefas",
     "toast_link_subissues_partial": "Falha ao vincular {{failed}} de {{total}} subtarefas",
     "toast_link_labels_failed": "Falha ao anexar etiquetas",
+    "unavailable_labels_removed": "As etiquetas indisponíveis foram removidas do rascunho. Confira as etiquetas e envie novamente.",
+    "labels_refresh_failed": "Não foi possível verificar as etiquetas selecionadas. Confira as etiquetas e tente novamente.",
     "unavailable_property_removed": "Uma propriedade personalizada indisponível foi removida do rascunho. Revise antes de enviar novamente.",
     "switch_to_agent": "Mudar para agente",
     "switch_to_agent_tooltip": "Mudar para criar com agente — descreva em uma linha e deixe o agente registrar",

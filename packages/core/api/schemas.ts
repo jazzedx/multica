@@ -2584,7 +2584,7 @@ export const DashboardWorkloadSchema = z.object({
   unattributed: z.object(workloadMeasures).loose().optional().catch(undefined),
   projects: z.array(DashboardWorkloadProjectSchema).optional().catch(undefined),
   totals: z.object({ ...workloadMeasures, ...workloadCodeVolume, ...workloadPriorityScores, members: z.number().default(0) }).loose().optional().catch(undefined),
-  code_status: z.enum(["ok", "partial", "unavailable", "none"]).optional().catch(undefined),
+  code_status: z.enum(["ok", "partial", "unavailable", "none", "pending"]).optional().catch(undefined),
   daily: z.array(DashboardWorkloadDailyPointSchema).default([]),
   project_trends: z.array(DashboardWorkloadProjectTrendSchema).optional().catch(undefined),
 }).loose();

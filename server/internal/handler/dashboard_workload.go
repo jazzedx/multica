@@ -334,6 +334,12 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	codeDone := make(chan struct{})
 	go func() {
 		defer close(codeDone)
+		// The interactive board can paint its roster without waiting on
+		// external hosts. Exports and older clients still get one full report.
+		if r.URL.Query().Get("code") == "defer" {
+			code.status = "pending"
+			return
+		}
 		code = h.loadWorkloadCode(r, member, since, until)
 	}()
 	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden)

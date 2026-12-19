@@ -167,9 +167,12 @@ func (h *Handler) loadRepositoryCode(
 	}
 	defer done()
 	client.Stats = activityStatsStore{h: h, repoID: source.ID}
+	if h.DB != nil && member.UserID.Valid {
+		client.Archive = activityArchive{db: h.DB, ws: wsID, member: member.UserID, repo: source.ID}
+	}
 	codeSince, codeUntil := workloadCodeWindow(since, until)
 	window := activityQuery{since: codeSince, until: codeUntil, page: 1, size: 100}
-	history, err := h.cachedActivity(wsID, member, source.ID, window, "history", func() (repoactivity.History, error) {
+	history, err := h.cachedActivity(wsID, member, source.ID, window, "workload", func() (repoactivity.History, error) {
 		return client.History(ctx, window.since, window.until)
 	})
 	if err != nil {

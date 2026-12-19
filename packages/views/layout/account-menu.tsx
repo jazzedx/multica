@@ -5,69 +5,32 @@ import {
   BookOpen,
   Download,
   History,
-  Keyboard,
-  Globe,
   LogOut,
-  Monitor,
-  Moon,
-  Palette,
   Settings2,
-  Sun,
-  User,
 } from "@multica/ui/icons";
-import { useAppearanceStore } from "@multica/core/appearance";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspacePaths } from "@multica/core/paths";
-import type { SupportedLocale } from "@multica/core/i18n";
 import { resolvePublicFileUrl } from "@multica/core/workspace/avatar-url";
 import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
-import { useTheme } from "@multica/ui/components/common/theme-provider";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuGroup,
   DropdownMenuItem,
-  DropdownMenuLabel,
-  DropdownMenuRadioGroup,
-  DropdownMenuRadioItem,
   DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
 import { useLogout } from "../auth";
 import { docsLocalePrefix } from "../common/docs-locale";
-import { useLanguageSwitch } from "../common/use-language-switch";
 import { useT } from "../i18n";
 import { AppLink } from "../navigation";
 import { isDesktopShell } from "../platform/local-directory";
-import { ThemeSwatch, useAppliedMode, useColorThemes, useThemeLabel } from "../settings/components/theme-swatch";
 import { DISCORD_URL, DiscordIcon } from "./discord";
 import { CHANGELOG_URL, DOCS_URL, DOWNLOAD_URL } from "./help-links";
 import { deploymentOffers } from "@multica/core/deployment";
 import { RAIL_ICON_BUTTON_CLASS } from "./rail-styles";
-
-const THEMES = [
-  { value: "light", icon: Sun },
-  { value: "dark", icon: Moon },
-  { value: "system", icon: Monitor },
-] as const;
-
-function SubmenuLabel({ label, value }: { label: string; value?: React.ReactNode }) {
-  return (
-    <>
-      <span className="shrink-0">{label}</span>
-      {value && (
-        <span className="ml-auto flex min-w-0 justify-end text-caption text-muted-foreground">
-          {typeof value === "string" ? <span className="truncate">{value}</span> : value}
-        </span>
-      )}
-    </>
-  );
-}
 
 function ExternalItem({ href, icon, label }: { href: string; icon: React.ReactNode; label: string }) {
   return (
@@ -85,13 +48,6 @@ export function AccountMenu() {
   const user = useAuthStore((s) => s.user);
   const p = useWorkspacePaths();
   const logout = useLogout();
-  const { theme: mode, setTheme: setMode } = useTheme();
-  const appliedMode = useAppliedMode();
-  const setAppearance = useAppearanceStore((s) => s.set);
-  const { themes: colorThemes, selected: selectedTheme } = useColorThemes();
-  const themeLabel = useThemeLabel();
-  const language = useLanguageSwitch();
-  const modeValue = (mode ?? "system") as (typeof THEMES)[number]["value"];
   const name = user?.name ?? "";
   const avatar = (size: "md" | "lg") => (
     <ActorAvatar
@@ -125,81 +81,8 @@ export function AccountMenu() {
         <DropdownMenuSeparator />
         <DropdownMenuGroup>
           <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=profile`} />}>
-            <User />
-            {t(($) => $.account.profile)}
-          </DropdownMenuItem>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <Palette />
-              <SubmenuLabel
-                label={t(($) => $.account.theme)}
-                value={
-                  <>
-                    <span className="shrink-0">{t(($) => $.account.themes[modeValue])}</span>
-                    <span aria-hidden="true" className="shrink-0 px-1">·</span>
-                    <span className="truncate">{themeLabel(selectedTheme)}</span>
-                  </>
-                }
-              />
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent className="w-56">
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>{t(($) => $.account.mode)}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup value={modeValue} onValueChange={(next) => setMode(next as string)}>
-                  {THEMES.map(({ value, icon: Icon }) => (
-                    <DropdownMenuRadioItem key={value} value={value}>
-                      <Icon />
-                      {t(($) => $.account.themes[value])}
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuGroup>
-                <DropdownMenuLabel>{t(($) => $.account.theme)}</DropdownMenuLabel>
-                <DropdownMenuRadioGroup
-                  value={selectedTheme.id}
-                  onValueChange={(next) => setAppearance({ theme: next as string })}
-                >
-                  {colorThemes.map((manifest) => (
-                    <DropdownMenuRadioItem key={manifest.id} value={manifest.id} closeOnClick={false}>
-                      <ThemeSwatch theme={manifest} mode={appliedMode} />
-                      <span className="min-w-0 flex-1 truncate">{themeLabel(manifest)}</span>
-                    </DropdownMenuRadioItem>
-                  ))}
-                </DropdownMenuRadioGroup>
-              </DropdownMenuGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=appearance`} />}>
-                <Settings2 />
-                {t(($) => $.account.appearance_settings)}
-              </DropdownMenuItem>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuSub>
-            <DropdownMenuSubTrigger>
-              <Globe />
-              <SubmenuLabel
-                label={t(($) => $.account.language)}
-                value={language.options.find((o) => o.value === language.currentLocale)?.label}
-              />
-            </DropdownMenuSubTrigger>
-            <DropdownMenuSubContent>
-              <DropdownMenuRadioGroup
-                value={language.currentLocale}
-                onValueChange={(next) => void language.changeLanguage(next as SupportedLocale)}
-              >
-                {language.options.map((option) => (
-                  <DropdownMenuRadioItem key={option.value} value={option.value}>
-                    {option.label}
-                  </DropdownMenuRadioItem>
-                ))}
-              </DropdownMenuRadioGroup>
-            </DropdownMenuSubContent>
-          </DropdownMenuSub>
-          <DropdownMenuItem render={<AppLink href={`${p.settings()}?tab=shortcuts`} />}>
-            <Keyboard />
-            {t(($) => $.account.shortcuts)}
+            <Settings2 />
+            {t(($) => $.account.personal_settings)}
           </DropdownMenuItem>
         </DropdownMenuGroup>
         <DropdownMenuSeparator />

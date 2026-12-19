@@ -245,17 +245,9 @@
   },
   "account": {
     "trigger": "账号",
-    "profile": "个人资料",
+    "personal_settings": "个人设置",
     "theme": "主题",
-    "themes": {
-      "light": "浅色",
-      "dark": "深色",
-      "system": "跟随系统"
-    },
-    "mode": "模式",
-    "appearance_settings": "外观设置",
-    "language": "语言",
-    "shortcuts": "快捷键"
+    "mode": "模式"
   },
   "collection": {
     "filter": "筛选",

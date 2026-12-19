@@ -50,10 +50,8 @@ def _status_tool(adapter):
             'annotations': {'readOnlyHint': True}}
 
 
-# The counted set is the service's own toolset. Multica's built-in tools answer
-# only when the upstream cannot be reached on this station, so a client's tool
-# count matches the service: ONES 71 and Confluence 34 from mcp-atlassian,
-# ONES Wiki 9 implemented here (or delegated to ones-mcp-plus 0.5.0), SonarQube 17 here.
+# Service catalogs can vary with the member and server version. Keep
+# compatibility helpers callable without inflating a healthy upstream list.
 BUILTIN_ONLY = {'ones': {'ones_search_tasks'},
                 'ones-wiki': {'wiki_create_page', 'wiki_list_spaces'},
                 'confluence': TOOLS['confluence'],

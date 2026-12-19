@@ -1,19 +1,11 @@
 import type { ReactNode } from "react";
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_APPEARANCE, useAppearanceStore, useInstalledThemesStore } from "@multica/core/appearance";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { AccountMenu } from "./account-menu";
 
-const theme = vi.hoisted(() => ({ current: "light", setTheme: vi.fn() }));
+const logout = vi.hoisted(() => vi.fn());
 
-vi.mock("@multica/ui/components/common/theme-provider", () => ({
-  useTheme: () => ({
-    theme: theme.current,
-    resolvedTheme: theme.current,
-    setTheme: theme.setTheme,
-  }),
-}));
 vi.mock("@multica/core/auth", () => {
   const state = { user: { id: "user-1", name: "Jiayuan", email: "jiayuan@example.com", avatar_url: null } };
   return {
@@ -37,85 +29,32 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@multica/core/paths")>();
   return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme") };
 });
-vi.mock("../auth", () => ({ useLogout: () => vi.fn() }));
-vi.mock("../common/use-language-switch", () => ({
-  useLanguageSwitch: () => ({
-    currentLocale: "en",
-    options: [{ value: "en", label: "English" }],
-    changeLanguage: vi.fn(),
-  }),
-}));
+vi.mock("../auth", () => ({ useLogout: () => logout }));
 
-function openThemeMenu() {
-  renderWithI18n(<AccountMenu />);
-  fireEvent.click(screen.getByRole("button", { name: "Account" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: /Theme/ }));
-}
+describe("AccountMenu", () => {
+  it.each([
+    ["en", "Account", "Personal settings"],
+    ["zh-Hans", "账号", "个人设置"],
+  ] as const)("links to one personal settings page in %s", (locale, trigger, settings) => {
+    renderWithI18n(<AccountMenu />, { locale });
+    fireEvent.click(screen.getByRole("button", { name: trigger }));
 
-beforeEach(() => {
-  theme.current = "light";
-  useAppearanceStore.setState(DEFAULT_APPEARANCE);
-  useInstalledThemesStore.setState({ themes: [], folders: {}, fromStore: {} });
-});
+    const menu = within(screen.getByRole("menu"));
+    const links = menu.getAllByRole("menuitem").filter((item) => item.getAttribute("href")?.startsWith("/"));
+    expect(links).toEqual([menu.getByRole("menuitem", { name: settings })]);
+    expect(links[0]).toHaveAttribute("href", "/acme/settings?tab=profile");
+    expect(menu.queryByRole("menuitem", { name: /Theme|Language|主题|语言/ })).toBeNull();
+  });
 
-afterEach(() => {
-  theme.setTheme.mockReset();
-});
-
-describe("AccountMenu theme submenu", () => {
-  it("shows the mode and the active colour theme on the Theme row", () => {
-    theme.current = "dark";
-    useAppearanceStore.setState({ theme: "github" });
+  it("keeps identity, help and sign out available without opening settings", () => {
     renderWithI18n(<AccountMenu />);
     fireEvent.click(screen.getByRole("button", { name: "Account" }));
 
-    expect(screen.getByRole("menuitem", { name: /Theme/ })).toHaveTextContent("Dark·GitHub");
-  });
-
-  it("truncates a long installed theme name instead of the row label", () => {
-    const name = "A very long community theme name, forty!";
-    useInstalledThemesStore.setState({
-      themes: [{ apiVersion: 1, id: "long", name, css: "" }],
-      folders: {},
-      fromStore: {},
-    });
-    useAppearanceStore.setState({ theme: "long" });
-    renderWithI18n(<AccountMenu />);
-    fireEvent.click(screen.getByRole("button", { name: "Account" }));
-
-    const row = screen.getByRole("menuitem", { name: /Theme/ });
-    expect(within(row).getByText("Theme")).toHaveClass("shrink-0");
-    expect(within(row).getByText(name)).toHaveClass("truncate");
-  });
-
-  it("switches the colour theme and keeps the menu open to compare", async () => {
-    openThemeMenu();
-
-    const pop = await screen.findByRole("menuitemradio", { name: "Pop" });
-    expect(screen.getByRole("menuitemradio", { name: "Default" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(pop);
-
-    expect(useAppearanceStore.getState().theme).toBe("pop");
-    expect(screen.getByRole("menuitemradio", { name: "Pop" })).toHaveAttribute("aria-checked", "true");
-  });
-
-  it("switches between light, dark and system and closes like before", async () => {
-    openThemeMenu();
-
-    const mode = (await screen.findByText("Mode")).closest("[role=group]") as HTMLElement;
-    expect(within(mode).getByRole("menuitemradio", { name: "Light" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(mode).getByRole("menuitemradio", { name: "Dark" }));
-
-    expect(theme.setTheme).toHaveBeenCalledWith("dark");
-    await waitFor(() => expect(screen.queryByRole("menuitemradio", { name: "Pop" })).not.toBeInTheDocument());
-  });
-
-  it("links to the appearance settings", async () => {
-    openThemeMenu();
-
-    expect(await screen.findByRole("menuitem", { name: "Appearance settings" })).toHaveAttribute(
-      "href",
-      "/acme/settings?tab=appearance",
-    );
+    const menu = within(screen.getByRole("menu"));
+    expect(menu.getByText("Jiayuan")).toBeInTheDocument();
+    expect(menu.getByText("jiayuan@example.com")).toBeInTheDocument();
+    expect(menu.getByRole("menuitem", { name: "Documentation" })).toHaveAttribute("target", "_blank");
+    fireEvent.click(menu.getByRole("menuitem", { name: "Sign out" }));
+    expect(logout).toHaveBeenCalledOnce();
   });
 });

@@ -45,7 +45,19 @@ def _session(username, password):
     env['HOME'] = env.get('HOME') or workdir
     try:
         # A private empty working directory keeps mcp-atlassian from loading a stray .env file.
-        session = mcp_client.StdioSession([uvx, '--quiet', PACKAGE], env, cwd=workdir).open()
+        # A pinned package already installed on the relay does not need an
+        # index round trip. Only a cold cache needs the normal uvx resolver.
+        for offline in (True, False):
+            command = [uvx, '--quiet'] + (['--offline'] if offline else []) + [PACKAGE]
+            session = mcp_client.StdioSession(command, env, cwd=workdir)
+            try:
+                session.open()
+                break
+            except mcp_client.UpstreamError:
+                missing = session.proc.poll() not in (0, None)
+                session.close()
+                if not offline or not missing:
+                    raise
     except Exception:
         shutil.rmtree(workdir, ignore_errors=True)
         raise
@@ -97,12 +109,8 @@ def _multi_upload_schema(tool):
 def tools(username, password):
     session = _session(username, password)
     try:
-        reply = session.request('tools/list', {})
-        result = reply.get('result') if isinstance(reply, dict) else None
-        if not isinstance(result, dict) or not isinstance(result.get('tools'), list):
-            raise mcp_client.UpstreamError('mcp-atlassian returned no tool list.')
         listed = []
-        for tool in result['tools']:
+        for tool in mcp_client.listed_tools(session):
             if not isinstance(tool, dict) or not str(tool.get('name', '')).startswith('confluence_'):
                 continue
             if tool.get('name') == BASE64_UPLOAD:

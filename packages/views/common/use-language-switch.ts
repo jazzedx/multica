@@ -7,7 +7,7 @@ import { matchLocale, type SupportedLocale } from "@multica/core/i18n";
 import { useLocaleAdapter } from "@multica/core/i18n/react";
 import { useT } from "../i18n";
 
-/** The UI language options, the current one, and the switch shared by Settings and the account menu. */
+/** The UI language options, current language and change handler for Preferences. */
 export function useLanguageSwitch() {
   const { t, i18n } = useT("settings");
   const localeAdapter = useLocaleAdapter();

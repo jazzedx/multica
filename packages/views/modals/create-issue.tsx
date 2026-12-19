@@ -92,6 +92,7 @@ import {
   useUpdateIssue,
 } from "@multica/core/issues/mutations";
 import { useAttachLabelToIssue } from "@multica/core/labels";
+import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties";
 import {
   ApiError,
@@ -99,6 +100,7 @@ import {
   type DuplicateIssueErrorBody,
   parseWithFallback,
 } from "@multica/core/api";
+import { EMPTY_LIST_LABELS_RESPONSE } from "@multica/core/api/schemas";
 import { FileUploadButton } from "@multica/ui/components/common/file-upload-button";
 import { BorderBeam } from "@multica/ui/components/common/border-beam";
 import { ClearablePillButton, PillButton } from "../common/pill-button";
@@ -283,7 +285,7 @@ export function ManualCreatePanel({
   const [propertyValues, setPropertyValues] = useState(draft.manual.propertyValues ?? {});
   const [customPropertyPickerId, setCustomPropertyPickerId] = useState<string | null>(null);
   const [propertyErrorId, setPropertyErrorId] = useState<string | null>(null);
-  const [unavailablePropertyRemoved, setUnavailablePropertyRemoved] = useState(false);
+  const [removedField, setRemovedField] = useState<"property" | "labels" | null>(null);
   const [projectId, setProjectId] = useState<string | undefined>(() => {
     if (data && "project_id" in data) {
       return (data.project_id as string | null) ?? undefined;
@@ -470,7 +472,7 @@ export function ManualCreatePanel({
     setPropertyValues({});
     setCustomPropertyPickerId(null);
     setPropertyErrorId(null);
-    setUnavailablePropertyRemoved(false);
+    setRemovedField(null);
     setProjectId(undefined);
     setChildIssues([]);
     // Keep status and assignee in this batch. Parent and stage stay in local
@@ -539,7 +541,7 @@ export function ManualCreatePanel({
     uploadGate: gate,
     normalize: () => titleRef.current.trim(),
     onSubmit: async (): Promise<boolean> => {
-      setUnavailablePropertyRemoved(false);
+      setRemovedField(null);
       // Flush the description editor's pending debounce into the store BEFORE
       // snapshotting, so a late flush of pre-submit typing cannot masquerade
       // as an edit made during the request.
@@ -815,6 +817,42 @@ export function ManualCreatePanel({
         toast.error(sourceContextFailureMessage(err) ?? tIssues(($) => $.source_context.error_too_large));
         return false;
       }
+      if (
+        err instanceof ApiError && err.status === 400 && labelIds.length > 0 &&
+        (sourceCode === "invalid_issue_label" ||
+          (!sourceCode && err.message === "one or more labels not found in this workspace"))
+      ) {
+        if (!mountedRef.current) return false;
+        // The picker hides deleted labels, but the draft still holds their IDs.
+        // Refresh only after a rejection. An unloaded or stale picker is not
+        // evidence that a selected label should be removed.
+        const catalog = await queryClient.fetchQuery({
+          ...labelListOptions(wsId),
+          staleTime: 0,
+          retry: false,
+        }).catch(() => null);
+        if (!mountedRef.current) return false;
+        if (
+          catalog && catalog !== EMPTY_LIST_LABELS_RESPONSE &&
+          catalog.total === catalog.labels.length &&
+          catalog.labels.every((label) =>
+            label.workspace_id === wsId && (label.resource_type ?? "issue") === "issue")
+        ) {
+          const available = new Set(catalog.labels.map((l) => l.id));
+          const rejected = new Set(labelIds.filter((id) => !available.has(id)));
+          // Only reconcile the submitted selection. A new label picked during
+          // the request may not be in the response yet.
+          const current = useIssueDraftStore.getState().draft.manual.labelIds;
+          const remaining = current.filter((id) => !rejected.has(id));
+          if (remaining.length < current.length) {
+            updateLabelIds(remaining);
+            setRemovedField("labels");
+            return false;
+          }
+        }
+        toast.error(t(($) => $.create_issue.labels_refresh_failed));
+        return false;
+      }
       if (sourceCode === "invalid_issue_property" && err instanceof ApiError) {
         const propertyId =
           err.body && typeof err.body === "object"
@@ -848,7 +886,7 @@ export function ManualCreatePanel({
               setManual({ propertyValues: next });
               setPropertyErrorId(null);
               setCustomPropertyPickerId(null);
-              setUnavailablePropertyRemoved(true);
+              setRemovedField("property");
               return false;
             }
           }
@@ -1592,9 +1630,11 @@ export function ManualCreatePanel({
               </DropdownMenu>
             </div>
 
-            {unavailablePropertyRemoved && (
+            {removedField && (
               <p role="alert" className="px-5 pb-3 text-caption text-destructive">
-                {t(($) => $.create_issue.unavailable_property_removed)}
+                {removedField === "labels"
+                  ? t(($) => $.create_issue.unavailable_labels_removed)
+                  : t(($) => $.create_issue.unavailable_property_removed)}
               </p>
             )}
 

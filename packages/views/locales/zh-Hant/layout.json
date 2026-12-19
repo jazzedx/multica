@@ -245,17 +245,9 @@
   },
   "account": {
     "trigger": "帳戶",
-    "profile": "個人資料",
+    "personal_settings": "個人設定",
     "theme": "主題",
-    "themes": {
-      "light": "淺色",
-      "dark": "深色",
-      "system": "跟隨系統"
-    },
-    "mode": "模式",
-    "appearance_settings": "外觀設定",
-    "language": "語言",
-    "shortcuts": "快捷鍵"
+    "mode": "模式"
   },
   "collection": {
     "filter": "篩選",

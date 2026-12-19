@@ -36,7 +36,7 @@ beforeEach(() => {
 });
 
 describe("shared language switch", () => {
-  it("offers every supported locale in Settings and the account menu", () => {
+  it("offers every supported locale in Preferences", () => {
     const { result } = renderHook(() => useLanguageSwitch());
 
     expect(result.current.options.map(({ value }) => value)).toEqual(

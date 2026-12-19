@@ -276,6 +276,8 @@
     "toast_link_subissues_all_failed": "Failed to link sub-issues",
     "toast_link_subissues_partial": "Failed to link {{failed}} of {{total}} sub-issues",
     "toast_link_labels_failed": "Failed to attach labels",
+    "unavailable_labels_removed": "We removed unavailable labels from the draft. Review the labels and submit again.",
+    "labels_refresh_failed": "Could not verify the selected labels. Review them and try again.",
     "unavailable_property_removed": "An unavailable custom property was removed from the draft. Review it before submitting again.",
     "switch_to_agent": "Switch to Agent",
     "switch_to_agent_tooltip": "Switch to create with agent — describe in one line and let the agent file it",

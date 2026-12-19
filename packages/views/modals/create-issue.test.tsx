@@ -18,6 +18,7 @@ import enCommon from "../locales/en/common.json";
 import enModals from "../locales/en/modals.json";
 import enEditor from "../locales/en/editor.json";
 import enIssues from "../locales/en/issues.json";
+import { EMPTY_LIST_LABELS_RESPONSE } from "@multica/core/api/schemas";
 import { issueStatusListOptions } from "@multica/core/issue-statuses/queries";
 
 const TEST_RESOURCES = {
@@ -53,6 +54,7 @@ vi.mock("../voice", () => ({
   VoiceMicButton: () => null,
 }));
 const mockCreateCommentSubIssue = vi.hoisted(() => vi.fn());
+const mockListLabels = vi.hoisted(() => vi.fn());
 const mockAttachLabel = vi.hoisted(() => vi.fn());
 const mockListProperties = vi.hoisted(() => vi.fn());
 const mockListProjects = vi.hoisted(() => vi.fn());
@@ -369,6 +371,7 @@ vi.mock("@multica/core/api", async () => {
   return {
     api: {
       createCommentSubIssue: mockCreateCommentSubIssue,
+      listLabels: mockListLabels,
       listProperties: mockListProperties,
       listProjects: mockListProjects,
       setIssueProperty: mockSetIssueProperty,
@@ -698,6 +701,7 @@ function renderModal(
 describe("CreateIssueModal", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    mockListLabels.mockReset();
     mockListProjects.mockReset();
     mockParentIssue.value = null;
     mockQuickCreateStore.keepOpen = false;
@@ -1088,6 +1092,87 @@ describe("CreateIssueModal", () => {
     await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledWith(
       expect.objectContaining({ status: "todo", parent_issue_id: "parent-1", stage: undefined }),
     ));
+  });
+
+  it.each(["ordinary", "comment-source"])(
+    "repairs a rejected %s draft without dropping its other labels or resubmitting",
+    async (path) => {
+      const user = userEvent.setup();
+      const onClose = vi.fn();
+      const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const valid = { id: "bug", workspace_id: "ws-test", resource_type: "issue" };
+      const stale = { ...valid, id: "deleted" };
+      qc.setQueryData(["labels", "ws-test", "list", "issue"], { labels: [valid, stale], total: 2 });
+      mockListLabels.mockResolvedValue({ labels: [valid], total: 1 });
+      const create = path === "ordinary" ? mockCreateIssue : mockCreateCommentSubIssue;
+      create.mockRejectedValueOnce(
+        new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
+      );
+      mockDraftStore.draft.manual.title = "Preserve this title";
+      mockDraftStore.draft.manual.description = "Keep this body";
+      mockDraftStore.draft.manual.labelIds = ["deleted", "bug", "other-workspace"];
+      renderModal(
+        <ManualCreatePanel
+          data={path === "comment-source" ? sourceContextPanelData() : undefined}
+          onClose={onClose}
+          isExpanded={false}
+          setIsExpanded={vi.fn()}
+        />,
+        qc,
+      );
+      await user.click(screen.getByRole("button", { name: "Create issue" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("unavailable labels");
+      expect(mockListLabels).toHaveBeenCalledWith("issue");
+      expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+      expect(mockClearDraft).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+      expect(create).toHaveBeenCalledTimes(1);
+      await user.click(screen.getByRole("button", { name: "Create issue" }));
+      await waitFor(() => expect(create).toHaveBeenCalledTimes(2));
+      const sent = path === "ordinary" ? create.mock.calls[1]?.[0] : create.mock.calls[1]?.[1].issue;
+      expect(sent).toMatchObject({
+        title: "Preserve this title", description: "Keep this body", label_ids: ["bug"],
+      });
+    },
+  );
+
+  it.each([
+    ["a failed request", null],
+    ["a malformed response", EMPTY_LIST_LABELS_RESPONSE],
+    ["an incomplete list", { labels: [], total: 1 }],
+    ["another workspace", { labels: [{ id: "a", workspace_id: "ws-other" }], total: 1 }],
+  ] as const)("preserves labels after a refresh with %s", async (_, catalog) => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["bug"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
+    );
+    if (catalog) mockListLabels.mockResolvedValueOnce(catalog);
+    else mockListLabels.mockRejectedValueOnce(new Error("Network unavailable"));
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+    expect(mockClearDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps new edits made during a label refresh against an older server", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["deleted"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("one or more labels not found in this workspace", 400, "Bad Request"),
+    );
+    let resolve!: (value: unknown) => void;
+    mockListLabels.mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockListLabels).toHaveBeenCalled());
+    mockSetManual({ labelIds: ["deleted", "new"] });
+    await act(async () => { resolve({ labels: [], total: 0 }); });
+    expect(await screen.findByRole("alert")).toHaveTextContent("unavailable labels");
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["new"]);
   });
 
   it("forwards selected labels in the create payload so they attach in the same transaction", async () => {

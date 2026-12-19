@@ -50,7 +50,7 @@ func (c Client) commitWindow(ctx context.Context, since, until time.Time, first 
 	now := time.Now()
 	if c.Archive != nil && more && len(first) > 0 {
 		if saved, err := c.Archive.Load(ctx); err == nil && !since.Before(saved.Since) &&
-			(until.Equal(saved.Until) || saved.Live && until.After(saved.Until)) {
+			(until.Equal(saved.Until) || saved.Live && (until.After(saved.Until) || until.After(now))) {
 			old = saved
 		}
 	}

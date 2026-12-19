@@ -273,7 +273,8 @@ export function WorkloadPlot({
     ? t(($) => $.wl_code_read, { read: coverage.read, total: coverage.connected })
     : null;
   const codeNote =
-    codeNoteKey === "none" ? t(($) => $.wl_code_none)
+    codeNoteKey === "pending" ? t(($) => $.wl_loading)
+      : codeNoteKey === "none" ? t(($) => $.wl_code_none)
       : codeNoteKey === "unavailable" ? t(($) => $.wl_code_unavailable)
         : codeNoteKey === "partial" ? t(($) => $.wl_code_partial)
           : codeNoteKey === "truncated" ? t(($) => $.wl_code_truncated)

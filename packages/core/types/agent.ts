@@ -1566,7 +1566,7 @@ export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
 }
 
 /** How the code block was filled, so the board can show "—" instead of zero. */
-export type DashboardWorkloadCodeStatus = "ok" | "partial" | "unavailable" | "none";
+export type DashboardWorkloadCodeStatus = "pending" | "ok" | "partial" | "unavailable" | "none";
 
 /** The server returns the actual half-open window, clipped to generation time. */
 export interface DashboardWorkload {

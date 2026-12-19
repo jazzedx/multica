@@ -36,3 +36,21 @@ it("does not export fallback responses or team data from a server ignoring a pro
   );
   client.clear();
 });
+
+it("defers repository reads only for the initial board, then pins the server's exact cutoff", async () => {
+  const { dashboardWorkloadOptions } = await import("./queries");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
+  const from = "2026-05-11T00:00:00Z";
+  const to = "2026-05-17T11:12:13.456Z";
+  const data = { from, to, days: 7, people: [] };
+  const request = vi.mocked(api.getDashboardWorkload)
+    .mockResolvedValueOnce({ ...data, code_status: "pending" })
+    .mockResolvedValueOnce({ ...data, code_status: "ok" });
+  const preview = await client.fetchQuery(dashboardWorkloadOptions(scope, 7, "2026-05-17"));
+  expect(request).toHaveBeenCalledWith({ days: 7, tz: "UTC", deferCode: true });
+  const full = await client.fetchQuery(dashboardWorkloadRangeOptions(scope, preview.from, preview.to));
+  expect(request).toHaveBeenLastCalledWith({ from, to, tz: "UTC" });
+  expect(full.code_status).toBe("ok");
+  client.clear();
+});
