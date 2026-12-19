@@ -994,10 +994,45 @@ export function isPendingEntry(entry: KnowledgeBaseEntry): boolean {
   return entry.status !== "已废弃";
 }
 
-/** A material still waiting to be processed/classified; shown as 待归类, never hidden. */
-export function isPendingMaterial(material: Pick<KnowledgeBaseMaterial, "status">): boolean {
-  const status = material.status.trim();
-  return status === "" || status === "待处理" || status === "处理中";
+const MATERIAL_PENDING_STATUSES = new Set(["", "待处理", "处理中"]);
+
+/**
+ * A material still waiting to be processed/classified; shown as 待归类, never hidden.
+ * Once its server-derived extraction flag is true, or any knowledge entry (even a
+ * deprecated one) cites it, or an unconfirmed draft targets it, it is no longer
+ * 待归类.
+ */
+export function isPendingMaterial(
+  material: Pick<KnowledgeBaseMaterial, "status"> &
+    Partial<Pick<KnowledgeBaseMaterial, "materialId" | "extracted">>,
+  catalog: ProjectKnowledgeBase | null = null,
+  draftMaterialIds: readonly string[] = [],
+): boolean {
+  if (!MATERIAL_PENDING_STATUSES.has(material.status.trim())) return false;
+  const materialId = material.materialId?.trim() ?? "";
+  if (typeof material.extracted === "boolean" && material.extracted) return false;
+  if (materialId && isMaterialExtracted(
+    { materialId, status: material.status, extracted: material.extracted ?? null },
+    catalog,
+  )) {
+    return false;
+  }
+  if (materialId && catalog) {
+    const wanted = materialId.toUpperCase();
+    const cited = catalog.knowledge.some((category) =>
+      category.entries.some(
+        (entry) =>
+          entry.sourceMaterialIds.some((id) => id.trim().toUpperCase() === wanted) ||
+          entry.source.toUpperCase().includes(wanted),
+      ),
+    );
+    if (cited) return false;
+  }
+  if (materialId) {
+    const wanted = materialId.toUpperCase();
+    if (draftMaterialIds.some((id) => id.trim().toUpperCase() === wanted)) return false;
+  }
+  return true;
 }
 
 export interface MaterialTypeGroup {
@@ -1033,10 +1068,17 @@ export function filterResearchMaterials(
   materials: readonly KnowledgeBaseMaterial[],
   filter: ResearchMaterialFilter,
   query: string,
+  catalog: ProjectKnowledgeBase | null = null,
+  draftMaterialIds: readonly string[] = [],
 ): KnowledgeBaseMaterial[] {
   const needle = query.trim().toLowerCase();
   return materials.filter((material) => {
-    if (filter === "pending" && !isPendingMaterial(material)) return false;
+    if (
+      filter === "pending" &&
+      !isPendingMaterial(material, catalog, draftMaterialIds)
+    ) {
+      return false;
+    }
     if (!needle) return true;
     return [material.materialId, material.name, material.materialType, material.source]
       .join(" ")
@@ -1543,6 +1585,70 @@ export interface DraftKnowledgeEntry {
   status: string;
   conflictWith?: string;
   conflictReason?: string;
+}
+
+export const RESEARCH_DRAFTS_STORAGE_PREFIX = "multica.custom-requirements.research.drafts";
+
+/** Per-workspace, per-project storage key so drafts never leak across projects. */
+export function researchDraftStorageKey(wsId: string, projectId: string): string {
+  return `${RESEARCH_DRAFTS_STORAGE_PREFIX}:${wsId.trim()}:${projectId.trim()}`;
+}
+
+/** Serializes only the pending draft shape; outcomes are never persisted. */
+export function serializeDraftEntries(drafts: readonly DraftKnowledgeEntry[]): string {
+  return JSON.stringify(
+    drafts.map((draft) => ({
+      categoryKey: draft.categoryKey,
+      id: draft.id,
+      title: draft.title,
+      content: draft.content,
+      source: draft.source,
+      relatedRequirements: [...draft.relatedRequirements],
+      status: draft.status,
+      ...(draft.conflictWith ? { conflictWith: draft.conflictWith } : {}),
+      ...(draft.conflictReason ? { conflictReason: draft.conflictReason } : {}),
+    })),
+  );
+}
+
+/** Defensively reads persisted pending drafts; malformed entries are dropped. */
+export function parseStoredDraftEntries(raw: string | null | undefined): DraftKnowledgeEntry[] {
+  if (!raw) return [];
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return [];
+  }
+  if (!Array.isArray(parsed)) return [];
+  const seen = new Set<string>();
+  const drafts: DraftKnowledgeEntry[] = [];
+  for (const value of parsed) {
+    const record = asRecord(value);
+    if (!record) continue;
+    const categoryKey = asString(record.categoryKey).trim();
+    const id = asString(record.id).trim();
+    const title = asString(record.title).trim();
+    const content = asString(record.content).trim();
+    if (!categoryKey || !id || !title || !content) continue;
+    const key = id.toUpperCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    const conflictWith = asString(record.conflictWith).trim();
+    const conflictReason = asString(record.conflictReason).trim();
+    drafts.push({
+      categoryKey,
+      id,
+      title,
+      content,
+      source: asString(record.source).trim(),
+      relatedRequirements: asStringArray(record.relatedRequirements),
+      status: asString(record.status).trim() || "待确认",
+      ...(conflictWith ? { conflictWith } : {}),
+      ...(conflictWith && conflictReason ? { conflictReason } : {}),
+    });
+  }
+  return drafts;
 }
 
 /**

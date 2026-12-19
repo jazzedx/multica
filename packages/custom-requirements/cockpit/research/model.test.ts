@@ -49,7 +49,10 @@ import {
   parseGapQuestionsReply,
   parseMaterialAttachments,
   parseResearchAssistantReply,
+  parseStoredDraftEntries,
   parseWorkbenchAssistantReply,
+  researchDraftStorageKey,
+  serializeDraftEntries,
   resolveGapQuestionWriteTarget,
   resolveResearchContext,
   chunkMaterialIds,
@@ -1232,6 +1235,90 @@ describe("material extraction state, filtering and selection", () => {
     expect(isMaterialExtracted(material("MAT-006"), catalog)).toBe(false);
     expect(isMaterialExtracted(material("MAT-002"), null)).toBe(true);
     expect(isMaterialExtracted(material("MAT-006"), null)).toBe(false);
+  });
+
+  it("stops treating processed, extracted, cited or draft-backed materials as 待归类", () => {
+    const catalog = parseKnowledgeBase(
+      rawCatalog(
+        [
+          rawMaterial("MAT-001", { status: "待处理", extracted: true }),
+          rawMaterial("MAT-002", { status: "待处理" }),
+          rawMaterial("MAT-003", { status: "待处理" }),
+          rawMaterial("MAT-004", { status: "待处理" }),
+          rawMaterial("MAT-005", { status: "已处理" }),
+        ],
+        [
+          rawEntry("BR-001", "MAT-002"),
+          rawEntry("BR-002", "MAT-003", { status: "已废弃" }),
+        ],
+      ),
+    )!;
+    const material = (id: string) => catalog.materials.find((item) => item.materialId === id)!;
+    expect(isPendingMaterial(material("MAT-001"), catalog)).toBe(false);
+    expect(isPendingMaterial(material("MAT-002"), catalog)).toBe(false);
+    expect(isPendingMaterial(material("MAT-003"), catalog)).toBe(false);
+    expect(isPendingMaterial(material("MAT-004"), catalog)).toBe(true);
+    expect(isPendingMaterial(material("MAT-004"), catalog, ["mat-004"])).toBe(false);
+    expect(isPendingMaterial(material("MAT-004"), catalog, ["MAT-999"])).toBe(true);
+    expect(isPendingMaterial(material("MAT-005"), catalog)).toBe(false);
+    expect(isPendingMaterial({ status: "已处理" }, catalog)).toBe(false);
+    expect(isPendingMaterial({ status: "待处理", extracted: true }, catalog)).toBe(false);
+
+    const pendingIds = filterResearchMaterials(catalog.materials, "pending", "", catalog).map(
+      (item) => item.materialId,
+    );
+    expect(pendingIds).toEqual(["MAT-004"]);
+    expect(
+      filterResearchMaterials(catalog.materials, "pending", "", catalog, ["MAT-004"]),
+    ).toEqual([]);
+  });
+
+  it("persists and validates pending drafts per workspace and project", () => {
+    const key = researchDraftStorageKey(" ws-1 ", " p1 ");
+    expect(key).toBe("multica.custom-requirements.research.drafts:ws-1:p1");
+    expect(researchDraftStorageKey("ws-2", "p1")).not.toBe(key);
+    const drafts = [
+      {
+        categoryKey: "business_rule",
+        id: "BR-002",
+        title: "规则",
+        content: "内容",
+        source: "MAT-001",
+        relatedRequirements: ["MULT-1"],
+        status: "待确认",
+        conflictWith: "BR-001",
+        conflictReason: "冲突",
+      },
+    ];
+    expect(parseStoredDraftEntries(serializeDraftEntries(drafts))).toEqual(drafts);
+    expect(parseStoredDraftEntries("not-json")).toEqual([]);
+    expect(parseStoredDraftEntries(null)).toEqual([]);
+    expect(
+      parseStoredDraftEntries(
+        JSON.stringify([
+          { id: "BR-003" },
+          null,
+          {
+            categoryKey: "c",
+            id: "BR-004",
+            title: "t",
+            content: "c",
+            source: "MAT-001",
+            relatedRequirements: [1, "x"],
+          },
+        ]),
+      ),
+    ).toEqual([
+      {
+        categoryKey: "c",
+        id: "BR-004",
+        title: "t",
+        content: "c",
+        source: "MAT-001",
+        relatedRequirements: ["x"],
+        status: "待确认",
+      },
+    ]);
   });
 
   it("filters materials by pending state and search across ids, names, types and sources", () => {
