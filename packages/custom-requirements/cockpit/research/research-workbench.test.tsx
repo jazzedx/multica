@@ -6,6 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { GAP_QUESTION_PRIORITY_LABELS, GAP_QUESTION_TYPE_LABELS, RESEARCH_COPY } from "./copy";
+import { researchDraftStorageKey, serializeDraftEntries } from "./model";
 
 const mocks = vi.hoisted(() => {
   const m = {
@@ -487,6 +488,7 @@ function openDeliverPanel() {
 }
 
 beforeEach(() => {
+  localStorage.clear();
   resetFixtures();
 });
 
@@ -2210,6 +2212,266 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     });
     expect(emptyCard.textContent).toContain(RESEARCH_COPY.draftCardEmpty);
   });
+
+  it("restores pending drafts after remount, marks the material draft-pending, and does not restore resolved drafts", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+        { category: "open_question", title: "导出格式", content: "导出格式待确认。", source: "MAT-001" },
+      ],
+    };
+    const first = renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
+    await waitFor(() => {
+      const card = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!card?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) throw new Error("draft card missing");
+    });
+    const materialRow = () => document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    expect(materialRow().textContent).toContain(RESEARCH_COPY.materialDraftPendingBadge);
+    expect(materialRow().textContent).not.toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(materialRow().querySelector('[data-extraction-state="draft-pending"]')).toBeTruthy();
+    expect(localStorage.getItem(researchDraftStorageKey("ws-1", "p1"))).toContain("BR-002");
+    first.unmount();
+
+    const second = renderWorkbench();
+    await waitForCatalog();
+    const restored = await waitFor(() => {
+      const card = document.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!card?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) {
+        throw new Error("restored draft card missing");
+      }
+      return card;
+    });
+    expect(restored.textContent).toContain(RESEARCH_COPY.draftCardRestoredNotice);
+    expect(restored.querySelector('[data-draft="BR-002"]')).toBeTruthy();
+    expect(restored.querySelector('[data-draft="OQ-002"]')).toBeTruthy();
+    expect(materialRow().textContent).toContain(RESEARCH_COPY.materialDraftPendingBadge);
+    expect(
+      mocks.request.mock.calls.filter(([path]) => path === "/api/workbench/assistant"),
+    ).toHaveLength(1);
+
+    const restoredPanel = openPanel();
+    fireEvent.click(
+      within(restored.querySelector('[data-draft="BR-002"]') as HTMLElement).getByRole("button", {
+        name: RESEARCH_COPY.assistantDraftAdopt,
+      }),
+    );
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    fireEvent.click(
+      within(restoredPanel.querySelector('[data-draft="OQ-002"]') as HTMLElement).getByRole("button", {
+        name: RESEARCH_COPY.assistantDraftDelete,
+      }),
+    );
+    await waitFor(() => expect(document.querySelector('[data-draft="OQ-002"]')).toBeNull());
+    await waitFor(() =>
+      expect(localStorage.getItem(researchDraftStorageKey("ws-1", "p1"))).toBeNull(),
+    );
+    second.unmount();
+
+    renderWorkbench();
+    await waitForCatalog();
+    expect(document.querySelector('[data-agent-card="drafts"]')).toBeNull();
+    expect(document.querySelector("[data-draft]")).toBeNull();
+  });
+
+  it("shows a written result state with locatable entry IDs after batch confirm", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+        { category: "open_question", title: "导出格式", content: "导出格式待确认。", source: "MAT-001" },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        const response = await baseRequest(path, init);
+        if (path === "/api/workbench/knowledge-entries") {
+          const body = JSON.parse(init?.body ?? "{}") as {
+            categoryKey?: string;
+            entries?: Record<string, unknown>[];
+          };
+          const catalog = mocks.catalog as {
+            knowledge: { key: string; entries: Record<string, unknown>[] }[];
+          };
+          const category = catalog.knowledge.find((item) => item.key === body.categoryKey);
+          for (const entry of body.entries ?? []) {
+            category?.entries.push({
+              id: entry.id,
+              title: entry.title,
+              content: entry.content,
+              source: entry.source,
+              related_requirements: entry.relatedRequirements ?? [],
+              status: entry.status,
+              line: 3,
+              issues: [],
+            });
+          }
+        }
+        return response;
+      },
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
+    const draftCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.textContent?.includes(RESEARCH_COPY.draftCardTitle(2))) {
+        throw new Error("draft card missing");
+      }
+      return node;
+    });
+    fireEvent.click(within(draftCard).getByRole("button", { name: RESEARCH_COPY.assistantDraftBatchAdopt }));
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
+    const cardAfter = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.querySelector("[data-draft-results]")) throw new Error("draft result state missing");
+      return node;
+    });
+    expect(panel.textContent).toContain(RESEARCH_COPY.assistantDraftBatchAdopted(2));
+    expect(cardAfter.textContent).toContain(RESEARCH_COPY.draftCardResultTitle(2, 0));
+    expect(cardAfter.textContent).toContain(RESEARCH_COPY.draftCardWrittenPrefix(2));
+    expect(cardAfter.textContent).not.toContain(RESEARCH_COPY.draftCardTitle(0));
+    expect(cardAfter.textContent).not.toContain(RESEARCH_COPY.draftCardEmpty);
+    expect(cardAfter.querySelector("[data-draft]")).toBeNull();
+    expect(cardAfter.querySelector('[data-draft-result-entry="BR-002"]')).toBeTruthy();
+    expect(cardAfter.querySelector('[data-draft-result-entry="OQ-002"]')).toBeTruthy();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-002"]')).toBeTruthy());
+    fireEvent.click(cardAfter.querySelector('[data-draft-result-entry="BR-002"]') as HTMLElement);
+    await waitFor(() =>
+      expect(document.querySelector('[data-entry="BR-002"]')?.getAttribute("data-selected")).toBe(
+        "true",
+      ),
+    );
+  });
+
+  it("warns about existing pending drafts instead of silently re-extracting the same material", async () => {
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "导出规则", content: "客户希望支持导出。", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    const panel = openPanel();
+    clickChip(panel, "extract_selected");
+    await waitFor(() => {
+      const card = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!card?.textContent?.includes(RESEARCH_COPY.draftCardTitle(1))) throw new Error("draft card missing");
+    });
+    const assistantCalls = () =>
+      mocks.request.mock.calls.filter(([path]) => path === "/api/workbench/assistant").length;
+    const draftsCalls = () =>
+      mocks.request.mock.calls.filter(([path]) => path === "/api/workbench/knowledge-drafts").length;
+    expect(assistantCalls()).toBe(1);
+    expect(draftsCalls()).toBe(0);
+
+    clickChip(panel, "extract_selected");
+    await waitFor(() =>
+      expect(panel.textContent).toContain(RESEARCH_COPY.draftPendingExisting(1)),
+    );
+    expect(assistantCalls()).toBe(1);
+
+    const detail = screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
+    await waitFor(() =>
+      expect(document.body.textContent).toContain(RESEARCH_COPY.draftPendingExisting(1)),
+    );
+    expect(draftsCalls()).toBe(0);
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+  });
+
+  it("derives 待归类 from server extraction and keeps sidebar counts accurate", async () => {
+    const fixture = catalogFixture();
+    (fixture.materials as Record<string, unknown>[]).push(
+      {
+        doc_id: "doc-mat-2",
+        doc_title: "MAT-002 已提取访谈",
+        revision: 1,
+        material_id: "MAT-002",
+        name: "已提取访谈",
+        material_type: "访谈纪要",
+        source: "客户现场",
+        collected_at: "2026-12-02",
+        related_requirements: [],
+        status: "待处理",
+        extracted: true,
+        extracted_entry_ids: ["BR-002"],
+        searchable_text: "已提取正文",
+        issues: [],
+      },
+      {
+        doc_id: "doc-mat-3",
+        doc_title: "MAT-003 现场录音",
+        revision: 1,
+        material_id: "MAT-003",
+        name: "现场录音",
+        material_type: "音视频",
+        source: "现场走访",
+        collected_at: "2026-12-02",
+        related_requirements: [],
+        status: "待处理",
+        searchable_text: "未提取正文",
+        issues: [],
+      },
+    );
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const mat2 = document.querySelector('[data-material="MAT-002"]') as HTMLElement;
+    const mat3 = document.querySelector('[data-material="MAT-003"]') as HTMLElement;
+    expect(mat2.querySelector('[data-extraction-state="extracted"]')).toBeTruthy();
+    expect(mat2.textContent).not.toContain(RESEARCH_COPY.materialPendingBadge);
+    expect(mat3.querySelector('[data-extraction-state="unextracted"]')).toBeTruthy();
+    expect(mat3.textContent).toContain(RESEARCH_COPY.materialPendingBadge);
+
+    const pendingFilter = document.querySelector('[data-material-filter="pending"]') as HTMLElement;
+    expect(pendingFilter.textContent).toContain("1");
+    expect(document.querySelector('[data-material-filter="all"]')?.textContent).toContain("3");
+    fireEvent.click(pendingFilter);
+    expect(document.querySelector('[data-material="MAT-003"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeNull();
+    expect(document.querySelector('[data-material="MAT-001"]')).toBeNull();
+  });
+
+  it("reconciles a persisted draft already present in the knowledge base as written on reopen", async () => {
+    const storageKey = researchDraftStorageKey("ws-1", "p1");
+    localStorage.setItem(
+      storageKey,
+      serializeDraftEntries([
+        {
+          categoryKey: "business_rule",
+          id: "BR-001",
+          title: "退款规则",
+          content: "7 天内可退款",
+          source: "MAT-001",
+          relatedRequirements: [],
+          status: "待确认",
+        },
+      ]),
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
+      if (!node?.querySelector("[data-draft-results]")) throw new Error("written result missing");
+      return node;
+    });
+    expect(card.querySelector('[data-draft="BR-001"]')).toBeNull();
+    expect(card.querySelector('[data-draft-result-entry="BR-001"]')).toBeTruthy();
+    expect(card.textContent).toContain(RESEARCH_COPY.draftCardResultTitle(1, 0));
+    expect(card.textContent).not.toContain(RESEARCH_COPY.draftCardTitle(0));
+    await waitFor(() => expect(localStorage.getItem(storageKey)).toBeNull());
+  });
 });
 
 describe("ResearchWorkbench assistant gap questions", () => {
@@ -3057,15 +3319,17 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(document.querySelector('[data-material-filter="pending"]') as HTMLElement);
+    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
+    expect(document.querySelector('[data-material="MAT-003"]')).toBeNull();
     fireEvent.click(
       screen.getByRole("button", { name: RESEARCH_COPY.materialSelectAllUnextracted }),
     );
     await waitFor(() => expect(selectionCount()).toContain(RESEARCH_COPY.materialSelectionCount(2)));
     expect(checkboxFor("MAT-002").getAttribute("aria-checked")).toBe("true");
-    expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
 
     fireEvent.click(document.querySelector('[data-material-filter="all"]') as HTMLElement);
     expect(checkboxFor("MAT-001").getAttribute("aria-checked")).toBe("false");
+    expect(checkboxFor("MAT-003").getAttribute("aria-checked")).toBe("true");
   });
 });
 

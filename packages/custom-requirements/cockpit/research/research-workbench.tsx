@@ -108,10 +108,13 @@ import {
   normalizeMaterialIdList,
   orderEntriesPendingFirst,
   parseMaterialAttachments,
+  parseStoredDraftEntries,
   replaceMaterialSearchableText,
   renderMaterialDoc,
+  researchDraftStorageKey,
   researchEntryChangeKind,
   researchFilterCounts,
+  serializeDraftEntries,
   researchStats,
   resolveGapQuestionWriteTarget,
   resolveResearchContext,
@@ -240,6 +243,28 @@ function clipboardFiles(data: DataTransfer | null): File[] {
     .filter((item) => item.kind === "file")
     .map((item) => item.getAsFile())
     .filter((file): file is File => Boolean(file));
+}
+
+function readStoredPendingDrafts(storageKey: string): DraftKnowledgeEntry[] {
+  if (typeof window === "undefined") return [];
+  try {
+    return parseStoredDraftEntries(window.localStorage.getItem(storageKey));
+  } catch {
+    return [];
+  }
+}
+
+function writeStoredPendingDrafts(
+  storageKey: string,
+  drafts: readonly DraftKnowledgeEntry[],
+): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (drafts.length === 0) window.localStorage.removeItem(storageKey);
+    else window.localStorage.setItem(storageKey, serializeDraftEntries(drafts));
+  } catch {
+    // Storage unavailable (private mode/quota): keep drafts in memory.
+  }
 }
 
 function focusRing() {
@@ -385,6 +410,31 @@ export function ResearchWorkbench({
   const [evidenceTarget, setEvidenceTarget] = useState<EvidenceTarget | null>(null);
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const draftBusyRef = useRef(false);
+
+  const draftStorageKey = researchDraftStorageKey(wsId, project.id);
+  const [draftStorageKeyState, setDraftStorageKeyState] = useState(draftStorageKey);
+  const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>(() =>
+    readStoredPendingDrafts(draftStorageKey),
+  );
+  if (draftStorageKeyState !== draftStorageKey) {
+    setDraftStorageKeyState(draftStorageKey);
+    setPendingDrafts(readStoredPendingDrafts(draftStorageKey));
+  }
+  useEffect(() => {
+    writeStoredPendingDrafts(draftStorageKey, pendingDrafts);
+  }, [draftStorageKey, pendingDrafts]);
+  useEffect(() => {
+    if (!catalog) return;
+    const knownIds = new Set<string>();
+    for (const category of catalog.knowledge) {
+      for (const entry of category.entries) knownIds.add(entry.id.trim().toUpperCase());
+    }
+    if (knownIds.size === 0) return;
+    setPendingDrafts((current) => {
+      const next = current.filter((draft) => !knownIds.has(draft.id.trim().toUpperCase()));
+      return next.length === current.length ? current : next;
+    });
+  }, [catalog]);
 
   const stats = useMemo(() => researchStats(catalog), [catalog]);
   const canvasEntries = useMemo<CanvasEntry[]>(() => {
@@ -576,6 +626,13 @@ export function ResearchWorkbench({
     const materialId = material.materialId.trim();
     if (!materialId) {
       setNotice(RESEARCH_COPY.materialDraftMissing);
+      return;
+    }
+    const existingDrafts = pendingDrafts.filter(
+      (draft) => draft.source.trim().toUpperCase() === materialId.toUpperCase(),
+    ).length;
+    if (existingDrafts > 0) {
+      setNotice(RESEARCH_COPY.draftPendingExisting(existingDrafts));
       return;
     }
     if (!material.searchableText.trim()) {
@@ -898,6 +955,24 @@ export function ResearchWorkbench({
     if (row) selectEntry(row);
   };
 
+  const locateEntry = (entryId: string) => {
+    const wanted = entryId.trim().toUpperCase();
+    const row = [...canvasEntries, ...openQuestionRows].find(
+      (item) => item.entry.id.trim().toUpperCase() === wanted,
+    );
+    setCanvasMode("research");
+    setView("cards");
+    setActiveDomain("all");
+    setFocusMaterialId(null);
+    setFilter("all");
+    setNavQuery("");
+    setSelectedEntryId(row?.entry.id ?? entryId.trim());
+    if (row) {
+      const evidence = catalog ? evidenceForEntry(catalog, row.entry) : [];
+      setPreviewMaterialId(evidence[0]?.docId ?? null);
+    }
+  };
+
   const handleMaterialCreated = (materialId: string) => {
     setFocusMaterialId(materialId);
     setActiveDomain("all");
@@ -1026,6 +1101,7 @@ export function ResearchWorkbench({
             selectedEntryId={selectedEntryId}
             deliverOpen={deliverOpen}
             onOpenDeliver={openDeliver}
+            pendingDrafts={pendingDrafts}
             deliverPanel={
               <div
                 id="research-deliver-panel"
@@ -1151,6 +1227,9 @@ export function ResearchWorkbench({
             refreshKnowledgeBase={knowledgeBase.refresh}
             onOpenEvidenceMaterial={openEvidenceMaterial}
             onOpenEvidenceCitation={openEvidenceCitation}
+            pendingDrafts={pendingDrafts}
+            setPendingDrafts={setPendingDrafts}
+            onLocateEntry={locateEntry}
             evidenceTarget={evidenceTarget}
             onCloseEvidence={() => setEvidenceTarget(null)}
           />
@@ -1204,6 +1283,7 @@ function NavTree({
   selectedEntryId,
   deliverOpen,
   onOpenDeliver,
+  pendingDrafts,
   deliverPanel,
 }: {
   catalog: ProjectKnowledgeBase;
@@ -1229,14 +1309,28 @@ function NavTree({
   selectedEntryId: string | null;
   deliverOpen: boolean;
   onOpenDeliver: () => void;
+  pendingDrafts: readonly DraftKnowledgeEntry[];
   deliverPanel: React.ReactNode;
 }) {
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const query = navQuery.trim();
+  const pendingDraftCountByMaterial = new Map<string, number>();
+  for (const draft of pendingDrafts) {
+    const key = draft.source.trim().toUpperCase();
+    if (!key) continue;
+    pendingDraftCountByMaterial.set(key, (pendingDraftCountByMaterial.get(key) ?? 0) + 1);
+  }
+  const pendingDraftMaterialIds = Array.from(pendingDraftCountByMaterial.keys());
   const pendingMaterialsCount = catalog.materials.filter((material) =>
-    isPendingMaterial(material),
+    isPendingMaterial(material, catalog, pendingDraftMaterialIds),
   ).length;
-  const materials = filterResearchMaterials(catalog.materials, materialFilter, navQuery);
+  const materials = filterResearchMaterials(
+    catalog.materials,
+    materialFilter,
+    navQuery,
+    catalog,
+    pendingDraftMaterialIds,
+  );
   const groups = groupResearchMaterials(materials);
   // Searching keeps every matching group expanded so hits stay visible.
   const effectiveCollapsed = query ? {} : collapsedGroups;
@@ -1251,7 +1345,11 @@ function NavTree({
     visibleMaterialIds.length > 0 && selectedVisibleCount === visibleMaterialIds.length;
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected;
   const visibleUnextractedIds = visibleMaterials
-    .filter((material) => !isMaterialExtracted(material, catalog))
+    .filter(
+      (material) =>
+        !isMaterialExtracted(material, catalog) &&
+        !pendingDraftCountByMaterial.has(material.materialId.trim().toUpperCase()),
+    )
     .map((material) => material.materialId)
     .filter(Boolean);
   const conflictsActive =
@@ -1426,8 +1524,16 @@ function NavTree({
                     <ul id={listId} role="group" aria-label={group.type} className="grid gap-0.5 pl-2">
                       {group.materials.map((material) => {
                         const active = focusMaterialId === material.materialId && canvasMode === "research";
-                        const pending = isPendingMaterial(material);
+                        const draftPendingCount =
+                          pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
+                        const draftPending = draftPendingCount > 0;
+                        const pending = isPendingMaterial(material, catalog, pendingDraftMaterialIds);
                         const extracted = isMaterialExtracted(material, catalog);
+                        const extractionState = draftPending
+                          ? "draft-pending"
+                          : extracted
+                            ? "extracted"
+                            : "unextracted";
                         const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
                         return (
                           <li key={material.docId ?? material.materialId}>
@@ -1458,22 +1564,27 @@ function NavTree({
                                   <span className="mt-0.5 flex flex-wrap items-center gap-1">
                                     <Badge
                                       variant="outline"
-                                      data-extraction-state={extracted ? "extracted" : "unextracted"}
+                                      data-extraction-state={extractionState}
+                                      data-draft-pending-count={draftPending ? draftPendingCount : undefined}
                                       className={cn(
                                         "shrink-0",
-                                        extracted
-                                          ? "border-success/30 bg-success/10 text-success"
-                                          : "border-info/30 bg-info/10 text-info",
+                                        draftPending
+                                          ? "border-warning/30 bg-warning/10 text-warning"
+                                          : extracted
+                                            ? "border-success/30 bg-success/10 text-success"
+                                            : "border-info/30 bg-info/10 text-info",
                                       )}
                                     >
-                                      {extracted ? (
+                                      {extracted || draftPending ? (
                                         <Check className="size-3" aria-hidden="true" />
                                       ) : (
                                         <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
                                       )}
-                                      {extracted
-                                        ? RESEARCH_COPY.materialExtractedBadge
-                                        : RESEARCH_COPY.materialUnextractedBadge}
+                                      {draftPending
+                                        ? RESEARCH_COPY.materialDraftPendingBadge
+                                        : extracted
+                                          ? RESEARCH_COPY.materialExtractedBadge
+                                          : RESEARCH_COPY.materialUnextractedBadge}
                                     </Badge>
                                     {pending ? (
                                       <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
@@ -2357,6 +2468,9 @@ interface EvidencePanelProps {
     options?: { quote?: string; start?: number; end?: number; label?: string },
   ) => void;
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
+  pendingDrafts: DraftKnowledgeEntry[];
+  setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
+  onLocateEntry: (entryId: string) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
 }
@@ -2374,6 +2488,9 @@ function EvidencePanel({
   refreshKnowledgeBase,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
+  pendingDrafts,
+  setPendingDrafts,
+  onLocateEntry,
   evidenceTarget,
   onCloseEvidence,
 }: EvidencePanelProps) {
@@ -2421,6 +2538,7 @@ function EvidencePanel({
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.agentRailHint}</p>
       </div>
       <AssistantPanel
+        key={projectId}
         wsId={wsId}
         projectId={projectId}
         catalog={catalog}
@@ -2434,6 +2552,9 @@ function EvidencePanel({
         onMaterialCreated={onMaterialCreated}
         onOpenEvidenceMaterial={onOpenEvidenceMaterial}
         onOpenEvidenceCitation={onOpenEvidenceCitation}
+        pendingDrafts={pendingDrafts}
+        setPendingDrafts={setPendingDrafts}
+        onLocateEntry={onLocateEntry}
       />
       {evidenceTarget ? (
         <EvidenceDrawer
@@ -2752,6 +2873,8 @@ type ConversationTurn =
   | { id: string; role: "agent"; kind: "drafts"; draftIds: string[]; notice: string }
   | { id: string; role: "agent"; kind: "gaps"; questions: GapQuestion[]; notice: string };
 
+type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
+
 function AssistantPanel({
   wsId,
   projectId,
@@ -2766,6 +2889,9 @@ function AssistantPanel({
   onMaterialCreated,
   onOpenEvidenceMaterial,
   onOpenEvidenceCitation,
+  pendingDrafts,
+  setPendingDrafts,
+  onLocateEntry,
 }: {
   wsId: string;
   projectId: string;
@@ -2783,10 +2909,25 @@ function AssistantPanel({
     options?: { quote?: string; start?: number; end?: number; label?: string },
   ) => void;
   onOpenEvidenceCitation: (citation: AssistantCitation) => void;
+  pendingDrafts: DraftKnowledgeEntry[];
+  setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
+  onLocateEntry: (entryId: string) => void;
 }) {
   const queryClient = useQueryClient();
   const createDoc = useCreateDoc();
-  const [turns, setTurns] = useState<ConversationTurn[]>([]);
+  const [turns, setTurns] = useState<ConversationTurn[]>(() =>
+    pendingDrafts.length > 0
+      ? [
+          {
+            id: "restored-drafts",
+            role: "agent",
+            kind: "drafts",
+            draftIds: pendingDrafts.map((draft) => draft.id),
+            notice: RESEARCH_COPY.draftCardRestoredNotice,
+          },
+        ]
+      : [],
+  );
   const [prompt, setPrompt] = useState("");
   const [attachments, setAttachments] = useState<File[]>([]);
   const [sending, setSending] = useState(false);
@@ -2794,7 +2935,6 @@ function AssistantPanel({
   const [composerDragActive, setComposerDragActive] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [traceError, setTraceError] = useState<string | null>(null);
-  const [pendingDrafts, setPendingDrafts] = useState<DraftKnowledgeEntry[]>([]);
   const [draftNotice, setDraftNotice] = useState<string | null>(null);
   const [editingDraftId, setEditingDraftId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState("");
@@ -2802,6 +2942,7 @@ function AssistantPanel({
   const [adoptingDraftId, setAdoptingDraftId] = useState<string | null>(null);
   const [batchAdopting, setBatchAdopting] = useState(false);
   const [draftErrors, setDraftErrors] = useState<Record<string, string>>({});
+  const [draftOutcomes, setDraftOutcomes] = useState<Record<string, DraftOutcome>>({});
   const [draftConflictBusy, setDraftConflictBusy] = useState<string | null>(null);
   const [draftConflictErrors, setDraftConflictErrors] = useState<Record<string, string>>({});
   const [gapNotice, setGapNotice] = useState<string | null>(null);
@@ -2820,7 +2961,7 @@ function AssistantPanel({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
   const idSeqRef = useRef(0);
-  const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>([]);
+  const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>(pendingDrafts);
   useEffect(() => {
     pendingDraftsRef.current = pendingDrafts;
   }, [pendingDrafts]);
@@ -3246,6 +3387,16 @@ function AssistantPanel({
       appendNotice(RESEARCH_COPY.agentFriendlyNoSelection);
       return;
     }
+    const scopeIds = new Set(
+      resolvedContext.materialIds.map((id) => id.trim().toUpperCase()),
+    );
+    const pendingCount = pendingDrafts.filter((draft) =>
+      scopeIds.has(draft.source.trim().toUpperCase()),
+    ).length;
+    if (pendingCount > 0) {
+      appendNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
+      return;
+    }
     const scopedMaterials = resolvedContext.materialIds
       .map((id) => materialsByKey.get(id))
       .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
@@ -3276,10 +3427,26 @@ function AssistantPanel({
       return;
     }
     const unextractedAll = catalog.materials.filter((material) => !isMaterialExtracted(material, catalog));
-    const unextracted = unextractedAll
+    const pendingDraftMaterialIds = new Set(
+      pendingDrafts.map((draft) => draft.source.trim().toUpperCase()).filter(Boolean),
+    );
+    const unextractedIds = new Set(
+      unextractedAll.map((material) => material.materialId.trim().toUpperCase()),
+    );
+    const pendingInScope = pendingDrafts.filter((draft) =>
+      unextractedIds.has(draft.source.trim().toUpperCase()),
+    ).length;
+    const withoutPending = unextractedAll.filter(
+      (material) => !pendingDraftMaterialIds.has(material.materialId.trim().toUpperCase()),
+    );
+    const unextracted = withoutPending
       .filter((material) => material.searchableText.trim().length > 0)
       .map((material) => material.materialId);
     if (unextracted.length === 0) {
+      if (pendingInScope > 0) {
+        appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
+        return;
+      }
       appendNotice(
         unextractedAll.length > 0
           ? RESEARCH_COPY.assistantDraftNoSearchableText
@@ -3287,6 +3454,7 @@ function AssistantPanel({
       );
       return;
     }
+    if (pendingInScope > 0) appendNotice(RESEARCH_COPY.draftPendingExisting(pendingInScope));
     void executeRequest(
       {
         intent: "extract_drafts",
@@ -3358,8 +3526,13 @@ function AssistantPanel({
     if (editingDraftId && remove.has(editingDraftId)) setEditingDraftId(null);
   };
 
+  const recordDraftOutcome = (draftId: string, outcome: DraftOutcome) => {
+    setDraftOutcomes((current) => ({ ...current, [draftId]: outcome }));
+  };
+
   const deleteDraft = (draftId: string) => {
     removePendingDrafts([draftId]);
+    recordDraftOutcome(draftId, { kind: "ignored" });
     setDraftErrors((current) => {
       const next = { ...current };
       delete next[draftId];
@@ -3417,6 +3590,7 @@ function AssistantPanel({
         message: `助手整理素材 ${draft.source} 写入知识草稿`,
       });
       removePendingDrafts([draft.id]);
+      recordDraftOutcome(draft.id, { kind: "written", entryId: draft.id });
       setDraftErrors((current) => {
         const next = { ...current };
         delete next[draft.id];
@@ -3500,6 +3674,11 @@ function AssistantPanel({
       }
       if (writtenIds.length > 0) {
         removePendingDrafts(writtenIds);
+        setDraftOutcomes((current) => {
+          const next = { ...current };
+          for (const id of writtenIds) next[id] = { kind: "written", entryId: id };
+          return next;
+        });
         setDraftNotice(RESEARCH_COPY.assistantDraftBatchAdopted(writtenIds.length));
         refreshKnowledgeBase();
       }
@@ -3584,6 +3763,7 @@ function AssistantPanel({
         message: `裁决知识草稿冲突 ${existing.id}：${decision}`,
       });
       removePendingDrafts([draft.id]);
+      recordDraftOutcome(draft.id, { kind: "written", entryId: existing.id });
       setDraftNotice(RESEARCH_COPY.assistantDraftConflictResolved(decision, existing.id));
       refreshKnowledgeBase();
     } catch (failure) {
@@ -3882,7 +4062,38 @@ function AssistantPanel({
         : RESEARCH_COPY.assistantCitationKnowledge;
 
   const renderDraftsCard = (turn: Extract<ConversationTurn, { kind: "drafts" }>) => {
-    const items = pendingDrafts.filter((draft) => turn.draftIds.includes(draft.id));
+    const catalogEntryIds = new Map<string, string>();
+    for (const category of catalog.knowledge) {
+      for (const entry of category.entries) {
+        catalogEntryIds.set(entry.id.trim().toUpperCase(), entry.id);
+      }
+    }
+    const items = pendingDrafts.filter(
+      (draft) =>
+        turn.draftIds.includes(draft.id) &&
+        !catalogEntryIds.has(draft.id.trim().toUpperCase()),
+    );
+    const writtenIds: string[] = [];
+    const ignoredIds: string[] = [];
+    const seenWritten = new Set<string>();
+    for (const id of turn.draftIds) {
+      const outcome = draftOutcomes[id];
+      if (outcome?.kind === "ignored") {
+        ignoredIds.push(id);
+        continue;
+      }
+      const resolvedId =
+        outcome?.kind === "written"
+          ? outcome.entryId
+          : catalogEntryIds.get(id.trim().toUpperCase());
+      if (!resolvedId) continue;
+      const key = resolvedId.trim().toUpperCase();
+      if (seenWritten.has(key)) continue;
+      seenWritten.add(key);
+      writtenIds.push(resolvedId);
+    }
+    const hasResults = writtenIds.length > 0 || ignoredIds.length > 0;
+    if (items.length === 0 && !hasResults && !turn.notice) return null;
     const groups = catalog.knowledge
       .map((category) => ({
         category,
@@ -3890,6 +4101,12 @@ function AssistantPanel({
       }))
       .filter((group) => group.items.length > 0);
     const draftBusy = adoptingDraftId !== null || batchAdopting || draftConflictBusy !== null;
+    const title =
+      items.length > 0
+        ? RESEARCH_COPY.draftCardTitle(items.length)
+        : hasResults
+          ? RESEARCH_COPY.draftCardResultTitle(writtenIds.length, ignoredIds.length)
+          : RESEARCH_COPY.draftCardTitle(0);
     return (
       <article
         key={turn.id}
@@ -3898,7 +4115,7 @@ function AssistantPanel({
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="flex items-center gap-1.5 text-caption font-semibold">
-            {RESEARCH_COPY.draftCardTitle(items.length)}
+            {title}
           </h4>
           {items.length > 0 ? (
             <Button
@@ -3925,11 +4142,56 @@ function AssistantPanel({
             </Button>
           ) : null}
         </div>
-        {items.length === 0 ? (
-          <p role="status" className="text-caption text-muted-foreground">
-            {turn.notice || RESEARCH_COPY.draftCardEmpty}
+        {turn.notice && (items.length > 0 || !hasResults) ? (
+          <p role="status" data-draft-restored-notice className="text-caption text-muted-foreground">
+            {turn.notice}
           </p>
-        ) : (
+        ) : null}
+        {hasResults ? (
+          <div
+            data-draft-results
+            role="status"
+            className="grid gap-1 rounded-md border bg-muted/20 p-2 text-caption"
+          >
+            {writtenIds.length > 0 ? (
+              <p className="flex flex-wrap items-center gap-1">
+                <span className="text-muted-foreground">
+                  {RESEARCH_COPY.draftCardWrittenPrefix(writtenIds.length)}
+                </span>
+                {writtenIds.map((entryId, index) => (
+                  <span key={entryId} className="inline-flex items-center gap-1">
+                    {index > 0 ? (
+                      <span className="text-muted-foreground" aria-hidden="true">
+                        {RESEARCH_COPY.draftCardIdSeparator}
+                      </span>
+                    ) : null}
+                    <button
+                      type="button"
+                      data-draft-result-entry={entryId}
+                      title={RESEARCH_COPY.draftCardResultLocateHint}
+                      onClick={() => onLocateEntry(entryId)}
+                      className={cn(
+                        "rounded-sm font-mono text-primary hover:underline",
+                        focusRing(),
+                      )}
+                    >
+                      {entryId}
+                    </button>
+                  </span>
+                ))}
+              </p>
+            ) : null}
+            {ignoredIds.length > 0 ? (
+              <p data-draft-ignored className="break-words text-muted-foreground">
+                {`${RESEARCH_COPY.draftCardIgnoredPrefix(ignoredIds.length)}${ignoredIds.join("、")}`}
+              </p>
+            ) : null}
+            {writtenIds.length > 0 ? (
+              <p className="text-muted-foreground">{RESEARCH_COPY.draftCardResultLocateHint}</p>
+            ) : null}
+          </div>
+        ) : null}
+        {items.length > 0 ? (
           groups.map(({ category, items: groupItems }) => (
             <section key={category.key} data-draft-group={category.key} className="grid gap-1.5">
               <h5 className="flex items-center gap-1.5 text-caption font-semibold">
@@ -4125,7 +4387,7 @@ function AssistantPanel({
               </ul>
             </section>
           ))
-        )}
+        ) : null}
       </article>
     );
   };

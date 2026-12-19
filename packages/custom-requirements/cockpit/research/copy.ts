@@ -217,6 +217,7 @@ export const RESEARCH_COPY = {
   navPendingMaterialsEmpty: "没有待归类素材。",
   materialExtractedBadge: "已提取",
   materialUnextractedBadge: "未提取",
+  materialDraftPendingBadge: "已提取·草稿待确认",
   materialSelectLabel: (materialId: string) => `选择素材 ${materialId}`,
   materialSelectAll: "全选",
   materialSelectAllUnextracted: "全选未提取",
@@ -508,6 +509,19 @@ export const RESEARCH_COPY = {
   draftCardLoading: "正在整理知识草稿…",
   draftCardEmpty: "没有提取到新的待确认知识草稿。",
   draftCardFailed: "知识草稿整理失败：",
+  draftCardResultTitle: (written: number, ignored: number) =>
+    written > 0 && ignored > 0
+      ? `知识草稿摘要（已写入 ${written} 条 · 已忽略 ${ignored} 条）`
+      : written > 0
+        ? `知识草稿摘要（已写入 ${written} 条）`
+        : `知识草稿摘要（已忽略 ${ignored} 条）`,
+  draftCardWrittenPrefix: (count: number) => `已写入 ${count} 条：`,
+  draftCardIgnoredPrefix: (count: number) => `已忽略 ${count} 条：`,
+  draftCardIdSeparator: "、",
+  draftCardResultLocateHint: "点击条目 ID 可定位到中栏卡片",
+  draftCardRestoredNotice: "已恢复刷新前未确认的知识草稿。",
+  draftPendingExisting: (count: number) =>
+    `已有 ${count} 条待确认草稿，请先确认或忽略后再重新提取。`,
   gapCardTitle: (count: number) => `缺口待追问清单（${count} 条）`,
   gapCardLoading: "正在扫描知识缺口…",
   gapCardEmpty: "未发现新的知识缺口。",
