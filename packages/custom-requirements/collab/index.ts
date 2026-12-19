@@ -204,3 +204,52 @@ export type {
 } from "./workbench-types";
 export { errorText, gateApprovalComment, runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
 export type { WorkbenchPorts } from "./workbench-effects";
+
+// MULT-144: the stage strip on top and Mika's chat underneath.
+export { MikaWorkbench, StageStrip } from "./mika-workbench";
+export type { MikaChatModelView, MikaHandoffModel, MikaWorkbenchProps } from "./mika-workbench";
+export {
+  ANALYSIS_FENCE_LANGUAGE,
+  analysisFingerprint,
+  buildAnalysisRequest,
+  formatAnalysisPackage,
+  latestAnalysis,
+  normalizeAnalysisPackage,
+  parseAnalysisPackage,
+  parseAnalysisPackages,
+  stripAnalysisPackages,
+} from "./mika-analysis";
+export type { AnalysisFinding, AnalysisPackage } from "./mika-analysis";
+export {
+  analysisConfirmStorageKey,
+  mikaChatItems,
+  mikaSessionStorageKey,
+  mikaSessionTitle,
+  mikaUnavailableReason,
+  toMikaChatItem,
+} from "./mika-chat";
+export type { MikaChatItem, MikaChatRole } from "./mika-chat";
+export {
+  createHandoffController,
+  fixedHandoffTarget,
+  handoffBlockerReason,
+  handoffDispatchKey,
+  handoffMarker,
+  handoffMarkersIn,
+  handoffNote,
+  handlerLabelOf,
+  hasHandoffMarker,
+  issueShowsHandoff,
+  stageHandlerRows,
+} from "./handoff";
+export type {
+  FixedHandler,
+  HandoffController,
+  HandoffDeps,
+  HandoffIssueSnapshot,
+  HandoffMarker,
+  HandoffOutcome,
+  StageHandlerRow,
+} from "./handoff";
+export { useMikaChat } from "./use-mika-chat";
+export type { MikaAgentRef, MikaChatContext, MikaChatModel } from "./use-mika-chat";
