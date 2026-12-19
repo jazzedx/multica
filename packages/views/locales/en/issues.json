@@ -18,6 +18,7 @@
     "reporter": "Reported by",
     "handler": "Handler",
     "status": "Workflow status",
+    "linked_issue": "Linked task status",
     "date_to": "to",
     "total": "Total {{total}}",
     "reset": "Reset",

@@ -83,6 +83,7 @@ export function experienceFeedbackListOptions(
     statuses?: string;
     type_key?: string;
     source_workspace_id?: string;
+    linked_issue_statuses?: string;
     type_keys?: string;
     submitter_ids?: string;
     assignee_ids?: string;

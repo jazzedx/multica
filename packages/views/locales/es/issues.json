@@ -18,6 +18,7 @@
     "reporter": "Enviado por",
     "handler": "Responsable",
     "status": "Estado del flujo",
+    "linked_issue": "Estado de la tarea vinculada",
     "date_to": "a",
     "total": "Total {{total}}",
     "reset": "Restablecer",

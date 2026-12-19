@@ -50,121 +50,167 @@ RETURNING *;
 
 -- name: ListExperienceFeedback :many
 SELECT *
-FROM experience_feedback
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
-  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+FROM experience_feedback ef
+WHERE ef.workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
-    OR source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR reporter_user_id = sqlc.narg(visible_user_id)
+    OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
-    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+    OR ef.reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN sqlc.arg(include_unassigned)::bool
-         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
-    OR status = ANY (sqlc.narg(status_in)::text[])
+    OR ef.status = ANY (sqlc.narg(status_in)::text[])
+  )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
+  AND (
+    cardinality(sqlc.narg(linked_issue_statuses)::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = sqlc.arg(workspace_id)
+        AND i.status = ANY (sqlc.narg(linked_issue_statuses)::text[])
+        AND (
+          sqlc.narg(visible_workspace_id)::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     sqlc.narg(created_from)::timestamptz IS NULL
-    OR created_at >= sqlc.narg(created_from)::timestamptz
+    OR ef.created_at >= sqlc.narg(created_from)::timestamptz
   )
   AND (
     sqlc.narg(created_to)::timestamptz IS NULL
-    OR created_at < sqlc.narg(created_to)::timestamptz
+    OR ef.created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL
-    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
-    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND ef.title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND ef.body ILIKE sqlc.narg(search_query))
   )
 ORDER BY
   CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'asc'
-    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
+    THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'desc'
-    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'asc' THEN type_key END ASC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'desc' THEN type_key END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'asc' THEN lower(title) END ASC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'desc' THEN lower(title) END DESC NULLS LAST,
+    THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'status' AND sqlc.arg(sort_dir)::text = 'asc' THEN
-    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+    CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'status' AND sqlc.arg(sort_dir)::text = 'desc' THEN
-    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+    CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN created_at END ASC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN created_at END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN updated_at END ASC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN updated_at END DESC NULLS LAST,
-  created_at DESC,
-  id DESC
+  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN ef.created_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'created_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN ef.created_at END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'asc' THEN ef.updated_at END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'updated_at' AND sqlc.arg(sort_dir)::text = 'desc' THEN ef.updated_at END DESC NULLS LAST,
+  ef.created_at DESC,
+  ef.id DESC
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: ListExperienceFeedbackWorkflowOrder :many
 SELECT *
-FROM experience_feedback
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
-  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+FROM experience_feedback ef
+WHERE ef.workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
-    OR source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR reporter_user_id = sqlc.narg(visible_user_id)
+    OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
-    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+    OR ef.reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN sqlc.arg(include_unassigned)::bool
-         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
-    OR status = ANY (sqlc.narg(status_in)::text[])
+    OR ef.status = ANY (sqlc.narg(status_in)::text[])
+  )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
+  AND (
+    cardinality(sqlc.narg(linked_issue_statuses)::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = sqlc.arg(workspace_id)
+        AND i.status = ANY (sqlc.narg(linked_issue_statuses)::text[])
+        AND (
+          sqlc.narg(visible_workspace_id)::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     sqlc.narg(created_from)::timestamptz IS NULL
-    OR created_at >= sqlc.narg(created_from)::timestamptz
+    OR ef.created_at >= sqlc.narg(created_from)::timestamptz
   )
   AND (
     sqlc.narg(created_to)::timestamptz IS NULL
-    OR created_at < sqlc.narg(created_to)::timestamptz
+    OR ef.created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL
-    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
-    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND ef.title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND ef.body ILIKE sqlc.narg(search_query))
   )
 ORDER BY
-  CASE status
+  CASE ef.status
     WHEN 'pending' THEN 1
     WHEN 'accepted' THEN 2
     WHEN 'in_progress' THEN 3
@@ -173,54 +219,77 @@ ORDER BY
     WHEN 'declined' THEN 6
     ELSE 99
   END,
-  updated_at DESC
+  ef.updated_at DESC
 LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 
 -- name: CountExperienceFeedback :one
 SELECT count(*)::bigint
-FROM experience_feedback
-WHERE workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR type_key = sqlc.narg(type_key))
-  AND (sqlc.narg(scene_key)::text IS NULL OR scene_key = sqlc.narg(scene_key))
-  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR source_workspace_id = sqlc.narg(source_workspace_id))
+FROM experience_feedback ef
+WHERE ef.workspace_id = sqlc.arg(workspace_id)
+  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
+  AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
     sqlc.narg(visible_workspace_id)::uuid IS NULL
-    OR source_workspace_id = sqlc.narg(visible_workspace_id)
-    OR reporter_user_id = sqlc.narg(visible_user_id)
+    OR ef.source_workspace_id = sqlc.narg(visible_workspace_id)
+    OR ef.reporter_user_id = sqlc.narg(visible_user_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
-    OR reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
+    OR ef.reporter_user_id = ANY (sqlc.narg(submitter_ids)::uuid[])
   )
   AND (
     (cardinality(sqlc.narg(assignee_ids)::uuid[]) = 0 AND NOT sqlc.arg(include_unassigned)::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN sqlc.narg(visible_workspace_id)::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN sqlc.arg(include_unassigned)::bool
-         ELSE handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
-              OR (sqlc.arg(include_unassigned)::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY (sqlc.narg(assignee_ids)::uuid[])
+              OR (sqlc.arg(include_unassigned)::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality(sqlc.narg(status_in)::text[]) = 0
-    OR status = ANY (sqlc.narg(status_in)::text[])
+    OR ef.status = ANY (sqlc.narg(status_in)::text[])
+  )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
+  AND (
+    cardinality(sqlc.narg(linked_issue_statuses)::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = sqlc.arg(workspace_id)
+        AND i.status = ANY (sqlc.narg(linked_issue_statuses)::text[])
+        AND (
+          sqlc.narg(visible_workspace_id)::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     sqlc.narg(created_from)::timestamptz IS NULL
-    OR created_at >= sqlc.narg(created_from)::timestamptz
+    OR ef.created_at >= sqlc.narg(created_from)::timestamptz
   )
   AND (
     sqlc.narg(created_to)::timestamptz IS NULL
-    OR created_at < sqlc.narg(created_to)::timestamptz
+    OR ef.created_at < sqlc.narg(created_to)::timestamptz
   )
   AND (
     sqlc.narg(search_query)::text IS NULL
-    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND title ILIKE sqlc.narg(search_query))
-    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND body ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('title', 'all') AND ef.title ILIKE sqlc.narg(search_query))
+    OR (sqlc.arg(search_in)::text IN ('body', 'all') AND ef.body ILIKE sqlc.narg(search_query))
   );
 
 -- name: ListExperienceFeedbackSources :many

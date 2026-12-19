@@ -18,6 +18,7 @@
     "reporter": "제출자",
     "handler": "담당자",
     "status": "워크플로 상태",
+    "linked_issue": "연결된 작업 상태",
     "date_to": "~",
     "total": "총 {{total}}건",
     "reset": "초기화",

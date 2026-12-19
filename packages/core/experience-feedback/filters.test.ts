@@ -19,6 +19,7 @@ describe("experience feedback filter model", () => {
       types: ["problem", "optimization"],
       createdFrom: "2026-12-01",
       createdTo: "2026-12-18",
+      linkedIssueStatuses: ["done", "in_review"],
     };
     const params = serializeExperienceFeedbackFilter(filter);
     expect(parseExperienceFeedbackFilter(params)).toEqual(filter);
@@ -41,6 +42,7 @@ describe("experience feedback filter model", () => {
         types: ["problem"],
         createdFrom: "2026-12-01",
         createdTo: "",
+        linkedIssueStatuses: ["done"],
       }),
     ).toEqual({
       q: "crash",
@@ -49,6 +51,19 @@ describe("experience feedback filter model", () => {
       statuses: "pending",
       type_key: "problem",
       created_from: "2026-12-01",
+      linked_issue_statuses: "done",
+    });
+  });
+
+  it("keeps the linked-task status filter separate from the feedback status filter", () => {
+    const parsed = parseExperienceFeedbackFilter(
+      new URLSearchParams("status=closed&link_status=done,in_review"),
+    );
+    expect(parsed.statuses).toEqual(["closed"]);
+    expect(parsed.linkedIssueStatuses).toEqual(["done", "in_review"]);
+    expect(experienceFeedbackFilterApiParams(parsed)).toEqual({
+      statuses: "closed",
+      linked_issue_statuses: "done,in_review",
     });
   });
 
@@ -73,8 +88,9 @@ describe("experience feedback filter model", () => {
         statuses: ["pending"],
         types: ["problem"],
         createdFrom: "2026-12-01",
+        linkedIssueStatuses: ["done"],
       }),
-    ).toBe(6);
+    ).toBe(7);
     expect(
       experienceFeedbackFilterIsActive({ ...EMPTY_EXPERIENCE_FEEDBACK_FILTER, keyword: " " }),
     ).toBe(false);

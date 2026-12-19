@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { issueStatusListOptions } from "@multica/core/issue-statuses/queries";
 import { Check, Filter, Search } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -107,6 +109,7 @@ function SearchableOptionList({
 export function FeedbackColumnFilter({
   wsId,
   kind,
+  options: fixedOptions,
   label,
   selected,
   onChange,
@@ -114,7 +117,10 @@ export function FeedbackColumnFilter({
   searchPlaceholder = "搜索成员",
 }: {
   wsId: string;
-  kind: "submitter" | "assignee";
+  /** Member-backed choices, or the workspace's issue statuses for 关联任务号. */
+  kind?: "submitter" | "assignee" | "linked-status";
+  /** Fixed choices, e.g. the workspace's issue statuses for 关联任务号. */
+  options?: readonly FeedbackFilterOption[];
   label: string;
   selected: readonly string[];
   onChange: (next: string[]) => void;
@@ -124,8 +130,22 @@ export function FeedbackColumnFilter({
   const { t } = useT("issues");
   const [open, setOpen] = useState(false);
   const active = selected.length > 0;
-  const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(wsId, open);
-  const options = kind === "submitter" ? submitterOptions : assigneeOptions;
+  const memberBacked = kind === "submitter" || kind === "assignee";
+  const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(
+    wsId,
+    open && !fixedOptions && memberBacked,
+  );
+  const statusesQuery = useQuery({
+    ...issueStatusListOptions(wsId),
+    enabled: open && !fixedOptions && kind === "linked-status" && !!wsId,
+  });
+  const options =
+    fixedOptions ??
+    (kind === "linked-status"
+      ? (statusesQuery.data ?? []).map((status) => ({ value: status.key, label: status.name || status.key }))
+      : kind === "submitter"
+        ? submitterOptions
+        : assigneeOptions);
 
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
@@ -149,12 +169,20 @@ export function FeedbackColumnFilter({
           {active ? <span className="absolute size-1.5 rounded-full bg-primary" aria-hidden /> : null}
         </PopoverTrigger>
         <PopoverContent align="start" className="w-64 p-2">
-          <SearchableOptionList
-            options={options}
-            selected={selected}
-            onToggle={(value) => onChange(toggleFilterValue(selected, value))}
-            searchPlaceholder={searchPlaceholder}
-          />
+          {fixedOptions || kind === "linked-status" ? (
+            <OptionList
+              options={options}
+              selected={selected}
+              onToggle={(value) => onChange(toggleFilterValue(selected, value))}
+            />
+          ) : (
+            <SearchableOptionList
+              options={options}
+              selected={selected}
+              onToggle={(value) => onChange(toggleFilterValue(selected, value))}
+              searchPlaceholder={searchPlaceholder}
+            />
+          )}
           {active ? (
             <div className="mt-2 flex justify-end border-t border-border pt-2">
               <Button type="button" variant="ghost" size="sm" onClick={() => onChange([])}>
@@ -199,6 +227,14 @@ export function FeedbackAdvancedFilterPopover({
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<ExperienceFeedbackFilter>(filter);
   const { submitterOptions, assigneeOptions } = useFeedbackFilterOptions(wsId, open);
+  const statusesQuery = useQuery({
+    ...issueStatusListOptions(wsId),
+    enabled: open && !!wsId,
+  });
+  const linkedStatusOptions: FeedbackFilterOption[] = useMemo(
+    () => (statusesQuery.data ?? []).map((status) => ({ value: status.key, label: status.name || status.key })),
+    [statusesQuery.data],
+  );
 
   // Reset the draft each time the popover opens so a cancelled edit is not
   // carried into the next open.
@@ -279,6 +315,20 @@ export function FeedbackAdvancedFilterPopover({
               onToggle={(value) => update("statuses", toggleFilterValue(draft.statuses, value))}
             />
           </section>
+          {linkedStatusOptions.length > 0 ? (
+            <section className="flex min-w-0 flex-col gap-1.5">
+              <span className="text-label font-semibold text-muted-foreground">
+                {t(($) => $.feedback_board.linked_issue)}
+              </span>
+              <OptionList
+                options={linkedStatusOptions}
+                selected={draft.linkedIssueStatuses}
+                onToggle={(value) =>
+                  update("linkedIssueStatuses", toggleFilterValue(draft.linkedIssueStatuses, value))
+                }
+              />
+            </section>
+          ) : null}
           <section className="flex min-w-0 flex-col gap-1.5">
             <span className="text-label font-semibold text-muted-foreground">
               {t(($) => $.feedback_board.type)}
@@ -343,6 +393,7 @@ export function FeedbackAdvancedFilterPopover({
                   createdFrom: "",
                   createdTo: "",
                   sourceWorkspaceId: "",
+                  linkedIssueStatuses: [],
                 }));
                 onReset();
               }}
@@ -414,6 +465,13 @@ export function FeedbackFilterChips({
       key: "types",
       label: `类型：${filter.types.length} 项`,
       onRemove: () => onChange({ ...filter, types: [] }),
+    });
+  }
+  if (filter.linkedIssueStatuses.length) {
+    chips.push({
+      key: "linkedStatuses",
+      label: `关联任务状态：${filter.linkedIssueStatuses.length} 项`,
+      onRemove: () => onChange({ ...filter, linkedIssueStatuses: [] }),
     });
   }
   if (filter.sourceWorkspaceId) {

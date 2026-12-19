@@ -18,6 +18,7 @@
     "reporter": "報告者",
     "handler": "担当者",
     "status": "ワークフローの状態",
+    "linked_issue": "関連タスクの状態",
     "date_to": "〜",
     "total": "全 {{total}} 件",
     "reset": "リセット",

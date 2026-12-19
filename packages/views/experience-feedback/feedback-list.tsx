@@ -63,9 +63,11 @@ function buildFeedbackColumns({
   deletePending,
   submitterFilter,
   assigneeFilter,
+  linkedStatusFilter,
 }: {
   submitterFilter?: FeedbackColumnFilterConfig;
   assigneeFilter?: FeedbackColumnFilterConfig;
+  linkedStatusFilter?: FeedbackColumnFilterConfig;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
@@ -212,7 +214,18 @@ function buildFeedbackColumns({
     },
     {
       key: "linked_issue",
-      header: "关联任务号",
+      header: linkedStatusFilter ? (
+        <FeedbackColumnFilter
+          wsId={linkedStatusFilter.wsId}
+          kind="linked-status"
+          label="关联任务号"
+          ariaLabel="筛选关联任务状态"
+          selected={linkedStatusFilter.selected}
+          onChange={linkedStatusFilter.onChange}
+        />
+      ) : (
+        "关联任务号"
+      ),
       width: "w-[12rem]",
       cellClassName: "relative p-0",
       cell: (row) => (
@@ -316,6 +329,7 @@ export interface ExperienceFeedbackListProps {
   deletePending?: boolean;
   submitterFilter?: FeedbackColumnFilterConfig;
   assigneeFilter?: FeedbackColumnFilterConfig;
+  linkedStatusFilter?: FeedbackColumnFilterConfig;
   sort?: CollectionDataTableSort;
   footer?: ReactNode;
 }
@@ -341,6 +355,7 @@ export function ExperienceFeedbackList({
   deletePending,
   submitterFilter,
   assigneeFilter,
+  linkedStatusFilter,
   sort,
   footer,
 }: ExperienceFeedbackListProps) {
@@ -370,6 +385,7 @@ export function ExperienceFeedbackList({
         deletePending,
         submitterFilter,
         assigneeFilter,
+        linkedStatusFilter,
       }),
     [
       onTransitionStatus,
@@ -384,6 +400,7 @@ export function ExperienceFeedbackList({
       deletePending,
       submitterFilter,
       assigneeFilter,
+      linkedStatusFilter,
     ],
   );
 

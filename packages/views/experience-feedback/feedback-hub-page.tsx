@@ -403,6 +403,14 @@ export function FeedbackHubPage() {
     }),
     [wsId, filter, updateFilter],
   );
+  const linkedStatusFilter = useMemo(
+    () => ({
+      wsId,
+      selected: filter.linkedIssueStatuses,
+      onChange: (linkedIssueStatuses: string[]) => updateFilter({ ...filter, linkedIssueStatuses }),
+    }),
+    [wsId, filter, updateFilter],
+  );
   const listSort = useMemo(
     () => ({ field: sortField, direction: sortDir, onToggle: handleToggleSort }),
     [sortField, sortDir, handleToggleSort],
@@ -516,6 +524,7 @@ export function FeedbackHubPage() {
                 createdFrom: "",
                 createdTo: "",
                 sourceWorkspaceId: "",
+                linkedIssueStatuses: [],
               })
             }
           />
@@ -576,6 +585,7 @@ export function FeedbackHubPage() {
             deletePending={deleteMutation.isPending}
             submitterFilter={submitterFilter}
             assigneeFilter={assigneeFilter}
+            linkedStatusFilter={linkedStatusFilter}
             sort={listSort}
             footer={
               list && list.total > 0 ? (

@@ -6077,6 +6077,7 @@ export class ApiClient {
       statuses?: string;
       type_key?: string;
       source_workspace_id?: string;
+      linked_issue_statuses?: string;
       type_keys?: string;
       submitter_ids?: string;
       assignee_ids?: string;
@@ -6095,6 +6096,7 @@ export class ApiClient {
     if (params.statuses) q.set("statuses", params.statuses);
     if (params.type_key) q.set("type_key", params.type_key);
     if (params.source_workspace_id) q.set("source_workspace_id", params.source_workspace_id);
+    if (params.linked_issue_statuses) q.set("linked_issue_statuses", params.linked_issue_statuses);
     if (params.type_keys) q.set("type_keys", params.type_keys);
     if (params.submitter_ids) q.set("submitter_ids", params.submitter_ids);
     if (params.assignee_ids) q.set("assignee_ids", params.assignee_ids);

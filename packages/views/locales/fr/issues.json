@@ -18,6 +18,7 @@
     "reporter": "Auteur",
     "handler": "Responsable",
     "status": "État du workflow",
+    "linked_issue": "Statut de la tâche liée",
     "date_to": "au",
     "total": "Total {{total}}",
     "reset": "Réinitialiser",

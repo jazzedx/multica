@@ -67,6 +67,14 @@ function renderHub(search = "") {
     if (pathname.endsWith("/agents")) {
       return Response.json([{ id: "a1", name: "小明", archived_at: "2026-01-01T00:00:00Z" }]);
     }
+    if (pathname.endsWith("/issue-statuses")) {
+      return Response.json({
+        statuses: [
+          { id: "s1", workspace_id: "ws", key: "in_progress", name: "In Progress", category: "started", color: "#000", position: 1, created_at: "", updated_at: "" },
+          { id: "s2", workspace_id: "ws", key: "done", name: "Done", category: "done", color: "#000", position: 2, created_at: "", updated_at: "" },
+        ],
+      });
+    }
     requests.push(searchParams);
     return Response.json({ items: [], total: 40 });
   });
@@ -78,7 +86,7 @@ function renderHub(search = "") {
 
 describe("Feedback hub filter model", () => {
   it("restores filters from the URL on first load", async () => {
-    const { last } = renderHub("submitter=me&assignee=unassigned&status=pending&type=problem&q=crash&from=2026-12-01&to=2026-12-18");
+    const { last } = renderHub("submitter=me&assignee=unassigned&status=pending&type=problem&q=crash&from=2026-12-01&to=2026-12-18&link_status=done,in_review");
     await waitFor(() =>
       expect(last()).toMatchObject({
         submitter_ids: "me",
@@ -88,6 +96,7 @@ describe("Feedback hub filter model", () => {
         q: "crash",
         created_from: "2026-12-01",
         created_to: "2026-12-18",
+        linked_issue_statuses: "done,in_review",
       }),
     );
   });
@@ -167,6 +176,19 @@ describe("Feedback hub filter model", () => {
     fireEvent.click(screen.getByRole("button", { name: "pick-me-submitter" }));
     await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "me", assignee_ids: "a1" }));
     expect(last()).not.toHaveProperty("view");
+  });
+
+  it("filters by linked task status from the advanced filter without touching the feedback status filter", async () => {
+    const { last } = renderHub("status=closed");
+    await waitFor(() => expect(last().statuses).toBe("closed"));
+    fireEvent.click(screen.getByRole("button", { name: /高级筛选/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    fireEvent.click(await dialog.findByText("Done"));
+    fireEvent.click(screen.getByRole("button", { name: "应用" }));
+    await waitFor(() =>
+      expect(last()).toMatchObject({ statuses: "closed", linked_issue_statuses: "done" }),
+    );
+    expect(screen.getByRole("button", { name: /移除筛选：关联任务状态/ })).toBeInTheDocument();
   });
 
   it("clears every filter from the active filter chips", async () => {

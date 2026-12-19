@@ -18,6 +18,7 @@
     "reporter": "提交人",
     "handler": "處理人",
     "status": "流程狀態",
+    "linked_issue": "關聯任務狀態",
     "date_to": "至",
     "total": "共 {{total}} 筆",
     "reset": "重設",

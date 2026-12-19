@@ -13,68 +13,92 @@ import (
 
 const countExperienceFeedback = `-- name: CountExperienceFeedback :one
 SELECT count(*)::bigint
-FROM experience_feedback
-WHERE workspace_id = $1
-  AND ($2::text IS NULL OR type_key = $2)
-  AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR source_workspace_id = $4)
+FROM experience_feedback ef
+WHERE ef.workspace_id = $1
+  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($3::text IS NULL OR ef.scene_key = $3)
+  AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
     $5::uuid IS NULL
-    OR source_workspace_id = $5
-    OR reporter_user_id = $6
+    OR ef.source_workspace_id = $5
+    OR ef.reporter_user_id = $6
   )
   AND (
     cardinality($7::text[]) = 0
-    OR type_key = ANY ($7::text[])
+    OR ef.type_key = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
-    OR reporter_user_id = ANY ($8::uuid[])
+    OR ef.reporter_user_id = ANY ($8::uuid[])
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN $5::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN $10::bool
-         ELSE handler_id = ANY ($9::uuid[])
-              OR ($10::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality($11::text[]) = 0
-    OR status = ANY ($11::text[])
+    OR ef.status = ANY ($11::text[])
   )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
   AND (
-    $12::timestamptz IS NULL
-    OR created_at >= $12::timestamptz
+    cardinality($12::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = $1
+        AND i.status = ANY ($12::text[])
+        AND (
+          $5::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     $13::timestamptz IS NULL
-    OR created_at < $13::timestamptz
+    OR ef.created_at >= $13::timestamptz
   )
   AND (
-    $14::text IS NULL
-    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
-    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
+    $14::timestamptz IS NULL
+    OR ef.created_at < $14::timestamptz
+  )
+  AND (
+    $15::text IS NULL
+    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
+    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
   )
 `
 
 type CountExperienceFeedbackParams struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	TypeKey            pgtype.Text        `json:"type_key"`
-	SceneKey           pgtype.Text        `json:"scene_key"`
-	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
-	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
-	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
-	TypeKeys           []string           `json:"type_keys"`
-	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned  bool               `json:"include_unassigned"`
-	StatusIn           []string           `json:"status_in"`
-	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
-	CreatedTo          pgtype.Timestamptz `json:"created_to"`
-	SearchQuery        pgtype.Text        `json:"search_query"`
-	SearchIn           string             `json:"search_in"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	TypeKey             pgtype.Text        `json:"type_key"`
+	SceneKey            pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID   pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID  pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID       pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys            []string           `json:"type_keys"`
+	SubmitterIds        []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds         []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned   bool               `json:"include_unassigned"`
+	StatusIn            []string           `json:"status_in"`
+	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
+	CreatedTo           pgtype.Timestamptz `json:"created_to"`
+	SearchQuery         pgtype.Text        `json:"search_query"`
+	SearchIn            string             `json:"search_in"`
 }
 
 func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperienceFeedbackParams) (int64, error) {
@@ -90,6 +114,7 @@ func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperien
 		arg.AssigneeIds,
 		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.LinkedIssueStatuses,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,
@@ -532,94 +557,118 @@ func (q *Queries) IncrementExperienceFeedbackCounter(ctx context.Context, arg In
 
 const listExperienceFeedback = `-- name: ListExperienceFeedback :many
 SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
-FROM experience_feedback
-WHERE workspace_id = $1
-  AND ($2::text IS NULL OR type_key = $2)
-  AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR source_workspace_id = $4)
+FROM experience_feedback ef
+WHERE ef.workspace_id = $1
+  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($3::text IS NULL OR ef.scene_key = $3)
+  AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
     $5::uuid IS NULL
-    OR source_workspace_id = $5
-    OR reporter_user_id = $6
+    OR ef.source_workspace_id = $5
+    OR ef.reporter_user_id = $6
   )
   AND (
     cardinality($7::text[]) = 0
-    OR type_key = ANY ($7::text[])
+    OR ef.type_key = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
-    OR reporter_user_id = ANY ($8::uuid[])
+    OR ef.reporter_user_id = ANY ($8::uuid[])
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN $5::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN $10::bool
-         ELSE handler_id = ANY ($9::uuid[])
-              OR ($10::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality($11::text[]) = 0
-    OR status = ANY ($11::text[])
+    OR ef.status = ANY ($11::text[])
   )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
   AND (
-    $12::timestamptz IS NULL
-    OR created_at >= $12::timestamptz
+    cardinality($12::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = $1
+        AND i.status = ANY ($12::text[])
+        AND (
+          $5::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     $13::timestamptz IS NULL
-    OR created_at < $13::timestamptz
+    OR ef.created_at >= $13::timestamptz
   )
   AND (
-    $14::text IS NULL
-    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
-    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
+    $14::timestamptz IS NULL
+    OR ef.created_at < $14::timestamptz
+  )
+  AND (
+    $15::text IS NULL
+    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
+    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
   )
 ORDER BY
-  CASE WHEN $16::text = 'display_id' AND $17::text = 'asc'
-    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END ASC NULLS LAST,
-  CASE WHEN $16::text = 'display_id' AND $17::text = 'desc'
-    THEN (CASE type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE type_key END) || '-' || lpad(number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $16::text = 'type_key' AND $17::text = 'asc' THEN type_key END ASC NULLS LAST,
-  CASE WHEN $16::text = 'type_key' AND $17::text = 'desc' THEN type_key END DESC NULLS LAST,
-  CASE WHEN $16::text = 'title' AND $17::text = 'asc' THEN lower(title) END ASC NULLS LAST,
-  CASE WHEN $16::text = 'title' AND $17::text = 'desc' THEN lower(title) END DESC NULLS LAST,
-  CASE WHEN $16::text = 'status' AND $17::text = 'asc' THEN
-    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  CASE WHEN $17::text = 'display_id' AND $18::text = 'asc'
+    THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END ASC NULLS LAST,
+  CASE WHEN $17::text = 'display_id' AND $18::text = 'desc'
+    THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END DESC NULLS LAST,
+  CASE WHEN $17::text = 'type_key' AND $18::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
+  CASE WHEN $17::text = 'type_key' AND $18::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
+  CASE WHEN $17::text = 'title' AND $18::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
+  CASE WHEN $17::text = 'title' AND $18::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
+  CASE WHEN $17::text = 'status' AND $18::text = 'asc' THEN
+    CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
-  CASE WHEN $16::text = 'status' AND $17::text = 'desc' THEN
-    CASE status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
+  CASE WHEN $17::text = 'status' AND $18::text = 'desc' THEN
+    CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN $16::text = 'created_at' AND $17::text = 'asc' THEN created_at END ASC NULLS LAST,
-  CASE WHEN $16::text = 'created_at' AND $17::text = 'desc' THEN created_at END DESC NULLS LAST,
-  CASE WHEN $16::text = 'updated_at' AND $17::text = 'asc' THEN updated_at END ASC NULLS LAST,
-  CASE WHEN $16::text = 'updated_at' AND $17::text = 'desc' THEN updated_at END DESC NULLS LAST,
-  created_at DESC,
-  id DESC
-LIMIT $19 OFFSET $18
+  CASE WHEN $17::text = 'created_at' AND $18::text = 'asc' THEN ef.created_at END ASC NULLS LAST,
+  CASE WHEN $17::text = 'created_at' AND $18::text = 'desc' THEN ef.created_at END DESC NULLS LAST,
+  CASE WHEN $17::text = 'updated_at' AND $18::text = 'asc' THEN ef.updated_at END ASC NULLS LAST,
+  CASE WHEN $17::text = 'updated_at' AND $18::text = 'desc' THEN ef.updated_at END DESC NULLS LAST,
+  ef.created_at DESC,
+  ef.id DESC
+LIMIT $20 OFFSET $19
 `
 
 type ListExperienceFeedbackParams struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	TypeKey            pgtype.Text        `json:"type_key"`
-	SceneKey           pgtype.Text        `json:"scene_key"`
-	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
-	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
-	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
-	TypeKeys           []string           `json:"type_keys"`
-	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned  bool               `json:"include_unassigned"`
-	StatusIn           []string           `json:"status_in"`
-	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
-	CreatedTo          pgtype.Timestamptz `json:"created_to"`
-	SearchQuery        pgtype.Text        `json:"search_query"`
-	SearchIn           string             `json:"search_in"`
-	SortField          string             `json:"sort_field"`
-	SortDir            string             `json:"sort_dir"`
-	PageOffset         int32              `json:"page_offset"`
-	PageLimit          int32              `json:"page_limit"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	TypeKey             pgtype.Text        `json:"type_key"`
+	SceneKey            pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID   pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID  pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID       pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys            []string           `json:"type_keys"`
+	SubmitterIds        []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds         []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned   bool               `json:"include_unassigned"`
+	StatusIn            []string           `json:"status_in"`
+	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
+	CreatedTo           pgtype.Timestamptz `json:"created_to"`
+	SearchQuery         pgtype.Text        `json:"search_query"`
+	SearchIn            string             `json:"search_in"`
+	SortField           string             `json:"sort_field"`
+	SortDir             string             `json:"sort_dir"`
+	PageOffset          int32              `json:"page_offset"`
+	PageLimit           int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperienceFeedbackParams) ([]ExperienceFeedback, error) {
@@ -635,6 +684,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.AssigneeIds,
 		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.LinkedIssueStatuses,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,
@@ -860,52 +910,75 @@ func (q *Queries) ListExperienceFeedbackSources(ctx context.Context, workspaceID
 
 const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
 SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
-FROM experience_feedback
-WHERE workspace_id = $1
-  AND ($2::text IS NULL OR type_key = $2)
-  AND ($3::text IS NULL OR scene_key = $3)
-  AND ($4::uuid IS NULL OR source_workspace_id = $4)
+FROM experience_feedback ef
+WHERE ef.workspace_id = $1
+  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($3::text IS NULL OR ef.scene_key = $3)
+  AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
     $5::uuid IS NULL
-    OR source_workspace_id = $5
-    OR reporter_user_id = $6
+    OR ef.source_workspace_id = $5
+    OR ef.reporter_user_id = $6
   )
   AND (
     cardinality($7::text[]) = 0
-    OR type_key = ANY ($7::text[])
+    OR ef.type_key = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
-    OR reporter_user_id = ANY ($8::uuid[])
+    OR ef.reporter_user_id = ANY ($8::uuid[])
   )
   AND (
     (cardinality($9::uuid[]) = 0 AND NOT $10::bool)
     -- A non-hub viewer must not infer hidden issue assignees from filter results.
-    OR CASE WHEN $5::uuid IS NOT NULL AND linked_issue_id IS NOT NULL
+    OR CASE WHEN $5::uuid IS NOT NULL AND ef.linked_issue_id IS NOT NULL
          THEN $10::bool
-         ELSE handler_id = ANY ($9::uuid[])
-              OR ($10::bool AND handler_id IS NULL)
+         ELSE ef.handler_id = ANY ($9::uuid[])
+              OR ($10::bool AND ef.handler_id IS NULL)
        END
   )
   AND (
     cardinality($11::text[]) = 0
-    OR status = ANY ($11::text[])
+    OR ef.status = ANY ($11::text[])
   )
+  -- Linked-task status is its own filter (the 关联任务号 column header); it
+  -- never narrows the worksheet-status or other attribute filters.
   AND (
-    $12::timestamptz IS NULL
-    OR created_at >= $12::timestamptz
+    cardinality($12::text[]) = 0
+    OR id IN (
+      SELECT f.id
+      FROM experience_feedback f
+      JOIN issue i ON i.workspace_id = f.workspace_id
+        AND (i.id = f.linked_issue_id OR i.id = ANY (f.additional_issue_ids))
+      WHERE f.workspace_id = $1
+        AND i.status = ANY ($12::text[])
+        AND (
+          $5::uuid IS NULL
+          OR i.project_id IS NULL
+          OR EXISTS (
+            SELECT 1 FROM project p
+            WHERE p.id = i.project_id
+              AND p.workspace_id = i.workspace_id
+              AND p.visibility = 'workspace'
+          )
+        )
+    )
   )
   AND (
     $13::timestamptz IS NULL
-    OR created_at < $13::timestamptz
+    OR ef.created_at >= $13::timestamptz
   )
   AND (
-    $14::text IS NULL
-    OR ($15::text IN ('title', 'all') AND title ILIKE $14)
-    OR ($15::text IN ('body', 'all') AND body ILIKE $14)
+    $14::timestamptz IS NULL
+    OR ef.created_at < $14::timestamptz
+  )
+  AND (
+    $15::text IS NULL
+    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
+    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
   )
 ORDER BY
-  CASE status
+  CASE ef.status
     WHEN 'pending' THEN 1
     WHEN 'accepted' THEN 2
     WHEN 'in_progress' THEN 3
@@ -914,28 +987,29 @@ ORDER BY
     WHEN 'declined' THEN 6
     ELSE 99
   END,
-  updated_at DESC
-LIMIT $17 OFFSET $16
+  ef.updated_at DESC
+LIMIT $18 OFFSET $17
 `
 
 type ListExperienceFeedbackWorkflowOrderParams struct {
-	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
-	TypeKey            pgtype.Text        `json:"type_key"`
-	SceneKey           pgtype.Text        `json:"scene_key"`
-	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
-	VisibleWorkspaceID pgtype.UUID        `json:"visible_workspace_id"`
-	VisibleUserID      pgtype.UUID        `json:"visible_user_id"`
-	TypeKeys           []string           `json:"type_keys"`
-	SubmitterIds       []pgtype.UUID      `json:"submitter_ids"`
-	AssigneeIds        []pgtype.UUID      `json:"assignee_ids"`
-	IncludeUnassigned  bool               `json:"include_unassigned"`
-	StatusIn           []string           `json:"status_in"`
-	CreatedFrom        pgtype.Timestamptz `json:"created_from"`
-	CreatedTo          pgtype.Timestamptz `json:"created_to"`
-	SearchQuery        pgtype.Text        `json:"search_query"`
-	SearchIn           string             `json:"search_in"`
-	PageOffset         int32              `json:"page_offset"`
-	PageLimit          int32              `json:"page_limit"`
+	WorkspaceID         pgtype.UUID        `json:"workspace_id"`
+	TypeKey             pgtype.Text        `json:"type_key"`
+	SceneKey            pgtype.Text        `json:"scene_key"`
+	SourceWorkspaceID   pgtype.UUID        `json:"source_workspace_id"`
+	VisibleWorkspaceID  pgtype.UUID        `json:"visible_workspace_id"`
+	VisibleUserID       pgtype.UUID        `json:"visible_user_id"`
+	TypeKeys            []string           `json:"type_keys"`
+	SubmitterIds        []pgtype.UUID      `json:"submitter_ids"`
+	AssigneeIds         []pgtype.UUID      `json:"assignee_ids"`
+	IncludeUnassigned   bool               `json:"include_unassigned"`
+	StatusIn            []string           `json:"status_in"`
+	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
+	CreatedTo           pgtype.Timestamptz `json:"created_to"`
+	SearchQuery         pgtype.Text        `json:"search_query"`
+	SearchIn            string             `json:"search_in"`
+	PageOffset          int32              `json:"page_offset"`
+	PageLimit           int32              `json:"page_limit"`
 }
 
 func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg ListExperienceFeedbackWorkflowOrderParams) ([]ExperienceFeedback, error) {
@@ -951,6 +1025,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		arg.AssigneeIds,
 		arg.IncludeUnassigned,
 		arg.StatusIn,
+		arg.LinkedIssueStatuses,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,

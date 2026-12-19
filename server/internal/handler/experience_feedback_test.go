@@ -1044,3 +1044,84 @@ func TestExperienceFeedbackListFiltersIntersectViewAndStatuses(t *testing.T) {
 		})
 	}
 }
+
+// The linked-task status filter lives on the 关联任务号 column header: it
+// matches the status of the primary or additional linked task and never
+// narrows — or is narrowed by — the feedback's own attribute filters.
+func TestExperienceFeedbackLinkedIssueStatusFilter(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	doneIssue := seedExperienceFeedbackIssue(t)
+	openIssue := seedExperienceFeedbackIssue(t)
+	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET status='done' WHERE id=$1", doneIssue); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET status='in_progress' WHERE id=$1", openIssue); err != nil {
+		t.Fatal(err)
+	}
+
+	linkedDone := createExperienceFeedbackForTest(t, "linked to a done task")
+	linkedOpen := createExperienceFeedbackForTest(t, "linked to an open task")
+	unlinked := createExperienceFeedbackForTest(t, "not linked at all")
+
+	link := func(item ExperienceFeedbackListItem, issueID string) {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+item.DisplayID+"/transitions", map[string]any{
+				"action":   "link_issue",
+				"issue_id": issueID,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", item.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+	link(linkedDone, doneIssue)
+	link(linkedOpen, openIssue)
+
+	listIDs := func(query string) map[string]bool {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?page_size=50&"+query, nil), testUserID),
+			"id", testWorkspaceID,
+		)
+		var resp struct {
+			Items []ExperienceFeedbackListItem `json:"items"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&resp)
+		got := map[string]bool{}
+		for _, item := range resp.Items {
+			got[item.DisplayID] = true
+		}
+		return got
+	}
+
+	onlyDone := listIDs("linked_issue_statuses=done")
+	if !onlyDone[linkedDone.DisplayID] || onlyDone[linkedOpen.DisplayID] || onlyDone[unlinked.DisplayID] {
+		t.Fatalf("linked_issue_statuses=done = %v, want only %s", onlyDone, linkedDone.DisplayID)
+	}
+	both := listIDs("linked_issue_statuses=done,in_progress")
+	if !both[linkedDone.DisplayID] || !both[linkedOpen.DisplayID] || both[unlinked.DisplayID] {
+		t.Fatalf("linked_issue_statuses=done,in_progress = %v, want the two linked rows", both)
+	}
+
+	// Filtering other attributes never hides a row because its linked task is
+	// completed: the feedback status, submitter, type and keyword filters
+	// keep their own meaning.
+	for _, query := range []string{
+		"type_key=problem",
+		"submitter_ids=" + testUserID,
+		"statuses=pending",
+	} {
+		got := listIDs(query)
+		if !got[linkedDone.DisplayID] || !got[linkedOpen.DisplayID] || !got[unlinked.DisplayID] {
+			t.Fatalf("%s = %v, want every feedback row incl. the done-task link", query, got)
+		}
+	}
+	if keyword := listIDs("q=done%20task"); !keyword[linkedDone.DisplayID] || keyword[linkedOpen.DisplayID] || keyword[unlinked.DisplayID] {
+		t.Fatalf("q=done task = %v, want only %s", keyword, linkedDone.DisplayID)
+	}
+
+	// The linked-task status filter is independent from the feedback status.
+	if mixed := listIDs("statuses=pending&linked_issue_statuses=in_progress"); mixed[linkedDone.DisplayID] || !mixed[linkedOpen.DisplayID] {
+		t.Fatalf("statuses+linked_issue_statuses = %v, want only %s", mixed, linkedOpen.DisplayID)
+	}
+}

@@ -224,8 +224,12 @@ type experienceFeedbackFilter struct {
 	AssigneeIDs       []pgtype.UUID
 	IncludeUnassigned bool
 	StatusIn          []string
-	CreatedFrom       pgtype.Timestamptz
-	CreatedTo         pgtype.Timestamptz
+	// LinkedIssueStatuses narrows to feedback whose primary or additional
+	// linked task currently has one of these issue status keys. It is the
+	// 关联任务号 column filter; it never contributes to the other filters.
+	LinkedIssueStatuses []string
+	CreatedFrom         pgtype.Timestamptz
+	CreatedTo           pgtype.Timestamptz
 	// SourceWorkspaceID narrows to one submitting workspace; only hub
 	// members may set it, everyone else has it ignored.
 	SourceWorkspaceID pgtype.UUID
@@ -314,6 +318,7 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 		f.AssigneeIDs = appendUUID(f.AssigneeIDs, hid)
 	}
 	f.StatusIn = splitCSV(q.Get("statuses"))
+	f.LinkedIssueStatuses = splitCSV(q.Get("linked_issue_statuses"))
 	if allowSource {
 		if raw := strings.TrimSpace(q.Get("source_workspace_id")); raw != "" {
 			if id, err := util.ParseUUID(raw); err == nil {
@@ -377,6 +382,9 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 	}
 	if f.StatusIn == nil {
 		f.StatusIn = []string{}
+	}
+	if f.LinkedIssueStatuses == nil {
+		f.LinkedIssueStatuses = []string{}
 	}
 	return f, true
 }
@@ -683,21 +691,22 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
 
 	countParams := db.CountExperienceFeedbackParams{
-		WorkspaceID:        acc.storageWS,
-		TypeKey:            filters.TypeKey,
-		SceneKey:           filters.SceneKey,
-		TypeKeys:           filters.TypeKeys,
-		SubmitterIds:       filters.SubmitterIDs,
-		AssigneeIds:        filters.AssigneeIDs,
-		IncludeUnassigned:  filters.IncludeUnassigned,
-		StatusIn:           filters.StatusIn,
-		CreatedFrom:        filters.CreatedFrom,
-		CreatedTo:          filters.CreatedTo,
-		SourceWorkspaceID:  filters.SourceWorkspaceID,
-		VisibleWorkspaceID: filters.VisibleWorkspaceID,
-		VisibleUserID:      filters.VisibleUserID,
-		SearchQuery:        searchQuery,
-		SearchIn:           searchIn,
+		WorkspaceID:         acc.storageWS,
+		TypeKey:             filters.TypeKey,
+		SceneKey:            filters.SceneKey,
+		TypeKeys:            filters.TypeKeys,
+		SubmitterIds:        filters.SubmitterIDs,
+		AssigneeIds:         filters.AssigneeIDs,
+		IncludeUnassigned:   filters.IncludeUnassigned,
+		StatusIn:            filters.StatusIn,
+		LinkedIssueStatuses: filters.LinkedIssueStatuses,
+		CreatedFrom:         filters.CreatedFrom,
+		CreatedTo:           filters.CreatedTo,
+		SourceWorkspaceID:   filters.SourceWorkspaceID,
+		VisibleWorkspaceID:  filters.VisibleWorkspaceID,
+		VisibleUserID:       filters.VisibleUserID,
+		SearchQuery:         searchQuery,
+		SearchIn:            searchIn,
 	}
 	total, err := h.Queries.CountExperienceFeedback(r.Context(), countParams)
 	if err != nil {
@@ -707,45 +716,47 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	var rows []db.ExperienceFeedback
 	if workflowSort {
 		rows, err = h.Queries.ListExperienceFeedbackWorkflowOrder(r.Context(), db.ListExperienceFeedbackWorkflowOrderParams{
-			WorkspaceID:        acc.storageWS,
-			TypeKey:            filters.TypeKey,
-			SceneKey:           filters.SceneKey,
-			TypeKeys:           filters.TypeKeys,
-			SubmitterIds:       filters.SubmitterIDs,
-			AssigneeIds:        filters.AssigneeIDs,
-			IncludeUnassigned:  filters.IncludeUnassigned,
-			StatusIn:           filters.StatusIn,
-			CreatedFrom:        filters.CreatedFrom,
-			CreatedTo:          filters.CreatedTo,
-			SourceWorkspaceID:  filters.SourceWorkspaceID,
-			VisibleWorkspaceID: filters.VisibleWorkspaceID,
-			VisibleUserID:      filters.VisibleUserID,
-			SearchQuery:        searchQuery,
-			SearchIn:           searchIn,
-			PageLimit:          int32(pageSize),
-			PageOffset:         int32(offset),
+			WorkspaceID:         acc.storageWS,
+			TypeKey:             filters.TypeKey,
+			SceneKey:            filters.SceneKey,
+			TypeKeys:            filters.TypeKeys,
+			SubmitterIds:        filters.SubmitterIDs,
+			AssigneeIds:         filters.AssigneeIDs,
+			IncludeUnassigned:   filters.IncludeUnassigned,
+			StatusIn:            filters.StatusIn,
+			LinkedIssueStatuses: filters.LinkedIssueStatuses,
+			CreatedFrom:         filters.CreatedFrom,
+			CreatedTo:           filters.CreatedTo,
+			SourceWorkspaceID:   filters.SourceWorkspaceID,
+			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
+			VisibleUserID:       filters.VisibleUserID,
+			SearchQuery:         searchQuery,
+			SearchIn:            searchIn,
+			PageLimit:           int32(pageSize),
+			PageOffset:          int32(offset),
 		})
 	} else {
 		rows, err = h.Queries.ListExperienceFeedback(r.Context(), db.ListExperienceFeedbackParams{
-			WorkspaceID:        acc.storageWS,
-			TypeKey:            filters.TypeKey,
-			SceneKey:           filters.SceneKey,
-			TypeKeys:           filters.TypeKeys,
-			SubmitterIds:       filters.SubmitterIDs,
-			AssigneeIds:        filters.AssigneeIDs,
-			IncludeUnassigned:  filters.IncludeUnassigned,
-			StatusIn:           filters.StatusIn,
-			CreatedFrom:        filters.CreatedFrom,
-			CreatedTo:          filters.CreatedTo,
-			SourceWorkspaceID:  filters.SourceWorkspaceID,
-			VisibleWorkspaceID: filters.VisibleWorkspaceID,
-			VisibleUserID:      filters.VisibleUserID,
-			SearchQuery:        searchQuery,
-			SearchIn:           searchIn,
-			SortField:          sortField,
-			SortDir:            sortDir,
-			PageLimit:          int32(pageSize),
-			PageOffset:         int32(offset),
+			WorkspaceID:         acc.storageWS,
+			TypeKey:             filters.TypeKey,
+			SceneKey:            filters.SceneKey,
+			TypeKeys:            filters.TypeKeys,
+			SubmitterIds:        filters.SubmitterIDs,
+			AssigneeIds:         filters.AssigneeIDs,
+			IncludeUnassigned:   filters.IncludeUnassigned,
+			StatusIn:            filters.StatusIn,
+			LinkedIssueStatuses: filters.LinkedIssueStatuses,
+			CreatedFrom:         filters.CreatedFrom,
+			CreatedTo:           filters.CreatedTo,
+			SourceWorkspaceID:   filters.SourceWorkspaceID,
+			VisibleWorkspaceID:  filters.VisibleWorkspaceID,
+			VisibleUserID:       filters.VisibleUserID,
+			SearchQuery:         searchQuery,
+			SearchIn:            searchIn,
+			SortField:           sortField,
+			SortDir:             sortDir,
+			PageLimit:           int32(pageSize),
+			PageOffset:          int32(offset),
 		})
 	}
 	if err != nil {
@@ -838,13 +849,14 @@ func (h *Handler) GetExperienceFeedbackSummary(w http.ResponseWriter, r *http.Re
 	}
 	count := func(statusIn []string) (int64, error) {
 		return h.Queries.CountExperienceFeedback(r.Context(), db.CountExperienceFeedbackParams{
-			WorkspaceID:        acc.storageWS,
-			TypeKeys:           []string{},
-			SubmitterIds:       []pgtype.UUID{},
-			AssigneeIds:        []pgtype.UUID{},
-			StatusIn:           statusIn,
-			VisibleWorkspaceID: visibleWorkspaceID,
-			VisibleUserID:      visibleUserID,
+			WorkspaceID:         acc.storageWS,
+			TypeKeys:            []string{},
+			SubmitterIds:        []pgtype.UUID{},
+			AssigneeIds:         []pgtype.UUID{},
+			StatusIn:            statusIn,
+			LinkedIssueStatuses: []string{},
+			VisibleWorkspaceID:  visibleWorkspaceID,
+			VisibleUserID:       visibleUserID,
 		})
 	}
 	all, err := count([]string{})

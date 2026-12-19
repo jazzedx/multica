@@ -18,6 +18,8 @@ export interface ExperienceFeedbackFilter {
   createdTo: string;
   /** Submitting workspace id (hub members only); absent means all sources. */
   sourceWorkspaceId?: string;
+  /** Issue status keys of the linked task(s); the 关联任务号 column filter. */
+  linkedIssueStatuses: string[];
 }
 
 export const EMPTY_EXPERIENCE_FEEDBACK_FILTER: ExperienceFeedbackFilter = {
@@ -28,6 +30,7 @@ export const EMPTY_EXPERIENCE_FEEDBACK_FILTER: ExperienceFeedbackFilter = {
   types: [],
   createdFrom: "",
   createdTo: "",
+  linkedIssueStatuses: [],
 };
 
 export const UNASSIGNED_FILTER = "unassigned";
@@ -54,6 +57,7 @@ export function parseExperienceFeedbackFilter(
     types: csv(params.get("type")),
     createdFrom: params.get("from")?.trim() ?? "",
     createdTo: params.get("to")?.trim() ?? "",
+    linkedIssueStatuses: csv(params.get("link_status")),
     ...(params.get("source")?.trim() ? { sourceWorkspaceId: params.get("source")!.trim() } : {}),
   };
 }
@@ -70,6 +74,7 @@ export function serializeExperienceFeedbackFilter(
   if (filter.createdFrom) params.set("from", filter.createdFrom);
   if (filter.createdTo) params.set("to", filter.createdTo);
   if (filter.sourceWorkspaceId) params.set("source", filter.sourceWorkspaceId);
+  if (filter.linkedIssueStatuses.length) params.set("link_status", filter.linkedIssueStatuses.join(","));
   return params;
 }
 
@@ -82,7 +87,8 @@ export function experienceFeedbackFilterIsActive(filter: ExperienceFeedbackFilte
     filter.types.length > 0 ||
     filter.createdFrom !== "" ||
     filter.createdTo !== "" ||
-    Boolean(filter.sourceWorkspaceId)
+    Boolean(filter.sourceWorkspaceId) ||
+    filter.linkedIssueStatuses.length > 0
   );
 }
 
@@ -94,6 +100,7 @@ export function experienceFeedbackFilterCount(filter: ExperienceFeedbackFilter):
   if (filter.types.length) count += 1;
   if (filter.createdFrom || filter.createdTo) count += 1;
   if (filter.sourceWorkspaceId) count += 1;
+  if (filter.linkedIssueStatuses.length) count += 1;
   if (filter.keyword.trim()) count += 1;
   return count;
 }
@@ -116,6 +123,7 @@ export function experienceFeedbackFilterApiParams(
   if (filter.createdFrom) out.created_from = filter.createdFrom;
   if (filter.createdTo) out.created_to = filter.createdTo;
   if (filter.sourceWorkspaceId) out.source_workspace_id = filter.sourceWorkspaceId;
+  if (filter.linkedIssueStatuses.length) out.linked_issue_statuses = filter.linkedIssueStatuses.join(",");
   return out;
 }
 

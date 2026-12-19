@@ -18,6 +18,7 @@
     "reporter": "Enviado por",
     "handler": "Responsável",
     "status": "Status do fluxo",
+    "linked_issue": "Status da tarefa vinculada",
     "date_to": "até",
     "total": "Total {{total}}",
     "reset": "Redefinir",
