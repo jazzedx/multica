@@ -59,6 +59,7 @@ export interface SpecStudioProps {
   project: Project;
   catalog: DocsCatalog;
   selectedRequirementId?: string | null;
+  parentRequirementId?: string | null;
   onRefreshCatalog: () => void;
   onChanged: () => void;
 }
@@ -150,6 +151,7 @@ export function SpecStudio({
   project,
   catalog,
   selectedRequirementId = null,
+  parentRequirementId = null,
   onRefreshCatalog,
   onChanged,
 }: SpecStudioProps) {
@@ -323,6 +325,9 @@ export function SpecStudio({
       title,
       project: catalog.projectName || project.title,
       relatedRequirements: related,
+      ...(parentRequirementId && selectedRequirementId
+        ? { parentRequirement: parentRequirementId, splitItem: selectedRequirementId }
+        : {}),
       category,
       versionNote: "v1",
       sourceKnowledgeIds: mountedIds,

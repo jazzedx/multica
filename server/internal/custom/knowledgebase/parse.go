@@ -114,6 +114,8 @@ type StageDoc struct {
 	Category            string   `json:"category"`
 	Project             string   `json:"project"`
 	RelatedRequirements []string `json:"related_requirements"`
+	ParentRequirement   string   `json:"parent_requirement,omitempty"`
+	SplitItem           string   `json:"split_item,omitempty"`
 	VersionNote         string   `json:"version_note"`
 	SourceKnowledgeIDs  []string `json:"source_knowledge_ids"`
 	Issues              []string `json:"issues,omitempty"`
@@ -357,6 +359,12 @@ func ParseStageDoc(docTitle, content string) StageDoc {
 		doc.RelatedRequirements = extractIssueIdentifiers(raw)
 	} else {
 		doc.Issues = append(doc.Issues, "缺少字段：关联需求")
+	}
+	if raw, ok := valueOrAlias("父需求"); ok {
+		doc.ParentRequirement = strings.TrimSpace(raw)
+	}
+	if raw, ok := valueOrAlias("拆分项"); ok {
+		doc.SplitItem = strings.TrimSpace(raw)
 	}
 	if doc.Category, ok = valueOrAlias("文档类型"); !ok {
 		doc.Issues = append(doc.Issues, "缺少字段：文档类型")

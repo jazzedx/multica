@@ -163,6 +163,8 @@ export interface DocsStageDoc {
   relatedRequirements: readonly string[];
   versionNote: string;
   sourceKnowledgeIds: readonly string[];
+  parentRequirement?: string;
+  splitItem?: string;
   issues: readonly string[];
 }
 
@@ -314,6 +316,8 @@ function parseStageDoc(value: unknown): DocsStageDoc | null {
     relatedRequirements: asStringArray(record.related_requirements),
     versionNote: asString(record.version_note),
     sourceKnowledgeIds: asStringArray(record.source_knowledge_ids),
+    parentRequirement: asString(record.parent_requirement),
+    splitItem: asString(record.split_item),
     issues: asStringArray(record.issues),
   };
 }
@@ -414,12 +418,19 @@ export function parseDocsCatalog(raw: unknown): DocsCatalog | null {
   };
 }
 
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
 /** Whether a stage doc belongs to the given requirement identifier. */
 export function stageDocMatchesRequirement(doc: DocsStageDoc, requirementId: string): boolean {
   const wanted = requirementId.trim().toUpperCase();
   if (!wanted) return false;
-  if (doc.relatedRequirements.some((entry) => entry.toUpperCase() === wanted)) return true;
-  return doc.docTitle.toUpperCase().includes(wanted);
+  if (doc.relatedRequirements.some((entry) => entry.trim().toUpperCase() === wanted)) return true;
+  if ((doc.splitItem ?? "").trim().toUpperCase() === wanted) return true;
+  if ((doc.parentRequirement ?? "").trim().toUpperCase() === wanted) return false;
+  const title = doc.docTitle.toUpperCase();
+  return new RegExp(`(?:^|[^A-Z0-9_-])${escapeRegExp(wanted)}(?=$|[^A-Z0-9_-])`).test(title);
 }
 
 export function stageDocsForCategory(
@@ -490,6 +501,10 @@ export interface StageDocInput {
   versionNote: string;
   sourceKnowledgeIds: readonly string[];
   body?: string;
+  /** Optional parent L0 requirement identifier recorded for an L1 stage doc. */
+  parentRequirement?: string;
+  /** Optional split-item (L1 requirement) identifier recorded for an L1 stage doc. */
+  splitItem?: string;
   /** Optional upstream PRD REQ identifiers recorded in the metadata header. */
   sourceRequirementIds?: readonly string[];
   /** Optional generation method recorded in the metadata header (e.g. AI 草稿). */
@@ -508,10 +523,18 @@ export function buildStageDocContent(input: StageDocInput): string {
   const lines = [
     `- 项目：${input.project.trim()}`,
     `- 关联需求：${joinIdList(input.relatedRequirements)}`,
+  ];
+  if (input.parentRequirement?.trim()) {
+    lines.push(`- 父需求：${input.parentRequirement.trim()}`);
+  }
+  if (input.splitItem?.trim()) {
+    lines.push(`- 拆分项：${input.splitItem.trim()}`);
+  }
+  lines.push(
     `- 文档类型：${input.category}`,
     `- 状态/版本说明：${version}`,
     `- 来源知识条目：${joinIdList(input.sourceKnowledgeIds)}`,
-  ];
+  );
   if (input.sourceRequirementIds && input.sourceRequirementIds.length > 0) {
     lines.push(`- 来源 REQ：${joinIdList(input.sourceRequirementIds)}`);
   }
@@ -620,10 +643,11 @@ export function knowledgeLinkedToRequirement(
 ): DocsKnowledgeEntry[] {
   const wanted = requirementId.trim().toUpperCase();
   if (!catalog || !wanted) return [];
+  const sourcePattern = new RegExp(`(?:^|[^A-Z0-9_-])${escapeRegExp(wanted)}(?=$|[^A-Z0-9_-])`);
   return allKnowledgeEntries(catalog).filter(
     (entry) =>
-      entry.relatedRequirements.some((id) => id.toUpperCase() === wanted) ||
-      entry.source.toUpperCase().includes(wanted),
+      entry.relatedRequirements.some((id) => id.trim().toUpperCase() === wanted) ||
+      sourcePattern.test(entry.source.toUpperCase()),
   );
 }
 

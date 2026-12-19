@@ -95,6 +95,18 @@ describe("delivery control model", () => {
     });
   });
 
+  it("copies the issue parent link into the requirement projection", () => {
+    const child = requirementFromIssue(
+      issue({
+        identifier: "REQ-0242",
+        parent_issue_id: "issue-1",
+      }),
+    );
+    expect(child.parentIssueId).toBe("issue-1");
+    const standalone = requirementFromIssue(issue({ identifier: "REQ-0243" }));
+    expect(standalone.parentIssueId).toBeUndefined();
+  });
+
   it("parses unresolved open questions from the Epic body and skips resolved ones", () => {
     const description = [
       "## Problem Statement",

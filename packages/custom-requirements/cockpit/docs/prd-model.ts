@@ -134,6 +134,8 @@ export function generatePrdDraftForRequirement(input: {
   projectName: string;
   catalog: DocsCatalog | null;
   pkg: AnalysisPackage;
+  /** Parent L0 identifier when this PRD belongs to an L1 split item. */
+  parentRequirement?: string | null;
 }): PrdDraftBundle {
   const assets = studioAssets(input.catalog);
   const entries = allKnowledgeEntries(input.catalog);
@@ -215,10 +217,14 @@ export function generatePrdDraftForRequirement(input: {
     .filter((doc) => doc.category.trim() !== "PRD")
     .map((doc) => `${doc.docId}@${doc.revision ?? "?"}`);
   const upstreamRevision = upstreamDocs.length > 0 ? upstreamDocs.join("；") : null;
+  const parentRequirement = input.parentRequirement?.trim() || null;
   const content = buildStageDocContent({
     title,
     project: input.projectName,
     relatedRequirements: [input.requirementId],
+    ...(parentRequirement
+      ? { parentRequirement, splitItem: input.requirementId }
+      : {}),
     category: "PRD",
     versionNote: PRD_GENERATION_METHOD,
     sourceKnowledgeIds,

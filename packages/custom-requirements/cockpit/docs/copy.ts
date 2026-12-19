@@ -1138,4 +1138,32 @@ export const DOCS_COPY = {
   evidenceAnswerRequired: "请输入回答内容。",
   evidenceLocateMissing: (id: string) => `当前需求的证据中未找到 ${id}，可到文档库查看对应条目。`,
   evidenceLocateOpenLibrary: "去文档库查看",
+
+  splitTreeTitle: "L0→L1 拆分树",
+  splitTreeHint: "L0 母需求下逐个 L1 子需求推进；每个 L1 独立生成与打开 PRD/UED。",
+  splitTreeEmpty: "当前项目暂无需求拆分树",
+  splitTreeToggleLabel: (title: string, expanded: boolean) =>
+    `${expanded ? "收起" : "展开"} ${title} 的 L1 子需求`,
+  splitTreeLevelLabels: {
+    L0: "L0",
+    L1: "L1",
+  },
+  splitTreeChildrenEmpty: "暂无 L1 子需求",
+  splitTreeGate: (gateTitle: string | null) =>
+    gateTitle ? `下一门禁：${gateTitle}` : "G2–G5 已通过",
+  splitTreePrdPresent: "PRD 已有",
+  splitTreePrdMissing: "PRD 缺失",
+  splitTreeUedPresent: "UED 已有",
+  splitTreeUedMissing: "UED 缺失",
+  splitTreePending: (count: number) => `待确认 ${count}`,
+  splitTreeOpenPrd: "打开 PRD",
+  splitTreeGeneratePrd: "生成 PRD",
+  splitTreeOpenUed: "打开 UED",
+  splitTreeGenerateUed: "生成 UED",
+  splitTreeOpenStudio: "进入规格工作室",
+  splitTreeOpenTrace: "查看追溯",
+  splitTreePrdNoParentHint: "UED 需要先有该 L1 的 PRD 文档，再生成或关联 UED。",
+  stageDocBacklinksLabel: "回链",
+  stageDocParentBacklink: (id: string) => `父需求 L0：${id}`,
+  stageDocSplitBacklink: (id: string) => `拆分项：${id}`,
 } as const;
