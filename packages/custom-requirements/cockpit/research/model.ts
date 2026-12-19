@@ -1230,6 +1230,109 @@ export function orderEntriesPendingFirst<T extends { entry: KnowledgeBaseEntry }
     .map((item) => item.row);
 }
 
+const MODULE_LIST_MARKER = /^(?:[-*•·]|\d+\s*[.、)）]|[（(]\s*\d+\s*[)）]|[①-⑳])\s*/;
+const MODULE_ITEM_PREFIX = /^(?:子?模块|功能模块)\s*[一二三四五六七八九十百\d]+\s*[：:、.\-—\s]+/;
+
+function stripModuleItemMarker(value: string): string {
+  return value.replace(MODULE_LIST_MARKER, "").trim();
+}
+
+function splitTopLevelList(value: string): string[] {
+  const parts: string[] = [];
+  let current = "";
+  let depth = 0;
+  const openers = "（(【[「";
+  const closers = "）)】]」";
+  const separators = "、,，;；";
+  for (const char of value) {
+    if (openers.includes(char)) depth += 1;
+    if (closers.includes(char)) depth = Math.max(0, depth - 1);
+    if (depth === 0 && separators.includes(char)) {
+      const part = current.trim();
+      if (part) parts.push(part);
+      current = "";
+      continue;
+    }
+    current += char;
+  }
+  const tail = current.trim();
+  if (tail) parts.push(tail);
+  return parts;
+}
+
+function cleanModuleItems(items: readonly string[]): string[] {
+  const cleaned = items
+    .map((item) => stripModuleItemMarker(item).replace(/[。；;]+$/g, "").trim())
+    .filter(Boolean);
+  if (cleaned.length < 2) return cleaned;
+  if (cleaned.every((item) => MODULE_ITEM_PREFIX.test(item))) {
+    return cleaned.map((item) => item.replace(MODULE_ITEM_PREFIX, "").trim()).filter(Boolean);
+  }
+  return cleaned;
+}
+
+export interface ModuleContent {
+  summary: string;
+  items: string[];
+}
+
+/**
+ * Splits a module asset body into its background summary and parallel module
+ * items so the card renders an introductory sentence once plus a numbered
+ * chip list instead of repeating the same enumeration as prose and tags.
+ */
+export function parseModuleContent(content: string): ModuleContent {
+  const normalized = content.replace(/\r\n?/g, "\n").trim();
+  if (!normalized) return { summary: "", items: [] };
+  const lines = normalized
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean);
+
+  if (lines.length > 1) {
+    const itemLines = lines.filter((line) => MODULE_LIST_MARKER.test(line));
+    if (itemLines.length >= 2) {
+      const summaryLines = lines.filter((line) => !MODULE_LIST_MARKER.test(line));
+      return {
+        summary: summaryLines.join(" "),
+        items: cleanModuleItems(itemLines),
+      };
+    }
+  }
+
+  const colon = Math.max(normalized.lastIndexOf("："), normalized.lastIndexOf(":"));
+  if (colon >= 0) {
+    const head = normalized.slice(0, colon).trim();
+    const tail = normalized.slice(colon + 1).trim();
+    if (tail) {
+      const parts = splitTopLevelList(tail);
+      if (parts.length >= 2) {
+        return { summary: head, items: cleanModuleItems(parts) };
+      }
+    }
+  }
+
+  const repeatedLabels = normalized.match(/(?:子?模块|功能模块)\s*[一二三四五六七八九十百\d]+/g) ?? [];
+  if (repeatedLabels.length >= 2) {
+    const parts = normalized
+      .split(/(?=(?:子?模块|功能模块)\s*[一二三四五六七八九十百\d]+)/)
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (parts.length >= 2) return { summary: "", items: cleanModuleItems(parts) };
+  }
+
+  const parts = splitTopLevelList(normalized);
+  if (
+    parts.length >= 2 &&
+    parts.every((part) => part.length <= 32) &&
+    !/[。！？!?]/.test(normalized)
+  ) {
+    return { summary: "", items: cleanModuleItems(parts) };
+  }
+
+  return { summary: normalized, items: [] };
+}
+
 export const ENTRY_BODY_COLLAPSE_THRESHOLD = 160;
 
 /** The long-form body a card may fold, depending on its domain's structured fields. */
@@ -1347,19 +1450,53 @@ export interface EntrySourceAnchor {
   label: string;
 }
 
+export interface EntrySourceCapsule {
+  materialId: string | null;
+  display: string;
+  meta: string;
+  evidenceCount: number;
+  label: string;
+}
+
+/**
+ * Single provenance capsule for a card: resolves the backing material and
+ * folds the evidence count into one clickable label (e.g. `final.v2 · 随手记`)
+ * instead of showing entry.source and the evidence count as separate rows.
+ */
+export function entrySourceCapsule(
+  catalog: ProjectKnowledgeBase | null,
+  entry: KnowledgeBaseEntry,
+): EntrySourceCapsule {
+  const evidence = catalog ? evidenceForEntry(catalog, entry) : [];
+  const material = evidence[0];
+  if (material) {
+    const anchor = materialSourceAnchor(material);
+    const label = anchor.meta ? `${anchor.display} · ${anchor.meta}` : anchor.display;
+    return {
+      materialId: anchor.materialId,
+      display: anchor.display,
+      meta: anchor.meta,
+      evidenceCount: evidence.length,
+      label,
+    };
+  }
+  const raw = entry.source.trim();
+  return {
+    materialId: null,
+    display: raw || "未登记",
+    meta: "",
+    evidenceCount: 0,
+    label: raw || "未登记",
+  };
+}
+
 /** The card's fixed bottom anchor, sourced from real material metadata or entry.source. */
 export function entrySourceAnchor(
   catalog: ProjectKnowledgeBase | null,
   entry: KnowledgeBaseEntry,
 ): EntrySourceAnchor {
-  const material = catalog ? evidenceForEntry(catalog, entry)[0] : undefined;
-  if (material) {
-    const anchor = materialSourceAnchor(material);
-    return { materialId: anchor.materialId, label: anchor.label };
-  }
-  const raw = entry.source.trim();
-  const label = raw ? `来源: ${raw}` : "来源: 未登记";
-  return { materialId: null, label };
+  const capsule = entrySourceCapsule(catalog, entry);
+  return { materialId: capsule.materialId, label: `来源: ${capsule.label}` };
 }
 
 export interface ConflictFieldSnapshot {

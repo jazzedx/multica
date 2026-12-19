@@ -2070,7 +2070,10 @@ describe("ResearchWorkbench visibility guardrails", () => {
     const card = document.querySelector('[data-entry="BR-002"]') as HTMLElement;
     expect(card.textContent).toContain("长规则");
     expect(card.textContent).toContain(RESEARCH_COPY.knowledgePendingBadge);
-    expect(card.textContent).toContain(RESEARCH_COPY.cardEvidenceCount(1));
+    expect(card.querySelector('[data-card-evidence="BR-002"]')?.textContent).toContain(
+      "客户访谈 · 客户现场",
+    );
+    expect(card.textContent).not.toContain("来源：MAT-001");
     expect(within(card).queryByText(longContent)).toBeNull();
     const toggle = card.querySelector('[data-body-toggle="BR-002"]') as HTMLElement;
     expect(toggle).toBeTruthy();
@@ -3751,7 +3754,7 @@ describe("ResearchWorkbench structured review, conflict diff and inline actions 
     expect(rule.querySelector('[data-asset-category="RULE"]')).toBeTruthy();
     expect(rule.getAttribute("data-review-state")).toBe("confirmed");
     expect(rule.querySelector('[data-source-anchor="BR-001"]')?.textContent).toContain(
-      "来源: 客户访谈 · 客户现场",
+      "客户访谈 · 客户现场",
     );
     expect(within(rule).getByRole("button", { name: `${RESEARCH_COPY.knowledgeEditEntry} BR-001` })).toBeTruthy();
     expect(within(rule).getByRole("button", { name: RESEARCH_COPY.unlockAction })).toBeTruthy();
@@ -4895,10 +4898,58 @@ describe("ResearchWorkbench material naming and rename (MULT-141)", () => {
     );
     await waitFor(() =>
       expect(document.querySelector('[data-source-anchor="BR-001"]')?.textContent).toContain(
-        "来源: 客户回访纪要",
+        "客户回访纪要",
       ),
     );
     expect(document.querySelector('[data-material="MAT-001"]')?.textContent).not.toContain("未命名素材");
     expect(document.querySelector('[data-source-anchor="BR-001"]')?.textContent).not.toContain("未命名素材");
+  });
+});
+
+describe("ResearchWorkbench card density and provenance capsule", () => {
+  it("renders module bodies as a deduplicated summary plus numbered items and one provenance capsule", async () => {
+    const fixture = catalogFixture();
+    const terms = (
+      fixture.knowledge as Array<{ key: string; entries: unknown[] }>
+    ).find((category) => category.key === "business_term")!;
+    terms.entries.push({
+      id: "MOD-001",
+      title: "六大业务模块",
+      content:
+        "依据技术协议书V4.1第3章，平台包含六个模块：模块1 采购管理、模块2 库存管理、模块3 销售管理、模块4 生产管理、模块5 财务管理、模块6 报表分析。",
+      source: "MAT-001",
+      related_requirements: [],
+      status: "待确认",
+      source_material_ids: ["MAT-001"],
+      line: 3,
+      issues: [],
+    });
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    const card = await waitFor(() => {
+      const node = document.querySelector('[data-entry="MOD-001"]') as HTMLElement | null;
+      if (!node) throw new Error("module card missing");
+      return node;
+    });
+
+    const summary = card.querySelector("[data-module-summary]") as HTMLElement;
+    expect(summary.textContent).toBe("依据技术协议书V4.1第3章，平台包含六个模块");
+    expect(summary.textContent).not.toContain("模块1");
+    const items = Array.from(card.querySelectorAll("[data-module-item]"));
+    expect(items).toHaveLength(6);
+    expect(items[0]?.textContent).toContain("采购管理");
+    expect(items[0]?.textContent).not.toContain("模块1");
+    expect((card.textContent?.match(/采购管理/g) ?? [])).toHaveLength(1);
+
+    const capsule = card.querySelector('[data-source-anchor="MOD-001"]') as HTMLElement;
+    expect(capsule).toBe(card.querySelector('[data-card-evidence="MOD-001"]'));
+    expect(capsule.textContent).toContain("客户访谈 · 客户现场");
+    expect(card.textContent).not.toContain("来源：MAT-001");
+    expect(within(card).queryByText(RESEARCH_COPY.cardEvidenceCount(1))).toBeNull();
+
+    fireEvent.click(capsule);
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector("[data-evidence-entry-content]")?.textContent).toContain("六个模块");
   });
 });

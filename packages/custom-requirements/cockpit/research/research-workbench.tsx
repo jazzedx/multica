@@ -91,7 +91,7 @@ import {
   domainEntries,
   entryEvidenceQuote,
   entryReviewState,
-  entrySourceAnchor,
+  entrySourceCapsule,
   evidenceForEntry,
   filterResearchMaterials,
   flowStepsForEntry,
@@ -113,6 +113,7 @@ import {
   normalizeMaterialIdList,
   orderEntriesPendingFirst,
   parseMaterialAttachments,
+  parseModuleContent,
   parseStoredDraftEntries,
   replaceMaterialSearchableText,
   renderMaterialDoc,
@@ -2407,7 +2408,7 @@ function KnowledgeCard({
   const conflict = kind === "conflict";
   const dim = diffEnabled && (kind === "locked" || kind === "stable");
   const evidenceCount = evidenceForEntry(catalog, entry).length;
-  const anchor = entrySourceAnchor(catalog, entry);
+  const capsule = entrySourceCapsule(catalog, entry);
   const conflictDiff = conflict ? buildEntryConflictDiff(entry, change) : null;
   const categoryCode = domain.code === "OQ" ? "RULE" : domain.code;
   const reviewLabel = reviewStateLabel(review);
@@ -2521,18 +2522,26 @@ function KnowledgeCard({
       ) : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-        {entry.source ? <span className="break-words">{`${RESEARCH_COPY.knowledgeSourcePrefix}${entry.source}`}</span> : null}
-        {entry.confirmedBy ? <span>{`${RESEARCH_COPY.entryConfirmedBy}${entry.confirmedBy}`}</span> : null}
         <button
           type="button"
+          data-source-anchor={entry.id}
+          data-source-material={capsule.materialId ?? undefined}
           data-card-evidence={entry.id}
           aria-label={RESEARCH_COPY.evidenceDrawerOpen(entry.id)}
-          title={RESEARCH_COPY.evidenceDrawerOpen(entry.id)}
+          title={capsule.meta ? `${capsule.label} · ${RESEARCH_COPY.evidenceDrawerOpen(entry.id)}` : RESEARCH_COPY.evidenceDrawerOpen(entry.id)}
           onClick={onOpenEvidence}
-          className={cn("rounded-sm font-medium text-primary hover:underline", focusRing())}
+          className={cn(
+            "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-background px-2 py-0.5 text-caption text-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+            focusRing(),
+          )}
         >
-          {RESEARCH_COPY.cardEvidenceCount(evidenceCount)}
+          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <span className="min-w-0 truncate">{capsule.label}</span>
+          {evidenceCount > 1 ? (
+            <span className="shrink-0 text-muted-foreground">{RESEARCH_COPY.cardEvidenceCount(evidenceCount)}</span>
+          ) : null}
         </button>
+        {entry.confirmedBy ? <span>{`${RESEARCH_COPY.entryConfirmedBy}${entry.confirmedBy}`}</span> : null}
       </div>
 
       {conflict && conflictDiff ? (
@@ -2634,23 +2643,6 @@ function KnowledgeCard({
         ) : null}
       </div>
 
-      <div className="mt-2 border-t pt-2">
-        <button
-          type="button"
-          data-source-anchor={entry.id}
-          data-source-material={anchor.materialId ?? undefined}
-          aria-label={`${RESEARCH_COPY.cardSourceAnchorLabel} ${entry.id}`}
-          title={anchor.label}
-          onClick={onOpenEvidence}
-          className={cn(
-            "flex min-w-0 items-center gap-1.5 rounded-md text-left text-caption text-muted-foreground hover:text-foreground",
-            focusRing(),
-          )}
-        >
-          <FileText className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="min-w-0 break-words">{anchor.label}</span>
-        </button>
-      </div>
     </article>
   );
 }
@@ -2708,14 +2700,32 @@ function FlowBody({ entry }: { entry: KnowledgeBaseEntry }) {
 }
 
 function ModuleBody({ content }: { content: string }) {
-  const tags = content.split(/[、,，\n]/).map((part) => part.trim()).filter(Boolean).slice(0, 6);
+  const { summary, items } = parseModuleContent(content);
   return (
     <div className="grid gap-1.5">
-      <p className="whitespace-pre-wrap break-words text-label text-muted-foreground">{content}</p>
-      {tags.length > 0 ? (
-        <div className="flex flex-wrap gap-1">
-          {tags.map((tag) => <Badge key={tag} variant="outline">{tag}</Badge>)}
-        </div>
+      {summary ? (
+        <p data-module-summary className="whitespace-pre-wrap break-words text-label text-muted-foreground">
+          {summary}
+        </p>
+      ) : null}
+      {items.length > 0 ? (
+        <ol data-module-items className="grid gap-1 sm:grid-cols-2">
+          {items.map((item, index) => (
+            <li
+              key={`${item}-${index}`}
+              data-module-item={index + 1}
+              className="flex min-w-0 items-start gap-1.5 rounded-md border bg-background/60 px-2 py-1 text-caption"
+            >
+              <span
+                aria-hidden="true"
+                className="mt-px inline-flex size-4 shrink-0 items-center justify-center rounded-full bg-muted font-mono text-caption text-muted-foreground"
+              >
+                {index + 1}
+              </span>
+              <span className="min-w-0 break-words">{item}</span>
+            </li>
+          ))}
+        </ol>
       ) : null}
     </div>
   );
