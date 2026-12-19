@@ -14,8 +14,8 @@
 // the branch deleted since it forked, plus the ones it added.
 //
 // Usage:
-//   git fetch origin main
-//   node scripts/check-migration-numbers.mjs [--base origin/main] [--head HEAD] [--json]
+//   git fetch origin vertex-dev
+//   node scripts/check-migration-numbers.mjs [--base origin/vertex-dev] [--head HEAD] [--json]
 //
 // Exit codes: 0 no collision, 1 collision, 2 the check could not run.
 
@@ -90,7 +90,8 @@ export function summarize(collisions, baseLabel) {
 }
 
 function main(argv) {
-  const base = readFlag(argv, "--base") ?? "origin/main";
+  // This fork integrates on vertex-dev and has no main branch on origin.
+  const base = readFlag(argv, "--base") ?? "origin/vertex-dev";
   const head = readFlag(argv, "--head") ?? "HEAD";
   const json = argv.includes("--json");
 
@@ -130,7 +131,7 @@ function main(argv) {
       `${collisions.length} migration number(s) collide with ${base}.`,
       "Rename both the .up.sql and .down.sql files (and any references to the",
       "version, such as concurrent index cleanups in server/cmd/migrate/main.go),",
-      "then fetch main again and rerun this check before merging.",
+      `then fetch ${base} again and rerun this check before merging.`,
     ].join("\n"),
   );
   return 1;
