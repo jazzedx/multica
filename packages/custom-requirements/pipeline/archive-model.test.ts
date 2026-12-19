@@ -51,11 +51,11 @@ describe("buildArchiveDoc", () => {
       {
         tree: { root, features, requirements, tasks },
         artifacts: [
-          { step: "station_1", title: "调研报告", docId: "doc-1" },
-          { step: "station_3", title: "导出报表 PRD", docId: "doc-2", kind: "prd" },
-          { step: "station_9", title: "发布复盘纪要" },
+          { step: "backlog", title: "调研报告", docId: "doc-1" },
+          { step: "design_spec", title: "导出报表 PRD", docId: "doc-2", kind: "prd" },
+          { step: "released", title: "发布复盘纪要" },
         ],
-        approvedGates: ["gate_1", "gate_3", "archive_confirm"],
+        approvedGates: ["biz_audit", "released"],
         prdContent: [
           "## 验收标准",
           "",
@@ -78,24 +78,16 @@ describe("buildArchiveDoc", () => {
         "",
         "| 阶段 | 产物 |",
         "| --- | --- |",
-        "| 需求调研 | [调研报告](mention://doc/doc-1) |",
-        "| PRD 定稿 | [导出报表 PRD](mention://doc/doc-2) |",
-        "| 发布复盘 | 发布复盘纪要 |",
+        "| Backlog | [调研报告](mention://doc/doc-1) |",
+        "| Design / Spec | [导出报表 PRD](mention://doc/doc-2) |",
+        "| Released | 发布复盘纪要 |",
         "",
         "## 二、门禁签字记录",
         "",
         "| 门禁 | 签字 |",
         "| --- | --- |",
-        "| G1 材料确认 | 已签 |",
-        "| G2 范围确认 | 未签 |",
-        "| G3 PRD 确认 | 已签 |",
-        "| G4 设计确认 | 未签 |",
-        "| G5 契约确认 | 未签 |",
-        "| G6 粒度确认 | 未签 |",
-        "| G7 提测确认 | 未签 |",
-        "| G8 验收确认 | 未签 |",
-        "| G9 发布确认 | 未签 |",
-        "| 归档确认 | 已签 |",
+        "| 业务审核 | 已签 |",
+        "| 统一上线 | 已签 |",
         "",
         "## 三、需求覆盖情况",
         "",
@@ -138,16 +130,8 @@ describe("buildArchiveDoc", () => {
         "",
         "| 门禁 | 签字 |",
         "| --- | --- |",
-        "| G1 材料确认 | 未签 |",
-        "| G2 范围确认 | 未签 |",
-        "| G3 PRD 确认 | 未签 |",
-        "| G4 设计确认 | 未签 |",
-        "| G5 契约确认 | 未签 |",
-        "| G6 粒度确认 | 未签 |",
-        "| G7 提测确认 | 未签 |",
-        "| G8 验收确认 | 未签 |",
-        "| G9 发布确认 | 未签 |",
-        "| 归档确认 | 未签 |",
+        "| 业务审核 | 未签 |",
+        "| 统一上线 | 未签 |",
         "",
         "## 三、需求覆盖情况",
         "",
@@ -171,16 +155,15 @@ describe("buildArchiveDoc", () => {
       {
         tree: { root, features: [], requirements: [], tasks: [] },
         artifacts: [],
-        approvedGates: ["gate_1"],
+        approvedGates: ["biz_audit"],
         prdContent: null,
       },
       FOLDER,
     );
 
-    expect(result.content).toContain("| G1 材料确认 | 已签 |");
-    expect(result.content).toContain("| G2 范围确认 | 未签 |");
-    expect(result.content).toContain("| 归档确认 | 未签 |");
-    expect(result.content.split("未签").length - 1).toBe(9);
+    expect(result.content).toContain("| 业务审核 | 已签 |");
+    expect(result.content).toContain("| 统一上线 | 未签 |");
+    expect(result.content.split("未签").length - 1).toBe(1);
   });
 
   it("reports an incomplete requirement tree and uncovered acceptance criteria", () => {
