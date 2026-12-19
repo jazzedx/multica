@@ -1058,6 +1058,12 @@ describe("ResearchWorkbench structured canvas", () => {
     expect(
       await screen.findByText(RESEARCH_COPY.exportSheetReady("项目一 调研确认单")),
     ).toBeTruthy();
+    const exportLink = await screen.findByRole("link", {
+      name: RESEARCH_COPY.sheetDocOpen("项目一 调研确认单"),
+    });
+    expect(exportLink.getAttribute("href")).toBe("/acme/docs/doc-sheet");
+    fireEvent.click(exportLink);
+    expect(mocks.push).toHaveBeenCalledWith("/acme/docs/doc-sheet");
 
     fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.toolbarMore }));
     fireEvent.click(screen.getByRole("menuitem", { name: RESEARCH_COPY.lockAndPush }));
@@ -1067,7 +1073,26 @@ describe("ResearchWorkbench structured canvas", () => {
         RESEARCH_COPY.lockAndPushDone(1, "项目一 已锁定调研确认单"),
       ),
     ).toBeTruthy();
+    const lockedLink = await screen.findByRole("link", {
+      name: RESEARCH_COPY.sheetDocOpen("项目一 已锁定调研确认单"),
+    });
+    expect(lockedLink.getAttribute("href")).toBe("/acme/docs/doc-sheet");
     expect(mocks.createDoc).not.toHaveBeenCalled();
+  });
+
+  it("shows an explicit error and no document link when generating the confirmation sheet fails", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith("/knowledge-base/confirmation-sheets")) throw new Error("归档服务不可用");
+      return baseRequest(path, init);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.toolbarMore }));
+    fireEvent.click(screen.getByRole("menuitem", { name: RESEARCH_COPY.exportSheet }));
+    expect(await screen.findByText("归档服务不可用")).toBeTruthy();
+    expect(document.querySelector("[data-sheet-doc-link]")).toBeNull();
   });
 
   it("creates an open question from the conflict filter through the server write endpoint", async () => {
@@ -1124,12 +1149,12 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     const created = mocks.createDoc.mock.calls[0]![0] as { title: string; folderId: string; content: string };
-    expect(created.title).toBe("MAT-002 未命名素材");
+    expect(created.title).toBe("MAT-002 门店每周一补货");
     expect(created.folderId).toBe("f-materials");
     expect(created.content).toContain("- 素材类型：访谈纪要");
     expect(created.content).toContain("- 来源：随手记");
@@ -1156,7 +1181,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() =>
@@ -1219,7 +1244,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
 
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachRemove("访谈一.pdf") }));
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.attachRemove("现场照片.jpg") }));
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
@@ -1243,7 +1268,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(openButton.getAttribute("aria-expanded")).toBe("true");
     await waitFor(() => expect(document.activeElement).toBe(document.getElementById("research-drop-note")));
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
       target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
     });
@@ -1254,7 +1279,7 @@ describe("ResearchWorkbench material intake (drop box)", () => {
 
     fireEvent.click(openButton);
     const restored = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    expect((within(restored).getByRole("textbox") as HTMLTextAreaElement).value).toBe("门店每周一补货。");
+    expect((within(restored).getByLabelText(RESEARCH_COPY.dropNoteLabel) as HTMLTextAreaElement).value).toBe("门店每周一补货。");
     expect(within(restored).getByText("访谈一.pdf")).toBeTruthy();
   });
 
@@ -1300,7 +1325,7 @@ describe("ResearchWorkbench delivery panel readability", () => {
     openDeliverPanel();
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    const textarea = within(dropBox).getByRole("textbox") as HTMLTextAreaElement;
+    const textarea = within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel) as HTMLTextAreaElement;
     expect(textarea.getAttribute("placeholder")).toBe(RESEARCH_COPY.dropPlaceholder);
     expect(RESEARCH_COPY.dropPlaceholder.length).toBeLessThanOrEqual(16);
     expect(textarea.rows).toBe(3);
@@ -1325,10 +1350,10 @@ describe("ResearchWorkbench delivery panel readability", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
     expect(within(dropBox).getByRole("alert").textContent).toContain(RESEARCH_COPY.dropQuestionRequired);
 
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     expect(within(dropBox).queryByRole("alert")).toBeNull();
 
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "" } });
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
     expect(within(dropBox).getByRole("alert").textContent).toContain(RESEARCH_COPY.dropQuestionRequired);
 
@@ -1454,7 +1479,7 @@ describe("ResearchWorkbench rail width constraints", () => {
     expect(actions.className).toContain("flex-wrap");
     const submit = within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend });
     expect(submit.className).toContain("shrink-0");
-    const textarea = within(dropBox).getByRole("textbox");
+    const textarea = within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel);
     expect(textarea.className).toContain("min-w-0");
 
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
@@ -1871,7 +1896,7 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
     expect(dropBox).toBeTruthy();
 
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
       target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
     });
@@ -3058,6 +3083,9 @@ describe("ResearchWorkbench assistant structured answers", () => {
     fireEvent.click(citationAgain);
     const entryDrawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
     expect(entryDrawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    expect(entryDrawer.querySelector("[data-evidence-entry-content]")?.textContent).toContain("7 天内可退款");
+    expect(entryDrawer.querySelectorAll("[data-evidence-highlighted]")).toHaveLength(0);
+    expect(within(entryDrawer).getByText(RESEARCH_COPY.evidenceDrawerOpenedNote)).toBeTruthy();
   });
 
   it("shows the ungrounded notice and converts a suggested question into a pending OQ", async () => {
@@ -3408,7 +3436,7 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     expect(leftButton.getAttribute("aria-expanded")).toBe("true");
 
     const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(dropBox).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
       target: { files: [new File(["a"], "访谈一.pdf", { type: "application/pdf" })] },
     });
@@ -3975,7 +4003,7 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
       const doc = await baseCreate!(args as never);
       const match = /^(MAT-\d+)\s+(.*)$/.exec(args.title);
       const materialId = match?.[1] ?? "MAT-002";
-      const name = match?.[2] ?? "未命名素材";
+      const name = match?.[2] ?? "素材";
       const searchableText = args.content?.split("## 可检索文本\n\n")[1]?.split(/\n\n## |\n*$/)[0]?.trim() ?? "";
       const materialType = /- 素材类型：([^\n]+)/.exec(args.content ?? "")?.[1]?.trim() || "访谈纪要";
       const catalog = mocks.catalog as Record<string, unknown>;
@@ -4153,7 +4181,7 @@ describe("ResearchWorkbench material tree and composer intake (MULT-126)", () =>
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
     const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
-    expect(created.title).toBe("MAT-002 未命名素材");
+    expect(created.title).toBe("MAT-002 门店每周一补货");
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     expect(screen.queryByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeNull();
 
@@ -4250,7 +4278,7 @@ describe("ResearchWorkbench delivery overlay", () => {
         doc_title: args.title,
         revision: 1,
         material_id: match?.[1] ?? "MAT-002",
-        name: match?.[2] ?? "未命名素材",
+        name: match?.[2] ?? "素材",
         material_type: "访谈纪要",
         source: "随手记",
         collected_at: "2026-12-19",
@@ -4338,7 +4366,7 @@ describe("ResearchWorkbench delivery overlay", () => {
 
     fireEvent.click(document.querySelector("[data-top-deliver]")!);
     const form = await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
@@ -4383,7 +4411,7 @@ describe("ResearchWorkbench delivery overlay", () => {
 
     fireEvent.click(document.querySelector("[data-top-deliver]")!);
     const form = await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle });
-    fireEvent.change(within(form).getByRole("textbox"), { target: { value: "门店每周一补货。" } });
+    fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
     fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -4564,5 +4592,162 @@ describe("ResearchWorkbench stage-5 canvas noise and toolbar hierarchy (MULT-140
     await waitFor(() =>
       expect(within(center).queryByRole("menu", { name: RESEARCH_COPY.toolbarMoreLabel })).toBeNull(),
     );
+  });
+});
+
+describe("ResearchWorkbench evidence drawer consistency (MULT-141)", () => {
+  it("opens a card source anchor without a false highlight, shows entry content and dedupes the material name", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-source-anchor="BR-001"]') as HTMLElement);
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelector("[data-evidence-entry-content]")?.textContent).toContain("7 天内可退款");
+    expect(drawer.querySelector('[data-evidence-material="MAT-001"]')).toBeTruthy();
+    expect(drawer.querySelectorAll("[data-evidence-highlighted]")).toHaveLength(0);
+    expect(within(drawer).getByText(RESEARCH_COPY.evidenceDrawerOpenedNote)).toBeTruthy();
+    expect(drawer.textContent).not.toContain(RESEARCH_COPY.evidenceDrawerHighlightedNote);
+    expect(drawer.textContent?.match(/客户访谈/g) ?? []).toHaveLength(1);
+    expect(drawer.textContent).not.toContain("录音时间戳定位");
+  });
+
+  it("highlights and labels the hit only when entry content matches the source material text", async () => {
+    const fixture = catalogFixture();
+    const ruleCategory = (
+      fixture.knowledge as Array<{ key: string; entries: Array<Record<string, unknown>> }>
+    ).find((category) => category.key === "business_rule")!;
+    ruleCategory.entries[0]!.content = "客户希望支持导出";
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+
+    fireEvent.click(document.querySelector('[data-source-anchor="BR-001"]') as HTMLElement);
+    const drawer = await screen.findByRole("dialog", { name: RESEARCH_COPY.evidenceDrawerTitle });
+    expect(drawer.querySelectorAll("[data-evidence-highlighted]").length).toBeGreaterThanOrEqual(1);
+    expect(drawer.querySelector("[data-evidence-highlight]")?.textContent).toBe("客户希望支持导出");
+    expect(within(drawer).getByText(RESEARCH_COPY.evidenceDrawerHighlightedNote)).toBeTruthy();
+    expect(drawer.textContent).not.toContain(RESEARCH_COPY.evidenceDrawerOpenedNote);
+    expect(drawer.querySelector("[data-evidence-status]")?.getAttribute("data-evidence-status")).toBe(
+      "highlighted",
+    );
+  });
+});
+
+describe("ResearchWorkbench material naming and rename (MULT-141)", () => {
+  function pushCreatedMaterialIntoCatalog() {
+    const baseCreate = mocks.createDoc.getMockImplementation()!;
+    mocks.createDoc.mockImplementation(async (args: { title: string; content?: string; folderId?: string }) => {
+      const doc = await baseCreate(args as never);
+      const match = /^(MAT-\d+)\s+(.*)$/.exec(args.title);
+      const materialId = match?.[1] ?? "MAT-002";
+      const name = match?.[2] ?? "素材";
+      const searchableText = args.content?.split("## 可检索文本\n\n")[1]?.split(/\n\n## |\n*$/)[0]?.trim() ?? "";
+      (mocks.catalog!.materials as Record<string, unknown>[]).push({
+        doc_id: doc.id,
+        doc_title: args.title,
+        revision: 1,
+        material_id: materialId,
+        name,
+        material_type: "访谈纪要",
+        source: "随手记",
+        collected_at: "2026-12-18",
+        related_requirements: [],
+        status: "待处理",
+        searchable_text: searchableText,
+        attachments: [],
+        issues: [],
+      });
+      return doc;
+    });
+  }
+
+  it("accepts an optional title for pasted text and shows it in the material tree", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    pushCreatedMaterialIntoCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropTitleLabel), {
+      target: { value: "门店补货规则" },
+    });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.dropNoteLabel), {
+      target: { value: "门店每周一补货。" },
+    });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { title: string; content: string };
+    expect(created.title).toBe("MAT-002 门店补货规则");
+    expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
+    await waitFor(() =>
+      expect(document.querySelector('[data-material="MAT-002"]')?.textContent).toContain("门店补货规则"),
+    );
+    expect(document.querySelector('[data-material="MAT-002"]')?.textContent).not.toContain("未命名素材");
+  });
+
+  it("renames a legacy untitled material and syncs the list, source anchor and document title", async () => {
+    const fixture = catalogFixture();
+    const material = (fixture.materials as Array<Record<string, unknown>>)[0]!;
+    material.name = "未命名素材";
+    material.doc_title = "MAT-001 未命名素材";
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const treeMaterial = document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    expect(treeMaterial.textContent).not.toContain("未命名素材");
+    fireEvent.click(treeMaterial);
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    expect(detail.textContent).not.toContain("未命名素材");
+    expect(
+      (within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(false);
+
+    const baseUpdate = mocks.updateDoc.getMockImplementation()!;
+    mocks.updateDoc.mockImplementation(
+      async (args: { id: string; baseRevision: number; content?: string; title?: string }) => {
+        const result = await baseUpdate(args as never);
+        if (args.id === "doc-mat-1") {
+          material.name = "客户回访纪要";
+          material.doc_title = args.title ?? "MAT-001 客户回访纪要";
+        }
+        return result;
+      },
+    );
+
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialRename }));
+    fireEvent.change(within(detail).getByLabelText(RESEARCH_COPY.materialRenameLabel), {
+      target: { value: "客户回访纪要" },
+    });
+    fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialRenameSave }));
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]![0] as {
+      id: string;
+      baseRevision: number;
+      title: string;
+      content: string;
+      message: string;
+    };
+    expect(saved.id).toBe("doc-mat-1");
+    expect(saved.baseRevision).toBe(1);
+    expect(saved.title).toBe("MAT-001 客户回访纪要");
+    expect(saved.content).toContain("## 可检索文本");
+    expect(saved.message).toContain("重命名素材 MAT-001");
+
+    await waitFor(() =>
+      expect(document.querySelector('[data-material="MAT-001"]')?.textContent).toContain("客户回访纪要"),
+    );
+    await waitFor(() =>
+      expect(document.querySelector('[data-source-anchor="BR-001"]')?.textContent).toContain(
+        "来源: 客户回访纪要",
+      ),
+    );
+    expect(document.querySelector('[data-material="MAT-001"]')?.textContent).not.toContain("未命名素材");
+    expect(document.querySelector('[data-source-anchor="BR-001"]')?.textContent).not.toContain("未命名素材");
   });
 });
