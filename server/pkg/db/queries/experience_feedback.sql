@@ -104,6 +104,33 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
         )
     )
   )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
+  AND (
+    sqlc.narg(linked_issue_id)::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = sqlc.narg(linked_issue_id)::uuid
+       OR ef.additional_issue_ids @> ARRAY[sqlc.narg(linked_issue_id)::uuid])
+      AND (
+        sqlc.narg(visible_workspace_id)::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = sqlc.narg(linked_issue_id)::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
+    )
+  )
   AND (
     sqlc.narg(created_from)::timestamptz IS NULL
     OR ef.created_at >= sqlc.narg(created_from)::timestamptz
@@ -196,6 +223,33 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
         )
     )
   )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
+  AND (
+    sqlc.narg(linked_issue_id)::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = sqlc.narg(linked_issue_id)::uuid
+       OR ef.additional_issue_ids @> ARRAY[sqlc.narg(linked_issue_id)::uuid])
+      AND (
+        sqlc.narg(visible_workspace_id)::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = sqlc.narg(linked_issue_id)::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
+    )
+  )
   AND (
     sqlc.narg(created_from)::timestamptz IS NULL
     OR ef.created_at >= sqlc.narg(created_from)::timestamptz
@@ -276,6 +330,33 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
               AND p.visibility = 'workspace'
           )
         )
+    )
+  )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
+  AND (
+    sqlc.narg(linked_issue_id)::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = sqlc.narg(linked_issue_id)::uuid
+       OR ef.additional_issue_ids @> ARRAY[sqlc.narg(linked_issue_id)::uuid])
+      AND (
+        sqlc.narg(visible_workspace_id)::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = sqlc.narg(linked_issue_id)::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
     )
   )
   AND (

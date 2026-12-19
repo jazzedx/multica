@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -1123,5 +1124,87 @@ func TestExperienceFeedbackLinkedIssueStatusFilter(t *testing.T) {
 	// The linked-task status filter is independent from the feedback status.
 	if mixed := listIDs("statuses=pending&linked_issue_statuses=in_progress"); mixed[linkedDone.DisplayID] || !mixed[linkedOpen.DisplayID] {
 		t.Fatalf("statuses+linked_issue_statuses = %v, want only %s", mixed, linkedOpen.DisplayID)
+	}
+}
+
+// listFeedbackByLinkedIssue lists with linked_issue_id in both sort paths and
+// checks the count agrees with the rows each one returns.
+func listFeedbackByLinkedIssue(t *testing.T, wsID, actorID, issueID string) map[string]bool {
+	t.Helper()
+	var got map[string]bool
+	for _, sort := range []string{"created_at", "workflow"} {
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+wsID+"/experience-feedback?page_size=50&sort="+sort+"&linked_issue_id="+issueID, nil), actorID),
+			"id", wsID,
+		)
+		var resp struct {
+			Items []ExperienceFeedbackListItem `json:"items"`
+			Total int64                        `json:"total"`
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&resp)
+		if resp.Items == nil || resp.Total != int64(len(resp.Items)) {
+			t.Fatalf("linked_issue_id=%s (%s): total %d, items %+v", issueID, sort, resp.Total, resp.Items)
+		}
+		ids := map[string]bool{}
+		for _, item := range resp.Items {
+			ids[item.ID] = true
+		}
+		if got != nil && !maps.Equal(got, ids) {
+			t.Fatalf("linked_issue_id=%s: sorts disagree, %v vs %v", issueID, got, ids)
+		}
+		got = ids
+	}
+	return got
+}
+
+func TestExperienceFeedbackLinkedIssueIDFilter(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	target, other, unlinkedIssue := seedExperienceFeedbackIssue(t), seedExperienceFeedbackIssue(t), seedExperienceFeedbackIssue(t)
+	primary := createExperienceFeedbackForTest(t, "primary link to the target")
+	additional := createExperienceFeedbackForTest(t, "additional link to the target")
+	unrelated := createExperienceFeedbackForTest(t, "linked elsewhere")
+	transition := func(item ExperienceFeedbackListItem, action, issueID string) {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+item.DisplayID+"/transitions", map[string]any{
+				"action": action, "issue_id": issueID,
+			}), testUserID),
+			"id", testWorkspaceID, "ref", item.DisplayID,
+		)
+		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
+	}
+	transition(primary, "link_issue", target)
+	transition(additional, "link_issue", other)
+	transition(additional, "add_issue", target)
+	transition(unrelated, "link_issue", other)
+
+	if got := listFeedbackByLinkedIssue(t, testWorkspaceID, testUserID, target); len(got) != 2 || !got[primary.ID] || !got[additional.ID] {
+		t.Fatalf("linked_issue_id=target = %v, want the primary and the additional link", got)
+	}
+	if got := listFeedbackByLinkedIssue(t, testWorkspaceID, testUserID, unlinkedIssue); len(got) != 0 {
+		t.Fatalf("linked_issue_id=unlinked = %v, want none", got)
+	}
+	bad := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback?linked_issue_id=not-a-uuid", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	testutil.Call(t, testHandler.ListExperienceFeedback, bad).Want(http.StatusBadRequest)
+	if got := listFeedbackFrom(t, testWorkspaceID, testUserID, "linked_issue_id="); !hasFeedback(got, unrelated.ID) || !hasFeedback(got, primary.ID) {
+		t.Fatalf("empty linked_issue_id = %+v, want the filter ignored", got)
+	}
+
+	// Without a hub every member sees the feedback; one who cannot see the
+	// target's private project must not learn what links to it.
+	var project struct{ ID string }
+	createPrivateProjectAs(t, testUserID, "private-linked-filter-"+primary.ID).Want(http.StatusCreated).JSON(&project)
+	if _, err := testPool.Exec(t.Context(), "UPDATE issue SET project_id=$1 WHERE id=$2", project.ID, target); err != nil {
+		t.Fatal(err)
+	}
+	if got := listFeedbackByLinkedIssue(t, testWorkspaceID, testUserID, target); len(got) != 2 {
+		t.Fatalf("project member: linked_issue_id=target = %v, want both links", got)
+	}
+	outsider := seedExperienceFeedbackMember(t, "member")
+	if got := listFeedbackByLinkedIssue(t, testWorkspaceID, outsider, target); len(got) != 0 {
+		t.Fatalf("non-project member: linked_issue_id=private target = %v, want none", got)
 	}
 }

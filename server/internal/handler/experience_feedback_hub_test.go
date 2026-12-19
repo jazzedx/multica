@@ -769,3 +769,67 @@ func TestExperienceFeedbackSummaryPollsOutsideTheHub(t *testing.T) {
 		t.Fatalf("hub summary: poll = true, want event-driven refresh only")
 	}
 }
+
+// A viewer outside the hub sees only their workspace's feedback; the
+// linked_issue_id filter must not tell them it links to a private issue.
+func TestExperienceFeedbackHubLinkedIssueIDFilterPrivacy(t *testing.T) {
+	ctx := context.Background()
+	hubID := setupExperienceFeedbackHub(t)
+	hubMember := seedMemberInWorkspace(t, hubID, "member")
+	hubOutsider := seedMemberInWorkspace(t, hubID, "member")
+	sourceMember := seedMemberInWorkspace(t, testWorkspaceID, "member")
+	created := createHubFeedbackFrom(t, testWorkspaceID, sourceMember, "Linked to a hub task")
+
+	var issueID, projectID string
+	if err := testPool.QueryRow(ctx, `
+		INSERT INTO issue (workspace_id, title, status, priority, creator_type, creator_id, number)
+		VALUES ($1, 'hub link fixture', 'todo', 'medium', 'member', $2, 1)
+		RETURNING id::text`, hubID, hubMember).Scan(&issueID); err != nil {
+		t.Fatalf("seed hub issue: %v", err)
+	}
+	if err := testPool.QueryRow(ctx,
+		`INSERT INTO project (workspace_id, title) VALUES ($1, 'hub linked filter') RETURNING id::text`, hubID,
+	).Scan(&projectID); err != nil {
+		t.Fatalf("seed hub project: %v", err)
+	}
+	t.Cleanup(func() {
+		bg := context.Background()
+		_, _ = testPool.Exec(bg, `DELETE FROM issue WHERE id = $1`, issueID)
+		_, _ = testPool.Exec(bg, `DELETE FROM project_member WHERE project_id = $1`, projectID)
+		_, _ = testPool.Exec(bg, `DELETE FROM project WHERE id = $1`, projectID)
+	})
+	if _, err := testPool.Exec(ctx, `UPDATE experience_feedback SET linked_issue_id = $1 WHERE id = $2`, issueID, created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	// A workspace-visible task: everyone who sees the feedback may filter by it.
+	for _, viewer := range []struct{ ws, user string }{{hubID, hubMember}, {testWorkspaceID, sourceMember}} {
+		if got := listFeedbackByLinkedIssue(t, viewer.ws, viewer.user, issueID); !got[created.ID] {
+			t.Fatalf("%s: public link = %v, want the feedback", viewer.user, got)
+		}
+	}
+
+	// Private project with only hubMember in it.
+	if _, err := testPool.Exec(ctx, `UPDATE project SET visibility = 'private' WHERE id = $1`, projectID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, `INSERT INTO project_member (workspace_id, project_id, user_id, added_by) VALUES ($1, $2, $3, $3)`, hubID, projectID, hubMember); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := testPool.Exec(ctx, `UPDATE issue SET project_id = $1 WHERE id = $2`, projectID, issueID); err != nil {
+		t.Fatal(err)
+	}
+	if got := listFeedbackByLinkedIssue(t, hubID, hubMember, issueID); !got[created.ID] {
+		t.Fatalf("hub member in the project: private link = %v, want the feedback", got)
+	}
+	if got := listFeedbackByLinkedIssue(t, testWorkspaceID, sourceMember, issueID); len(got) != 0 {
+		t.Fatalf("non-hub viewer: private link = %v, want none", got)
+	}
+	if got := listFeedbackByLinkedIssue(t, hubID, hubOutsider, issueID); len(got) != 0 {
+		t.Fatalf("hub member outside the project: private link = %v, want none", got)
+	}
+	// The feedback itself stays visible to the non-hub viewer.
+	if !hasFeedback(listFeedbackFrom(t, testWorkspaceID, sourceMember, ""), created.ID) {
+		t.Fatal("non-hub viewer lost the feedback itself")
+	}
+}

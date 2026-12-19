@@ -228,8 +228,11 @@ type experienceFeedbackFilter struct {
 	// linked task currently has one of these issue status keys. It is the
 	// 关联任务号 column filter; it never contributes to the other filters.
 	LinkedIssueStatuses []string
-	CreatedFrom         pgtype.Timestamptz
-	CreatedTo           pgtype.Timestamptz
+	// LinkedIssueID narrows to feedback linked to one task, primary or
+	// additional; the issue page uses it to show the feedback it serves.
+	LinkedIssueID pgtype.UUID
+	CreatedFrom   pgtype.Timestamptz
+	CreatedTo     pgtype.Timestamptz
 	// SourceWorkspaceID narrows to one submitting workspace; only hub
 	// members may set it, everyone else has it ignored.
 	SourceWorkspaceID pgtype.UUID
@@ -669,9 +672,37 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusForbidden, "forbidden")
 		return
 	}
+	if raw := strings.TrimSpace(r.URL.Query().Get("linked_issue_id")); raw != "" {
+		id, ok := parseUUIDOrBadRequest(w, raw, "linked_issue_id")
+		if !ok {
+			return
+		}
+		filters.LinkedIssueID = id
+	}
 	if !acc.seesHub() {
 		filters.VisibleWorkspaceID = wsUUID
 		filters.VisibleUserID = parseUUID(viewerUserID)
+	}
+	// The query hides every private-project issue from viewers outside the
+	// hub. A hub viewer must still not learn which feedback serves an issue
+	// in a private project they cannot see, so an invisible or unknown issue
+	// matches nothing.
+	linkedIssueHidden := false
+	if filters.LinkedIssueID.Valid && acc.seesHub() {
+		hidden, err := h.hiddenProjects(r, uuidToString(acc.storageWS))
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list feedback")
+			return
+		}
+		issues, err := h.Queries.ListFeedbackLinkedIssues(r.Context(), db.ListFeedbackLinkedIssuesParams{
+			WorkspaceID: acc.storageWS,
+			Ids:         []pgtype.UUID{filters.LinkedIssueID},
+		})
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to list feedback")
+			return
+		}
+		linkedIssueHidden = len(issues) == 0 || !hidden.CanSeeProject(issues[0].ProjectID)
 	}
 	page := queryIntDefault(r, "page", 1)
 	pageSize := queryIntDefault(r, "page_size", 20)
@@ -689,6 +720,15 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 	offset := (page - 1) * pageSize
 	searchQuery, searchIn := experienceFeedbackSearch(r)
 	sortField, sortDir, workflowSort := experienceFeedbackListSort(r)
+	if linkedIssueHidden {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":     []ExperienceFeedbackListItem{},
+			"total":     0,
+			"page":      page,
+			"page_size": pageSize,
+		})
+		return
+	}
 
 	countParams := db.CountExperienceFeedbackParams{
 		WorkspaceID:         acc.storageWS,
@@ -700,6 +740,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 		IncludeUnassigned:   filters.IncludeUnassigned,
 		StatusIn:            filters.StatusIn,
 		LinkedIssueStatuses: filters.LinkedIssueStatuses,
+		LinkedIssueID:       filters.LinkedIssueID,
 		CreatedFrom:         filters.CreatedFrom,
 		CreatedTo:           filters.CreatedTo,
 		SourceWorkspaceID:   filters.SourceWorkspaceID,
@@ -725,6 +766,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			IncludeUnassigned:   filters.IncludeUnassigned,
 			StatusIn:            filters.StatusIn,
 			LinkedIssueStatuses: filters.LinkedIssueStatuses,
+			LinkedIssueID:       filters.LinkedIssueID,
 			CreatedFrom:         filters.CreatedFrom,
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,
@@ -746,6 +788,7 @@ func (h *Handler) ListExperienceFeedback(w http.ResponseWriter, r *http.Request)
 			IncludeUnassigned:   filters.IncludeUnassigned,
 			StatusIn:            filters.StatusIn,
 			LinkedIssueStatuses: filters.LinkedIssueStatuses,
+			LinkedIssueID:       filters.LinkedIssueID,
 			CreatedFrom:         filters.CreatedFrom,
 			CreatedTo:           filters.CreatedTo,
 			SourceWorkspaceID:   filters.SourceWorkspaceID,

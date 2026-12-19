@@ -67,18 +67,45 @@ WHERE ef.workspace_id = $1
         )
     )
   )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
   AND (
-    $13::timestamptz IS NULL
-    OR ef.created_at >= $13::timestamptz
+    $13::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = $13::uuid
+       OR ef.additional_issue_ids @> ARRAY[$13::uuid])
+      AND (
+        $5::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = $13::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
+    )
   )
   AND (
     $14::timestamptz IS NULL
-    OR ef.created_at < $14::timestamptz
+    OR ef.created_at >= $14::timestamptz
   )
   AND (
-    $15::text IS NULL
-    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
-    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
+    $15::timestamptz IS NULL
+    OR ef.created_at < $15::timestamptz
+  )
+  AND (
+    $16::text IS NULL
+    OR ($17::text IN ('title', 'all') AND ef.title ILIKE $16)
+    OR ($17::text IN ('body', 'all') AND ef.body ILIKE $16)
   )
 `
 
@@ -95,6 +122,7 @@ type CountExperienceFeedbackParams struct {
 	IncludeUnassigned   bool               `json:"include_unassigned"`
 	StatusIn            []string           `json:"status_in"`
 	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	LinkedIssueID       pgtype.UUID        `json:"linked_issue_id"`
 	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
 	CreatedTo           pgtype.Timestamptz `json:"created_to"`
 	SearchQuery         pgtype.Text        `json:"search_query"`
@@ -115,6 +143,7 @@ func (q *Queries) CountExperienceFeedback(ctx context.Context, arg CountExperien
 		arg.IncludeUnassigned,
 		arg.StatusIn,
 		arg.LinkedIssueStatuses,
+		arg.LinkedIssueID,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,
@@ -611,41 +640,68 @@ WHERE ef.workspace_id = $1
         )
     )
   )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
   AND (
-    $13::timestamptz IS NULL
-    OR ef.created_at >= $13::timestamptz
+    $13::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = $13::uuid
+       OR ef.additional_issue_ids @> ARRAY[$13::uuid])
+      AND (
+        $5::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = $13::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
+    )
   )
   AND (
     $14::timestamptz IS NULL
-    OR ef.created_at < $14::timestamptz
+    OR ef.created_at >= $14::timestamptz
   )
   AND (
-    $15::text IS NULL
-    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
-    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
+    $15::timestamptz IS NULL
+    OR ef.created_at < $15::timestamptz
+  )
+  AND (
+    $16::text IS NULL
+    OR ($17::text IN ('title', 'all') AND ef.title ILIKE $16)
+    OR ($17::text IN ('body', 'all') AND ef.body ILIKE $16)
   )
 ORDER BY
-  CASE WHEN $17::text = 'display_id' AND $18::text = 'asc'
+  CASE WHEN $18::text = 'display_id' AND $19::text = 'asc'
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END ASC NULLS LAST,
-  CASE WHEN $17::text = 'display_id' AND $18::text = 'desc'
+  CASE WHEN $18::text = 'display_id' AND $19::text = 'desc'
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $17::text = 'type_key' AND $18::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
-  CASE WHEN $17::text = 'type_key' AND $18::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
-  CASE WHEN $17::text = 'title' AND $18::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
-  CASE WHEN $17::text = 'title' AND $18::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
-  CASE WHEN $17::text = 'status' AND $18::text = 'asc' THEN
+  CASE WHEN $18::text = 'type_key' AND $19::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
+  CASE WHEN $18::text = 'type_key' AND $19::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
+  CASE WHEN $18::text = 'title' AND $19::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
+  CASE WHEN $18::text = 'title' AND $19::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
+  CASE WHEN $18::text = 'status' AND $19::text = 'asc' THEN
     CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END ASC NULLS LAST,
-  CASE WHEN $17::text = 'status' AND $18::text = 'desc' THEN
+  CASE WHEN $18::text = 'status' AND $19::text = 'desc' THEN
     CASE ef.status WHEN 'pending' THEN 1 WHEN 'accepted' THEN 2 WHEN 'in_progress' THEN 3 WHEN 'awaiting_verification' THEN 4 WHEN 'closed' THEN 5 WHEN 'declined' THEN 6 ELSE 99 END
   END DESC NULLS LAST,
-  CASE WHEN $17::text = 'created_at' AND $18::text = 'asc' THEN ef.created_at END ASC NULLS LAST,
-  CASE WHEN $17::text = 'created_at' AND $18::text = 'desc' THEN ef.created_at END DESC NULLS LAST,
-  CASE WHEN $17::text = 'updated_at' AND $18::text = 'asc' THEN ef.updated_at END ASC NULLS LAST,
-  CASE WHEN $17::text = 'updated_at' AND $18::text = 'desc' THEN ef.updated_at END DESC NULLS LAST,
+  CASE WHEN $18::text = 'created_at' AND $19::text = 'asc' THEN ef.created_at END ASC NULLS LAST,
+  CASE WHEN $18::text = 'created_at' AND $19::text = 'desc' THEN ef.created_at END DESC NULLS LAST,
+  CASE WHEN $18::text = 'updated_at' AND $19::text = 'asc' THEN ef.updated_at END ASC NULLS LAST,
+  CASE WHEN $18::text = 'updated_at' AND $19::text = 'desc' THEN ef.updated_at END DESC NULLS LAST,
   ef.created_at DESC,
   ef.id DESC
-LIMIT $20 OFFSET $19
+LIMIT $21 OFFSET $20
 `
 
 type ListExperienceFeedbackParams struct {
@@ -661,6 +717,7 @@ type ListExperienceFeedbackParams struct {
 	IncludeUnassigned   bool               `json:"include_unassigned"`
 	StatusIn            []string           `json:"status_in"`
 	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	LinkedIssueID       pgtype.UUID        `json:"linked_issue_id"`
 	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
 	CreatedTo           pgtype.Timestamptz `json:"created_to"`
 	SearchQuery         pgtype.Text        `json:"search_query"`
@@ -685,6 +742,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 		arg.IncludeUnassigned,
 		arg.StatusIn,
 		arg.LinkedIssueStatuses,
+		arg.LinkedIssueID,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,
@@ -964,18 +1022,45 @@ WHERE ef.workspace_id = $1
         )
     )
   )
+  -- One linked task, primary or additional: the issue page's feedback row.
+  -- Like the linked-status filter, a non-hub viewer cannot probe an issue
+  -- in a private project through it.
   AND (
-    $13::timestamptz IS NULL
-    OR ef.created_at >= $13::timestamptz
+    $13::uuid IS NULL
+    OR (
+      (ef.linked_issue_id = $13::uuid
+       OR ef.additional_issue_ids @> ARRAY[$13::uuid])
+      AND (
+        $5::uuid IS NULL
+        OR EXISTS (
+          SELECT 1 FROM issue i
+          WHERE i.id = $13::uuid
+            AND i.workspace_id = ef.workspace_id
+            AND (
+              i.project_id IS NULL
+              OR EXISTS (
+                SELECT 1 FROM project p
+                WHERE p.id = i.project_id
+                  AND p.workspace_id = i.workspace_id
+                  AND p.visibility = 'workspace'
+              )
+            )
+        )
+      )
+    )
   )
   AND (
     $14::timestamptz IS NULL
-    OR ef.created_at < $14::timestamptz
+    OR ef.created_at >= $14::timestamptz
   )
   AND (
-    $15::text IS NULL
-    OR ($16::text IN ('title', 'all') AND ef.title ILIKE $15)
-    OR ($16::text IN ('body', 'all') AND ef.body ILIKE $15)
+    $15::timestamptz IS NULL
+    OR ef.created_at < $15::timestamptz
+  )
+  AND (
+    $16::text IS NULL
+    OR ($17::text IN ('title', 'all') AND ef.title ILIKE $16)
+    OR ($17::text IN ('body', 'all') AND ef.body ILIKE $16)
   )
 ORDER BY
   CASE ef.status
@@ -988,7 +1073,7 @@ ORDER BY
     ELSE 99
   END,
   ef.updated_at DESC
-LIMIT $18 OFFSET $17
+LIMIT $19 OFFSET $18
 `
 
 type ListExperienceFeedbackWorkflowOrderParams struct {
@@ -1004,6 +1089,7 @@ type ListExperienceFeedbackWorkflowOrderParams struct {
 	IncludeUnassigned   bool               `json:"include_unassigned"`
 	StatusIn            []string           `json:"status_in"`
 	LinkedIssueStatuses []string           `json:"linked_issue_statuses"`
+	LinkedIssueID       pgtype.UUID        `json:"linked_issue_id"`
 	CreatedFrom         pgtype.Timestamptz `json:"created_from"`
 	CreatedTo           pgtype.Timestamptz `json:"created_to"`
 	SearchQuery         pgtype.Text        `json:"search_query"`
@@ -1026,6 +1112,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 		arg.IncludeUnassigned,
 		arg.StatusIn,
 		arg.LinkedIssueStatuses,
+		arg.LinkedIssueID,
 		arg.CreatedFrom,
 		arg.CreatedTo,
 		arg.SearchQuery,
