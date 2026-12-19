@@ -165,6 +165,20 @@ interface ArbitrateInput {
   entry?: KnowledgeEntryDraft;
 }
 
+export type ResearchAgentIntent = "auto" | "extract_drafts" | "gap_questions";
+export type ResearchAgentTimeouts = Partial<Record<ResearchAgentIntent, number>>;
+
+/**
+ * Client-side timeout budget per assistant intent. It is intentionally longer
+ * than the server's proxy-safe budget so a structured server timeout or an
+ * upstream failure arrives first, while a hung connection still ends.
+ */
+export const RESEARCH_AGENT_REQUEST_TIMEOUTS: Record<ResearchAgentIntent, number> = {
+  auto: 60_000,
+  extract_drafts: 90_000,
+  gap_questions: 90_000,
+};
+
 function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
   return {
     id: entry.id,
@@ -233,6 +247,12 @@ function gapQuestionKey(question: GapQuestion): string {
 function errorText(error: unknown): string {
   if (error instanceof Error && error.message) return error.message;
   return String(error);
+}
+
+function abortError(): Error {
+  const error = new Error("Aborted");
+  error.name = "AbortError";
+  return error;
 }
 
 function oversizedFileName(files: File[]): string | null {
@@ -370,6 +390,7 @@ export interface ResearchWorkbenchProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  agentTimeouts?: ResearchAgentTimeouts;
 }
 
 export function ResearchWorkbench({
@@ -384,6 +405,7 @@ export function ResearchWorkbench({
   onSelectRequirement,
   onChanged,
   onOpenWorkbench,
+  agentTimeouts,
 }: ResearchWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
@@ -658,8 +680,18 @@ export function ResearchWorkbench({
     draftBusyRef.current = true;
     setDraftBusyMaterialId(materialId);
     setNotice(RESEARCH_COPY.draftGeneratingNotice(materialId));
+    const controller = new AbortController();
+    let timedOut = false;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, agentTimeouts?.extract_drafts ?? RESEARCH_AGENT_REQUEST_TIMEOUTS.extract_drafts);
     try {
-      const result = await extractKnowledgeDrafts({ projectId: project.id, materialIds: [materialId] });
+      const result = await extractKnowledgeDrafts({
+        projectId: project.id,
+        materialIds: [materialId],
+        signal: controller.signal,
+      });
       if (!result.available) {
         setNotice(`${RESEARCH_COPY.draftUnavailable}${result.reason}`);
         return;
@@ -721,8 +753,13 @@ export function ResearchWorkbench({
       }
       setNotice(RESEARCH_COPY.draftSaved(written, materialId));
     } catch (error) {
-      setNotice(`${RESEARCH_COPY.draftFailed}${errorText(error)}`);
+      setNotice(
+        timedOut
+          ? RESEARCH_COPY.agentTimeout
+          : `${RESEARCH_COPY.draftFailed}${errorText(error)}`,
+      );
     } finally {
+      clearTimeout(timer);
       draftBusyRef.current = false;
       setDraftBusyMaterialId(null);
     }
@@ -1346,6 +1383,7 @@ export function ResearchWorkbench({
             onLocateEntry={locateEntry}
             evidenceTarget={evidenceTarget}
             onCloseEvidence={() => setEvidenceTarget(null)}
+            agentTimeouts={agentTimeouts}
           />
         </div>,
       )}
@@ -2722,6 +2760,7 @@ interface EvidencePanelProps {
   onLocateEntry: (entryId: string) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
+  agentTimeouts?: ResearchAgentTimeouts;
 }
 
 function EvidencePanel({
@@ -2742,6 +2781,7 @@ function EvidencePanel({
   onLocateEntry,
   evidenceTarget,
   onCloseEvidence,
+  agentTimeouts,
 }: EvidencePanelProps) {
   const entryDocId = selectedRow
     ? selectedRow.category.documents.find((doc) => selectedRow.entry.sourceDocIds.includes(doc.id))?.id ??
@@ -2804,6 +2844,7 @@ function EvidencePanel({
         pendingDrafts={pendingDrafts}
         setPendingDrafts={setPendingDrafts}
         onLocateEntry={onLocateEntry}
+        agentTimeouts={agentTimeouts}
       />
       {evidenceTarget ? (
         <EvidenceDrawer
@@ -3119,7 +3160,7 @@ function EvidencePreview({
 // Unified Agent conversation panel
 // ---------------------------------------------------------------------------
 
-type ChatIntent = "auto" | "extract_drafts" | "gap_questions";
+type ChatIntent = ResearchAgentIntent;
 
 interface ChatRequestSpec {
   intent: ChatIntent;
@@ -3164,6 +3205,7 @@ function AssistantPanel({
   pendingDrafts,
   setPendingDrafts,
   onLocateEntry,
+  agentTimeouts,
 }: {
   wsId: string;
   projectId: string;
@@ -3184,6 +3226,7 @@ function AssistantPanel({
   pendingDrafts: DraftKnowledgeEntry[];
   setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
   onLocateEntry: (entryId: string) => void;
+  agentTimeouts?: ResearchAgentTimeouts;
 }) {
   const queryClient = useQueryClient();
   const createDoc = useCreateDoc();
@@ -3232,6 +3275,12 @@ function AssistantPanel({
   const [suggestedNotice, setSuggestedNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
+  const activeRequestRef = useRef<{
+    controller: AbortController;
+    turnId: string;
+    canceled: boolean;
+    timedOut: boolean;
+  } | null>(null);
   const idSeqRef = useRef(0);
   const pendingDraftsRef = useRef<DraftKnowledgeEntry[]>(pendingDrafts);
   useEffect(() => {
@@ -3243,6 +3292,16 @@ function AssistantPanel({
     if (!conversation) return;
     conversation.scrollTop = conversation.scrollHeight;
   }, [turns, draftCount, draftNotice, gapNotice, traceError]);
+
+  useEffect(() => {
+    return () => {
+      const active = activeRequestRef.current;
+      if (!active) return;
+      active.canceled = true;
+      active.controller.abort();
+      activeRequestRef.current = null;
+    };
+  }, []);
 
   const nextId = (prefix: string) => `${prefix}-${++idSeqRef.current}`;
 
@@ -3313,7 +3372,10 @@ function AssistantPanel({
     return { scope: "global", entryId: contextRef };
   };
 
-  const callWorkbench = async (spec: ChatRequestSpec): Promise<WorkbenchAssistantReply> => {
+  const callWorkbench = async (
+    spec: ChatRequestSpec,
+    signal?: AbortSignal,
+  ): Promise<WorkbenchAssistantReply> => {
     const materialIds = spec.context.materialIds ?? [];
     if (
       (spec.intent === "extract_drafts" || spec.intent === "gap_questions") &&
@@ -3325,6 +3387,7 @@ function AssistantPanel({
       let anyAvailable = false;
       let reason = "";
       for (const chunk of chunks) {
+        if (signal?.aborted) throw abortError();
         const reply = await askWorkbenchAssistant({
           projectId,
           intent: spec.intent,
@@ -3334,6 +3397,7 @@ function AssistantPanel({
             materialIds: chunk,
             entryId: spec.context.entryId,
           },
+          signal,
         });
         if (!reply.available) {
           reason = reply.reason;
@@ -3381,6 +3445,7 @@ function AssistantPanel({
       intent: spec.intent,
       message: spec.message,
       context: spec.context,
+      signal,
     });
   };
 
@@ -3439,8 +3504,23 @@ function AssistantPanel({
     setSending(true);
     setError(null);
     setTraceError(null);
+    const controller = new AbortController();
+    const requestState = { controller, turnId, canceled: false, timedOut: false };
+    activeRequestRef.current = requestState;
+    const timeoutMs = agentTimeouts?.[spec.intent] ?? RESEARCH_AGENT_REQUEST_TIMEOUTS[spec.intent];
+    const timer = setTimeout(() => {
+      requestState.timedOut = true;
+      controller.abort();
+    }, timeoutMs);
     try {
-      const reply = await callWorkbench(spec);
+      const reply = await callWorkbench(spec, controller.signal);
+      if (requestState.canceled) return;
+      if (requestState.timedOut) {
+        replaceTurn(turnId, [
+          { id: turnId, role: "agent", kind: "error", text: RESEARCH_COPY.agentTimeout, spec },
+        ]);
+        return;
+      }
       if (!reply.available) {
         const unavailableText = `${RESEARCH_COPY.agentUnavailable}${reply.reason}`;
         replaceTurn(turnId, [
@@ -3560,18 +3640,46 @@ function AssistantPanel({
         setTraceError(RESEARCH_COPY.assistantTraceUnavailable);
       }
     } catch (failure) {
+      if (requestState.canceled) return;
       replaceTurn(turnId, [
         {
           id: turnId,
           role: "agent",
           kind: "error",
-          text: `${RESEARCH_COPY.agentRequestFailed}${errorText(failure)}`,
+          text: requestState.timedOut
+            ? RESEARCH_COPY.agentTimeout
+            : `${RESEARCH_COPY.agentRequestFailed}${errorText(failure)}`,
           spec,
         },
       ]);
     } finally {
-      setSending(false);
+      clearTimeout(timer);
+      if (activeRequestRef.current === requestState) {
+        activeRequestRef.current = null;
+        setSending(false);
+      }
     }
+  };
+
+  const cancelActiveRequest = () => {
+    const active = activeRequestRef.current;
+    if (!active) return;
+    active.canceled = true;
+    activeRequestRef.current = null;
+    active.controller.abort();
+    replaceTurn(active.turnId, [
+      {
+        id: active.turnId,
+        role: "agent",
+        kind: "notice",
+        text: RESEARCH_COPY.agentCanceled,
+      },
+    ]);
+    setSending(false);
+  };
+
+  const dismissTurn = (turnId: string) => {
+    replaceTurn(turnId, []);
   };
 
   const addComposerFiles = (incoming: File[]) => {
@@ -4895,8 +5003,18 @@ function AssistantPanel({
     if (turn.kind === "loading") {
       return (
         <div key={turn.id} data-agent-loading role="status" className="flex items-center gap-2 rounded-lg border bg-muted/20 px-2.5 py-2 text-caption text-muted-foreground">
-          <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          {turn.text}
+          <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{turn.text}</span>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-agent-cancel
+            disabled={!sending}
+            onClick={cancelActiveRequest}
+          >
+            {RESEARCH_COPY.agentCancel}
+          </Button>
         </div>
       );
     }
@@ -4904,16 +5022,27 @@ function AssistantPanel({
       return (
         <div key={turn.id} data-agent-error role="alert" className="grid gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive">
           <ErrorLine>{turn.text}</ErrorLine>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            data-agent-retry
-            disabled={sending}
-            onClick={() => void executeRequest(turn.spec, { replaceTurnId: turn.id })}
-          >
-            {RESEARCH_COPY.agentRetry}
-          </Button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-agent-retry
+              disabled={sending}
+              onClick={() => void executeRequest(turn.spec, { replaceTurnId: turn.id })}
+            >
+              {RESEARCH_COPY.agentRetry}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-agent-cancel
+              onClick={() => dismissTurn(turn.id)}
+            >
+              {RESEARCH_COPY.agentCancel}
+            </Button>
+          </div>
         </div>
       );
     }

@@ -692,10 +692,10 @@ describe("ResearchWorkbench material verification and intake", () => {
     fireEvent.click(within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }));
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ projectId: "p1", materialId: "MAT-001" }),
-      }),
+      })),
     );
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(2));
 
@@ -1161,10 +1161,10 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     expect(created.content).toContain("## 可检索文本\n\n门店每周一补货。");
     expect(await screen.findByText("已归档 MAT-002，画布已刷新。")).toBeTruthy();
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ projectId: "p1", materialId: "MAT-002" }),
-      }),
+      })),
     );
     expect(await screen.findByText(RESEARCH_COPY.draftEmpty)).toBeTruthy();
   });
@@ -1185,10 +1185,10 @@ describe("ResearchWorkbench material intake (drop box)", () => {
     fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/knowledge-drafts", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({ projectId: "p1", materialId: "MAT-002" }),
-      }),
+      })),
     );
     await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
     const saved = mocks.knowledgeWrites[0]!;
@@ -1598,7 +1598,7 @@ describe("ResearchWorkbench assistant", () => {
     fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -1611,7 +1611,7 @@ describe("ResearchWorkbench assistant", () => {
             entryId: "MAT-001",
           },
         }),
-      }),
+      })),
     );
     await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
     const [docId, comment] = mocks.createDocComment.mock.calls[0]! as [
@@ -1982,7 +1982,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
     fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -1990,7 +1990,7 @@ describe("ResearchWorkbench visibility guardrails", () => {
           message: "项目里有哪些待确认问题？",
           context: { scope: "global", entryId: "00 项目知识索引" },
         }),
-      }),
+      })),
     );
     await waitFor(() => expect(mocks.createDocComment).toHaveBeenCalledTimes(1));
     const [docId, comment] = mocks.createDocComment.mock.calls[0]! as [
@@ -2147,7 +2147,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     clickChip(panel, "extract_selected");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -2160,7 +2160,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
             entryId: "MAT-001",
           },
         }),
-      }),
+      })),
     );
     const draftCard = await waitFor(() => {
       const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
@@ -2229,7 +2229,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     clickChip(panel, "extract_selected");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -2241,7 +2241,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
             entryId: "00 项目知识索引",
           },
         }),
-      }),
+      })),
     );
     const draftCard = await waitFor(() => {
       const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
@@ -2433,7 +2433,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     clickChip(panel, "extract_unextracted");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -2445,7 +2445,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
             entryId: "00 项目知识索引",
           },
         }),
-      }),
+      })),
     );
     const emptyCard = await waitFor(() => {
       const node = panel.querySelector('[data-agent-card="drafts"]') as HTMLElement | null;
@@ -2785,7 +2785,7 @@ describe("ResearchWorkbench assistant gap questions", () => {
     clickChip(panel, "gap_scan");
 
     await waitFor(() =>
-      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", {
+      expect(mocks.request).toHaveBeenCalledWith("/api/workbench/assistant", expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
           projectId: "p1",
@@ -2793,7 +2793,7 @@ describe("ResearchWorkbench assistant gap questions", () => {
           message: RESEARCH_COPY.chipGapScan,
           context: { scope: "global", entryId: "00 项目知识索引" },
         }),
-      }),
+      })),
     );
     const gapCard = await waitFor(() => {
       const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
@@ -3305,6 +3305,157 @@ describe("ResearchWorkbench assistant structured answers", () => {
     expect(panel.textContent).toContain(RESEARCH_COPY.draftCardTitle(1));
     expect(panel.textContent).toContain(RESEARCH_COPY.gapCardTitle(1));
     expect(attempts).toBe(2);
+  });
+
+  it("times out a slow agent request, shows a retryable failure and succeeds on retry", async () => {
+    mocks.gapReply = {
+      available: true,
+      questions: [
+        {
+          title: "超时后重试的缺口？",
+          content: "补充",
+          gapType: "missing_rule",
+          reason: "原因",
+          sources: ["MAT-001"],
+          priority: "medium",
+          existingOqId: null,
+          updateable: false,
+        },
+      ],
+    };
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let attempts = 0;
+    let aborted = false;
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
+        if (path === "/api/workbench/assistant") {
+          attempts += 1;
+          if (attempts === 1) {
+            return new Promise((_, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                aborted = true;
+                reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+              });
+            });
+          }
+        }
+        return baseRequest(path, init);
+      },
+    );
+
+    renderWorkbench({ agentTimeouts: { gap_questions: 20 } });
+    await waitForCatalog();
+    const panel = openPanel();
+    fireEvent.click(panel.querySelector('[data-agent-chip="gap_scan"]') as HTMLElement);
+    expect(panel.querySelector("[data-agent-loading]")).toBeTruthy();
+
+    const errorNode = await waitFor(() => {
+      const node = panel.querySelector("[data-agent-error]") as HTMLElement | null;
+      if (!node) throw new Error("failure card missing");
+      return node;
+    });
+    expect(errorNode.textContent).toContain(RESEARCH_COPY.agentTimeout);
+    expect(errorNode.querySelector("[data-agent-retry]")).toBeTruthy();
+    expect(errorNode.querySelector("[data-agent-cancel]")).toBeTruthy();
+    expect(panel.querySelector("[data-agent-loading]")).toBeNull();
+    expect(aborted).toBe(true);
+    expect((panel.querySelector('[data-agent-chip="gap_scan"]') as HTMLButtonElement).disabled).toBe(false);
+
+    fireEvent.click(errorNode.querySelector("[data-agent-retry]") as HTMLButtonElement);
+    const gapCard = await waitFor(() => {
+      const node = panel.querySelector('[data-agent-card="gaps"]') as HTMLElement | null;
+      if (!node) throw new Error("gap card missing after retry");
+      return node;
+    });
+    expect(gapCard.textContent).toContain("超时后重试的缺口？");
+    expect(panel.querySelectorAll("[data-agent-error]").length).toBe(0);
+    expect(attempts).toBe(2);
+  });
+
+  it("cancels an in-flight agent request and allows sending again", async () => {
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let attempts = 0;
+    let aborted = false;
+    mocks.request.mockImplementation(
+      (path: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
+        if (path === "/api/workbench/assistant") {
+          attempts += 1;
+          if (attempts === 1) {
+            return new Promise((_, reject) => {
+              init?.signal?.addEventListener("abort", () => {
+                aborted = true;
+                reject(Object.assign(new Error("Aborted"), { name: "AbortError" }));
+              });
+            });
+          }
+        }
+        return baseRequest(path, init);
+      },
+    );
+
+    renderWorkbench({ agentTimeouts: { auto: 5_000 } });
+    await waitForCatalog();
+    const panel = openPanel();
+    ask(panel, "这个素材说了什么？");
+    await waitFor(() => expect(panel.querySelector("[data-agent-loading]")).toBeTruthy());
+    const cancel = panel.querySelector("[data-agent-cancel]") as HTMLButtonElement;
+    expect(cancel).toBeTruthy();
+    fireEvent.click(cancel);
+
+    await waitFor(() => expect(panel.querySelector("[data-agent-loading]")).toBeNull());
+    expect(aborted).toBe(true);
+    expect(panel.textContent).toContain(RESEARCH_COPY.agentCanceled);
+    expect((panel.querySelector('[data-agent-chip="gap_scan"]') as HTMLButtonElement).disabled).toBe(false);
+    expect((panel.querySelector("[data-agent-send]") as HTMLButtonElement).disabled).toBe(false);
+
+    ask(panel, "这个素材说了什么？");
+    await waitFor(() => expect(panel.textContent).toContain("客户希望支持导出（MAT-001）。"));
+    expect(attempts).toBe(2);
+    expect(panel.querySelectorAll("[data-agent-loading]").length).toBe(0);
+  });
+
+  it("turns an HTTP 500 response into a retryable failure that can be dismissed", async () => {
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let attempts = 0;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path === "/api/workbench/assistant") {
+        attempts += 1;
+        if (attempts === 1) {
+          const error = new Error("API error: 500 Internal Server Error") as Error & { status?: number };
+          error.status = 500;
+          throw error;
+        }
+      }
+      return baseRequest(path, init);
+    });
+
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = openPanel();
+    ask(panel, "这个素材说了什么？");
+    const errorNode = await waitFor(() => {
+      const node = panel.querySelector("[data-agent-error]") as HTMLElement | null;
+      if (!node) throw new Error("failure card missing");
+      return node;
+    });
+    expect(errorNode.textContent).toContain(`${RESEARCH_COPY.agentRequestFailed}API error: 500`);
+    expect(errorNode.querySelector("[data-agent-retry]")).toBeTruthy();
+    expect(errorNode.querySelector("[data-agent-cancel]")).toBeTruthy();
+
+    fireEvent.click(errorNode.querySelector("[data-agent-retry]") as HTMLButtonElement);
+    await waitFor(() => expect(panel.textContent).toContain("客户希望支持导出（MAT-001）。"));
+    expect(panel.querySelectorAll("[data-agent-error]").length).toBe(0);
+
+    // A new failure can be dismissed with its cancel button.
+    attempts = 0;
+    ask(panel, "再问一次");
+    const secondError = await waitFor(() => {
+      const node = panel.querySelector("[data-agent-error]") as HTMLElement | null;
+      if (!node) throw new Error("second failure card missing");
+      return node;
+    });
+    fireEvent.click(secondError.querySelector("[data-agent-cancel]") as HTMLButtonElement);
+    await waitFor(() => expect(panel.querySelector("[data-agent-error]")).toBeNull());
   });
 
   it("resolves the context capsule across selection, preview, manual @ reference and removal", async () => {

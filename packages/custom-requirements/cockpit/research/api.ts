@@ -103,6 +103,7 @@ export async function askResearchAssistant(input: {
   projectId: string;
   zone: ResearchAssistantZone;
   message: string;
+  signal?: AbortSignal;
 }): Promise<ResearchAssistantReply> {
   const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
@@ -111,6 +112,7 @@ export async function askResearchAssistant(input: {
       stageId: input.zone,
       message: input.message,
     }),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   return parseResearchAssistantReply(raw);
 }
@@ -143,6 +145,7 @@ export async function askWorkbenchAssistant(input: {
   intent?: WorkbenchAssistantIntent | "auto";
   message?: string;
   context?: WorkbenchAssistantRequestContext;
+  signal?: AbortSignal;
 }): Promise<WorkbenchAssistantReply> {
   const body: Record<string, unknown> = {
     projectId: input.projectId,
@@ -161,6 +164,7 @@ export async function askWorkbenchAssistant(input: {
   const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
     body: JSON.stringify(body),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   return parseWorkbenchAssistantReply(raw);
 }
@@ -168,6 +172,7 @@ export async function askWorkbenchAssistant(input: {
 export async function extractKnowledgeDrafts(input: {
   projectId: string;
   materialIds: readonly string[];
+  signal?: AbortSignal;
 }): Promise<KnowledgeDraftReply> {
   const materialIds = input.materialIds
     .map((id) => id.trim())
@@ -180,6 +185,7 @@ export async function extractKnowledgeDrafts(input: {
   const raw = await api.request(KNOWLEDGE_DRAFTS_ENDPOINT, {
     method: "POST",
     body: JSON.stringify(body),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   const reply = parseKnowledgeDraftReply(raw);
   if (!reply) throw new Error("知识草稿返回内容无法识别");
@@ -189,6 +195,7 @@ export async function extractKnowledgeDrafts(input: {
 export async function generateGapQuestions(input: {
   projectId: string;
   materialIds?: readonly string[];
+  signal?: AbortSignal;
 }): Promise<GapQuestionsReply> {
   const body: Record<string, unknown> = {
     projectId: input.projectId,
@@ -199,6 +206,7 @@ export async function generateGapQuestions(input: {
   const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
     body: JSON.stringify(body),
+    ...(input.signal ? { signal: input.signal } : {}),
   });
   const reply = parseGapQuestionsReply(raw);
   if (!reply) throw new Error("待追问问题返回内容无法识别");

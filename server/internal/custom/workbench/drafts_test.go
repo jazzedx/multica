@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/testutil"
@@ -454,5 +455,19 @@ func TestExtractDraftsRefusesANonMemberForMaterialScope(t *testing.T) {
 	}).Want(http.StatusForbidden)
 	if model.calls != 0 {
 		t.Fatalf("model calls = %d, want none for a non-member", model.calls)
+	}
+}
+
+func TestExtractDraftsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{enabled: true, block: true}
+
+	var out unavailableReply
+	callDrafts(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, draftQuestion()).
+		Want(http.StatusOK).
+		JSON(&out)
+
+	if out.Available || out.Reason != reasonModelTimeout || !out.Retryable {
+		t.Fatalf("response = %+v, want retryable %q", out, reasonModelTimeout)
 	}
 }

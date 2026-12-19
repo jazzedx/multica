@@ -127,6 +127,9 @@ type fakeModel struct {
 	enabled bool
 	raw     string
 	err     error
+	// block waits for the caller's context deadline before returning, so tests
+	// can exercise the endpoint's timeout path without a live model.
+	block bool
 
 	calls        int
 	model        string
@@ -136,9 +139,13 @@ type fakeModel struct {
 
 func (m *fakeModel) Enabled() bool { return m.enabled }
 
-func (m *fakeModel) GenerateJSON(_ context.Context, model, systemPrompt, userPrompt string, _ float64, _ int64) (string, error) {
+func (m *fakeModel) GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, _ float64, _ int64) (string, error) {
 	m.calls++
 	m.model, m.systemPrompt, m.userPrompt = model, systemPrompt, userPrompt
+	if m.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
 	if m.err != nil {
 		return "", m.err
 	}
@@ -738,5 +745,33 @@ func TestParseModelReply(t *testing.T) {
 		if _, ok := parseModelReply(raw); ok {
 			t.Fatalf("parseModelReply(%q) = ok, want false", raw)
 		}
+	}
+}
+
+func TestReplyReportsModelTimeoutAsStructuredUnavailable(t *testing.T) {
+	store := workbenchStore(t)
+	model := &fakeModel{enabled: true, block: true}
+
+	var out unavailableReply
+	callAssistant(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, question()).
+		Want(http.StatusOK).
+		JSON(&out)
+
+	if out.Available || out.Reason != reasonModelTimeout || !out.Retryable {
+		t.Fatalf("response = %+v, want retryable %q", out, reasonModelTimeout)
+	}
+}
+
+func TestProjectReplyReportsModelTimeoutAsStructuredUnavailable(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{enabled: true, block: true}
+
+	var out unavailableReply
+	callAssistant(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, projectQuestion()).
+		Want(http.StatusOK).
+		JSON(&out)
+
+	if out.Available || out.Reason != reasonModelTimeout || !out.Retryable {
+		t.Fatalf("response = %+v, want retryable %q", out, reasonModelTimeout)
 	}
 }
