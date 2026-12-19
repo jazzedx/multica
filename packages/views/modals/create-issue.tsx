@@ -1007,7 +1007,7 @@ export function ManualCreatePanel({
   const switchToAgent = () => {
     // Serializing mid-upload packs a description that has already lost the
     // pending image into the agent prompt, so gate the switch too.
-    if (gate.isBlocked()) return;
+    if (submitting || gate.isBlocked()) return;
     // Commit the shared fields to the draft so the agent panel reads them from
     // there. Local state can hold a value seeded from `data` (e.g. an opener's
     // project) that was never written through a picker, so a plain flip would
@@ -1687,9 +1687,9 @@ export function ManualCreatePanel({
                   <button
                     type="button"
                     onClick={switchToAgent}
-                    disabled={gate.uploading}
-                    aria-disabled={gate.uploading || undefined}
-                    aria-busy={gate.uploading || undefined}
+                    disabled={submitBusy}
+                    aria-disabled={submitBusy || undefined}
+                    aria-busy={submitBusy || undefined}
                     className="relative group flex shrink-0 items-center gap-1.5 justify-self-end text-caption px-2 py-1 rounded-sm text-muted-foreground bg-brand/5 hover:bg-brand/10 hover:text-foreground transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     <ArrowLeftRight className="size-3.5 text-brand transition-transform duration-300 group-hover:rotate-180" />

@@ -230,11 +230,11 @@ function CreateIssueDialogBody({
     setLastMode(next);
     // Apply contextual owner defaults only on the first visit to manual mode.
     // Later visits must preserve the user's edits, including an explicit clear.
-    const seedParentOwner = next === "manual" && !manualOpened
-      && typeof data?.parent_issue_id === "string"
-      && carry?.parent_issue_id === data?.parent_issue_id
-      && data?.assignee_type && data?.assignee_id;
-    setPanelData(seedParentOwner ? {
+    const seedOwner = next === "manual" && !manualOpened
+      && carry?.manual_assignee_cleared !== true
+      && (!data?.parent_issue_id || carry?.parent_issue_id === data.parent_issue_id)
+      && data?.assignee_type && data.assignee_id;
+    setPanelData(seedOwner ? {
       ...carry,
       assignee_type: data.assignee_type,
       assignee_id: data.assignee_id,

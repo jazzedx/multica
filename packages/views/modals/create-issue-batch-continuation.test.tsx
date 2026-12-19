@@ -61,6 +61,7 @@ const { SOURCE_CONTEXT_PREVIEW } = vi.hoisted(() => ({ SOURCE_CONTEXT_PREVIEW: {
   },
 } }));
 
+const mockQuickCreateIssue = vi.hoisted(() => vi.fn());
 const mockCreateIssue = vi.hoisted(() => vi.fn());
 const mockCreateCommentSubIssue = vi.hoisted(() => vi.fn());
 const mockListProperties = vi.hoisted(() => vi.fn());
@@ -168,6 +169,7 @@ vi.mock("@multica/core/api", async () => {
   >("@multica/core/api/schemas");
   return {
     api: {
+      quickCreateIssue: mockQuickCreateIssue,
       listProperties: mockListProperties,
       listAgents: async () => [
         { id: "agent-default", name: "Default Agent", owner_id: "user-1", runtime_id: "runtime-1", archived_at: null },
@@ -485,6 +487,52 @@ async function submitAndKeepOpen(user: ReturnType<typeof userEvent.setup>) {
   await waitFor(() => expect(draftState().batchContinuationBaseline).toBeDefined());
   expect(screen.getByPlaceholderText("Issue title")).toHaveValue("");
 }
+
+describe("direct create from the agent draft", () => {
+  it("reviews a title and details before sending a single ordinary create to the chosen member", async () => {
+    const user = userEvent.setup();
+    const attachmentId = "019ec09d-6222-722b-bdfa-427b105d80be";
+    const description = `Keep the ![example](/api/attachments/${attachmentId}/download) intact.`;
+    const prompt = `Review payment callback\n\n${description}`;
+    renderUi(<CreateIssueDialog onClose={vi.fn()} initialMode="agent" data={{
+      prompt, assignee_type: "member", assignee_id: "alice", priority: "high", due_date: "2031-08-02",
+      isolated_draft: true,
+      initial_attachments: [{
+        clientUploadId: attachmentId, status: "uploaded", filename: "example.png", size: 88,
+        attachment: { id: attachmentId, url: "https://example.com/example.png", filename: "example.png" },
+      }],
+    }} />);
+    await screen.findByRole("button", { name: "Default Agent", pressed: true });
+    await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+    expect(screen.getByPlaceholderText("Issue title")).toHaveValue("Review payment callback");
+    expect(screen.getByPlaceholderText("Add description...")).toHaveValue(description);
+    expect(screen.getByTestId("assignee-picker")).toHaveAttribute("data-assignee-id", "alice");
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+    expect(draftState().draft.agent.prompt).toBe(prompt);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockCreateIssue).toHaveBeenCalledTimes(1));
+    expect(mockCreateIssue).toHaveBeenCalledWith(expect.objectContaining({
+      title: "Review payment callback", description, attachment_ids: [attachmentId],
+      assignee_type: "member", assignee_id: "alice", priority: "high", due_date: "2031-08-02",
+    }));
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+  });
+
+  it("keeps a one-line title out of the description on repeated switches", async () => {
+    const user = userEvent.setup();
+    const prompt = "Review payment callback";
+    renderUi(<CreateIssueDialog onClose={vi.fn()} initialMode="agent" data={{ prompt }} />);
+    for (let i = 0; i < 2; i++) {
+      expect(await screen.findByDisplayValue(prompt)).toBeInTheDocument();
+      await user.click(screen.getByRole("button", { name: /Switch to Manual/i }));
+      expect(screen.getByPlaceholderText("Issue title")).toHaveValue(prompt);
+      expect(screen.getByPlaceholderText("Add description...")).toHaveValue("");
+      await user.click(screen.getByRole("button", { name: "Switch to Agent" }));
+    }
+    expect(mockQuickCreateIssue).not.toHaveBeenCalled();
+    expect(mockCreateIssue).not.toHaveBeenCalled();
+  });
+});
 
 describe("assignee across create-mode switches", () => {
   it("prefills the selected agent when manual create started without an assignee", async () => {
