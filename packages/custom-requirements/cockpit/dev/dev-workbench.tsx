@@ -79,6 +79,8 @@ export interface DevWorkbenchProps {
   requirementContext: OmacRequirementContext | null;
   bridge: OmacBridge;
   omac: OmacBridgeStateHandle;
+  /** Start on the delivery zone with the engineer direct-input form open. */
+  openDirectInput?: boolean;
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
@@ -95,13 +97,16 @@ export function DevWorkbench({
   requirementContext,
   bridge,
   omac,
+  openDirectInput = false,
   onSelectRequirement,
   onChanged,
 }: DevWorkbenchProps) {
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const properties = useQuery(propertyListOptions(wsId));
-  const [zone, setZone] = useState<DevZone>(() => (selected ? "collab" : "overview"));
+  const [zone, setZone] = useState<DevZone>(() =>
+    openDirectInput ? "delivery" : selected ? "collab" : "overview",
+  );
   const [bucket, setBucket] = useState<DeliveryBucket>("ready");
   const [directInputNotice, setDirectInputNotice] = useState<string | null>(null);
 
@@ -169,6 +174,7 @@ export function DevWorkbench({
             properties={properties.data ?? []}
             bucket={bucket}
             onBucket={setBucket}
+            initialFormOpen={openDirectInput}
             directInputNotice={directInputNotice}
             onDirectInputNotice={setDirectInputNotice}
             onSelectRequirement={onSelectRequirement}
@@ -374,6 +380,7 @@ function DeliveryZone({
   properties,
   bucket,
   onBucket,
+  initialFormOpen = false,
   directInputNotice,
   onDirectInputNotice,
   onSelectRequirement,
@@ -388,6 +395,7 @@ function DeliveryZone({
   properties: readonly IssueProperty[];
   bucket: DeliveryBucket;
   onBucket: (bucket: DeliveryBucket) => void;
+  initialFormOpen?: boolean;
   directInputNotice: string | null;
   onDirectInputNotice: (notice: string | null) => void;
   onSelectRequirement: (requirementId: string) => void;
@@ -395,7 +403,7 @@ function DeliveryZone({
   onOpenCollab: () => void;
 }) {
   const groups = useMemo(() => groupDeliveryRequirements(requirements), [requirements]);
-  const [formOpen, setFormOpen] = useState(false);
+  const [formOpen, setFormOpen] = useState(initialFormOpen);
 
   return (
     <div className="grid gap-4">

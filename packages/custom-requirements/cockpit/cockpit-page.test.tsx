@@ -62,6 +62,7 @@ interface DevProps {
   requirements: readonly Requirement[];
   selected: Requirement | null;
   contracts: readonly ContractRecord[];
+  openDirectInput?: boolean;
 }
 
 const mocks = vi.hoisted(() => ({
@@ -252,6 +253,7 @@ vi.mock("./dev/dev-workbench", () => ({
         data-project={props.project.id}
         data-requirements={props.requirements.map((row) => row.id).join(",")}
         data-selected={props.selected?.id ?? ""}
+        data-open-direct-input={props.openDirectInput ? "true" : "false"}
       />
     );
   },
@@ -437,9 +439,12 @@ describe("CockpitPage workbench shell", () => {
     renderPage();
 
     const region = await screen.findByRole("region", { name: "调研工作台" });
-    expect(screen.getByRole("button", { name: "调研工作台" }).getAttribute("aria-pressed")).toBe("true");
-    expect(screen.getByRole("button", { name: "文档工作台" }).getAttribute("aria-pressed")).toBe("false");
-    expect(screen.getByRole("button", { name: "研发工作台" }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /调研工作台/ }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: /文档工作台/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /研发工作台/ }).getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getByRole("button", { name: /调研工作台/ }).getAttribute("data-count")).toBe("1");
+    expect(screen.getByRole("button", { name: /文档工作台/ }).getAttribute("data-count")).toBe("2");
+    expect(screen.getByRole("button", { name: /研发工作台/ }).getAttribute("data-count")).toBe("2");
 
     const projectSelect = screen.getByLabelText("项目选择器") as HTMLSelectElement;
     expect(projectSelect.value).toBe("p1");
@@ -480,10 +485,10 @@ describe("CockpitPage workbench shell", () => {
     renderPage();
     await screen.findByRole("region", { name: "调研工作台" });
 
-    fireEvent.click(screen.getByRole("button", { name: "文档工作台" }));
+    fireEvent.click(screen.getByRole("button", { name: /文档工作台/ }));
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=REQ-0241");
 
-    fireEvent.click(screen.getByRole("button", { name: "研发工作台" }));
+    fireEvent.click(screen.getByRole("button", { name: /研发工作台/ }));
     expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/dev?project=p1&req=REQ-0241");
   });
 
@@ -596,6 +601,38 @@ describe("CockpitPage workbench shell", () => {
     renderPage("dev");
     expect(await screen.findByText(COCKPIT_COPY.sliceEmptyTitle)).toBeTruthy();
     expect(screen.queryByRole("table")).toBeNull();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: COCKPIT_COPY.sliceGoWorkbench(COCKPIT_COPY.workbenchLabels.research, 1),
+      }),
+    );
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/research?project=p1");
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: COCKPIT_COPY.sliceGoWorkbench(COCKPIT_COPY.workbenchLabels.docs, 1),
+      }),
+    );
+    expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1");
+
+    fireEvent.click(screen.getByRole("button", { name: COCKPIT_COPY.sliceDirectInputAction }));
+    expect(await screen.findByTestId("dev-workbench")).toBeTruthy();
+    expect(mocks.devProps?.openDirectInput).toBe(true);
+  });
+
+  it("keeps a selected requirement outside the current slice visible in the header selector", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("dev");
+    await screen.findByRole("region", { name: "研发工作台" });
+
+    const selector = screen.getByLabelText("需求选择器") as HTMLSelectElement;
+    expect(selector.value).toBe("REQ-0241");
+    expect(Array.from(selector.options).map((option) => option.textContent)).toEqual([
+      "选择需求",
+      "REQ-0235 需求池字段与看板筛选对齐",
+      "REQ-0221 需求覆盖率统计接入",
+      "REQ-0241 跨端消息已读同步（其他切片）",
+    ]);
   });
 
   it("mounts the dev workbench for a selected requirement outside the dev slice", async () => {
@@ -606,6 +643,11 @@ describe("CockpitPage workbench shell", () => {
     expect(within(dev).getByTestId("dev-workbench")).toBeTruthy();
     expect(screen.queryByText(COCKPIT_COPY.sliceEmptyTitle)).toBeNull();
     expect(mocks.devProps?.selected?.id).toBe("REQ-0241");
+    const selector = screen.getByLabelText("需求选择器") as HTMLSelectElement;
+    expect(selector.value).toBe("REQ-0241");
+    expect(Array.from(selector.options).map((option) => option.textContent)).toContain(
+      "REQ-0241 跨端消息已读同步（其他切片）",
+    );
   });
 
   it("updates project and requirement selection through the URL", async () => {
