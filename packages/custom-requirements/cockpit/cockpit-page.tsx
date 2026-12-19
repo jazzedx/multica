@@ -56,8 +56,10 @@ export interface CockpitPageProps {
 
 /**
  * FDE workbench shell: shared header (three-workbench switcher, persistent
- * project and requirement selectors, non-clickable five-stage progress rail)
- * over the active workbench's slice of the project requirement pool.
+ * project and requirement selectors) over the active workbench's slice of the
+ * project requirement pool. The non-clickable five-stage progress rail is
+ * hidden on the research workbench to keep its vertical space for the
+ * viewport-locked four-zone workbench.
  *
  * `?project=` is the single source of truth for shared project context;
  * `?req=` selects a requirement in the shared pool. Missing project context
@@ -279,7 +281,9 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         ) : null}
       </PageHeader>
 
-      {track.some((stage) => stage.count > 0) ? <FiveStageTrack track={track} /> : null}
+      {workbench !== "research" && track.some((stage) => stage.count > 0) ? (
+        <FiveStageTrack track={track} />
+      ) : null}
 
       {projectState.status !== "ready" ? (
         <ProjectStatePanel
