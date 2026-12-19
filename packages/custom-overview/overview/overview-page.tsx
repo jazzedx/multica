@@ -22,6 +22,7 @@ import { useOptionalNavigation } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
+import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
 import { buildWorkspaceOverview } from "./model";
 import { ArtifactBoard } from "./artifact-board";
 import { MissionControl } from "./mission-control";
@@ -161,6 +162,7 @@ export function OverviewPage() {
           </div>
         </div>
       </PageHeader>
+      <PageIntro feature={overviewBoardFeature(view === "overview" ? null : view)} />
 
       <div className={cn("min-h-0 flex-1 bg-page-canvas", htmlBoard ? "overflow-hidden" : "overflow-y-auto")}>
           {htmlBoard ? (

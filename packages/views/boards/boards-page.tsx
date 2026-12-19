@@ -22,6 +22,7 @@ import {
   TASK_ISSUE_PARAM,
   boardViewFromParam,
 } from "./board-views";
+import { PageIntro, boardViewFeature } from "../explain";
 import { useBoardsT } from "./i18n";
 import { BoardViewIcon } from "./board-view-icon";
 import { BoardLiveSync } from "./board-live-sync";
@@ -201,6 +202,7 @@ export function BoardsPage() {
           ) : null}
         </div>
       </PageHeader>
+      <PageIntro feature={boardViewFeature(boardView)} />
 
       <div ref={restoreScrollRef} data-tab-scroll-root="boards" className="flex-1 overflow-y-auto">
         {boardView === "pipeline" ? (
