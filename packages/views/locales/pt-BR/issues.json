@@ -1,5 +1,6 @@
 {
   "feedback_board": {
+    "linked_feedback": "Linked feedback",
     "not_enabled": "The feedback hub is not turned on for this server.",
     "load_failed": "Couldn't load the feedback list.",
     "manage_in_hub": "Accepting, assigning and linking tasks happen in the feedback hub workspace.",

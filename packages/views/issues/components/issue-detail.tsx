@@ -241,6 +241,7 @@ import { useShowInSidebar } from "../../layout/panels/show-in-sidebar";
 import { ProgressRing } from "./progress-ring";
 import { IssueSidebarAddRow, useIssueSidebarAddables, type IssueSidebarAddable } from "./issue-sidebar-add-row";
 import { IssueSidebarFooter } from "./issue-sidebar-footer";
+import { IssueLinkedFeedback } from "../../experience-feedback/issue-linked-feedback";
 import { IssueReviewSection } from "./issue-review-section";
 import { SystemWakeupChips } from "./system-wakeup-chip";
 import { matchesPinyin } from "../../editor/extensions/pinyin-match";
@@ -3921,7 +3922,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             : (section !== "pull_requests" || githubSettings.prSidebar) && (section !== "plugins" || pluginsEnabled),
       )}
       addRow={<IssueSidebarAddRow items={sidebarAddables.filter((item) => item !== sidebarReveal)} onPick={setSidebarReveal} issue={issue} />}
-      footer={guest ? undefined : <IssueSidebarFooter issue={issue} />}
+      footer={guest ? undefined : <><IssueLinkedFeedback issueId={issue.id} /><IssueSidebarFooter issue={issue} /></>}
     />
   );
 

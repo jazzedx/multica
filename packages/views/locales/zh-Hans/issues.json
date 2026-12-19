@@ -1,5 +1,6 @@
 {
   "feedback_board": {
+    "linked_feedback": "关联反馈",
     "not_enabled": "此服务器未开启体验反馈。",
     "load_failed": "反馈列表加载失败。",
     "manage_in_hub": "受理、指派和关联任务需在反馈中心工作区进行。",
