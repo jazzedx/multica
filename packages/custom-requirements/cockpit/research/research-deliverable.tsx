@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
 import type { Project } from "@multica/core/types";
-import { AlertCircle, Check, FileText, Sparkles } from "@multica/ui/icons";
+import { AlertCircle, Check, FileText } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
@@ -776,7 +776,6 @@ export function ResearchDeliverablePanel({
 
           <div className="grid gap-2 rounded-lg border bg-muted/20 p-3">
             <h4 className="flex items-center gap-1.5 text-label font-semibold">
-              <Sparkles className="size-3.5 text-primary" aria-hidden="true" />
               {RESEARCH_COPY.deliverable.reviseLabel}
             </h4>
             <Textarea

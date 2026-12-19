@@ -409,6 +409,32 @@ function renderWorkbench(overrides: Partial<DocsWorkbenchProps> = {}) {
   );
 }
 
+function openWork(type: "studio" | "workshop" | "library") {
+  fireEvent.click(document.querySelector(`[data-work-type="${type}"]`) as HTMLElement);
+}
+
+function openStudio() {
+  openWork("studio");
+}
+
+function openWorkshop() {
+  openWork("workshop");
+}
+
+function openStageLibrary() {
+  openWork("library");
+  fireEvent.click(document.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
+}
+
+function openKnowledgeLibrary() {
+  openWork("library");
+  fireEvent.click(document.querySelector('[data-library-tab="knowledge"]') as HTMLElement);
+}
+
+function openManualStudio() {
+  fireEvent.click(document.querySelector('[data-studio-mode="manual"]') as HTMLElement);
+}
+
 beforeEach(() => {
   mocks.catalogRaw = baseCatalogRaw();
   mocks.docs = baseDocs();
@@ -578,50 +604,105 @@ afterEach(() => {
 });
 
 describe("DocsWorkbench four zones", () => {
-  it("renders the studio by default and the four zones with overview counts for standard requirements only", async () => {
+  it("renders the three-column shell without legacy zone tabs and derives 我的工作 queues from real data", async () => {
     const { container } = renderWorkbench({ requirements: [...ROWS, LIGHTWEIGHT_ROW] });
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+    const context = screen.getByRole("complementary", { name: "上下文" });
 
-    expect(screen.getByRole("tab", { name: "规格工作室" }).getAttribute("aria-selected")).toBe(
-      "true",
+    expect(container.querySelector("[data-docs-workbench]")).toBeTruthy();
+    expect(screen.queryAllByRole("tab")).toHaveLength(0);
+    expect(screen.queryByRole("tablist")).toBeNull();
+    expect(screen.queryByRole("button", { name: "概览" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "需求分析" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "知识引用" })).toBeNull();
+    expect(container.querySelector('[data-work-type="studio"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(container.querySelector("[data-studio-empty]")?.textContent).toContain(
+      "尚未选择标准需求",
     );
-    expect(screen.getByRole("tab", { name: "概览" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "需求分析" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "阶段文档" })).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "知识引用" })).toBeTruthy();
+
+    const pending = within(sidebar).getByRole("region", { name: "待你拍板" });
     await waitFor(() =>
-      expect(container.querySelector("[data-spec-studio]")).toBeTruthy(),
+      expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
     );
-
-    fireEvent.click(screen.getByRole("tab", { name: "概览" }));
-    expect(screen.getByRole("tab", { name: "概览" }).getAttribute("aria-selected")).toBe("true");
-
-    expect(await screen.findByText("文档工作台概览")).toBeTruthy();
-    const stat = (key: string) => container.querySelector(`[data-stat="${key}"]`) as HTMLElement;
-    expect(within(stat("stageDocs")).getByText("2")).toBeTruthy();
-    expect(within(stat("requirements")).getByText("2")).toBeTruthy();
-    expect(within(stat("knowledge")).getByText("2")).toBeTruthy();
-    expect(within(stat("openQuestions")).getByText("1")).toBeTruthy();
-
-    expect(container.querySelectorAll("[data-overview-requirement]")).toHaveLength(2);
-    expect(container.querySelector('[data-overview-requirement="REQ-LW"]')).toBeNull();
     expect(container.querySelectorAll('[data-gate-todo="gate_2"]')).toHaveLength(1);
     expect(container.querySelectorAll('[data-gate-todo="gate_3"]')).toHaveLength(1);
-    expect(screen.getByText("REQ-0241 待通过 G2 范围确认")).toBeTruthy();
+    const gateTodo = pending.querySelector(
+      '[data-gate-todo-requirement="REQ-0241"]',
+    ) as HTMLElement;
+    expect(gateTodo.textContent).toContain("G2");
+    expect(gateTodo.textContent).toContain("REQ-0241");
+    expect(gateTodo.textContent).toContain("需求调研");
+    expect(
+      pending.querySelector('[data-pending-knowledge="BIZ-001"]')?.textContent,
+    ).toContain("素材：M-001");
+    expect(pending.querySelectorAll("[data-unresolved-oq]")).toHaveLength(1);
+    expect(
+      pending.querySelector('[data-unresolved-oq="OQ-001"]')?.textContent,
+    ).toContain("支付方式？");
 
-    fireEvent.click(within(stat("requirements")).getByRole("button", { name: "进入需求分析" }));
-    expect(screen.getByRole("tab", { name: "需求分析" }).getAttribute("aria-selected")).toBe("true");
-    await waitFor(() => expect(container.querySelectorAll("[data-requirement]")).toHaveLength(2));
-    expect(container.querySelector('[data-requirement="REQ-LW"]')).toBeNull();
-    expect(container.querySelector('[data-requirement="REQ-0241"]')?.textContent).toContain("待分析");
-    expect(container.querySelector('[data-requirement="REQ-0239"]')?.textContent).toContain("分析中");
+    expect(container.querySelectorAll("[data-progress-requirement]")).toHaveLength(2);
+    expect(container.querySelector('[data-progress-requirement="REQ-LW"]')).toBeNull();
+    expect(
+      container.querySelector('[data-progress-requirement="REQ-0241"]')?.textContent,
+    ).toContain("待分析");
+    expect(
+      container.querySelector('[data-progress-requirement="REQ-0239"]')?.textContent,
+    ).toContain("分析中");
 
-    fireEvent.click(container.querySelector('[data-requirement="REQ-0241"]')!);
+    const summary = within(sidebar).getByRole("region", { name: "项目文档库" });
+    expect(summary.querySelector('[data-library-category="PRD"]')?.textContent).toContain("1");
+    expect(summary.querySelector('[data-library-category="UED"]')?.textContent).toContain("1");
+    expect(
+      summary.querySelector('[data-library-knowledge-category="biz"]')?.textContent,
+    ).toContain("1");
+    expect(
+      summary.querySelector('[data-library-knowledge-category="oq"]')?.textContent,
+    ).toContain("1");
+    expect(within(summary).getByText("阶段文档 2 篇 · 业务知识 2 条")).toBeTruthy();
+
+    await waitFor(() =>
+      expect(
+        context.querySelector('[data-context-summary-item="pendingKnowledge"]')?.textContent,
+      ).toContain("1"),
+    );
+    expect(
+      context.querySelector('[data-context-summary-item="openQuestions"]')?.textContent,
+    ).toContain("1");
+
+    fireEvent.click(container.querySelector('[data-gate-todo="gate_2"]')!);
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-studio-mode="analysis"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(container.querySelector('[data-pending-knowledge="BIZ-001"]')!);
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(
+      container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    fireEvent.click(screen.getByRole("button", { name: "返回规格工作室" }));
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]')!);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="oq"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+
+    fireEvent.click(container.querySelector('[data-progress-requirement="REQ-0239"]')!);
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0239");
   });
 
   it("shows PRD matrix and UED slots, and advances gates in G2→G5 order recording revisions", async () => {
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await screen.findByRole("region", { name: "逐需求分析" });
     expect(await screen.findByText("REQ-001")).toBeTruthy();
@@ -653,7 +734,7 @@ describe("DocsWorkbench four zones", () => {
       body: { code: "requirement_gate_blocked", problems: ["PRD 还没有 REQ 规则条目"] },
     });
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const approve = await screen.findByRole("button", { name: "通过 G3 PRD 确认" });
     fireEvent.click(approve);
@@ -666,7 +747,7 @@ describe("DocsWorkbench four zones", () => {
 
   it("registers an analysis artifact on the requirement timeline", async () => {
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const prdCard = await screen.findByRole("article", { name: "PRD" });
     expect(within(prdCard).getByText("未登记")).toBeTruthy();
@@ -689,7 +770,7 @@ describe("DocsWorkbench four zones", () => {
 
   it("creates and edits stage docs in 03 阶段文档 and appends knowledge references", async () => {
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "阶段文档" }));
+    openStageLibrary();
 
     fireEvent.click(await screen.findByRole("button", { name: "新建阶段文档" }));
     const form = screen.getByRole("form", { name: "新建阶段文档表单" });
@@ -751,7 +832,7 @@ describe("DocsWorkbench four zones", () => {
 
   it("writes back knowledge entries preserving source links and keeps 已确认 manual", async () => {
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "知识引用" }));
+    openKnowledgeLibrary();
 
     expect(await screen.findByRole("button", { name: "新增知识条目" })).toBeTruthy();
     fireEvent.click(container.querySelector('[data-knowledge-category="oq"]')!);
@@ -787,7 +868,7 @@ describe("DocsWorkbench four zones", () => {
 
   it("writes back knowledge from requirement analysis with the next entry ID and merged source", async () => {
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const section = await screen.findByRole("region", { name: "分析知识引用与写回" });
     const form = within(section).getByRole("form", { name: "写回 02 业务知识" });
@@ -813,7 +894,7 @@ describe("DocsWorkbench four zones", () => {
 
   it("creates a standard candidate requirement from 补充需求/来源", async () => {
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
     fireEvent.click(await screen.findByRole("button", { name: "补充需求/来源" }));
 
     const form = screen.getByRole("form", { name: "补充需求/来源" });
@@ -898,7 +979,7 @@ describe("DocsWorkbench four zones", () => {
     );
 
     const { container } = renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await screen.findByRole("region", { name: "分析会话" });
     await waitFor(() =>
@@ -981,7 +1062,7 @@ describe("DocsWorkbench four zones", () => {
     });
 
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const input = await screen.findByLabelText("向分析助手提问");
     fireEvent.change(input, { target: { value: "怎么补充范围？" } });
@@ -1111,7 +1192,7 @@ describe("G3 PRD generation and confirmation card", () => {
     ];
     mocks.issueDescription = G3_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
     const created = mocks.createDoc.mock.calls[0]?.[0] as {
@@ -1186,7 +1267,7 @@ describe("G3 PRD generation and confirmation card", () => {
     ];
     mocks.issueDescription = G3_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     await waitFor(() =>
@@ -1245,7 +1326,7 @@ describe("G3 PRD generation and confirmation card", () => {
     ];
     mocks.issueDescription = G3_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     const repairButton = await within(card).findByRole("button", { name: "自动修订" });
@@ -1285,7 +1366,7 @@ describe("G3 PRD generation and confirmation card", () => {
     ];
     mocks.issueDescription = G3_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     await within(card).findByText("G3 预检通过，可提交人工确认。");
@@ -1462,7 +1543,7 @@ describe("G4 UED generation and confirmation card", () => {
     mocks.timelineComments = [...G4_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
     const created = mocks.createDoc.mock.calls[0]?.[0] as {
@@ -1550,7 +1631,7 @@ describe("G4 UED generation and confirmation card", () => {
     mocks.timelineComments = [...G4_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
     await waitFor(() =>
@@ -1587,7 +1668,7 @@ describe("G4 UED generation and confirmation card", () => {
     mocks.timelineComments = [...G4_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
     await within(card).findByText("G4 预检通过，可提交人工确认。");
@@ -1650,7 +1731,7 @@ describe("G4 UED generation and confirmation card", () => {
     mocks.timelineComments = [...G4_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
     await waitFor(() =>
@@ -1715,7 +1796,7 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
     mocks.timelineComments = [...G5_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await waitFor(() =>
       expect(
@@ -1897,7 +1978,7 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
     mocks.timelineComments = [...G5_GATE_COMMENTS];
     mocks.issueDescription = G4_DESCRIPTION;
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
 
     await waitFor(() =>
       expect(
@@ -1963,6 +2044,7 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openManualStudio();
 
     await waitFor(() =>
       expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
@@ -2009,6 +2091,7 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openManualStudio();
 
     await waitFor(() =>
       expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
@@ -2086,6 +2169,7 @@ describe("Spec & UED Studio", () => {
       },
     };
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openManualStudio();
 
     await waitFor(() =>
       expect(container.querySelector('[data-req="REQ-001"]')).toBeTruthy(),
@@ -2211,7 +2295,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     );
 
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
     const panel = await screen.findByRole("region", { name: "分析评审单" });
     await waitFor(() => expect(panel.querySelectorAll("[data-review-gate]")).toHaveLength(4));
     expect(panel.querySelector('[data-review-gate="gate_2"]')).toBeTruthy();
@@ -2258,7 +2342,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     );
 
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
     const panel = await screen.findByRole("region", { name: "分析评审单" });
     const overall = within(panel).getByRole("button", { name: "整体通过 G2–G5" });
     await waitFor(() => expect((overall as HTMLButtonElement).disabled).toBe(true));
@@ -2289,7 +2373,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     };
 
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
     const panel = await screen.findByRole("region", { name: "分析评审单" });
     await waitFor(() => expect(panel.querySelector('[data-review-stale="prd"]')).toBeTruthy());
     expect(panel.textContent).toContain("需复核（依据已变更）");
@@ -2358,7 +2442,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     };
 
     renderWorkbench({ selected: ROWS[0]! });
-    fireEvent.click(screen.getByRole("tab", { name: "需求分析" }));
+    openStudio();
     const input = await screen.findByLabelText("向分析助手提问");
     fireEvent.change(input, { target: { value: "检查知识冲突" } });
     fireEvent.click(screen.getByRole("button", { name: "发送" }));
@@ -2411,7 +2495,7 @@ describe("MULT-104 docs workshop", () => {
       },
     ];
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
     expect(screen.queryByText(/调研成稿|会议纪要|会议总结/)).toBeNull();
@@ -2507,7 +2591,7 @@ describe("MULT-104 docs workshop", () => {
   it("shows an explicit unavailable state and allows manual outline/body creation", async () => {
     mocks.assistantReply = { available: false, reason: "服务端未配置模型，助手不可用" };
     renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
     fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
 
@@ -2575,7 +2659,7 @@ describe("MULT-104 docs workshop", () => {
     });
 
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await waitFor(() =>
       expect(container.querySelector('[data-workshop-doc-item="doc-ws"]')).toBeTruthy(),
     );
@@ -2631,7 +2715,7 @@ describe("MULT-106 P1 delivery and communication templates", () => {
       },
     ];
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
     expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9);
     expect(container.querySelector('[data-workshop-template="acceptance_checklist"]')).toBeTruthy();
@@ -2672,7 +2756,7 @@ describe("MULT-106 P1 delivery and communication templates", () => {
 
   it("supports the 交付与培训 stage doc category in filtering and creation", async () => {
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "阶段文档" }));
+    openStageLibrary();
     await waitFor(() =>
       expect(container.querySelector('[data-stage-filter="交付与培训"]')).toBeTruthy(),
     );
@@ -2798,7 +2882,7 @@ describe("MULT-105 4A architecture baseline", () => {
     ];
 
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await waitFor(() =>
       expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
     );
@@ -2876,7 +2960,7 @@ describe("MULT-105 4A architecture baseline", () => {
   it("falls back to the deterministic local baseline when the assistant is unavailable", async () => {
     mocks.assistantReply = { available: false, reason: "服务端未配置模型，助手不可用" };
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await waitFor(() =>
       expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
     );
@@ -2967,7 +3051,7 @@ describe("MULT-105 4A architecture baseline", () => {
     ];
 
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await waitFor(() =>
       expect(container.querySelector('[data-workshop-panel="architecture"]')).toBeTruthy(),
     );
@@ -3087,7 +3171,7 @@ describe("MULT-107 multi-version, external summary and rhythmic drafts", () => {
       },
     ];
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
     const templateButton = container.querySelector(
       '[data-workshop-template="retro_summary"]',
@@ -3203,7 +3287,7 @@ describe("MULT-107 multi-version, external summary and rhythmic drafts", () => {
     };
 
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
     fireEvent.click(container.querySelector('[data-workshop-panel="variants"]') as HTMLElement);
 
@@ -3296,7 +3380,7 @@ describe("MULT-107 multi-version, external summary and rhythmic drafts", () => {
     };
 
     const { container } = renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
     fireEvent.click(container.querySelector('[data-workshop-panel="variants"]') as HTMLElement);
 
@@ -3390,7 +3474,7 @@ describe("MULT-108 research deliverables cited by the docs workbench", () => {
       ].join("\n"),
     };
     renderWorkbench();
-    fireEvent.click(screen.getByRole("tab", { name: "文档工坊" }));
+    openWorkshop();
     await screen.findByRole("button", { name: "确认参数，生成大纲" });
 
     // No research deliverable template or generation entry exists in docs workshop.
@@ -3414,5 +3498,209 @@ describe("MULT-108 research deliverables cited by the docs workbench", () => {
     await waitFor(() => expect(document.querySelector('[data-doc="doc-research-report"]')).toBeTruthy());
     expect(screen.getAllByText("revision 3").length).toBeGreaterThan(0);
     expect(screen.getByRole("heading", { name: "调研成稿 - 项目一" })).toBeTruthy();
+  });
+});
+
+describe("MULT-130 three-column shell, work queues and document library", () => {
+  function workshopDocContent(status: "AI 草稿" | "已定稿") {
+    return [
+      "- 项目：项目一",
+      "- 关联需求：REQ-0241",
+      "- 文档类型：阶段交流材料",
+      `- 状态/版本说明：${status} · v1`,
+      "- 文档模板：阶段进展周报 / 里程碑汇报",
+      `- 文档状态：${status}`,
+      "",
+      "## 正文",
+      "",
+      "## 一、阶段概览",
+      "- 原始内容（来源：BIZ-001，待确认）",
+    ].join("\n");
+  }
+
+  it("lands on the selected requirement's studio and switches between Agent session and the legacy manual studio", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-studio-mode="analysis"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector('[data-context-work="studio"]')?.textContent).toContain(
+      "REQ-0241 跨端消息已读同步",
+    );
+    expect(container.querySelector('[data-context-work="studio"]')?.textContent).toContain(
+      "下一个待确认门禁：G2 范围确认",
+    );
+
+    openManualStudio();
+    await waitFor(() => expect(container.querySelector("[data-spec-studio]")).toBeTruthy());
+    expect(
+      container.querySelector('[data-studio-mode="manual"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(container.querySelector('[data-studio-mode="analysis"]') as HTMLElement);
+    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector("[data-spec-studio]")).toBeNull();
+  });
+
+  it("lists unfinalized workshop docs in 进行中 and opens the 文档工坊 work", async () => {
+    const raw = mocks.catalogRaw as { stage_docs: unknown[] };
+    raw.stage_docs.push(
+      {
+        doc_id: "doc-ws-draft",
+        doc_title: "阶段进展周报 - 项目一",
+        revision: 1,
+        category: "阶段交流材料",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "AI 草稿 · v1",
+        source_knowledge_ids: ["BIZ-001"],
+      },
+      {
+        doc_id: "doc-ws-done",
+        doc_title: "评审结论 - 项目一",
+        revision: 2,
+        category: "阶段交流材料",
+        project: "项目一",
+        related_requirements: ["REQ-0241"],
+        version_note: "已定稿 · v2",
+        source_knowledge_ids: [],
+      },
+    );
+    mocks.docs["doc-ws-draft"] = {
+      id: "doc-ws-draft",
+      title: "阶段进展周报 - 项目一",
+      revision: 1,
+      content: workshopDocContent("AI 草稿"),
+    };
+    mocks.docs["doc-ws-done"] = {
+      id: "doc-ws-done",
+      title: "评审结论 - 项目一",
+      revision: 2,
+      content: workshopDocContent("已定稿"),
+    };
+
+    const { container } = renderWorkbench();
+    await waitFor(() =>
+      expect(container.querySelector('[data-progress-workshop="doc-ws-draft"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-progress-workshop="doc-ws-done"]')).toBeNull();
+    expect(
+      container.querySelector('[data-progress-workshop="doc-ws-draft"]')?.textContent,
+    ).toContain("AI 草稿 · revision 1");
+    expect(container.querySelector('[data-progress-requirement="REQ-0241"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-progress-workshop="doc-ws-draft"]') as HTMLElement);
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+    await waitFor(() =>
+      expect(container.querySelector('[data-context-work="workshop"]')?.textContent).toContain(
+        "工坊文档 2 篇，其中未定稿 1 篇",
+      ),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-doc-item="doc-ws-draft"]')).toBeTruthy(),
+    );
+  });
+
+  it("switches library sub-libraries, returns to the previous work and enters 文档工坊 from 让 AI 生成一份", async () => {
+    const { container } = renderWorkbench();
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+
+    openStageLibrary();
+    await waitFor(() =>
+      expect(container.querySelector('[data-stage-filter="全部"]')).toBeTruthy(),
+    );
+    expect(
+      container.querySelector('[data-library-tab="stageDocs"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+
+    fireEvent.click(container.querySelector('[data-library-category="UED"]') as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-stage-filter="UED"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+    expect(container.querySelector('[data-doc="doc-ued"]')).toBeTruthy();
+    expect(container.querySelector('[data-doc="doc-prd"]')).toBeNull();
+
+    fireEvent.click(container.querySelector('[data-library-tab="knowledge"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-entry="BIZ-001"]')).toBeTruthy(),
+    );
+    expect(
+      container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(container.querySelector('[data-doc="doc-prd"]')).toBeNull();
+    expect(
+      within(sidebar).getByRole("region", { name: "项目文档库" }).textContent,
+    ).toContain("阶段文档 2 篇 · 业务知识 2 条");
+
+    fireEvent.click(container.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-stage-filter="全部"]')).toBeTruthy(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "让 AI 生成一份" }));
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-workshop-template]")).toHaveLength(9),
+    );
+
+    fireEvent.click(document.querySelector('[data-work-type="library"]') as HTMLElement);
+    const backButton = await screen.findByRole("button", { name: "返回文档工坊" });
+    fireEvent.click(backButton);
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+  });
+
+  it("shows clear empty states for zero requirements and zero catalog data", async () => {
+    mocks.catalogRaw = {
+      ...baseCatalogRaw(),
+      materials: [],
+      knowledge: [],
+      stage_docs: [],
+    };
+    renderWorkbench({ requirements: [] });
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+
+    await waitFor(() =>
+      expect(within(sidebar).getByText("暂无阶段文档")).toBeTruthy(),
+    );
+    expect(within(sidebar).getByText("暂无待你拍板的事项")).toBeTruthy();
+    expect(within(sidebar).getByText("暂无进行中的工作")).toBeTruthy();
+    expect(
+      within(sidebar).getByRole("region", { name: "项目文档库" }).textContent,
+    ).toContain("阶段文档 0 篇 · 业务知识 0 条");
+  });
+
+  it("shows a retryable catalog failure state and recovers after retry", async () => {
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    let knowledgeAttempts = 0;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base")) {
+          knowledgeAttempts += 1;
+          if (knowledgeAttempts === 1) throw new Error("知识库服务异常");
+        }
+        return requestImpl(path, init);
+      },
+    );
+
+    const { container } = renderWorkbench();
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+    const pending = within(sidebar).getByRole("region", { name: "待你拍板" });
+
+    await waitFor(() =>
+      expect(within(pending).getByRole("alert").textContent).toContain("知识库服务异常"),
+    );
+    expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeNull();
+    fireEvent.click(within(pending).getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
+    );
+    expect(knowledgeAttempts).toBeGreaterThanOrEqual(2);
   });
 });
