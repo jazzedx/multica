@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow, ProjectProgress } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { DeliveryRowGroup, NO_PROJECT_GROUP_ID, NoProjectRowGroup, deliveryGrid } from "./delivery-row";
@@ -38,6 +38,7 @@ export function DeliveryTable({
   /** The 无项目 group: tasks outside every project, shown as a row beside the projects. */
   noProject?: {
     total: number;
+    progress?: ProjectProgress;
     risks: DeliveryRiskItem[];
     isLoading: boolean;
     isError: boolean;
@@ -102,6 +103,7 @@ export function DeliveryTable({
         <NoProjectRowGroup
           expanded={expandedId === NO_PROJECT_GROUP_ID}
           total={noProject.total}
+          progress={noProject.progress}
           risks={noProject.risks}
           riskCounts={riskCounts?.get(NO_PROJECT_RISK_KEY)}
           riskState={riskState}

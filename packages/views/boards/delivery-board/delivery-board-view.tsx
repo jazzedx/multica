@@ -7,7 +7,7 @@ import {
   deliveryKeys,
   deliveryRisksOptions,
   deliveryRowsOptions,
-  noProjectDeliveryCountOptions,
+  noProjectDeliveryProgressOptions,
 } from "@multica/core/delivery";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
@@ -96,7 +96,7 @@ export function DeliveryBoardView({
     () => ({ isLoading: risksLoading, isError: risksFailed, onRetry: () => void refetchRisks() }),
     [refetchRisks, risksFailed, risksLoading],
   );
-  const noProjectCount = useQuery(noProjectDeliveryCountOptions(wsId));
+  const noProjectProgress = useQuery(noProjectDeliveryProgressOptions(wsId));
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -244,10 +244,10 @@ export function DeliveryBoardView({
 
   const noProjectRiskTotal = riskCounts?.get(NO_PROJECT_RISK_KEY)?.total ?? 0;
 
-  const noProjectTotal = noProjectCount.data ?? 0;
+  const noProjectTotal = noProjectProgress.data?.total ?? 0;
   const showNoProject =
-    noProjectCount.isLoading ||
-    noProjectCount.isError ||
+    noProjectProgress.isLoading ||
+    noProjectProgress.isError ||
     noProjectTotal > 0 ||
     noProjectRisks.length > 0 ||
     noProjectRiskTotal > 0;
@@ -343,9 +343,10 @@ export function DeliveryBoardView({
             showNoProject
               ? {
                   total: noProjectTotal,
+                  progress: noProjectProgress.data?.progress,
                   risks: noProjectRisks,
-                  isLoading: noProjectCount.isLoading,
-                  isError: noProjectCount.isError,
+                  isLoading: noProjectProgress.isLoading,
+                  isError: noProjectProgress.isError,
                 }
               : undefined
           }

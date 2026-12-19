@@ -1,7 +1,7 @@
 "use client";
 
 import { useActorName } from "@multica/core/workspace/hooks";
-import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow } from "@multica/core/types";
+import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow, ProjectProgress } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@multica/ui/components/ui/collapsible";
 import { ChevronRight, Lock, Pencil, ArrowRight } from "@multica/ui/icons";
@@ -278,6 +278,7 @@ export const NO_PROJECT_GROUP_ID = "__no_project__";
 export function NoProjectRowGroup({
   expanded,
   total,
+  progress,
   risks,
   riskCounts,
   riskState,
@@ -290,6 +291,7 @@ export function NoProjectRowGroup({
 }: {
   expanded: boolean;
   total: number;
+  progress?: ProjectProgress;
   risks: DeliveryRiskItem[];
   riskCounts?: DeliveryRiskProjectCount;
   riskState?: DeliveryRiskState;
@@ -354,6 +356,23 @@ export function NoProjectRowGroup({
             <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.error)}</span>
           ) : isLoading && total === 0 ? (
             <span className="text-muted-foreground">{t(($) => $.delivery.risk_section.loading)}</span>
+          ) : progress?.scope ? (
+            <div className="grid min-w-0 gap-1.5">
+              <span className="tabular-nums">
+                {t(($) => $.delivery.progress.caption, { done: progress.completed, total: progress.scope })}
+              </span>
+              <BoardCompactProgress
+                percent={progress.percent}
+                active={isProgressActive(progress)}
+                label={t(($) => $.delivery.progress.aria, { percent: progress.percent })}
+              />
+            </div>
+          ) : progress ? (
+            <span className="text-muted-foreground">
+              {progress.cancelled
+                ? t(($) => $.delivery.progress.excluded)
+                : t(($) => $.delivery.progress.no_tasks)}
+            </span>
           ) : (
             <span className="tabular-nums">
               {t(($) => $.delivery.risk_section.no_project_count, { total })}

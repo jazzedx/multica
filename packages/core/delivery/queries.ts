@@ -2,7 +2,7 @@ import { infiniteQueryOptions, queryOptions, useMutation, useQueryClient } from 
 import { api } from "../api";
 import { useWorkspaceId } from "../hooks";
 import { projectKeys } from "../projects/queries";
-import type { DeliveryRow, DeliveryRowsResponse, UpdateDeliveryFieldsRequest } from "../types";
+import type { DeliveryRow, DeliveryRowsResponse, IssueStatusCategory, UpdateDeliveryFieldsRequest } from "../types";
 
 // Project events and visibility changes invalidate the whole project tree.
 // Local writes also refresh the list in case a realtime event is missed.
@@ -91,11 +91,45 @@ export function noProjectDeliveryIssuesOptions(wsId: string, search = "") {
   });
 }
 
-/** How many tasks in the workspace sit outside every project. */
-export function noProjectDeliveryCountOptions(wsId: string) {
+/**
+ * The 无项目 group's completion, counted the way a project's progress is:
+ * closed-category (cancelled) tasks leave the scope, done-category tasks count
+ * as completed, started tasks drive the live bar, and percent is completed /
+ * scope rounded down.
+ */
+export function noProjectDeliveryProgressOptions(wsId: string) {
   return queryOptions({
-    queryKey: [...deliveryIssueKeys.noProject(wsId), "count"] as const,
-    queryFn: async () => (await api.listIssues({ workspace_id: wsId, include_no_project: true, limit: 1 })).total,
+    queryKey: [...deliveryIssueKeys.noProject(wsId), "progress"] as const,
+    queryFn: async () => {
+      const count = async (status_categories?: IssueStatusCategory[]) =>
+        (
+          await api.listIssues({
+            workspace_id: wsId,
+            include_no_project: true,
+            limit: 1,
+            ...(status_categories ? { status_categories } : {}),
+          })
+        ).total;
+      const [total, completed, started, cancelled] = await Promise.all([
+        count(),
+        count(["done"]),
+        count(["started"]),
+        count(["closed"]),
+      ]);
+      const scope = Math.max(0, total - cancelled);
+      return {
+        total,
+        progress: {
+          unit: "issues" as const,
+          scope,
+          completed,
+          started,
+          unstarted: Math.max(0, scope - completed - started),
+          cancelled,
+          percent: scope > 0 ? Math.floor((completed * 100) / scope) : 0,
+        },
+      };
+    },
     enabled: !!wsId,
   });
 }
