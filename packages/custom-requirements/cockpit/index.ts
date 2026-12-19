@@ -39,6 +39,7 @@ export {
 } from "./model";
 export { RequirementDetail } from "./requirement-detail";
 export { RetroArchivePanel } from "./retro-archive";
+export * from "./p3";
 export {
   buildRequirementContext,
   type RequirementPrdSource,
@@ -81,3 +82,10 @@ export {
   type WorkbenchRequirement,
   type WorkbenchUrlParams,
 } from "./workbench-model";
+export {
+  WORKBENCH_STAGES,
+  WORKBENCH_STAGE_BY_STATUS_KEY,
+  stageOfStatusKey,
+  workbenchStageDef,
+} from "../workflow-stages";
+export type { WorkbenchStageDef, WorkbenchStageId } from "../workflow-stages";

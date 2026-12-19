@@ -61,12 +61,12 @@ function stage(index: number, handler: FlowStep["handler"]): FlowStep {
   };
 }
 
-function unifiedConfig(firstHandler?: FlowStep["handler"]): FlowConfig {
+function unifiedConfig(designHandler?: FlowStep["handler"]): FlowConfig {
   const steps = AGENT_IDS.map((id, index) =>
     stage(
       index + 1,
-      index === 0 && firstHandler !== undefined
-        ? firstHandler
+      index === 1 && designHandler !== undefined
+        ? designHandler
         : index === 5
           ? { kind: "member", id: "member-1" }
           : { kind: "agent", id },
@@ -90,6 +90,9 @@ const DIRECTORY: WorkbenchDirectory = {
   agents: [
     { id: "agent-clarifier", name: "Clarifier" },
     { id: "agent-architect", name: "Architect" },
+    { id: "agent-developer", name: "Engineer" },
+    { id: "agent-tester", name: "Tester" },
+    { id: "agent-archivist", name: "Archivist" },
     { id: "agent-lead", name: "TechLead" },
     { id: "agent-releaser", name: "Releaser" },
   ],
@@ -106,14 +109,15 @@ const DIRECTORY: WorkbenchDirectory = {
 };
 
 const AGENT_TARGET: FixedHandler = {
-  stepId: "stage_1",
-  stepTitle: STAGE_TITLES[0]!,
-  order: 1,
+  stepId: "stage_2",
+  stepTitle: "开发方案设计",
+  order: 2,
+  viewStageId: "design",
   kind: "agent",
-  id: "agent-clarifier",
-  displayName: "Clarifier",
+  id: "agent-architect",
+  displayName: "Architect",
   leaderName: null,
-  label: "Clarifier（智能体）",
+  label: "Architect（智能体）",
 };
 
 function deferred<T>() {
@@ -127,26 +131,30 @@ function deferred<T>() {
 }
 
 describe("fixedHandoffTarget", () => {
-  it("从真实工作流第一阶段的固定处理者解析交接对象：智能体", () => {
+  it("从固定七阶段的阶段 2（开发方案设计）真实处理者解析交接对象：智能体", () => {
     const lookup = fixedHandoffTarget(unifiedConfig(), DIRECTORY);
     expect(lookup.problem).toBeNull();
     expect(lookup.target).toMatchObject({
-      stepId: "stage_1",
-      stepTitle: STAGE_TITLES[0],
-      order: 1,
+      stepId: "stage_2",
+      stepTitle: "开发方案设计",
+      order: 2,
+      viewStageId: "design",
       kind: "agent",
-      id: "agent-clarifier",
-      displayName: "Clarifier",
-      label: "Clarifier（智能体）",
+      id: "agent-architect",
+      displayName: "Architect",
+      label: "Architect（智能体）",
     });
   });
 
-  it("第一阶段是小队时分配给该小队，并展示其 Leader；没有 Leader 时报无可用小队", () => {
+  it("阶段 2 是小队时分配给该小队，并展示其 Leader；没有 Leader 时报无可用小队", () => {
     const squadLookup = fixedHandoffTarget(
       unifiedConfig({ kind: "squad", id: "squad-req" }),
       DIRECTORY,
     );
     expect(squadLookup.target).toMatchObject({
+      stepId: "stage_2",
+      stepTitle: "开发方案设计",
+      order: 2,
       kind: "squad",
       id: "squad-req",
       displayName: "需求小队",
@@ -168,12 +176,15 @@ describe("fixedHandoffTarget", () => {
       DIRECTORY,
     );
     expect(missingSquad.target).toBeNull();
+    expect(missingSquad.problem).toContain("开发方案设计");
     expect(missingSquad.problem).toContain("不存在或已归档");
   });
 
-  it("第一阶段是人员时使用成员的用户 id 作为 assignee_id", () => {
+  it("阶段 2 是人员时使用成员的用户 id 作为 assignee_id", () => {
     const lookup = fixedHandoffTarget(unifiedConfig({ kind: "member", id: "member-1" }), DIRECTORY);
     expect(lookup.target).toMatchObject({
+      stepId: "stage_2",
+      stepTitle: "开发方案设计",
       kind: "member",
       id: "user-1",
       displayName: "张三",
@@ -181,29 +192,33 @@ describe("fixedHandoffTarget", () => {
     });
   });
 
-  it("第一阶段未配置、智能体已归档或流程为空时返回明确的无可用小队原因", () => {
-    expect(fixedHandoffTarget(unifiedConfig(null), DIRECTORY).target).toBeNull();
-    expect(fixedHandoffTarget(unifiedConfig(null), DIRECTORY).problem).toContain("没有配置可用的处理者");
+  it("阶段 2 未配置、智能体缺失或流程为空时返回明确的无可用小队原因", () => {
+    expect(fixedHandoffTarget(unifiedConfig(null), DIRECTORY)).toMatchObject({
+      target: null,
+      problem: "无可用小队：阶段「开发方案设计」还没有配置可用的处理者。",
+    });
     const archived = fixedHandoffTarget(unifiedConfig({ kind: "agent", id: "agent-gone" }), DIRECTORY);
     expect(archived.target).toBeNull();
-    expect(archived.problem).toContain("阶段「需求澄清/拆分(UED按需)」配置的智能体不存在或已归档");
-    expect(fixedHandoffTarget({ steps: [], gates: [] }, DIRECTORY).problem).toContain("没有配置可用的处理者");
+    expect(archived.problem).toContain("阶段「开发方案设计」配置的智能体不存在或已归档");
+    expect(fixedHandoffTarget({ steps: [], gates: [] }, DIRECTORY).problem).toContain("无可用小队");
   });
 });
 
 describe("stage/handler mapping", () => {
-  it("八个阶段逐一对应固定处理者与人工门禁，共用同一份工作流配置", () => {
+  it("七个阶段逐一对应固定处理者与人工门禁，共用同一份工作流配置", () => {
     const rows = stageHandlerRows(unifiedConfig(), DIRECTORY);
-    expect(rows.map((row) => [row.order, row.stepId, row.title])).toEqual(
-      STAGE_TITLES.map((title, index) => [index + 1, `stage_${index + 1}`, title]),
-    );
-    expect(rows[0]?.handlerLabel).toBe("Clarifier（智能体）");
-    expect(rows[5]?.handlerLabel).toBe("张三（人员）");
-    expect(rows[5]?.gateTitle).toBe("人工审核");
-    expect(rows[6]?.gateTitle).toBeNull();
+    expect(rows.map((row) => [row.order, row.title, row.handlerLabel, row.gateTitle])).toEqual([
+      [1, "需求分析/拆分", "Mika", null],
+      [2, "开发方案设计", "Architect（智能体）", null],
+      [3, "开发", "Engineer（智能体）", null],
+      [4, "业务测试", "Tester（智能体）", null],
+      [5, "人工审核", "张三（人员）", "人工审核"],
+      [6, "打回或者合并上线", "Releaser（智能体）", null],
+      [7, "复盘", "Archivist（智能体）", null],
+    ]);
   });
 
-  it("handlerLabelOf 对未配置/已归档/小队展示可读文本", () => {
+  it("handlerLabelOf 对未配置/缺失/小队展示可读文本", () => {
     expect(handlerLabelOf(null, DIRECTORY)).toBe("未配置处理者");
     expect(handlerLabelOf({ kind: "agent", id: "agent-unknown" }, DIRECTORY)).toBe("agent-unknown（智能体）");
     expect(handlerLabelOf({ kind: "squad", id: "squad-req" }, DIRECTORY)).toBe("需求小队（Squad · Leader：TechLead）");
@@ -220,12 +235,12 @@ describe("handoff marker and idempotent controller", () => {
     const note = handoffNote({ key: KEY, target: AGENT_TARGET, pkg: PKG });
     expect(note.startsWith("/note\n")).toBe(true);
     expect(note).toContain(handoffMarker(KEY, AGENT_TARGET));
-    expect(note).toContain("Clarifier（智能体）");
+    expect(note).toContain("Architect（智能体）");
     expect(note).toContain("支持供应商资质线上审核");
     expect(hasHandoffMarker([{ content: note }], KEY)).toBe(true);
     expect(hasHandoffMarker([{ content: "普通评论，没有标记" }], KEY)).toBe(false);
     expect(handoffMarkersIn([{ content: note }])).toEqual([
-      { key: KEY, target: "agent:agent-clarifier", step: "stage_1" },
+      { key: KEY, target: "agent:agent-architect", step: "stage_2" },
     ]);
   });
 
@@ -239,17 +254,17 @@ describe("handoff marker and idempotent controller", () => {
     expect(note).not.toContain("<!-- pipeline:gate");
   });
 
-  it("根 Issue 已处于第一阶段且负责人就是固定处理者时视为已交接", () => {
+  it("根 Issue 已处于交接目标阶段且负责人就是固定处理者时视为已交接", () => {
     expect(
-      issueShowsHandoff({ status: "stage_1", assignee_type: "agent", assignee_id: "agent-clarifier" }, AGENT_TARGET),
+      issueShowsHandoff({ status: "stage_2", assignee_type: "agent", assignee_id: "agent-architect" }, AGENT_TARGET),
     ).toBe(true);
     expect(
-      issueShowsHandoff({ status: "todo", assignee_type: "agent", assignee_id: "agent-clarifier" }, AGENT_TARGET),
+      issueShowsHandoff({ status: "todo", assignee_type: "agent", assignee_id: "agent-architect" }, AGENT_TARGET),
     ).toBe(false);
     expect(
-      issueShowsHandoff({ status: "stage_1", assignee_type: "agent", assignee_id: "agent-other" }, AGENT_TARGET),
+      issueShowsHandoff({ status: "stage_2", assignee_type: "agent", assignee_id: "agent-clarifier" }, AGENT_TARGET),
     ).toBe(false);
-    expect(issueShowsHandoff({ status: "stage_1", assignee_type: "agent", assignee_id: "agent-clarifier" }, null)).toBe(
+    expect(issueShowsHandoff({ status: "stage_2", assignee_type: "agent", assignee_id: "agent-architect" }, null)).toBe(
       false,
     );
   });
@@ -314,8 +329,8 @@ describe("handoff marker and idempotent controller", () => {
     expect(deps.updateIssue).toHaveBeenCalledTimes(1);
     expect(deps.updateIssue).toHaveBeenCalledWith({
       assignee_type: "agent",
-      assignee_id: "agent-clarifier",
-      status: "stage_1",
+      assignee_id: "agent-architect",
+      status: "stage_2",
     });
     expect(deps.addComment).toHaveBeenCalledTimes(1);
     const posted = String(deps.addComment.mock.calls[0]?.[0] ?? "");

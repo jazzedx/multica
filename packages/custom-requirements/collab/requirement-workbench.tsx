@@ -27,7 +27,7 @@ import { COLLAB_COPY } from "./copy";
 import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
 import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
 import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
-import { errorText, runWorkbenchEffect } from "./workbench-effects";
+import { errorText, gateApprovalComment, runWorkbenchEffect } from "./workbench-effects";
 import { projectCollabGraph } from "./projection";
 import { researchBriefFromDescription, type ResearchBrief } from "./research-brief";
 import { analysisBriefFromSources } from "./analysis-brief";
@@ -58,9 +58,15 @@ import {
   readStoredValue,
   writeStoredValue,
 } from "./mika-chat";
-import { MikaWorkbench, type MikaHandoffModel } from "./mika-workbench";
+import { MikaWorkbench, type MikaHandoffModel, type MikaReviewModel, type MikaStageProductModel } from "./mika-workbench";
 import { useMikaChat, type MikaAgentRef } from "./use-mika-chat";
 import { primaryActionFor } from "./workbench-actions";
+import { STAGE_VIEW_DEFS, returnTargetStepId, viewOfStep, viewStepIds, type StageViewId } from "./stage-view";
+import {
+  buildStageProducts,
+  type ProductPullRequestInput,
+  type StageTask,
+} from "./stage-products";
 import {
   initialWorkbenchState,
   workbenchReducer,
@@ -78,6 +84,8 @@ interface SquadMemberRow {
 interface ChildIssueRow {
   id: string;
   identifier: string;
+  title: string;
+  status: string | null;
 }
 
 /** What a person reads of a comment: its text, without the machine markers. */
@@ -289,6 +297,7 @@ export function RequirementWorkbench({ issueId }: RequirementWorkbenchProps) {
       issueAssigneeId={issue.data.assignee_id}
       projectId={issue.data.project_id}
       mikaAgent={mikaAgent}
+      mikaName={rawMika?.name ?? null}
       agentsLoaded={agents.isSuccess}
       workflowId={setup.workflowId}
       workflowName={workflow.name}
@@ -321,6 +330,7 @@ interface SessionProps {
   issueAssigneeId: string | null;
   projectId: string | null;
   mikaAgent: MikaAgentRef | null;
+  mikaName: string | null;
   agentsLoaded: boolean;
   workflowId: string;
   workflowName: string;
@@ -355,6 +365,7 @@ function WorkbenchSession({
   issueAssigneeId,
   projectId,
   mikaAgent,
+  mikaName,
   agentsLoaded,
   workflowId,
   workflowName,
@@ -420,6 +431,64 @@ function WorkbenchSession({
       stages: stepsInOrder(state.config).map((step) => ({ title: step.title })),
     },
     storage,
+  });
+
+  // Real product sources for the seven-stage product areas: linked MRs,
+  // comments and attachments on the root issue and every split task issue.
+  const childIdKey = childIssues.map((child) => child.id).join(",");
+  const productSourceQuery = useQuery({
+    queryKey: ["workspaces", "collab", "stage-products", wsId, issueId, childIdKey] as const,
+    queryFn: async () => {
+      const ids = [issueId, ...childIssues.map((child) => child.id)];
+      const [prLists, commentLists, attachmentLists] = await Promise.all([
+        Promise.all(ids.map(async (id) => [id, await api.listIssuePullRequests(id)] as const)),
+        Promise.all(ids.map(async (id) => [id, await api.listComments(id)] as const)),
+        Promise.all(ids.map(async (id) => [id, await api.listAttachments(id)] as const)),
+      ]);
+      return {
+        pullRequests: Object.fromEntries(
+          prLists.map(([id, response]) => [
+            id,
+            (response.pull_requests ?? []).map((pr) => ({
+              id: pr.id,
+              number: pr.number,
+              title: pr.title,
+              state: pr.state,
+              html_url: pr.html_url,
+              merged_at: pr.merged_at ?? null,
+              pr_updated_at: pr.pr_updated_at ?? undefined,
+            })),
+          ]),
+        ) as Record<string, ProductPullRequestInput[]>,
+        comments: Object.fromEntries(
+          commentLists.map(([id, list]) => [
+            id,
+            list.map((comment) => ({
+              id: comment.id,
+              content: comment.content ?? "",
+              created_at: comment.created_at,
+            })),
+          ]),
+        ) as Record<string, { id: string; content?: string | null; created_at?: string }[]>,
+        attachments: Object.fromEntries(
+          attachmentLists.map(([id, list]) => [
+            id,
+            list.map((attachment) => ({
+              id: attachment.id,
+              filename: attachment.filename,
+              url: attachment.url,
+              download_url: attachment.download_url,
+              markdown_url: attachment.markdown_url,
+              created_at: attachment.created_at,
+            })),
+          ]),
+        ) as Record<
+          string,
+          { id: string; filename: string; url?: string; download_url?: string; markdown_url?: string; created_at?: string }[]
+        >,
+      };
+    },
+    retry: false,
   });
 
   const adapter = useMemo<MulticaCollabAdapter>(
@@ -680,6 +749,167 @@ function WorkbenchSession({
     onHandoff,
   };
 
+  // --- Seven-stage product areas: real comments, attachments, Docs, MRs ---
+  const taskRows = useMemo<StageTask[]>(
+    () =>
+      childIssues.map((child) => ({
+        id: child.id,
+        identifier: child.identifier,
+        title: child.title || child.identifier,
+        status: child.status ?? null,
+        href: issueHref(child),
+      })),
+    [childIssues, issueHref],
+  );
+  const stageProducts = useMemo(() => {
+    const sources = productSourceQuery.data;
+    const taskSources = Object.fromEntries(
+      taskRows.map((task) => [
+        task.id,
+        {
+          attachments: sources?.attachments[task.id] ?? [],
+          comments: sources?.comments[task.id] ?? [],
+          pullRequests: sources?.pullRequests[task.id] ?? [],
+        },
+      ]),
+    );
+    return buildStageProducts({
+      config: state.config,
+      tasks: taskRows,
+      dispatchTasks: snapshot.facts.tasks.map((task) => ({
+        childIssueId: task.record.child_issue_id,
+        sourceStep: task.record.source_step,
+      })),
+      artifacts: snapshot.facts.artifacts,
+      rootAttachments: sources?.attachments[issueId] ?? [],
+      rootComments: sources?.comments[issueId] ?? [],
+      rootPullRequests: sources?.pullRequests[issueId] ?? [],
+      taskSources,
+      returns: snapshot.facts.returns,
+      analysis: analysisFinding ? { pkg: analysisFinding.pkg, confirmed: analysisConfirmed } : null,
+      docHref,
+      taskHref: (taskId) => {
+        const child = childIssues.find((candidate) => candidate.id === taskId);
+        return child ? issueHref(child) : null;
+      },
+    });
+  }, [
+    state.config,
+    taskRows,
+    snapshot.facts.tasks,
+    snapshot.facts.artifacts,
+    snapshot.facts.returns,
+    productSourceQuery.data,
+    issueId,
+    analysisFinding,
+    analysisConfirmed,
+    docHref,
+    issueHref,
+    childIssues,
+  ]);
+  const productModel: MikaStageProductModel = {
+    tasks: taskRows,
+    products: stageProducts,
+    loading: productSourceQuery.isLoading,
+    error: productSourceQuery.error
+      ? `${COLLAB_COPY.stage.loadFailed}${errorText(productSourceQuery.error)}`
+      : null,
+    retry: () => {
+      void productSourceQuery.refetch();
+    },
+  };
+
+  // --- 人工审核 / 打回与合并上线 actions (real workflow writes) ---
+  const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewError, setReviewError] = useState<string | null>(null);
+  const [reviewNotice, setReviewNotice] = useState<string | null>(null);
+  const reviewBusyRef = useRef(false);
+  const runReviewAction = useCallback(
+    async (action: () => Promise<string>) => {
+      if (reviewBusyRef.current) return;
+      reviewBusyRef.current = true;
+      setReviewBusy(true);
+      setReviewError(null);
+      setReviewNotice(null);
+      try {
+        const notice = await action();
+        setReviewNotice(notice);
+        refreshFacts();
+        void qc.invalidateQueries({
+          queryKey: ["workspaces", "collab", "stage-products", wsId, issueId, childIdKey],
+        });
+      } catch (error) {
+        setReviewError(errorText(error));
+      } finally {
+        reviewBusyRef.current = false;
+        setReviewBusy(false);
+      }
+    },
+    [childIdKey, issueId, qc, refreshFacts, wsId],
+  );
+  const onApproveReview = useCallback(() => {
+    void runReviewAction(async () => {
+      const configNow = configRef.current;
+      const mapping = viewStepIds(configNow);
+      const gate = configNow.gates.find((candidate) => mapping.review.includes(candidate.afterStep));
+      if (gate) await postRef.current({ content: gateApprovalComment(gate, "") });
+      const releaseStep = mapping.release[0];
+      if (!releaseStep) throw new Error(COLLAB_COPY.stage.reviewTargetRequired);
+      await updateIssueRef.current({ id: issueId, status: releaseStep });
+      return COLLAB_COPY.stage.reviewApproved;
+    });
+  }, [issueId, runReviewAction]);
+  const onReturnStage = useCallback(
+    (input: { targetViewId: StageViewId; reason: string }) => {
+      void runReviewAction(async () => {
+        const reason = input.reason.trim();
+        if (!reason) throw new Error(COLLAB_COPY.stage.reviewReasonRequired);
+        const configNow = configRef.current;
+        const mapping = viewStepIds(configNow);
+        const targetStep = returnTargetStepId(configNow, input.targetViewId);
+        if (!targetStep) throw new Error(COLLAB_COPY.stage.reviewTargetRequired);
+        const stepExists = (id: string | null | undefined): id is string =>
+          Boolean(id && configNow.steps.some((step) => step.id === id));
+        const fromStep = [
+          latest.current.position.currentStep,
+          ...mapping.review.slice().reverse(),
+          ...mapping.release,
+        ].find(
+          (id) =>
+            stepExists(id) &&
+            id !== targetStep &&
+            viewOfStep(mapping, id) !== input.targetViewId,
+        );
+        if (!fromStep) throw new Error(COLLAB_COPY.stage.reviewTargetRequired);
+        await adapter.recordReturn(issueId, fromStep, targetStep);
+        await updateIssueRef.current({ id: issueId, status: targetStep });
+        const viewTitle =
+          STAGE_VIEW_DEFS.find((def) => def.id === input.targetViewId)?.title ?? input.targetViewId;
+        await postRef.current({
+          content: `/note\n人工审核打回：回退至「${viewTitle}」。\n\n打回原因：${reason}`,
+        });
+        return COLLAB_COPY.stage.reviewReturned(viewTitle);
+      });
+    },
+    [adapter, issueId, runReviewAction],
+  );
+  const onCompleteRelease = useCallback(() => {
+    void runReviewAction(async () => {
+      const retroStep = viewStepIds(configRef.current).retro[0];
+      if (!retroStep) throw new Error(COLLAB_COPY.stage.reviewTargetRequired);
+      await updateIssueRef.current({ id: issueId, status: retroStep });
+      return COLLAB_COPY.stage.releaseCompleted;
+    });
+  }, [issueId, runReviewAction]);
+  const reviewModel: MikaReviewModel = {
+    busy: reviewBusy,
+    error: reviewError,
+    notice: reviewNotice,
+    onApprove: onApproveReview,
+    onReturn: onReturnStage,
+    onCompleteRelease,
+  };
+
   const actionableStepId = useMemo(
     () =>
       primaryActionFor({
@@ -862,6 +1092,9 @@ function WorkbenchSession({
         analysisConfirmed={analysisConfirmed}
         onConfirmAnalysis={confirmAnalysis}
         handoff={handoffModel}
+        products={productModel}
+        review={reviewModel}
+        mikaName={mikaName}
         source={`${COLLAB_COPY.workflow.source}${COLLAB_COPY.separator}${workflowName}${COLLAB_COPY.dot}${workflowId}`}
       />
     </>
