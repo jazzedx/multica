@@ -80,8 +80,15 @@ test("parent task diagrams switch from the current plan to the actual hierarchy"
     const frame = page.locator('[data-viz="missions"]');
     const pick = (name: string) => frame.getByRole("button", { name, exact: true });
     const root = page.getByRole("combobox", { name: "Parent tasks" });
+    // The parent-task picker is the app Select (Base UI), not a native <select>:
+    // open the trigger, choose the option, and confirm the trigger shows it.
+    const chooseRoot = async (title: string) => {
+      await root.click();
+      await page.getByRole("option", { name: new RegExp("· " + title + "$") }).click();
+      await expect(root).toContainText(title);
+    };
     await expect(frame).toBeVisible({ timeout: 25000 });
-    await root.selectOption(a!.id);
+    await chooseRoot("First parent");
     await pick("Hierarchy").click();
     const parent = frame.getByRole("button", { name: /· First parent ·/ });
     await expect(parent).toBeInViewport();
@@ -102,7 +109,7 @@ test("parent task diagrams switch from the current plan to the actual hierarchy"
     await expect(point).toBeInViewport();
     await page.getByRole("button", { name: "Task cards", exact: true }).click();
     await expect(page.getByRole("link", { name: "Review checklist", exact: true })).toBeVisible();
-    await root.selectOption(b!.id);
+    await chooseRoot("Second parent");
     await page.getByRole("button", { name: "Graph", exact: true }).click();
     await expect(frame.getByRole("textbox")).toHaveValue("");
     await expect(frame.getByRole("button", { name: /· Design a test ·/ })).toBeVisible();
