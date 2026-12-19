@@ -157,10 +157,18 @@ selfhost-build: ## Build backend/web from the current checkout and start the sel
 	fi
 	@$(MAKE) --no-print-directory selfhost-build-start ENV_FILE=.env
 
+# One version for the server, the CLI it ships and the web app. Runtimes and
+# relays tell whether they run the server's build by comparing their version
+# with the server's, so a server stamped differently from its own CLI would
+# offer an update that never goes away. Same scheme as
+# scripts/vertex-harness-deploy.sh; set SELFHOST_BUILD_VERSION to override.
+SELFHOST_BUILD_VERSION ?= $(CLI_VERSION)-vtx.$(shell git rev-parse --short=9 HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
+
 # Internal: see selfhost-start.
 selfhost-build-start:
-	@echo "==> Building Multica from the current checkout..."
-	$(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
+	@echo "==> Building Multica $(SELFHOST_BUILD_VERSION) from the current checkout..."
+	VERSION="$(SELFHOST_BUILD_VERSION)" CLI_VERSION="$(SELFHOST_BUILD_VERSION)" NEXT_PUBLIC_APP_VERSION="$(SELFHOST_BUILD_VERSION)" \
+		$(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
 	@bash scripts/selfhost-wait.sh build
 
 .PHONY: selfhost-build-mirror

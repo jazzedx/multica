@@ -433,6 +433,11 @@ process.stdin.on("end", () => {
   console.log("postgres_password=" + config.services.postgres.environment.POSTGRES_PASSWORD);
   console.log("local_upload_base_url=" + (config.services.backend.environment.LOCAL_UPLOAD_BASE_URL ?? ""));
   console.log("services=" + Object.keys(config.services).sort().join(","));
+  const backendArgs = config.services.backend.build?.args ?? {};
+  const frontendArgs = config.services.frontend.build?.args ?? {};
+  console.log("build_version=" + (backendArgs.VERSION ?? ""));
+  console.log("build_cli_version=" + (backendArgs.CLI_VERSION ?? ""));
+  console.log("build_web_version=" + (frontendArgs.NEXT_PUBLIC_APP_VERSION ?? ""));
 });
 ' >>"$STUB_PUBLISHED_RECORD"
   ;;
@@ -561,6 +566,41 @@ fi
 # selfhost-build resolves the port the same way.
 run_recipe selfhost-build 's/^PORT=8080/PORT=9400/' '' '' >/dev/null
 require_consistent 'selfhost-build with PORT edited' 9400
+
+# selfhost-build stamps one version on the server, the CLI it ships and the web
+# app. Runtimes compare their CLI version with the server's to tell whether
+# they run its build, so two different stamps would offer an update forever.
+recorded_build() {
+  grep "^build_$1=" "$record" | tail -n 1 | cut -d= -f2-
+}
+require_one_build_version() {
+  local label=$1 expected=$2
+  local server cli web
+  server=$(recorded_build version)
+  cli=$(recorded_build cli_version)
+  web=$(recorded_build web_version)
+  if [ -z "$server" ] || [ "$server" != "$cli" ] || [ "$server" != "$web" ]; then
+    echo "[$label] server, CLI and web must share one version, got server=$server cli=$cli web=$web"
+    exit 1
+  fi
+  case "$server" in
+  $expected) ;;
+  *)
+    echo "[$label] build version $server does not match $expected"
+    exit 1
+    ;;
+  esac
+}
+cli_release=$(sed -n 's/^CLI_VERSION ?= //p' Makefile)
+for build_target in selfhost-build selfhost-build-mirror; do
+  run_recipe "$build_target" '' '' '' >/dev/null
+  require_one_build_version "$build_target" "$cli_release-vtx.*"
+  # A VERSION or CLI_VERSION left in the shell must not split the stamps.
+  run_recipe "$build_target" '' 'VERSION=v9.9.9-1-gabcdef0 CLI_VERSION=9.9.9' '' >/dev/null
+  require_one_build_version "$build_target with VERSION and CLI_VERSION in the shell" "9.9.9-vtx.*"
+  run_recipe "$build_target" '' '' 'SELFHOST_BUILD_VERSION=1.2.3-custom' >/dev/null
+  require_one_build_version "$build_target with SELFHOST_BUILD_VERSION" "1.2.3-custom"
+done
 
 # The Makefile derives LOCAL_UPLOAD_BASE_URL for local dev. Compose passes it to
 # the backend, so the self-host recipes must leave it unset unless .env sets it:
