@@ -1,16 +1,29 @@
 ---
 title: Tableaux
-description: Quatre vues sur les mêmes tâches — le tableau des tâches, le tableau du pipeline et le tableau des opérations, plus le tableau de livraison qui ramène chaque projet à une ligne.
+description: Le panneau Tableaux regroupe tous les tableaux, ainsi que Code activity et les serveurs, en cinq sections ; la page Tableaux propose cinq vues sur les mêmes tâches.
 ---
 
-Dans la barre latérale, cliquez sur **Tabl.** pour ouvrir la page **Tableaux**. Elle propose quatre vues du même espace de travail.
+Dans la barre latérale, cliquez sur **Tabl.** pour ouvrir le panneau **Tableaux**, organisé en cinq sections (les noms des sections et des tableaux s'affichent pour l'instant en anglais) :
 
-- **Tableau des tâches** — les tâches de l'espace de travail en colonnes par statut, avec la file d'attente, une vue liste et les statistiques d'exécution.
-- **Tableau du pipeline** — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
-- **Tableau des opérations** — la santé du parc de runtimes : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter.
-- **Livraison de projets** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
+| Section | Entrées |
+| --- | --- |
+| Overview | Overview, My workbench |
+| Delivery | Project delivery, Delivery efficiency, Task breakdown |
+| Collaboration | Agent collaboration, Squad activity, Task timeline (voir [Squads](/squads#tableaux-de-collaboration)) |
+| Engineering & ops | Code pipeline, Code activity, Ops board, Serveurs |
+| Usage | Usage & cost |
 
-Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre le tableau des tâches. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
+**Code activity** (`/repositories`) et **Serveurs** (`/servers`) n'ont plus leur propre entrée dans la barre latérale : ils se trouvent dans la section **Engineering & ops**, à la même adresse.
+
+La page **Tableaux** propose cinq vues du même espace de travail.
+
+- **My workbench** — votre propre file : les tâches qui vous attendent et ce que font vos agents.
+- **Project delivery** — une ligne par projet, pour revoir une livraison entière plutôt qu'une seule tâche.
+- **Delivery efficiency** (anciennement tableau des tâches) — les tâches de l'espace de travail en colonnes par statut, avec la file d'attente, une vue liste et les statistiques d'exécution.
+- **Code pipeline** (anciennement tableau du pipeline) — l'activité sur les dépôts liés : commits, fusions, temps d'attente d'une modification avant revue, et pull requests ouvertes.
+- **Ops board** — la santé du parc de runtimes : joignabilité, pics de CPU, de mémoire et de disque, et les alertes à traiter.
+
+Chaque vue a sa propre adresse, donc un lien que vous envoyez ouvre la même : `/boards?view=delivery`. Changer de vue laisse le reste de la chaîne de requête intact, et `/boards` sans `view` ouvre **Delivery efficiency**. Chaque tableau se rafraîchit de son côté — le tableau de livraison interroge le serveur environ une fois par minute — et la ligne de synchronisation de l'en-tête se rafraîchit immédiatement quand vous cliquez dessus.
 
 ## Livraison de projets
 

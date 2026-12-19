@@ -1,16 +1,29 @@
 ---
 title: Painéis
-description: Quatro visões sobre as mesmas tarefas — o painel de tarefas, o painel de pipeline e o painel de operações, além do painel de entrega que resume cada projeto em uma linha.
+description: O painel Quadros agrupa todos os painéis, além de Code activity e Servidores, em cinco seções; a página Painéis reúne cinco visões sobre as mesmas tarefas.
 ---
 
-Na barra lateral, clique em **Quad.** para abrir a página **Painéis**. Ela reúne quatro visões do mesmo espaço de trabalho.
+Na barra lateral, clique em **Quad.** para abrir o painel **Quadros**, organizado em cinco seções (os nomes das seções e dos painéis aparecem, por enquanto, em inglês):
 
-- **Painel de tarefas** — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução.
-- **Painel de pipeline** — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
-- **Painel de operações** — a saúde do parque de runtimes: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção.
-- **Entrega de projetos** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
+| Seção | Itens |
+| --- | --- |
+| Overview | Overview, My workbench |
+| Delivery | Project delivery, Delivery efficiency, Task breakdown |
+| Collaboration | Agent collaboration, Squad activity, Task timeline (veja [Squads](/squads#quadros-de-colaboração)) |
+| Engineering & ops | Code pipeline, Code activity, Ops board, Servidores |
+| Usage | Usage & cost |
 
-Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre o painel de tarefas. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
+**Code activity** (`/repositories`) e **Servidores** (`/servers`) não têm mais entrada própria na barra lateral: ficam na seção **Engineering & ops**, no mesmo endereço.
+
+A página **Painéis** reúne cinco visões do mesmo espaço de trabalho.
+
+- **My workbench** — a sua própria fila: as tarefas que esperam por você e o que os seus agentes estão fazendo.
+- **Project delivery** — uma linha por projeto, para revisar uma entrega inteira em vez de uma única tarefa.
+- **Delivery efficiency** (antigo painel de tarefas) — as tarefas do espaço de trabalho em colunas por status, com a fila, uma visão em lista e as estatísticas de execução.
+- **Code pipeline** (antigo painel de pipeline) — a atividade dos repositórios vinculados: commits, merges, quanto tempo uma mudança espera por revisão e as solicitações de merge abertas.
+- **Ops board** — a saúde do parque de runtimes: alcançabilidade, picos de CPU, memória e disco, e os alertas que pedem atenção.
+
+Cada visão tem seu próprio endereço, então um link enviado abre a mesma: `/boards?view=delivery`. Trocar de visão não mexe no resto da query string, e `/boards` sem `view` abre **Delivery efficiency**. Cada painel se atualiza por conta própria — o painel de entrega consulta o servidor cerca de uma vez por minuto — e a linha de sincronização no cabeçalho atualiza na hora quando você clica nela.
 
 ## Entrega de projetos
 

@@ -108,17 +108,17 @@ A human member's `@member` / `@all` comment only notifies people. A worker agent
 
 ## Collaboration boards
 
-**Collaboration** in the **Work** panel shows the whole workspace's recent work, drawn three ways from one snapshot. The boards are read-only, and update as runs start, hand off and finish. The same six numbers sit above every board: runs in progress, queued runs, issues that need attention, handoffs, agents with runs, and runs outside issues.
+The **Collaboration** section of the **Boards** panel shows the whole workspace's recent work, drawn three ways from one snapshot. The boards are read-only, and update as runs start, hand off and finish. The same six numbers sit above every board: runs in progress, queued runs, issues that need attention, handoffs, agents with runs, and runs outside issues.
 
 | Board | What it shows |
 |---|---|
 | **Agent collaboration** | Who asked for the work, which agents did it, and where it ended up. Agents are grouped under the squad each run was for; work outside any squad sits under **No squad**. A line between two agents is a handoff, with how many there were. Point at a node to light its path; select it to list what is behind it. |
-| **Squad collaboration** | The same picture with each squad folded into one node, so only the handoffs between squads remain. A squad's node says how much is running and how many of its issues need attention. Select a squad to see its agents, its issues and the handoffs inside it, and to open its [run graph](#run-graph) under the board. The squad's name in **Selection** links to its page. |
-| **Issue progress** | Every top-level issue with a run in the time window, plus the open issues assigned to an agent or a squad with no run in the window. Issues that need attention come first, then those in review, then what is running. Each row has its sub-issues done, the agents involved, runs, run time and handoffs. Select an issue to see its runs on a timeline: one lane per agent, one bar per run as wide as the run took, a thin line for the wait in the queue before it, and a line for each handoff. Select a bar to see that run. |
+| **Squad activity** | The same picture with each squad folded into one node, so only the handoffs between squads remain. A squad's node says how much is running and how many of its issues need attention. Select a squad to see its agents, its issues and the handoffs inside it, and to open its [run graph](#run-graph) under the board. The squad's name in **Selection** links to its page. |
+| **Task timeline** | Every top-level issue with a run in the time window, plus the open issues assigned to an agent or a squad with no run in the window. Issues that need attention come first, then those in review, then what is running. Each row has its sub-issues done, the agents involved, runs, run time and handoffs. Select an issue to see its runs on a timeline: one lane per agent, one bar per run as wide as the run took, a thin line for the wait in the queue before it, and a line for each handoff. Select a bar to see that run. |
 
 - **Time window**: **1 hour**, **24 hours** (the default) or **7 days**, shared by the three boards and the run graph. The header says the moment the picture was taken.
 - **What is drawn**: runs on issues. Chats, autopilot runs that file no issue, quick creates and runs on doc comments are counted under **Runs outside issues**, with how many of them failed, and not drawn.
-- **Needs attention**: an open issue whose latest run failed, or that is blocked. It is the same set under the number at the top, in the **Needs attention** outcome and on the issue rows; on the agent and squad boards, select the number to list the issues; on **Issue progress** they are the first rows. A failed run that a later run made good no longer counts.
+- **Needs attention**: an open issue whose latest run failed, or that is blocked. It is the same set under the number at the top, in the **Needs attention** outcome and on the issue rows; on the agent and squad boards, select the number to list the issues; on **Task timeline** they are the first rows. A failed run that a later run made good no longer counts.
 - **Requested by**: the requester recorded on the issue, or else the person behind its first run, whatever the time window; when neither names anyone, the member who created the issue. A sub-issue an agent created belongs to whoever asked for the issue above it.
 - **Access**: issues in a [private project](/projects#private-projects) you can't see are left out, and their runs still count for the agent that ran them. Agents you can't see are left out along with their runs.
 
@@ -126,9 +126,9 @@ On a busy workspace the boards cover the 500 most recent runs (a run still in pr
 
 ### Run graph
 
-A squad's **Run graph** shows that squad's recent work as one live picture. It is read-only, and updates as runs start, hand off and finish. It opens on the **Squad collaboration** board, under the board's own picture, and there are two ways to open it:
+A squad's **Run graph** shows that squad's recent work as one live picture. It is read-only, and updates as runs start, hand off and finish. It opens on the **Squad activity** board, under the board's own picture, and there are two ways to open it:
 
-- **From the board**: select the squad's node on **Squad collaboration**. Selecting another squad shows that squad's graph instead.
+- **From the board**: select the squad's node on **Squad activity**. Selecting another squad shows that squad's graph instead.
 - **From the squad's page**: select **Run graph** beside the **Members** heading. It opens the board with that squad's graph open, even when the squad has no node on the board in the current time window.
 
 **Close run graph** closes it, and so does selecting the squad's node again, or a node that has no run graph (a requester, an outcome, **No squad**). The squad's name at the top of the graph links to the squad's page. The page address names the open squad, so the link can be shared.

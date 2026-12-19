@@ -1,16 +1,29 @@
 ---
 title: Boards
-description: Four views over the same issues — the task board, the pipeline board and the ops board, plus the delivery board that rolls each project up into one row.
+description: The Boards panel groups every board, plus Code activity and Servers, into five sections; the Boards page holds five views over the same issues.
 ---
 
-The **Boards** page in the sidebar holds four views over the same workspace:
+**Boards** in the rail opens a panel with five sections:
 
-- **Task board** — the workspace's issues as columns by status, with the queue, a list view, and run statistics.
-- **Pipeline board** — activity on the linked repositories: commits, merges, how long changes wait for review, and open pull requests.
-- **Ops board** — health of the runtime fleet: reachability, peak CPU, memory and disk, and the alerts that need attention.
+| Section | Rows |
+| --- | --- |
+| Overview | Overview, My workbench |
+| Delivery | Project delivery, Delivery efficiency, Task breakdown |
+| Collaboration | Agent collaboration, Squad activity, Task timeline (see [Squads](/squads#collaboration-boards)) |
+| Engineering & ops | Code pipeline, Code activity, Ops board, Servers |
+| Usage | Usage & cost |
+
+**Code activity** (`/repositories`) and **Servers** (`/servers`) no longer have their own rail entries; they live in the **Engineering & ops** section, at the same addresses.
+
+The **Boards** page holds five views over the same workspace:
+
+- **My workbench** — your own queue: issues waiting on you and what your agents are doing.
 - **Project delivery** — one row per project, for reviewing a whole delivery rather than one task; it now includes the former workload board with a daily dimension, priority-weighted contribution, split-screen comparison, and a pinned risks and blockers section.
+- **Delivery efficiency** (formerly the task board) — the workspace's issues as columns by status, with the queue, a list view, and run statistics.
+- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: commits, merges, how long changes wait for review, and open pull requests.
+- **Ops board** — health of the runtime fleet: reachability, peak CPU, memory and disk, and the alerts that need attention.
 
-Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens the task board. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
+Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens **Delivery efficiency**. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.
 
 ## Project delivery
 
@@ -69,7 +82,7 @@ The workload board shows tasks and trends while it loads code contributions. Exp
 
 ## Repository contributions
 
-The repository page counts each commit once within the selected dates. Pull requests are listed separately. When an administrator registers upstream history, the author table separates team and upstream commits by revision ID. Both count toward the total.
+The **Code activity** page counts each commit once within the selected dates. Pull requests are listed separately. When an administrator registers upstream history, the author table separates team and upstream commits by revision ID. Both count toward the total.
 
 For a standalone SSH repository, an administrator can share read-only commit statistics with workspace members. If the report is missing or more than 15 minutes old, the board marks coverage as incomplete. These reports omit file changes and pull requests.
 
