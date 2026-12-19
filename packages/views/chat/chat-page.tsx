@@ -326,13 +326,17 @@ export function ChatPage() {
       {isAdmin && (
         // Oversight entry (VTX-94): every member's conversations with the
         // user / time / keyword filters live on their own route, so the chat
-        // surface itself stays single-owner.
-        <IconButton
-          label={t(($) => $.history.open)}
+        // surface itself stays single-owner. Labelled, not icon-only, so an
+        // admin can tell it apart from their own chat history.
+        <Button
+          variant="ghost"
+          size="sm"
+          className="shrink-0 gap-1.5 px-2 text-muted-foreground"
           onClick={() => push(wsPaths.chatHistory())}
         >
-          <History className="size-4" />
-        </IconButton>
+          <History aria-hidden="true" className="size-4" />
+          {t(($) => $.history.open)}
+        </Button>
       )}
       {newChatButton}
     </PanelHeader>

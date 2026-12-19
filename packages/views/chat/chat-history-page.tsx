@@ -42,6 +42,7 @@ import type {
 } from "@multica/core/types";
 import { PageHeader } from "../layout/page-header";
 import { CollectionPageState } from "../layout/collection-page";
+import { PageIntro } from "../explain";
 import { RichContent } from "../rich-content";
 import { ActorAvatar } from "../common/actor-avatar";
 import { useDebouncedValue } from "../common/use-debounced-value";
@@ -61,7 +62,7 @@ const HISTORY_LAYOUT_ID = "chat-history";
  *   - when: an inclusive activity window;
  *   - what: a keyword over the chat title and every message body.
  *
- * Reached from the chat page's "All chat history" action; also addressable
+ * Reached from the chat page's "Member chats" action; also addressable
  * directly at `/chat/history`.
  *
  * Access is decided by the server (`requireWorkspaceRole(..., "owner",
@@ -215,6 +216,14 @@ export function ChatHistoryPage() {
   }, [members, sessions, userId, userScope, t]);
 
   const denied = errorStatus(sessionsQuery.error) === 403;
+  // The registry's purpose plus who may open the page, shown to everyone who
+  // lands here, including a member who is turned away.
+  const intro = (
+    <PageIntro
+      feature="chat_history"
+      format={(purpose) => t(($) => $.history.intro, { purpose })}
+    />
+  );
 
   if (roleBlocks || denied) {
     return (
@@ -222,6 +231,7 @@ export function ChatHistoryPage() {
         <PageHeader>
           <h1 className="px-2 text-body font-medium">{t(($) => $.history.title)}</h1>
         </PageHeader>
+        {intro}
         <CollectionPageState
           icon={ShieldCheck}
           title={t(($) => $.history.admin_only_title)}
@@ -255,6 +265,7 @@ export function ChatHistoryPage() {
           {t(($) => $.history.result_count, { count: firstSessionsPage?.total ?? 0 })}
         </p>
       </PageHeader>
+      {intro}
 
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <Select

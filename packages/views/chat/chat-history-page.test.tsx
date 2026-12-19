@@ -7,9 +7,12 @@ import userEvent from "@testing-library/user-event";
 import { I18nProvider } from "@multica/core/i18n/react";
 import enCommon from "../locales/en/common.json";
 import enChat from "../locales/en/chat.json";
+import enFeatureMap from "../locales/en/feature-map.json";
 import { NavigationProvider, type NavigationAdapter } from "../navigation";
 
-const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
+const TEST_RESOURCES = {
+  en: { common: enCommon, chat: enChat, "feature-map": enFeatureMap },
+};
 
 const mockRole = vi.hoisted(() => ({
   current: "owner" as "owner" | "admin" | "member" | null,
@@ -234,6 +237,23 @@ describe("ChatHistoryPage", () => {
       total: 2,
       has_more: false,
     });
+  });
+
+  it("titles the page as every member's chats and says who can read it", () => {
+    renderPage();
+    expect(screen.getByRole("heading", { level: 1, name: "Member chats" })).toBeTruthy();
+    const intro = document.querySelector('[data-slot="page-intro"]');
+    expect(intro?.textContent).toBe(
+      `${enFeatureMap.entries.chat_history.purpose} Only workspace owners and admins can open this page.`,
+    );
+  });
+
+  it("keeps the intro for a member who is turned away", () => {
+    mockRole.current = "member";
+    renderPage();
+    expect(document.querySelector('[data-slot="page-intro"]')?.textContent).toContain(
+      "Only workspace owners and admins can open this page.",
+    );
   });
 
   it("refuses a plain member with an explanation instead of other chats", () => {

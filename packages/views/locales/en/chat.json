@@ -325,12 +325,13 @@
     "queue_fallback": "Wakeup"
   },
   "history": {
+    "intro": "{{purpose}} Only workspace owners and admins can open this page.",
     "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",
-    "title": "Chat history",
+    "title": "Member chats",
     "back_to_chat": "Back to chat",
-    "open": "All chat history",
+    "open": "Member chats",
     "admin_only_title": "Admins only",
     "admin_only_description": "Reading every member's chat history is available to workspace owners and admins.",
     "user_filter": "Filter by user",

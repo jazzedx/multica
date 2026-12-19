@@ -320,12 +320,13 @@
     "queue_fallback": "唤醒"
   },
   "history": {
+    "intro": "{{purpose}}仅工作区所有者和管理员可以查看此页。",
     "load_more": "加载更多",
     "load_failed": "聊天记录加载失败。",
     "retry": "重试",
-    "title": "聊天记录",
+    "title": "成员聊天记录",
     "back_to_chat": "返回聊天",
-    "open": "全部聊天记录",
+    "open": "成员聊天记录",
     "admin_only_title": "仅管理员可查看",
     "admin_only_description": "查看全体成员的聊天记录仅对工作区所有者和管理员开放。",
     "user_filter": "按用户过滤",

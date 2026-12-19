@@ -335,6 +335,7 @@
     "queue_fallback": "Напоминание"
   },
   "history": {
+    "intro": "{{purpose}} Only workspace owners and admins can open this page.",
     "load_more": "Load more",
     "load_failed": "Couldn't load chat history.",
     "retry": "Retry",

@@ -714,11 +714,13 @@ describe("ChatPage archive and session transitions", () => {
 });
 
 describe("ChatPage oversight entry", () => {
-  const HISTORY = "All chat history";
+  const HISTORY = "Member chats";
 
-  it("shows the chat history entry to a workspace admin", () => {
-    renderPage("", { members: [{ user_id: "user-1", role: "admin" }] });
-    expect(screen.getByRole("button", { name: HISTORY })).toBeInTheDocument();
+  it.each(["owner", "admin"])("shows a labelled member chats entry to a workspace %s", (role) => {
+    renderPage("", { members: [{ user_id: "user-1", role }] });
+    const button = screen.getByRole("button", { name: HISTORY });
+    // The label is visible text, not only an accessible name on an icon.
+    expect(button).toHaveTextContent(HISTORY);
   });
 
   it("hides the chat history entry from a plain member", () => {
