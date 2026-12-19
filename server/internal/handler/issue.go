@@ -3820,6 +3820,12 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
+		// Bind the request to the task authenticated by middleware. Another
+		// concurrent run of the same agent must not consume this result.
+		if r.Header.Get("X-Actor-Source") != "task_token" || creatorType != "agent" || r.Header.Get("X-Task-ID") != uuidToString(oid) {
+			writeError(w, http.StatusForbidden, "quick-create origin must match the acting task")
+			return
+		}
 		originType = pgtype.Text{String: *req.OriginType, Valid: true}
 		originID = oid
 	} else if creatorType == "agent" {
@@ -3959,6 +3965,10 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	})
 
 	if writeIfFieldTooLong(w, err) {
+		return
+	}
+	if errors.Is(err, service.ErrQuickCreateInactive) {
+		writeError(w, http.StatusConflict, err.Error())
 		return
 	}
 	if errors.Is(err, service.ErrActiveDuplicate) {

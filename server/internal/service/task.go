@@ -1935,6 +1935,10 @@ type QuickCreateContext struct {
 	// SourceContextID identifies the immutable pending capture that must attach
 	// to the one issue this quick-create chain produces.
 	SourceContextID string `json:"source_context_id,omitempty"`
+	// Set in the issue transaction. The task remains issue-less until it
+	// finishes, so it cannot accidentally run normal issue completion hooks.
+	CreatedIssueID   string `json:"created_issue_id,omitempty"`
+	OutcomeDelivered bool   `json:"outcome_delivered,omitempty"`
 }
 
 // QuickCreateContextType marks a task as a quick-create job.
@@ -2134,7 +2138,7 @@ func (s *TaskService) RetrySourceContextQuickCreate(ctx context.Context, workspa
 		return nil, ErrSourceContextRetryUnavailable
 	}
 	quickCreate, ok := s.parseQuickCreateContext(parent)
-	if !ok || quickCreate.SourceContextID == "" || quickCreate.RequesterID != util.UUIDToString(requesterID) {
+	if !ok || quickCreate.CreatedIssueID != "" || quickCreate.SourceContextID == "" || quickCreate.RequesterID != util.UUIDToString(requesterID) {
 		return nil, ErrSourceContextRetryUnavailable
 	}
 	contextID, err := util.ParseUUID(quickCreate.SourceContextID)
@@ -5607,12 +5611,7 @@ func (s *TaskService) CompleteTaskWithTransition(ctx context.Context, taskID pgt
 		s.ensureDocReply(ctx, task, result)
 	}
 
-	// Quick-create tasks: locate the issue the agent just created and push
-	// an inbox confirmation to the requester. The agent has no issue / chat
-	// link, so the regular completion paths above don't apply. We find the
-	// new issue by querying for the most recent issue this agent created in
-	// the requester's workspace since the task started — more robust than
-	// parsing the agent's stdout for an identifier.
+	// Link a quick-create result and recover any missed confirmation.
 	if qc, ok := s.parseQuickCreateContext(task); ok {
 		s.notifyQuickCreateCompleted(ctx, task, qc, result)
 	}
@@ -6091,7 +6090,7 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 		// ON CONFLICT DO NOTHING, which yields the slot instead of raising and so
 		// can never abort this transaction — which also carries the parent's
 		// failed status.
-		createRetry := wantRetry
+		createRetry := wantRetry && retryEligible(failureReason, t)
 		if createRetry {
 			successor, herr := hasRunnableSuccessor(ctx, qtx, t)
 			if herr != nil {
@@ -6310,17 +6309,15 @@ func (s *TaskService) failTaskWithTransition(ctx context.Context, taskID pgtype.
 	// pending — the new attempt will write its own outcome.
 	if retried == nil {
 		if qc, ok := s.parseQuickCreateContext(task); ok {
-			attached, attachedErr := s.sourceContextAttachedByTask(ctx, task, qc)
+			attached, attachedErr := s.quickCreateCommitted(ctx, task, qc)
 			switch {
 			case attachedErr != nil:
-				slog.Error("quick-create failure: source context outcome lookup failed",
+				slog.Error("quick-create failure: outcome lookup failed",
 					"task_id", util.UUIDToString(task.ID), "error", attachedErr)
 				s.notifyQuickCreateUnconfirmed(ctx, task, qc)
 			case attached:
-				// The CLI create committed before the runtime reported its own
-				// failure. The attached context is authoritative proof that the
-				// target exists, so reconcile the normal success inbox rather than
-				// inviting a duplicate retry from a misleading failure row.
+				// A committed issue takes precedence over a later runtime error.
+				// Reconcile old clients and any failed early inbox write.
 				s.notifyQuickCreateCompleted(ctx, task, qc, nil)
 			default:
 				s.notifyQuickCreateFailed(ctx, task, qc, errMsg)
@@ -6487,6 +6484,14 @@ func ResumeUnsafeFailure(failureReason, errorText string) bool {
 // a human may have edited in the meantime, so replaying the failed attempt is
 // never what the workspace wants.
 func retryEligible(failureReason string, t db.AgentTaskQueue) bool {
+	// A failed quick-create can have an issue link by the time the orphan
+	// sweeper sees it. That link records the result, never a new request.
+	if t.IssueID.Valid && len(t.Context) != 0 {
+		var qc QuickCreateContext
+		if json.Unmarshal(t.Context, &qc) == nil && qc.Type == QuickCreateContextType && qc.CreatedIssueID != "" {
+			return false
+		}
+	}
 	return retryableReasons[failureReason] &&
 		t.Attempt < retryAttemptCeiling(failureReason, t.MaxAttempts) &&
 		!t.AutopilotRunID.Valid &&
@@ -6500,7 +6505,7 @@ func isSourceContextQuickCreateTask(task db.AgentTaskQueue) bool {
 	}
 	var quickCreate QuickCreateContext
 	return json.Unmarshal(task.Context, &quickCreate) == nil &&
-		quickCreate.Type == QuickCreateContextType && quickCreate.SourceContextID != ""
+		quickCreate.Type == QuickCreateContextType && quickCreate.CreatedIssueID == "" && quickCreate.SourceContextID != ""
 }
 
 // hasRunnableSuccessor reports whether another not-yet-started task already
@@ -9236,13 +9241,26 @@ func (s *TaskService) parseQuickCreateContext(task db.AgentTaskQueue) (QuickCrea
 	return qc, true
 }
 
-func (s *TaskService) sourceContextAttachedByTask(ctx context.Context, task db.AgentTaskQueue, qc QuickCreateContext) (bool, error) {
-	if qc.SourceContextID == "" {
-		return false, nil
+func (s *TaskService) quickCreateCommitted(ctx context.Context, task db.AgentTaskQueue, qc QuickCreateContext) (bool, error) {
+	if qc.CreatedIssueID != "" {
+		return true, nil
 	}
 	workspaceID, workspaceErr := util.ParseUUID(qc.WorkspaceID)
+	if workspaceErr != nil {
+		return false, workspaceErr
+	}
+	if qc.SourceContextID == "" {
+		// A previous server version could have committed before the upgrade.
+		_, err := s.Queries.GetIssueByOrigin(ctx, db.GetIssueByOriginParams{
+			WorkspaceID: workspaceID, OriginType: pgtype.Text{String: QuickCreateContextType, Valid: true}, OriginID: task.ID,
+		})
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	}
 	contextID, contextErr := util.ParseUUID(qc.SourceContextID)
-	if workspaceErr != nil || contextErr != nil {
+	if contextErr != nil {
 		return false, nil
 	}
 	row, err := s.Queries.GetIssueSourceContextByID(ctx, db.GetIssueSourceContextByIDParams{
@@ -9316,6 +9334,13 @@ func (s *TaskService) notifyQuickCreateCompleted(ctx context.Context, task db.Ag
 		OriginID:    task.ID,
 	})
 	if err != nil {
+		if qc.CreatedIssueID != "" {
+			// A removed issue must not resurrect a notification or offer a retry.
+			if !errors.Is(err, pgx.ErrNoRows) {
+				slog.Error("quick-create completion: committed issue lookup failed", "task_id", util.UUIDToString(task.ID), "error", err)
+			}
+			return
+		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			// The lookup itself failed (DB fault, timeout, …), not a confirmed
 			// "no issue": the agent may well have created the issue, so a
@@ -9368,18 +9393,20 @@ func (s *TaskService) notifyQuickCreateCompleted(ctx context.Context, task db.Ag
 		)
 	}
 
-	// Subscribing the requester used to happen here, at completion. It now
-	// happens at issue-creation time in the shared delegated-subscriber rule
-	// (cmd/server/subscriber_listeners.go → subscribeDelegatedHuman), which
-	// resolves the human from origin_type='quick_create' + the origin task's
-	// originator_user_id — the same origin waterfall attribution uses.
-	//
-	// This was one of three separate hand-rolled fixes for "an agent created
-	// this issue and no human is subscribed" (quick-create here, the autopilot
-	// subscriber template, and — missing entirely until MUL-5483 — ordinary
-	// agent-created sub-issues). Keeping a second write here would leave the
-	// same decision encoded in two places that can drift.
-	prefix := s.getIssuePrefix(workspaceID)
+	if qc.OutcomeDelivered {
+		return
+	}
+	if err := deliverQuickCreateDone(ctx, s.Queries, s.Bus, task, qc, issue, requesterID); err != nil {
+		slog.Error("quick-create completion: inbox write failed", "task_id", util.UUIDToString(task.ID), "error", err)
+	}
+}
+
+func deliverQuickCreateDone(ctx context.Context, q *db.Queries, pub inbox.Publisher, task db.AgentTaskQueue, qc QuickCreateContext, issue db.Issue, requesterID pgtype.UUID) error {
+	ws, err := q.GetWorkspace(ctx, issue.WorkspaceID)
+	if err != nil {
+		return err
+	}
+	prefix := ws.IssuePrefix
 	identifier := fmt.Sprintf("%s-%d", prefix, issue.Number)
 	details, _ := json.Marshal(map[string]any{
 		"task_id":         util.UUIDToString(task.ID),
@@ -9388,10 +9415,10 @@ func (s *TaskService) notifyQuickCreateCompleted(ctx context.Context, task db.Ag
 		"identifier":      identifier,
 		"original_prompt": qc.Prompt,
 	})
-	if _, _, err := inbox.Deliver(ctx, s.Queries, s.Bus, inbox.Notification{
+	_, _, err = inbox.Deliver(ctx, q, pub, inbox.Notification{
 		Params: db.CreateInboxItemParams{
 			ID:            dbid.NewV7(),
-			WorkspaceID:   workspaceID,
+			WorkspaceID:   issue.WorkspaceID,
 			RecipientType: "member",
 			RecipientID:   requesterID,
 			Type:          "quick_create_done",
@@ -9404,9 +9431,8 @@ func (s *TaskService) notifyQuickCreateCompleted(ctx context.Context, task db.Ag
 			Details:       details,
 		},
 		IssueStatus: &issue.Status,
-	}); err != nil {
-		slog.Error("quick-create completion: inbox write failed", "task_id", util.UUIDToString(task.ID), "error", err)
-	}
+	})
+	return err
 }
 
 // Inbox types for the two non-success quick-create outcomes. They are distinct

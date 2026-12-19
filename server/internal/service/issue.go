@@ -17,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
+	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/issueguard"
 	"github.com/multica-ai/multica/server/internal/issueposition"
 	"github.com/multica-ai/multica/server/internal/issueproperty"
@@ -195,6 +196,8 @@ func (e *IssuePropertyValidationError) Error() string { return e.Message }
 // transaction. Callers translate this into a 409 — the request was valid when
 // it arrived, so retrying against the refreshed catalog is the remedy.
 var ErrIssueStatusUnavailable = errors.New("issue status is no longer available")
+
+var ErrQuickCreateInactive = errors.New("quick-create task is no longer active or already created an issue")
 
 var ErrSourceContextAlreadyAttached = errors.New("source context is already attached")
 
@@ -424,6 +427,28 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		return IssueCreateResult{DuplicateIssue: &dup}, ErrActiveDuplicate
 	}
 
+	// Reserve the one result before taking the workspace counter lock. The
+	// terminal UPDATE ... RETURNING sees the committed context even if it
+	// raced this request. A failed create rolls the reservation back.
+	issueID := dbid.NewV7()
+	if p.OriginType.Valid && p.OriginType.String == QuickCreateContextType && p.OriginID.Valid {
+		tag, err := tx.Exec(ctx, `
+			UPDATE agent_task_queue AS t
+			SET context = t.context || jsonb_build_object('created_issue_id', $4::uuid)
+			WHERE t.id = $1 AND t.agent_id = $2 AND t.status = 'running'
+			  AND t.issue_id IS NULL AND t.autopilot_run_id IS NULL AND t.chat_session_id IS NULL
+			  AND t.context->>'type' = 'quick_create'
+			  AND NOT (t.context ? 'created_issue_id')
+			  AND EXISTS (SELECT 1 FROM agent WHERE id = t.agent_id AND workspace_id = $3)`,
+			p.OriginID, p.CreatorID, p.WorkspaceID, issueID)
+		if err != nil {
+			return IssueCreateResult{}, fmt.Errorf("reserve quick-create result: %w", err)
+		}
+		if tag.RowsAffected() != 1 {
+			return IssueCreateResult{}, ErrQuickCreateInactive
+		}
+	}
+
 	issueNumber, err := qtx.IncrementIssueCounter(ctx, p.WorkspaceID)
 	if err != nil {
 		return IssueCreateResult{}, fmt.Errorf("allocate issue number: %w", err)
@@ -456,7 +481,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 			}
 		}
 		issue, err = qtx.CreateIssueWithOrigin(ctx, db.CreateIssueWithOriginParams{
-			ID:              dbid.NewV7(),
+			ID:              issueID,
 			WorkspaceID:     p.WorkspaceID,
 			Title:           p.Title,
 			Description:     p.Description,
@@ -480,7 +505,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		})
 	} else {
 		issue, err = qtx.CreateIssue(ctx, db.CreateIssueParams{
-			ID:            dbid.NewV7(),
+			ID:            issueID,
 			WorkspaceID:   p.WorkspaceID,
 			Title:         p.Title,
 			Description:   p.Description,
@@ -525,6 +550,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		}
 	}
 
+	var confirmations inbox.Deferred
 	if p.SourceContext != nil {
 		if _, err := PersistSourceContext(ctx, qtx, *p.SourceContext, issue.ID, pgtype.UUID{}); err != nil {
 			return IssueCreateResult{}, fmt.Errorf("persist source context: %w", err)
@@ -550,13 +576,16 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 		if parseErr != nil || contextWorkspaceID != p.WorkspaceID {
 			return IssueCreateResult{}, errors.New("quick-create origin context has invalid workspace")
 		}
+		requesterID, parseErr := util.ParseUUID(quickCreate.RequesterID)
+		if parseErr != nil || (task.OriginatorUserID.Valid && requesterID != task.OriginatorUserID) {
+			return IssueCreateResult{}, errors.New("quick-create origin context has invalid requester")
+		}
 		if quickCreate.SourceContextID != "" {
 			contextID, parseErr := util.ParseUUID(quickCreate.SourceContextID)
 			if parseErr != nil {
 				return IssueCreateResult{}, fmt.Errorf("invalid quick-create source context id: %w", parseErr)
 			}
-			requesterID, parseErr := util.ParseUUID(quickCreate.RequesterID)
-			if parseErr != nil || !task.OriginatorUserID.Valid || requesterID != task.OriginatorUserID {
+			if !task.OriginatorUserID.Valid {
 				return IssueCreateResult{}, errors.New("quick-create source context has invalid requester")
 			}
 			pending, pendingErr := qtx.GetPendingIssueSourceContextByOriginTask(ctx, db.GetPendingIssueSourceContextByOriginTaskParams{
@@ -579,6 +608,20 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 				}
 				return IssueCreateResult{}, fmt.Errorf("attach quick-create source context: %w", attachErr)
 			}
+		}
+		// Savepoint: an unavailable inbox must not lose the issue. A failed
+		// delivery leaves the terminal handler responsible for confirmation.
+		if err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+			if err := deliverQuickCreateDone(ctx, qtx.WithTx(sp), &confirmations, task, quickCreate, issue, requesterID); err != nil {
+				return err
+			}
+			_, err := sp.Exec(ctx, `UPDATE agent_task_queue
+				SET context = context || '{"outcome_delivered":true}'::jsonb
+				WHERE id = $1`, task.ID)
+			return err
+		}); err != nil {
+			confirmations = inbox.Deferred{}
+			slog.Warn("quick-create: defer confirmation to task completion", "task_id", util.UUIDToString(task.ID), "error", err)
 		}
 	}
 
@@ -645,6 +688,7 @@ func (s *IssueService) createOnce(ctx context.Context, p IssueCreateParams, opts
 	}
 
 	s.publishIssueCreated(issue, attachments, labels, p.CreatorType, actorID, opts)
+	confirmations.Flush(s.Bus)
 	s.captureCreatedAnalytics(issue, p.CreatorType, actorID, opts)
 	if !opts.SuppressRun && opts.AssignedAgentRunFireAt.IsZero() {
 		assignedTaskID = s.maybeEnqueueOnAssign(ctx, issue, p.CreatorType, actorID, opts.AssignedAgentRunFireAt)
