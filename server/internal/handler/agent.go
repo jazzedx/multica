@@ -139,19 +139,19 @@ type AgentResponse struct {
 	// members infer another member's integration footprint. Redacted to
 	// `nil` + `composio_toolkit_allowlist_redacted=true` for non-owners,
 	// mirroring the existing mcp_config redaction contract.
-	ComposioToolkitAllowlist         []string               `json:"composio_toolkit_allowlist,omitempty"`
-	ComposioToolkitAllowlistRedacted bool                   `json:"composio_toolkit_allowlist_redacted,omitempty"`
+	ComposioToolkitAllowlist         []string `json:"composio_toolkit_allowlist,omitempty"`
+	ComposioToolkitAllowlistRedacted bool     `json:"composio_toolkit_allowlist_redacted,omitempty"`
 	// ToolDetailsVisibility is who can read the inputs and outputs of the
 	// agent's tool calls in its run logs: "everyone" who can see the run, or
 	// "restricted" to the agent's owner and workspace owners/admins.
-	ToolDetailsVisibility string              `json:"tool_details_visibility"`
-	OwnerID               *string             `json:"owner_id"`
-	Skills                           []AgentSkillSummary    `json:"skills"`
-	DisabledRuntimeSkills            []DisabledRuntimeSkill `json:"disabled_runtime_skills"`
-	CreatedAt                        string                 `json:"created_at"`
-	UpdatedAt                        string                 `json:"updated_at"`
-	ArchivedAt                       *string                `json:"archived_at"`
-	ArchivedBy                       *string                `json:"archived_by"`
+	ToolDetailsVisibility string                 `json:"tool_details_visibility"`
+	OwnerID               *string                `json:"owner_id"`
+	Skills                []AgentSkillSummary    `json:"skills"`
+	DisabledRuntimeSkills []DisabledRuntimeSkill `json:"disabled_runtime_skills"`
+	CreatedAt             string                 `json:"created_at"`
+	UpdatedAt             string                 `json:"updated_at"`
+	ArchivedAt            *string                `json:"archived_at"`
+	ArchivedBy            *string                `json:"archived_by"`
 }
 
 // runtimeConfigGatewayTokenMask is the placeholder the API substitutes for
@@ -475,15 +475,15 @@ type AgentTaskResponse struct {
 	// commit a review run is reviewing, resolved the same way the reviewer-loop
 	// dedup resolves it (TEN-356). Empty when the issue has no linked PR.
 	// Mirror field: internal/daemon/types.go, same JSON name.
-	ReviewSHA          string                   `json:"review_sha,omitempty"`
-	ProjectID          string                   `json:"project_id,omitempty"`          // issue's project, when present
-	ProjectTitle       string                   `json:"project_title,omitempty"`       // for surfacing in agent context
-	ProjectDescription string                   `json:"project_description,omitempty"` // durable project-level context injected into the brief
-	ProjectArchived    bool                     `json:"project_archived,omitempty"`    // project is archived: the brief tells the agent not to file new issues into it
-	ProjectResources   []ProjectResourceData    `json:"project_resources,omitempty"`   // resources attached to the project
-	CreatedAt          string                   `json:"created_at"`
-	PriorSessionID     string                   `json:"prior_session_id,omitempty"` // session ID from a previous task on same issue
-	PriorWorkDir       string                   `json:"prior_work_dir,omitempty"`   // work_dir from a previous task on same issue
+	ReviewSHA          string                `json:"review_sha,omitempty"`
+	ProjectID          string                `json:"project_id,omitempty"`          // issue's project, when present
+	ProjectTitle       string                `json:"project_title,omitempty"`       // for surfacing in agent context
+	ProjectDescription string                `json:"project_description,omitempty"` // durable project-level context injected into the brief
+	ProjectArchived    bool                  `json:"project_archived,omitempty"`    // project is archived: the brief tells the agent not to file new issues into it
+	ProjectResources   []ProjectResourceData `json:"project_resources,omitempty"`   // resources attached to the project
+	CreatedAt          string                `json:"created_at"`
+	PriorSessionID     string                `json:"prior_session_id,omitempty"` // session ID from a previous task on same issue
+	PriorWorkDir       string                `json:"prior_work_dir,omitempty"`   // work_dir from a previous task on same issue
 	// ModelOverride snapshots the agent's persistent OpenClaw model override at
 	// claim time. Later config edits affect subsequent claims, not this payload.
 	// Mirrors internal/daemon/types.go with the same JSON name; empty for other
@@ -595,6 +595,7 @@ type AgentTaskResponse struct {
 	DocCommentContent        string               `json:"doc_comment_content,omitempty"`         // claim only: the triggering comment
 	DocCommentAuthorName     string               `json:"doc_comment_author_name,omitempty"`     // claim only: who wrote it
 	QuickCreatePrompt        string               `json:"quick_create_prompt,omitempty"`         // user's natural-language input for quick-create tasks
+	WorkbenchAssistantPrompt string               `json:"workbench_assistant_prompt,omitempty"`  // server-assembled workbench assistant prompt (custom workbench tasks)
 	QuickCreatePriority      string               `json:"quick_create_priority,omitempty"`       // explicit priority selected in quick-create
 	QuickCreateDueDate       string               `json:"quick_create_due_date,omitempty"`       // explicit calendar due date selected in quick-create
 	QuickCreateAttachmentIDs []string             `json:"quick_create_attachment_ids,omitempty"` // attachment ids uploaded in the quick-create prompt and bound on issue create
@@ -990,9 +991,19 @@ func taskToResponse(t db.AgentTaskQueue, workspaceID string) AgentTaskResponse {
 	return AgentTaskResponse{
 		// Task-scoped provenance must not transfer through copied retry context.
 		CancelledByCommentChange: t.Status == "cancelled" && cancellation.TaskID != "" && cancellation.TaskID == taskIDStr,
-		ReassignedToTaskID:       func() string { if reassignedMatch { return cancellation.ReassignedToTaskID }; return "" }(),
-		ReassignedToAgentID:      func() string { if reassignedMatch { return cancellation.ReassignedToAgentID }; return "" }(),
-		CancelledBy:              taskCancellationActorToResponse(t),
+		ReassignedToTaskID: func() string {
+			if reassignedMatch {
+				return cancellation.ReassignedToTaskID
+			}
+			return ""
+		}(),
+		ReassignedToAgentID: func() string {
+			if reassignedMatch {
+				return cancellation.ReassignedToAgentID
+			}
+			return ""
+		}(),
+		CancelledBy: taskCancellationActorToResponse(t),
 
 		ID:                     uuidToString(t.ID),
 		AgentID:                uuidToString(t.AgentID),

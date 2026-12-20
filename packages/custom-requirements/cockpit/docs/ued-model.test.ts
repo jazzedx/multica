@@ -86,6 +86,25 @@ describe("UED deterministic generation", () => {
     ]);
   });
 
+  it("writes parent L0 and split item backlinks for an L1 UED", () => {
+    const bundle = generateUedDraftForRequirement({
+      requirementId: "REQ-0242",
+      requirementTitle: "子需求",
+      projectName: "项目一",
+      parentRequirement: "REQ-0241",
+      prd: {
+        docId: "doc-prd",
+        title: "PRD - REQ-0242 子需求",
+        revision: 3,
+        content: PRD_CONTENT,
+      },
+    });
+    expect(bundle.content).toContain("- 关联需求：REQ-0242");
+    expect(bundle.content).toContain("- 父需求：REQ-0241");
+    expect(bundle.content).toContain("- 拆分项：REQ-0242");
+    expect(bundle.content).not.toContain("- 关联需求：REQ-0241");
+  });
+
   it("passes G4 precheck when REQ/fields/interactions/states and upstream revision match", () => {
     const bundle = generated();
     const precheck = g4Precheck({

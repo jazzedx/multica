@@ -1963,14 +1963,28 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		// endpoint checks membership itself so a non-member gets a 403, not a
 		// 404.
 		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant", h.WorkbenchAssistantReply)
+		r.With(handler.RequireHumanActor).Get("/api/workbench/assistant/requests/{requestId}", h.WorkbenchAssistantPoll)
+		r.With(handler.RequireHumanActor).Post("/api/workbench/assistant/requests/{requestId}/cancel", h.WorkbenchAssistantCancel)
 		r.With(handler.RequireHumanActor).Post("/api/workbench/knowledge-drafts", h.WorkbenchKnowledgeDrafts)
 		r.Post("/api/workbench/knowledge-entries", h.WorkbenchKnowledgeEntries)
+		r.With(handler.RequireHumanActor).Get("/api/workbench/assistant/config", h.WorkbenchAssistantConfig)
+		r.With(handler.RequireHumanActor).Put("/api/workbench/assistant/config", h.WorkbenchAssistantConfigUpdate)
 
 		// Requirement flow endpoints (custom, MULT-92). Auth-only for the same
 		// reason: both check workspace membership themselves and answer 403 for
 		// a non-member.
 		r.With(handler.RequireHumanActor).Post("/api/requirements/gate", h.RequirementGateDecision)
 		r.With(handler.RequireHumanActor).Post("/api/requirements/direct-input", h.RequirementDirectInput)
+		// MULT-150 P3 AI-first entry and DoR precheck (custom). Auth-only for
+		// the same membership pattern; none of these approves a gate.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/channel-route", h.RequirementChannelRoute)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-draft", h.RequirementIntakeDraft)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/intake-clarify", h.RequirementIntakeClarify)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/gate-precheck", h.RequirementGatePrecheck)
+		r.With(handler.RequireHumanActor).Post("/api/requirements/return-reason", h.RequirementReturnReason)
+		r.With(handler.RequireHumanActor).Get("/api/requirements/gate-metrics", h.RequirementGateMetrics)
+		// MULT-159 Epic split: batch-create the confirmed L1 child issues.
+		r.With(handler.RequireHumanActor).Post("/api/requirements/split-children", h.RequirementSplitChildren)
 
 		// v1.1 pipeline guardrails (custom). Same auth-only membership pattern.
 		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)

@@ -177,6 +177,36 @@ func TestParseStageDocAndTemplateRoundTrip(t *testing.T) {
 	}
 }
 
+func TestStageDocParentAndSplitBacklinksRoundTrip(t *testing.T) {
+	title, content, err := BuildStageDoc(StageInput{
+		Title:               "PRD - REQ-0242 子需求",
+		Project:             "流水线定制",
+		RelatedRequirements: []string{"REQ-0242"},
+		ParentRequirement:   "REQ-0241",
+		SplitItem:           "REQ-0242",
+		Category:            StageCategoryPRD,
+		VersionNote:         "v1",
+		SourceKnowledgeIDs:  []string{"BR-001"},
+		Body:                "正文",
+	})
+	if err != nil {
+		t.Fatalf("build stage: %v", err)
+	}
+	if !strings.Contains(content, "- 父需求：REQ-0241") || !strings.Contains(content, "- 拆分项：REQ-0242") {
+		t.Fatalf("backlink header lines missing: %q", content)
+	}
+	parsed := ParseStageDoc(title, content)
+	if len(parsed.Issues) != 0 {
+		t.Fatalf("stage with backlinks must parse cleanly: %v", parsed.Issues)
+	}
+	if parsed.ParentRequirement != "REQ-0241" || parsed.SplitItem != "REQ-0242" {
+		t.Fatalf("backlinks not parsed: parent=%q split=%q", parsed.ParentRequirement, parsed.SplitItem)
+	}
+	if len(parsed.RelatedRequirements) != 1 || parsed.RelatedRequirements[0] != "REQ-0242" {
+		t.Fatalf("related requirements changed: %v", parsed.RelatedRequirements)
+	}
+}
+
 func TestParseRequirementTraceAndGateRevisionMarkers(t *testing.T) {
 	description := "# 需求\n\n## 来源追溯\n\n- 素材：[MAT-001 访谈记录](mention://doc/doc-m1)\n- 知识：BR-001、OQ-002\n- 文档：[PRD](mention://doc/doc-p1)\n\n## 范围\n\n无关内容 MAT-999\n"
 	trace := ParseRequirementTrace(description)

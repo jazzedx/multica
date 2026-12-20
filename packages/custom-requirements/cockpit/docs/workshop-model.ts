@@ -18,6 +18,7 @@ import {
   type StageDocCategory,
 } from "./model";
 import { parsePrdSpec } from "./studio-model";
+import { materialStatusConfirmed, materialStatusLabel } from "./material-model";
 
 /**
  * MULT-104/MULT-106 pure model for the docs workshop (文档工坊): document
@@ -294,6 +295,61 @@ export interface WorkshopParams {
   scopeItems?: string[];
   /** Optional exclusion lines supplied for change notices / solution reports. */
   exclusionItems?: string[];
+  /**
+   * Explicit material scope for this draft. Empty/undefined keeps the
+   * template's default material selection; a non-empty list only uses those
+   * project materials (the workshop sends the same ids to the assistant).
+   */
+  materialIds?: string[];
+}
+
+export interface WorkshopMaterialOption {
+  id: string;
+  title: string;
+  status: string;
+  confirmed: boolean;
+  docId: string | null;
+  materialType: string;
+  source: string;
+  relatedRequirements: readonly string[];
+}
+
+export function buildWorkshopMaterialOptions(catalog: DocsCatalog | null): WorkshopMaterialOption[] {
+  const options: WorkshopMaterialOption[] = [];
+  for (const material of catalog?.materials ?? []) {
+    const id = material.materialId.trim();
+    if (!id) continue;
+    const status = materialStatusLabel(material.status);
+    options.push({
+      id,
+      title: material.name || material.docTitle || id,
+      status,
+      confirmed: materialStatusConfirmed(status),
+      docId: material.docId,
+      materialType: material.materialType ?? "",
+      source: material.source ?? "",
+      relatedRequirements: material.relatedRequirements ?? [],
+    });
+  }
+  return options;
+}
+
+/** Effective selected material ids + option list for the workshop checkbox UI. */
+export function resolveWorkshopMaterialSelection(
+  catalog: DocsCatalog | null,
+  materialIds?: readonly string[],
+): { options: WorkshopMaterialOption[]; selectedIds: string[]; explicit: boolean } {
+  const options = buildWorkshopMaterialOptions(catalog);
+  const wanted = new Set(
+    (materialIds ?? []).map((id) => id.trim().toUpperCase()).filter(Boolean),
+  );
+  if (wanted.size === 0) {
+    return { options, selectedIds: options.map((option) => option.id), explicit: false };
+  }
+  const selectedIds = options
+    .filter((option) => wanted.has(option.id.toUpperCase()))
+    .map((option) => option.id);
+  return { options, selectedIds, explicit: true };
 }
 
 export function defaultWorkshopParams(
@@ -310,6 +366,7 @@ export function defaultWorkshopParams(
     instruction: "",
     scopeItems: [],
     exclusionItems: [],
+    materialIds: [],
     ...overrides,
   };
 }
@@ -348,6 +405,8 @@ export interface WorkshopSource {
   exception?: string;
   flowSteps?: string;
   flowException?: string;
+  /** Material 处理状态 label; pending materials stay 待确认. */
+  materialStatus?: string;
 }
 
 /** Current and optional previous revision content of a stage doc. */
@@ -722,22 +781,34 @@ export function assembleWorkshopContext(input: {
   for (const entry of [...nonOq, ...oqEntries]) {
     for (const id of entry.sourceMaterialIds) materialIds.add(id.trim().toUpperCase());
   }
+  const selectedMaterialIds = new Set(
+    (input.params.materialIds ?? []).map((id) => id.trim().toUpperCase()).filter(Boolean),
+  );
   const materials: WorkshopSource[] = (input.catalog?.materials ?? [])
-    .filter(
-      (material) =>
+    .filter((material) => {
+      if (selectedMaterialIds.size > 0) {
+        return selectedMaterialIds.has(material.materialId.trim().toUpperCase());
+      }
+      return (
         wanted.size === 0 ||
         materialIds.size === 0 ||
-        materialIds.has(material.materialId.trim().toUpperCase()),
-    )
-    .slice(0, 6)
-    .map((material) => ({
-      kind: "material" as const,
-      id: material.materialId || material.docId || material.name,
-      title: material.name || material.docTitle,
-      status: material.docTitle || "原始素材",
-      confirmed: true,
-      ref: material.materialId || material.docId || material.name,
-    }));
+        materialIds.has(material.materialId.trim().toUpperCase())
+      );
+    })
+    .slice(0, selectedMaterialIds.size > 6 ? selectedMaterialIds.size : 6)
+    .map((material) => {
+      const status = materialStatusLabel(material.status);
+      const confirmed = materialStatusConfirmed(status);
+      return {
+        kind: "material" as const,
+        id: material.materialId || material.docId || material.name,
+        title: material.name || material.docTitle,
+        status: material.docTitle || "原始素材",
+        confirmed,
+        materialStatus: status,
+        ref: material.materialId || material.docId || material.name,
+      };
+    });
 
   const snapshots = input.docSnapshots ?? [];
   const includedDocIds = new Set(stageDocs.map((source) => source.docId).filter(Boolean));
@@ -1934,7 +2005,11 @@ export function buildWorkshopAssistantMessage(input: {
   }
   if (context.materials.length > 0) {
     lines.push("原始素材：");
-    for (const source of context.materials) lines.push(`- ${source.title}（依据：${source.ref}）`);
+    for (const source of context.materials) {
+      const status = source.materialStatus || "待处理";
+      const pending = source.confirmed ? "" : "；待确认素材，引用时须标注「待确认」，不得写成已确认依据";
+      lines.push(`- ${source.title}（依据：${source.ref}；处理状态：${status}${pending}）`);
+    }
   }
   if (context.archiveDocs.length > 0) {
     lines.push("04 复盘归档（只读引用，不复制归档正文）：");

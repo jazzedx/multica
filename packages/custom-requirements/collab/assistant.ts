@@ -1,4 +1,4 @@
-import { api } from "@multica/core/api";
+import { requestWorkbenchEndpoint } from "../workbench-async";
 
 /**
  * The requirement workbench assistant endpoint's client side: one API method
@@ -50,14 +50,19 @@ export async function askWorkbenchAssistant(input: {
   /** The step the reader has selected; null when nothing is selected. */
   stageId: string | null;
   message: string;
+  signal?: AbortSignal;
 }): Promise<AssistantReply> {
-  const raw = await api.request(ENDPOINT, {
-    method: "POST",
-    body: JSON.stringify({
-      issueId: input.issueId,
-      stageId: input.stageId ?? "",
-      message: input.message,
-    }),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    ENDPOINT,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        issueId: input.issueId,
+        stageId: input.stageId ?? "",
+        message: input.message,
+      }),
+    },
+    { signal: input.signal },
+  );
   return parseAssistantReply(raw);
 }

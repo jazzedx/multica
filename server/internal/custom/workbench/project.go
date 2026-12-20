@@ -167,8 +167,37 @@ func knowledgeEntryFactBody(entry knowledgebase.KnowledgeEntry) string {
 	return strings.Join(result, "\n")
 }
 
+type promptTruncation struct {
+	truncated bool
+	notes     []string
+}
+
+func (t *promptTruncation) add(note string) {
+	trimmed := strings.TrimSpace(note)
+	if trimmed == "" {
+		return
+	}
+	for _, existing := range t.notes {
+		if existing == trimmed {
+			t.truncated = true
+			return
+		}
+	}
+	t.notes = append(t.notes, trimmed)
+	t.truncated = true
+}
+
 func (f projectFacts) prompt(message string) string {
+	text, _ := f.promptWithInfo(message)
+	return text
+}
+
+func (f projectFacts) promptWithInfo(message string) (string, promptTruncation) {
 	retrieval := retrieveProjectContext(f, message)
+	var info promptTruncation
+	if retrieval.Truncated {
+		info.add("仅检索与本次问题最相关的素材/知识片段，其余片段未放入上下文。")
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "【项目】%s\n", f.ProjectTitle)
 	if f.Zone != "" {
@@ -176,8 +205,12 @@ func (f projectFacts) prompt(message string) string {
 	}
 
 	b.WriteString("\n【项目知识库索引】\n")
-	writeKnowledgeIndex(&b, f.Knowledge)
-	writeMaterialIndex(&b, f.Materials)
+	if writeKnowledgeIndex(&b, f.Knowledge) {
+		info.add("项目知识条目较多，索引仅列出前部条目（提问时按关键词检索片段）。")
+	}
+	if writeMaterialIndex(&b, f.Materials) {
+		info.add("项目素材较多，索引仅列出前部素材（提问时按关键词检索片段）。")
+	}
 
 	b.WriteString("\n【相关业务知识】\n")
 	switch {
@@ -204,17 +237,18 @@ func (f projectFacts) prompt(message string) string {
 	}
 
 	fmt.Fprintf(&b, "\n【本次提问】\n%s\n", message)
-	return b.String()
+	return b.String(), info
 }
 
 // writeKnowledgeIndex lists entry ids, titles and statuses without bodies, so
 // the model can tell what exists, cite an id and spot unconfirmed entries even
 // when a question only retrieves a few chunks. The rune budget keeps a large
-// knowledge base from flooding the prompt.
-func writeKnowledgeIndex(b *strings.Builder, entries []projectFact) {
+// knowledge base from flooding the prompt. It reports true when any entry was
+// left out.
+func writeKnowledgeIndex(b *strings.Builder, entries []projectFact) bool {
 	if len(entries) == 0 {
 		b.WriteString("知识条目：暂无。\n")
-		return
+		return false
 	}
 	fmt.Fprintf(b, "知识条目（共 %d 条）：\n", len(entries))
 	remaining := indexMaxRunes
@@ -247,13 +281,15 @@ func writeKnowledgeIndex(b *strings.Builder, entries []projectFact) {
 	}
 	if written < len(entries) {
 		fmt.Fprintf(b, "…另有 %d 条未列出（提问时按关键词检索片段）。\n", len(entries)-written)
+		return true
 	}
+	return false
 }
 
-func writeMaterialIndex(b *strings.Builder, materials []projectFact) {
+func writeMaterialIndex(b *strings.Builder, materials []projectFact) bool {
 	if len(materials) == 0 {
 		b.WriteString("素材：暂无。\n")
-		return
+		return false
 	}
 	fmt.Fprintf(b, "素材（共 %d 条）：\n", len(materials))
 	remaining := indexMaxRunes
@@ -285,7 +321,9 @@ func writeMaterialIndex(b *strings.Builder, materials []projectFact) {
 	}
 	if written < len(materials) {
 		fmt.Fprintf(b, "…另有 %d 条未列出（提问时按关键词检索片段）。\n", len(materials)-written)
+		return true
 	}
+	return false
 }
 
 func writeRetrievedChunk(b *strings.Builder, chunk retrievedChunk, bodyLabel string) {
@@ -359,6 +397,7 @@ type projectAvailableReply struct {
 	Grounded           bool                       `json:"grounded"`
 	Citations          []projectCitation          `json:"citations"`
 	SuggestedQuestions []projectSuggestedQuestion `json:"suggestedQuestions"`
+	MaterialUsage      *materialUsage             `json:"materialUsage,omitempty"`
 }
 
 type parsedProjectReply struct {
@@ -368,46 +407,40 @@ type parsedProjectReply struct {
 	SuggestedQuestions []projectSuggestedQuestion
 }
 
-// citationIndex maps every real material and knowledge entry ID in the
-// project projection to its canonical citation. OQ entries are typed as
-// open_question so the browser can present them consistently with the gap
-// radar.
-func (f projectFacts) citationIndex() map[string]projectCitation {
-	index := make(map[string]projectCitation, len(f.Materials)+len(f.Knowledge))
-	add := func(citation projectCitation) {
-		id := strings.TrimSpace(citation.ID)
-		if id == "" {
-			return
-		}
-		title := strings.TrimSpace(citation.Title)
-		if title == "" {
-			title = id
-		}
-		citation.ID = id
-		citation.Title = title
-		index[strings.ToUpper(id)] = citation
-	}
+// citationCatalog maps every real material and knowledge entry ID in the
+// project projection to its canonical citation and keeps material bodies for
+// exact-quote validation. OQ entries are typed as open_question so the
+// browser can present them consistently with the gap radar.
+func (f projectFacts) citationCatalog() citationCatalog {
+	catalog := newCitationCatalog()
 	for _, material := range f.Materials {
-		add(projectCitation{Type: "material", ID: material.ID, Title: material.Title})
+		catalog.addMaterial(material.ID, material.Title, material.Body)
 	}
 	for _, entry := range f.Knowledge {
 		kind := "knowledge"
 		if strings.HasPrefix(strings.ToUpper(strings.TrimSpace(entry.ID)), "OQ-") {
 			kind = "open_question"
 		}
-		add(projectCitation{Type: kind, ID: entry.ID, Title: entry.Title})
+		catalog.add(projectCitation{Type: kind, ID: entry.ID, Title: entry.Title})
 	}
-	return index
+	return catalog
 }
 
-func materialBody(facts projectFacts, materialID string) (string, bool) {
-	wanted := strings.ToUpper(strings.TrimSpace(materialID))
-	for _, material := range facts.Materials {
-		if strings.ToUpper(strings.TrimSpace(material.ID)) == wanted {
-			return material.Body, true
-		}
+func (f projectFacts) materialContextItems(question string) []materialContextItem {
+	tokens := tokenizeQuery(question)
+	items := make([]materialContextItem, 0, len(f.Materials))
+	for _, material := range f.Materials {
+		status := materialStatusLabel(material.Status)
+		items = append(items, materialContextItem{
+			ID:        material.ID,
+			Title:     material.Title,
+			Status:    status,
+			Confirmed: materialConfirmed(status),
+			Source:    "project",
+			Excerpt:   bestMaterialExcerpt(material.Body, tokens, materialExcerptRunes),
+		})
 	}
-	return "", false
+	return items
 }
 
 // parseProjectReply validates and cleans one structured project assistant
@@ -430,46 +463,13 @@ func parseProjectReply(raw string, facts projectFacts) (parsedProjectReply, bool
 		return parsedProjectReply{}, false
 	}
 
-	index := facts.citationIndex()
+	index := facts.citationCatalog()
 	citations := make([]projectCitation, 0)
-	seenCitations := map[string]bool{}
 	var citationItems []json.RawMessage
 	if len(payload.Citations) > 0 {
 		_ = json.Unmarshal(payload.Citations, &citationItems)
 	}
-	for _, itemRaw := range citationItems {
-		if len(citations) >= maxProjectCitations {
-			break
-		}
-		var item struct {
-			Type  string `json:"type"`
-			ID    string `json:"id"`
-			Quote string `json:"quote"`
-		}
-		if err := json.Unmarshal(itemRaw, &item); err != nil {
-			continue
-		}
-		canonical, ok := index[strings.ToUpper(strings.TrimSpace(item.ID))]
-		if !ok {
-			continue
-		}
-		key := strings.ToUpper(canonical.ID)
-		if seenCitations[key] {
-			continue
-		}
-		seenCitations[key] = true
-		if quote := strings.TrimSpace(item.Quote); quote != "" && canonical.Type == "material" {
-			if body, exists := materialBody(facts, canonical.ID); exists {
-				if offset := strings.Index(body, quote); offset >= 0 {
-					exact := body[offset : offset+len(quote)]
-					canonical.Quote = exact
-					canonical.Start = utf8.RuneCountInString(body[:offset])
-					canonical.End = canonical.Start + utf8.RuneCountInString(exact)
-				}
-			}
-		}
-		citations = append(citations, canonical)
-	}
+	citations = append(citations, parseCitations(citationItems, index)...)
 	grounded := payload.Grounded != nil && *payload.Grounded && len(citations) > 0
 	if !grounded {
 		citations = make([]projectCitation, 0)

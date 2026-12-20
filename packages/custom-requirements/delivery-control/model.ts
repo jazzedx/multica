@@ -73,6 +73,8 @@ export interface Requirement {
   sourceTrace?: RequirementSourceTrace;
   /** Project the requirement belongs to (from issue.project_id); absent for legacy rows. */
   projectId?: string | null;
+  /** Parent issue UUID for an L1 sub-requirement; absent for L0 roots. */
+  parentIssueId?: string | null;
 }
 
 export interface OpenQuestionItem {
@@ -252,5 +254,6 @@ export function requirementFromIssue(
     todos,
   };
   if (issue.project_id) row.projectId = issue.project_id;
+  if (issue.parent_issue_id) row.parentIssueId = issue.parent_issue_id;
   return row;
 }

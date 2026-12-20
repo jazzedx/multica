@@ -20,3 +20,5 @@ export { ArchitectureBaselinePanel, type ArchitectureBaselinePanelProps } from "
 export * from "./architecture-model";
 export * from "./workshop-model";
 export * from "./model";
+export * from "./gwt-model";
+export * from "./split-model";
