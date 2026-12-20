@@ -264,7 +264,18 @@ export async function syncState(deps: PipelineDeps, rootIssueArg?: string): Prom
   const rootIssueId = resolveRootIssue(config, rootIssueArg);
   const root = await multica.issueGet(rootIssueId);
   const children = await multica.issueChildren(root.id);
-  const facts: MulticaIssue[] = [root, ...children];
+  // The children summary omits blocked_by relations in the live API; refresh
+  // each child through issue get so the DAG reflects platform dependencies.
+  const detailedChildren = await Promise.all(
+    children.map(async (child) => {
+      try {
+        return await multica.issueGet(child.id);
+      } catch {
+        return child;
+      }
+    }),
+  );
+  const facts: MulticaIssue[] = [root, ...detailedChildren];
   const existing = await loadState(store, config);
   const state = existing ?? emptyState(config, root.id, now);
 
@@ -310,9 +321,9 @@ export async function syncState(deps: PipelineDeps, rootIssueArg?: string): Prom
     }
   }
 
-  const targetIssues = [...children];
+  const targetIssues = [...detailedChildren];
   const seenTargets = new Set(targetIssues.map((issue) => issue.id));
-  if (children.length === 0 || state.nodes[root.id]) {
+  if (detailedChildren.length === 0 || state.nodes[root.id]) {
     if (!seenTargets.has(root.id)) targetIssues.push(root);
   }
   const targetIds = new Set(targetIssues.map((issue) => issue.id));

@@ -83,6 +83,23 @@ describe("pipeline engine: sync", () => {
     expect(store.commits).toBe(2);
   });
 
+  it("refreshes child blocked_by from issue get when the children summary omits it", async () => {
+    const { deps, multica } = makeDeps();
+    multica.addIssue(makeIssue("root", { identifier: "MULT-1" }));
+    multica.addIssue(makeIssue("a", { identifier: "MULT-2", parent_issue_id: "root" }), "root");
+    multica.addIssue(
+      makeIssue("b", { identifier: "MULT-3", parent_issue_id: "root", blocked_by: ["a"] }),
+      "root",
+    );
+    const originalChildren = multica.issueChildren.bind(multica);
+    multica.issueChildren = async (id: string) =>
+      (await originalChildren(id)).map((issue) => ({ ...issue, blocked_by: [] }));
+
+    const synced = await syncState(deps);
+    expect(synced.state.nodes.b?.deps).toEqual(["a"]);
+    expect(computeReadyNodes(synced.state, 2).map((node) => node.node_id)).toEqual(["a"]);
+  });
+
   it("treats a root issue without children as a single node", async () => {
     const { deps, multica } = makeDeps();
     multica.addIssue(makeIssue("root", { identifier: "MULT-9" }));
