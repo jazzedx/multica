@@ -8403,3 +8403,229 @@ describe("MULT-188 产物索引与全局搜索", () => {
     );
   });
 });
+
+describe("MULT-190 长文档阅读优化：吸顶目录、仅看产物与摘要/全文", () => {
+  const LONG_PRD = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v3",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 超期退货特批申请",
+    "- 优先级：P0",
+    "- 业务规则：新规则：退款金额超限自动拒绝",
+    "- 验收标准：输入 6000 元时按钮置灰",
+    "",
+    "### REQ-002 导出限额",
+    "- 优先级：P1",
+    "- 业务规则：超过 5000 行时提示分批导出",
+    "",
+    "### REQ-003 验收口径",
+    "- 验收标准：导出按钮在超限时禁用",
+    "",
+  ].join("\n");
+
+  function setLongPrd() {
+    mocks.docs["doc-prd"] = {
+      ...mocks.docs["doc-prd"]!,
+      revision: 3,
+      content: LONG_PRD,
+    };
+  }
+
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  async function sendMessage(container: HTMLElement, text: string) {
+    fireEvent.change(composerInput(container), { target: { value: text } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-inline-artifacts]")).toBeTruthy(),
+    );
+  }
+
+  function prdCard(container: HTMLElement): HTMLElement {
+    const found = container.querySelector(
+      '[data-inline-artifact="doc:doc-prd"]',
+    ) as HTMLElement | null;
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  }
+
+  it("shows a sticky chapter directory with progress, jumps to a chapter and omits it without real sections", async () => {
+    setLongPrd();
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      const { container } = renderWorkbench({ selected: ROWS[0]! });
+      await sendMessage(container, "查看 REQ-0241 的产物");
+      const prd = await waitFor(() => {
+        const card = prdCard(container);
+        expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+        return card;
+      });
+
+      const toc = prd.querySelector("[data-artifact-toc]") as HTMLElement | null;
+      expect(toc).toBeTruthy();
+      expect(toc?.className).toMatch(/sticky/);
+      expect(toc?.className).toMatch(/top-0/);
+      expect(toc?.className).toMatch(/min-w-0/);
+      const items = Array.from(toc!.querySelectorAll("[data-artifact-toc-item]"));
+      expect(items.map((item) => item.textContent)).toEqual([
+        "REQ-001 超期退货特批申请",
+        "REQ-002 导出限额",
+        "REQ-003 验收口径",
+      ]);
+      for (const item of items) {
+        expect(item.tagName).toBe("BUTTON");
+        expect(item.getAttribute("type")).toBe("button");
+        expect(item.className).toMatch(/focus-visible:(outline|ring)/);
+      }
+      const progress = toc!.querySelector('[role="progressbar"]') as HTMLElement;
+      expect(progress.getAttribute("aria-valuemin")).toBe("1");
+      expect(progress.getAttribute("aria-valuemax")).toBe("3");
+      expect(progress.getAttribute("aria-valuenow")).toBe("1");
+      expect(toc!.textContent).toContain("第 1 / 3 节");
+      expect(items[0]?.getAttribute("aria-current")).toBe("true");
+
+      const second = toc!.querySelector('[data-artifact-toc-item="section-2"]') as HTMLElement;
+      fireEvent.click(second);
+      await waitFor(() =>
+        expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full"),
+      );
+      const fulltext = prd.querySelector("[data-artifact-fulltext]") as HTMLElement;
+      expect(fulltext).toBeTruthy();
+      const anchor = fulltext.querySelector('[data-artifact-section-anchor="section-2"]');
+      expect(anchor?.textContent).toContain("REQ-002 导出限额");
+      expect(second.getAttribute("aria-current")).toBe("true");
+      expect(
+        prd.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+      ).toBe("2");
+      expect(prd.querySelector("[data-artifact-toc]")?.textContent).toContain("第 2 / 3 节");
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalled());
+
+      const ued = container.querySelector(
+        '[data-inline-artifact="doc:doc-ued"]',
+      ) as HTMLElement | null;
+      expect(ued).toBeTruthy();
+      expect(ued!.querySelector("[data-artifact-toc]")).toBeNull();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+
+    cleanup();
+    mocks.catalogRaw = baseCatalogRaw();
+    mocks.docs = baseDocs();
+    mocks.docs["doc-prd"] = {
+      ...mocks.docs["doc-prd"]!,
+      content: "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：PRD\n\n## 正文\n\n没有章节结构的纯文本说明。\n",
+    };
+    const plain = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(plain.container, "查看 REQ-0241 的产物");
+    const plainPrd = await waitFor(() => {
+      const card = prdCard(plain.container);
+      expect(card.textContent).toContain("没有章节结构的纯文本说明");
+      return card;
+    });
+    expect(plainPrd.querySelector("[data-artifact-toc]")).toBeNull();
+  });
+
+  it("switches artifact cards between summary and full text and keeps the reading position", async () => {
+    setLongPrd();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const prd = await waitFor(() => {
+      const card = prdCard(container);
+      expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+      return card;
+    });
+
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("summary");
+    expect(prd.querySelector("[data-artifact-summary]")).toBeTruthy();
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+    const summaryButton = prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement;
+    const expandButton = prd.querySelector("[data-artifact-expand]") as HTMLElement;
+    expect(summaryButton.textContent).toBe("摘要");
+    expect(summaryButton.getAttribute("aria-pressed")).toBe("true");
+    expect(expandButton.textContent).toBe("展开全文");
+    expect(expandButton.getAttribute("aria-pressed")).toBe("false");
+    expect(summaryButton.className).toMatch(/focus-visible:(outline|ring)/);
+
+    fireEvent.click(prd.querySelector('[data-artifact-toc-item="section-2"]') as HTMLElement);
+    await waitFor(() => expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full"));
+    fireEvent.click(prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement);
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("summary");
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+    expect(
+      prd.querySelector('[data-artifact-toc-item="section-2"]')?.getAttribute("aria-current"),
+    ).toBe("true");
+
+    fireEvent.click(prd.querySelector("[data-artifact-expand]") as HTMLElement);
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full");
+    expect(prd.querySelector("[data-artifact-fulltext]")?.textContent).toContain(
+      "REQ-003 验收口径",
+    );
+    expect(prd.querySelector("[data-artifact-expand]")?.textContent).toBe("收起全文");
+    expect(
+      prd.querySelector('[data-artifact-toc-item="section-2"]')?.getAttribute("aria-current"),
+    ).toBe("true");
+    fireEvent.click(prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement);
+    expect(prd.querySelector("[data-artifact-expand]")?.textContent).toBe("展开全文");
+  });
+
+  it("collapses conversation bubbles into a timeline for 仅看产物, keeps artifacts mounted and persists across turns", async () => {
+    setLongPrd();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const cardBefore = await waitFor(() => {
+      const card = prdCard(container);
+      expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+      return card;
+    });
+    const toggle = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
+    expect(toggle).toBeTruthy();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.textContent).toContain("仅看产物");
+    expect(toggle.className).toMatch(/focus-visible:(outline|ring)/);
+    expect(container.querySelector('[data-turn="user"]')?.getAttribute("data-turn-compact")).toBeNull();
+    expect(
+      container.querySelector('[data-turn="assistant"] [data-turn-timeline]'),
+    ).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const userTurn = container.querySelector('[data-turn="user"]') as HTMLElement;
+    const assistantTurn = container.querySelector('[data-turn="assistant"]') as HTMLElement;
+    expect(userTurn.getAttribute("data-turn-compact")).toBe("true");
+    expect(assistantTurn.getAttribute("data-turn-compact")).toBe("true");
+    expect(userTurn.querySelector("[data-turn-timeline]")?.textContent).toContain(
+      "查看 REQ-0241 的产物",
+    );
+    expect(assistantTurn.querySelector("[data-turn-timeline]")?.textContent).toContain(
+      "建议补充超期 >30 天禁用逻辑",
+    );
+    expect(prdCard(container)).toBe(cardBefore);
+    expect(assistantTurn.querySelector("[data-inline-artifacts]")).toBeTruthy();
+
+    await sendMessage(container, "继续查看 REQ-0241 的产物");
+    expect(container.querySelector("[data-only-artifacts-toggle]")?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(container.querySelectorAll('[data-turn="user"][data-turn-compact="true"]').length).toBe(2);
+    expect(container.querySelectorAll("[data-turn-timeline]").length).toBeGreaterThanOrEqual(4);
+
+    fireEvent.click(container.querySelector("[data-only-artifacts-toggle]") as HTMLElement);
+    expect(container.querySelector("[data-only-artifacts-toggle]")?.getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(container.querySelector('[data-turn="user"] [data-turn-timeline]')).toBeNull();
+    expect(container.querySelector('[data-turn="user"]')?.textContent).toContain(
+      "查看 REQ-0241 的产物",
+    );
+  });
+});

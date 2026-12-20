@@ -89,6 +89,7 @@ import {
   type LastSession,
 } from "./shell-model";
 import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import { summarizeTurnForTimeline } from "./reading-model";
 import type { InlineArtifactRef } from "./inline-artifact-model";
 import {
   buildArtifactIndex,
@@ -425,6 +426,7 @@ export function DocsWorkbench({
   } | null>(null);
   const allRequirements = projectRequirements ?? requirements;
   const [turns, setTurns] = useState<DocsShellTurn[]>([]);
+  const [onlyArtifacts, setOnlyArtifacts] = useState(false);
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -968,6 +970,7 @@ export function DocsWorkbench({
     setView("home");
     setActiveCategory(null);
     setTurns([]);
+    setOnlyArtifacts(false);
     setComposerText("");
     setComposerError(null);
     setReferences([]);
@@ -1271,55 +1274,153 @@ export function DocsWorkbench({
         aria-label="对话流"
         className="mx-auto grid w-full max-w-3xl gap-3"
       >
+        <div
+          data-conversation-toolbar
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+        >
+          <p className="min-w-0 break-words text-caption text-muted-foreground">
+            {onlyArtifacts
+              ? DOCS_COPY.shell.onlyArtifactsCollapsed(turns.length)
+              : DOCS_COPY.shell.onlyArtifactsHint}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant={onlyArtifacts ? "brand" : "outline"}
+            data-only-artifacts-toggle
+            aria-pressed={onlyArtifacts}
+            aria-label={
+              onlyArtifacts ? DOCS_COPY.shell.timelineCollapse : DOCS_COPY.shell.timelineExpand
+            }
+            onClick={() => setOnlyArtifacts((value) => !value)}
+            className={cn(focusRing())}
+          >
+            {DOCS_COPY.shell.onlyArtifacts}
+          </Button>
+        </div>
         {turns.map((turn) =>
           turn.role === "user" ? (
-            <div key={turn.id} data-turn="user" className="flex justify-end">
-              <div className="max-w-[90%] rounded-xl border bg-muted/40 px-3 py-2">
-                <p className="whitespace-pre-wrap break-words text-label text-foreground">
-                  {turn.text}
-                </p>
-                {turn.references && turn.references.length > 0 ? (
-                  <p className="mt-1 break-words text-caption text-muted-foreground">
-                    {DOCS_COPY.shell.referencesLine(turn.references)}
+            <div
+              key={turn.id}
+              data-turn="user"
+              {...(onlyArtifacts ? { "data-turn-compact": "true" } : {})}
+              className={
+                onlyArtifacts
+                  ? "flex min-w-0 items-start gap-2 rounded-lg border border-dashed bg-muted/20 px-2.5 py-1.5"
+                  : "flex justify-end"
+              }
+            >
+              {onlyArtifacts ? (
+                <>
+                  <span
+                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.userLabel}
+                    </p>
+                    <p
+                      data-turn-timeline
+                      title={turn.text}
+                      className="line-clamp-1 break-words text-caption text-foreground"
+                    >
+                      {summarizeTurnForTimeline(turn.text)}
+                    </p>
+                    {turn.references && turn.references.length > 0 ? (
+                      <p
+                        data-turn-refs
+                        className="mt-0.5 truncate text-caption text-muted-foreground"
+                      >
+                        {DOCS_COPY.shell.referencesLine(turn.references)}
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <div className="max-w-[90%] rounded-xl border bg-muted/40 px-3 py-2">
+                  <p className="whitespace-pre-wrap break-words text-label text-foreground">
+                    {turn.text}
                   </p>
-                ) : null}
-              </div>
+                  {turn.references && turn.references.length > 0 ? (
+                    <p className="mt-1 break-words text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.referencesLine(turn.references)}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </div>
           ) : (
-            <div key={turn.id} data-turn="assistant" className="grid gap-2">
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Sparkles className="size-3.5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
-                  <p className="text-caption text-muted-foreground">
-                    {DOCS_COPY.shell.assistantLabel}
-                  </p>
-                  {turn.unavailable ? (
-                    <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
-                      <p className="break-words">{turn.unavailable}</p>
-                      {turn.retryText ? (
-                        <div>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={sending}
-                            data-retry-assistant
-                            onClick={() => void retryAssistant(turn.retryText!)}
-                          >
-                            {DOCS_COPY.shell.assistantRetry}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <p className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">
-                      {turn.text}
+            <div
+              key={turn.id}
+              data-turn="assistant"
+              {...(onlyArtifacts ? { "data-turn-compact": "true" } : {})}
+              className="grid min-w-0 gap-2"
+            >
+              {onlyArtifacts ? (
+                <div className="flex min-w-0 items-start gap-2 rounded-lg border border-dashed bg-muted/20 px-2.5 py-1.5">
+                  <span
+                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.assistantLabel}
                     </p>
-                  )}
+                    {turn.unavailable ? (
+                      <p
+                        role="alert"
+                        data-turn-timeline
+                        className="break-words text-caption text-destructive"
+                      >
+                        {turn.unavailable}
+                      </p>
+                    ) : (
+                      <p
+                        data-turn-timeline
+                        title={turn.text}
+                        className="line-clamp-1 break-words text-caption text-foreground"
+                      >
+                        {summarizeTurnForTimeline(turn.text)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.assistantLabel}
+                    </p>
+                    {turn.unavailable ? (
+                      <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
+                        <p className="break-words">{turn.unavailable}</p>
+                        {turn.retryText ? (
+                          <div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={sending}
+                              data-retry-assistant
+                              onClick={() => void retryAssistant(turn.retryText!)}
+                            >
+                              {DOCS_COPY.shell.assistantRetry}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">
+                        {turn.text}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
               {turn.route ? (
                 <div
                   data-route-card={turn.route.target}
