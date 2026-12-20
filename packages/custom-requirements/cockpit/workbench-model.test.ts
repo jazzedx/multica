@@ -230,6 +230,12 @@ describe("workbench requirement slices and labels", () => {
 
   it("derives the seven-state lifecycle and workbench slices from status keys", () => {
     expect(requirementLifecycleState(requirement({ statusKey: "station_1" }))).toBe("candidate");
+    expect(requirementLifecycleState(requirement({ statusKey: "design_spec" }))).toBe("analyzing");
+    expect(requirementLifecycleState(requirement({ statusKey: "ready" }))).toBe("ready_for_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "in_progress" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "biz_audit" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "ready_to_release" }))).toBe("in_dev");
+    expect(requirementLifecycleState(requirement({ statusKey: "stage_1" }))).toBe("candidate");
     expect(requirementLifecycleState(requirement({ statusKey: "station_4" }))).toBe("analyzing");
     expect(requirementLifecycleState(requirement({ statusKey: "station_7" }))).toBe("in_dev");
     expect(requirementLifecycleState(requirement({ statusKey: "released" }))).toBe("released");
