@@ -19,6 +19,19 @@ type selfHostedRuntimeOwners struct {
 	transport pgtype.UUID
 }
 
+// selfHostedTransportOwnerAllowed is the registration pre-check for a
+// member's credential on a self-hosted machine (callerTransport set). Every
+// member resolves to the same logical owner there, the service account, so
+// the owner check alone would let any member re-register another member's
+// machine under its daemon_id and take over its binding. Such a credential
+// may only keep a binding it already holds; rows the service account runs
+// itself (no transport owner) are refused too. The service account's own
+// credential (callerTransport empty) may register over any binding, which
+// moves the machine onto that credential.
+func selfHostedTransportOwnerAllowed(rowTransport, callerTransport pgtype.UUID) bool {
+	return !callerTransport.Valid || rowTransport == callerTransport
+}
+
 func (h *Handler) resolveSelfHostedRuntimeOwners(ctx context.Context, workspaceID pgtype.UUID, daemonID string, credentialOwner pgtype.UUID) (selfHostedRuntimeOwners, error) {
 	return resolveSelfHostedRuntimeOwners(ctx, h.Queries, workspaceID, daemonID, credentialOwner)
 }

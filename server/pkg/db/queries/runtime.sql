@@ -164,7 +164,9 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
-    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
+    -- Registration has already checked, under the per-daemon lock, that the
+    -- caller may hold this binding: keep it in step with the credential.
+    transport_owner_id = CASE WHEN EXCLUDED.owner_id IS NULL THEN agent_runtime.transport_owner_id ELSE EXCLUDED.transport_owner_id END,
     last_seen_at = now(),
     updated_at = now()
 WHERE sqlc.narg('required_owner_id')::uuid IS NULL
@@ -206,7 +208,9 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
-    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
+    -- Registration has already checked, under the per-daemon lock, that the
+    -- caller may hold this binding: keep it in step with the credential.
+    transport_owner_id = CASE WHEN EXCLUDED.owner_id IS NULL THEN agent_runtime.transport_owner_id ELSE EXCLUDED.transport_owner_id END,
     last_seen_at = now(),
     updated_at = now()
 WHERE sqlc.narg('required_owner_id')::uuid IS NULL
@@ -784,6 +788,41 @@ WHERE r.workspace_id = @workspace_id
       WHERE wm.workspace_id = r.workspace_id
         AND wm.daemon_id = r.daemon_id
         AND wm.kind = 'self_hosted'
+  );
+
+-- name: RepairSelfHostedProfileRuntimeTransportOwner :exec
+-- An earlier build wrote custom-profile rows on a self-hosted machine without
+-- the credential owner, which then locked the member's own daemon out. The
+-- member gets those rows back only when it is the machine's connecting
+-- member: another row of the daemon already names it as credential owner and
+-- no row names anyone else. Rows the service account runs itself keep no
+-- credential owner.
+UPDATE agent_runtime r
+SET transport_owner_id = @transport_owner_id,
+    updated_at = now()
+WHERE r.workspace_id = @workspace_id
+  AND r.daemon_id = @daemon_id
+  AND r.runtime_mode = 'local'
+  AND r.profile_id IS NOT NULL
+  AND r.owner_id = @service_account_id
+  AND r.transport_owner_id IS NULL
+  AND EXISTS (
+      SELECT 1 FROM workspace_machine wm
+      WHERE wm.workspace_id = r.workspace_id
+        AND wm.daemon_id = r.daemon_id
+        AND wm.kind = 'self_hosted'
+  )
+  AND EXISTS (
+      SELECT 1 FROM agent_runtime o
+      WHERE o.workspace_id = r.workspace_id
+        AND o.daemon_id = r.daemon_id
+        AND o.transport_owner_id = @transport_owner_id
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_runtime o
+      WHERE o.workspace_id = r.workspace_id
+        AND o.daemon_id = r.daemon_id
+        AND o.transport_owner_id <> @transport_owner_id
   );
 
 -- name: ReclaimPersonalMachineRuntimes :exec

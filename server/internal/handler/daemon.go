@@ -915,6 +915,16 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusInternalServerError, "failed to register runtime")
 				return
 			}
+			if err := qtx.RepairSelfHostedProfileRuntimeTransportOwner(r.Context(), db.RepairSelfHostedProfileRuntimeTransportOwnerParams{
+				TransportOwnerID: transportOwnerID,
+				ServiceAccountID: ownerID,
+				WorkspaceID:      wsUUID,
+				DaemonID:         strToText(req.DaemonID),
+			}); err != nil {
+				slog.Warn("register: repair self-hosted profile runtimes failed", append(logger.RequestAttrs(r), "error", err)...)
+				writeError(w, http.StatusInternalServerError, "failed to register runtime")
+				return
+			}
 		}
 		if err := adoptRetiredServiceAccountRuntimes(r.Context(), qtx, wsUUID, req.DaemonID, ownerID); err != nil {
 			slog.Warn("register: adopt retired service account runtimes failed", append(logger.RequestAttrs(r), "error", err)...)
@@ -936,7 +946,8 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		for _, row := range existing {
-			if !row.OwnerID.Valid || row.OwnerID != ownerID {
+			if !row.OwnerID.Valid || row.OwnerID != ownerID ||
+				!selfHostedTransportOwnerAllowed(row.TransportOwnerID, transportOwnerID) {
 				slog.Warn("register: refused runtime owned by another user",
 					"workspace_id", req.WorkspaceID, "daemon_id", req.DaemonID,
 					"runtime_id", uuidToString(row.ID))
@@ -1012,7 +1023,11 @@ func (h *Handler) DaemonRegister(w http.ResponseWriter, r *http.Request) {
 						DeviceInfo:  deviceInfo,
 						Metadata:    metadata,
 						OwnerID:     ownerID,
-						ProfileID:   profileUUID,
+						// The credential owner on a self-hosted machine; the
+						// conflict update writes it, so leaving it out would
+						// lock the member's own daemon out of this row.
+						TransportOwnerID: transportOwnerID,
+						ProfileID:        profileUUID,
 						// Ownership fence: zero (no fence) on the daemon-token
 						// path, the caller on the user-credential path.
 						RequiredOwnerID: ownerID,

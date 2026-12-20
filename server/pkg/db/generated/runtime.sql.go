@@ -2305,6 +2305,59 @@ func (q *Queries) RecordRuntimeLegacyDaemonID(ctx context.Context, arg RecordRun
 	return err
 }
 
+const repairSelfHostedProfileRuntimeTransportOwner = `-- name: RepairSelfHostedProfileRuntimeTransportOwner :exec
+UPDATE agent_runtime r
+SET transport_owner_id = $1,
+    updated_at = now()
+WHERE r.workspace_id = $2
+  AND r.daemon_id = $3
+  AND r.runtime_mode = 'local'
+  AND r.profile_id IS NOT NULL
+  AND r.owner_id = $4
+  AND r.transport_owner_id IS NULL
+  AND EXISTS (
+      SELECT 1 FROM workspace_machine wm
+      WHERE wm.workspace_id = r.workspace_id
+        AND wm.daemon_id = r.daemon_id
+        AND wm.kind = 'self_hosted'
+  )
+  AND EXISTS (
+      SELECT 1 FROM agent_runtime o
+      WHERE o.workspace_id = r.workspace_id
+        AND o.daemon_id = r.daemon_id
+        AND o.transport_owner_id = $1
+  )
+  AND NOT EXISTS (
+      SELECT 1 FROM agent_runtime o
+      WHERE o.workspace_id = r.workspace_id
+        AND o.daemon_id = r.daemon_id
+        AND o.transport_owner_id <> $1
+  )
+`
+
+type RepairSelfHostedProfileRuntimeTransportOwnerParams struct {
+	TransportOwnerID pgtype.UUID `json:"transport_owner_id"`
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	DaemonID         pgtype.Text `json:"daemon_id"`
+	ServiceAccountID pgtype.UUID `json:"service_account_id"`
+}
+
+// An earlier build wrote custom-profile rows on a self-hosted machine without
+// the credential owner, which then locked the member's own daemon out. The
+// member gets those rows back only when it is the machine's connecting
+// member: another row of the daemon already names it as credential owner and
+// no row names anyone else. Rows the service account runs itself keep no
+// credential owner.
+func (q *Queries) RepairSelfHostedProfileRuntimeTransportOwner(ctx context.Context, arg RepairSelfHostedProfileRuntimeTransportOwnerParams) error {
+	_, err := q.db.Exec(ctx, repairSelfHostedProfileRuntimeTransportOwner,
+		arg.TransportOwnerID,
+		arg.WorkspaceID,
+		arg.DaemonID,
+		arg.ServiceAccountID,
+	)
+	return err
+}
+
 const selectStaleOnlineRuntimes = `-- name: SelectStaleOnlineRuntimes :many
 SELECT id, workspace_id, owner_id, daemon_id, provider FROM agent_runtime
 WHERE status = 'online'
@@ -2851,7 +2904,9 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
-    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
+    -- Registration has already checked, under the per-daemon lock, that the
+    -- caller may hold this binding: keep it in step with the credential.
+    transport_owner_id = CASE WHEN EXCLUDED.owner_id IS NULL THEN agent_runtime.transport_owner_id ELSE EXCLUDED.transport_owner_id END,
     last_seen_at = now(),
     updated_at = now()
 WHERE $11::uuid IS NULL
@@ -2980,7 +3035,9 @@ DO UPDATE SET
     device_info = EXCLUDED.device_info,
     metadata = EXCLUDED.metadata,
     owner_id = COALESCE(EXCLUDED.owner_id, agent_runtime.owner_id),
-    transport_owner_id = COALESCE(EXCLUDED.transport_owner_id, agent_runtime.transport_owner_id),
+    -- Registration has already checked, under the per-daemon lock, that the
+    -- caller may hold this binding: keep it in step with the credential.
+    transport_owner_id = CASE WHEN EXCLUDED.owner_id IS NULL THEN agent_runtime.transport_owner_id ELSE EXCLUDED.transport_owner_id END,
     last_seen_at = now(),
     updated_at = now()
 WHERE $12::uuid IS NULL
