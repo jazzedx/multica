@@ -76,3 +76,31 @@ export function docDeletionImpact(
   }
   return { folderIds, docIds };
 }
+
+/**
+ * Splits a collapsed selection into what the signed-in member may delete and
+ * what they may not. A workspace folder also counts as blocked when anything
+ * loaded beneath it is blocked, because the server refuses the whole subtree
+ * then. The server stays authoritative: private items of others are not
+ * loaded, so a delete can still be refused.
+ */
+export function splitDeletableDocSelection<T extends DocTreeItem>(
+  items: readonly T[],
+  folders: readonly DocFolder[],
+  docs: readonly DocSummary[],
+  canDelete: (item: DocFolder | DocSummary) => boolean,
+): { deletable: T[]; blocked: T[] } {
+  const deletable: T[] = [];
+  const blocked: T[] = [];
+  for (const item of items) {
+    let allowed = canDelete(item.item);
+    if (allowed && item.kind === "folder" && item.item.visibility !== "private") {
+      const impact = docDeletionImpact([item], folders, docs);
+      allowed =
+        folders.every((folder) => folder.id === item.item.id || !impact.folderIds.has(folder.id) || canDelete(folder)) &&
+        docs.every((doc) => !impact.docIds.has(doc.id) || canDelete(doc));
+    }
+    (allowed ? deletable : blocked).push(item);
+  }
+  return { deletable, blocked };
+}

@@ -16,6 +16,7 @@
     "open_folder": "폴더 열기"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "항목 선택",
     "exit": "선택 종료",
     "toolbar": "일괄 작업",
@@ -26,6 +27,7 @@
     "delete_description": "선택한 문서와 폴더가 삭제되며, 폴더 안의 모든 문서와 하위 폴더도 함께 삭제됩니다. 이 작업은 되돌릴 수 없습니다."
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "항목을 이동할 수 없습니다",
     "delete": "항목을 삭제할 수 없습니다",
     "save": "변경 사항을 저장할 수 없습니다"

@@ -16,6 +16,7 @@
     "open_folder": "開啟資料夾頁"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "批次選取",
     "exit": "結束批次選取",
     "toolbar": "批次操作",
@@ -26,6 +27,7 @@
     "delete_description": "選取的文件與資料夾都會被刪除，資料夾內的全部文件與子資料夾也會一併刪除。此操作無法復原。"
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "無法移動項目",
     "delete": "無法刪除項目",
     "save": "無法儲存變更"

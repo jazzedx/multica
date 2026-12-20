@@ -1,7 +1,11 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DocFolder, DocSummary } from "@multica/core/types";
-import { collapseDocSelection, docDeletionImpact } from "./doc-tree-selection";
+import {
+  collapseDocSelection,
+  docDeletionImpact,
+  splitDeletableDocSelection,
+} from "./doc-tree-selection";
 import type { DocTreeItem } from "./doc-tree-dnd";
 
 const folder = (id: string, parentId: string | null = null): DocFolder =>
@@ -76,5 +80,49 @@ describe("docDeletionImpact", () => {
     const docs = [doc("elsewhere", "b")];
     const impact = docDeletionImpact([folderItem("a")], folders, docs);
     expect([...impact.docIds]).toEqual([]);
+  });
+});
+
+describe("splitDeletableDocSelection", () => {
+  const theirs = <T extends DocFolder | DocSummary>(item: T): T => ({ ...item, createdById: "other" });
+  const mine = (item: DocFolder | DocSummary) => item.createdById === "me";
+
+  it("separates items the member may not delete", () => {
+    const items: DocTreeItem[] = [docItem("d1"), { kind: "doc", item: theirs(doc("d2")) }];
+    const { deletable, blocked } = splitDeletableDocSelection(items, folders, [], mine);
+    expect(deletable.map((i) => i.item.id)).toEqual(["d1"]);
+    expect(blocked.map((i) => i.item.id)).toEqual(["d2"]);
+  });
+
+  it("blocks a workspace folder holding someone else's doc or folder", () => {
+    const withDoc = splitDeletableDocSelection(
+      [folderItem("a")],
+      folders,
+      [doc("mine", "a"), theirs(doc("deep", "a1x"))],
+      mine,
+    );
+    expect(withDoc.blocked.map((i) => i.item.id)).toEqual(["a"]);
+
+    const withFolder = splitDeletableDocSelection(
+      [folderItem("a")],
+      [folder("a"), theirs(folder("a1", "a"))],
+      [],
+      mine,
+    );
+    expect(withFolder.blocked.map((i) => i.item.id)).toEqual(["a"]);
+
+    const clean = splitDeletableDocSelection([folderItem("a")], folders, [doc("mine", "a1")], mine);
+    expect(clean.deletable.map((i) => i.item.id)).toEqual(["a"]);
+  });
+
+  it("leaves a private folder to its owner rule alone", () => {
+    const privateFolder = { ...folder("p"), visibility: "private" as const };
+    const { deletable } = splitDeletableDocSelection(
+      [{ kind: "folder", item: privateFolder }],
+      [privateFolder],
+      [theirs(doc("x", "p"))],
+      mine,
+    );
+    expect(deletable.map((i) => i.item.id)).toEqual(["p"]);
   });
 });

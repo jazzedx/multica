@@ -16,6 +16,7 @@
     "open_folder": "Open folder"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "Select items",
     "exit": "Exit selection",
     "toolbar": "Bulk actions",
@@ -26,6 +27,7 @@
     "delete_description": "The selected docs and folders will be deleted, including everything inside the folders. This can't be undone."
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "Couldn't move item",
     "delete": "Couldn't delete item",
     "save": "Couldn't save changes"

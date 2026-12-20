@@ -16,6 +16,7 @@
     "open_folder": "Открыть папку"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "Выбрать элементы",
     "exit": "Завершить выбор",
     "toolbar": "Массовые действия",
@@ -26,6 +27,7 @@
     "delete_description": "Выбранные документы и папки будут удалены вместе со всем их содержимым. Это действие нельзя отменить."
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "Не удалось переместить элемент",
     "delete": "Не удалось удалить элемент",
     "save": "Не удалось сохранить изменения"

@@ -16,6 +16,7 @@
     "open_folder": "Abrir pasta"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "Selecionar itens",
     "exit": "Sair da seleção",
     "toolbar": "Ações em lote",
@@ -26,6 +27,7 @@
     "delete_description": "Os documentos e pastas selecionados serão excluídos, incluindo todo o conteúdo das pastas. Esta ação não pode ser desfeita."
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "Não foi possível mover o item",
     "delete": "Não foi possível excluir o item",
     "save": "Não foi possível salvar as alterações"

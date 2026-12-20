@@ -16,6 +16,7 @@
     "open_folder": "打开文件夹页"
   },
   "bulk": {
+    "delete_blocked": "{{count}} 项你无权删除，将保留。",
     "select": "批量选择",
     "exit": "退出批量选择",
     "toolbar": "批量操作",
@@ -26,6 +27,7 @@
     "delete_description": "选中的文档和文件夹将被删除，文件夹中的全部文档和子文件夹也会一并删除，此操作无法撤销。"
   },
   "errors": {
+    "delete_forbidden": "{{count}} 项无权删除，已保留。",
     "move": "移动失败",
     "delete": "删除失败",
     "save": "保存失败"

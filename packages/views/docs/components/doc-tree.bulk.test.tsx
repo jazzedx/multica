@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { docKeys } from "@multica/core/docs";
 import { workspaceKeys } from "@multica/core/workspace/queries";
+import { ApiError } from "@multica/core/api";
 import { DocTree } from "./doc-tree";
 import enDocs from "../../locales/en/docs.json";
 
@@ -16,7 +17,9 @@ const apiMock = vi.hoisted(() => ({
   moveDoc: vi.fn(),
   moveDocFolder: vi.fn(),
 }));
-vi.mock("@multica/core/api", () => ({ api: apiMock }));
+vi.mock("@multica/core/api", async (original) => ({ ...await original<object>(), api: apiMock }));
+const toastMock = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toastMock }));
 vi.mock("@multica/core/hooks", async (original) => ({
   ...await original<object>(), useWorkspaceId: () => "ws",
 }));
@@ -187,5 +190,45 @@ it("refreshes the docs queries once after a bulk move", async () => {
         ([filters]) => JSON.stringify(filters?.queryKey) === JSON.stringify(docKeys.all("ws")),
       ),
     ).toHaveLength(1),
+  );
+});
+
+it("leaves out items the member may not delete and says they are kept", async () => {
+  qc.setQueryData(workspaceKeys.members("ws"), [{ user_id: "me", role: "member" }]);
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Three" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  expect(screen.getByRole("heading", { name: "Delete 1 selected items?" })).toBeTruthy();
+  expect(screen.getByText("You can't delete 1 of the selected items; they will be kept.")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(apiMock.deleteDoc).toHaveBeenCalledTimes(1));
+  expect(apiMock.deleteDoc).toHaveBeenCalledWith("one");
+});
+
+it("disables bulk delete when nothing selected may be deleted", () => {
+  qc.setQueryData(workspaceKeys.members("ws"), [{ user_id: "me", role: "member" }]);
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Three" }));
+  expect(screen.getByRole("button", { name: "Delete" })).toBeDisabled();
+});
+
+it("reports a refused delete in the UI's words, not the server's", async () => {
+  apiMock.deleteDoc.mockImplementation((id: string) =>
+    id === "two"
+      ? Promise.reject(new ApiError("deletion is restricted to its creator", 403, "Forbidden"))
+      : Promise.resolve(),
+  );
+  mount();
+  enterSelection();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select One" }));
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Two" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+  await waitFor(() => expect(toastMock.error).toHaveBeenCalledTimes(1));
+  expect(toastMock.error).toHaveBeenCalledWith(
+    "You don't have permission to delete 1 of the items; they were kept.",
   );
 });

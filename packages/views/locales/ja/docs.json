@@ -16,6 +16,7 @@
     "open_folder": "フォルダーを開く"
   },
   "bulk": {
+    "delete_blocked": "You can't delete {{count}} of the selected items; they will be kept.",
     "select": "複数選択",
     "exit": "選択を終了",
     "toolbar": "一括操作",
@@ -26,6 +27,7 @@
     "delete_description": "選択したドキュメントとフォルダは、フォルダ内のすべての内容とともに削除されます。この操作は元に戻せません。"
   },
   "errors": {
+    "delete_forbidden": "You don't have permission to delete {{count}} of the items; they were kept.",
     "move": "項目を移動できませんでした",
     "delete": "項目を削除できませんでした",
     "save": "変更を保存できませんでした"

@@ -102,6 +102,7 @@ import {
   useUpdateDoc,
   type DocTreeSort,
 } from "@multica/core/docs";
+import { ApiError } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { isImeComposing } from "@multica/core/utils";
@@ -147,7 +148,11 @@ import {
   type DocDropIntent,
   type DocTreeItem,
 } from "./doc-tree-dnd";
-import { collapseDocSelection, docDeletionImpact } from "./doc-tree-selection";
+import {
+  collapseDocSelection,
+  docDeletionImpact,
+  splitDeletableDocSelection,
+} from "./doc-tree-selection";
 
 export { canDropInto, folderAndDescendants };
 
@@ -299,12 +304,15 @@ export function DeleteDocDialog({
  *  failed items selected so the caller can retry or adjust the selection. */
 export function BulkDeleteDialog({
   targets,
+  blockedCount = 0,
   folders,
   docs,
   onOpenChange,
   onDeleted,
 }: {
   targets: Item[] | null;
+  /** Selected items left out because the member may not delete them. */
+  blockedCount?: number;
   folders: readonly DocFolder[];
   docs: readonly DocSummary[];
   onOpenChange: (open: boolean) => void;
@@ -345,12 +353,17 @@ export function BulkDeleteDialog({
     );
     const failed = list.filter((_, index) => settled[index]?.status === "rejected");
     if (failed.length > 0) {
-      const first = settled.find(
-        (result): result is PromiseRejectedResult => result.status === "rejected",
-      );
+      // Server messages are not localized; say what happened in the UI's
+      // own words, telling a permission refusal apart by its status.
+      const forbidden = settled.filter(
+        (result) =>
+          result.status === "rejected" &&
+          result.reason instanceof ApiError &&
+          result.reason.status === 403,
+      ).length;
       toast.error(
-        first?.reason instanceof Error && first.reason.message
-          ? first.reason.message
+        forbidden > 0
+          ? t(($) => $.errors.delete_forbidden, { count: forbidden })
           : t(($) => $.errors.delete),
       );
       onDeleted(failed);
@@ -381,6 +394,11 @@ export function BulkDeleteDialog({
           <AlertDialogDescription>
             {t(($) => $.bulk.delete_description)}
           </AlertDialogDescription>
+          {blockedCount > 0 && (
+            <p className="text-body text-muted-foreground">
+              {t(($) => $.bulk.delete_blocked, { count: blockedCount })}
+            </p>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>
@@ -855,6 +873,7 @@ export function DocTree() {
     () => collapseDocSelection(selectedRaw, folders),
     [selectedRaw, folders],
   );
+  const bulkDeletable = splitDeletableDocSelection(selectedItems, folders, docs, canDelete);
   const toggleSelected = useCallback((item: Item) => {
     setSelectedKeys((prev) => {
       const next = new Set(prev);
@@ -1506,8 +1525,8 @@ export function DocTree() {
               size="xs"
               variant="ghost"
               className="text-destructive hover:text-destructive"
-              disabled={selectedItems.length === 0}
-              onClick={() => setBulkDeleting(selectedItems)}
+              disabled={bulkDeletable.deletable.length === 0}
+              onClick={() => setBulkDeleting(bulkDeletable.deletable)}
             >
               <Trash2 />
               {t(($) => $.actions.delete)}
@@ -1645,6 +1664,7 @@ export function DocTree() {
       />
       <BulkDeleteDialog
         targets={bulkDeleting}
+        blockedCount={bulkDeletable.blocked.length}
         folders={folders}
         docs={docs}
         onOpenChange={(open) => {
