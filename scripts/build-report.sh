@@ -57,15 +57,24 @@ json_escape() {
   printf '%s' "$s"
 }
 
+# auth_config prints the token headers as a curl config. curl reads it from
+# stdin, so the token never shows up in the process list the way a -H
+# argument would.
+auth_config() {
+  local token=${MULTICA_BUILD_REPORT_TOKEN//[$'\r\n']/}
+  token=${token//\\/\\\\}
+  token=${token//\"/\\\"}
+  printf 'header = "Authorization: Bearer %s"\nheader = "X-Build-Token: %s"\n' "$token" "$token"
+}
+
 # http_post <url> <body> <output-file> -> prints the HTTP status code ("000" on
 # transport failure). Never fails the script.
 http_post() {
   local url="$1" body="$2" out="$3" code
   code=$(curl -sS --max-time 20 -o "$out" -w '%{http_code}' -X POST "$url" \
-    -H "Authorization: Bearer ${MULTICA_BUILD_REPORT_TOKEN}" \
-    -H "X-Build-Token: ${MULTICA_BUILD_REPORT_TOKEN}" \
+    --config - \
     -H "Content-Type: application/json" \
-    --data-binary "$body" 2>/dev/null) || code="000"
+    --data-binary "$body" 2>/dev/null <<<"$(auth_config)") || code="000"
   # curl can print a code even when it exits non-zero (e.g. timeout); only
   # numeric codes are meaningful.
   if [[ ! $code =~ ^[0-9]{3}$ ]]; then

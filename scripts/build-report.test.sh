@@ -12,11 +12,14 @@ export MULTICA_BUILD_WORKSPACE_ID=ws-1 MULTICA_BUILD_COMMIT_SHA=abc123
 export MULTICA_BUILD_COMMIT_SUBJECT='fix "quoted"' MULTICA_BUILD_BRANCH=main
 
 # curl answers from the "responses" file, one "<code> <body>" line per call,
-# and records each request body in "requests".
+# and records each request body in "requests", its arguments in "argv" and
+# a config read from stdin in "configs".
 curl() {
   local out="" body="" n
+  printf '%s\n' "$*" >>argv
   while (( $# > 0 )); do
     case "$1" in
+      --config) [[ $2 == - ]] && cat >>configs; shift ;;
       -o) out="$2"; shift ;;
       -X) printf '%s\n' "$3" >>urls; shift 2 ;;
       --data-binary) body="$2"; shift ;;
@@ -44,6 +47,11 @@ grep -qx 'VERSION=v0.12.3' output
 grep -qx 'ID=b-1' output
 if grep -q '"version"' requests; then exit 1; fi
 grep -q '"commit_subject":"fix \\"quoted\\""' requests
+
+# The token reaches curl through stdin, never as a command-line argument that
+# other local users could read from the process list.
+if grep -q t0ken argv; then exit 1; fi
+grep -qx 'header = "Authorization: Bearer t0ken"' configs
 
 # Allocation races are retried until the server accepts the build.
 run_start '409 {"error":"version_taken"}' '409 {"error":"version_taken"}' \
