@@ -12,6 +12,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { useAssistantAgent } from "../assistant-picker";
 import { askArchitectureAssistant } from "./api";
 import { DOCS_COPY } from "./copy";
 import {
@@ -229,6 +230,11 @@ export function ArchitectureBaselinePanel({
 }: ArchitectureBaselinePanelProps) {
   const createDoc = useCreateDoc();
   const projectName = catalog.projectName || project.title;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: project.id,
+    kind: "architecture_assistant",
+  });
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [params, setParams] = useState<ArchitectureParams>(() => defaultArchitectureParams());
   const [step, setStep] = useState<GenerateStep>("params");
@@ -277,6 +283,7 @@ export function ArchitectureBaselinePanel({
       const reply = await askArchitectureAssistant({
         projectId: project.id,
         message: buildArchitectureAssistantMessage({ mode: "outline", context: targetContext }),
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         setAssistantNotice(
@@ -308,6 +315,7 @@ export function ArchitectureBaselinePanel({
           context,
           outline,
         }),
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         setAssistantNotice(
@@ -543,6 +551,7 @@ export function ArchitectureBaselinePanel({
               ))}
             </div>
           </fieldset>
+          {assistant.picker}
           <Field id="architecture-instruction" label={DOCS_COPY.architecture.instructionLabel}>
             <Textarea
               id="architecture-instruction"
@@ -759,6 +768,11 @@ function ReviewPanel({
   });
   const updateDoc = useUpdateDoc();
   const knowledgeChanges = useDocsKnowledgeChanges(wsId, projectId, true);
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: projectId,
+    kind: "architecture_assistant",
+  });
   const [statusBusy, setStatusBusy] = useState(false);
   const [updateBusy, setUpdateBusy] = useState(false);
   const [updateInstruction, setUpdateInstruction] = useState("");
@@ -950,6 +964,7 @@ function ReviewPanel({
             changes: changes.items,
             instruction: updateInstruction.trim(),
           }),
+          agentId: assistant.agentId ?? undefined,
         });
         if (reply.available) {
           assistantReply = reply.reply;
@@ -1294,6 +1309,7 @@ function ReviewPanel({
             ))}
           </ul>
         ) : null}
+        {assistant.picker}
         <Field
           id={`architecture-update-instruction-${docId}`}
           label={DOCS_COPY.architecture.updateInstructionLabel}

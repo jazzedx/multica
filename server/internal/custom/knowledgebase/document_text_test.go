@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 )
@@ -28,15 +29,52 @@ func zipArchive(t *testing.T, files map[string]string) []byte {
 }
 
 func TestSupportsDocumentText(t *testing.T) {
-	for _, name := range []string{"访谈.docx", "规则.XLSX", "汇报.PPTX", `C:\docs\a.docx`} {
+	for _, name := range []string{"访谈.docx", "规则.XLSX", "汇报.PPTX", "访谈.pdf", `C:\docs\a.pdf`} {
 		if !SupportsDocumentText(name) {
 			t.Fatalf("SupportsDocumentText(%q) = false, want true", name)
 		}
 	}
-	for _, name := range []string{"访谈.pdf", "notes.md", "录音.m4a", "无扩展名", ""} {
+	for _, name := range []string{"notes.md", "录音.m4a", "无扩展名", ""} {
 		if SupportsDocumentText(name) {
 			t.Fatalf("SupportsDocumentText(%q) = true, want false", name)
 		}
+	}
+}
+
+func TestExtractPDFText(t *testing.T) {
+	data, err := os.ReadFile("testdata/interview.pdf")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	text, err := ExtractDocumentText("访谈.pdf", data)
+	if err != nil {
+		t.Fatalf("ExtractDocumentText() error = %v", err)
+	}
+	for _, want := range []string{"调研访谈纪要", "签收后 7 天内可以退款", "第二页：发票规则待确认"} {
+		if !strings.Contains(text, want) {
+			t.Fatalf("ExtractDocumentText() = %q, want to contain %q", text, want)
+		}
+	}
+	if strings.Index(text, "调研访谈纪要") > strings.Index(text, "第二页") {
+		t.Fatalf("PDF pages out of order: %q", text)
+	}
+	pages, err := PDFPageCount(data)
+	if err != nil || pages != 2 {
+		t.Fatalf("PDFPageCount() = %d, %v; want 2, nil", pages, err)
+	}
+}
+
+func TestExtractPDFWithoutTextLayerReturnsEmpty(t *testing.T) {
+	data, err := os.ReadFile("testdata/scanned.pdf")
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+	text, err := ExtractDocumentText("扫描件.pdf", data)
+	if err != nil {
+		t.Fatalf("ExtractDocumentText() error = %v", err)
+	}
+	if strings.TrimSpace(text) != "" {
+		t.Fatalf("ExtractDocumentText() = %q, want empty text", text)
 	}
 }
 
@@ -88,9 +126,9 @@ func TestExtractXLSXText(t *testing.T) {
 
 func TestExtractPPTXTextOrdersSlidesNumerically(t *testing.T) {
 	archive := zipArchive(t, map[string]string{
-		"ppt/slides/slide2.xml": `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第二页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+		"ppt/slides/slide2.xml":  `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第二页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
 		"ppt/slides/slide10.xml": `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第十页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
-		"ppt/slides/slide1.xml": `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第一页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
+		"ppt/slides/slide1.xml":  `<p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>第一页</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>`,
 	})
 	text, err := ExtractDocumentText("汇报.pptx", archive)
 	if err != nil {
@@ -103,8 +141,11 @@ func TestExtractPPTXTextOrdersSlidesNumerically(t *testing.T) {
 }
 
 func TestExtractDocumentTextRejectsUnsupportedAndInvalidFiles(t *testing.T) {
-	if _, err := ExtractDocumentText("访谈.pdf", []byte("not a zip")); !errors.Is(err, ErrUnsupportedDocumentText) {
+	if _, err := ExtractDocumentText("录音.m4a", []byte("not a document")); !errors.Is(err, ErrUnsupportedDocumentText) {
 		t.Fatalf("unsupported error = %v, want ErrUnsupportedDocumentText", err)
+	}
+	if _, err := ExtractDocumentText("访谈.pdf", []byte("not a pdf")); !errors.Is(err, ErrUnreadableDocumentText) {
+		t.Fatalf("invalid pdf error = %v, want ErrUnreadableDocumentText", err)
 	}
 	if _, err := ExtractDocumentText("访谈.docx", []byte("not a zip")); !errors.Is(err, ErrUnreadableDocumentText) {
 		t.Fatalf("invalid archive error = %v, want ErrUnreadableDocumentText", err)

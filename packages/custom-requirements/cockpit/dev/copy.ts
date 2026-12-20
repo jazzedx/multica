@@ -117,6 +117,7 @@ export const DEV_COPY = {
   nextGateBadge: (title: string) => `下一门禁 ${title}`,
   approvedGatesTitle: "已通过门禁",
   approvedGatesEmpty: "尚未记录门禁。",
+  approvedGatesInline: (gates: string) => (gates ? `已通过：${gates}` : "已通过：无"),
   gateTitleOf: (gateId: string, title: string) => `${gateId} ${title}`,
 
   upgradeTitle: "升级为标准需求",
@@ -148,8 +149,10 @@ export const DEV_COPY = {
   linkedContractsCount: (count: number) => `已关联 ${count} 份蓝图`,
   bridgeConnecting: "正在连接 Bridge…",
   bridgeConnected: "Bridge 已连接",
+  bridgeReconnecting: "Bridge 重连中…",
   bridgeDisconnected: "Bridge 已断开",
   bridgeError: "无法连接 OMAC Bridge，请确认服务已启动后重试。",
+  bridgeReconnectingNotice: "实时连接已断开，正在自动重连；页面仍只使用服务端数据，暂不使用本地数据代替。",
   reconnect: "重新连接",
 
   releaseTitle: "发布与复盘",

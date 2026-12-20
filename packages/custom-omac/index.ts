@@ -1,8 +1,13 @@
 import "@multica/ui/i18n-types";
 
 export type { OmacRequirementContext, RequirementQuestion } from "./model";
-export { OmacBridgeClient } from "./bridge-client";
-export type { OmacBridge } from "./bridge-client";
+export { OmacBridgeClient, OmacBridgeError, reconnectDelayMs } from "./bridge-client";
+export type {
+  BridgeSocketStatus,
+  BridgeSocketStatusListener,
+  OmacBridge,
+  OmacBridgeErrorKind,
+} from "./bridge-client";
 export { OmacConsolePage } from "./console-page";
 export type { OmacConsolePageProps } from "./console-page";
 export { useOmacBridgeState } from "./bridge-state";

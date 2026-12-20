@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { paths } from "@multica/core/paths";
@@ -16,7 +16,9 @@ import {
   AlertCircle,
   AlertTriangle,
   ArrowRight,
+  AtSign,
   Ban,
+  BookOpen,
   Check,
   CheckCheck,
   ChevronDown,
@@ -25,9 +27,11 @@ import {
   CircleDashed,
   Clock,
   FileText,
+  Info,
   LayoutGrid,
   LoaderCircle,
   Lock,
+  MessageSquare,
   Network,
   Paperclip,
   Plus,
@@ -43,6 +47,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
 import { useOptionalNavigation } from "@multica/views/navigation";
+import { useAssistantAgent } from "../assistant-picker";
 import { requirementProgress } from "../model";
 import {
   REQUIREMENT_SOURCES,
@@ -101,6 +106,7 @@ import {
   filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
+  hasResolvableMaterialAttachment,
   isAutoExtractableAttachment,
   isLockedEntry,
   isMaterialExtracted,
@@ -114,6 +120,7 @@ import {
   materialAttachmentId,
   materialDisplayName,
   materialDocTitle,
+  materialHasExtractionSource,
   materialTypeForFile,
   nextKnowledgeId,
   nextMaterialId,
@@ -180,13 +187,13 @@ export type ResearchAgentTimeouts = Partial<Record<ResearchAgentIntent, number>>
 
 /**
  * Client-side timeout budget per assistant intent. It is intentionally longer
- * than the server's reply budget (100s) so a structured server timeout or an
- * upstream failure arrives first, while a hung connection still ends.
+ * than the server's 5-minute agent-run deadline so a structured server timeout
+ * or an upstream failure arrives first, while a hung connection still ends.
  */
 export const RESEARCH_AGENT_REQUEST_TIMEOUTS: Record<ResearchAgentIntent, number> = {
-  auto: 115_000,
-  extract_drafts: 115_000,
-  gap_questions: 115_000,
+  auto: 330_000,
+  extract_drafts: 330_000,
+  gap_questions: 330_000,
 };
 
 function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
@@ -300,7 +307,7 @@ function clipAttachmentText(text: string, remaining: number): string {
 
 /**
  * Reads newly uploaded attachments into 可检索文本: plain-text files in the
- * browser, Office documents (.docx/.xlsx/.pptx) through the server extractor.
+ * browser, Office/PDF documents through the server extractor.
  */
 async function extractUploadedAttachmentText(
   uploads: readonly MaterialUpload[],
@@ -516,6 +523,12 @@ export function ResearchWorkbench({
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const catalog = knowledgeBase.catalog;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: selected?.issueId ?? selected?.id ?? project.id,
+    kind: "research_question",
+    compact: true,
+  });
   const changesState = useKnowledgeBaseChanges(wsId, project.id, Boolean(catalog?.exists));
   const changeEntries = changesState?.entries;
   const entryChanges = useMemo(() => changeEntries ?? {}, [changeEntries]);
@@ -543,6 +556,12 @@ export function ResearchWorkbench({
   const [deliverSeedNote, setDeliverSeedNote] = useState("");
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
+  const [delivering, setDelivering] = useState(false);
+  useEffect(() => {
+    if (!deliverStatus) return;
+    const timer = setTimeout(() => setDeliverStatus(null), 5000);
+    return () => clearTimeout(timer);
+  }, [deliverStatus]);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const deliverTriggerRef = useRef<HTMLElement | null>(null);
@@ -553,11 +572,30 @@ export function ResearchWorkbench({
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const [extractingMaterialIds, setExtractingMaterialIds] = useState<readonly string[]>([]);
   const extractingMaterialKeysRef = useRef(new Set<string>());
+  const extractTasksRef = useRef(
+    new Map<string, { controller: AbortController; canceled: boolean; timedOut: boolean }>(),
+  );
+  const mountedRef = useRef(true);
+  const [extractFailure, setExtractFailure] = useState<{
+    material: DraftMaterialInput;
+    notice: string;
+  } | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    const tasks = extractTasksRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const task of tasks.values()) {
+        task.controller.abort();
+      }
+      tasks.clear();
+    };
+  }, []);
   const extractMaterialKnowledge = async (material: DraftMaterialInput) => {
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
     if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
-    if (!material.searchableText.trim()) {
+    if (!materialHasExtractionSource(material)) {
       setNotice(RESEARCH_COPY.materialExtractNoText);
       return;
     }
@@ -568,23 +606,28 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
       return;
     }
+    setExtractFailure(null);
     extractingMaterialKeysRef.current.add(key);
     setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
-    setNotice(RESEARCH_COPY.materialExtractGenerating(materialId));
     const controller = new AbortController();
-    let timedOut = false;
+    const task = { controller, canceled: false, timedOut: false };
+    extractTasksRef.current.set(key, task);
     const timer = setTimeout(() => {
-      timedOut = true;
+      task.timedOut = true;
       controller.abort();
     }, agentTimeouts?.extract_drafts ?? RESEARCH_AGENT_REQUEST_TIMEOUTS.extract_drafts);
     try {
       const result = await extractKnowledgeDrafts({
         projectId: project.id,
         materialIds: [materialId],
+        agentId: assistant.agentId ?? undefined,
         signal: controller.signal,
       });
+      if (!mountedRef.current) return;
       if (!result.available) {
-        setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
+        const failureNotice = `${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`;
+        setNotice(failureNotice);
+        setExtractFailure({ material, notice: failureNotice });
         return;
       }
       if (result.entries.length === 0) {
@@ -639,16 +682,32 @@ export function ResearchWorkbench({
       setSelectedEntryId(allocated[0]?.id ?? null);
       setNotice(RESEARCH_COPY.materialExtractDone(written, materialId));
     } catch (error) {
-      setNotice(
-        timedOut
-          ? RESEARCH_COPY.agentTimeout
-          : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`,
-      );
+      if (!mountedRef.current) return;
+      if (task.canceled) {
+        setNotice(RESEARCH_COPY.materialExtractCanceled);
+        setExtractFailure(null);
+        return;
+      }
+      const failureNotice = task.timedOut
+        ? RESEARCH_COPY.materialExtractTimeout
+        : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`;
+      setNotice(failureNotice);
+      setExtractFailure({ material, notice: failureNotice });
     } finally {
       clearTimeout(timer);
+      extractTasksRef.current.delete(key);
       extractingMaterialKeysRef.current.delete(key);
-      setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+      if (mountedRef.current) {
+        setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+      }
     }
+  };
+  const cancelMaterialExtraction = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    const task = extractTasksRef.current.get(key);
+    if (!task) return;
+    task.canceled = true;
+    task.controller.abort();
   };
 
   const draftStorageKey = researchDraftStorageKey(wsId, project.id);
@@ -1331,43 +1390,84 @@ export function ResearchWorkbench({
       data-research-workbench
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
     >
-      {notice ? (
+      {notice || deliverStatus ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+          aria-live="polite"
+          data-workbench-status
+          className="flex min-h-8 min-w-0 max-w-full shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
         >
-          <span>{notice}</span>
-          {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
-            <a
-              href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
-              data-sheet-doc-link={noticeSheetDoc.docId}
-              onClick={(event) => {
-                if (!navigation) return;
-                event.preventDefault();
-                navigation.push(paths.workspace(slug).docDetail(noticeSheetDoc.docId));
-              }}
-              className={cn("font-medium text-primary hover:underline", focusRing())}
+          {notice ? (
+            <>
+              <span className="min-w-0 flex-1 truncate" title={notice}>
+                {notice}
+              </span>
+              {extractFailure && extractFailure.notice === notice ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-material-extract-retry
+                  disabled={extractingMaterialIds.includes(
+                    extractFailure.material.materialId.trim().toUpperCase(),
+                  )}
+                  onClick={() => void extractMaterialKnowledge(extractFailure.material)}
+                >
+                  {RESEARCH_COPY.retry}
+                </Button>
+              ) : null}
+              {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
+                <a
+                  href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
+                  data-sheet-doc-link={noticeSheetDoc.docId}
+                  title={RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
+                  onClick={(event) => {
+                    if (!navigation) return;
+                    event.preventDefault();
+                    navigation.push(paths.workspace(slug).docDetail(noticeSheetDoc.docId));
+                  }}
+                  className={cn("min-w-0 max-w-[45%] shrink truncate font-medium text-primary hover:underline", focusRing())}
+                >
+                  {RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
+                </a>
+              ) : null}
+            </>
+          ) : null}
+          {deliverStatus ? (
+            <span
+              data-deliver-status
+              title={deliverStatus}
+              className={cn(
+                "min-w-0 truncate",
+                notice ? "max-w-[45%] shrink-0 border-l border-surface-border pl-2" : "flex-1",
+              )}
             >
-              {RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
-            </a>
+              {deliverStatus}
+            </span>
+          ) : null}
+          {deliverStatus ? (
+            <button
+              type="button"
+              data-deliver-status-dismiss
+              aria-label={RESEARCH_COPY.deliverStatusDismiss}
+              title={RESEARCH_COPY.deliverStatusDismiss}
+              onClick={() => setDeliverStatus(null)}
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
+                focusRing(),
+              )}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
           ) : null}
         </div>
-      ) : null}
-      {deliverStatus ? (
-        <p
-          role="status"
-          data-deliver-status
-          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
-        >
-          {deliverStatus}
-        </p>
       ) : null}
 
       {knowledgeGate(
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[272px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1405,8 +1505,8 @@ export function ResearchWorkbench({
             </div>
           ) : canvasMode === "output" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
+                topActions={topActions()}
                 wsId={wsId}
                 project={project}
                 candidates={candidates}
@@ -1473,6 +1573,7 @@ export function ResearchWorkbench({
               onCreateCandidate={createCandidateFromEntry}
               refreshKnowledgeBase={knowledgeBase.refresh}
               onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
+              onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
@@ -1483,6 +1584,9 @@ export function ResearchWorkbench({
           <EvidencePanel
             wsId={wsId}
             projectId={project.id}
+            assistantAgentId={assistant.agentId}
+            assistantPicker={assistant.picker}
+            delivering={delivering}
             catalog={catalog!}
             selectedRow={selectedRow}
             focusMaterial={focusMaterial}
@@ -1526,6 +1630,7 @@ export function ResearchWorkbench({
           onMaterialCreated={handleMaterialCreated}
           onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
           onArchived={setDeliverStatus}
+          onBusyChange={setDelivering}
           focusTick={deliverOpen ? focusDropTick : 0}
           entryMode={deliverMode}
           seedNote={deliverSeedNote}
@@ -1540,7 +1645,9 @@ export function ResearchWorkbench({
 // ---------------------------------------------------------------------------
 
 const navRowClass =
-  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
+  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
+const navOutputRowClass =
+  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
 const navRowActive = "bg-primary/10 font-medium text-primary";
 
 function NavTree({
@@ -1626,7 +1733,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1648,9 +1755,18 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
-        <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto pr-0.5">
+        <h3 data-nav-evidence-header title={RESEARCH_COPY.navEvidenceHint} className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
           <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
+          <span
+            data-nav-evidence-hint
+            role="img"
+            aria-label={RESEARCH_COPY.navEvidenceHint}
+            title={RESEARCH_COPY.navEvidenceHint}
+            className="flex size-4 shrink-0 cursor-help items-center justify-center text-muted-foreground"
+          >
+            <Info className="size-3.5" aria-hidden="true" />
+          </span>
           <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
             <button
@@ -1671,8 +1787,8 @@ function NavTree({
           ) : null}
         </h3>
         {catalog.materials.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1.5">
+          <div data-material-select-toolbar className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-0.5">
+            <div className="flex min-w-0 items-center gap-1">
               <Checkbox
                 id="research-material-select-all"
                 checked={allVisibleSelected}
@@ -1681,13 +1797,14 @@ function NavTree({
                 onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
                 aria-label={RESEARCH_COPY.materialSelectAll}
               />
-              <span className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
+              <span className="whitespace-nowrap text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
             </div>
             <Button
               type="button"
               size="xs"
               variant="outline"
               data-select-unextracted
+              className="shrink-0"
               disabled={visibleUnextractedIds.length === 0}
               title={RESEARCH_COPY.materialSelectScopeHint}
               onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
@@ -1697,7 +1814,7 @@ function NavTree({
             {selectedMaterialIds.length > 0 ? (
               <span
                 data-selection-count
-                className="ml-auto text-caption tabular-nums text-muted-foreground"
+                className="ml-auto shrink-0 text-caption tabular-nums text-muted-foreground"
               >
                 {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
               </span>
@@ -1713,7 +1830,7 @@ function NavTree({
             {RESEARCH_COPY.materialEmpty}
           </p>
         ) : (
-          <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 gap-0.5">
+          <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
             {visibleMaterials.map((material) => {
               const active = focusMaterialId === material.materialId && canvasMode === "research";
               const draftPendingCount =
@@ -1732,7 +1849,7 @@ function NavTree({
                   : RESEARCH_COPY.materialUnextractedBadge;
               const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
               return (
-                          <li key={material.docId ?? material.materialId}>
+                <li key={material.docId ?? material.materialId} className="min-w-0">
                             <div className="flex min-w-0 items-start gap-1">
                               <Checkbox
                                 className="ml-1 mt-1.5"
@@ -1749,17 +1866,18 @@ function NavTree({
                                 type="button"
                                 data-material={material.materialId}
                                 aria-pressed={active}
+                                title={`${material.materialId} ${materialDisplayName(material)}`.trim()}
                                 onClick={() => onSelectMaterial(material)}
                                 className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
                               >
                                 <span className="min-w-0 flex-1">
-                                  <span className="flex min-w-0 items-center gap-1">
+                                  <span className="flex min-w-0 items-start gap-1">
                                     <span
                                       data-extraction-state={extractionState}
                                       data-draft-pending-count={draftPending ? draftPendingCount : undefined}
                                       title={extractionLabel}
                                       className={cn(
-                                        "inline-flex shrink-0 items-center",
+                                        "mt-0.5 inline-flex shrink-0 items-center",
                                         draftPending
                                           ? "text-warning"
                                           : extracted
@@ -1776,7 +1894,7 @@ function NavTree({
                                       )}
                                       <span className="sr-only">{extractionLabel}</span>
                                     </span>
-                                    <span className="min-w-0 truncate">
+                                    <span className="line-clamp-2 min-w-0 flex-1 break-words">
                                       <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
                                       {materialDisplayName(material)}
                                     </span>
@@ -1791,19 +1909,23 @@ function NavTree({
         )}
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 shrink-0 grid-cols-1 gap-1 border-t pt-3">
-        <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+      <section
+        aria-label={RESEARCH_COPY.navOutputsTitle}
+        data-nav-outputs
+        className="flex min-h-0 max-h-[45%] min-w-0 shrink-0 flex-col gap-1 overflow-hidden border-t pt-2"
+      >
+        <h3 className="flex min-w-0 shrink-0 items-center gap-1.5 text-label font-semibold">
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
-        <ul className="grid min-w-0 grid-cols-1 gap-0.5">
-          <li>
+        <ul className="grid min-h-0 min-w-0 grid-cols-1 gap-0.5 overflow-y-auto pr-0.5">
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="all"
               aria-pressed={activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive}
               onClick={() => onSelectDomain("all")}
               className={cn(
-                navRowClass,
+                navOutputRowClass,
                 activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive && navRowActive,
               )}
             >
@@ -1814,13 +1936,13 @@ function NavTree({
             const count = domainEntries(catalog, domain.key).length;
             const active = activeDomain === domain.key && !focusMaterialId && canvasMode === "research";
             return (
-              <li key={domain.key}>
+              <li key={domain.key} className="min-w-0">
                 <button
                   type="button"
                   data-domain={domain.key}
                   aria-pressed={active}
                   onClick={() => onSelectDomain(domain.key)}
-                  className={cn(navRowClass, active && navRowActive)}
+                  className={cn(navOutputRowClass, active && navRowActive)}
                 >
                   <span className="shrink-0 font-mono text-caption text-muted-foreground">{domain.code}</span>
                   <span className="min-w-0 flex-1 truncate">{domain.title}</span>
@@ -1829,49 +1951,49 @@ function NavTree({
               </li>
             );
           })}
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="conflict"
               aria-pressed={conflictsActive}
               onClick={onSelectConflicts}
-              className={cn(navRowClass, conflictsActive && navRowActive)}
+              className={cn(navOutputRowClass, conflictsActive && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.navConflicts}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{stats.conflicts}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="output"
               onClick={onSelectOutput}
-              className={cn(navRowClass, canvasMode === "output" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "output" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="deliverable"
               aria-pressed={canvasMode === "deliverable"}
               onClick={onSelectDeliverable}
-              className={cn(navRowClass, canvasMode === "deliverable" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "deliverable" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="other"
               aria-pressed={activeDomain === "other" && !focusMaterialId && canvasMode === "research"}
               onClick={() => onSelectDomain("other")}
               className={cn(
-                navRowClass,
+                navOutputRowClass,
                 activeDomain === "other" && !focusMaterialId && canvasMode === "research" && navRowActive,
               )}
             >
@@ -1902,6 +2024,7 @@ function StructuredCanvas({
   wsId,
   catalog,
   extractingMaterialIds,
+  onCancelExtractMaterial,
   changes,
   view,
   onView,
@@ -1939,6 +2062,7 @@ function StructuredCanvas({
   wsId: string;
   catalog: ProjectKnowledgeBase;
   extractingMaterialIds: readonly string[];
+  onCancelExtractMaterial: (materialId: string) => void;
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
   onView: (view: CanvasView) => void;
@@ -2083,6 +2207,7 @@ function StructuredCanvas({
           extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
           refreshKnowledgeBase={refreshKnowledgeBase}
           onExtractMaterial={onExtractMaterial}
+          onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
           onSelectEntryId={onSelectEntryId}
         />
       ) : null}
@@ -2791,6 +2916,9 @@ function ConstBody({ entry }: { entry: KnowledgeBaseEntry }) {
 interface EvidencePanelProps {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
+  delivering?: boolean;
   catalog: ProjectKnowledgeBase;
   selectedRow: CanvasEntry | null;
   focusMaterial: KnowledgeBaseMaterial | null;
@@ -2815,6 +2943,9 @@ interface EvidencePanelProps {
 function EvidencePanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
+  delivering,
   catalog,
   selectedRow,
   focusMaterial,
@@ -2879,6 +3010,9 @@ function EvidencePanel({
         key={projectId}
         wsId={wsId}
         projectId={projectId}
+        assistantAgentId={assistantAgentId}
+        assistantPicker={assistantPicker}
+        delivering={delivering}
         catalog={catalog}
         refreshKnowledgeBase={refreshKnowledgeBase}
         contextRef={contextRef}
@@ -3237,9 +3371,14 @@ type ConversationTurn =
 
 type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
 
+const MAX_CONTEXT_MATERIALS = 10;
+
 function AssistantPanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
+  delivering,
   catalog,
   refreshKnowledgeBase,
   contextRef,
@@ -3258,6 +3397,9 @@ function AssistantPanel({
 }: {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
+  delivering?: boolean;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   contextRef: string;
@@ -3323,6 +3465,13 @@ function AssistantPanel({
   const [suggestedNotice, setSuggestedNotice] = useState<string | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const conversationRef = useRef<HTMLDivElement>(null);
+  const materialPickerRef = useRef<HTMLDivElement>(null);
+  const materialTriggerRef = useRef<HTMLSpanElement>(null);
+  const scopeTriggerRef = useRef<HTMLButtonElement>(null);
+  const materialSearchRef = useRef<HTMLInputElement>(null);
+  const [materialPickerOpen, setMaterialPickerOpen] = useState(false);
+  const [materialPickerQuery, setMaterialPickerQuery] = useState("");
+  const [materialPickerActive, setMaterialPickerActive] = useState(0);
   const activeRequestRef = useRef<{
     controller: AbortController;
     turnId: string;
@@ -3351,6 +3500,34 @@ function AssistantPanel({
     };
   }, []);
 
+  useEffect(() => {
+    if (!materialPickerOpen) return;
+    setMaterialPickerQuery("");
+    setMaterialPickerActive(0);
+    materialSearchRef.current?.focus();
+    const onPointerDown = (event: globalThis.MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target) return;
+      if (materialPickerRef.current?.contains(target)) return;
+      if (materialTriggerRef.current?.contains(target)) return;
+      if (scopeTriggerRef.current?.contains(target)) return;
+      setMaterialPickerOpen(false);
+    };
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") setMaterialPickerOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [materialPickerOpen]);
+
+  useEffect(() => {
+    setMaterialPickerActive(0);
+  }, [materialPickerQuery]);
+
   const nextId = (prefix: string) => `${prefix}-${++idSeqRef.current}`;
 
   const materialsByKey = useMemo(() => {
@@ -3364,6 +3541,40 @@ function AssistantPanel({
   const contextMaterials = resolvedContext.materialIds
     .map((id) => materialsByKey.get(id))
     .filter((material): material is KnowledgeBaseMaterial => Boolean(material));
+
+  const referencedIdSet = useMemo(
+    () => new Set(resolvedContext.materialIds.map((id) => id.trim().toUpperCase())),
+    [resolvedContext.materialIds],
+  );
+  const pickerMaterials = useMemo(() => {
+    const query = materialPickerQuery.trim().toLowerCase();
+    if (!query) return catalog.materials;
+    return catalog.materials.filter(
+      (material) =>
+        material.materialId.toLowerCase().includes(query) ||
+        materialDisplayName(material).toLowerCase().includes(query),
+    );
+  }, [catalog.materials, materialPickerQuery]);
+  const activePickerIndex = pickerMaterials.length
+    ? Math.min(materialPickerActive, pickerMaterials.length - 1)
+    : 0;
+
+  const toggleContextMaterial = (materialId: string) => {
+    const normalized = materialId.trim().toUpperCase();
+    if (!normalized) return;
+    if (referencedIdSet.has(normalized)) {
+      onRemoveContextMaterial(normalized);
+      return;
+    }
+    if (resolvedContext.materialIds.length >= MAX_CONTEXT_MATERIALS) return;
+    onAddContextMaterial(normalized);
+  };
+
+  const applyExample = (example: string) => {
+    setPrompt(example);
+    setError(null);
+    inputRef.current?.focus();
+  };
 
   /**
    * Reads auto-extractable attachments already stored on the materials into
@@ -3407,11 +3618,7 @@ function AssistantPanel({
   };
 
   const materialHasTextSource = (material: KnowledgeBaseMaterial) =>
-    material.searchableText.trim().length > 0 ||
-    material.attachments.some(
-      (attachment) =>
-        isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
-    );
+    materialHasExtractionSource(material);
 
   const capsuleLabel =
     resolvedContext.source === "selection"
@@ -3453,14 +3660,14 @@ function AssistantPanel({
     if (resolvedContext.scope === "selection") {
       return {
         scope: "selection",
-        materialIds: resolvedContext.materialIds.slice(0, 10),
+        materialIds: resolvedContext.materialIds.slice(0, MAX_CONTEXT_MATERIALS),
         entryId: contextRef,
       };
     }
     if (resolvedContext.scope === "preview") {
       return {
         scope: "preview",
-        materialIds: resolvedContext.materialIds.slice(0, 10),
+        materialIds: resolvedContext.materialIds.slice(0, MAX_CONTEXT_MATERIALS),
         previewMaterialId: resolvedContext.previewMaterialId ?? undefined,
         entryId: contextRef,
       };
@@ -3493,6 +3700,7 @@ function AssistantPanel({
             materialIds: chunk,
             entryId: spec.context.entryId,
           },
+          agentId: assistantAgentId ?? undefined,
           signal,
         });
         if (!reply.available) {
@@ -3541,6 +3749,7 @@ function AssistantPanel({
       intent: spec.intent,
       message: spec.message,
       context: spec.context,
+      agentId: assistantAgentId ?? undefined,
       signal,
     });
   };
@@ -5210,17 +5419,6 @@ function AssistantPanel({
         aria-live="polite"
         className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-0.5"
       >
-        {catalog.materials.length === 0 ? (
-          <section
-            data-agent-empty
-            className="grid gap-2 rounded-lg border border-dashed bg-background p-3"
-          >
-            <p className="flex items-center gap-1.5 text-label font-medium">
-              {RESEARCH_COPY.agentRailTitle}
-            </p>
-            <p className="text-caption text-muted-foreground">{RESEARCH_COPY.agentEmptyGuide}</p>
-          </section>
-        ) : null}
         <div role="group" aria-label={RESEARCH_COPY.agentChipsLabel} className="flex flex-wrap gap-1.5">
           <Button
             type="button"
@@ -5248,6 +5446,50 @@ function AssistantPanel({
             {RESEARCH_COPY.chipAsk}
           </Button>
         </div>
+        {turns.length === 0 ? (
+          <section
+            data-agent-empty
+            className="grid justify-items-center gap-2 rounded-lg border border-dashed bg-background px-4 py-6 text-center"
+          >
+            <span
+              data-agent-empty-icon
+              aria-hidden="true"
+              className="flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary"
+            >
+              <MessageSquare className="size-4" aria-hidden="true" />
+            </span>
+            <p className="text-label font-semibold">{RESEARCH_COPY.agentEmptyTitle}</p>
+            <p className="max-w-64 break-words text-caption text-muted-foreground">
+              {RESEARCH_COPY.agentEmptyGuide}
+            </p>
+            <div
+              data-agent-examples
+              role="group"
+              aria-label={RESEARCH_COPY.agentEmptyExamplesLabel}
+              className="grid w-full max-w-72 gap-1.5"
+            >
+              {[RESEARCH_COPY.agentExampleSummarize, RESEARCH_COPY.agentExampleCompare].map(
+                (example, index) => (
+                  <button
+                    key={example}
+                    type="button"
+                    data-agent-example={index}
+                    onClick={() => applyExample(example)}
+                    className={cn(
+                      "min-w-0 rounded-md border bg-background px-2.5 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40",
+                      focusRing(),
+                    )}
+                  >
+                    <span className="mr-1 font-medium text-primary">
+                      {RESEARCH_COPY.agentExamplePrefix}
+                    </span>
+                    <span className="break-words">{example}</span>
+                  </button>
+                ),
+              )}
+            </div>
+          </section>
+        ) : null}
         {turns.map((turn) => renderTurn(turn))}
         {draftNotice ? (
           <p role="status" className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground">
@@ -5265,60 +5507,161 @@ function AssistantPanel({
       <form
         data-agent-composer
         onSubmit={handleSubmit}
-        className="grid shrink-0 gap-2 rounded-lg border bg-background p-2.5"
+        className="relative grid min-w-0 shrink-0 gap-2 rounded-lg border bg-background p-2.5"
       >
-        <div data-context-capsule className="grid gap-1.5 rounded-md border bg-muted/20 p-2">
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="text-caption font-medium text-muted-foreground">
-              {RESEARCH_COPY.contextCapsuleLabel}
-            </span>
-            <Badge variant="secondary" data-context-scope={resolvedContext.scope}>
-              {capsuleLabel}
-            </Badge>
+        {materialPickerOpen ? (
+          <div
+            ref={materialPickerRef}
+            data-context-add-popover
+            role="dialog"
+            aria-label={RESEARCH_COPY.contextPickerTitle}
+            className="absolute right-0 bottom-full left-0 z-50 mb-2 grid min-w-0 gap-2 rounded-lg border bg-popover p-2 text-popover-foreground shadow-md"
+          >
+            <p className="text-caption font-medium">{RESEARCH_COPY.contextPickerTitle}</p>
+            <input
+              ref={materialSearchRef}
+              type="search"
+              data-context-picker-search
+              aria-label={RESEARCH_COPY.contextPickerSearchLabel}
+              placeholder={RESEARCH_COPY.contextPickerSearchPlaceholder}
+              value={materialPickerQuery}
+              onChange={(event) => setMaterialPickerQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setMaterialPickerActive((current) =>
+                    pickerMaterials.length
+                      ? (Math.min(current, pickerMaterials.length - 1) + 1) % pickerMaterials.length
+                      : 0,
+                  );
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setMaterialPickerActive((current) =>
+                    pickerMaterials.length
+                      ? (Math.max(0, Math.min(current, pickerMaterials.length - 1)) -
+                          1 +
+                          pickerMaterials.length) %
+                        pickerMaterials.length
+                      : 0,
+                  );
+                  return;
+                }
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  const item = pickerMaterials[activePickerIndex];
+                  if (item) toggleContextMaterial(item.materialId);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  setMaterialPickerOpen(false);
+                  inputRef.current?.focus();
+                }
+              }}
+              className="h-7 w-full min-w-0 rounded-md border bg-background px-2 text-caption text-foreground outline-none placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            />
+            <div className="flex min-w-0 items-center justify-between gap-2 text-caption text-muted-foreground">
+              <span className="min-w-0 truncate">
+                {RESEARCH_COPY.contextPickerLimit(
+                  resolvedContext.materialIds.length,
+                  MAX_CONTEXT_MATERIALS,
+                )}
+              </span>
+              {resolvedContext.materialIds.length >= MAX_CONTEXT_MATERIALS ? (
+                <span data-context-picker-limit className="shrink-0 text-destructive">
+                  {RESEARCH_COPY.contextPickerMaxReached(MAX_CONTEXT_MATERIALS)}
+                </span>
+              ) : null}
+            </div>
+            {catalog.materials.length === 0 ? (
+              <p role="status" className="px-1 py-2 text-caption text-muted-foreground">
+                {RESEARCH_COPY.contextPickerEmpty}
+              </p>
+            ) : pickerMaterials.length === 0 ? (
+              <p role="status" className="px-1 py-2 text-caption text-muted-foreground">
+                {RESEARCH_COPY.contextPickerNoMatch}
+              </p>
+            ) : (
+              <ul
+                role="listbox"
+                aria-label={RESEARCH_COPY.contextPickerListLabel}
+                className="grid max-h-56 gap-0.5 overflow-y-auto"
+              >
+                {pickerMaterials.map((material, index) => {
+                  const checked = referencedIdSet.has(material.materialId.trim().toUpperCase());
+                  return (
+                    <li key={material.materialId}>
+                      <button
+                        type="button"
+                        role="option"
+                        data-context-option={material.materialId}
+                        aria-selected={checked}
+                        onClick={() => toggleContextMaterial(material.materialId)}
+                        onMouseEnter={() => setMaterialPickerActive(index)}
+                        className={cn(
+                          "grid w-full min-w-0 gap-0.5 rounded-md px-2 py-1.5 text-left text-caption hover:bg-muted/60",
+                          index === activePickerIndex && "bg-muted/50",
+                          focusRing(),
+                        )}
+                      >
+                        <span className="flex min-w-0 items-center gap-1.5">
+                          <span
+                            className={cn(
+                              "flex size-3.5 shrink-0 items-center justify-center rounded-sm border",
+                              checked
+                                ? "border-primary bg-primary text-primary-foreground"
+                                : "border-border bg-background",
+                            )}
+                          >
+                            {checked ? <Check className="size-2.5" aria-hidden="true" /> : null}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate font-medium">
+                            {materialDisplayName(material)}
+                          </span>
+                        </span>
+                        <span className="min-w-0 truncate pl-5 text-muted-foreground">
+                          {RESEARCH_COPY.contextPickerMeta(
+                            material.materialId,
+                            material.materialType,
+                          )}
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </div>
+        ) : null}
+        {contextMaterials.length > 0 ? (
+          <div data-context-materials className="flex min-w-0 flex-wrap items-center gap-1.5">
             {contextMaterials.map((material) => (
               <span
                 key={material.materialId}
                 data-context-material={material.materialId}
-                className="inline-flex items-center gap-1 rounded-md border bg-background px-1.5 py-0.5 text-caption"
+                className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-md border bg-muted/30 px-1.5 py-0.5 text-caption"
               >
-                <span className="font-mono text-muted-foreground">{material.materialId}</span>
-                <span className="max-w-24 truncate">{materialDisplayName(material)}</span>
+                <FileText className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span className="min-w-0 max-w-40 truncate" title={materialDisplayName(material)}>
+                  {materialDisplayName(material)}
+                </span>
                 <button
                   type="button"
                   aria-label={RESEARCH_COPY.contextRemove(materialDisplayName(material))}
                   onClick={() => onRemoveContextMaterial(material.materialId)}
-                  className={cn("rounded-sm p-0.5 text-muted-foreground hover:text-foreground", focusRing())}
+                  className={cn(
+                    "rounded-sm p-0.5 text-muted-foreground hover:text-foreground",
+                    focusRing(),
+                  )}
                 >
                   <X className="size-3" aria-hidden="true" />
                 </button>
               </span>
             ))}
           </div>
-          {catalog.materials.length > 0 ? (
-            <label className="flex flex-wrap items-center gap-1 text-caption text-muted-foreground">
-              <span>{RESEARCH_COPY.contextAddLabel}</span>
-              <select
-                data-context-add
-                aria-label={RESEARCH_COPY.contextAddLabel}
-                value=""
-                onChange={(event) => {
-                  if (event.target.value) onAddContextMaterial(event.target.value);
-                }}
-                className="min-h-7 rounded-md border bg-background px-1.5 py-0.5 text-caption text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-              >
-                <option value="">{RESEARCH_COPY.contextAddPlaceholder}</option>
-                {catalog.materials.map((material) => (
-                  <option key={material.materialId} value={material.materialId}>
-                    {RESEARCH_COPY.contextAddOption(
-                      material.materialId,
-                      materialDisplayName(material),
-                    )}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ) : null}
-        </div>
+        ) : null}
         <label htmlFor="research-agent-input" className="sr-only">
           {RESEARCH_COPY.agentInputLabel}
         </label>
@@ -5328,9 +5671,15 @@ function AssistantPanel({
           data-agent-input
           aria-label={RESEARCH_COPY.agentInputLabel}
           value={prompt}
-          onChange={(event) => setPrompt(event.target.value)}
+          onChange={(event) => {
+            const value = event.target.value;
+            if (value.endsWith("@") && value.length > prompt.length && !prompt.endsWith("@")) {
+              setMaterialPickerOpen(true);
+            }
+            setPrompt(value);
+          }}
           rows={2}
-          className={inputClass}
+          className={cn(inputClass, "min-h-16 resize-none")}
           placeholder={RESEARCH_COPY.agentInputPlaceholder}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -5339,26 +5688,81 @@ function AssistantPanel({
             }
           }}
         />
-        <div className="flex flex-wrap items-center gap-2">
+        <div data-agent-toolbar className="flex min-w-0 flex-nowrap items-center gap-1.5">
           <Button
             type="button"
-            size="sm"
+            size="xs"
             variant="outline"
             data-agent-deliver
             title={RESEARCH_COPY.dropHint}
-            disabled={sending}
+            disabled={sending || delivering}
+            aria-busy={delivering || undefined}
             onClick={deliverFromComposer}
+            className="shrink-0 px-1.5"
           >
-            {RESEARCH_COPY.deliverOpen}
+            {delivering ? (
+              <LoaderCircle
+                className="size-3.5 animate-spin motion-reduce:animate-none"
+                aria-hidden="true"
+              />
+            ) : (
+              <Plus aria-hidden="true" />
+            )}
+            {delivering ? RESEARCH_COPY.deliverBusyLabel : RESEARCH_COPY.deliverOpen}
           </Button>
-          <Button type="submit" size="sm" variant="outline" disabled={sending} data-agent-send>
-            {sending ? (
-              <LoaderCircle className="size-3.5 animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : null}
-            {sending ? RESEARCH_COPY.agentSending : RESEARCH_COPY.agentSend}
-          </Button>
-          {error ? <ErrorLine>{error}</ErrorLine> : null}
+          <span ref={materialTriggerRef} className="shrink-0">
+            <Button
+              type="button"
+              size="icon-xs"
+              variant="outline"
+              data-context-add
+              aria-label={RESEARCH_COPY.contextAddLabel}
+              title={RESEARCH_COPY.contextAddLabel}
+              aria-haspopup="dialog"
+              aria-expanded={materialPickerOpen}
+              onClick={() => setMaterialPickerOpen((open) => !open)}
+              className="text-muted-foreground hover:text-foreground"
+            >
+              <AtSign aria-hidden="true" />
+            </Button>
+          </span>
+          <button
+            ref={scopeTriggerRef}
+            type="button"
+            data-context-scope={resolvedContext.scope}
+            title={capsuleLabel}
+            aria-label={capsuleLabel}
+            aria-haspopup="dialog"
+            aria-expanded={materialPickerOpen}
+            onClick={() => setMaterialPickerOpen(true)}
+            className={cn(
+              "inline-flex h-7 min-w-0 max-w-32 shrink items-center gap-1 rounded-md border border-border bg-background px-1.5 text-caption text-foreground hover:bg-muted/50",
+              focusRing(),
+            )}
+          >
+            <BookOpen className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+            <span className="min-w-0 truncate">{capsuleLabel}</span>
+          </button>
+          <div className="ml-auto flex min-w-0 shrink items-center gap-1.5">
+            {assistantPicker}
+            <Button
+              type="submit"
+              size="xs"
+              data-agent-send
+              disabled={sending || (prompt.trim().length === 0 && contextMaterials.length === 0)}
+              className="shrink-0"
+            >
+              {sending ? (
+                <LoaderCircle
+                  className="size-3.5 animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {sending ? RESEARCH_COPY.agentSending : RESEARCH_COPY.agentSend}
+            </Button>
+          </div>
         </div>
+        {error ? <ErrorLine>{error}</ErrorLine> : null}
       </form>
     </section>
   );
@@ -5424,6 +5828,7 @@ interface ArchivedMaterial {
   materialId: string;
   name: string;
   searchableText: string;
+  attachments: readonly MaterialAttachment[];
 }
 
 /**
@@ -5488,13 +5893,14 @@ async function archiveMaterial({
       url: upload.url,
     });
   }
+  const materialAttachments = uploads.map((upload) => ({ name: upload.name, url: upload.url }));
   await createDoc({
     title: materialDocTitle(materialId, name),
     content,
     folderId: materialsFolderId,
     message: RESEARCH_COPY.dropTitle,
   });
-  return { materialId, name, searchableText };
+  return { materialId, name, searchableText, attachments: materialAttachments };
 }
 
 function StagedFiles({
@@ -5541,6 +5947,7 @@ function DeliverDialog({
   onMaterialCreated,
   onExtractMaterial,
   onArchived,
+  onBusyChange,
   focusTick,
   entryMode,
   seedNote,
@@ -5554,6 +5961,7 @@ function DeliverDialog({
   onMaterialCreated: (materialId: string) => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
   onArchived: (message: string) => void;
+  onBusyChange?: (busy: boolean) => void;
   focusTick: number;
   entryMode: DeliverMode;
   seedNote: string;
@@ -5569,6 +5977,10 @@ function DeliverDialog({
   const noteRef = useRef<HTMLTextAreaElement>(null);
   const modeRef = useRef(entryMode);
   modeRef.current = entryMode;
+
+  useEffect(() => {
+    onBusyChange?.(sending);
+  }, [sending, onBusyChange]);
 
   const requestClose = () => {
     if (sending) return;
@@ -5650,11 +6062,15 @@ function DeliverDialog({
           : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
       onOpenChange(false);
-      if (archived.searchableText) {
+      if (
+        archived.searchableText ||
+        hasResolvableMaterialAttachment(archived.attachments)
+      ) {
         onExtractMaterial({
           materialId: archived.materialId,
           searchableText: archived.searchableText,
           relatedRequirements: [],
+          attachments: archived.attachments,
         });
       }
     } catch (failure) {
@@ -5792,6 +6208,7 @@ function MaterialDetail({
   extracting,
   refreshKnowledgeBase,
   onExtractMaterial,
+  onCancelExtract,
   onSelectEntryId,
 }: {
   wsId: string;
@@ -5800,6 +6217,7 @@ function MaterialDetail({
   extracting: boolean;
   refreshKnowledgeBase: () => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
+  onCancelExtract?: () => void;
   onSelectEntryId: (entryId: string) => void;
 }) {
   const updateDoc = useUpdateDoc();
@@ -5833,6 +6251,12 @@ function MaterialDetail({
   const refetchDoc = docQuery.refetch;
   const currentMaterialName = materialDisplayName(material);
   const displayName = nameOverride ?? currentMaterialName;
+  const extractionAttachments =
+    attachments.length > 0 ? attachments : material.attachments;
+  const canExtract =
+    Boolean(docId) &&
+    (material.searchableText.trim().length > 0 ||
+      hasResolvableMaterialAttachment(extractionAttachments));
 
   useEffect(() => {
     setRenaming(false);
@@ -5990,7 +6414,7 @@ function MaterialDetail({
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-material-detail={material.materialId} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
@@ -6063,11 +6487,29 @@ function MaterialDetail({
               type="button"
               size="xs"
               variant="outline"
-              disabled={!docId || !material.searchableText.trim() || extracting}
-              onClick={() => onExtractMaterial(material)}
+              disabled={!canExtract || extracting}
+              onClick={() =>
+                onExtractMaterial({
+                  materialId: material.materialId,
+                  searchableText: material.searchableText,
+                  relatedRequirements: material.relatedRequirements,
+                  attachments: extractionAttachments,
+                })
+              }
             >
               {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
+            {extracting ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-extract-cancel
+                onClick={onCancelExtract}
+              >
+                {RESEARCH_COPY.materialCancelExtract}
+              </Button>
+            ) : null}
             {!editing ? (
               <Button type="button" size="xs" variant={material.searchableText.trim() ? "outline" : "default"} disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
                 {RESEARCH_COPY.materialEditBody}
@@ -6088,6 +6530,22 @@ function MaterialDetail({
           <p className="min-w-0 break-words whitespace-pre-wrap rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
         )}
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
+        {extracting ? (
+          <p
+            role="status"
+            aria-live="polite"
+            data-extract-status
+            className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
+          >
+            <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span
+              className="min-w-0 truncate"
+              title={RESEARCH_COPY.materialExtractGenerating(material.materialId)}
+            >
+              {RESEARCH_COPY.materialExtractGenerating(material.materialId)}
+            </span>
+          </p>
+        ) : null}
       </section>
       <section
         aria-label={RESEARCH_COPY.materialAttachmentsTitle}
@@ -6361,7 +6819,9 @@ function OutputZone({
   onChanged,
   onOpenWorkbench,
   onGoDocsAnalysis,
+  topActions,
 }: {
+  topActions: React.ReactNode;
   wsId: string;
   project: Project;
   candidates: readonly WorkbenchRequirement[];
@@ -6468,26 +6928,32 @@ function OutputZone({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.outputTitle}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
+    <div
+      data-output-zone
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+    >
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div data-output-header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.outputTitle}</h2>
+            <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.outputCount(candidates.length)}</Badge>
+          </div>
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            {topActions}
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowCreate((value) => !value)}>
+              {RESEARCH_COPY.newCandidate}
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{RESEARCH_COPY.outputCount(candidates.length)}</Badge>
-          <Button type="button" size="sm" variant="outline" onClick={() => setShowCreate((value) => !value)}>
-            {RESEARCH_COPY.newCandidate}
-          </Button>
-        </div>
+        <p className="min-w-0 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
       </div>
 
       {createdNotice ? (
-        <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
+        <p role="status" className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
       ) : null}
 
       {showCreate ? (
-        <form aria-label={RESEARCH_COPY.newCandidate} onSubmit={submitCreate} className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
+        <form aria-label={RESEARCH_COPY.newCandidate} onSubmit={submitCreate} className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
           <Field id="research-candidate-title" label={RESEARCH_COPY.candidateTitleLabel}>
             <input id="research-candidate-title" value={title} onChange={(event) => setTitle(event.target.value)} className={inputClass} />
           </Field>
@@ -6509,12 +6975,12 @@ function OutputZone({
               <textarea id="research-candidate-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={3} className={inputClass} placeholder={RESEARCH_COPY.candidateDescriptionPlaceholder} />
             </Field>
           </div>
-          <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
+          <fieldset className="grid min-w-0 gap-1.5 rounded-lg border p-3 sm:col-span-2">
             <legend className="px-1 text-label font-medium">{RESEARCH_COPY.candidateTraceMaterialsLabel}</legend>
             {materialOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialEmpty}</p>
             ) : (
-              <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+              <div className="grid max-h-36 min-w-0 gap-1 overflow-y-auto sm:grid-cols-2">
                 {materialOptions.map((material) => (
                   <label key={material.materialId || material.docId} className="flex min-w-0 items-center gap-2 text-label">
                     <input type="checkbox" checked={traceMaterials.includes(material.materialId)} onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)} />
@@ -6527,12 +6993,12 @@ function OutputZone({
               </div>
             )}
           </fieldset>
-          <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
+          <fieldset className="grid min-w-0 gap-1.5 rounded-lg border p-3 sm:col-span-2">
             <legend className="px-1 text-label font-medium">{RESEARCH_COPY.candidateTraceKnowledgeLabel}</legend>
             {knowledgeOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">{RESEARCH_COPY.knowledgeEmpty}</p>
             ) : (
-              <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+              <div className="grid max-h-36 min-w-0 gap-1 overflow-y-auto sm:grid-cols-2">
                 {knowledgeOptions.map((entry) => (
                   <label key={entry.id} className="flex min-w-0 items-center gap-2 text-label">
                     <input type="checkbox" checked={traceKnowledge.includes(entry.id)} onChange={() => toggle(traceKnowledge, entry.id, setTraceKnowledge)} />
@@ -6562,7 +7028,7 @@ function OutputZone({
         </form>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-col gap-3 @4xl:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {candidates.length === 0 ? (
             <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
@@ -6581,9 +7047,17 @@ function OutputZone({
               onOpenWorkbench={onOpenWorkbench}
             />
           )}
+          {candidates.length > 0 && !selectedCandidate ? (
+            <div
+              data-candidate-select-hint
+              className="flex min-w-0 items-center justify-center rounded-xl border bg-card px-4 py-3 text-center text-caption text-muted-foreground"
+            >
+              {RESEARCH_COPY.candidateSelectHint}
+            </div>
+          ) : null}
         </div>
         {selectedCandidate ? (
-          <div className="flex min-w-0 flex-col gap-3 xl:w-[380px] xl:shrink-0">
+          <div className="flex min-w-0 flex-col gap-3 @4xl:w-[380px] @4xl:shrink-0">
             <section aria-label={RESEARCH_COPY.candidateTraceTitle} className="grid gap-2 rounded-xl border bg-card p-4">
               <h3 className="text-label font-semibold">{RESEARCH_COPY.candidateTraceTitle}</h3>
               {!trace?.present ? (
@@ -6641,8 +7115,6 @@ function OutputZone({
               onOpenWorkbench={onOpenWorkbench}
             />
           </div>
-        ) : candidates.length > 0 ? (
-          <p className="text-caption text-muted-foreground xl:w-[380px] xl:shrink-0">{RESEARCH_COPY.candidateSelectHint}</p>
         ) : null}
       </div>
       <span className="sr-only">{`${project.id} ${wsId}`}</span>
@@ -6666,20 +7138,23 @@ function CandidateTable({
   onOpenWorkbench: (href: string | undefined) => void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[760px] border-collapse text-left text-label">
-        <thead>
+    <div
+      data-candidate-table
+      className="@container min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl border bg-card"
+    >
+      <table className="block w-full border-collapse text-left text-label @3xl:table">
+        <thead className="hidden @3xl:table-header-group">
           <tr className="bg-muted/40 text-caption text-muted-foreground">
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colId}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colTitle}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colStatus}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colOrigin}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colPriority}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colProgress}</th>
-            <th className="px-3 py-2 font-medium" />
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colId}</th>
+            <th className="px-2.5 py-2 font-medium">{RESEARCH_COPY.colTitle}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colStatus}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colOrigin}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colPriority}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colProgress}</th>
+            <th className="px-2.5 py-2 font-medium" />
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block @3xl:table-row-group">
           {candidates.map((row) => {
             const rowSelected = row.id === selectedId;
             const progress = requirementProgress(row, contracts);
@@ -6699,21 +7174,38 @@ function CandidateTable({
                   onSelect(row.id);
                 }}
                 className={cn(
-                  "cursor-pointer border-t transition-colors hover:bg-muted/40 motion-reduce:transition-none",
+                  "flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-3 py-2 transition-colors hover:bg-muted/40 motion-reduce:transition-none @3xl:table-row",
                   focusRing(),
                   rowSelected ? "bg-primary/5" : undefined,
                 )}
               >
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-caption text-muted-foreground">{row.id}</td>
-                <td className="px-3 py-2 font-medium">{row.title}</td>
-                <td className="whitespace-nowrap px-3 py-2"><Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge></td>
-                <td className="whitespace-nowrap px-3 py-2">{requirementOriginLabel(row)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{row.priority}</td>
-                <td className="px-3 py-2 tabular-nums" data-progress={progress ? progress.percent : ""}>
+                <td className="order-1 whitespace-nowrap py-0 font-mono text-caption text-muted-foreground @3xl:table-cell @3xl:px-2.5 @3xl:py-2">
+                  {row.id}
+                </td>
+                <td className="order-3 w-full min-w-0 py-0 font-medium @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
+                  <span className="block min-w-0 truncate" title={row.title}>{row.title}</span>
+                </td>
+                <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
+                  <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colStatus}：`}</span>
+                  <Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge>
+                </td>
+                <td className="order-4 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colOrigin}：`}</span>
+                  {requirementOriginLabel(row)}
+                </td>
+                <td className="order-5 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colPriority}：`}</span>
+                  {row.priority}
+                </td>
+                <td
+                  className="order-6 whitespace-nowrap py-0 text-caption tabular-nums @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label"
+                  data-progress={progress ? progress.percent : ""}
+                >
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colProgress}：`}</span>
                   {progress ? RESEARCH_COPY.progressValue(progress.percent) : RESEARCH_COPY.progressUnavailable}
                 </td>
-                <td className="px-3 py-2 text-right">
-                  <div className="flex justify-end gap-1.5">
+                <td className="order-7 flex w-full min-w-0 justify-end py-0 @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
+                  <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
                     {!lightweight ? (
                       <Button type="button" variant="outline" size="xs" onClick={analyze} onKeyDown={analyze}>{RESEARCH_COPY.candidateAnalyze}</Button>
                     ) : null}

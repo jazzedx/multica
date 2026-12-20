@@ -5418,3 +5418,520 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
   });
 });
 
+describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
+  const SPLIT_L0 = requirementRow({
+    id: "REQ-0241",
+    issueId: "issue-REQ-0241",
+    title: "跨端消息已读同步",
+    statusKey: "station_3",
+    status: "PRD 定稿",
+  });
+  const SPLIT_L1 = requirementRow({
+    id: "REQ-0242",
+    issueId: "issue-REQ-0242",
+    title: "已读状态同步接口",
+    parentIssueId: "issue-REQ-0241",
+    statusKey: "station_2",
+    status: "客户调研",
+  });
+  const SPLIT_L1_B = requirementRow({
+    id: "REQ-0243",
+    issueId: "issue-REQ-0243",
+    title: "未读数角标",
+    parentIssueId: "issue-REQ-0241",
+    statusKey: "gate_4",
+    status: "UED 确认",
+  });
+  const SPLIT_ROWS = [SPLIT_L0, SPLIT_L1, SPLIT_L1_B] as const;
+
+  function splitCatalogRaw(options: { stageDocs?: unknown[]; knowledge?: unknown[] } = {}) {
+    const raw = baseCatalogRaw();
+    return {
+      ...raw,
+      knowledge: options.knowledge ?? raw.knowledge,
+      stage_docs: options.stageDocs ?? [
+        {
+          doc_id: "doc-prd-l0",
+          doc_title: "PRD - REQ-0241 跨端消息已读同步",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["REQ-0241"],
+          version_note: "v2",
+          source_knowledge_ids: [],
+        },
+        {
+          doc_id: "doc-ued-l1",
+          doc_title: "UED - REQ-0242 已读状态同步接口",
+          revision: 1,
+          category: "UED",
+          project: "项目一",
+          related_requirements: ["REQ-0242"],
+          version_note: "v1",
+          source_knowledge_ids: [],
+          parent_requirement: "REQ-0241",
+          split_item: "REQ-0242",
+        },
+      ],
+    };
+  }
+
+  function validPrdDoc(id: string, reqId: string, title: string): DocRecord {
+    return {
+      id,
+      title,
+      revision: 2,
+      content: [
+        "- 项目：项目一",
+        `- 关联需求：${reqId}`,
+        "- 文档类型：PRD",
+        "- 状态/版本说明：v1",
+        "- 来源知识条目：无",
+        "",
+        "## 正文",
+        "",
+        "### REQ-001 列表导出",
+        "- 优先级：P1",
+        "- 验收标准：",
+        "  - 导出列表仅包含已审批订单",
+        "",
+      ].join("\n"),
+    };
+  }
+
+  it("renders the collapsible L0→L1 split tree with gate, PRD/UED and pending state per node", async () => {
+    mocks.catalogRaw = splitCatalogRaw();
+    const { container } = renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L0,
+    });
+    const sidebar = screen.getByRole("complementary", { name: "我的工作" });
+    const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
+    expect(tree.querySelector('[data-split-root="REQ-0241"]')).toBeTruthy();
+
+    await waitFor(() =>
+      expect(
+        tree
+          .querySelector('[data-split-prd="REQ-0241"]')
+          ?.getAttribute("data-split-doc-state"),
+      ).toBe("present"),
+    );
+    const l0 = tree.querySelector('[data-split-node="REQ-0241"]') as HTMLElement;
+    expect(l0.getAttribute("data-split-level")).toBe("L0");
+    expect(l0.textContent).toContain("跨端消息已读同步");
+    expect(tree.querySelector('[data-split-gate="REQ-0241"]')?.textContent).toContain("G3");
+    expect(tree.querySelector('[data-split-pending="REQ-0241"]')?.textContent).toContain("2");
+
+    const l1 = tree.querySelector('[data-split-node="REQ-0242"]') as HTMLElement;
+    expect(l1.getAttribute("data-split-level")).toBe("L1");
+    expect(l1.textContent).toContain("已读状态同步接口");
+    expect(tree.querySelector('[data-split-gate="REQ-0242"]')?.textContent).toContain("G2");
+    expect(
+      tree.querySelector('[data-split-prd="REQ-0242"]')?.getAttribute("data-split-doc-state"),
+    ).toBe("missing");
+    expect(
+      tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
+    ).toBe("present");
+    expect(tree.querySelectorAll('[data-split-node="REQ-0243"]')).toHaveLength(1);
+    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("G5");
+
+    const toggle = tree.querySelector('[data-split-root-toggle="REQ-0241"]') as HTMLElement;
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    fireEvent.click(toggle);
+    expect(tree.querySelector('[data-split-children="REQ-0241"]')).toBeNull();
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    fireEvent.click(toggle);
+    expect(tree.querySelector('[data-split-children="REQ-0241"]')).toBeTruthy();
+
+    fireEvent.click(tree.querySelector('[data-split-select="REQ-0242"]') as HTMLElement);
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+    fireEvent.click(
+      tree.querySelector(
+        '[data-split-action="studio"][data-split-action-requirement="REQ-0242"]',
+      ) as HTMLElement,
+    );
+    expect(mocks.onSelectRequirement).toHaveBeenLastCalledWith("REQ-0242");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+  });
+
+  it("opens an L1 UED from its split node and links back to parent L0 and split item", async () => {
+    mocks.catalogRaw = splitCatalogRaw();
+    const { container } = renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L1,
+    });
+    const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
+    await waitFor(() =>
+      expect(
+        tree
+          .querySelector('[data-split-ued="REQ-0242"]')
+          ?.getAttribute("data-split-doc-state"),
+      ).toBe("present"),
+    );
+    fireEvent.click(
+      tree.querySelector(
+        '[data-split-action="ued"][data-split-action-requirement="REQ-0242"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy(),
+    );
+    await waitFor(() => expect(container.querySelector('[data-doc="doc-ued-l1"]')).toBeTruthy());
+    expect(
+      container.querySelector('[data-doc="doc-ued-l1"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    await waitFor(() =>
+      expect(container.querySelector("[data-stage-doc-backlinks]")).toBeTruthy(),
+    );
+    const backlinks = container.querySelector("[data-stage-doc-backlinks]")!;
+    const splitLink = backlinks.querySelector('[data-backlink="split"]') as HTMLElement;
+    expect(splitLink.textContent).toContain("REQ-0242");
+    expect(backlinks.querySelector('[data-backlink="parent"]')?.textContent).toContain(
+      "REQ-0241",
+    );
+    fireEvent.click(splitLink);
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "文档库" }));
+    fireEvent.click(container.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-doc="doc-ued-l1"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-doc="doc-ued-l1"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-backlink="parent"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-backlink="parent"]') as HTMLElement);
+    expect(mocks.onSelectRequirement).toHaveBeenLastCalledWith("REQ-0241");
+  });
+
+  it("generates an L1 PRD from the split node with parent/split backlinks and never writes to L0", async () => {
+    mocks.catalogRaw = splitCatalogRaw({ stageDocs: [] });
+    mocks.timelineComments = [];
+    mocks.issueDescription =
+      "支持跨端已读同步。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001";
+    renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L1,
+    });
+    const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
+    await waitFor(() =>
+      expect(
+        tree.querySelector('[data-split-action="prd"][data-split-action-requirement="REQ-0242"]'),
+      ).toBeTruthy(),
+    );
+    fireEvent.click(
+      tree.querySelector(
+        '[data-split-action="prd"][data-split-action-requirement="REQ-0242"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      message: string;
+    };
+    expect(created.title).toBe("PRD - REQ-0242 已读状态同步接口");
+    expect(created.message).toBe("AI 生成 PRD 草稿");
+    expect(created.content).toContain("- 关联需求：REQ-0242");
+    expect(created.content).toContain("- 父需求：REQ-0241");
+    expect(created.content).toContain("- 拆分项：REQ-0242");
+    expect(created.content).not.toContain("- 关联需求：REQ-0241");
+    expect(mocks.createDoc).toHaveBeenCalledTimes(1);
+    await waitFor(() =>
+      expect(
+        mocks.createComment.mock.calls.some((call) =>
+          String((call[0] as { content?: string }).content ?? "").includes(
+            "<!-- pipeline:artifact stage=station_3 kind=prd -->",
+          ),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it("generates an L1 UED from the split node using the L1 PRD and records both backlinks", async () => {
+    mocks.catalogRaw = splitCatalogRaw({
+      stageDocs: [
+        {
+          doc_id: "doc-prd-l1",
+          doc_title: "PRD - REQ-0242 已读状态同步接口",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["REQ-0242"],
+          version_note: "v1",
+          source_knowledge_ids: [],
+          parent_requirement: "REQ-0241",
+          split_item: "REQ-0242",
+        },
+      ],
+    });
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd-l1": validPrdDoc("doc-prd-l1", "REQ-0242", "PRD - REQ-0242 已读状态同步接口"),
+    };
+    mocks.timelineComments = [];
+    renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L1,
+    });
+    const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
+    await waitFor(() =>
+      expect(
+        tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
+      ).toBe("missing"),
+    );
+    fireEvent.click(
+      tree.querySelector(
+        '[data-split-action="ued"][data-split-action-requirement="REQ-0242"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalled());
+    const created = mocks.createDoc.mock.calls[0]?.[0] as {
+      title: string;
+      content: string;
+      message: string;
+    };
+    expect(created.title).toBe("UED - REQ-0242 已读状态同步接口");
+    expect(created.message).toBe("AI 生成 UED 草稿");
+    expect(created.content).toContain("- 关联需求：REQ-0242");
+    expect(created.content).toContain("- 父需求：REQ-0241");
+    expect(created.content).toContain("- 拆分项：REQ-0242");
+    expect(created.content).not.toContain("- 关联需求：REQ-0241");
+    expect(created.content).toContain("- 文档类型：UED");
+  });
+
+  it("keeps the selected L1 G3 confirmation card and gate call scoped to the L1 issue", async () => {
+    mocks.catalogRaw = splitCatalogRaw({
+      knowledge: [],
+      stageDocs: [
+        {
+          doc_id: "doc-prd-l1",
+          doc_title: "PRD - REQ-0242 已读状态同步接口",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["REQ-0242"],
+          version_note: "v1",
+          source_knowledge_ids: [],
+          parent_requirement: "REQ-0241",
+          split_item: "REQ-0242",
+        },
+      ],
+    });
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd-l1": validPrdDoc("doc-prd-l1", "REQ-0242", "PRD - REQ-0242 已读状态同步接口"),
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-16T00:00:00Z",
+      },
+    ];
+    mocks.issueDescription =
+      "支持跨端已读同步。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001";
+    const { container } = renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L1,
+    });
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-studio-step="gate_2"]')?.getAttribute("data-step-state"),
+      ).toBe("done"),
+    );
+    expect(
+      container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
+    ).toBe("now");
+    fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0242",
+      gateId: "gate_3",
+    });
+    expect(mocks.gateRequest?.issueId).not.toBe("issue-REQ-0241");
+  });
+
+  it("keeps the L0 PRD confirmation flow scoped to the parent issue", async () => {
+    mocks.catalogRaw = splitCatalogRaw({
+      knowledge: [],
+      stageDocs: [
+        {
+          doc_id: "doc-prd-l0",
+          doc_title: "PRD - REQ-0241 跨端消息已读同步",
+          revision: 2,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["REQ-0241"],
+          version_note: "v1",
+          source_knowledge_ids: [],
+        },
+      ],
+    });
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd-l0": validPrdDoc("doc-prd-l0", "REQ-0241", "PRD - REQ-0241 跨端消息已读同步"),
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-16T00:00:00Z",
+      },
+    ];
+    mocks.issueDescription =
+      "支持跨端已读同步。\n\n## 来源追溯\n\n- 来源：客户\n- 素材：M-001";
+    renderWorkbench({
+      requirements: SPLIT_ROWS,
+      projectRequirements: SPLIT_ROWS,
+      selected: SPLIT_L0,
+    });
+    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
+    await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_3",
+    });
+  });
+});
+
+
+describe("MULT-162 material scope and usage in workshop and studio", () => {
+  it("lets the docs workshop select project materials and shows citations, unused materials and truncation", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials = [
+      { doc_id: "doc-mat", doc_title: "M-001 访谈", material_id: "M-001", name: "访谈纪要", status: "已处理" },
+      { doc_id: "doc-mat-2", doc_title: "M-002 导出访谈", material_id: "M-002", name: "导出访谈", status: "已处理" },
+      { doc_id: "doc-mat-3", doc_title: "M-003 旧计划", material_id: "M-003", name: "旧计划", status: "待处理" },
+    ];
+    const usage = {
+      available: [
+        { id: "M-001", title: "访谈纪要", status: "已处理", confirmed: true, excerpt: "客户希望微信渠道也能查询订单。" },
+        { id: "M-003", title: "旧计划", status: "待处理", confirmed: false, excerpt: "旧计划待确认。" },
+      ],
+      used: ["M-001"],
+      unused: ["M-003"],
+      truncated: true,
+      truncationNotes: ["项目素材较多，索引仅列出前部素材。"],
+    };
+    mocks.assistantReplies = [
+      {
+        available: true,
+        reply: "# 大纲\n1. 一、阶段概览",
+        citations: [{ type: "material", id: "M-001", title: "访谈纪要", quote: "客户希望微信渠道也能查询订单。" }],
+        materialUsage: usage,
+      },
+      {
+        available: true,
+        reply: "## 一、阶段概览\n- 客户希望微信渠道也能查询订单（来源：M-001）",
+        citations: [{ type: "material", id: "M-001", title: "访谈纪要" }],
+        materialUsage: usage,
+      },
+    ];
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+
+    expect(container.querySelector('[data-workshop-material-option="M-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-workshop-material-status="M-003"]')?.textContent).toContain("待确认");
+    fireEvent.click(container.querySelector('[data-workshop-material-option="M-002"]') as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    const request = mocks.assistantRequests[0] as { materialIds?: string[]; message: string };
+    expect(request.materialIds).toEqual(["M-001", "M-003"]);
+    expect(request.message).toContain("M-003");
+    expect(request.message).toContain("待确认");
+
+    const used = await waitFor(() => {
+      const node = container.querySelector('[data-workshop-material-used="M-001"]');
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    expect(used.textContent).toContain("访谈纪要");
+    expect(container.querySelector('[data-workshop-material-quote="M-001"]')?.textContent).toContain(
+      "客户希望微信渠道也能查询订单。",
+    );
+    expect(container.querySelector('[data-workshop-material-unused-id="M-003"]')?.textContent).toContain("旧计划");
+    expect(container.querySelector("[data-workshop-material-truncated]")?.textContent).toContain(
+      "项目素材较多",
+    );
+    expect(container.querySelector("[data-workshop-material-pending-note]")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(2));
+    const bodyRequest = mocks.assistantRequests[1] as { materialIds?: string[] };
+    expect(bodyRequest.materialIds).toEqual(["M-001", "M-003"]);
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-material-used="M-001"]')).toBeTruthy(),
+    );
+  });
+
+  it("lets requirement analysis add extra materials and shows used/unused materials with excerpts", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials = [
+      { doc_id: "doc-mat", doc_title: "M-001 访谈", material_id: "M-001", name: "访谈纪要", status: "已处理" },
+      { doc_id: "doc-mat-2", doc_title: "M-002 折扣访谈", material_id: "M-002", name: "折扣访谈", status: "已处理" },
+      { doc_id: "doc-mat-3", doc_title: "M-003 迁移计划", material_id: "M-003", name: "迁移计划", status: "待处理" },
+    ];
+    mocks.assistantReply = {
+      available: true,
+      reply: "折扣审批需要财务复核（M-002）。",
+      citations: [
+        { type: "material", id: "M-002", title: "折扣访谈", quote: "折扣审批需要财务复核。" },
+      ],
+      materialUsage: {
+        available: [
+          { id: "M-001", title: "访谈纪要", status: "已处理", confirmed: true, source: "trace" },
+          { id: "M-002", title: "折扣访谈", status: "已处理", confirmed: true, source: "selected", excerpt: "折扣审批需要财务复核。" },
+          { id: "M-003", title: "迁移计划", status: "待处理", confirmed: false, source: "selected", excerpt: "旧系统迁移计划尚未确认。" },
+        ],
+        used: ["M-002"],
+        unused: ["M-001", "M-003"],
+        truncated: true,
+        truncationNotes: ["素材片段总长超过上下文预算，其余素材片段未放入上下文。"],
+      },
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    await screen.findByRole("region", { name: "分析会话" });
+
+    const option = container.querySelector('[data-analysis-material-option="M-002"]') as HTMLElement;
+    expect(option).toBeTruthy();
+    expect(
+      container.querySelector('[data-analysis-material-option-row="M-003"]')?.textContent,
+    ).toContain("待确认");
+    fireEvent.click(option);
+    fireEvent.change(screen.getByLabelText("向分析助手提问"), {
+      target: { value: "折扣审批怎么走？" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    const request = mocks.assistantRequests[0] as { materialIds?: string[]; message: string };
+    expect(request.materialIds).toEqual(["M-002"]);
+    expect(request.message).toBe("折扣审批怎么走？");
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-analysis-material-used="M-002"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-analysis-material-quote="M-002"]')?.textContent).toContain(
+      "折扣审批需要财务复核。",
+    );
+    expect(container.querySelector('[data-analysis-material-unused-id="M-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-material-unused-id="M-003"]')).toBeTruthy();
+    expect(container.querySelector("[data-analysis-material-truncated]")?.textContent).toContain(
+      "素材片段总长超过上下文预算",
+    );
+    expect(container.querySelector("[data-analysis-material-pending-note]")).toBeTruthy();
+  });
+});

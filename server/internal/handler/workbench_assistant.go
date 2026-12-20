@@ -3,7 +3,6 @@ package handler
 import (
 	"net/http"
 
-	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/custom/workbench"
 )
 
@@ -28,13 +27,7 @@ func (h *Handler) WorkbenchAssistantReply(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	workbench.Endpoint{
-		Store: h.Queries,
-		Model: h.LLM,
-		ProjectGuard: func(w http.ResponseWriter, r *http.Request, workspaceID string, projectID pgtype.UUID) bool {
-			return h.requireProjectVisible(w, r, workspaceID, projectID, http.StatusNotFound, "project not found")
-		},
-	}.Reply(w, r, workbench.Actor{
+	h.workbenchEndpoint().Reply(w, r, workbench.Actor{
 		UserID:      userUUID,
 		WorkspaceID: workspaceUUID,
 	})

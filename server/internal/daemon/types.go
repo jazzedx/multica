@@ -107,14 +107,14 @@ type Task struct {
 	// order. Rendered into the brief's status-command line; empty (including on
 	// old servers that never send the field) keeps the brief byte-identical to
 	// the built-in-only form. IssueStatusesOmitted is the cap overflow count.
-	IssueStatuses                 []IssueStatusData      `json:"issue_statuses,omitempty"`
-	IssueStatusesOmitted          int                    `json:"issue_statuses_omitted,omitempty"`
-	ProjectWorkflow               *ProjectWorkflowData   `json:"project_workflow,omitempty"`
-	ThreadName                    string                 `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
-	Agent                         *AgentData             `json:"agent,omitempty"`
-	ModelOverride                 string                 `json:"model_override,omitempty"` // claim-time snapshot of the agent's persistent OpenClaw model override
-	ConnectedApps                 []ConnectedAppData     `json:"connected_apps,omitempty"` // per-run app capabilities mounted through runtime MCP overlays
-	Repos                         []RepoData             `json:"repos,omitempty"`
+	IssueStatuses        []IssueStatusData    `json:"issue_statuses,omitempty"`
+	IssueStatusesOmitted int                  `json:"issue_statuses_omitted,omitempty"`
+	ProjectWorkflow      *ProjectWorkflowData `json:"project_workflow,omitempty"`
+	ThreadName           string               `json:"thread_name,omitempty"` // semantic title for provider-native session/thread history
+	Agent                *AgentData           `json:"agent,omitempty"`
+	ModelOverride        string               `json:"model_override,omitempty"` // claim-time snapshot of the agent's persistent OpenClaw model override
+	ConnectedApps        []ConnectedAppData   `json:"connected_apps,omitempty"` // per-run app capabilities mounted through runtime MCP overlays
+	Repos                []RepoData           `json:"repos,omitempty"`
 	// ReviewSHA is the commit this run is pinned to: the head of the pull
 	// request under review, empty when the issue has no linked PR. The server
 	// has always resolved it for the reviewer-loop dedup (TEN-356) but never
@@ -177,6 +177,7 @@ type Task struct {
 	DocCommentContent             string                 `json:"doc_comment_content,omitempty"`              // the triggering comment; empty when it was deleted before the claim
 	DocCommentAuthorName          string                 `json:"doc_comment_author_name,omitempty"`          // who wrote the triggering comment
 	QuickCreatePrompt             string                 `json:"quick_create_prompt,omitempty"`              // user's natural-language input for quick-create tasks
+	WorkbenchAssistantPrompt      string                 `json:"workbench_assistant_prompt,omitempty"`       // server-assembled workbench assistant prompt (custom workbench tasks)
 	QuickCreatePriority           string                 `json:"quick_create_priority,omitempty"`            // explicit priority selected in quick-create
 	QuickCreateDueDate            string                 `json:"quick_create_due_date,omitempty"`            // explicit calendar due date selected in quick-create
 	QuickCreateAttachmentIDs      []string               `json:"quick_create_attachment_ids,omitempty"`      // attachments uploaded in the quick-create prompt and bound by issue create
