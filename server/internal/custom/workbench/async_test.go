@@ -177,6 +177,103 @@ func TestPollReportsAgentTaskFailuresAndTimeout(t *testing.T) {
 	})
 }
 
+func TestKnowledgeDraftsAsyncSubmissionPollsUntilCompleted(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: store, Runner: runner}
+
+	started := time.Now()
+	var pending pendingReply
+	callDrafts(t, endpoint, draftQuestion()).Want(http.StatusOK).JSON(&pending)
+	if !pending.Pending || pending.RequestID == "" {
+		t.Fatalf("submit response = %+v, want pending request with requestId", pending)
+	}
+	t.Logf("POST /api/workbench/knowledge-drafts -> pending requestId=%s elapsed=%s", pending.RequestID, time.Since(started))
+	if len(runner.resolvedKinds) != 1 || runner.resolvedKinds[0] != KindKnowledgeDrafts {
+		t.Fatalf("resolved assistant kinds = %v, want [%s]", runner.resolvedKinds, KindKnowledgeDrafts)
+	}
+	if len(runner.enqueued) != 1 {
+		t.Fatalf("enqueued %d tasks, want 1", len(runner.enqueued))
+	}
+	tc, ok := ParseTaskContext(runner.enqueued[0].Context)
+	if !ok {
+		t.Fatal("enqueued task context is not a workbench task context")
+	}
+	if tc.Step != StepDrafts || tc.ResponseMode != ModeDraftsEndpoint {
+		t.Fatalf("task context step/mode = %q/%q, want %q/%q", tc.Step, tc.ResponseMode, StepDrafts, ModeDraftsEndpoint)
+	}
+	if tc.SystemPrompt != draftSystemPrompt {
+		t.Fatal("knowledge draft task did not use the fixed draft system prompt")
+	}
+
+	pollResp := pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK)
+	if got := pollResp.Header().Get("Cache-Control"); got != "no-store" {
+		t.Fatalf("poll Cache-Control = %q, want no-store", got)
+	}
+	var waiting pendingReply
+	if err := json.Unmarshal(pollResp.Body.Bytes(), &waiting); err != nil {
+		t.Fatal(err)
+	}
+	if !waiting.Pending {
+		t.Fatalf("poll while running = %+v, want pending", waiting)
+	}
+
+	runner.completeAll(`{"entries":[{"category":"business_rule","title":"导出规则","content":"客户希望支持导出。","source":"MAT-001"}]}`)
+	var done draftsAvailableReply
+	pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK).JSON(&done)
+	t.Logf("GET /api/workbench/assistant/requests/%s -> available=%t entries=%d elapsed=%s", pending.RequestID, done.Available, len(done.Entries), time.Since(started))
+	if !done.Available || len(done.Entries) != 1 {
+		t.Fatalf("terminal drafts response = %+v, want one available draft", done)
+	}
+	if done.Entries[0].Title != "导出规则" || done.Entries[0].Source != "MAT-001" {
+		t.Fatalf("draft entry = %+v, want title and canonical material source", done.Entries[0])
+	}
+}
+
+func TestKnowledgeDraftsAsyncFailuresReturnActionableReasons(t *testing.T) {
+	t.Run("failed task", func(t *testing.T) {
+		runner := &pendingRunner{}
+		endpoint := Endpoint{Store: projectWorkbenchStore(t), Runner: runner}
+		var pending pendingReply
+		callDrafts(t, endpoint, draftQuestion()).Want(http.StatusOK).JSON(&pending)
+		for id, task := range runner.tasks {
+			task.Status = "failed"
+			task.Error = "agent execution failed"
+			runner.tasks[id] = task
+		}
+		var out unavailableReply
+		pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK).JSON(&out)
+		if out.Available || out.Reason != ReasonUpstreamFailed || !out.Retryable {
+			t.Fatalf("failed draft response = %+v, want retryable upstream failure", out)
+		}
+	})
+
+	t.Run("expired draft deadline cancels task and reports timeout", func(t *testing.T) {
+		runner := &pendingRunner{}
+		endpoint := Endpoint{Store: projectWorkbenchStore(t), Runner: runner}
+		var pending pendingReply
+		callDrafts(t, endpoint, draftQuestion()).Want(http.StatusOK).JSON(&pending)
+		for id, task := range runner.tasks {
+			var tc TaskContext
+			if err := json.Unmarshal(task.Context, &tc); err != nil {
+				t.Fatal(err)
+			}
+			tc.Deadline = time.Now().Add(-time.Second).UTC().Format(time.RFC3339Nano)
+			encoded, _ := json.Marshal(tc)
+			task.Context = encoded
+			runner.tasks[id] = task
+		}
+		var out unavailableReply
+		pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK).JSON(&out)
+		if out.Available || out.Reason != ReasonModelTimeout || !out.Retryable {
+			t.Fatalf("timed out draft response = %+v, want retryable model timeout", out)
+		}
+		if len(runner.cancelled) != 1 || runner.cancelled[0] != pending.RequestID {
+			t.Fatalf("cancelled tasks = %v, want the expired draft task %q", runner.cancelled, pending.RequestID)
+		}
+	})
+}
+
 func TestCancelCancelsSubmittedAgentRuns(t *testing.T) {
 	runner := &pendingRunner{}
 	endpoint := Endpoint{Store: workbenchStore(t), Runner: runner}

@@ -570,6 +570,25 @@ export function ResearchWorkbench({
   const [candidateSeed, setCandidateSeed] = useState<CandidateSeed | null>(null);
   const [extractingMaterialIds, setExtractingMaterialIds] = useState<readonly string[]>([]);
   const extractingMaterialKeysRef = useRef(new Set<string>());
+  const extractTasksRef = useRef(
+    new Map<string, { controller: AbortController; canceled: boolean; timedOut: boolean }>(),
+  );
+  const mountedRef = useRef(true);
+  const [extractFailure, setExtractFailure] = useState<{
+    material: DraftMaterialInput;
+    notice: string;
+  } | null>(null);
+  useEffect(() => {
+    mountedRef.current = true;
+    const tasks = extractTasksRef.current;
+    return () => {
+      mountedRef.current = false;
+      for (const task of tasks.values()) {
+        task.controller.abort();
+      }
+      tasks.clear();
+    };
+  }, []);
   const extractMaterialKnowledge = async (material: DraftMaterialInput) => {
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
@@ -585,12 +604,14 @@ export function ResearchWorkbench({
       setNotice(RESEARCH_COPY.draftPendingExisting(pendingCount));
       return;
     }
+    setExtractFailure(null);
     extractingMaterialKeysRef.current.add(key);
     setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
     const controller = new AbortController();
-    let timedOut = false;
+    const task = { controller, canceled: false, timedOut: false };
+    extractTasksRef.current.set(key, task);
     const timer = setTimeout(() => {
-      timedOut = true;
+      task.timedOut = true;
       controller.abort();
     }, agentTimeouts?.extract_drafts ?? RESEARCH_AGENT_REQUEST_TIMEOUTS.extract_drafts);
     try {
@@ -600,8 +621,11 @@ export function ResearchWorkbench({
         agentId: assistant.agentId ?? undefined,
         signal: controller.signal,
       });
+      if (!mountedRef.current) return;
       if (!result.available) {
-        setNotice(`${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`);
+        const failureNotice = `${RESEARCH_COPY.materialExtractUnavailable}${result.reason}`;
+        setNotice(failureNotice);
+        setExtractFailure({ material, notice: failureNotice });
         return;
       }
       if (result.entries.length === 0) {
@@ -656,16 +680,32 @@ export function ResearchWorkbench({
       setSelectedEntryId(allocated[0]?.id ?? null);
       setNotice(RESEARCH_COPY.materialExtractDone(written, materialId));
     } catch (error) {
-      setNotice(
-        timedOut
-          ? RESEARCH_COPY.agentTimeout
-          : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`,
-      );
+      if (!mountedRef.current) return;
+      if (task.canceled) {
+        setNotice(RESEARCH_COPY.materialExtractCanceled);
+        setExtractFailure(null);
+        return;
+      }
+      const failureNotice = task.timedOut
+        ? RESEARCH_COPY.materialExtractTimeout
+        : `${RESEARCH_COPY.materialExtractFailed}${errorText(error)}`;
+      setNotice(failureNotice);
+      setExtractFailure({ material, notice: failureNotice });
     } finally {
       clearTimeout(timer);
+      extractTasksRef.current.delete(key);
       extractingMaterialKeysRef.current.delete(key);
-      setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+      if (mountedRef.current) {
+        setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
+      }
     }
+  };
+  const cancelMaterialExtraction = (materialId: string) => {
+    const key = materialId.trim().toUpperCase();
+    const task = extractTasksRef.current.get(key);
+    if (!task) return;
+    task.canceled = true;
+    task.controller.abort();
   };
 
   const draftStorageKey = researchDraftStorageKey(wsId, project.id);
@@ -1360,6 +1400,20 @@ export function ResearchWorkbench({
               <span className="min-w-0 flex-1 truncate" title={notice}>
                 {notice}
               </span>
+              {extractFailure && extractFailure.notice === notice ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-material-extract-retry
+                  disabled={extractingMaterialIds.includes(
+                    extractFailure.material.materialId.trim().toUpperCase(),
+                  )}
+                  onClick={() => void extractMaterialKnowledge(extractFailure.material)}
+                >
+                  {RESEARCH_COPY.retry}
+                </Button>
+              ) : null}
               {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
                 <a
                   href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
@@ -1517,6 +1571,7 @@ export function ResearchWorkbench({
               onCreateCandidate={createCandidateFromEntry}
               refreshKnowledgeBase={knowledgeBase.refresh}
               onExtractMaterial={(material) => void extractMaterialKnowledge(material)}
+              onCancelExtractMaterial={(materialId) => cancelMaterialExtraction(materialId)}
               query={navQuery}
               onClearQuery={() => setNavQuery("")}
               onFocusDrop={openDeliver}
@@ -1967,6 +2022,7 @@ function StructuredCanvas({
   wsId,
   catalog,
   extractingMaterialIds,
+  onCancelExtractMaterial,
   changes,
   view,
   onView,
@@ -2004,6 +2060,7 @@ function StructuredCanvas({
   wsId: string;
   catalog: ProjectKnowledgeBase;
   extractingMaterialIds: readonly string[];
+  onCancelExtractMaterial: (materialId: string) => void;
   changes: Readonly<Record<string, EntryChangeInfo>>;
   view: CanvasView;
   onView: (view: CanvasView) => void;
@@ -2148,6 +2205,7 @@ function StructuredCanvas({
           extracting={extractingMaterialIds.includes(focusMaterial.materialId.trim().toUpperCase())}
           refreshKnowledgeBase={refreshKnowledgeBase}
           onExtractMaterial={onExtractMaterial}
+          onCancelExtract={() => onCancelExtractMaterial(focusMaterial.materialId)}
           onSelectEntryId={onSelectEntryId}
         />
       ) : null}
@@ -6146,6 +6204,7 @@ function MaterialDetail({
   extracting,
   refreshKnowledgeBase,
   onExtractMaterial,
+  onCancelExtract,
   onSelectEntryId,
 }: {
   wsId: string;
@@ -6154,6 +6213,7 @@ function MaterialDetail({
   extracting: boolean;
   refreshKnowledgeBase: () => void;
   onExtractMaterial: (material: DraftMaterialInput) => void;
+  onCancelExtract?: () => void;
   onSelectEntryId: (entryId: string) => void;
 }) {
   const updateDoc = useUpdateDoc();
@@ -6422,6 +6482,17 @@ function MaterialDetail({
             >
               {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>
+            {extracting ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-material-extract-cancel
+                onClick={onCancelExtract}
+              >
+                {RESEARCH_COPY.materialCancelExtract}
+              </Button>
+            ) : null}
             {!editing ? (
               <Button type="button" size="xs" variant={material.searchableText.trim() ? "outline" : "default"} disabled={!docId} onClick={() => { setBodyText(material.searchableText); setSaveError(null); setEditing(true); }}>
                 {RESEARCH_COPY.materialEditBody}

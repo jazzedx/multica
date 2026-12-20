@@ -8,7 +8,7 @@ import (
 // TestWorkbenchAssistantTaskKind pins that a workbench assistant one-shot
 // task gets its own brief (no issue workflow, no comment delivery), so the
 // coding agent answers the server-assembled JSON prompt directly instead of
-// hunting for a nonexistent issue.
+// hunting for a nonexistent issue or looping over tools.
 func TestWorkbenchAssistantTaskKind(t *testing.T) {
 	t.Parallel()
 	ctx := TaskContextForEnv{

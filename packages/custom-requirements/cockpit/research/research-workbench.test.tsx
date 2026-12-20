@@ -5587,3 +5587,228 @@ describe("ResearchWorkbench layout density (MULT-176)", () => {
     expect(titleText.className).not.toContain("truncate");
   });
 });
+
+describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", () => {
+  function mockExtractionTransport(options: {
+    requestId: string;
+    onPoll: (count: number) => unknown;
+    onCancel?: () => void;
+  }) {
+    const baseRequest = mocks.request.getMockImplementation()!;
+    const seen: { path: string; init?: Record<string, unknown> }[] = [];
+    let polls = 0;
+    mocks.request.mockImplementation(
+      async (path: string, init?: Record<string, unknown>) => {
+        seen.push({ path, init });
+        if (path === "/api/workbench/knowledge-drafts") {
+          return {
+            available: false,
+            pending: true,
+            requestId: options.requestId,
+            retryable: true,
+          };
+        }
+        if (path === `/api/workbench/assistant/requests/${options.requestId}`) {
+          polls += 1;
+          return options.onPoll(polls);
+        }
+        if (path === `/api/workbench/assistant/requests/${options.requestId}/cancel`) {
+          options.onCancel?.();
+          return { cancelled: true, requestId: options.requestId };
+        }
+        return baseRequest(path, init);
+      },
+    );
+    return { seen, polls: () => polls };
+  }
+
+  function openMaterialOneDetail() {
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+    return screen.getByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+  }
+
+  it("polls an async extraction run until completed and writes pending knowledge drafts", async () => {
+    const transport = mockExtractionTransport({
+      requestId: "req-mat-001",
+      onPoll: (count) =>
+        count === 1
+          ? { available: false, pending: true, requestId: "req-mat-001", retryable: true }
+          : {
+              available: true,
+              entries: [
+                {
+                  category: "business_rule",
+                  title: "导出规则",
+                  content: "客户希望支持导出。",
+                  source: "MAT-001",
+                },
+              ],
+            },
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    const detail = openMaterialOneDetail();
+
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    );
+    expect(
+      await within(detail).findByRole("button", {
+        name: RESEARCH_COPY.materialGeneratingDrafts,
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByText(RESEARCH_COPY.materialExtractGenerating("MAT-001")),
+    ).toBeTruthy();
+    expect(
+      await screen.findByText(RESEARCH_COPY.materialExtractDone(1, "MAT-001"), undefined, {
+        timeout: 5000,
+      }),
+    ).toBeTruthy();
+    expect(mocks.knowledgeWrites).toHaveLength(1);
+    expect(transport.polls()).toBe(2);
+    const submit = transport.seen.find((call) => call.path === "/api/workbench/knowledge-drafts");
+    expect(JSON.parse(String(submit?.init?.body ?? "{}"))).toEqual({
+      projectId: "p1",
+      materialId: "MAT-001",
+    });
+    const poll = transport.seen.find(
+      (call) => call.path === "/api/workbench/assistant/requests/req-mat-001",
+    );
+    expect(poll?.init).toEqual(expect.objectContaining({ cache: "no-store" }));
+    expect(
+      within(detail).queryByRole("button", { name: RESEARCH_COPY.materialGeneratingDrafts }),
+    ).toBeNull();
+    expect(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    ).toBeTruthy();
+  });
+
+  it("shows a readable failure with a retry action for an unavailable extraction", async () => {
+    let submits = 0;
+    const baseRequest = mocks.request.getMockImplementation()!;
+    mocks.request.mockImplementation(
+      async (path: string, init?: Record<string, unknown>) => {
+        if (path === "/api/workbench/knowledge-drafts") {
+          submits += 1;
+          if (submits === 1) {
+            return {
+              available: false,
+              pending: true,
+              requestId: "req-mat-fail",
+              retryable: true,
+            };
+          }
+          return { available: true, entries: [] };
+        }
+        if (path === "/api/workbench/assistant/requests/req-mat-fail") {
+          return { available: false, reason: "助手智能体响应超时", retryable: true };
+        }
+        return baseRequest(path, init);
+      },
+    );
+    renderWorkbench();
+    await waitForCatalog();
+    const detail = openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    );
+
+    const failure = `${RESEARCH_COPY.materialExtractUnavailable}助手智能体响应超时`;
+    expect(await screen.findByText(failure, undefined, { timeout: 3000 })).toBeTruthy();
+    expect(
+      within(detail).queryByRole("button", { name: RESEARCH_COPY.materialGeneratingDrafts }),
+    ).toBeNull();
+    const retry = screen.getByRole("button", { name: RESEARCH_COPY.retry });
+    fireEvent.click(retry);
+    expect(await screen.findByText(RESEARCH_COPY.materialExtractEmpty)).toBeTruthy();
+    expect(submits).toBe(2);
+    expect(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    ).toBeTruthy();
+  });
+
+  it("cancels the server task and exits loading when the client timeout elapses", async () => {
+    let cancelCalls = 0;
+    const transport = mockExtractionTransport({
+      requestId: "req-mat-timeout",
+      onPoll: () => ({ available: false, pending: true, requestId: "req-mat-timeout" }),
+      onCancel: () => {
+        cancelCalls += 1;
+      },
+    });
+    renderWorkbench({ agentTimeouts: { extract_drafts: 40 } });
+    await waitForCatalog();
+    const detail = openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    );
+
+    expect(await screen.findByText("知识提炼超时，请重试")).toBeTruthy();
+    await waitFor(() => expect(cancelCalls).toBe(1));
+    expect(screen.getByRole("button", { name: RESEARCH_COPY.retry })).toBeTruthy();
+    expect(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    ).toBeTruthy();
+    expect(
+      transport.seen.some(
+        (call) => call.path === "/api/workbench/assistant/requests/req-mat-timeout/cancel",
+      ),
+    ).toBe(true);
+  });
+
+  it("lets the user cancel an in-flight extraction and cancels the server request", async () => {
+    let cancelCalls = 0;
+    const transport = mockExtractionTransport({
+      requestId: "req-mat-cancel",
+      onPoll: () => ({ available: false, pending: true, requestId: "req-mat-cancel" }),
+      onCancel: () => {
+        cancelCalls += 1;
+      },
+    });
+    renderWorkbench();
+    await waitForCatalog();
+    const detail = openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    );
+    await within(detail).findByRole("button", {
+      name: RESEARCH_COPY.materialGeneratingDrafts,
+    });
+
+    fireEvent.click(within(detail).getByRole("button", { name: "取消提炼" }));
+    await waitFor(() => expect(cancelCalls).toBe(1));
+    expect(await screen.findByText("已取消知识提炼。")).toBeTruthy();
+    expect(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    ).toBeTruthy();
+    expect(
+      transport.seen.some(
+        (call) => call.path === "/api/workbench/assistant/requests/req-mat-cancel/cancel",
+      ),
+    ).toBe(true);
+  });
+
+  it("cancels the server request when the page unmounts during extraction", async () => {
+    let cancelCalls = 0;
+    mockExtractionTransport({
+      requestId: "req-mat-unmount",
+      onPoll: () => ({ available: false, pending: true, requestId: "req-mat-unmount" }),
+      onCancel: () => {
+        cancelCalls += 1;
+      },
+    });
+    const view = renderWorkbench();
+    await waitForCatalog();
+    const detail = openMaterialOneDetail();
+    fireEvent.click(
+      within(detail).getByRole("button", { name: RESEARCH_COPY.materialGenerateDrafts }),
+    );
+    await within(detail).findByRole("button", {
+      name: RESEARCH_COPY.materialGeneratingDrafts,
+    });
+
+    view.unmount();
+    await waitFor(() => expect(cancelCalls).toBe(1));
+  });
+});

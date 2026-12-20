@@ -89,6 +89,7 @@ export const RESEARCH_COPY = {
   materialCreateFailed: "素材创建失败：",
   materialGenerateDrafts: "提炼知识",
   materialGeneratingDrafts: "正在提炼…",
+  materialCancelExtract: "取消提炼",
   materialDraftHint: "从可检索文本（含自动读入的文本附件）一键提炼知识，写入 02 业务知识（待确认）。",
   materialExtractGenerating: (id: string) => `正在从 ${id} 提炼知识…`,
   materialExtractDone: (count: number, id: string) =>
@@ -96,6 +97,8 @@ export const RESEARCH_COPY = {
   materialExtractEmpty: "没有提炼到新的知识，可能素材内容已被现有条目覆盖。",
   materialExtractUnavailable: "知识提炼暂时不可用：",
   materialExtractFailed: "知识提炼失败：",
+  materialExtractTimeout: "知识提炼超时，请重试",
+  materialExtractCanceled: "已取消知识提炼。",
   materialExtractNoText: "该素材还没有可检索文本，请先补录正文或上传可读取的附件。",
 
   knowledgeTitle: "02 业务知识",
