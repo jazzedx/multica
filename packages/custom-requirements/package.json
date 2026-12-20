@@ -12,6 +12,7 @@
     "./model": "./model.ts",
     "./coverage-panel": "./coverage-panel.tsx",
     "./linear-flow": "./linear-flow/index.ts",
+    "./flowpilot": "./flowpilot/index.ts",
     "./pipeline": "./pipeline/index.ts",
     "./pipeline/archive-model": "./pipeline/archive-model.ts",
     "./project-entry": "./project-entry/index.ts",
