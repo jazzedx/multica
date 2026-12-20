@@ -10,7 +10,10 @@ import {
   experienceFeedbackSummaryOptions,
   useExperienceFeedbackPolling,
 } from "@multica/core/experience-feedback/queries";
-import { experienceFeedbackRailBadgeCount } from "@multica/core/experience-feedback/rail-badge";
+import {
+  experienceFeedbackRailBadgeCount,
+  experienceFeedbackRailView,
+} from "@multica/core/experience-feedback/rail-badge";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
@@ -32,8 +35,8 @@ function EnabledFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNo
   const ws = useCurrentWorkspace();
   const p = useWorkspacePaths();
   const { pathname } = useNavigation();
-  const href = p.feedback();
-  const active = isPathWithin(pathname, href);
+  const hubHref = p.feedback();
+  const active = isPathWithin(pathname, hubHref);
 
   const wsId = ws?.id ?? "";
   const summaryQuery = useQuery(experienceFeedbackSummaryOptions(wsId));
@@ -42,6 +45,10 @@ function EnabledFeedbackRailEntry({ badge }: { badge: (count: number) => ReactNo
   useExperienceFeedbackPolling(wsId, summaryQuery.data?.poll_changes ?? false);
 
   const count = experienceFeedbackRailBadgeCount(summaryQuery.data);
+  // Away from the hub the entry opens the queue its badge counts. On the hub
+  // itself it stays a plain link: the open page keeps its own view state.
+  const railView = active ? null : experienceFeedbackRailView(summaryQuery.data);
+  const href = railView ? `${hubHref}?view=${railView}` : hubHref;
 
   return (
     <TooltipHint label={t(($) => $.feedback_board.hub)} side="right">

@@ -302,12 +302,22 @@ describe("AppRail feedback entry", () => {
     state.feedbackEnabled = true;
     state.feedbackSummary = { needs_verify_for_reporter: 2, pending_for_admin: 3, can_manage: true };
     renderRail();
-    await waitFor(() => expect(countBadge("/acme/feedback")).not.toBeNull());
+    // Away from the hub the entry opens the queue its badge counts.
+    const queue = "/acme/feedback?view=pending_admin";
+    await waitFor(() => expect(countBadge(queue)).not.toBeNull());
     // The count is announced with the name, as on the space links.
-    const count = countBadge("/acme/feedback")!.getAttribute("aria-label");
+    const count = countBadge(queue)!.getAttribute("aria-label");
     expect(count).toMatch(/^\d+$/);
     const named = within(footer()).getByRole("link", { name: new RegExp(`^Feedback hub\\s*${count}$`) });
-    expect(named).toHaveAttribute("href", "/acme/feedback");
+    expect(named).toHaveAttribute("href", queue);
+  });
+
+  it("links to the plain hub when nothing waits on the viewer", async () => {
+    state.feedbackEnabled = true;
+    state.feedbackSummary = { needs_verify_for_reporter: 0, pending_for_admin: 0, can_manage: true };
+    renderRail();
+    await waitFor(() => expect(link("/acme/feedback")).not.toBeNull());
+    expect(countBadge("/acme/feedback")).toBeNull();
   });
 });
 
