@@ -188,7 +188,8 @@ var feedbackTransitionCmd = &cobra.Command{
 	Long: "Apply a transition to an experience feedback item. --action is required.\n\n" +
 		"Optional: --to-status, --note, --handler-type member|agent with --handler-id, and --issue to link the " +
 		"primary issue (link_issue) or add or remove an additional one (add_issue, remove_issue). Read the item's available transitions first with `multica feedback get <ref> --output json` " +
-		"(transitions[{to_status,action}]); the printed result lists what is available afterwards.",
+		"(transitions[{to_status,action}]); the printed result lists what is available afterwards. " +
+		"A non-empty --note is posted as your comment on the feedback, visible to everyone who can see it.",
 	Example: `  $ multica feedback transition VERT-FEAT-12 --action accept --to-status accepted --note "开始处理"
   $ multica feedback transition VERT-FEAT-12 --action set_handler --handler-type agent --handler-id <agent-id>
   $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ABC-123
@@ -240,7 +241,7 @@ func init() {
 
 	feedbackTransitionCmd.Flags().String("action", "", "Transition action (required; see transitions in feedback get)")
 	feedbackTransitionCmd.Flags().String("to-status", "", "Target status")
-	feedbackTransitionCmd.Flags().String("note", "", "Note recorded with the transition")
+	feedbackTransitionCmd.Flags().String("note", "", "Note posted as a comment on the feedback, visible to everyone who can see it")
 	feedbackTransitionCmd.Flags().String("handler-type", "", "Handler type: member or agent (with --handler-id)")
 	feedbackTransitionCmd.Flags().String("handler-id", "", "Handler id (user id or agent id, with --handler-type)")
 	feedbackTransitionCmd.Flags().String("issue", "", "Issue ID or identifier for link_issue, add_issue or remove_issue (link_issue: an empty string unlinks)")

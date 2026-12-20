@@ -497,6 +497,11 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	req.HandlerType = strings.TrimSpace(req.HandlerType)
 	req.HandlerID = strings.TrimSpace(req.HandlerID)
 	req.IssueID = strings.TrimSpace(req.IssueID)
+	// A note is posted as a comment below, so it obeys the comment limit.
+	if utf8.RuneCountInString(req.Note) > experienceFeedbackCommentMaxChars {
+		writeError(w, http.StatusBadRequest, "note too long")
+		return
+	}
 
 	if req.Action == "set_status" {
 		// The list's workflow column sends the status the viewer picked; resolve
@@ -693,6 +698,20 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
 		return
+	}
+	// The event payload is not shown to anyone, so a note (why a fix did not
+	// work, why the feedback was declined) also becomes a comment by the actor.
+	if req.Note != "" {
+		if _, err := qtx.CreateExperienceFeedbackComment(r.Context(), db.CreateExperienceFeedbackCommentParams{
+			WorkspaceID: storageWS,
+			FeedbackID:  row.ID,
+			AuthorType:  actor.Type,
+			AuthorID:    parseUUID(actor.ID),
+			Content:     req.Note,
+		}); err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to update feedback")
+			return
+		}
 	}
 
 	if err := tx.Commit(r.Context()); err != nil {
