@@ -19,7 +19,23 @@ import {
   type DocsCatalog,
   type DocsKnowledgeChanges,
 } from "./model";
+import type { AnalysisPackage } from "./analysis-model";
 import { WORKSHOP_STAGE_ID } from "./workshop-model";
+import {
+  generatePrdDraftForRequirement,
+  type PrdDraftBundle,
+} from "./prd-model";
+import {
+  generateUedDraftForRequirement,
+  type UedDraftBundle,
+  type UedPrdSource,
+} from "./ued-model";
+import {
+  buildPrdDraftFromAi,
+  buildUedDraftFromAi,
+  parseSpecDraftReply,
+  type SpecDraftReply,
+} from "./spec-draft-model";
 
 /**
  * The project knowledge-base REST endpoints and the requirement gate decision
@@ -71,6 +87,142 @@ export async function askDocsAssistant(input: {
     }),
   });
   return parseAssistantReply(raw);
+}
+
+/** Requests an AI-authored PRD or UED draft for one requirement. */
+export async function requestSpecDraft(input: {
+  projectId: string;
+  issueId: string;
+  requirementId: string;
+  kind: "prd" | "ued";
+}): Promise<SpecDraftReply> {
+  const raw = await api.request("/api/workbench/assistant", {
+    method: "POST",
+    body: JSON.stringify({
+      projectId: input.projectId,
+      issueId: input.issueId,
+      requirementId: input.requirementId,
+      intent: "spec_draft",
+      draftKind: input.kind,
+      stageId: DOCS_ASSISTANT_STAGE,
+    }),
+  });
+  return parseSpecDraftReply(raw, input.kind);
+}
+
+export type DraftSource = "ai" | "template";
+
+export interface DraftWithSource<Bundle> {
+  bundle: Bundle;
+  source: DraftSource;
+  /** Present when the AI path was unavailable and the template draft was used. */
+  fallbackReason?: string;
+}
+
+function draftErrorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error);
+}
+
+/**
+ * G3 entry: prefers an AI-authored PRD draft from the server `spec_draft`
+ * intent; when the model is unconfigured, fails or returns unusable output,
+ * falls back to the deterministic template draft and reports why.
+ */
+export async function generatePrdDraftWithFallback(input: {
+  projectId: string;
+  issueId: string;
+  requirementId: string;
+  requirementTitle: string;
+  projectName: string;
+  catalog: DocsCatalog | null;
+  pkg: AnalysisPackage;
+  parentRequirement?: string | null;
+}): Promise<DraftWithSource<PrdDraftBundle>> {
+  const template = () =>
+    generatePrdDraftForRequirement({
+      requirementId: input.requirementId,
+      requirementTitle: input.requirementTitle,
+      projectName: input.projectName,
+      catalog: input.catalog,
+      pkg: input.pkg,
+      parentRequirement: input.parentRequirement,
+    });
+  try {
+    const reply = await requestSpecDraft({
+      projectId: input.projectId,
+      issueId: input.issueId,
+      requirementId: input.requirementId,
+      kind: "prd",
+    });
+    if (reply.available) {
+      return {
+        bundle: buildPrdDraftFromAi({
+          requirementId: input.requirementId,
+          requirementTitle: input.requirementTitle,
+          projectName: input.projectName,
+          catalog: input.catalog,
+          pkg: input.pkg,
+          body: reply.body,
+          citations: reply.citations,
+        }),
+        source: "ai",
+      };
+    }
+    return { bundle: template(), source: "template", fallbackReason: reply.reason };
+  } catch (error) {
+    return { bundle: template(), source: "template", fallbackReason: draftErrorText(error) };
+  }
+}
+
+/**
+ * G4 entry: prefers an AI-authored UED draft based on the approved PRD; when
+ * the model is unavailable or the server has no upstream PRD record, falls
+ * back to the deterministic template draft and reports why.
+ */
+export async function generateUedDraftWithFallback(input: {
+  projectId: string;
+  issueId: string;
+  requirementId: string;
+  requirementTitle: string;
+  projectName: string;
+  catalog?: DocsCatalog | null;
+  prd: UedPrdSource;
+  parentRequirement?: string | null;
+}): Promise<DraftWithSource<UedDraftBundle>> {
+  const template = () =>
+    generateUedDraftForRequirement({
+      requirementId: input.requirementId,
+      requirementTitle: input.requirementTitle,
+      projectName: input.projectName,
+      catalog: input.catalog ?? null,
+      prd: input.prd,
+      parentRequirement: input.parentRequirement,
+    });
+  try {
+    const reply = await requestSpecDraft({
+      projectId: input.projectId,
+      issueId: input.issueId,
+      requirementId: input.requirementId,
+      kind: "ued",
+    });
+    if (reply.available) {
+      return {
+        bundle: buildUedDraftFromAi({
+          requirementId: input.requirementId,
+          requirementTitle: input.requirementTitle,
+          projectName: input.projectName,
+          catalog: input.catalog ?? null,
+          prd: input.prd,
+          body: reply.body,
+          citations: reply.citations,
+        }),
+        source: "ai",
+      };
+    }
+    return { bundle: template(), source: "template", fallbackReason: reply.reason };
+  } catch (error) {
+    return { bundle: template(), source: "template", fallbackReason: draftErrorText(error) };
+  }
 }
 
 /** Asks the project-scoped workshop assistant to draft or revise a workshop doc. */

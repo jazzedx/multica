@@ -117,10 +117,12 @@ type Request struct {
 	IssueID     string          `json:"issueId"`
 	ProjectID   string          `json:"projectId"`
 	StageID     string          `json:"stageId"`
-	Message     string          `json:"message"`
-	Intent      string          `json:"intent"`
-	MaterialIDs []string        `json:"materialIds"`
-	Context     *RequestContext `json:"context"`
+	Message       string          `json:"message"`
+	Intent        string          `json:"intent"`
+	DraftKind     string          `json:"draftKind"`
+	RequirementID string          `json:"requirementId"`
+	MaterialIDs   []string        `json:"materialIds"`
+	Context       *RequestContext `json:"context"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
@@ -230,6 +232,10 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	defer cancel()
 	r = r.WithContext(ctx)
 
+	if request.Intent == IntentSpecDraft {
+		e.replySpecDraft(w, r, request, actor)
+		return
+	}
 	switch request.Intent {
 	case IntentGapQuestions:
 		e.submitGapQuestions(w, r, request, actor, agents, ModeGapExplicit)
@@ -354,10 +360,13 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	switch request.Intent {
 	case "", "question":
 		request.Intent = IntentQuestion
-	case IntentGapQuestions, IntentExtractDrafts, IntentAuto:
+	case IntentGapQuestions, IntentExtractDrafts, IntentAuto, IntentSpecDraft:
 	default:
 		writeError(w, http.StatusBadRequest, "unknown intent")
 		return Request{}, false
+	}
+	if request.Intent == IntentSpecDraft {
+		return decodeSpecRequest(w, request)
 	}
 	if request.Context != nil {
 		request.Context.Scope = strings.TrimSpace(request.Context.Scope)

@@ -19,6 +19,8 @@ import {
  */
 
 export const UED_GENERATION_METHOD = "AI 草稿";
+export const UED_DRAFT_SOURCE_TEMPLATE = "模板拼装";
+export const UED_DRAFT_SOURCE_AI = "AI 模型生成";
 
 export type UedStateKey = "normal" | "empty" | "loading" | "error" | "boundary";
 
@@ -335,6 +337,7 @@ export function generateUedDraftForRequirement(input: {
     sourceRequirementIds: requirementIds,
     body,
     generationMethod: UED_GENERATION_METHOD,
+    draftSource: UED_DRAFT_SOURCE_TEMPLATE,
     upstreamRevision,
   });
   return {

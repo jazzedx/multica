@@ -18,6 +18,7 @@ const (
 	IntentAuto          = "auto"
 	IntentQuestion      = "question"
 	IntentExtractDrafts = "extract_drafts"
+	IntentSpecDraft     = "spec_draft"
 )
 
 const (
@@ -187,6 +188,8 @@ func writeProjectLookupError(w http.ResponseWriter, err error, message string) {
 	switch {
 	case errors.Is(err, errProjectNotFound):
 		writeError(w, http.StatusNotFound, "project not found")
+	case errors.Is(err, errIssueNotFound):
+		writeError(w, http.StatusNotFound, "issue not found")
 	case errors.Is(err, errMaterialNotFound), errors.Is(err, errGapMaterialNotFound):
 		writeError(w, http.StatusNotFound, "material not found")
 	case errors.Is(err, errKnowledgeBaseUnavail):

@@ -33,6 +33,8 @@ import {
  */
 
 export const PRD_GENERATION_METHOD = "AI 草稿";
+export const PRD_DRAFT_SOURCE_TEMPLATE = "模板拼装";
+export const PRD_DRAFT_SOURCE_AI = "AI 模型生成";
 
 function uniqueStrings(values: readonly string[]): string[] {
   const result: string[] = [];
@@ -230,6 +232,7 @@ export function generatePrdDraftForRequirement(input: {
     sourceKnowledgeIds,
     body: renderPrdSpec(spec),
     generationMethod: PRD_GENERATION_METHOD,
+    draftSource: PRD_DRAFT_SOURCE_TEMPLATE,
     ...(upstreamRevision ? { upstreamRevision } : {}),
   });
   return {

@@ -102,6 +102,8 @@ func projectSystemPromptForStage(stageID string) string {
 		return researchReportSystemPrompt
 	case ResearchMeetingStageID:
 		return researchMeetingSystemPrompt
+	case SpecStageID:
+		return specPrdSystemPrompt
 	}
 	return projectSystemPrompt
 }

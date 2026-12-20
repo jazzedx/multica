@@ -509,6 +509,8 @@ export interface StageDocInput {
   sourceRequirementIds?: readonly string[];
   /** Optional generation method recorded in the metadata header (e.g. AI 草稿). */
   generationMethod?: string;
+  /** Optional draft source recorded in the metadata header (模板拼装 / AI 模型生成). */
+  draftSource?: string;
   /** Optional upstream revision trail recorded in the metadata header. */
   upstreamRevision?: string;
 }
@@ -543,6 +545,9 @@ export function buildStageDocContent(input: StageDocInput): string {
   }
   if (input.generationMethod?.trim()) {
     lines.push(`- 生成方式：${input.generationMethod.trim()}`);
+  }
+  if (input.draftSource?.trim()) {
+    lines.push(`- 草稿来源：${input.draftSource.trim()}`);
   }
   lines.push("", "## 正文", "", body, "");
   return lines.join("\n");

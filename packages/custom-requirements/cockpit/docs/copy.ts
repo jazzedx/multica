@@ -246,6 +246,9 @@ export const DOCS_COPY = {
   prdHint: "AI 基于分析包与项目规则资产生成 PRD 草稿并自动登记产物；审阅预检结果后由人点击通过 G3。",
   prdGenerating: "正在生成 PRD 草稿…",
   prdGeneratedNotice: "已生成 PRD 草稿并自动登记产物。",
+  prdGeneratedNoticeAi: "已由 AI 模型生成 PRD 草稿并自动登记产物（草稿来源：AI 模型生成）。",
+  prdGeneratedNoticeTemplate: (reason: string) =>
+    `AI 模型不可用（${reason}），已回退生成模板草稿并自动登记产物（草稿来源：模板拼装）。`,
   prdGenerateFailed: "生成 PRD 草稿失败：",
   prdNoDocHint: "G2 通过后系统自动生成 PRD 草稿并登记产物。",
   prdDocLabel: "PRD 文档",
@@ -298,6 +301,9 @@ export const DOCS_COPY = {
   uedHint: "AI 基于已通过的 PRD 生成 UED 交互稿并自动登记产物；逐条核对 REQ、字段/交互与状态覆盖后由人点击通过 G4。",
   uedGenerating: "正在生成 UED 草稿…",
   uedGeneratedNotice: "已生成 UED 草稿并自动登记产物。",
+  uedGeneratedNoticeAi: "已由 AI 模型生成 UED 草稿并自动登记产物（草稿来源：AI 模型生成）。",
+  uedGeneratedNoticeTemplate: (reason: string) =>
+    `AI 模型不可用（${reason}），已回退生成模板草稿并自动登记产物（草稿来源：模板拼装）。`,
   uedGenerateFailed: "生成 UED 草稿失败：",
   uedNoDocHint: "G3 通过后系统自动生成 UED 草稿并登记产物。",
   uedDocLabel: "UED 文档",
@@ -344,6 +350,9 @@ export const DOCS_COPY = {
   uedRegenerate: "按最新 PRD 重新生成",
   uedRegenerating: "正在生成差异草稿…",
   uedRegeneratedPending: "已按最新 PRD 生成可审阅的修订差异。",
+  uedRegeneratedPendingAi: "已由 AI 模型按最新 PRD 生成可审阅的修订差异（草稿来源：AI 模型生成）。",
+  uedRegeneratedPendingTemplate: (reason: string) =>
+    `AI 模型不可用（${reason}），已回退生成模板草稿的可审阅修订差异（草稿来源：模板拼装）。`,
   uedRegenerateFailed: "重新生成 UED 失败：",
   uedApprove: "通过 G4",
   uedApproving: "正在记录 G4…",
