@@ -80,7 +80,8 @@
     "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
     "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded.",
     "decline_reason": "Reason for declining",
-    "decline_reason_placeholder": "Optional. Shown to the reporter as a comment."
+    "decline_reason_placeholder": "Optional. Shown to the reporter as a comment.",
+    "restricted_attachment": "Only members of the workspace it was submitted from can open it"
   },
   "feedback_counts": {
     "label": "Contagem de feedback",

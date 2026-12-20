@@ -80,7 +80,8 @@
     "conflict": "这条反馈刚被他人更新，或当前状态已不允许此操作。已刷新，请重试。",
     "attachment_limit": "最多可添加 {{max}} 个附件，超出的文件未上传。",
     "decline_reason": "不接纳的原因",
-    "decline_reason_placeholder": "选填，会作为评论展示给提交人"
+    "decline_reason_placeholder": "选填，会作为评论展示给提交人",
+    "restricted_attachment": "仅提交所在工作区的成员可打开"
   },
   "feedback_counts": {
     "label": "反馈统计",

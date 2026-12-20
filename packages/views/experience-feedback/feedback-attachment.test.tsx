@@ -348,6 +348,8 @@ it("omits editing and restricted download controls for readers", () => {
   expect(screen.queryByRole("button", { name: /移除附件|上传附件/ })).toBeNull();
   expect(screen.queryByRole("link", { name: "other.log" })).toBeNull();
   expect(screen.getByRole("link", { name: "notes.txt" })).toBeInTheDocument();
+  // The file nobody here may open says why instead of being a dead name.
+  expect(screen.getAllByText("仅提交所在工作区的成员可打开")).toHaveLength(1);
 });
 
 it("uploads no more files than a feedback may carry", async () => {
