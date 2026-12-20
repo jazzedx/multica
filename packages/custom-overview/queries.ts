@@ -3,13 +3,16 @@ import { queryOptions } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import type { Issue } from "@multica/core/types";
+import { issueKeys, issueTasksOptions } from "@multica/core/issues/queries";
 
 /**
- * Query keys for the custom workspace overview boards. They mirror the
- * upstream `issueKeys` / `workspaceKeys` shapes (same leading segments) so
- * upstream websocket handlers that invalidate `[...wsId]` prefixes also
- * refresh these caches, without the overview module editing upstream key
- * registries.
+ * Query keys for the custom workspace overview boards. They sit under the
+ * upstream `issueKeys.all(wsId)` / `workspaceKeys` prefixes, so the realtime
+ * events that refresh those whole prefixes refresh these caches too: issue
+ * status, parent, stage and blocker changes, deletes, label and squad events,
+ * and a websocket reconnect. Other issue edits (assignee, title, priority,
+ * project) and most new issues only patch upstream list keys; the overview
+ * picks them up through a short stale time and window-focus refetch.
  */
 const overviewKeys = {
   issues: (wsId: string) => ["issues", wsId, "overview"] as const,
@@ -44,6 +47,8 @@ export function workspaceOverviewIssuesOptions(wsId: string) {
     queryKey: overviewKeys.issues(wsId),
     queryFn: ({ signal }) => fetchWorkspaceOverviewIssues(wsId, signal),
     enabled: !!wsId,
+    staleTime: 30_000,
+    refetchOnWindowFocus: true,
   });
 }
 
@@ -80,8 +85,8 @@ const usageKeys = {
   dashboard: (wsId: string, part: string, days: number, projectId: string | null, tz: string, today: string) =>
     ["dashboard", wsId, part, days, projectId, tz, today] as const,
   projects: (wsId: string) => ["workspaces", wsId, "projects", "overview-usage"] as const,
-  issueUsage: (issueId: string) => ["issues", issueId, "usage", "overview"] as const,
-  issueRuns: (issueId: string) => ["issues", issueId, "task-runs", "overview"] as const,
+  // Under issueKeys.usage so task usage events refresh it.
+  issueUsage: (issueId: string) => [...issueKeys.usage(issueId), "overview"] as const,
 };
 
 type UsageDay = { calendar: { timeZone: string }; today: string };
@@ -144,12 +149,12 @@ export function issueUsageOptions(issueId: string) {
   });
 }
 
+/**
+ * A task's run history. This is the issue page's own history query, so task
+ * events refresh a live run here and both views share one cache.
+ */
 export function issueRunsOptions(issueId: string) {
-  return queryOptions({
-    queryKey: usageKeys.issueRuns(issueId),
-    queryFn: () => api.listTasksByIssue(issueId),
-    enabled: !!issueId,
-  });
+  return issueTasksOptions(issueId, false, "history");
 }
 
 /**

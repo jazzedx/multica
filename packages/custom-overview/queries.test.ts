@@ -2,11 +2,15 @@
 import { QueryClient } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
+import { issueKeys } from "@multica/core/issues/queries";
 import type { DashboardUsageDaily, Issue } from "@multica/core/types";
 import {
   USAGE_PAGE_SIZE,
   dashboardUsageDailyOptions,
   fetchWorkspaceOverviewIssues,
+  issueRunsOptions,
+  issueUsageOptions,
+  workspaceOverviewIssuesOptions,
   usageProjectIssuesOptions,
 } from "./queries";
 
@@ -93,5 +97,22 @@ describe("overview data boundaries", () => {
       dashboardUsageDailyOptions("ws", 30, null, { calendar: { timeZone: "Asia/Shanghai" }, today }).queryKey;
     expect(key("2026-02-15")).not.toEqual(key("2026-02-16"));
     client.clear();
+  });
+});
+
+describe("overview cache freshness", () => {
+  const startsWith = (key: readonly unknown[], prefix: readonly unknown[]) =>
+    prefix.every((part, index) => key[index] === part);
+
+  it("keeps a task's runs and usage under the keys task events invalidate", () => {
+    expect(startsWith(issueRunsOptions("i1").queryKey, issueKeys.tasks("i1"))).toBe(true);
+    expect(startsWith(issueUsageOptions("i1").queryKey, issueKeys.usage("i1"))).toBe(true);
+  });
+
+  it("refreshes the overview issues on focus once they are a little old", () => {
+    const options = workspaceOverviewIssuesOptions("ws");
+    expect(startsWith(options.queryKey, issueKeys.all("ws"))).toBe(true);
+    expect(options.staleTime).toBe(30_000);
+    expect(options.refetchOnWindowFocus).toBe(true);
   });
 });
