@@ -70,13 +70,33 @@ describe("compare presets", () => {
       left: { fromDate: "2026-03-08", toDate: "2026-03-08" },
       right: { fromDate: "2026-03-09", toDate: "2026-03-09" },
     });
+    // Wednesday: Monday through Wednesday of both weeks.
     expect(comparePresetRanges("this-week-last-week", "2026-03-11")).toEqual({
-      left: { fromDate: "2026-03-02", toDate: "2026-03-08" },
+      left: { fromDate: "2026-03-02", toDate: "2026-03-04" },
       right: { fromDate: "2026-03-09", toDate: "2026-03-11" },
     });
+    // Monday: one day against one day.
+    expect(comparePresetRanges("this-week-last-week", "2026-03-09")).toEqual({
+      left: { fromDate: "2026-03-02", toDate: "2026-03-02" },
+      right: { fromDate: "2026-03-09", toDate: "2026-03-09" },
+    });
+    // Sunday: two whole weeks.
+    expect(comparePresetRanges("this-week-last-week", "2026-03-15")).toEqual({
+      left: { fromDate: "2026-03-02", toDate: "2026-03-08" },
+      right: { fromDate: "2026-03-09", toDate: "2026-03-15" },
+    });
     expect(comparePresetRanges("this-month-last-month", "2026-03-11")).toEqual({
-      left: { fromDate: "2026-02-01", toDate: "2026-02-28" },
+      left: { fromDate: "2026-02-01", toDate: "2026-02-11" },
       right: { fromDate: "2026-03-01", toDate: "2026-03-11" },
+    });
+    // The 31st after a 30-day month: the whole previous month, no overflow.
+    expect(comparePresetRanges("this-month-last-month", "2026-05-31")).toEqual({
+      left: { fromDate: "2026-04-01", toDate: "2026-04-30" },
+      right: { fromDate: "2026-05-01", toDate: "2026-05-31" },
+    });
+    expect(comparePresetRanges("this-month-last-month", "2026-01-15")).toEqual({
+      left: { fromDate: "2025-12-01", toDate: "2025-12-15" },
+      right: { fromDate: "2026-01-01", toDate: "2026-01-15" },
     });
   });
 

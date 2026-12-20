@@ -25,6 +25,14 @@ export interface CompareRanges {
   right: ReportDates;
 }
 
+/**
+ * The current week and month are still running, so each baseline covers the
+ * same elapsed span of the previous period: Monday through the same weekday,
+ * or the first of the month through the same day of the month (capped at the
+ * end of a shorter month). A full previous period against a partial current
+ * one would read as a drop on every card. Ranges are whole days, so today is
+ * still compared with the whole of yesterday.
+ */
 export function comparePresetRanges(preset: ComparePreset, today: string): CompareRanges {
   switch (preset) {
     case "today-yesterday": {
@@ -34,10 +42,22 @@ export function comparePresetRanges(preset: ComparePreset, today: string): Compa
         right: { fromDate: today, toDate: today },
       };
     }
-    case "this-week-last-week":
-      return { left: reportWeek(today, true), right: reportWeek(today, false) };
-    case "this-month-last-month":
-      return { left: reportMonth(today, true), right: reportMonth(today, false) };
+    case "this-week-last-week": {
+      const right = reportWeek(today, false);
+      return {
+        left: { fromDate: shiftCalendarDay(right.fromDate, -7), toDate: shiftCalendarDay(today, -7) },
+        right,
+      };
+    }
+    case "this-month-last-month": {
+      const right = reportMonth(today, false);
+      const previous = reportMonth(today, true);
+      const sameDay = previous.fromDate.slice(0, 8) + today.slice(8, 10);
+      return {
+        left: { fromDate: previous.fromDate, toDate: sameDay < previous.toDate ? sameDay : previous.toDate },
+        right,
+      };
+    }
   }
 }
 

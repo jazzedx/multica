@@ -144,10 +144,11 @@ describe("WorkloadCompareView", () => {
 
   it("switches both ranges when a quick preset is chosen", async () => {
     renderCompare("today-yesterday");
-    fireEvent.click(screen.getByRole("button", { name: "对比本周与上周" }));
-    // 2026-12-18 is a Friday: this week is Mon 12-14..today, last week 12-07..12-13.
+    fireEvent.click(screen.getByRole("button", { name: "对比本周至今与上周同期" }));
+    // 2026-12-18 is a Friday: this week is Mon 12-14..today, and the baseline
+    // the same Monday-to-Friday span of last week, 12-07..12-11.
     expect(screen.getAllByDisplayValue("2026-12-07").length).toBeGreaterThan(0);
-    expect(screen.getAllByDisplayValue("2026-12-13").length).toBeGreaterThan(0);
+    expect(screen.getAllByDisplayValue("2026-12-11").length).toBeGreaterThan(0);
     expect(screen.getAllByDisplayValue("2026-12-14").length).toBeGreaterThan(0);
     await waitFor(() => expect(screen.getByText("数据差异")).toBeInTheDocument());
   });
