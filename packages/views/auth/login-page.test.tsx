@@ -100,6 +100,7 @@ vi.mock("@multica/core/types", () => ({}));
 import { configStore } from "@multica/core/config";
 import { LoginPage, validateCliCallback } from "./login-page";
 import { api } from "@multica/core/api";
+import { ApiError } from "@multica/core/api/errors";
 import { consumeGoogleOAuthState } from "./google-oauth-state";
 
 // ---------------------------------------------------------------------------
@@ -208,12 +209,39 @@ describe("LoginPage", () => {
     expect(onSuccess).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [401, enAuth.member.failed],
+    [429, enAuth.member.wait],
+    [403, enAuth.member.connection],
+    [503, enAuth.member.unavailable],
+  ])("explains a password sign-in rejected with status %i", async (status, message) => {
+    configStore.setState({ passwordAuth: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    vi.mocked(api.loginWithPassword).mockRejectedValueOnce(new ApiError("rejected", status, ""));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    await user.type(screen.getByLabelText("Email or username"), "member@example.test");
+    await user.type(screen.getByLabelText("Password"), "a sample test phrase");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+  });
+
+  it("does not blame the input when the password request never reaches the server", async () => {
+    configStore.setState({ passwordAuth: true });
+    const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+    vi.mocked(api.loginWithPassword).mockRejectedValueOnce(new TypeError("network down"));
+    renderWithI18n(<LoginPage onSuccess={onSuccess} />);
+    await user.type(screen.getByLabelText("Email or username"), "member@example.test");
+    await user.type(screen.getByLabelText("Password"), "a sample test phrase");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(enAuth.member.unavailable);
+  });
+
   it("carries the address between methods and checks an existing password directly", async () => {
     configStore.setState({ passwordAuth: true, passwordFirstLogin: true, passwordEmailCode: true, allowSignup: false });
     const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
     const address = "member@example.test";
     const account = { id: "member", email: address } as Awaited<ReturnType<typeof api.finishFirstPassword>>;
-    vi.mocked(api.loginWithPassword).mockRejectedValueOnce(new Error("invalid credentials"))
+    vi.mocked(api.loginWithPassword).mockRejectedValueOnce(new ApiError("invalid credentials", 401, "Unauthorized"))
       .mockResolvedValueOnce({ user: account, mustChangePassword: false });
     mockApiListWorkspaces.mockResolvedValue([]);
     renderWithI18n(<LoginPage onSuccess={onSuccess} />);

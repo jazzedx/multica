@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { api } from "@multica/core/api";
+import { ApiError } from "@multica/core/api/errors";
 import type { User } from "@multica/core/types";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
@@ -79,8 +80,17 @@ export function AppPasswordForm(props: Props) {
       }
       setStep({ kind: "initial" });
       await signIn(result.user, result.mustChangePassword ? {} : undefined);
-    } catch {
-      setError(emailCodeLogin ? t(($) => $.member.email_password_failed) : t(($) => $.member.failed));
+    } catch (err) {
+      // Classify by HTTP status: only a credential rejection asks the user to
+      // re-check their input; lockouts, origin refusals and outages say so.
+      const status = err instanceof ApiError ? err.status : 0;
+      setError(
+        status === 429 ? t(($) => $.member.wait)
+          : status === 403 ? t(($) => $.member.connection)
+          : status === 400 || status === 401
+            ? (emailCodeLogin ? t(($) => $.member.email_password_failed) : t(($) => $.member.failed))
+            : t(($) => $.member.unavailable),
+      );
     } finally {
       setBusy(false);
     }
