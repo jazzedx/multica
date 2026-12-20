@@ -86,6 +86,7 @@ import {
   type DocsIntentRoute,
   type LastSession,
 } from "./shell-model";
+import { InlineArtifactStream } from "./inline-artifact";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 import { WorkshopZone } from "./workshop";
 import {
@@ -119,6 +120,11 @@ interface DocsShellTurn {
   unavailable?: string;
   retryText?: string;
   intent?: DocsIntent;
+  artifactQuery?: {
+    requirementId: string | null;
+    intent: DocsIntent;
+    message: string;
+  };
 }
 
 const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
@@ -762,12 +768,27 @@ export function DocsWorkbench({
     setReferences((current) => [...new Set([...current, ...names])]);
   };
 
+  const requirementIdForMessage = (raw: string): string | null => {
+    const match = /\b(REQ-[A-Z0-9]+)\b/i.exec(raw);
+    if (match?.[1]) {
+      const wanted = match[1].toUpperCase();
+      const row = allRequirements.find((candidate) => candidate.id.toUpperCase() === wanted);
+      return row?.id ?? wanted;
+    }
+    return selectedRow?.id ?? null;
+  };
+
   const requestAssistant = async (
     message: string,
     intent: DocsIntent,
     route: DocsIntentRoute,
   ) => {
     setSending(true);
+    const artifactQuery = {
+      requirementId: requirementIdForMessage(message),
+      intent,
+      message,
+    };
     try {
       const reply =
         intent === "workshop"
@@ -776,7 +797,7 @@ export function DocsWorkbench({
       if (reply.available) {
         setTurns((previous) => [
           ...previous,
-          { id: nextShellTurnId(), role: "assistant", text: reply.reply, route, intent },
+          { id: nextShellTurnId(), role: "assistant", text: reply.reply, route, intent, artifactQuery },
         ]);
       } else {
         setTurns((previous) => [
@@ -983,6 +1004,21 @@ export function DocsWorkbench({
                     {turn.route.nextStepAction}
                   </Button>
                 </div>
+              ) : null}
+              {turn.artifactQuery && !turn.unavailable && turn.text ? (
+                <InlineArtifactStream
+                  wsId={wsId}
+                  catalog={catalog}
+                  catalogLoading={catalogLoading}
+                  catalogError={knowledgeBase.isError}
+                  catalogErrorText={catalogErrorText}
+                  onRetryCatalog={knowledgeBase.refresh}
+                  requirements={allRequirements}
+                  requirementId={turn.artifactQuery.requirementId}
+                  intent={turn.artifactQuery.intent}
+                  message={turn.artifactQuery.message}
+                  onChanged={onChanged}
+                />
               ) : null}
             </div>
           ),

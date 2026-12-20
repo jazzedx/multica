@@ -1,0 +1,1227 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { docCommentsOptions, docDetailOptions, docVersionOptions } from "@multica/core/docs";
+import { issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
+import type { IssueStatus } from "@multica/core/types";
+import { AlertCircle, Check, FileText, LoaderCircle, Sparkles } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
+import {
+  ANALYSIS_GATE_SEQUENCE,
+  ANALYSIS_GATE_TITLES,
+  nextAnalysisGate,
+  type AnalysisGateId,
+} from "../../lifecycle";
+import type { WorkbenchRequirement } from "../workbench-model";
+import { gateProblemsFromError, submitRequirementGate } from "./api";
+import { DOCS_COPY } from "./copy";
+import {
+  buildG3SoftRisks,
+  buildInlineDiff,
+  buildInlineDocumentView,
+  buildInlineSources,
+  composeKnowledgeFullText,
+  deriveArtifactStatus,
+  gateForArtifactKind,
+  inlineGateBarState,
+  inlineSourceSummary,
+  parseGateComments,
+  selectInlineArtifacts,
+  type InlineArtifactRef,
+  type InlineGateRecord,
+  type InlineSourceRef,
+} from "./inline-artifact-model";
+import { formatG3RiskNote } from "./spec-workspace-model";
+import type { DocsIntent } from "./shell-model";
+
+function focusRing() {
+  return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+}
+
+function errorText(error: unknown): string {
+  return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function errorStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof record.status === "number") return record.status;
+  if (typeof record.response?.status === "number") return record.response.status;
+  return null;
+}
+
+function gateTimeLabel(value: string): string {
+  const clean = value.trim();
+  if (!clean) return "时间未知";
+  const normalized = clean.includes("T") ? clean.replace("T", " ") : clean;
+  return normalized.slice(0, 16);
+}
+
+function gateCode(gateId: AnalysisGateId): string {
+  return gateId.replace("gate_", "G");
+}
+
+interface GateSignError {
+  message: string;
+  problems: string[];
+}
+
+interface InlineGateContext {
+  approvedGates: readonly AnalysisGateId[];
+  nextGate: AnalysisGateId | null;
+  records: Partial<Record<AnalysisGateId, InlineGateRecord>>;
+  g3Risks: string[];
+  status: "loading" | "error" | "forbidden" | "ready";
+  timelineErrorText: string;
+  busyGate: AnalysisGateId | null;
+  errors: Record<string, GateSignError>;
+  onSign: (gateId: AnalysisGateId) => void;
+  onRetryTimeline: () => void;
+}
+
+interface InlineGateBarProps {
+  gateId: AnalysisGateId;
+  state: "passed" | "pending" | "locked" | "loading" | "unavailable";
+  record?: InlineGateRecord;
+  risks: readonly string[];
+  nextGateTitle: string;
+  busy: boolean;
+  error?: GateSignError;
+  onSign: (gateId: AnalysisGateId) => void;
+}
+
+function InlineGateBar({
+  gateId,
+  state,
+  record,
+  risks,
+  nextGateTitle,
+  busy,
+  error,
+  onSign,
+}: InlineGateBarProps) {
+  const title = ANALYSIS_GATE_TITLES[gateId];
+  const code = gateCode(gateId);
+  const approveLabel =
+    gateId === "gate_3" && risks.length > 0
+      ? DOCS_COPY.inlineArtifact.g3WithRisks(risks.length)
+      : DOCS_COPY.inlineArtifact.approveGate(code);
+  return (
+    <section
+      aria-label={DOCS_COPY.inlineArtifact.gateSectionLabel(title)}
+      data-inline-gate={gateId}
+      data-gate-state={state}
+      className={cn(
+        "grid gap-1.5 rounded-lg border p-2.5",
+        state === "passed"
+          ? "border-primary/30 bg-primary/5"
+          : state === "pending"
+            ? "border-primary bg-background"
+            : "border-dashed bg-background",
+      )}
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <Badge variant="outline" className="shrink-0">
+          {code}
+        </Badge>
+        <p className="min-w-0 break-words text-label font-medium text-foreground">{title}</p>
+        {state === "passed" ? (
+          <Check className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+        ) : null}
+      </div>
+
+      {state === "passed" && record ? (
+        <div
+          data-gate-record={gateId}
+          className="grid gap-0.5 text-caption text-muted-foreground"
+        >
+          <p className="break-words">
+            {DOCS_COPY.inlineArtifact.gateRecord(
+              record.signer,
+              gateTimeLabel(record.approvedAt),
+            )}
+          </p>
+          <p className="break-words">{DOCS_COPY.inlineArtifact.gateResult(record.result)}</p>
+          {record.risks && record.risks.length > 0 ? (
+            <div data-gate-risks={record.risks.length} className="grid gap-0.5">
+              <p className="text-caption font-medium text-foreground">
+                {DOCS_COPY.inlineArtifact.gateRiskRecord(record.risks.length)}
+              </p>
+              <ul className="list-disc pl-4">
+                {record.risks.map((risk) => (
+                  <li key={risk} className="break-words">
+                    {risk}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+      {state === "passed" && !record ? (
+        <p data-gate-record={gateId} className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.gateRecordSyncing}
+        </p>
+      ) : null}
+
+      {state === "pending" ? (
+        <div className="grid gap-1.5">
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.inlineArtifact.gateNeedsHuman}
+          </p>
+          {gateId === "gate_3" && risks.length > 0 ? (
+            <div data-gate-soft-risks={risks.length} className="grid gap-0.5 text-caption">
+              <p className="text-muted-foreground">
+                {DOCS_COPY.inlineArtifact.softRiskList(risks.length)}
+              </p>
+              <ul className="list-disc pl-4 text-muted-foreground">
+                {risks.map((risk) => (
+                  <li key={risk} className="break-words">
+                    {risk}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div>
+            <Button
+              type="button"
+              size="xs"
+              data-gate-sign={gateId}
+              disabled={busy}
+              onClick={() => onSign(gateId)}
+            >
+              {busy ? DOCS_COPY.inlineArtifact.approving : approveLabel}
+            </Button>
+          </div>
+          {error ? (
+            <div
+              role="alert"
+              data-gate-error={gateId}
+              className="grid gap-1 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+            >
+              <p className="flex items-start gap-1.5">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words">{error.message}</span>
+              </p>
+              {error.problems.length > 0 ? (
+                <ul data-gate-problems className="list-disc pl-4">
+                  {error.problems.map((problem) => (
+                    <li key={problem} className="break-words">
+                      {problem}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+
+      {state === "locked" ? (
+        <p className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.gateLocked(nextGateTitle)}
+        </p>
+      ) : null}
+      {state === "loading" ? (
+        <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.inlineArtifact.gateLoading}
+        </p>
+      ) : null}
+      {state === "unavailable" ? (
+        <p className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.gateUnavailable}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
+function tabButtonClass(active: boolean): string {
+  return cn(
+    "rounded-md border px-2.5 py-1 text-caption transition-colors duration-150",
+    "motion-reduce:transition-none",
+    active ? "border-primary/40 bg-primary/5 font-medium text-foreground" : "bg-background",
+    focusRing(),
+  );
+}
+
+function gateStateFor(
+  gateId: AnalysisGateId,
+  gate: InlineGateContext,
+): "passed" | "pending" | "locked" | "loading" | "unavailable" {
+  if (gate.status === "loading") return "loading";
+  if (gate.status === "error" || gate.status === "forbidden") return "unavailable";
+  return inlineGateBarState({ approvedGates: gate.approvedGates, gateId });
+}
+
+interface InlineArtifactCardProps {
+  wsId: string;
+  catalog: NonNullable<InlineArtifactStreamProps["catalog"]>;
+  ref: InlineArtifactRef;
+  requirements: readonly WorkbenchRequirement[];
+  gate?: InlineGateContext;
+}
+
+function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineArtifactCardProps) {
+  const [activeTab, setActiveTab] = useState<"body" | "diff" | "sources" | "comments">("body");
+  const [expanded, setExpanded] = useState(false);
+  const [wireframeOpen, setWireframeOpen] = useState(false);
+  const [compareOn, setCompareOn] = useState(true);
+  const [locatedId, setLocatedId] = useState<string | null>(null);
+
+  const docId = ref.docId ?? "";
+  const hasDoc = Boolean(docId);
+  const detail = useQuery({
+    ...docDetailOptions(wsId, docId),
+    enabled: Boolean(wsId && hasDoc),
+  });
+  const commentsQuery = useQuery({
+    ...docCommentsOptions(wsId, docId),
+    enabled: Boolean(wsId && hasDoc),
+  });
+  const detailData = detail.data as { content?: string; revision?: number } | undefined;
+  const currentRevision =
+    typeof detailData?.revision === "number" ? detailData.revision : (ref.revision ?? 0);
+  const previousNumber = currentRevision > 1 ? currentRevision - 1 : 0;
+  const showCompare = activeTab === "diff" && compareOn && previousNumber > 0 && hasDoc;
+  const previousVersion = useQuery({
+    ...docVersionOptions(wsId, docId, previousNumber || 1),
+    enabled: Boolean(wsId && hasDoc && showCompare),
+  });
+  const previousData = previousVersion.data as { content?: string } | null | undefined;
+  const previousContent =
+    typeof previousData?.content === "string" ? previousData.content : null;
+
+  const content = useMemo(() => {
+    if (ref.kind === "knowledge") return ref.entry ? composeKnowledgeFullText(ref.entry) : "";
+    return detailData?.content ?? "";
+  }, [ref.kind, ref.entry, detailData?.content]);
+  const view = useMemo(() => buildInlineDocumentView(ref.kind, content), [ref.kind, content]);
+  const sources = useMemo(
+    () => buildInlineSources({ ref, catalog, content }),
+    [ref, catalog, content],
+  );
+  const diff = useMemo(
+    () =>
+      previousContent === null
+        ? null
+        : buildInlineDiff(previousContent, content),
+    [previousContent, content],
+  );
+
+  const approvedGates = gate?.approvedGates ?? [];
+  const status = deriveArtifactStatus(ref, approvedGates);
+  const versionText =
+    ref.kind === "knowledge"
+      ? ref.entry?.status || "—"
+      : currentRevision > 0
+        ? `v${currentRevision}`
+        : ref.versionNote || "—";
+  const relatedText = ref.relatedRequirements.join("、");
+  const relatedTitle =
+    relatedText && requirements.length > 0
+      ? ref.relatedRequirements
+          .map((id) => {
+            const row = requirements.find((candidate) => candidate.id === id);
+            return row ? `${id} ${row.title}` : id;
+          })
+          .join("、")
+      : relatedText;
+  const sourceSummary = inlineSourceSummary(ref, sources);
+  const located: InlineSourceRef | null =
+    locatedId === null ? null : (sources.find((source) => source.id === locatedId) ?? null);
+
+  const mappedGate = gateForArtifactKind(ref.kind);
+  const comments = commentsQuery.data ?? [];
+
+  const renderDetailError = () => {
+    const forbidden = errorStatus(detail.error) === 403 || errorStatus(detail.error) === 401;
+    return (
+      <div
+        role="alert"
+        data-artifact-state={forbidden ? "forbidden" : "error"}
+        className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+      >
+        <p className="flex min-w-0 flex-1 items-start gap-1.5">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {forbidden
+              ? DOCS_COPY.inlineArtifact.contentForbidden
+              : `${DOCS_COPY.inlineArtifact.contentFailed}${errorText(detail.error)}`}
+          </span>
+        </p>
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-artifact-retry
+          onClick={() => void detail.refetch()}
+        >
+          {DOCS_COPY.inlineArtifact.retry}
+        </Button>
+      </div>
+    );
+  };
+
+  const renderBody = () => {
+    if (hasDoc && detail.isLoading) {
+      return (
+        <p
+          role="status"
+          data-artifact-state="loading"
+          className="flex items-center gap-1.5 text-caption text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.inlineArtifact.loadingContent}
+        </p>
+      );
+    }
+    if (hasDoc && detail.isError) return renderDetailError();
+    return (
+      <div data-artifact-body className="grid gap-2">
+        {ref.kind === "prd" && view.rules.length > 0 ? (
+          <div data-prd-rules className="grid gap-1.5">
+            {view.rules.map((rule) => (
+              <div key={rule.id} className="grid gap-0.5 rounded-lg border bg-background p-2 text-caption">
+                <p className="font-medium text-foreground">
+                  <span className="mr-1 font-mono text-muted-foreground">{rule.id}</span>
+                  {rule.title}
+                </p>
+                {rule.rules.length > 0 ? (
+                  <ul className="list-disc pl-4 text-muted-foreground">
+                    {rule.rules.map((item) => (
+                      <li key={item} className="break-words">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+                {rule.acceptance.length > 0 ? (
+                  <ul className="list-disc pl-4 text-muted-foreground">
+                    {rule.acceptance.map((item) => (
+                      <li key={item} className="break-words">
+                        {DOCS_COPY.inlineArtifact.acceptanceLine(item)}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </div>
+            ))}
+          </div>
+        ) : null}
+
+        {ref.kind === "prd" && view.gwt.length > 0 ? (
+          <ul data-prd-gwt className="grid gap-1 text-caption">
+            {view.gwt.map((entry) => (
+              <li key={entry.id} className="rounded-lg border bg-background p-2">
+                <span className="mr-1 font-mono text-muted-foreground">{entry.id}</span>
+                <span className="break-words">
+                  {DOCS_COPY.inlineArtifact.gwtLine(entry)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+
+        {ref.kind === "ued" ? (
+          <div className="grid gap-1.5">
+            <div>
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-wireframe-toggle
+                aria-expanded={wireframeOpen}
+                onClick={() => setWireframeOpen((value) => !value)}
+              >
+                {wireframeOpen
+                  ? DOCS_COPY.inlineArtifact.collapseWireframe
+                  : DOCS_COPY.inlineArtifact.expandWireframe}
+              </Button>
+            </div>
+            {wireframeOpen ? (
+              <section
+                aria-label={DOCS_COPY.inlineArtifact.wireframeTitle}
+                data-artifact-wireframe
+                className="grid gap-2 rounded-lg border border-dashed bg-background p-2"
+              >
+                {view.wireframe.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">{DOCS_COPY.inlineArtifact.empty}</p>
+                ) : (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {view.wireframe.map((slot) => (
+                      <div
+                        key={slot.heading}
+                        data-wireframe-slot={slot.heading}
+                        className="grid gap-1 rounded-md border bg-muted/20 p-2"
+                      >
+                        <p className="text-caption font-medium text-foreground">{slot.heading}</p>
+                        {slot.items.length === 0 ? (
+                          <p className="text-caption text-muted-foreground">
+                            {DOCS_COPY.inlineArtifact.wireframePending}
+                          </p>
+                        ) : (
+                          <ul className="list-disc pl-4 text-caption text-muted-foreground">
+                            {slot.items.map((item) => (
+                              <li key={item} className="break-words">
+                                {item}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            ) : null}
+          </div>
+        ) : null}
+
+        {ref.kind === "contract" && view.contractSnippet.length > 0 ? (
+          <pre
+            data-contract-snippet
+            className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/20 p-2 font-mono text-caption text-foreground"
+          >
+            {view.contractSnippet.join("\n")}
+          </pre>
+        ) : null}
+
+        {view.summary ? (
+          <p data-artifact-summary className="break-words text-caption text-muted-foreground">
+            {view.summary}
+          </p>
+        ) : null}
+
+        <div>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-expand
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+          >
+            {expanded
+              ? DOCS_COPY.inlineArtifact.collapseFull
+              : DOCS_COPY.inlineArtifact.expandFull}
+          </Button>
+        </div>
+        {expanded ? (
+          <pre
+            data-artifact-fulltext
+            className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-background p-2 text-caption text-foreground"
+          >
+            {content}
+          </pre>
+        ) : null}
+      </div>
+    );
+  };
+
+  const renderDiff = () => {
+    if (hasDoc && detail.isLoading) {
+      return (
+        <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.inlineArtifact.loadingContent}
+        </p>
+      );
+    }
+    if (hasDoc && detail.isError) return renderDetailError();
+    if (!hasDoc || previousNumber === 0) {
+      return (
+        <p data-diff-empty className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.diffEmpty(Math.max(0, currentRevision - 1))}
+        </p>
+      );
+    }
+    return (
+      <div data-artifact-diff className="grid gap-2">
+        <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-compare-toggle
+            aria-pressed={compareOn}
+            onClick={() => setCompareOn((value) => !value)}
+          >
+            {DOCS_COPY.inlineArtifact.compareToggle(previousNumber)}
+          </Button>
+          {diff && compareOn ? (
+            <span data-diff-summary className="text-caption text-muted-foreground">
+              {diff.summary}
+            </span>
+          ) : null}
+        </div>
+        {!compareOn ? (
+          <p data-diff-off className="text-caption text-muted-foreground">
+            {DOCS_COPY.inlineArtifact.diffOff(currentRevision)}
+          </p>
+        ) : previousVersion.isLoading ? (
+          <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            <LoaderCircle
+              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            {DOCS_COPY.inlineArtifact.diffLoading}
+          </p>
+        ) : previousVersion.isError ? (
+          <div
+            role="alert"
+            data-diff-state="error"
+            className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+          >
+            <p className="min-w-0 flex-1 break-words">
+              {`${DOCS_COPY.inlineArtifact.diffFailed}${errorText(previousVersion.error)}`}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => void previousVersion.refetch()}
+            >
+              {DOCS_COPY.inlineArtifact.retry}
+            </Button>
+          </div>
+        ) : diff ? (
+          <div
+            data-diff-view
+            className="max-h-72 overflow-auto rounded-lg border bg-background font-mono text-caption"
+          >
+            {diff.lines.map((line, index) => (
+              <div
+                key={`${line.type}-${index}-${line.text}`}
+                data-diff-line={line.type}
+                className={cn(
+                  "whitespace-pre-wrap break-words px-2 py-0.5",
+                  line.type === "added" && "bg-primary/10 text-foreground",
+                  line.type === "removed" && "bg-destructive/10 text-destructive",
+                  line.type === "same" && "text-muted-foreground",
+                )}
+              >
+                {`${line.type === "added" ? "+ " : line.type === "removed" ? "- " : "  "}${line.text}`}
+              </div>
+            ))}
+          </div>
+        ) : (
+          <p data-diff-empty className="text-caption text-muted-foreground">
+            {DOCS_COPY.inlineArtifact.diffEmpty(previousNumber)}
+          </p>
+        )}
+      </div>
+    );
+  };
+
+  const renderSources = () => (
+    <div data-artifact-sources className="grid gap-2">
+      {sources.length === 0 ? (
+        <p data-sources-empty className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.sourcesEmpty}
+        </p>
+      ) : (
+        <ul className="flex min-w-0 flex-wrap gap-1.5">
+          {sources.map((source) => (
+            <li key={source.id} className="min-w-0">
+              <button
+                type="button"
+                data-source-locate={source.id}
+                aria-pressed={located?.id === source.id}
+                onClick={() => setLocatedId(source.id)}
+                className={cn(tabButtonClass(located?.id === source.id))}
+              >
+                {DOCS_COPY.inlineArtifact.locateAction(source.id)}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {located ? (
+        <section
+          aria-label={DOCS_COPY.inlineArtifact.locateAction(located.id)}
+          data-source-located={located.id}
+          className="grid gap-1 rounded-lg border bg-background p-2 text-caption"
+        >
+          <p className="font-medium text-foreground">
+            {DOCS_COPY.inlineArtifact.locateAction(located.id)} · {located.title}
+          </p>
+          {located.detail ? (
+            <p className="break-words text-muted-foreground">{located.detail}</p>
+          ) : null}
+          {located.status ? (
+            <p className="text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.locateStatus(located.status)}
+            </p>
+          ) : null}
+          {located.source ? (
+            <p className="text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.locateSource(located.source)}
+            </p>
+          ) : null}
+          {!located.resolvable ? (
+            <p className="text-muted-foreground">{DOCS_COPY.inlineArtifact.locateMissing}</p>
+          ) : null}
+        </section>
+      ) : null}
+    </div>
+  );
+
+  const renderComments = () => {
+    if (!hasDoc) {
+      return (
+        <p data-artifact-comments data-comments-state="empty" className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.commentsEmpty}
+        </p>
+      );
+    }
+    if (commentsQuery.isLoading) {
+      return (
+        <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.inlineArtifact.commentsLoading}
+        </p>
+      );
+    }
+    if (commentsQuery.isError) {
+      return (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+        >
+          <p className="min-w-0 flex-1 break-words">
+            {`${DOCS_COPY.inlineArtifact.commentsFailed}${errorText(commentsQuery.error)}`}
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            onClick={() => void commentsQuery.refetch()}
+          >
+            {DOCS_COPY.inlineArtifact.retry}
+          </Button>
+        </div>
+      );
+    }
+    if (comments.length === 0) {
+      return (
+        <p data-artifact-comments data-comments-state="empty" className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.commentsEmpty}
+        </p>
+      );
+    }
+    return (
+      <ul data-artifact-comments className="grid gap-1.5">
+        {comments.map((comment) => (
+          <li
+            key={comment.id}
+            data-artifact-comment={comment.id}
+            className="grid gap-0.5 rounded-lg border bg-background p-2 text-caption"
+          >
+            <p className="break-words text-foreground">{comment.content}</p>
+            <p className="text-muted-foreground">
+              {comment.authorId} · {gateTimeLabel(comment.createdAt)}
+            </p>
+          </li>
+        ))}
+      </ul>
+    );
+  };
+
+  const gateBarState = mappedGate && gate ? gateStateFor(mappedGate, gate) : null;
+  const gateRisks =
+    mappedGate === "gate_3"
+      ? (gate?.records.gate_3?.risks ?? gate?.g3Risks ?? [])
+      : [];
+
+  return (
+    <article
+      aria-label={`${ref.kindLabel} ${ref.title}`}
+      data-inline-artifact={ref.key}
+      data-artifact-kind={ref.kind}
+      data-artifact-status={status}
+      className="grid gap-2 rounded-xl border bg-card p-3"
+    >
+      <header className="flex min-w-0 items-start gap-2">
+        <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+          <FileText className="size-3.5" aria-hidden="true" />
+        </span>
+        <div className="grid min-w-0 flex-1 gap-0.5">
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            <Badge variant="outline" className="shrink-0">
+              {ref.kindLabel}
+            </Badge>
+            <h4 data-artifact-title className="min-w-0 break-words text-label font-semibold">
+              {ref.title}
+            </h4>
+          </div>
+          <p className="flex min-w-0 flex-wrap gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
+            <span data-artifact-status-label>
+              {DOCS_COPY.inlineArtifact.statusLine(status)}
+            </span>
+            <span data-artifact-version>
+              {DOCS_COPY.inlineArtifact.versionLine(versionText)}
+            </span>
+            {relatedTitle ? (
+              <span data-artifact-related>
+                {DOCS_COPY.inlineArtifact.relatedLine(relatedTitle)}
+              </span>
+            ) : null}
+          </p>
+          <p
+            data-artifact-source-summary
+            className="break-words text-caption text-muted-foreground"
+          >
+            {DOCS_COPY.inlineArtifact.sourceLine(sourceSummary)}
+          </p>
+        </div>
+      </header>
+
+      <div role="group" aria-label="产物标签页" className="flex flex-wrap gap-1.5">
+        {(
+          [
+            ["body", DOCS_COPY.inlineArtifact.bodyTab],
+            ["diff", DOCS_COPY.inlineArtifact.diffTab],
+            ["sources", DOCS_COPY.inlineArtifact.sourcesTab(sources.length)],
+            ["comments", DOCS_COPY.inlineArtifact.commentsTab],
+          ] as const
+        ).map(([tab, label]) => (
+          <button
+            key={tab}
+            type="button"
+            data-artifact-tab={tab}
+            aria-pressed={activeTab === tab}
+            onClick={() => setActiveTab(tab)}
+            className={tabButtonClass(activeTab === tab)}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {activeTab === "body" ? renderBody() : null}
+      {activeTab === "diff" ? renderDiff() : null}
+      {activeTab === "sources" ? renderSources() : null}
+      {activeTab === "comments" ? renderComments() : null}
+
+      {mappedGate && gate && gateBarState ? (
+        <InlineGateBar
+          gateId={mappedGate}
+          state={gateBarState}
+          record={gate.records[mappedGate]}
+          risks={gateRisks}
+          nextGateTitle={
+            gate.nextGate ? ANALYSIS_GATE_TITLES[gate.nextGate] : DOCS_COPY.inlineArtifact.allGatesPassed
+          }
+          busy={gate.busyGate === mappedGate}
+          error={gate.errors[mappedGate]}
+          onSign={gate.onSign}
+        />
+      ) : null}
+    </article>
+  );
+}
+
+export interface InlineArtifactStreamProps {
+  wsId: string;
+  catalog: import("./model").DocsCatalog | null;
+  catalogLoading: boolean;
+  catalogError: boolean;
+  catalogErrorText: string;
+  onRetryCatalog: () => void;
+  requirements: readonly WorkbenchRequirement[];
+  requirementId: string | null;
+  intent: DocsIntent;
+  message: string;
+  onChanged: () => void;
+}
+
+export function InlineArtifactStream({
+  wsId,
+  catalog,
+  catalogLoading,
+  catalogError,
+  catalogErrorText,
+  onRetryCatalog,
+  requirements,
+  requirementId,
+  intent,
+  message,
+  onChanged,
+}: InlineArtifactStreamProps) {
+  const updateIssue = useUpdateIssue();
+  const [localApprovals, setLocalApprovals] = useState<{
+    approvedGates: AnalysisGateId[];
+    records: Partial<Record<AnalysisGateId, InlineGateRecord>>;
+  }>({ approvedGates: [], records: {} });
+  const [busyGate, setBusyGate] = useState<AnalysisGateId | null>(null);
+  const [gateErrors, setGateErrors] = useState<Record<string, GateSignError>>({});
+
+  const requirement =
+    requirementId === null
+      ? null
+      : (requirements.find(
+          (row) => row.id.toUpperCase() === requirementId.toUpperCase(),
+        ) ?? null);
+  const effectiveRequirement = requirement ?? null;
+  const issueId = effectiveRequirement?.issueId ?? null;
+  const timeline = useQuery({
+    ...issueTimelineOptions(issueId ?? ""),
+    enabled: Boolean(issueId),
+  });
+
+  const timelineComments = useMemo(
+    () => (timeline.data ?? []).filter((entry) => entry.type === "comment"),
+    [timeline.data],
+  );
+
+  const parsedGates = useMemo(
+    () => parseGateComments(timelineComments),
+    [timelineComments],
+  );
+  const g3CatalogRisks = useMemo(
+    () =>
+      buildG3SoftRisks({
+        catalog,
+        requirementId: effectiveRequirement?.id ?? null,
+      }),
+    [catalog, effectiveRequirement?.id],
+  );
+
+  const approvedGates = useMemo(() => {
+    const merged = new Set<string>([...parsedGates.approvedGates, ...localApprovals.approvedGates]);
+    return ANALYSIS_GATE_SEQUENCE.filter((gate) => merged.has(gate));
+  }, [parsedGates.approvedGates, localApprovals.approvedGates]);
+  const nextGate = useMemo(() => nextAnalysisGate(approvedGates), [approvedGates]);
+  const records = useMemo(
+    () => ({ ...localApprovals.records, ...parsedGates.records }),
+    [localApprovals.records, parsedGates.records],
+  );
+  const g3Risks = parsedGates.g3Risks ?? g3CatalogRisks;
+
+  const timelineStatus: InlineGateContext["status"] = !issueId
+    ? "ready"
+    : timeline.isLoading && !timeline.data
+      ? "loading"
+      : timeline.isError
+        ? errorStatus(timeline.error) === 403 || errorStatus(timeline.error) === 401
+          ? "forbidden"
+          : "error"
+        : "ready";
+  const timelineErrorText = timeline.isError ? errorText(timeline.error) : "";
+
+  const gateContext: InlineGateContext | undefined = effectiveRequirement
+    ? {
+        approvedGates,
+        nextGate,
+        records,
+        g3Risks,
+        status: timelineStatus,
+        timelineErrorText,
+        busyGate,
+        errors: gateErrors,
+        onSign: (gateId) => {
+          void signGate(gateId);
+        },
+        onRetryTimeline: () => {
+          void timeline.refetch();
+        },
+      }
+    : undefined;
+
+  const signGate = async (gateId: AnalysisGateId) => {
+    if (!issueId || busyGate) return;
+    if (nextAnalysisGate(approvedGates) !== gateId) return;
+    setBusyGate(gateId);
+    setGateErrors((current) => {
+      if (!(gateId in current)) return current;
+      const next = { ...current };
+      delete next[gateId];
+      return next;
+    });
+    try {
+      const risks =
+        gateId === "gate_3"
+          ? buildG3SoftRisks({
+              catalog,
+              requirementId: effectiveRequirement?.id ?? null,
+            })
+          : [];
+      const note = gateId === "gate_3" && risks.length > 0 ? formatG3RiskNote(risks) : undefined;
+      const result = await submitRequirementGate({
+        issueId,
+        gateId,
+        ...(note ? { note } : {}),
+      });
+      const record: InlineGateRecord = {
+        gateId,
+        approvedAt: new Date().toISOString(),
+        signer: "当前成员",
+        result:
+          gateId === "gate_3" && risks.length > 0
+            ? `记录 ${risks.length} 项风险并通过`
+            : "已通过",
+        ...(gateId === "gate_3" && risks.length > 0 ? { risks } : {}),
+      };
+      setLocalApprovals((current) => {
+        const merged = new Set<string>([
+          ...current.approvedGates,
+          ...result.approvedGates,
+          gateId,
+        ]);
+        const approved = ANALYSIS_GATE_SEQUENCE.filter((gate) => merged.has(gate));
+        return {
+          approvedGates: approved,
+          records: { ...current.records, [gateId]: record },
+        };
+      });
+      try {
+        await updateIssue.mutateAsync({
+          id: issueId,
+          status: gateId as IssueStatus,
+          suppress_run: true,
+        });
+      } catch {
+        // A custom workflow may not carry the seeded gate column; the gate
+        // comment itself is still recorded and drives the lifecycle.
+      }
+      await timeline.refetch();
+      onChanged();
+    } catch (error) {
+      const forbidden = errorStatus(error) === 403 || errorStatus(error) === 401;
+      setGateErrors((current) => ({
+        ...current,
+        [gateId]: {
+          message: forbidden
+            ? DOCS_COPY.inlineArtifact.gateForbidden
+            : `${DOCS_COPY.inlineArtifact.gateFailed}${errorText(error)}`,
+          problems: forbidden ? [] : gateProblemsFromError(error),
+        },
+      }));
+    } finally {
+      setBusyGate(null);
+    }
+  };
+
+  const refs = useMemo(
+    () =>
+      selectInlineArtifacts({
+        catalog,
+        requirementId: effectiveRequirement?.id ?? requirementId,
+        message,
+        intent,
+      }),
+    [catalog, effectiveRequirement?.id, requirementId, message, intent],
+  );
+
+  if (catalogLoading && !catalog) {
+    return (
+      <div
+        data-inline-artifacts
+        data-inline-state="loading"
+        role="status"
+        className="ml-9 flex items-center gap-1.5 rounded-xl border border-dashed px-3 py-2 text-caption text-muted-foreground"
+      >
+        <LoaderCircle
+          className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+          aria-hidden="true"
+        />
+        {DOCS_COPY.inlineArtifact.loading}
+      </div>
+    );
+  }
+  if (catalogError) {
+    return (
+      <div
+        data-inline-artifacts
+        data-inline-state="error"
+        role="alert"
+        className="ml-9 flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-caption text-destructive"
+      >
+        <p className="flex min-w-0 flex-1 items-start gap-1.5">
+          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {`${DOCS_COPY.inlineArtifact.catalogFailed}${catalogErrorText}`}
+          </span>
+        </p>
+        <Button type="button" size="xs" variant="outline" onClick={onRetryCatalog}>
+          {DOCS_COPY.inlineArtifact.retry}
+        </Button>
+      </div>
+    );
+  }
+  if (!catalog) return null;
+
+  const requirementGateCard = effectiveRequirement ? (
+    <section
+      aria-label={DOCS_COPY.inlineArtifact.sessionGateTitle}
+      data-inline-requirement-gate={effectiveRequirement.id}
+      className="grid gap-2 rounded-xl border bg-background p-3"
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-2">
+          <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+            <Sparkles className="size-3.5" aria-hidden="true" />
+          </span>
+          <div className="min-w-0">
+            <p className="text-label font-semibold text-foreground">
+              {DOCS_COPY.inlineArtifact.sessionGateTitle}
+            </p>
+            <p className="break-words text-caption text-muted-foreground">
+              {`${effectiveRequirement.id} ${effectiveRequirement.title}`}
+            </p>
+          </div>
+        </div>
+        <Badge variant="outline" className="shrink-0">
+          {effectiveRequirement.status}
+        </Badge>
+      </div>
+      <p className="text-caption text-muted-foreground">
+        {DOCS_COPY.inlineArtifact.sessionGateHint}
+      </p>
+
+      <ol data-inline-gate-progress className="flex flex-wrap gap-1.5">
+        {ANALYSIS_GATE_SEQUENCE.map((gateId) => {
+          const state =
+            timelineStatus === "ready"
+              ? inlineGateBarState({ approvedGates, gateId })
+              : "locked";
+          return (
+            <li
+              key={gateId}
+              data-inline-gate-step={gateId}
+              data-gate-step-state={state}
+              className={cn(
+                "rounded-md border px-2 py-0.5 text-caption",
+                state === "passed" && "border-primary/30 bg-primary/5 text-foreground",
+                state === "pending" && "border-primary text-foreground",
+                state === "locked" && "border-dashed text-muted-foreground",
+              )}
+            >
+              {`${gateCode(gateId)} ${DOCS_COPY.inlineArtifact.stepStates[state]}`}
+            </li>
+          );
+        })}
+      </ol>
+
+      {timelineStatus === "loading" ? (
+        <p
+          role="status"
+          data-inline-gate-state="loading"
+          className="flex items-center gap-1.5 text-caption text-muted-foreground"
+        >
+          <LoaderCircle
+            className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+            aria-hidden="true"
+          />
+          {DOCS_COPY.inlineArtifact.gateTimelineLoading}
+        </p>
+      ) : null}
+      {timelineStatus === "error" || timelineStatus === "forbidden" ? (
+        <div
+          role="alert"
+          data-inline-gate-state={timelineStatus}
+          className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+        >
+          <p className="flex min-w-0 flex-1 items-start gap-1.5">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">
+              {timelineStatus === "forbidden"
+                ? DOCS_COPY.inlineArtifact.gateTimelineForbidden
+                : DOCS_COPY.inlineArtifact.gateTimelineFailed(timelineErrorText)}
+            </span>
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-inline-gate-retry
+            onClick={() => void timeline.refetch()}
+          >
+            {DOCS_COPY.inlineArtifact.retry}
+          </Button>
+        </div>
+      ) : null}
+
+      {timelineStatus === "ready" ? (
+        <>
+          <InlineGateBar
+            gateId="gate_2"
+            state={gateContext ? gateStateFor("gate_2", gateContext) : "unavailable"}
+            record={records.gate_2}
+            risks={[]}
+            nextGateTitle={nextGate ? ANALYSIS_GATE_TITLES[nextGate] : DOCS_COPY.inlineArtifact.allGatesPassed}
+            busy={busyGate === "gate_2"}
+            error={gateErrors.gate_2}
+            onSign={(gateId) => {
+              void signGate(gateId);
+            }}
+          />
+          {nextGate === null ? (
+            <p data-inline-all-gates-passed className="text-caption text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.allGatesPassed}
+            </p>
+          ) : nextGate !== "gate_2" ? (
+            <p data-inline-gate-hint className="text-caption text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.currentGateHint(ANALYSIS_GATE_TITLES[nextGate])}
+            </p>
+          ) : null}
+          {nextGate && approvedGates.length > 0 ? (
+            <p
+              data-inline-next-step={nextGate}
+              className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-foreground"
+            >
+              {DOCS_COPY.inlineArtifact.nextStep(ANALYSIS_GATE_TITLES[nextGate])}
+            </p>
+          ) : null}
+        </>
+      ) : null}
+    </section>
+  ) : null;
+
+  return (
+    <div
+      aria-label={DOCS_COPY.inlineArtifact.streamLabel}
+      data-inline-artifacts
+      className="ml-9 grid gap-2"
+    >
+      {requirementGateCard}
+      {refs.length === 0 ? (
+        <p
+          data-inline-artifacts-empty
+          className="rounded-xl border border-dashed bg-background px-3 py-2 text-caption text-muted-foreground"
+        >
+          {DOCS_COPY.inlineArtifact.empty}
+        </p>
+      ) : (
+        refs.map((ref) => (
+          <InlineArtifactCard
+            key={ref.key}
+            wsId={wsId}
+            catalog={catalog}
+            ref={ref}
+            requirements={requirements}
+            gate={gateContext}
+          />
+        ))
+      )}
+    </div>
+  );
+}

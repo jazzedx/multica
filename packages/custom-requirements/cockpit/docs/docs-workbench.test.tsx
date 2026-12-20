@@ -6206,3 +6206,545 @@ describe("MULT-162 material scope and usage in workshop and studio", () => {
     expect(container.querySelector("[data-analysis-material-pending-note]")).toBeTruthy();
   });
 });
+
+describe("MULT-184 inline artifacts and inline gate signing", () => {
+  const CURRENT_PRD = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v2",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 超期退货特批申请",
+    "- 优先级：P0",
+    "- 业务规则：新规则：退款金额超限自动拒绝",
+    "- 验收标准：输入 6000 元时按钮置灰",
+    "- GWT-01：Given 客户超期 When 输入 6000 Then 按钮置灰",
+    "",
+  ].join("\n");
+  const OLD_PRD = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v1",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 超期退货特批申请",
+    "- 优先级：P0",
+    "- 业务规则：旧规则：退款需主管审批",
+    "- 验收标准：输入 6000 元时按钮置灰",
+    "",
+  ].join("\n");
+  const UED_BODY =
+    "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：UED\n- 状态/版本说明：v1\n\n## 正文\n\n## 超期退货特批申请\n- 字段：申请金额\n- 交互规则：金额超过 5000 禁用提交\n";
+  const CONTRACT_BODY =
+    "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：契约与决策\n\n## 正文\n\n### 接口\n- POST /api/requirements/refund 创建退款申请\n";
+  const STAGE_BODY =
+    "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：交付与培训\n\n## 正文\n\n交付前需完成回归清单并归档。\n";
+
+  function inlineCatalogRaw() {
+    const base = baseCatalogRaw();
+    return {
+      ...base,
+      stage_docs: [
+        ...base.stage_docs,
+        {
+          doc_id: "doc-contract",
+          doc_title: "REQ-0241 契约与决策",
+          revision: 3,
+          category: "契约与决策",
+          project: "项目一",
+          related_requirements: ["REQ-0241"],
+          version_note: "v3",
+          source_knowledge_ids: ["BIZ-001"],
+        },
+        {
+          doc_id: "doc-stage",
+          doc_title: "REQ-0241 交付说明",
+          revision: 1,
+          category: "交付与培训",
+          project: "项目一",
+          related_requirements: ["REQ-0241"],
+          version_note: "待确认",
+          source_knowledge_ids: [],
+        },
+      ],
+    };
+  }
+
+  function inlineDocs(): Record<string, DocRecord> {
+    const docs = baseDocs();
+    docs["doc-prd"] = {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 2,
+      content: CURRENT_PRD,
+    };
+    docs["doc-ued"] = {
+      id: "doc-ued",
+      title: "REQ-0241 UED",
+      revision: 1,
+      content: UED_BODY,
+    };
+    docs["doc-contract"] = {
+      id: "doc-contract",
+      title: "REQ-0241 契约与决策",
+      revision: 3,
+      content: CONTRACT_BODY,
+    };
+    docs["doc-stage"] = {
+      id: "doc-stage",
+      title: "REQ-0241 交付说明",
+      revision: 1,
+      content: STAGE_BODY,
+    };
+    return docs;
+  }
+
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  async function sendMessage(container: HTMLElement, text: string) {
+    fireEvent.change(composerInput(container), { target: { value: text } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-inline-artifacts]")).toBeTruthy(),
+    );
+  }
+
+  function artifact(container: HTMLElement, key: string): HTMLElement {
+    const found = container.querySelector(
+      `[data-inline-artifact="${key}"]`,
+    ) as HTMLElement | null;
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  }
+
+  it("embeds PRD/UED/contract/stage-doc/knowledge cards with tabs, status, version, summary and inline expansion", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+
+    const prd = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      expect(card?.textContent).toContain("新规则：退款金额超限自动拒绝");
+      return card as HTMLElement;
+    });
+    expect(prd.getAttribute("data-artifact-kind")).toBe("prd");
+    expect(prd.getAttribute("data-artifact-status")).toBe("草稿");
+    expect(prd.textContent).toContain("REQ-0241 PRD");
+    expect(prd.textContent).toContain("状态：草稿");
+    expect(prd.textContent).toContain("版本：v2");
+    expect(prd.textContent).toContain("关联需求：REQ-0241 跨端消息已读同步");
+    expect(prd.textContent).toContain("来源摘要：来源 2 项：BIZ-001、M-001");
+    expect(prd.querySelector("[data-prd-rules]")?.textContent).toContain(
+      "新规则：退款金额超限自动拒绝",
+    );
+    expect(prd.querySelector("[data-prd-gwt]")?.textContent).toContain(
+      "Given 客户超期；When 输入 6000；Then 按钮置灰",
+    );
+    expect(
+      Array.from(prd.querySelectorAll("[data-artifact-tab]")).map((node) => node.textContent),
+    ).toEqual(["正文", "变更", "来源 2", "评论"]);
+
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+    fireEvent.click(prd.querySelector("[data-artifact-expand]") as HTMLElement);
+    expect(prd.querySelector("[data-artifact-fulltext]")?.textContent).toContain(
+      "REQ-001 超期退货特批申请",
+    );
+    expect(prd.querySelector("[data-artifact-expand]")?.textContent).toBe("收起全文");
+    fireEvent.click(prd.querySelector("[data-artifact-expand]") as HTMLElement);
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+
+    fireEvent.click(prd.querySelector('[data-artifact-tab="comments"]') as HTMLElement);
+    expect(prd.querySelector("[data-artifact-comments]")?.textContent).toContain("暂无评论");
+
+    const ued = artifact(container, "doc:doc-ued");
+    expect(ued.getAttribute("data-artifact-kind")).toBe("ued");
+    expect(ued.querySelector("[data-artifact-wireframe]")).toBeNull();
+    fireEvent.click(ued.querySelector("[data-wireframe-toggle]") as HTMLElement);
+    const wireframe = ued.querySelector("[data-artifact-wireframe]") as HTMLElement;
+    expect(wireframe.textContent).toContain("超期退货特批申请");
+    expect(wireframe.textContent).toContain("字段：申请金额");
+    expect(ued.querySelector("[data-wireframe-toggle]")?.textContent).toBe("收起线框");
+
+    const contract = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="doc:doc-contract"]',
+      ) as HTMLElement | null;
+      expect(card?.querySelector("[data-contract-snippet]")?.textContent).toContain(
+        "POST /api/requirements/refund 创建退款申请",
+      );
+      return card as HTMLElement;
+    });
+    expect(contract.getAttribute("data-artifact-kind")).toBe("contract");
+
+    const stage = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="doc:doc-stage"]',
+      ) as HTMLElement | null;
+      expect(card?.textContent).toContain("交付前需完成回归清单并归档");
+      return card as HTMLElement;
+    });
+    expect(stage.getAttribute("data-artifact-kind")).toBe("stage-doc");
+    expect(stage.getAttribute("data-artifact-status")).toBe("待确认");
+
+    const knowledge = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="entry:BIZ-001"]',
+      ) as HTMLElement | null;
+      expect(card?.textContent).toContain("门店补货流程");
+      expect(card?.textContent).toContain("店长提交补货单");
+      return card as HTMLElement;
+    });
+    expect(knowledge.getAttribute("data-artifact-kind")).toBe("knowledge");
+    expect(knowledge.getAttribute("data-artifact-status")).toBe("待确认");
+  });
+
+  it("compares real version content in the 变更 tab and toggles the comparison switch", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    mocks.docVersion = { content: OLD_PRD, revision: 1 };
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const prd = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      expect(card?.textContent).toContain("新规则：退款金额超限自动拒绝");
+      return card as HTMLElement;
+    });
+
+    fireEvent.click(prd.querySelector('[data-artifact-tab="diff"]') as HTMLElement);
+    const toggle = prd.querySelector("[data-compare-toggle]") as HTMLElement;
+    expect(toggle.textContent).toBe("对比 v1");
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const diffView = await waitFor(() => {
+      const found = prd.querySelector("[data-diff-view]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const removed = Array.from(diffView.querySelectorAll('[data-diff-line="removed"]'))
+      .map((node) => node.textContent)
+      .join("\n");
+    const added = Array.from(diffView.querySelectorAll('[data-diff-line="added"]'))
+      .map((node) => node.textContent)
+      .join("\n");
+    expect(removed).toContain("旧规则：退款需主管审批");
+    expect(added).toContain("新规则：退款金额超限自动拒绝");
+    expect(prd.querySelector("[data-diff-summary]")?.textContent).toMatch(/行新增/);
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(prd.querySelector("[data-diff-off]")?.textContent).toContain("已关闭版本对比");
+    expect(prd.querySelector("[data-diff-view]")).toBeNull();
+  });
+
+  it("locates real evidence entries and materials from the 来源 tab", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const prd = await waitFor(() => {
+      const card = container.querySelector(
+        '[data-inline-artifact="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      expect(card?.textContent).toContain("来源摘要：来源 2 项：BIZ-001、M-001");
+      return card as HTMLElement;
+    });
+
+    fireEvent.click(prd.querySelector('[data-artifact-tab="sources"]') as HTMLElement);
+    const biz = prd.querySelector('[data-source-locate="BIZ-001"]') as HTMLElement;
+    expect(biz.textContent).toBe("定位到 BIZ-001");
+    fireEvent.click(biz);
+    const locatedBiz = prd.querySelector('[data-source-located="BIZ-001"]') as HTMLElement;
+    expect(locatedBiz.textContent).toContain("门店补货流程");
+    expect(locatedBiz.textContent).toContain("店长提交补货单");
+    expect(locatedBiz.textContent).toContain("状态：待确认");
+    expect(locatedBiz.textContent).toContain("来源：素材：M-001");
+
+    fireEvent.click(prd.querySelector('[data-source-locate="M-001"]') as HTMLElement);
+    const locatedMaterial = prd.querySelector('[data-source-located="M-001"]') as HTMLElement;
+    expect(locatedMaterial.textContent).toContain("访谈纪要");
+    expect(locatedMaterial.textContent).toContain("M-001 访谈");
+  });
+
+  it("signs G2→G5 only on human click, records G3 soft risks, and restores the state after refresh", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    mocks.timelineComments = [];
+    mocks.persistGateComment = true;
+    const first = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(first.container, "查看 REQ-0241 的产物");
+
+    const gate2 = await waitFor(() => {
+      const found = first.container.querySelector(
+        '[data-inline-gate="gate_2"][data-gate-state="pending"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(mocks.gateRequest).toBeNull();
+    expect(gate2.textContent).toContain("需由人点击签认，AI 不能代签");
+    const requestedGates: string[] = [];
+
+    fireEvent.click(first.container.querySelector('[data-gate-sign="gate_2"]') as HTMLElement);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_2"));
+    requestedGates.push(mocks.gateRequest!.gateId);
+    expect(mocks.gateRequest?.issueId).toBe("issue-REQ-0241");
+    await waitFor(() =>
+      expect(mocks.updateIssue).toHaveBeenCalledWith({
+        id: "issue-REQ-0241",
+        status: "gate_2",
+        suppress_run: true,
+      }),
+    );
+    await waitFor(() =>
+      expect(
+        first.container.querySelector('[data-inline-gate="gate_2"][data-gate-state="passed"]'),
+      ).toBeTruthy(),
+    );
+
+    const g3Button = await waitFor(() => {
+      const button = first.container.querySelector(
+        '[data-gate-sign="gate_3"]',
+      ) as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(g3Button.textContent).toBe("记录 2 项风险并通过 G3");
+    const prdCard = artifact(first.container, "doc:doc-prd");
+    expect(prdCard.textContent).toContain("BIZ-001");
+    expect(prdCard.textContent).toContain("OQ-001");
+    fireEvent.click(g3Button);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_3"));
+    requestedGates.push(mocks.gateRequest!.gateId);
+    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("BIZ-001");
+    expect(mocks.gateRequest?.note).toContain("OQ-001");
+
+    await waitFor(() =>
+      expect(
+        first.container.querySelector(
+          '[data-inline-gate="gate_3"][data-gate-state="passed"]',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(
+      first.container.querySelector('[data-inline-artifact="doc:doc-prd"]')?.getAttribute(
+        "data-artifact-status",
+      ),
+    ).toBe("已定稿");
+    const record = first.container.querySelector(
+      '[data-gate-record="gate_3"]',
+    ) as HTMLElement;
+    expect(record.textContent).toContain("已通过 · 签认人：");
+    expect(record.textContent).toContain("时间：");
+    expect(record.textContent).toContain("处理结果：记录 2 项风险并通过");
+    expect(first.container.querySelector('[data-gate-risks="2"]')?.textContent).toContain(
+      "BIZ-001",
+    );
+    expect(
+      first.container.querySelector('[data-inline-next-step="gate_4"]')?.textContent,
+    ).toContain("AI 自动继续下一步：G4 设计确认准备中（等待人工签认）");
+
+    const g4Button = await waitFor(() => {
+      const button = first.container.querySelector(
+        '[data-gate-sign="gate_4"]',
+      ) as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(g4Button.textContent).toBe("通过 G4");
+    fireEvent.click(g4Button);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_4"));
+    requestedGates.push(mocks.gateRequest!.gateId);
+    await waitFor(() =>
+      expect(
+        first.container.querySelector('[data-inline-next-step="gate_5"]'),
+      ).toBeTruthy(),
+    );
+
+    const g5Button = await waitFor(() => {
+      const button = first.container.querySelector(
+        '[data-gate-sign="gate_5"]',
+      ) as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(g5Button.textContent).toBe("通过 G5");
+    fireEvent.click(g5Button);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_5"));
+    requestedGates.push(mocks.gateRequest!.gateId);
+    expect(requestedGates).toEqual(["gate_2", "gate_3", "gate_4", "gate_5"]);
+    await waitFor(() =>
+      expect(first.container.querySelector("[data-inline-all-gates-passed]")).toBeTruthy(),
+    );
+
+    first.unmount();
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(second.container, "查看 REQ-0241 的产物");
+    await waitFor(() =>
+      expect(
+        second.container.querySelector(
+          '[data-inline-gate="gate_3"][data-gate-state="passed"]',
+        ),
+      ).toBeTruthy(),
+    );
+    expect(second.container.querySelector('[data-gate-risks="2"]')?.textContent).toContain(
+      "OQ-001",
+    );
+    expect(second.container.querySelector("[data-inline-all-gates-passed]")).toBeTruthy();
+  });
+
+  it("shows 409 precheck problems without marking the gate passed and keeps later gates locked", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-16T00:00:00Z",
+      },
+    ];
+    mocks.gateError = Object.assign(new Error("blocked"), {
+      body: {
+        code: "requirement_gate_blocked",
+        problems: ["G3 预检：已确认规则 BR-001 未被 PRD 覆盖"],
+      },
+    });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+
+    const g3Button = await waitFor(() => {
+      const button = container.querySelector(
+        '[data-gate-sign="gate_3"]',
+      ) as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(
+      container.querySelector('[data-inline-gate="gate_4"]')?.getAttribute("data-gate-state"),
+    ).toBe("locked");
+    fireEvent.click(g3Button);
+    const alert = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-gate-error="gate_3"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(alert.textContent).toContain("门禁签认失败：blocked");
+    expect(alert.querySelector("[data-gate-problems]")?.textContent).toContain(
+      "G3 预检：已确认规则 BR-001 未被 PRD 覆盖",
+    );
+    expect(
+      container.querySelector('[data-inline-gate="gate_3"]')?.getAttribute("data-gate-state"),
+    ).toBe("pending");
+    expect(container.querySelector('[data-inline-next-step="gate_4"]')).toBeNull();
+    expect(
+      container.querySelector('[data-inline-next-step="gate_3"]'),
+    ).toBeTruthy();
+    expect(
+      container.querySelector('[data-inline-artifact="doc:doc-prd"]')?.getAttribute(
+        "data-artifact-status",
+      ),
+    ).toBe("草稿");
+  });
+
+  it("shows explicit forbidden, timeline failure and retry states for inline artifacts", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    mocks.timelineComments = [];
+    mocks.timelineError = new Error("时间线不可用");
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+
+    const gateError = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-inline-gate-state="error"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(gateError.textContent).toContain("门禁状态加载失败：时间线不可用");
+    expect(container.querySelector('[data-gate-sign="gate_2"]')).toBeNull();
+
+    mocks.timelineError = null;
+    fireEvent.click(container.querySelector("[data-inline-gate-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-gate-sign="gate_2"]')).toBeTruthy(),
+    );
+
+    cleanup();
+    const defaultGetDoc = mocks.getDoc.getMockImplementation() as (
+      id: string,
+    ) => Promise<DocRecord>;
+    mocks.getDoc.mockImplementation(async (id: string) => {
+      if (id === "doc-prd") {
+        throw Object.assign(new Error("forbidden"), { status: 403 });
+      }
+      return defaultGetDoc(id);
+    });
+    const second = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(second.container, "查看 REQ-0241 的产物");
+    const forbidden = await waitFor(() => {
+      const found = second.container.querySelector(
+        '[data-artifact-state="forbidden"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(forbidden.textContent).toContain("无权限查看该产物");
+
+    mocks.getDoc.mockImplementation(defaultGetDoc);
+    fireEvent.click(forbidden.querySelector("[data-artifact-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(
+        second.container.querySelector(
+          '[data-inline-artifact="doc:doc-prd"] [data-prd-rules]',
+        ),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("shows a retryable catalog failure inside inline cards and recovers after retry", async () => {
+    mocks.catalogRaw = inlineCatalogRaw();
+    mocks.docs = inlineDocs();
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    let failKnowledge = true;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (failKnowledge && path.endsWith("/knowledge-base")) {
+          throw new Error("目录服务不可用");
+        }
+        return requestImpl(path, init);
+      },
+    );
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const state = await waitFor(() => {
+      const found = container.querySelector('[data-inline-state="error"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(state.textContent).toContain("产物目录加载失败：目录服务不可用");
+
+    failKnowledge = false;
+    fireEvent.click(within(state).getByRole("button", { name: "重试" }));
+    await waitFor(() =>
+      expect(container.querySelector('[data-inline-artifact="doc:doc-prd"]')).toBeTruthy(),
+    );
+  });
+});
