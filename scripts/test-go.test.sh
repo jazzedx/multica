@@ -32,8 +32,11 @@ case "${1:-}" in
     printf '%s\n' \
       github.com/multica-ai/multica/server \
       github.com/multica-ai/multica/server/cmd/migrate \
+      github.com/multica-ai/multica/server/internal/migrations \
       github.com/multica-ai/multica/server/internal/daemon \
       github.com/multica-ai/multica/server/internal/handler \
+      github.com/multica-ai/multica/server/internal/integrations/lark \
+      github.com/multica-ai/multica/server/internal/service \
       github.com/multica-ai/multica/server/pkg/agent \
       github.com/multica-ai/multica/server/pkg/agent/internal/testutil
     ;;
@@ -54,10 +57,12 @@ esac
 FAKE
 chmod 755 "$BIN_DIR/go"
 
-regular_call='test -race github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon github.com/multica-ai/multica/server/internal/handler'
-regular_only_call='test -race github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon'
-handler_call='test -race ./internal/handler'
-migration_call='test -race -parallel 2 ./cmd/migrate'
+regular_call='test -race -p 1 github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon github.com/multica-ai/multica/server/internal/handler'
+regular_only_call='test -race -p 1 github.com/multica-ai/multica/server github.com/multica-ai/multica/server/internal/daemon'
+lark_call='test -race -p 1 -parallel 2 ./internal/integrations/lark'
+service_call='test -race -p 1 -parallel 2 -timeout 20m ./internal/service'
+handler_call='test -race -timeout 20m ./internal/handler'
+migration_call='test -race -p 1 -parallel 2 ./internal/migrations ./cmd/migrate'
 agent_call='test -race -p 2 -parallel 2 ./pkg/agent/...'
 
 # $1: case label; $2: expected go calls, one per line. Clears both logs after.
@@ -116,15 +121,21 @@ expect_usage_failure() {
 
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race
 expect_calls "--race" "$regular_call
+$lark_call
+$service_call
 $migration_call
 $agent_call"
 
 # CI runs each group on its own runner: regular leaves out internal/handler.
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only regular
-expect_calls "--only regular" "$regular_only_call"
+expect_calls "--only regular" "$regular_only_call
+$lark_call
+$service_call"
 
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --only regular
-expect_calls "--only regular without race" "${regular_only_call/ -race/}"
+expect_calls "--only regular without race" "${regular_only_call/ -race/}
+${lark_call/ -race/}
+${service_call/ -race/}"
 
 PATH="$BIN_DIR:$PATH" bash "$SCRIPT_DIR/test-go.sh" --race --only handler
 expect_calls "--only handler" "$handler_call"
@@ -158,6 +169,8 @@ if [ "$status" -ne 23 ]; then
   exit 1
 fi
 expect_calls "migration failure stops the suite" "$regular_call
+$lark_call
+$service_call
 $migration_call"
 
 expect_usage_failure "unknown option" --unknown

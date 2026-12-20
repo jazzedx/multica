@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -71,12 +72,19 @@ func TestDaemonStopAgentsProcess(t *testing.T) {
 	for !stopAgentsDaemonReady(ln.Addr().String()) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	backend, err := agent.New("claude", agent.Config{ExecutablePath: filepath.Join(dir, "claude"), Logger: logger})
+	// The test uses a local fake CLI inside the test container. Mark that
+	// subprocess environment explicitly so Claude's root-user safety preflight
+	// does not mistake the test harness for a production daemon running as root.
+	backend, err := agent.New("claude", agent.Config{
+		ExecutablePath: filepath.Join(dir, "claude"),
+		Logger:         logger,
+		Env:            map[string]string{"IS_SANDBOX": "1"},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := backend.Execute(context.Background(), "work", agent.ExecOptions{Cwd: dir}); err != nil {
-		t.Fatal(err)
+		t.Fatalf("execute fake Claude: %v", err)
 	}
 	ready := filepath.Join(dir, stopAgentsAgentReady)
 	for {
@@ -133,7 +141,8 @@ wait
 
 	child := exec.Command(os.Args[0], "-test.run=^TestDaemonStopAgentsProcess$")
 	child.Env = append(os.Environ(), stopAgentsDaemonEnv+"="+dir, stopAgentsServerEnv+"="+api.URL, stopAgentsHomeEnv+"="+home)
-	child.Stderr = os.Stderr
+	var childStderr strings.Builder
+	child.Stderr = &childStderr
 	stdout, err := child.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +157,8 @@ wait
 	}
 	pgid, err := strconv.Atoi(strings.TrimSpace(line))
 	if err != nil || pgid <= 1 {
-		t.Fatalf("Agent process group: %q, %v", line, err)
+		rest, _ := io.ReadAll(stdout)
+		t.Fatalf("Agent process group: %q%q, %v, child stderr: %s", line, rest, err, childStderr.String())
 	}
 	t.Cleanup(func() { _ = syscall.Kill(-pgid, syscall.SIGKILL) })
 	workspacesRoot, err := resolveWorkspacesRootForProfile(stopAgentsProfile, "")

@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -22,13 +23,19 @@ import (
 // isolatedDBTimeout only bounds a hung server. DROP DATABASE waits for a
 // checkpoint that flushes the whole cluster, which on a loaded CI runner can
 // take well past the few seconds it needs on an idle one.
-const isolatedDBTimeout = 2 * time.Minute
+const isolatedDBTimeout = 10 * time.Minute
 
 // staleIsolatedDBAge is far longer than any test binary may run, so a
 // database this old was left behind by a panic or a -timeout kill.
 const staleIsolatedDBAge = 6 * time.Hour
 
 var isolatedDBName = regexp.MustCompile(`^multica_test_([0-9]+)_[0-9a-f]{32}$`)
+
+var isolatedTemplate struct {
+	sync.Mutex
+	connString string
+	name       string
+}
 
 // staleIsolatedDB reports whether name is an isolated test database created
 // more than staleIsolatedDBAge before now. Other names are never stale.
@@ -109,6 +116,10 @@ func OpenIsolatedDB(admin *pgxpool.Pool) (*pgxpool.Pool, func() error, error) {
 	// lets a later run remove what such a run left behind.
 	now := time.Now()
 	sweepStaleIsolatedDBs(ctx, admin, now)
+	templateName, err := isolatedTemplateDatabase(ctx, admin)
+	if err != nil {
+		return nil, nil, err
+	}
 	name := fmt.Sprintf("multica_test_%d_%s", now.Unix(), strings.ReplaceAll(uuid.NewString(), "-", ""))
 	ident := pgx.Identifier{name}.Sanitize()
 	dsn, err := isolatedDatabaseDSN(admin.Config().ConnString(), name)
@@ -119,7 +130,7 @@ func OpenIsolatedDB(admin *pgxpool.Pool) (*pgxpool.Pool, func() error, error) {
 	if err != nil || cfg.ConnConfig.Database != name {
 		return nil, nil, errors.New("refusing to use a non-isolated database")
 	}
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE template0"); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE "+pgx.Identifier{templateName}.Sanitize()); err != nil {
 		return nil, nil, fmt.Errorf("create isolated test database (requires CREATEDB): %w", err)
 	}
 	var pool *pgxpool.Pool
@@ -143,6 +154,37 @@ func OpenIsolatedDB(admin *pgxpool.Pool) (*pgxpool.Pool, func() error, error) {
 		return nil, nil, errors.Join(err, drop())
 	}
 	return pool, drop, nil
+}
+
+// isolatedTemplateDatabase migrates one disposable database per test process.
+// Cloning that schema is much faster than replaying the full migration history
+// for every isolated fixture, and avoids several migrations competing for disk
+// bandwidth on the same Postgres instance.
+func isolatedTemplateDatabase(ctx context.Context, admin *pgxpool.Pool) (string, error) {
+	connString := admin.Config().ConnString()
+	isolatedTemplate.Lock()
+	defer isolatedTemplate.Unlock()
+	if isolatedTemplate.name != "" && isolatedTemplate.connString == connString {
+		return isolatedTemplate.name, nil
+	}
+	now := time.Now()
+	name := fmt.Sprintf("multica_test_%d_%s", now.Unix(), strings.ReplaceAll(uuid.NewString(), "-", ""))
+	ident := pgx.Identifier{name}.Sanitize()
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+ident+" TEMPLATE template0"); err != nil {
+		return "", fmt.Errorf("create isolated migration template: %w", err)
+	}
+	dsn, err := isolatedDatabaseDSN(connString, name)
+	if err != nil {
+		_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+		return "", err
+	}
+	if err := migrateIsolatedDB(dsn); err != nil {
+		_, _ = admin.Exec(context.Background(), "DROP DATABASE IF EXISTS "+ident+" WITH (FORCE)")
+		return "", fmt.Errorf("migrate isolated test template: %w", err)
+	}
+	isolatedTemplate.connString = connString
+	isolatedTemplate.name = name
+	return name, nil
 }
 
 func migrateIsolatedDB(targetDSN string) error {

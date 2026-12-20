@@ -9,8 +9,10 @@ usage() {
   echo "usage: $0 [--race] [--only regular|handler|migrate|agent]" >&2
 }
 
-# The regular group runs ordinary packages, the migrate group runs migration
-# tests with bounded parallelism, and the agent group runs with its own limits.
+# The regular group runs ordinary packages, the migrate group runs all
+# database migration packages with bounded parallelism, and the agent group
+# runs with its own limits. Lark and service run as separate regular commands
+# because their package-level database fixtures need longer test windows.
 # `--only` selects one group for CI, where internal/handler (the slowest
 # package) also gets a group of its own so it can run on a separate runner.
 # The default runs everything for local and release checks, with
@@ -57,23 +59,27 @@ if [ "$only" = all ] || [ "$only" = regular ]; then
   regular_packages=()
   for package in $packages; do
     case "$package" in
-      */cmd/migrate|*/pkg/agent|*/pkg/agent/*) ;;
+      */cmd/migrate|*/internal/migrations|*/pkg/agent|*/pkg/agent/*|*/internal/integrations/lark|*/internal/service) ;;
       */internal/handler) [ "$only" = regular ] || regular_packages+=("$package") ;;
       *) regular_packages+=("$package") ;;
     esac
   done
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" "${regular_packages[@]}"
+  # Keep package processes serial so one fixture cannot hold a lock while
+  # another package waits on it. Leave package-level test timing unchanged.
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 "${regular_packages[@]}"
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 ./internal/integrations/lark
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 -timeout 20m ./internal/service
 fi
 
 if [ "$only" = handler ]; then
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" ./internal/handler
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -timeout 20m ./internal/handler
 fi
 
 if [ "$only" = all ] || [ "$only" = migrate ]; then
-  # Parallel migration fixtures each hold admin and schema pools, and index
-  # cleanup hooks open additional connections. Keep them within the shared
-  # Postgres budget without reducing the explicit concurrent-runner tests.
-  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -parallel 2 ./cmd/migrate
+  # Migration fixtures each hold admin and schema pools, and index cleanup
+  # hooks open additional connections. Run the packages serially while keeping
+  # each package's intentionally concurrent fixtures bounded.
+  "$GUARD_SCRIPT" -- go "${go_test_args[@]}" -p 1 -parallel 2 ./internal/migrations ./cmd/migrate
 fi
 
 if [ "$only" = all ] || [ "$only" = agent ]; then
