@@ -8,6 +8,9 @@ dist
 server/bin
 server/tmp
 
+# Pipeline console state repo is provisioned on the host at deploy time
+/.pipeline-state/
+
 # Git
 .git
 .gitignore
