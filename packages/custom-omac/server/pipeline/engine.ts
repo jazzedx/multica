@@ -581,6 +581,7 @@ export async function gateNode(
 export interface AdvanceAction {
   type:
     | "status_changed"
+    | "status_skipped"
     | "comment"
     | "wakeup"
     | "dispatch"
@@ -640,39 +641,48 @@ async function handleGateVerdict(
     const nextStatus = nextStatusFor(currentStatus);
     let nextIssues = state.issues;
     if (issue && nextStatus && nextStatus !== currentStatus) {
-      await multica.issueStatus(node.issue_id, nextStatus, { noStart });
-      actions.push({
-        type: "status_changed",
-        node_id: node.node_id,
-        issue_id: node.issue_id,
-        detail: `${currentStatus} -> ${nextStatus}`,
-      });
-      nextIssues = {
-        ...state.issues,
-        [node.issue_id]: { ...issue, status: nextStatus },
-      };
-      const targetStation = stationForStatus(nextStatus);
-      const wakeupKey = `${node.node_id}:${nextStatus}`;
-      if (targetStation?.manual_gate && !state.wakeups[wakeupKey]) {
-        const memberId = targetStation.handler.id;
-        await multica.issueWakeupCreate(node.issue_id, {
-          event: ["comment.created"],
-          filterActorType: "member",
-          ...(memberId ? { filterActorId: memberId } : {}),
-          instruction: `人工门禁签认：${targetStation.instructions}`,
-        });
+      try {
+        await multica.issueStatus(node.issue_id, nextStatus, { noStart });
         actions.push({
-          type: "wakeup",
+          type: "status_changed",
           node_id: node.node_id,
           issue_id: node.issue_id,
-          detail: `waiting for member sign-off on ${nextStatus}`,
+          detail: `${currentStatus} -> ${nextStatus}`,
         });
-        state = pipelineStateSchema.parse({
-          ...state,
-          wakeups: {
-            ...state.wakeups,
-            [wakeupKey]: { at: now, issue_id: node.issue_id, status_key: nextStatus },
-          },
+        nextIssues = {
+          ...state.issues,
+          [node.issue_id]: { ...issue, status: nextStatus },
+        };
+        const targetStation = stationForStatus(nextStatus);
+        const wakeupKey = `${node.node_id}:${nextStatus}`;
+        if (targetStation?.manual_gate && !state.wakeups[wakeupKey]) {
+          const memberId = targetStation.handler.id;
+          await multica.issueWakeupCreate(node.issue_id, {
+            event: ["comment.created"],
+            filterActorType: "member",
+            ...(memberId ? { filterActorId: memberId } : {}),
+            instruction: `人工门禁签认：${targetStation.instructions}`,
+          });
+          actions.push({
+            type: "wakeup",
+            node_id: node.node_id,
+            issue_id: node.issue_id,
+            detail: `waiting for member sign-off on ${nextStatus}`,
+          });
+          state = pipelineStateSchema.parse({
+            ...state,
+            wakeups: {
+              ...state.wakeups,
+              [wakeupKey]: { at: now, issue_id: node.issue_id, status_key: nextStatus },
+            },
+          });
+        }
+      } catch (error) {
+        actions.push({
+          type: "status_skipped",
+          node_id: node.node_id,
+          issue_id: node.issue_id,
+          detail: `${currentStatus} -> ${nextStatus}: ${error instanceof Error ? error.message : String(error)}`,
         });
       }
     }

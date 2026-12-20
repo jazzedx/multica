@@ -218,6 +218,25 @@ describe("pipeline engine: gate and advance", () => {
     expect(second.actions.every((action) => action.type === "already_handled")).toBe(true);
   });
 
+  it("keeps the node passed when the project workflow rejects the mapped status", async () => {
+    const { deps, multica, store } = makeDeps();
+    multica.addIssue(makeIssue("root", { identifier: "MULT-1" }));
+    await syncState(deps);
+    await seedNodeEvidence(store, "root");
+    await gateNode(deps, { node: "root", ci: { status: "success" } });
+    multica.issueStatus = async () => {
+      throw new Error(
+        'Invalid request: status "flow_design" is not part of this project\'s workflow "demo"',
+      );
+    };
+
+    const result = await advanceState(deps, { ci: { status: "success" } });
+    expect(result.exitCode).toBe(0);
+    expect(result.state.nodes.root?.status).toBe("passed");
+    expect(result.actions.some((action) => action.type === "status_skipped")).toBe(true);
+    expect(multica.comments.some((comment) => comment.content.includes("门禁通过"))).toBe(true);
+  });
+
   it("registers a member wakeup when entering the manual review gate", async () => {
     const { deps, multica, store } = makeDeps();
     multica.addIssue(makeIssue("root", { identifier: "MULT-1", status: "stage_4" }));
