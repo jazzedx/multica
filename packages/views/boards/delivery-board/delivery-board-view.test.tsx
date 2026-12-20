@@ -25,6 +25,7 @@ const mocks = vi.hoisted(() => ({
   risks: { fail: false, calls: 0 },
   tableProps: [] as Array<Record<string, unknown>>,
   workloadRenders: 0,
+  workloadFetches: { days: 0, range: 0 },
 }));
 
 // Each call builds a fresh options object, exactly like the real
@@ -126,12 +127,34 @@ vi.mock("./delivery-table", () => ({
     return <div>table</div>;
   },
 }));
-vi.mock("./workload/workload-board", () => ({
-  WorkloadBoard: ({ projectsSection }: { projectsSection?: React.ReactNode }) => {
-    mocks.workloadRenders += 1;
-    return <div>{projectsSection}</div>;
-  },
-}));
+vi.mock("./workload/workload-board", async () => {
+  const { useQuery } = await import("@tanstack/react-query");
+  const scope = ["dashboard", "ws", "workload", "u-1", null, "Asia/Shanghai"];
+  // The real board's two reads: the rolling window and the pinned range that
+  // carries the repository sweep.
+  function WorkloadReads() {
+    useQuery({
+      queryKey: [...scope, "days", 7, "2026-12-18"],
+      queryFn: async () => ++mocks.workloadFetches.days,
+    });
+    useQuery({
+      queryKey: [...scope, "range", "2026-12-12", "2026-12-18"],
+      queryFn: async () => ++mocks.workloadFetches.range,
+    });
+    return null;
+  }
+  return {
+    WorkloadBoard: ({ projectsSection }: { projectsSection?: React.ReactNode }) => {
+      mocks.workloadRenders += 1;
+      return (
+        <div>
+          <WorkloadReads />
+          {projectsSection}
+        </div>
+      );
+    },
+  };
+});
 vi.mock("../task-board/task-detail-drawer", () => ({ TaskDetailDrawer: () => null }));
 
 import { DeliveryBoardView } from "./delivery-board-view";
@@ -142,6 +165,8 @@ afterEach(() => {
   mocks.risks.calls = 0;
   mocks.tableProps.length = 0;
   mocks.workloadRenders = 0;
+  mocks.workloadFetches.days = 0;
+  mocks.workloadFetches.range = 0;
 });
 
 /**
@@ -209,6 +234,22 @@ describe("DeliveryBoardView header sync", () => {
       await header!.onRefresh();
     });
     expect(mocks.risks.calls).toBe(2);
+  });
+
+  it("refreshes the workload half of the page without re-running the pinned code range", async () => {
+    let header: BoardHeaderSyncState | null = null;
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeliveryBoardView onHeaderSync={(next) => (header = next)} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(header).not.toBeNull());
+    await waitFor(() => expect(mocks.workloadFetches).toEqual({ days: 1, range: 1 }));
+    await act(async () => {
+      await header!.onRefresh();
+    });
+    expect(mocks.workloadFetches).toEqual({ days: 2, range: 1 });
   });
 
   it("tells the table when the risk list failed instead of passing no risks", async () => {

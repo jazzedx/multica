@@ -30,6 +30,7 @@ import { TaskDetailDrawer } from "../task-board/task-detail-drawer";
 import type { TaskBoardEntry } from "../task-board/task-board-data";
 import { DeliveryTable } from "./delivery-table";
 import { WorkloadBoard } from "./workload/workload-board";
+import { workloadRefreshFilter } from "./workload/queries";
 import {
   DELIVERY_CATEGORY_IDS,
   EMPTY_DELIVERY_FILTERS,
@@ -145,6 +146,9 @@ export function DeliveryBoardView({
         // again would cancel this fetch and send a second request.
         client.refetchQueries({ queryKey: deliveryKeys.all(wsId), type: "active" }),
         client.refetchQueries({ queryKey: collaborationOptions(wsId, 168).queryKey, type: "active" }),
+        // The workload half of the page (KPIs, plot, roster, trend, costs)
+        // has its own queries; the header's "just updated" covers it too.
+        client.refetchQueries(workloadRefreshFilter(wsId)),
       ]);
     } finally {
       setSyncing(false);

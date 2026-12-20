@@ -21,8 +21,26 @@ async function getWorkload(scope: WorkloadScope, window: { days: number } | { fr
   return data;
 }
 
+export const workloadKeys = {
+  all: (wsId: string) => ["dashboard", wsId, "workload"] as const,
+};
+
 function workloadKey({ wsId, viewerId, projectId, timeZone }: WorkloadScope) {
-  return ["dashboard", wsId, "workload", viewerId, projectId, timeZone] as const;
+  return [...workloadKeys.all(wsId), viewerId, projectId, timeZone] as const;
+}
+
+/**
+ * What a board refresh refetches: the rolling-window reads on screen. The
+ * pinned range read is left alone; the refreshed window answers with a new
+ * cutoff, so the board asks for the matching range once instead of re-running
+ * the old window's repository sweep as well.
+ */
+export function workloadRefreshFilter(wsId: string) {
+  return {
+    queryKey: workloadKeys.all(wsId),
+    type: "active" as const,
+    predicate: (query: { queryKey: readonly unknown[] }) => query.queryKey[6] === "days",
+  };
 }
 
 export function dashboardWorkloadOptions(scope: WorkloadScope, days: number, today: string) {
