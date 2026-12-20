@@ -636,6 +636,9 @@ export function FeedbackHubPage() {
         open={createOpen}
         onOpenChange={setCreateOpen}
         workspaceId={wsId}
+        // The dialog stays mounted here, so its draft survives viewing a
+        // similar feedback and is back when "New feedback" is opened again.
+        keepsDraftOnExisting
         onExisting={(ref) => {
           setDetailEditing(false);
           setDetailTab("detail");

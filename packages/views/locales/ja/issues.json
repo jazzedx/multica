@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "検索できません。送信は可能です。",
     "hint": "類似のフィードバック",
-    "open": "既存の項目に追記",
-    "submit": "このまま送信"
+    "open": "View existing",
+    "submit": "このまま送信",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "担当者はメインタスクと同期されます",

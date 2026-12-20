@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "Recherche indisponible. Vous pouvez envoyer votre avis.",
     "hint": "Avis similaires",
-    "open": "Compléter",
-    "submit": "Envoyer quand même"
+    "open": "View existing",
+    "submit": "Envoyer quand même",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "Le responsable suit la tâche principale",

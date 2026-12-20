@@ -32,9 +32,9 @@ import {
 } from "./feedback-attachment-field";
 
 /**
- * 新建反馈, laid out as a form like Ones'「提需求」: a full-width titled
- * dialog, a two-column property row (type, scene) above a full-width rich
- * text body, and a pinned footer that says what is still missing.
+ * The new-feedback dialog, laid out as a form: a full-width titled dialog,
+ * a two-column property row (type, scene) above a full-width rich text
+ * body, and a pinned footer that says what is still missing.
  */
 export function FeedbackCreateDialog({
   open,
@@ -42,10 +42,17 @@ export function FeedbackCreateDialog({
   workspaceId,
   initial,
   onExisting,
+  keepsDraftOnExisting = false,
   onOpenChangeComplete,
 }: {
   open: boolean;
   onExisting: (ref: string) => void;
+  /**
+   * The host keeps this dialog mounted while the existing item is shown, so
+   * viewing a similar feedback can keep the draft for a later reopen. Without
+   * it the draft is lost on close, and the user confirms that first.
+   */
+  keepsDraftOnExisting?: boolean;
   onOpenChange: (open: boolean) => void;
   /** Called when the open or close animation ends (the modal registry unmounts on close). */
   onOpenChangeComplete?: (open: boolean) => void;
@@ -70,6 +77,10 @@ export function FeedbackCreateDialog({
   // before that the disabled button is the only signal.
   const [submitAttempted, setSubmitAttempted] = useState(false);
   const titleRef = useRef<HTMLInputElement>(null);
+  // The similar item whose "View existing" (feedback_matches.open) was
+  // clicked once on a draft that closing would lose; the second click confirms.
+  const [discardArmed, setDiscardArmed] = useState<string | null>(null);
+  const hasDraft = body.trim() !== "" || attachments.length > 0;
   const term = title.trim();
   const debounced = useDebouncedValue(term, 300);
   const checking = open && term.length >= 2 && term === debounced;
@@ -83,17 +94,27 @@ export function FeedbackCreateDialog({
   });
   const matches = checking && !similar.isFetching && !similar.isError ? similar.data ?? [] : [];
 
+  // Type and scene belong to the draft like title and body: a reopen keeps
+  // them, and only a prefill or a successful submit replaces them.
+  const hasInitial = !!initial;
+  const initialType = initial?.type_key;
+  const initialScene = initial?.scene_key;
   useEffect(() => {
     if (!open) return;
-    setTypeKey(initial?.type_key ?? "problem");
-    setSceneKey(initial?.scene_key ?? defaultSceneKey);
+    if (hasInitial) {
+      setTypeKey(initialType ?? "problem");
+      setSceneKey(initialScene ?? defaultSceneKey);
+    } else {
+      setSceneKey((prev) => prev || defaultSceneKey);
+    }
     setSubmitAttempted(false);
-  }, [open, defaultSceneKey, initial?.type_key, initial?.scene_key]);
+  }, [open, defaultSceneKey, hasInitial, initialType, initialScene]);
 
   // Closing the dialog abandons every upload that was never bound to a
   // feedback item. Successful submission clears attachments itself and sets
   // submittedRef first, so bound files are kept.
   const handleOpenChange = (next: boolean) => {
+    setDiscardArmed(null);
     if (!next) {
       if (!submittedRef.current) {
         for (const item of attachmentsRef.current) {
@@ -156,6 +177,8 @@ export function FeedbackCreateDialog({
       handleOpenChange(false);
       setTitle("");
       setBody("");
+      setTypeKey("problem");
+      setSceneKey(defaultSceneKey);
     },
     onError: () => toast.error("提交失败"),
   });
@@ -260,13 +283,35 @@ export function FeedbackCreateDialog({
                     <span className="min-w-0 flex-1 truncate" title={match.title}>{match.title}</span>
                     <FeedbackStatusBadge status={match.status} typeKey={match.type_key} />
                     <Button size="sm" variant="ghost" disabled={createMutation.isPending} onClick={() => {
+                      if (hasDraft && keepsDraftOnExisting) {
+                        // Leave without discarding: the draft and its
+                        // uploads are still here when the dialog reopens.
+                        setDiscardArmed(null);
+                        // An upload still in flight finishes after its field
+                        // unmounts and is discarded there; drop its row too.
+                        setAttachments((prev) => prev.filter((item) => item.status !== "uploading"));
+                        onOpenChange(false);
+                        onExisting(match.display_id);
+                        return;
+                      }
+                      if (hasDraft && discardArmed !== match.display_id) {
+                        setDiscardArmed(match.display_id);
+                        return;
+                      }
                       handleOpenChange(false);
                       onExisting(match.display_id);
                     }}>
-                      {t(($) => $.feedback_matches.open)}
+                      {discardArmed === match.display_id
+                        ? t(($) => $.feedback_matches.discard_and_open)
+                        : t(($) => $.feedback_matches.open)}
                     </Button>
                   </div>
                 ))}
+                {discardArmed ? (
+                  <p role="alert" className="text-caption text-destructive">
+                    {t(($) => $.feedback_matches.discard_hint)}
+                  </p>
+                ) : null}
               </div>
             )}
           </div>

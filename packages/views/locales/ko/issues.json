@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "검색할 수 없습니다. 제출은 가능합니다.",
     "hint": "비슷한 피드백",
-    "open": "기존 항목에 추가",
-    "submit": "그대로 제출"
+    "open": "View existing",
+    "submit": "그대로 제출",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "담당자는 기본 작업과 동기화됩니다",

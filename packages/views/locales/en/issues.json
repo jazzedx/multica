@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "Couldn’t check for similar feedback. You can still submit.",
     "hint": "Similar feedback",
-    "open": "Add to existing",
-    "submit": "Submit anyway"
+    "open": "View existing",
+    "submit": "Submit anyway",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "Assignee follows the primary task",

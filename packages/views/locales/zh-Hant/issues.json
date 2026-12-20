@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "暫時無法查找相似回饋，仍可提交。",
     "hint": "已有相似回饋",
-    "open": "併入已有",
-    "submit": "仍要提交"
+    "open": "View existing",
+    "submit": "仍要提交",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "處理人隨主任務同步",

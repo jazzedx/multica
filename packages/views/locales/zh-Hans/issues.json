@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "暂时无法查找相似反馈，仍可提交。",
     "hint": "已有相似反馈",
-    "open": "并入已有",
-    "submit": "仍要提交"
+    "open": "查看已有",
+    "submit": "仍要提交",
+    "discard_and_open": "放弃草稿并查看",
+    "discard_hint": "查看已有反馈会关闭此窗口，已填写的说明和已上传的附件将被丢弃。"
   },
   "feedback_links": {
     "sync_hint": "处理人随主任务同步",

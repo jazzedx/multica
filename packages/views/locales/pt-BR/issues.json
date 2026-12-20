@@ -93,8 +93,10 @@
   "feedback_matches": {
     "failed": "Busca indisponível. Você ainda pode enviar.",
     "hint": "Comentários semelhantes",
-    "open": "Adicionar ao existente",
-    "submit": "Enviar mesmo assim"
+    "open": "View existing",
+    "submit": "Enviar mesmo assim",
+    "discard_and_open": "Discard draft and view",
+    "discard_hint": "Viewing the existing feedback closes this dialog and discards the description and attachments you added."
   },
   "feedback_links": {
     "sync_hint": "O responsável acompanha a tarefa principal",
