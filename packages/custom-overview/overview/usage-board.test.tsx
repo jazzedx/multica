@@ -1,0 +1,117 @@
+// @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { cleanup, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@multica/core/i18n/react";
+import { NavigationProvider } from "@multica/views/navigation";
+import { UsageBoard } from "./usage-board";
+
+const ISSUE_ON_PAGE_TWO = "9f6c1a2e-0000-4000-8000-000000000021";
+
+const apiMock = vi.hoisted(() => ({
+  listIssues: vi.fn(),
+  getIssue: vi.fn(),
+}));
+
+vi.mock("@multica/core/api", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/api")>();
+  // Every other endpoint the board reads answers empty.
+  const api = new Proxy(apiMock as Record<string, unknown>, {
+    get: (target, key: string) =>
+      key in target ? target[key] : () => Promise.resolve([]),
+  });
+  return { ...actual, api };
+});
+vi.mock("@multica/core/paths", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/paths")>();
+  return { ...actual, useWorkspacePaths: () => actual.paths.workspace("acme") };
+});
+vi.mock("@multica/core/auth", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@multica/core/auth")>();
+  const state = { user: { id: "viewer-1", timezone: "UTC" } };
+  return {
+    ...actual,
+    useAuthStore: (select: (s: typeof state) => unknown) => select(state),
+  };
+});
+
+const localeDir = join(dirname(fileURLToPath(import.meta.url)), "../../views/locales/en");
+const resources = {
+  en: Object.fromEntries(
+    readdirSync(localeDir)
+      .filter((name) => name.endsWith(".json"))
+      .map((name) => [name.slice(0, -5), JSON.parse(readFileSync(join(localeDir, name), "utf8"))]),
+  ),
+};
+
+beforeAll(() => {
+  globalThis.ResizeObserver ??= class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+});
+
+afterEach(() => {
+  cleanup();
+  vi.clearAllMocks();
+});
+
+function issue(n: number, id = `issue-${n}`) {
+  return { id, identifier: `ACME-${n}`, title: `Task ${n}`, project_id: "p1", status: "todo" };
+}
+
+function renderBoard(search: string) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return render(
+    <QueryClientProvider client={client}>
+      <I18nProvider locale="en" resources={resources}>
+        <NavigationProvider
+          value={{
+            push: vi.fn(),
+            replace: vi.fn(),
+            back: vi.fn(),
+            getShareableUrl: (path) => path,
+            pathname: "/acme/overview",
+            searchParams: new URLSearchParams(search),
+            hash: "",
+          }}
+        >
+          <UsageBoard wsId="ws-1" agents={[]} squads={[]} />
+        </NavigationProvider>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+
+describe("usage board task level", () => {
+  it("resolves a linked task that is not on the first issue page", async () => {
+    // Page 0 holds the first 20 issues; the linked one is on page 1.
+    apiMock.listIssues.mockResolvedValue({
+      issues: Array.from({ length: 20 }, (_, i) => issue(i + 1)),
+      total: 25,
+    });
+    apiMock.getIssue.mockResolvedValue(issue(21, ISSUE_ON_PAGE_TWO));
+
+    renderBoard(`usage_project=p1&usage_issue=${ISSUE_ON_PAGE_TWO}`);
+
+    expect(await screen.findByText("ACME-21")).toBeTruthy();
+    const link = await screen.findByRole("link", { name: /Open task/ });
+    expect(link.getAttribute("href")).toBe("/acme/issues/ACME-21");
+    expect(apiMock.getIssue).toHaveBeenCalledWith(ISSUE_ON_PAGE_TWO);
+    expect(screen.queryByText(ISSUE_ON_PAGE_TWO.slice(0, 8))).toBeNull();
+  });
+
+  it("shows a task label instead of a raw id while the task is unknown", async () => {
+    apiMock.listIssues.mockResolvedValue({ issues: [], total: 0 });
+    apiMock.getIssue.mockReturnValue(new Promise(() => {}));
+
+    renderBoard(`usage_project=p1&usage_issue=${ISSUE_ON_PAGE_TWO}`);
+
+    expect(await screen.findByText("Task")).toBeTruthy();
+    expect(screen.queryByText(ISSUE_ON_PAGE_TWO.slice(0, 8))).toBeNull();
+  });
+});

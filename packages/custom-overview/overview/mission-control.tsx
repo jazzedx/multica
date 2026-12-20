@@ -34,6 +34,7 @@ import { buildWorkspaceOverview } from "./model";
 import { buildMissionOverview, type Mission, type MissionNode } from "./mission-model";
 import { CollaborationNetwork } from "./collaboration-network";
 import { issueOwner, useOwnerNames } from "./owner";
+import { MISSION_SEARCH, useSearchState } from "./search-state";
 
 interface MissionControlProps {
   issues: Issue[];
@@ -225,7 +226,10 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
   const { t } = useT("overview");
   const paths = useWorkspacePaths();
   const [cards, setCards] = useState(false);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // The selected mission is in the URL so reload and links keep it.
+  const search = useSearchState();
+  const selectedId = search.params.get(MISSION_SEARCH);
+  const setSelectedId = (id: string | null) => search.update({ [MISSION_SEARCH]: id }, "replace");
   const [agentFilter, setAgentFilter] = useState<string | null>(null);
   const model = useMemo(() => buildMissionOverview(issues), [issues]);
   const active = model.missionById.get(selectedId ?? "") ?? model.missions[0];

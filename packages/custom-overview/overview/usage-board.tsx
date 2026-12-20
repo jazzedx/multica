@@ -13,6 +13,7 @@ import { useT } from "@multica/views/i18n";
 import { BoardSelect } from "@multica/views/common/board-select";
 import { UsagePlot, formatUsageCost } from "./visual/usage-plot";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
+import { issueDetailOptions } from "@multica/core/issues/queries";
 import { AppLink } from "@multica/views/navigation";
 import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import {
@@ -69,6 +70,14 @@ import {
   type UsageTableSortKey,
 } from "./usage-model";
 import {
+  readUsageLocation,
+  usageBreakdownSearch,
+  usageDaysSearch,
+  usageLevelSearch,
+  useSearchState,
+  USAGE_RANGES,
+} from "./search-state";
+import {
   dailyRunTimeTrend,
   foldRunTimesByRole,
   formatDuration,
@@ -81,7 +90,6 @@ import {
   type RunTimeSummary,
 } from "./time-model";
 
-const RANGES = [7, 30, 90] as const;
 /** Cross-task comparison is opt-in, so only a bounded sibling fan-out is paid. */
 const STAGE_CROSS_TASK_LIMIT = 6;
 
@@ -117,7 +125,7 @@ export function UsageRangeControl({ allTime, days, onDays }: {
       label={t(($) => $.usage_range)}
       aria-label={t(($) => $.usage_range)}
       value={String(days)}
-      options={RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
+      options={USAGE_RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
       onChange={(next) => onDays(Number(next))}
     />
   );
@@ -1011,10 +1019,19 @@ export function UsageBoard({ wsId, agents, squads }: {
   const paths = useWorkspacePaths();
   const day = useBoardDay();
   const { timeZone } = day.calendar;
-  const [issuePage, setIssuePage] = useState(0);
-  const [days, setDays] = useState<number>(30);
-  const [state, setState] = useState<UsageState>({ projectId: null, issueId: null, showRoles: false });
-  const [breakdown, setBreakdown] = useState<"project" | "agent">("agent");
+  // The drill-down lives in the URL: each step is a history entry, so Back
+  // goes up one level, and reload or a shared link lands on the same view.
+  const search = useSearchState();
+  const location = readUsageLocation(search.params);
+  const { days, breakdown } = location;
+  const state: UsageState = { projectId: location.projectId, issueId: location.issueId, showRoles: location.showRoles };
+  const setState = (next: UsageState) => search.update(usageLevelSearch(next), "push");
+  const setDays = (next: number) => search.update(usageDaysSearch(next), "replace");
+  const setBreakdown = (next: "project" | "agent") => search.update(usageBreakdownSearch(next), "replace");
+  // The issue page belongs to the project it was picked in.
+  const [issuePaging, setIssuePaging] = useState<{ projectId: string | null; page: number }>({ projectId: null, page: 0 });
+  const issuePage = issuePaging.projectId === state.projectId ? issuePaging.page : 0;
+  const setIssuePage = (page: number) => setIssuePaging({ projectId: state.projectId, page });
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [stageScope, setStageScope] = useState<"runs" | "cross">("runs");
 
@@ -1047,7 +1064,15 @@ export function UsageBoard({ wsId, agents, squads }: {
   const agentLabels = useAgentLabels();
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const projectName = projects.find((project) => project.id === state.projectId)?.title ?? "";
-  const selectedIssue = projectIssues.find((issue) => issue.id === state.issueId) ?? null;
+  // The issue page is local state, so after a reload or from a shared link
+  // the selected issue may not be on the loaded page; read it by id then.
+  const pageIssue = projectIssues.find((issue) => issue.id === state.issueId) ?? null;
+  const issueDetailQuery = useQuery({
+    ...issueDetailOptions(wsId, state.issueId ?? ""),
+    enabled: !!wsId && !!state.issueId && !pageIssue,
+  });
+  const selectedIssue = pageIssue ?? (issueDetailQuery.data?.id === state.issueId ? issueDetailQuery.data : null);
+  const issueCrumb = selectedIssue?.identifier || t(($) => $.usage_task_crumb);
   const runTasks = useMemo(
     () => (issueRunsQuery.data ?? []) as AgentTask[],
     [issueRunsQuery.data],
@@ -1165,7 +1190,7 @@ export function UsageBoard({ wsId, agents, squads }: {
     setSelectedRunId(null);
     setStageScope("runs");
   };
-  const goGlobal = () => { setIssuePage(0); resetStageDrill(); setState({ projectId: null, issueId: null, showRoles: false }); };
+  const goGlobal = () => { resetStageDrill(); setState({ projectId: null, issueId: null, showRoles: false }); };
   const goProject = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: null, showRoles: false }); };
   const goTask = () => { resetStageDrill(); setState({ projectId: state.projectId, issueId: state.issueId, showRoles: false }); };
 
@@ -1192,10 +1217,10 @@ export function UsageBoard({ wsId, agents, squads }: {
           {crumbSep}
           {state.showRoles ? (
             <button type="button" onClick={goTask} className={crumbLink}>
-              {selectedIssue?.identifier ?? state.issueId.slice(0, 8)}
+              {issueCrumb}
             </button>
           ) : (
-            <span className={crumbHere} aria-current="page">{selectedIssue?.identifier ?? state.issueId.slice(0, 8)}</span>
+            <span className={crumbHere} aria-current="page">{issueCrumb}</span>
           )}
         </>
       )}
@@ -1228,7 +1253,13 @@ export function UsageBoard({ wsId, agents, squads }: {
             <Button variant="outline" size="sm" onClick={() => { for (const query of required) if (query.isError) void query.refetch(); }}>
               {t(($) => $.retry)}
             </Button>
-            {byProject && <Button variant="ghost" size="sm" onClick={() => { goGlobal(); setBreakdown("agent"); }}>
+            {byProject && <Button variant="ghost" size="sm" onClick={() => {
+              resetStageDrill();
+              search.update({
+                ...usageLevelSearch({ projectId: null, issueId: null, showRoles: false }),
+                ...usageBreakdownSearch("agent"),
+              }, "replace");
+            }}>
               {t(($) => $.usage_by_agent)}
             </Button>}
           </CardContent>

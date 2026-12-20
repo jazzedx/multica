@@ -26,6 +26,7 @@ import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
 import { UsagePlot } from "./visual/usage-plot";
 import { issueOwner, useOwnerNames } from "./owner";
+import { MISSION_SEARCH } from "./search-state";
 import { agentLabel, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
@@ -193,6 +194,9 @@ export function OverviewDashboard({
   const usageReady =
     !usageRequests.some((query) => query.isError || query.isLoading) && !!usageQuery.data?.length;
 
+  // A mission row opens that mission on the mission board.
+  const missionHref = (id: string) =>
+    `${paths.overview()}?${new URLSearchParams({ board: "missions", [MISSION_SEARCH]: id })}`;
   const assigneeOf = (issue: Issue) => issueOwner(issue, ownerNames, {
     unassigned: t(($) => $.unassigned),
     member: t(($) => $.member),
@@ -314,7 +318,7 @@ export function OverviewDashboard({
             <ul className="space-y-2.5">
               {missions.map((mission) => (
                 <li key={mission.root.id}>
-                  <AppLink href={paths.issueDetail(issueRouteRef(mission.root))} className="group block">
+                  <AppLink href={missionHref(mission.root.id)} className="group block">
                     <span className="flex items-baseline justify-between gap-3">
                       <span className="min-w-0 truncate text-label group-hover:text-info">{mission.root.title}</span>
                       <span className="shrink-0 text-caption tabular-nums text-muted-foreground">{mission.completion}%</span>

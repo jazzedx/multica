@@ -1,4 +1,5 @@
 {
+  "usage_task_crumb": "Task",
   "wl_project_scope": "Workload scope",
   "wl_project_scope_aria": "Project scope of the workload figures (does not filter the project list below)",
   "wl_compare_task_both": "兩個區間都有",

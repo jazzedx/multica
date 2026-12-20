@@ -24,6 +24,7 @@ import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
 import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
 import { scopeSearch } from "./board-search";
+import { boardSearchToDrop } from "./search-state";
 import { buildWorkspaceOverview } from "./model";
 import { CollaborationBoard } from "./collaboration-board";
 import { MissionControl } from "./mission-control";
@@ -62,6 +63,7 @@ export function OverviewPage() {
     if (!navigation) return;
     const params = new URLSearchParams(navigation.searchParams);
     if (next !== "squads") params.delete("squad");
+    for (const key of boardSearchToDrop(next)) params.delete(key);
     if (next === "overview") params.delete("board");
     else params.set("board", next);
     const query = params.toString();
