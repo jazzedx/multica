@@ -600,6 +600,11 @@ func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedSer
 	result, e := h.collectServerSample(r.Context(), s)
 	if e != nil {
 		if errors.Is(e, errServerBusy) {
+			if stored, ok := storedSampleWhileBusy(s.sample, time.Now()); ok {
+				serverAudit(r, s, "sample", "busy_cached")
+				writeJSON(w, 200, stored)
+				return
+			}
 			serverFailure(w, e, false)
 		} else if errors.Is(e, pgx.ErrNoRows) {
 			writeError(w, 409, "server changed")
@@ -611,6 +616,21 @@ func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedSer
 	serverAudit(r, s, "sample", result.Status)
 	writeJSON(w, 200, result)
 }
+
+// storedSampleWhileBusy answers a sample request with the stored sample when
+// every connection slot is taken, rather than failing a page that only reads.
+// A reading older than the serving window is reported as stale.
+func storedSampleWhileBusy(stored *serverconn.Sample, now time.Time) (serverconn.Sample, bool) {
+	if stored == nil {
+		return serverconn.Sample{}, false
+	}
+	out := *stored
+	if now.Sub(out.SampledAt) >= serverSampleTTL && (out.Status == "available" || out.Status == "partial") {
+		out.Status = "stale"
+	}
+	return out, true
+}
+
 func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serverconn.Sample, error) {
 	result := serverconn.EmptySample(s.Target)
 	if monitor, secret, e := h.samplingConnection(s); e != nil {
