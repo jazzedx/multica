@@ -57,6 +57,11 @@ export function projectRequirements(
 }
 
 const DEV_STATUS_KEYS = new Set([
+  // Unified v1.1 pipeline: from 开发中 through 待发布.
+  "in_progress",
+  "code_review",
+  "biz_audit",
+  "ready_to_release",
   // Unified eight-stage pipeline: from 开发/单元测试 through 人工审核.
   "stage_3",
   "stage_4",
@@ -76,6 +81,7 @@ const DEV_STATUS_KEYS = new Set([
 ]);
 
 const ANALYSIS_STATUS_KEYS = new Set([
+  "design_spec",
   "stage_2",
   "station_2",
   "gate_2",
@@ -120,6 +126,7 @@ export function requirementLifecycleState(
   if (statusKey === "archived" || RETRO_DONE_STATUS_KEYS.has(statusKey)) return "retro_done";
   if (RELEASED_STATUS_KEYS.has(statusKey) || RELEASED_NAME.test(status)) return "released";
   if (requirement.requirementType === "轻量") return "in_dev";
+  if (statusKey === "ready") return "ready_for_dev";
   if (DEV_STATUS_KEYS.has(statusKey)) return "in_dev";
   if (ANALYSIS_STATUS_KEYS.has(statusKey)) return "analyzing";
   if (CANDIDATE_STATUS_KEYS.has(statusKey)) return "candidate";

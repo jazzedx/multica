@@ -165,9 +165,17 @@ const DEV_STATUS_KEYS = new Set([
   "gate_9",
 ]);
 
+/** Unified v1.1 pipeline columns: their progress is the status key itself, not the old G-gates. */
+const V11_ANALYSIS_STATUS_KEYS = new Set(["design_spec"]);
+const V11_READY_STATUS_KEYS = new Set(["ready"]);
+const V11_DEV_STATUS_KEYS = new Set(["in_progress", "code_review", "biz_audit", "ready_to_release"]);
+
 /** Whether a standard requirement in this column needs gate/artifact evidence from its timeline. */
 export function statusNeedsGateEvidence(statusKey: string | null | undefined): boolean {
   const key = statusKey?.trim() ?? "";
+  if (V11_ANALYSIS_STATUS_KEYS.has(key) || V11_READY_STATUS_KEYS.has(key) || V11_DEV_STATUS_KEYS.has(key)) {
+    return false;
+  }
   return ANALYSIS_STATUS_KEYS.has(key) || DEV_STATUS_KEYS.has(key);
 }
 
@@ -306,7 +314,13 @@ export function requirementLifecycle(input: RequirementLifecycleInput): Requirem
     const artifactsComplete = analysisArtifactsComplete(input.artifacts);
     const inDevColumn = DEV_STATUS_KEYS.has(statusKey);
 
-    if (hasGateEvidence && !gate5Approved) {
+    if (V11_DEV_STATUS_KEYS.has(statusKey)) {
+      state = "in_dev";
+    } else if (V11_READY_STATUS_KEYS.has(statusKey)) {
+      state = "ready_for_dev";
+    } else if (V11_ANALYSIS_STATUS_KEYS.has(statusKey)) {
+      state = "analyzing";
+    } else if (hasGateEvidence && !gate5Approved) {
       // A dragged status column is not a legitimate release: only evidence
       // recorded on the requirement moves it past analysis.
       state = "analyzing";

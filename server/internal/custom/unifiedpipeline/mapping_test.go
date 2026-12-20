@@ -8,20 +8,29 @@ import "testing"
 // here.
 func TestLegacyStatusMappingIsLocked(t *testing.T) {
 	want := map[string]string{
-		// Previous unified 22-column pipeline folded into eight stages.
-		"station_1": "stage_1", "gate_1": "stage_1",
-		"station_2": "stage_1", "gate_2": "stage_1",
-		"station_3": "stage_1", "gate_3": "stage_1",
-		"station_4": "stage_1", "gate_4": "stage_1",
-		"station_5": "stage_2", "gate_5": "stage_2",
-		"station_6": "stage_1", "gate_6": "stage_1",
-		"station_7": "stage_3", "gate_7": "stage_3",
-		"station_8": "stage_4", "gate_8": "stage_4",
-		"station_9": "stage_7", "gate_9": "stage_7",
-		"released":        "stage_7",
-		"archive_summary": "stage_5",
-		"archive_confirm": "stage_6",
-		"archived":        "stage_8",
+		// Previous unified 22-column pipeline folded into the proposal columns.
+		"station_1": "backlog", "gate_1": "backlog",
+		"station_2": "backlog", "gate_2": "backlog",
+		"station_3": "design_spec", "gate_3": "design_spec",
+		"station_4": "design_spec", "gate_4": "design_spec",
+		"station_5": "design_spec", "gate_5": "design_spec",
+		"station_6": "backlog", "gate_6": "backlog",
+		"station_7": "in_progress", "gate_7": "code_review",
+		"station_8": "code_review", "gate_8": "biz_audit",
+		"station_9": "ready_to_release", "gate_9": "ready_to_release",
+		"released":        "released",
+		"archive_summary": "released",
+		"archive_confirm": "released",
+		"archived":        "released",
+		// Previous eight-stage unified keys.
+		"stage_1": "backlog",
+		"stage_2": "design_spec",
+		"stage_3": "in_progress",
+		"stage_4": "code_review",
+		"stage_5": "code_review",
+		"stage_6": "biz_audit",
+		"stage_7": "ready_to_release",
+		"stage_8": "released",
 	}
 
 	if len(legacyStatusToUnified) != len(want) {
@@ -48,9 +57,16 @@ func TestPlanStatusUpgradeRewritesOldUnifiedKeysOnly(t *testing.T) {
 	updates := planStatusUpgrade([]migrationIssue{
 		{ID: newUUID(), Status: "archive_summary"},
 		{ID: newUUID(), Status: "stage_3"},
+		{ID: newUUID(), Status: "released"},
 		{ID: newUUID(), Status: "todo"},
 	})
-	if len(updates) != 1 || updates[0].Status.String != "stage_5" || !updates[0].Status.Valid {
-		t.Fatalf("planStatusUpgrade = %+v, want one stage_5 write", updates)
+	if len(updates) != 2 {
+		t.Fatalf("planStatusUpgrade = %+v, want two writes", updates)
+	}
+	if updates[0].Status.String != "released" || !updates[0].Status.Valid {
+		t.Fatalf("first write = %+v, want released", updates[0])
+	}
+	if updates[1].Status.String != "in_progress" || !updates[1].Status.Valid {
+		t.Fatalf("second write = %+v, want in_progress", updates[1])
 	}
 }

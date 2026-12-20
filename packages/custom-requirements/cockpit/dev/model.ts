@@ -80,6 +80,11 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
   const state = requirementLifecycleState(requirement);
   if (state === "released" || state === "retro_done" || state === "terminated") return null;
   const statusKey = requirement.statusKey?.trim() ?? "";
+  // Unified v1.1 pipeline has one person gate: 业务审核 (biz_audit).
+  if (statusKey === "biz_audit") return "biz_audit_review";
+  if (statusKey === "design_spec" || statusKey === "ready" || statusKey === "in_progress" || statusKey === "code_review" || statusKey === "ready_to_release") {
+    return null;
+  }
   // Unified eight-stage pipeline has one person gate: 人工审核 (stage_6).
   if (statusKey.startsWith("stage_")) {
     if (statusKey === "stage_5" || statusKey === "stage_6") return "stage_6_review";
@@ -111,6 +116,7 @@ export function pendingDevGateFor(requirement: WorkbenchRequirement): DevGateId 
 }
 
 export function devGateTitle(gateId: DevGateId | string): string {
+  if (gateId === "biz_audit_review") return "业务审核";
   if (gateId === "stage_6_review") return "人工审核";
   return DEV_GATE_TITLES[gateId as DevGateId];
 }
