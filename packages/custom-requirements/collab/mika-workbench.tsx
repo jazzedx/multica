@@ -2,7 +2,7 @@
 
 import { useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { AlertCircle, Bot, Check, FileText, Info, Loader2, Send, ShieldCheck, X } from "@multica/ui/icons";
+import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, FileText, Info, Loader2, Send, ShieldCheck, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
@@ -38,7 +38,10 @@ import {
   type StageViewState,
 } from "./stage-view";
 import {
+  chatProductFeed,
   groupProductsByTask,
+  productCardHasFullText,
+  productCardSummary,
   productsOfStage,
   type ProductKind,
   type StageProduct,
@@ -524,6 +527,128 @@ function NextStepBar({ guide, onAction }: { guide: NextStepGuide; onAction: (kin
   );
 }
 
+function ChatProductDocText({ wsId, docId }: { wsId: string; docId: string }) {
+  const copy = COLLAB_COPY.stage.productCard;
+  const doc = useQuery({
+    ...docDetailOptions(wsId, docId),
+    enabled: Boolean(docId),
+  });
+  const error = doc.error ? (doc.error instanceof Error ? doc.error.message : String(doc.error)) : null;
+  if (doc.isLoading) {
+    return (
+      <p className="flex items-center gap-2 text-label text-muted-foreground" role="status">
+        <Loader2 className="size-4 animate-spin motion-reduce:animate-none" />
+        {copy.docLoading}
+      </p>
+    );
+  }
+  if (error) {
+    return (
+      <p role="alert" className="break-words text-label text-destructive">
+        {copy.docFailed}
+        {error}
+      </p>
+    );
+  }
+  return (
+    <pre className="max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background px-2.5 py-2 font-sans text-caption text-foreground">
+      {doc.data?.content ?? ""}
+    </pre>
+  );
+}
+
+function ChatProductCard({
+  product,
+  wsId,
+  onPreview,
+}: {
+  product: StageProduct;
+  wsId: string;
+  onPreview: (product: StageProduct) => void;
+}) {
+  const copy = COLLAB_COPY.stage;
+  const card = copy.productCard;
+  const [expanded, setExpanded] = useState(false);
+  const description = (product.description ?? "").trim();
+  const summary = productCardSummary(product);
+  const foldable = productCardHasFullText(product);
+  const isAttachment =
+    product.kind === "attachment" ||
+    product.kind === "image" ||
+    product.kind === "code" ||
+    product.kind === "test_report" ||
+    product.kind === "other";
+  return (
+    <article
+      aria-label={card.regionLabel(product.title)}
+      className="flex w-full min-w-0 max-w-full flex-col gap-2 rounded-xl border border-border bg-card px-3 py-2.5 text-left shadow-sm"
+    >
+      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 rounded-md bg-primary/10 px-1.5 py-0.5 text-caption font-medium text-primary">
+          <FileText className="size-3 shrink-0" aria-hidden="true" />
+          {kindLabel(product.kind)}
+        </span>
+        {product.meta && summary !== product.meta.trim() ? (
+          <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">{product.meta}</span>
+        ) : null}
+        <span className="rounded-md border border-border px-1.5 py-0.5 text-caption text-muted-foreground">
+          {copy.sourceLabels[product.source]}
+        </span>
+      </div>
+      <h3 className="break-words font-heading text-title-sm font-semibold text-foreground">{product.title}</h3>
+      <p className="line-clamp-3 break-words text-caption text-muted-foreground">{summary}</p>
+      {product.taskLabel || product.versionOrTime ? (
+        <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
+          {product.taskLabel ? (
+            <span className="min-w-0 break-words">{`${copy.taskLabel}${COLLAB_COPY.separator}${product.taskLabel}`}</span>
+          ) : null}
+          {product.versionOrTime ? <span className="shrink-0">{product.versionOrTime}</span> : null}
+        </p>
+      ) : null}
+      <div className="flex min-w-0 flex-wrap items-center gap-2">
+        {foldable ? (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={expanded}
+            onClick={() => setExpanded((value) => !value)}
+            className="shrink-0"
+          >
+            {expanded ? card.collapse : card.expand}
+          </Button>
+        ) : null}
+        <Button type="button" size="sm" variant="ghost" onClick={() => onPreview(product)} className="shrink-0">
+          {card.viewDetail}
+        </Button>
+        {product.href ? (
+          <a
+            href={product.href}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex h-7 items-center rounded-lg border border-border px-2.5 text-caption font-medium text-foreground hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {isAttachment ? card.openAttachment : card.openOriginal}
+          </a>
+        ) : null}
+      </div>
+      {expanded ? (
+        <div className="flex min-w-0 flex-col gap-2 rounded-lg border border-border bg-muted/20 px-3 py-2">
+          {description && description !== summary ? (
+            <p className="whitespace-pre-wrap break-words text-label text-foreground">{description}</p>
+          ) : null}
+          {product.analysis ? (
+            <section aria-label={COLLAB_COPY.mika.analysisTitle} className="flex min-w-0 flex-col gap-2">
+              <AnalysisFields pkg={product.analysis} />
+            </section>
+          ) : null}
+          {product.docId ? <ChatProductDocText wsId={wsId} docId={product.docId} /> : null}
+        </div>
+      ) : null}
+    </article>
+  );
+}
+
 function MikaChatPanel({
   viewStages,
   currentViewId,
@@ -534,6 +659,9 @@ function MikaChatPanel({
   handoff,
   onOpenStageDetail,
   onOpenReview,
+  products,
+  wsId,
+  onPreview,
   composerRef,
 }: {
   viewStages: readonly StageViewState[];
@@ -545,10 +673,15 @@ function MikaChatPanel({
   handoff: MikaHandoffModel;
   onOpenStageDetail: (stepId: string) => void;
   onOpenReview: () => void;
+  products: readonly StageProduct[];
+  wsId: string;
+  onPreview: (product: StageProduct) => void;
   composerRef: React.RefObject<HTMLTextAreaElement | null>;
 }) {
   const copy = COLLAB_COPY.mika;
   const [text, setText] = useState("");
+  const productCards = useMemo(() => chatProductFeed(products), [products]);
+  const hasStream = chat.items.length > 0 || productCards.length > 0;
   const canCompose = chat.availability === "ready";
   const submit = () => {
     const trimmed = text.trim();
@@ -568,7 +701,7 @@ function MikaChatPanel({
   return (
     <section
       aria-label={copy.region}
-      className="flex min-h-0 min-w-0 w-full flex-1 flex-col rounded-xl border border-border bg-card shadow-sm lg:w-[400px] lg:flex-none xl:w-[440px]"
+      className="flex min-h-0 min-w-0 w-full flex-1 flex-col rounded-xl border border-border bg-card shadow-sm lg:min-w-[360px]"
     >
       <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-2 border-b border-border px-3 py-2">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -616,7 +749,7 @@ function MikaChatPanel({
                 {copy.historyLoading}
               </p>
             ) : null}
-            {!chat.historyLoading && chat.items.length === 0 ? (
+            {!chat.historyLoading && !hasStream ? (
               <div className="flex min-w-0 flex-col items-start gap-2 rounded-xl border border-dashed border-border px-3 py-4">
                 <h3 className="font-heading text-title-sm font-semibold">{copy.emptyTitle}</h3>
                 <p className="text-label text-muted-foreground">{copy.emptyHint}</p>
@@ -626,7 +759,7 @@ function MikaChatPanel({
                 </Button>
               </div>
             ) : null}
-            {chat.items.length > 0 ? (
+            {hasStream ? (
               <ol aria-label={copy.region} className="flex min-w-0 flex-col gap-3">
                 {chat.items.map((item) => (
                   <li key={item.id} className={cn("flex min-w-0 flex-col gap-1", item.role === "user" ? "items-end" : "items-start")}>
@@ -650,6 +783,18 @@ function MikaChatPanel({
                         {item.text}
                       </p>
                     ) : null}
+                  </li>
+                ))}
+                {productCards.map((product) => (
+                  <li key={`product:${product.id}`} className="flex min-w-0 flex-col items-start gap-1">
+                    <p className="flex min-w-0 flex-wrap items-baseline gap-2 text-caption text-muted-foreground">
+                      <span className="font-medium text-primary">{copy.assistant}</span>
+                      <span className="rounded-md bg-primary/10 px-1.5 py-0.5 font-medium text-primary">
+                        {COLLAB_COPY.stage.productCard.tag}
+                      </span>
+                      {product.versionOrTime ? <span>{product.versionOrTime}</span> : null}
+                    </p>
+                    <ChatProductCard product={product} wsId={wsId} onPreview={onPreview} />
                   </li>
                 ))}
               </ol>
@@ -888,6 +1033,66 @@ function ReviewActions({
   );
 }
 
+function StageProductsSummary({
+  stage,
+  producedCount,
+  loading,
+  error,
+  onRetry,
+  onExpand,
+}: {
+  stage: StageViewState;
+  producedCount: number;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+  onExpand: () => void;
+}) {
+  const copy = COLLAB_COPY.stage;
+  const statusText = loading ? copy.loading : producedCount > 0 ? copy.producedCount(producedCount) : copy.producedEmpty;
+  return (
+    <section
+      aria-label={copy.productsRegion}
+      className="flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border border-border bg-card p-3 shadow-sm lg:w-[232px]"
+    >
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="text-caption font-medium text-muted-foreground">{copy.productsRegion}</p>
+        <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[stage.status])}>
+          {stage.statusLabel}
+        </span>
+      </div>
+      <h2 className="break-words font-heading text-title-sm font-semibold">{`${stage.order}. ${stage.title}`}</h2>
+      <p className="break-words text-caption text-muted-foreground">{copy.producedBy(stage.handler.label)}</p>
+      <p className="break-words text-label font-medium text-foreground" role={loading ? "status" : undefined}>
+        {statusText}
+      </p>
+      {error ? (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-destructive/30 bg-destructive/5 px-2.5 py-2 text-caption text-destructive"
+        >
+          <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{error}</span>
+          <Button type="button" size="sm" variant="outline" onClick={onRetry} className="shrink-0">
+            {copy.retry}
+          </Button>
+        </div>
+      ) : null}
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        aria-expanded={false}
+        onClick={onExpand}
+        className="self-start"
+      >
+        <ChevronRight className="size-3.5" aria-hidden="true" />
+        {copy.expandProducts}
+      </Button>
+    </section>
+  );
+}
+
 function StageProductsArea({
   stage,
   viewStages,
@@ -905,6 +1110,7 @@ function StageProductsArea({
   analyzing,
   onAnalyze,
   onOpenStageDetail,
+  onCollapse,
 }: {
   stage: StageViewState;
   viewStages: readonly StageViewState[];
@@ -922,6 +1128,7 @@ function StageProductsArea({
   analyzing: boolean;
   onAnalyze: () => void;
   onOpenStageDetail: (stepId: string) => void;
+  onCollapse: () => void;
 }) {
   const copy = COLLAB_COPY.stage;
   // 人工审核 is the cross-stage summary of what earlier stages produced.
@@ -999,6 +1206,17 @@ function StageProductsArea({
           <span className="rounded-md border border-border bg-muted/30 px-1.5 py-0.5 text-caption text-muted-foreground">
             {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${stage.handler.label}`}
           </span>
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            aria-expanded={true}
+            onClick={onCollapse}
+            className="shrink-0"
+          >
+            <ChevronDown className="size-3.5" aria-hidden="true" />
+            {copy.collapseProducts}
+          </Button>
         </div>
       </header>
 
@@ -1275,6 +1493,8 @@ export function MikaWorkbench({
   const [previewProduct, setPreviewProduct] = useState<StageProduct | null>(null);
   const [pickedStage, setPickedStage] = useState<StageViewId | null>(null);
   const [taskFilter, setTaskFilter] = useState<string>("all");
+  // 左侧阶段产物默认收起，让 Mika 对话占据主区域；需要对照或验收时再展开。
+  const [productsExpanded, setProductsExpanded] = useState(false);
 
   const mapping = useMemo(() => viewStepIds(state.config), [state.config]);
   const viewStages = useMemo(
@@ -1293,6 +1513,16 @@ export function MikaWorkbench({
   const currentViewId = viewOfStep(mapping, state.position.currentStep);
   const selectedStageId: StageViewId = pickedStage ?? currentViewId ?? "analysis";
   const selectedStage = viewStages.find((stage) => stage.id === selectedStageId) ?? viewStages[0]!;
+  const stageProductCount = useMemo(() => {
+    if (selectedStage.id === "review") {
+      return products.products.filter(
+        (product) =>
+          stageOrder(product.stageId) < REVIEW_ORDER &&
+          (taskFilter === "all" || product.taskId === taskFilter),
+      ).length;
+    }
+    return productsOfStage(products.products, selectedStage.id, taskFilter).length;
+  }, [products.products, selectedStage.id, taskFilter]);
 
   const stations = useMemo(() => stationCards(state.config, graph), [state.config, graph]);
   const primary = primaryActionFor({
@@ -1457,24 +1687,38 @@ export function MikaWorkbench({
       <StageStrip stages={viewStages} currentId={currentViewId} selectedId={selectedStageId} onSelect={selectStage} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
-        <StageProductsArea
-          stage={selectedStage}
-          viewStages={viewStages}
-          requirement={requirement}
-          tasks={products.tasks}
-          products={products.products}
-          loading={products.loading}
-          error={products.error}
-          retry={products.retry}
-          taskFilter={taskFilter}
-          onTaskFilter={setTaskFilter}
-          review={review}
-          onPreview={setPreviewProduct}
-          canAnalyze={chat.availability === "ready"}
-          analyzing={chat.pending || chat.sending}
-          onAnalyze={chat.onAnalyze}
-          onOpenStageDetail={openStation}
-        />
+        {productsExpanded ? (
+          <div className="flex min-h-0 min-w-0 w-full flex-1 flex-col lg:h-full lg:w-[360px] lg:flex-none lg:shrink-0 xl:w-[400px]">
+            <StageProductsArea
+              stage={selectedStage}
+              viewStages={viewStages}
+              requirement={requirement}
+              tasks={products.tasks}
+              products={products.products}
+              loading={products.loading}
+              error={products.error}
+              retry={products.retry}
+              taskFilter={taskFilter}
+              onTaskFilter={setTaskFilter}
+              review={review}
+              onPreview={setPreviewProduct}
+              canAnalyze={chat.availability === "ready"}
+              analyzing={chat.pending || chat.sending}
+              onAnalyze={chat.onAnalyze}
+              onOpenStageDetail={openStation}
+              onCollapse={() => setProductsExpanded(false)}
+            />
+          </div>
+        ) : (
+          <StageProductsSummary
+            stage={selectedStage}
+            producedCount={stageProductCount}
+            loading={products.loading}
+            error={products.error}
+            onRetry={products.retry}
+            onExpand={() => setProductsExpanded(true)}
+          />
+        )}
         <MikaChatPanel
           viewStages={viewStages}
           currentViewId={currentViewId}
@@ -1485,6 +1729,9 @@ export function MikaWorkbench({
           handoff={handoff}
           onOpenStageDetail={openStation}
           onOpenReview={() => selectStage("review")}
+          products={products.products}
+          wsId={wsId}
+          onPreview={setPreviewProduct}
           composerRef={composerRef}
         />
       </div>

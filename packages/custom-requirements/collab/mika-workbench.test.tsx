@@ -207,7 +207,14 @@ function product(patch: Partial<StageProduct> & Pick<StageProduct, "id" | "stage
 
 function renderWithClient(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: Infinity } } });
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>);
+  return { ...render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>), client };
+}
+
+/** 左侧「阶段产物」默认收起；需要查看明细时显式展开。 */
+function expandProducts() {
+  const collapsed = screen.getByRole("region", { name: "阶段产物" });
+  fireEvent.click(within(collapsed).getByRole("button", { name: "展开阶段产物" }));
+  return screen.getByRole("region", { name: "阶段产物" });
 }
 
 function setup(overrides: Partial<MikaWorkbenchProps> = {}, factsPatch: Partial<RunFacts> = {}) {
@@ -380,7 +387,7 @@ describe("MikaWorkbench stage product areas", () => {
     });
     const strip = screen.getByRole("region", { name: "流程阶段" });
     fireEvent.click(within(strip).getByRole("button", { name: "第 3 阶段，开发" }));
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("heading", { name: "3. 开发" })).toBeTruthy();
     expect(within(area).getByText("按拆分任务查看")).toBeTruthy();
     expect(within(area).getByText("MULT-101 登录")).toBeTruthy();
@@ -398,6 +405,7 @@ describe("MikaWorkbench stage product areas", () => {
   it("点击产物卡片在右侧预览面板打开原链接与真实文档内容", async () => {
     setup({ products: productsModel({ tasks: TASKS, products: PRODUCTS }) });
     fireEvent.click(screen.getByRole("button", { name: "第 2 阶段，开发方案设计" }));
+    expandProducts();
     fireEvent.click(screen.getByRole("button", { name: "预览：架构设计文档" }));
     const preview = screen.getByRole("complementary", { name: "产物预览" });
     expect(within(preview).getByText("架构设计文档")).toBeTruthy();
@@ -426,7 +434,7 @@ describe("MikaWorkbench stage product areas", () => {
 
     cleanup();
     setup({}, { currentStep: "stage_4", tasks: [] });
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getAllByText(/待产出/).length).toBeGreaterThan(0);
     expect(within(area).getAllByText("处理者：Tester（智能体）").length).toBeGreaterThan(0);
     expect(within(area).getByText("该阶段还没有产出；处理者可继续推进，产出后会自动显示在这里。")).toBeTruthy();
@@ -435,7 +443,7 @@ describe("MikaWorkbench stage product areas", () => {
   it("阶段 5 人工审核可查看全量产物并通过；打回必须带原因与回退阶段", () => {
     const review = reviewModel();
     setup({ review }, { currentStep: "stage_6", tasks: [] });
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("heading", { name: "5. 人工审核" })).toBeTruthy();
     const actions = within(area).getByRole("region", { name: "人工审核操作" });
 
@@ -456,7 +464,7 @@ describe("MikaWorkbench stage product areas", () => {
     const review = reviewModel();
     const products = productsModel({ tasks: TASKS, products: PRODUCTS });
     setup({ review, products }, { currentStep: "stage_7", tasks: [] });
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("heading", { name: "6. 打回或者合并上线" })).toBeTruthy();
     expect(within(area).getByText("!12 登录实现")).toBeTruthy();
     expect(within(area).getByText("已合并")).toBeTruthy();
@@ -491,6 +499,7 @@ describe("MikaWorkbench stage product areas", () => {
       },
       { currentStep: "stage_6", tasks: [] },
     );
+    expandProducts();
     expect(screen.getByText("人工审核操作失败：平台拒绝")).toBeTruthy();
     expect(screen.getByText("人工审核已通过，流程进入「打回或者合并上线」。")).toBeTruthy();
   });
@@ -726,7 +735,7 @@ describe("MikaWorkbench drawer and graph", () => {
     expect(
       within(strip).getByRole("button", { name: "第 5 阶段，人工审核" }).getAttribute("aria-pressed"),
     ).toBe("true");
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("region", { name: "人工审核操作" })).toBeTruthy();
   });
 });
@@ -795,6 +804,7 @@ describe("MikaWorkbench 下一步指引", () => {
     expect(
       within(strip).getByRole("button", { name: "第 5 阶段，人工审核" }).getAttribute("aria-pressed"),
     ).toBe("true");
+    expandProducts();
     expect(screen.getByRole("region", { name: "人工审核操作" })).toBeTruthy();
   });
 });
@@ -804,7 +814,7 @@ describe("MikaWorkbench 阶段产物与完成状态一致性", () => {
     const chat = chatModel({ items: [], analysis: null });
     const { props } = setup({ chat }, { currentStep: "stage_6", tasks: [] });
     fireEvent.click(screen.getByRole("button", { name: "第 1 阶段，需求分析/拆分" }));
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("heading", { name: "1. 需求分析/拆分" })).toBeTruthy();
     expect(within(area).queryByText(/待产出/)).toBeNull();
     expect(within(area).getByText("本阶段已标记完成，但暂未找到可展示的产物")).toBeTruthy();
@@ -828,7 +838,7 @@ describe("MikaWorkbench 阶段产物与完成状态一致性", () => {
     });
     setup({ products: productsModel({ products: [record] }) }, { currentStep: "stage_6", tasks: [] });
     fireEvent.click(screen.getByRole("button", { name: "第 1 阶段，需求分析/拆分" }));
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByText("本阶段已记录 1 项产物，点击卡片查看详情。")).toBeTruthy();
     expect(within(area).getByRole("button", { name: "预览：需求分析结果已生成" })).toBeTruthy();
   });
@@ -855,7 +865,7 @@ describe("MikaWorkbench 人工审核待审对象", () => {
       ],
     });
     setup({ review, products }, { currentStep: "stage_6", tasks: [] });
-    const area = screen.getByRole("region", { name: "阶段产物" });
+    const area = expandProducts();
     expect(within(area).getByRole("heading", { name: "5. 人工审核" })).toBeTruthy();
     const actions = within(area).getByRole("region", { name: "人工审核操作" });
     expect(within(actions).getByText("待审需求")).toBeTruthy();
@@ -899,5 +909,132 @@ describe("MikaWorkbench 自动生成提示词折叠", () => {
     const collapse = within(region).getByRole("button", { name: "收起全文" });
     fireEvent.click(collapse);
     expect(within(region).queryByText(/## 需求正文/)).toBeNull();
+  });
+});
+
+describe("MikaWorkbench 阶段产物折叠与聊天产物卡片", () => {
+  it("左侧阶段产物默认收起，保留当前阶段、处理者与已产出状态，可一键展开与收起", () => {
+    const products = [
+      product({
+        id: "doc:stage_3:doc-1",
+        stageId: "develop",
+        kind: "document",
+        title: "接口契约.md",
+        docId: "doc-1",
+        href: "/docs/doc-1",
+        source: "doc",
+        description: "接口契约全文",
+      }),
+    ];
+    setup({ products: productsModel({ products }) }, { currentStep: "stage_3", tasks: [] });
+
+    const collapsed = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(collapsed).getByText("3. 开发")).toBeTruthy();
+    expect(within(collapsed).getByText("处理者：Engineer（智能体）")).toBeTruthy();
+    expect(within(collapsed).getByText("已产出 1 项")).toBeTruthy();
+    expect(within(collapsed).getByRole("button", { name: "展开阶段产物" })).toBeTruthy();
+    expect(within(collapsed).queryByRole("button", { name: "预览：接口契约.md" })).toBeNull();
+
+    fireEvent.click(within(collapsed).getByRole("button", { name: "展开阶段产物" }));
+    const expanded = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(expanded).getByRole("heading", { name: "3. 开发" })).toBeTruthy();
+    expect(within(expanded).getByRole("button", { name: "预览：接口契约.md" })).toBeTruthy();
+
+    fireEvent.click(within(expanded).getByRole("button", { name: "收起阶段产物" }));
+    const recollapsed = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(recollapsed).getByRole("button", { name: "展开阶段产物" })).toBeTruthy();
+    expect(within(recollapsed).queryByRole("button", { name: "预览：接口契约.md" })).toBeNull();
+  });
+
+  it("聊天流内推送产物卡片：标题、摘要、长文默认折叠可展开、附件入口与预览一致", async () => {
+    const longText = `需求分析与拆分结果：${"详细说明，覆盖目标、范围、验收标准与待确认项。".repeat(6)}`;
+    const products = [
+      product({
+        id: "doc:stage_1:doc-1",
+        stageId: "analysis",
+        kind: "document",
+        title: "需求分析说明",
+        docId: "doc-1",
+        href: "/docs/doc-1",
+        source: "doc",
+        description: longText,
+      }),
+      product({
+        id: "attachment:root:a2",
+        stageId: "analysis",
+        kind: "attachment",
+        title: "访谈纪要.pdf",
+        href: "/att/a2",
+        source: "attachment",
+        meta: "访谈原始记录",
+      }),
+    ];
+    setup(
+      { chat: chatModel({ items: [] }), products: productsModel({ products }) },
+      { currentStep: "stage_1", tasks: [] },
+    );
+
+    const region = screen.getByRole("region", { name: "Mika 对话" });
+    expect(within(region).queryByText("把需求交给 Mika 先分析")).toBeNull();
+
+    const docCard = within(region).getByRole("article", { name: "产物卡片：需求分析说明" });
+    expect(within(docCard).getByText("需求分析说明")).toBeTruthy();
+    expect(within(docCard).getByText("文档")).toBeTruthy();
+    expect(within(docCard).getByText(/需求分析与拆分结果：/)).toBeTruthy();
+    expect(within(docCard).queryByText(longText)).toBeNull();
+
+    fireEvent.click(within(docCard).getByRole("button", { name: "查看详情" }));
+    const preview = screen.getByRole("complementary", { name: "产物预览" });
+    expect(within(preview).getByRole("link", { name: "打开原链接" }).getAttribute("href")).toBe("/docs/doc-1");
+    fireEvent.click(within(preview).getByRole("button", { name: "关闭预览" }));
+
+    fireEvent.click(within(docCard).getByRole("button", { name: "展开全文" }));
+    expect(within(docCard).getByText(longText)).toBeTruthy();
+    await waitFor(() => expect(within(docCard).getByText(/真实文档内容/)).toBeTruthy());
+    expect(within(docCard).getByRole("button", { name: "收起全文" })).toBeTruthy();
+    fireEvent.click(within(docCard).getByRole("button", { name: "收起全文" }));
+    expect(within(docCard).queryByText(longText)).toBeNull();
+
+    const attachmentCard = within(region).getByRole("article", { name: "产物卡片：访谈纪要.pdf" });
+    expect(within(attachmentCard).getByText("访谈原始记录")).toBeTruthy();
+    const link = within(attachmentCard).getByRole("link", { name: "打开附件" });
+    expect(link.getAttribute("href")).toBe("/att/a2");
+  });
+
+  it("聊天产物卡片与左侧账本使用同一份产物数据，产物更新后两处同步且不出现旧值", () => {
+    const initial = product({
+      id: "attachment:root:a2",
+      stageId: "analysis",
+      kind: "attachment",
+      title: "访谈纪要-初版.pdf",
+      href: "/att/a2",
+      source: "attachment",
+      description: "初版摘要",
+    });
+    const { props, rerender, client } = setup(
+      { products: productsModel({ products: [initial] }) },
+      { currentStep: "stage_1", tasks: [] },
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Mika 对话" })).getByRole("article", {
+        name: "产物卡片：访谈纪要-初版.pdf",
+      }),
+    ).toBeTruthy();
+    const area = expandProducts();
+    expect(within(area).getByRole("button", { name: "预览：访谈纪要-初版.pdf" })).toBeTruthy();
+
+    const updated: StageProduct = { ...initial, title: "访谈纪要-修订版.pdf", description: "修订摘要" };
+    rerender(
+      <QueryClientProvider client={client}>
+        <MikaWorkbench {...props} products={productsModel({ products: [updated] })} />
+      </QueryClientProvider>,
+    );
+    const chatRegion = screen.getByRole("region", { name: "Mika 对话" });
+    expect(within(chatRegion).queryByText("访谈纪要-初版.pdf")).toBeNull();
+    const updatedCard = within(chatRegion).getByRole("article", { name: "产物卡片：访谈纪要-修订版.pdf" });
+    expect(within(updatedCard).getByText("修订摘要")).toBeTruthy();
+    const ledger = screen.getByRole("region", { name: "阶段产物" });
+    expect(within(ledger).queryByRole("button", { name: "预览：访谈纪要-初版.pdf" })).toBeNull();
+    expect(within(ledger).getByRole("button", { name: "预览：访谈纪要-修订版.pdf" })).toBeTruthy();
   });
 });
