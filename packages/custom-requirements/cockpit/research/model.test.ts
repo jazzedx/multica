@@ -30,6 +30,7 @@ import {
   filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
+  hasResolvableMaterialAttachment,
   isLockedEntry,
   isMaterialExtracted,
   isAutoExtractableAttachment,
@@ -46,6 +47,7 @@ import {
   materialAttachmentHref,
   materialAttachmentId,
   materialDisplayName,
+  materialHasExtractionSource,
   materialSourceAnchor,
   matchesResearchFilter,
   nextKnowledgeId,
@@ -1844,16 +1846,42 @@ describe("plain-text attachment reading helpers", () => {
 });
 
 describe("office document attachment extraction helpers", () => {
-  it("recognizes Word, Excel and PowerPoint attachments", () => {
+  it("recognizes Word, Excel, PowerPoint and PDF attachments", () => {
     expect(isOfficeDocumentAttachment("液压支架设计计算引擎梳理.docx")).toBe(true);
     expect(isOfficeDocumentAttachment("规则表.XLSX")).toBe(true);
     expect(isOfficeDocumentAttachment("汇报.pptx")).toBe(true);
-    expect(isOfficeDocumentAttachment("访谈.pdf")).toBe(false);
+    expect(isOfficeDocumentAttachment("访谈.pdf")).toBe(true);
     expect(isOfficeDocumentAttachment("notes.md")).toBe(false);
     expect(isOfficeDocumentAttachment("无扩展名")).toBe(false);
     expect(isAutoExtractableAttachment("notes.md")).toBe(true);
     expect(isAutoExtractableAttachment("规则表.xlsx")).toBe(true);
-    expect(isAutoExtractableAttachment("访谈.pdf")).toBe(false);
+    expect(isAutoExtractableAttachment("访谈.pdf")).toBe(true);
+  });
+
+  it("resolves storage attachments and decides extraction source availability", () => {
+    const id = "11111111-1111-1111-1111-111111111111";
+    expect(
+      materialAttachmentId(`https://cdn.example.test/workspaces/22222222-2222-2222-2222-222222222222/${id}.pdf`),
+    ).toBe(id);
+    expect(
+      hasResolvableMaterialAttachment([{ name: "访谈.pdf", url: `/api/attachments/${id}/download` }]),
+    ).toBe(true);
+    expect(
+      hasResolvableMaterialAttachment([{ name: "访谈.pdf", url: "https://files/访谈.pdf" }]),
+    ).toBe(false);
+    expect(
+      materialHasExtractionSource({
+        searchableText: "",
+        attachments: [{ name: "扫描件.pdf", url: `/api/attachments/${id}/download` }],
+      }),
+    ).toBe(true);
+    expect(
+      materialHasExtractionSource({
+        searchableText: "   ",
+        attachments: [{ name: "访谈.pdf", url: "https://files/访谈.pdf" }],
+      }),
+    ).toBe(false);
+    expect(materialHasExtractionSource({ searchableText: "已有正文", attachments: [] })).toBe(true);
   });
 
   it("parses extracted text payloads and material searchable sections", () => {

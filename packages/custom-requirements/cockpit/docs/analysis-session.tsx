@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCreateComment } from "@multica/core/issues";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
 import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
@@ -17,10 +17,25 @@ import {
   type AnalysisAssistantSuggestion,
   type AnalysisComment,
   type AnalysisDisposition,
+  type AnalysisMaterialOption,
   type AnalysisPackage,
   type AnalysisSessionTurn,
 } from "./analysis-model";
+import {
+  availableMaterialById,
+  citationExcerpt,
+  materialConfirmationLabel,
+  type DocumentCitation,
+  type MaterialUsage,
+} from "./material-model";
 import { DOCS_COPY } from "./copy";
+import {
+  listTextValues,
+  splitDraftFromSuggestions,
+  splitDraftProblems,
+  type SplitChildrenCreateResult,
+  type SplitDraftChild,
+} from "./split-model";
 import { inputClass } from "./stage-doc-editor";
 
 function errorText(error: unknown): string {
@@ -47,6 +62,143 @@ export interface AnalysisSessionPanelProps {
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
   agentPrompt?: { text: string; nonce: number } | null;
+  assistantPicker?: ReactNode;
+  materialOptions?: readonly AnalysisMaterialOption[];
+  selectedExtraMaterialIds?: readonly string[];
+  onToggleMaterial?: (materialId: string) => void;
+  citations?: readonly DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
+}
+
+function AnalysisMaterialUsageSection({
+  citations,
+  materialUsage,
+}: {
+  citations?: readonly DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
+}) {
+  const usage = materialUsage ?? null;
+  const materialCitations = (citations ?? []).filter((citation) => citation.type === "material");
+  if (materialCitations.length === 0 && !usage) return null;
+  const unusedItems = (usage?.unused ?? []).map((id) => ({
+    id,
+    item: availableMaterialById(usage, id),
+  }));
+  const truncationNotes = usage?.truncationNotes ?? [];
+  const hasPending = usage?.available.some((item) => !item.confirmed) ?? false;
+  return (
+    <section
+      aria-label={DOCS_COPY.analysisMaterialUsageTitle}
+      data-analysis-material-usage
+      className="grid gap-2 rounded-lg border bg-card p-3 text-caption"
+    >
+      <div className="grid gap-1">
+        <h5 className="text-caption font-semibold text-foreground">
+          {DOCS_COPY.analysisMaterialUsageTitle}
+        </h5>
+        {materialCitations.length === 0 ? (
+          <p data-analysis-material-used-empty className="text-muted-foreground">
+            {DOCS_COPY.analysisMaterialUsageEmpty}
+          </p>
+        ) : (
+          <ul className="grid gap-1">
+            {materialCitations.map((citation) => {
+              const item = availableMaterialById(usage, citation.id);
+              const confirmed = item?.confirmed ?? false;
+              const excerpt = citationExcerpt(citation, usage);
+              return (
+                <li
+                  key={`${citation.type}-${citation.id}`}
+                  data-analysis-material-used={citation.id}
+                  className="grid gap-1 rounded-md border bg-background px-2 py-1.5"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-muted-foreground">{citation.id}</span>
+                    <span className="min-w-0 flex-1 break-words text-label">
+                      {citation.title || item?.title || citation.id}
+                    </span>
+                    <Badge variant={confirmed ? "outline" : "secondary"} className="shrink-0">
+                      {materialConfirmationLabel(confirmed)}
+                    </Badge>
+                  </div>
+                  {excerpt ? (
+                    <details
+                      data-analysis-material-excerpt={citation.id}
+                      className="text-caption text-muted-foreground"
+                    >
+                      <summary className="cursor-pointer select-none text-primary">
+                        {DOCS_COPY.analysisMaterialUsageExpand}
+                      </summary>
+                      <p
+                        data-analysis-material-quote={citation.id}
+                        className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted/20 px-2 py-1.5 text-foreground"
+                      >
+                        {excerpt}
+                      </p>
+                    </details>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {usage ? (
+        <div className="grid gap-1" data-analysis-material-unused>
+          <h5 className="text-caption font-medium text-muted-foreground">
+            {DOCS_COPY.analysisMaterialUsageUnusedTitle(unusedItems.length)}
+          </h5>
+          {unusedItems.length === 0 ? (
+            <p className="text-muted-foreground">{DOCS_COPY.analysisMaterialUsageAllUsed}</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {unusedItems.map(({ id, item }) => (
+                <li
+                  key={id}
+                  data-analysis-material-unused-id={id}
+                  className="flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1"
+                >
+                  <span className="font-mono text-muted-foreground">{id}</span>
+                  <span className="min-w-0 break-words">{item?.title || id}</span>
+                  {item && !item.confirmed ? (
+                    <Badge variant="secondary" className="shrink-0">
+                      {materialConfirmationLabel(false)}
+                    </Badge>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+      {usage?.truncated || truncationNotes.length > 0 ? (
+        <div
+          role="status"
+          data-analysis-material-truncated
+          className="grid gap-0.5 rounded-md border border-primary/30 bg-primary/5 px-2 py-1.5"
+        >
+          <p className="font-medium text-foreground">
+            {DOCS_COPY.analysisMaterialUsageTruncatedTitle}
+          </p>
+          <ul className="grid gap-0.5 text-muted-foreground">
+            {(truncationNotes.length > 0
+              ? truncationNotes
+              : ["上下文超出上限，仅使用部分素材与片段。"]
+            ).map((note) => (
+              <li key={note} className="break-words">
+                {note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {hasPending ? (
+        <p data-analysis-material-pending-note className="text-muted-foreground">
+          {DOCS_COPY.analysisMaterialSelectPendingNote}
+        </p>
+      ) : null}
+    </section>
+  );
 }
 
 /**
@@ -68,6 +220,12 @@ export function AnalysisSessionPanel({
   onOpenStageDoc,
   onOpenKnowledge,
   agentPrompt,
+  assistantPicker,
+  materialOptions,
+  selectedExtraMaterialIds,
+  onToggleMaterial,
+  citations,
+  materialUsage,
 }: AnalysisSessionPanelProps) {
   const issueId = requirement.issueId ?? requirement.id;
   const createComment = useCreateComment(issueId);
@@ -206,6 +364,53 @@ export function AnalysisSessionPanel({
             </ul>
           )}
         </div>
+
+        {materialOptions && onToggleMaterial ? (
+          <div className="grid gap-1.5" data-analysis-material-selector>
+            <p className="text-caption font-medium text-foreground">
+              {DOCS_COPY.analysisMaterialSelectTitle}
+            </p>
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.analysisMaterialSelectHint}
+            </p>
+            {materialOptions.length === 0 ? (
+              <p className="text-caption text-muted-foreground">
+                {DOCS_COPY.analysisMaterialSelectEmpty}
+              </p>
+            ) : (
+              <ul className="grid gap-1">
+                {materialOptions.map((option) => (
+                  <li
+                    key={option.id}
+                    data-analysis-material-option-row={option.id}
+                    className="flex min-w-0 items-center gap-2 rounded-md border bg-background px-2 py-1 text-caption"
+                  >
+                    <input
+                      type="checkbox"
+                      id={`analysis-material-${option.id}`}
+                      data-analysis-material-option={option.id}
+                      checked={(selectedExtraMaterialIds ?? []).includes(option.id)}
+                      onChange={() => onToggleMaterial(option.id)}
+                    />
+                    <label
+                      htmlFor={`analysis-material-${option.id}`}
+                      className="flex min-w-0 flex-1 items-center gap-1.5"
+                    >
+                      <span className="font-mono text-muted-foreground">{option.id}</span>
+                      <span className="min-w-0 break-words text-foreground">{option.name}</span>
+                    </label>
+                    <Badge variant={option.confirmed ? "outline" : "secondary"} className="shrink-0">
+                      {materialConfirmationLabel(option.confirmed)}
+                    </Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <p className="text-caption text-muted-foreground">
+              {DOCS_COPY.analysisMaterialSelectPendingNote}
+            </p>
+          </div>
+        ) : null}
 
         <div className="grid gap-1.5">
           <p className="text-caption font-medium text-foreground">
@@ -401,6 +606,8 @@ export function AnalysisSessionPanel({
         </div>
       </section>
 
+      <AnalysisMaterialUsageSection citations={citations} materialUsage={materialUsage} />
+
       <section aria-label={DOCS_COPY.analysisSessionLogLabel} className="grid gap-2">
         <div
           role="log"
@@ -451,6 +658,7 @@ export function AnalysisSessionPanel({
         ) : null}
 
         <form onSubmit={submit} className="grid gap-2">
+          {assistantPicker}
           <label htmlFor="analysis-session-input" className="text-caption font-medium text-foreground">
             {DOCS_COPY.analysisSessionInputLabel}
           </label>
@@ -492,9 +700,19 @@ export interface G2ConfirmationCardProps {
   suggestions: AnalysisAssistantSuggestion | null;
   gateBusy: boolean;
   busy: boolean;
+  splitConfirmed: boolean;
   onSaveDecision: (content: string) => Promise<void>;
   onApproveG2: (note: string) => Promise<void>;
   onRequestChanges: (feedback: string) => Promise<boolean>;
+  onConfirmSplit: (input: {
+    scope: string[];
+    exclusions: string[];
+    children: SplitDraftChild[];
+  }) => Promise<void>;
+  onCreateSplitChildren: (input: {
+    children: SplitDraftChild[];
+    enterGate2: boolean;
+  }) => Promise<SplitChildrenCreateResult>;
 }
 
 /**
@@ -507,9 +725,12 @@ export function G2ConfirmationCard({
   suggestions,
   gateBusy,
   busy,
+  splitConfirmed,
   onSaveDecision,
   onApproveG2,
   onRequestChanges,
+  onConfirmSplit,
+  onCreateSplitChildren,
 }: G2ConfirmationCardProps) {
   const [scopeText, setScopeText] = useState("");
   const [exclusionsText, setExclusionsText] = useState("");
@@ -523,12 +744,37 @@ export function G2ConfirmationCard({
   const [feedback, setFeedback] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [splitDrafts, setSplitDrafts] = useState<SplitDraftChild[]>([]);
+  const [splitDirty, setSplitDirty] = useState(false);
+  const [splitConfirmedLocal, setSplitConfirmedLocal] = useState(splitConfirmed);
+  const [splitBusy, setSplitBusy] = useState(false);
+  const [splitError, setSplitError] = useState<string | null>(null);
+  const [splitNotice, setSplitNotice] = useState<string | null>(null);
+  const [enterGate2, setEnterGate2] = useState(true);
+  const [splitResult, setSplitResult] = useState<SplitChildrenCreateResult | null>(null);
 
   useEffect(() => {
     setDirty(false);
     setFeedback("");
     setError(null);
   }, [requirementId]);
+
+  useEffect(() => {
+    setSplitDirty(false);
+    setSplitDrafts([]);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+  }, [requirementId]);
+
+  useEffect(() => {
+    setSplitConfirmedLocal(splitConfirmed);
+  }, [requirementId, splitConfirmed]);
+
+  useEffect(() => {
+    if (splitDirty) return;
+    setSplitDrafts(splitDraftFromSuggestions(suggestions?.splitSuggestions ?? []));
+  }, [splitDirty, suggestions]);
 
   useEffect(() => {
     if (dirty) return;
@@ -591,6 +837,88 @@ export function G2ConfirmationCard({
     }
     return problems;
   }, [exclusionsExplicit, knowledgeDrafts, oqDrafts, pkg, scope.length]);
+
+  const splitProblems = useMemo(
+    () =>
+      splitDrafts.length > 0
+        ? splitDraftProblems(scope, exclusions, splitDrafts)
+        : [],
+    [exclusions, scope, splitDrafts],
+  );
+
+  const updateSplitChild = (index: number, patch: Partial<SplitDraftChild>) => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+    setSplitDrafts((current) =>
+      current.map((child, childIndex) =>
+        childIndex === index ? { ...child, ...patch } : child,
+      ),
+    );
+  };
+
+  const addSplitChild = () => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitDrafts((current) => [
+      ...current,
+      {
+        title: "",
+        scope: "",
+        exclusions: [],
+        affectedQualityAttributes: [],
+        sources: [],
+        independentAcceptance: true,
+        independentDelivery: true,
+      },
+    ]);
+  };
+
+  const removeSplitChild = (index: number) => {
+    setSplitDirty(true);
+    setSplitConfirmedLocal(false);
+    setSplitError(null);
+    setSplitNotice(null);
+    setSplitResult(null);
+    setSplitDrafts((current) => current.filter((_, childIndex) => childIndex !== index));
+  };
+
+  const confirmSplit = async () => {
+    if (splitBusy || splitDrafts.length === 0 || splitProblems.length > 0) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    setSplitNotice(null);
+    try {
+      await onConfirmSplit({ scope, exclusions, children: splitDrafts });
+      setSplitConfirmedLocal(true);
+      setSplitDirty(false);
+      setSplitNotice(DOCS_COPY.analysisSplitConfirmedNotice);
+    } catch (splitFailure) {
+      setSplitError(`${DOCS_COPY.analysisSplitConfirmFailed}${errorText(splitFailure)}`);
+    } finally {
+      setSplitBusy(false);
+    }
+  };
+
+  const createSplitChildren = async () => {
+    if (splitBusy || !splitConfirmedLocal || splitDrafts.length === 0) return;
+    setSplitBusy(true);
+    setSplitError(null);
+    setSplitNotice(null);
+    try {
+      const result = await onCreateSplitChildren({ children: splitDrafts, enterGate2 });
+      setSplitResult(result);
+      setSplitNotice(DOCS_COPY.analysisSplitCreatedNotice(result.created.length, result.existing.length));
+    } catch (splitFailure) {
+      setSplitError(`${DOCS_COPY.analysisSplitCreateFailed}${errorText(splitFailure)}`);
+    } finally {
+      setSplitBusy(false);
+    }
+  };
 
   const updateOq = (id: string, patch: Partial<{ decision: string; owner: string }>) => {
     setDirty(true);
@@ -784,6 +1112,208 @@ export function G2ConfirmationCard({
             })}
           </ul>
         )}
+      </div>
+
+      <div className="grid gap-1.5" data-g2-split-list>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.analysisSplitTitle}
+          </p>
+          <Badge variant={splitConfirmedLocal ? "secondary" : "outline"}>
+            {splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitConfirmedBadge
+              : DOCS_COPY.analysisSplitSuggestionBadge}
+          </Badge>
+        </div>
+        {splitDrafts.length === 0 ? (
+          <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisSplitEmpty}</p>
+        ) : (
+          <ul className="grid gap-1.5">
+            {splitDrafts.map((child, index) => {
+              const position = index + 1;
+              return (
+                <li
+                  key={index}
+                  data-g2-split-child={index}
+                  className="grid gap-1.5 rounded-lg border bg-background p-2 text-caption"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildBadge(position)}
+                    </span>
+                    <Button
+                      type="button"
+                      size="xs"
+                      variant="outline"
+                      aria-label={DOCS_COPY.analysisSplitRemoveLabel(position)}
+                      onClick={() => removeSplitChild(index)}
+                    >
+                      {DOCS_COPY.analysisSplitRemoveLabel(position)}
+                    </Button>
+                  </div>
+                  <label className="grid gap-1">
+                    <span className="text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildVisibleTitle}
+                    </span>
+                    <input
+                      aria-label={DOCS_COPY.analysisSplitChildTitleLabel(position)}
+                      value={child.title}
+                      onChange={(event) =>
+                        updateSplitChild(index, { title: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <label className="grid gap-1">
+                    <span className="text-muted-foreground">
+                      {DOCS_COPY.analysisSplitChildVisibleScope}
+                    </span>
+                    <input
+                      aria-label={DOCS_COPY.analysisSplitChildScopeLabel(position)}
+                      value={child.scope}
+                      onChange={(event) =>
+                        updateSplitChild(index, { scope: event.target.value })
+                      }
+                      className={inputClass}
+                    />
+                  </label>
+                  <div className="grid gap-1.5 sm:grid-cols-2">
+                    <label className="grid gap-1">
+                      <span className="text-muted-foreground">
+                        {DOCS_COPY.analysisSplitChildVisibleExclusions}
+                      </span>
+                      <input
+                        aria-label={DOCS_COPY.analysisSplitChildExclusionsLabel(position)}
+                        value={child.exclusions.join("、")}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            exclusions: listTextValues(event.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                    <label className="grid gap-1">
+                      <span className="text-muted-foreground">
+                        {DOCS_COPY.analysisSplitChildVisibleAttributes}
+                      </span>
+                      <input
+                        aria-label={DOCS_COPY.analysisSplitChildAttributesLabel(position)}
+                        value={child.affectedQualityAttributes.join("、")}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            affectedQualityAttributes: listTextValues(event.target.value),
+                          })
+                        }
+                        className={inputClass}
+                      />
+                    </label>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+                    <span>{DOCS_COPY.analysisSplitSourcesPrefix(child.sources.join("、"))}</span>
+                    {child.investNote ? (
+                      <span>{DOCS_COPY.analysisSplitInvestPrefix(child.investNote)}</span>
+                    ) : null}
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={child.independentAcceptance}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            independentAcceptance: event.target.checked,
+                          })
+                        }
+                      />
+                      {DOCS_COPY.analysisSplitIndependentAcceptance}
+                    </label>
+                    <label className="flex items-center gap-1">
+                      <input
+                        type="checkbox"
+                        checked={child.independentDelivery}
+                        onChange={(event) =>
+                          updateSplitChild(index, {
+                            independentDelivery: event.target.checked,
+                          })
+                        }
+                      />
+                      {DOCS_COPY.analysisSplitIndependentDelivery}
+                    </label>
+                  </div>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {splitProblems.length > 0 ? (
+          <ul className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-caption text-destructive">
+            {splitProblems.map((problem) => (
+              <li key={problem} className="flex items-start gap-1.5 break-words">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                {problem}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-2">
+          <Button type="button" size="xs" variant="outline" onClick={addSplitChild}>
+            {DOCS_COPY.analysisSplitAdd}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={
+              splitBusy ||
+              splitDrafts.length === 0 ||
+              splitProblems.length > 0 ||
+              splitConfirmedLocal
+            }
+            onClick={() => void confirmSplit()}
+          >
+            {splitBusy && !splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitConfirming
+              : DOCS_COPY.analysisSplitConfirm}
+          </Button>
+          <Button
+            type="button"
+            size="xs"
+            disabled={
+              splitBusy || !splitConfirmedLocal || splitDrafts.length === 0
+            }
+            onClick={() => void createSplitChildren()}
+          >
+            {splitBusy && splitConfirmedLocal
+              ? DOCS_COPY.analysisSplitCreating
+              : DOCS_COPY.analysisSplitCreate(splitDrafts.length)}
+          </Button>
+          <label className="flex items-center gap-1 text-caption text-muted-foreground">
+            <input
+              type="checkbox"
+              checked={enterGate2}
+              onChange={(event) => setEnterGate2(event.target.checked)}
+            />
+            {DOCS_COPY.analysisSplitEnterGate2}
+          </label>
+        </div>
+        {splitNotice ? (
+          <p role="status" className="text-caption text-primary">
+            {splitNotice}
+          </p>
+        ) : null}
+        {splitResult ? (
+          <p className="text-caption text-muted-foreground" data-split-result>
+            {splitResult.created.map((entry) => entry.title).join("、") || "—"}
+            {splitResult.existing.length > 0
+              ? ` / 已存在：${splitResult.existing.map((entry) => entry.title).join("、")}`
+              : ""}
+          </p>
+        ) : null}
+        {splitError ? (
+          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
+            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{splitError}</span>
+          </p>
+        ) : null}
       </div>
 
       <div className="grid gap-1.5">

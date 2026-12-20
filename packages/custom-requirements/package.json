@@ -18,8 +18,12 @@
     "./project-entry": "./project-entry/index.ts",
     "./collab": "./collab/index.ts",
     "./dispatch": "./dispatch/index.ts",
+    "./workflow-stages": "./workflow-stages.ts",
+    "./stage-artifacts": "./stage-artifacts.ts",
     "./cockpit": "./cockpit/index.ts",
-    "./cockpit/workbench-model": "./cockpit/workbench-model.ts"
+    "./cockpit/workbench-model": "./cockpit/workbench-model.ts",
+    "./server/pipeline-console": "./server/pipeline-console/index.ts",
+    "./pipeline-console": "./pipeline-console/index.ts"
   },
   "dependencies": {
     "@multica/core": "workspace:*",

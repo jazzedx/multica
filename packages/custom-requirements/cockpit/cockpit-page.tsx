@@ -8,7 +8,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useModalStore } from "@multica/core/modals";
-import { useRequiredWorkspaceSlug } from "@multica/core/paths";
+import { paths, useRequiredWorkspaceSlug } from "@multica/core/paths";
 import { selectableProjects } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
@@ -25,6 +25,7 @@ import {
   type RequirementProgress,
 } from "./model";
 import { DevWorkbench } from "./dev/dev-workbench";
+import { IntakePanel, P3_COPY } from "./p3";
 import { RequirementDetail } from "./requirement-detail";
 import { ResearchWorkbench } from "./research/research-workbench";
 import { useRequirementContext } from "./use-requirement-context";
@@ -101,6 +102,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     return counts;
   }, [projectRows]);
   const [devDirectInputOpen, setDevDirectInputOpen] = useState(false);
+  const [intakeOpen, setIntakeOpen] = useState(false);
   const selected = useMemo(
     () =>
       reqParam
@@ -214,6 +216,13 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             );
           })}
         </div>
+        <button
+          type="button"
+          onClick={() => navigation?.push(paths.workspace(slug).cockpitPipeline())}
+          className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border bg-background px-2.5 text-label text-foreground transition-colors duration-150 hover:bg-muted/60 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none"
+        >
+          {COCKPIT_COPY.pipelineConsole}
+        </button>
         <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
           <span className="shrink-0" aria-hidden="true">
             {COCKPIT_COPY.projectFieldLabel}
@@ -269,7 +278,26 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
             </select>
           </label>
         ) : null}
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          aria-expanded={intakeOpen}
+          onClick={() => setIntakeOpen((current) => !current)}
+        >
+          {P3_COPY.intakeTitle}
+        </Button>
       </PageHeader>
+
+      {intakeOpen ? (
+        <div className="px-4 pt-3 sm:px-6">
+          <IntakePanel
+            wsId={wsId ?? undefined}
+            projectId={selectedProject?.id}
+            projects={projects.map((project) => ({ id: project.id, title: project.title }))}
+          />
+        </div>
+      ) : null}
 
       {projectState.status !== "ready" ? (
         <ProjectStatePanel

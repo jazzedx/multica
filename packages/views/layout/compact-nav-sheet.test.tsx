@@ -73,24 +73,22 @@ describe("CompactNavSheet content", () => {
     expect(getByTestId("panel-work")).toBeInTheDocument();
   });
 
-  it("renders nothing above the compact breakpoint", () => {
+  it("renders nothing above the compact breakpoint and drops an open sheet", () => {
     state.isCompact = false;
     state.openMobile = true;
     const { queryByTestId } = renderWithI18n(<CompactNavSheet />);
     expect(queryByTestId("rail")).toBeNull();
+    expect(state.setOpenMobile).toHaveBeenCalledWith(false);
   });
 
-  // Some Android WebViews paint the scroll-fade mask as a black block over
-  // the panel rows, so touch screens drop it inside the sheet.
-  it.each([
-    { pointer: "coarse", fade: "false" },
-    { pointer: "fine", fade: "true" },
-  ])("sets the panel scroll fade to $fade on a $pointer pointer", ({ pointer, fade }) => {
+  // Some mobile WebViews composite the scroll-fade mask as an opaque black
+  // block over the panel rows, so the sheet drops it for every pointer type.
+  it.each(["coarse", "fine"])("turns the panel scroll fade off on a %s pointer", (pointer) => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query === `(pointer: ${pointer})`,
     }));
     state.openMobile = true;
     const { getByTestId } = renderWithI18n(<CompactNavSheet />);
-    expect(getByTestId("panel-work")).toHaveAttribute("data-fade", fade);
+    expect(getByTestId("panel-work")).toHaveAttribute("data-fade", "false");
   });
 });

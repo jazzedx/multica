@@ -116,6 +116,42 @@ describe("AppShellProvider", () => {
     expect(shell!.peekSpace).toBeNull();
   });
 
+  it("drops an open preview when the shell switches to the compact layout", () => {
+    const width = window.innerWidth;
+    const compactListeners = new Set<(event: MediaQueryListEvent) => void>();
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: false,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        if (query.includes("max-width")) compactListeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void) => {
+        compactListeners.delete(listener);
+      },
+      dispatchEvent: () => false,
+    }));
+    try {
+      renderNavShell();
+      act(() => shell!.requestPeek("team"));
+      act(() => vi.advanceTimersByTime(200));
+      expect(shell!.peekSpace).toBe("team");
+
+      act(() => {
+        window.innerWidth = 700;
+        for (const listener of compactListeners) {
+          listener.call(null, { matches: false } as MediaQueryListEvent);
+        }
+      });
+      expect(shell!.peekSpace).toBeNull();
+    } finally {
+      window.innerWidth = width;
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("closes the peek once navigation lands", () => {
     const { rerender } = renderShell();
     act(() => shell!.requestPeek("team"));
