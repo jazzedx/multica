@@ -136,6 +136,14 @@ export interface RequirementAnalysisProps {
   wsId: string;
   project: Project;
   requirement: WorkbenchRequirement;
+  /** Parent L0 identifier when this requirement is an L1 split item. */
+  parentRequirementId?: string | null;
+  /** Explicit artifact generation request issued from the split tree. */
+  artifactRequest?: {
+    requirementId: string;
+    kind: "prd" | "ued";
+    nonce: number;
+  } | null;
   catalog: DocsCatalog;
   prd: RequirementPrdSource | null;
   onChanged: () => void;
@@ -240,6 +248,7 @@ function UedSlotsPreview({ content }: { content: string }) {
 interface CreateStageDocFormProps {
   project: Project;
   requirement: WorkbenchRequirement;
+  parentRequirementId?: string | null;
   category: StageDocCategory;
   catalog: DocsCatalog;
   onCreated: (docId: string) => void;
@@ -250,6 +259,7 @@ interface CreateStageDocFormProps {
 function CreateStageDocForm({
   project,
   requirement,
+  parentRequirementId = null,
   category,
   catalog,
   onCreated,
@@ -290,6 +300,9 @@ function CreateStageDocForm({
         title: title.trim(),
         project: catalog.projectName || project.title,
         relatedRequirements: [requirement.id],
+        ...(parentRequirementId
+          ? { parentRequirement: parentRequirementId, splitItem: requirement.id }
+          : {}),
         category,
         versionNote,
         sourceKnowledgeIds: sourceIds,
@@ -394,6 +407,7 @@ function ArtifactCard({
   wsId,
   project,
   requirement,
+  parentRequirementId = null,
   catalog,
   prd,
   markers,
@@ -405,6 +419,7 @@ function ArtifactCard({
   wsId: string;
   project: Project;
   requirement: WorkbenchRequirement;
+  parentRequirementId?: string | null;
   catalog: DocsCatalog;
   prd: RequirementPrdSource | null;
   markers: ReturnType<typeof readRootMarkers>;
@@ -555,6 +570,7 @@ function ArtifactCard({
         <CreateStageDocForm
           project={project}
           requirement={requirement}
+          parentRequirementId={parentRequirementId}
           category={config.category}
           catalog={catalog}
           onCancel={() => setCreating(false)}
@@ -896,6 +912,8 @@ export function RequirementAnalysis({
   wsId,
   project,
   requirement,
+  parentRequirementId = null,
+  artifactRequest = null,
   catalog,
   prd,
   onChanged,
@@ -1322,6 +1340,7 @@ export function RequirementAnalysis({
   const [archConflictRevision, setArchConflictRevision] = useState<number | null>(null);
   const autoArchGenRef = useRef<string | null>(null);
   const impactMarkerRef = useRef<string | null>(null);
+  const handledArtifactRequestRef = useRef<number | null>(null);
 
   const architectureChanged = architectureOverride ?? architectureAnalysis?.changed ?? false;
   const g5Registered = useMemo(
@@ -1471,6 +1490,7 @@ export function RequirementAnalysis({
       projectName: catalog.projectName || project.title,
       catalog,
       pkg: analysisPackage,
+      parentRequirement: parentRequirementId,
     });
     void (async () => {
       try {
@@ -1509,6 +1529,7 @@ export function RequirementAnalysis({
     nextGate,
     onChanged,
     onRefreshCatalog,
+    parentRequirementId,
     prdDocId,
     project.title,
     refetchTimeline,
@@ -1537,6 +1558,7 @@ export function RequirementAnalysis({
       requirementTitle: requirement.title,
       projectName: catalog.projectName || project.title,
       catalog,
+      parentRequirement: parentRequirementId,
       prd: {
         docId: prdDocId,
         title: prdDetail.data.title ?? stagePrd?.docTitle ?? "PRD",
@@ -1580,6 +1602,142 @@ export function RequirementAnalysis({
     nextGate,
     onChanged,
     onRefreshCatalog,
+    parentRequirementId,
+    prdContent,
+    prdDetail.data,
+    prdDocId,
+    prdRevision,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    stagePrd?.docTitle,
+    timeline.data,
+    uedDocId,
+  ]);
+
+  useEffect(() => {
+    const request = artifactRequest;
+    if (!request || request.requirementId !== requirement.id) return;
+    if (handledArtifactRequestRef.current === request.nonce) return;
+    if (timeline.data === undefined) return;
+    if (request.kind === "prd") {
+      if (prdDocId || autoGenBusy || autoGenRef.current === requirement.id) return;
+      handledArtifactRequestRef.current = request.nonce;
+      const folderId = catalog.tree.folders.stages.id;
+      if (!folderId) {
+        setAutoGenError(DOCS_COPY.artifactNoStagesFolder);
+        return;
+      }
+      autoGenRef.current = requirement.id;
+      setAutoGenBusy(true);
+      setAutoGenError(null);
+      const bundle = generatePrdDraftForRequirement({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        projectName: catalog.projectName || project.title,
+        catalog,
+        pkg: analysisPackage,
+        parentRequirement: parentRequirementId,
+      });
+      void (async () => {
+        try {
+          const created = await createDoc.mutateAsync({
+            title: bundle.title,
+            content: bundle.content,
+            folderId,
+            message: "AI 生成 PRD 草稿",
+          });
+          setAutoPrdDoc({
+            docId: created.id,
+            title: created.title || bundle.title,
+            revision: created.revision ?? 1,
+          });
+          await createComment.mutateAsync({
+            content: artifactRegistrationComment("prd", {
+              id: created.id,
+              title: created.title || bundle.title,
+            }),
+          });
+          await refetchTimeline();
+          onRefreshCatalog();
+          onChanged();
+          setPrdNotice(DOCS_COPY.prdGeneratedNotice);
+        } catch (error) {
+          setAutoGenError(`${DOCS_COPY.prdGenerateFailed}${errorText(error)}`);
+        } finally {
+          setAutoGenBusy(false);
+        }
+      })();
+      return;
+    }
+    if (uedDocId || autoUedBusy || autoUedGenRef.current === requirement.id) return;
+    handledArtifactRequestRef.current = request.nonce;
+    if (!prdDocId || prdDetail.data === undefined || prdRevision === null) {
+      setAutoUedError(DOCS_COPY.splitTreePrdNoParentHint);
+      return;
+    }
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoUedError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoUedGenRef.current = requirement.id;
+    setAutoUedBusy(true);
+    setAutoUedError(null);
+    const bundle = generateUedDraftForRequirement({
+      requirementId: requirement.id,
+      requirementTitle: requirement.title,
+      projectName: catalog.projectName || project.title,
+      catalog,
+      parentRequirement: parentRequirementId,
+      prd: {
+        docId: prdDocId,
+        title: prdDetail.data.title ?? stagePrd?.docTitle ?? "PRD",
+        revision: prdRevision,
+        content: prdContent,
+      },
+    });
+    void (async () => {
+      try {
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成 UED 草稿",
+        });
+        setAutoUedDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("ued", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setUedNotice(DOCS_COPY.uedGeneratedNotice);
+      } catch (error) {
+        setAutoUedError(`${DOCS_COPY.uedGenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoUedBusy(false);
+      }
+    })();
+  }, [
+    analysisPackage,
+    artifactRequest,
+    autoGenBusy,
+    autoUedBusy,
+    catalog,
+    createComment,
+    createDoc,
+    onChanged,
+    onRefreshCatalog,
+    parentRequirementId,
     prdContent,
     prdDetail.data,
     prdDocId,
@@ -2181,6 +2339,7 @@ export function RequirementAnalysis({
         requirementTitle: requirement.title,
         projectName: catalog.projectName || project.title,
         catalog,
+        parentRequirement: parentRequirementId,
         prd: {
           docId: prdDocId,
           title: latestPrd?.title ?? prdDetail.data?.title ?? "PRD",
@@ -3213,6 +3372,7 @@ export function RequirementAnalysis({
               wsId={wsId}
               project={project}
               requirement={requirement}
+              parentRequirementId={parentRequirementId}
               catalog={catalog}
               prd={prd}
               markers={markers}
