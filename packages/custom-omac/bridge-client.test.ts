@@ -4,8 +4,10 @@ import { File as NodeFile } from "node:buffer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   OmacBridgeClient,
+  OmacBridgeError,
   OMAC_HTTP_TIMEOUT_MS,
   OMAC_PLAN_TIMEOUT_MS,
+  reconnectDelayMs,
 } from "./bridge-client";
 import type { ContractRecord, WishBlueprint, WishPlanRequest, WishPlanResult } from "./model";
 
@@ -49,6 +51,7 @@ function jsonResponse(payload: unknown, status = 200): Response {
 }
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.useRealTimers();
@@ -201,7 +204,7 @@ describe("OmacBridgeClient HTTP", () => {
     await expect(client.planWish(planRequest)).rejects.toThrow(/循环/);
   });
 
-  it("uses a 40 second timeout for plan requests", async () => {
+  it("uses a 120 second timeout for plan requests", async () => {
     vi.useFakeTimers();
     const fetchMock = vi.fn().mockImplementation((_url, init: RequestInit) => new Promise((_resolve, reject) => {
       init.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
@@ -210,7 +213,7 @@ describe("OmacBridgeClient HTTP", () => {
     const client = new OmacBridgeClient();
 
     const pending = client.planWish({ blueprint: null, wish: "实现控制台", attachments: [], history: [] });
-    const assertion = expect(pending).rejects.toThrow("拆解请求超过 40 秒");
+    const assertion = expect(pending).rejects.toThrow("拆解请求超过 120 秒");
     await vi.advanceTimersByTimeAsync(OMAC_PLAN_TIMEOUT_MS);
     await assertion;
     expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
@@ -253,10 +256,64 @@ describe("OmacBridgeClient HTTP", () => {
     const client = new OmacBridgeClient();
 
     const pending = client.getState();
-    const assertion = expect(pending).rejects.toThrow("请求超过 8 秒");
+    const assertion = expect(pending).rejects.toMatchObject({ kind: "timeout" });
     await vi.advanceTimersByTimeAsync(OMAC_HTTP_TIMEOUT_MS);
     await assertion;
     expect(fetchMock.mock.calls[0]![1].signal.aborted).toBe(true);
+  });
+});
+
+describe("OmacBridgeClient error classification", () => {
+  it("classifies 401, 403 and 5xx responses without leaking the token", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse({ error: "Bridge token is invalid or missing" }, 401))
+      .mockResolvedValueOnce(jsonResponse({ error: "Origin is not allowed" }, 403))
+      .mockResolvedValueOnce(jsonResponse({ error: "Multica is not configured" }, 503));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient("http://bridge.test/base", "secret-token");
+
+    const results = await Promise.allSettled([
+      client.getState(),
+      client.getState(),
+      client.getState(),
+    ]);
+    const reasons = results.map((item) =>
+      item.status === "rejected" ? (item.reason as OmacBridgeError) : null,
+    );
+    expect(reasons.map((reason) => reason?.kind)).toEqual(["unauthorized", "forbidden", "server"]);
+    for (const reason of reasons) {
+      expect(reason?.message).not.toContain("secret-token");
+    }
+    expect(reasons[1]?.message).toContain("OMAC_ALLOWED_ORIGINS");
+    expect(reasons[2]?.message).toContain("Multica is not configured");
+  });
+
+  it("classifies network failures and hints at the build-time URL fallback", async () => {
+    vi.stubGlobal("window", { location: { origin: "https://app.example.test" } });
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    const client = new OmacBridgeClient();
+
+    await expect(client.getState()).rejects.toMatchObject({
+      kind: "unreachable",
+      phase: "http",
+      target: "http://127.0.0.1:4399",
+    });
+    await expect(client.getState()).rejects.toThrow(/NEXT_PUBLIC_OMAC_BRIDGE_URL/);
+  });
+
+  it("classifies malformed successful payloads as invalid responses", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ contracts: [{ unexpected: true }] })));
+    const client = new OmacBridgeClient("http://bridge.test");
+
+    await expect(client.getState()).rejects.toMatchObject({ kind: "invalid-response" });
+  });
+
+  it("preserves 4xx server detail for request validation errors", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(jsonResponse({ error: "仍有阻塞项，不能派发：Q-1" }, 400)));
+    const client = new OmacBridgeClient("http://bridge.test");
+
+    await expect(client.refresh("contract-1")).rejects.toThrow("仍有阻塞项，不能派发：Q-1");
+    await expect(client.refresh("contract-1")).rejects.toBeInstanceOf(OmacBridgeError);
   });
 });
 
@@ -264,6 +321,8 @@ class FakeWebSocket {
   static instances: FakeWebSocket[] = [];
   readonly url: string;
   readonly close = vi.fn();
+  readonly send = vi.fn();
+  readyState = 1;
   private readonly listeners = new Map<string, Array<(event: unknown) => void>>();
 
   constructor(url: string) {
@@ -299,6 +358,105 @@ describe("OmacBridgeClient WebSocket", () => {
     expect(onState).toHaveBeenCalledTimes(1);
     unsubscribe();
     expect(socket.close).toHaveBeenCalledTimes(1);
+  });
+
+  it("computes exponential reconnect backoff with a 10s cap and jitter", () => {
+    const midpoint = () => 0.5;
+    expect([1, 2, 3, 4, 5, 6].map((attempt) => reconnectDelayMs(attempt, midpoint)))
+      .toEqual([1000, 2000, 4000, 8000, 10000, 10000]);
+    expect(reconnectDelayMs(1, () => 0)).toBe(800);
+    expect(reconnectDelayMs(1, () => 1)).toBe(1200);
+    expect(reconnectDelayMs(5, () => 1)).toBe(10000);
+  });
+
+  it("reconnects with backoff, resyncs state after recovery and stops after unsubscribe", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.instances = [];
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contracts: [contract] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient("http://bridge.test/base");
+    const onState = vi.fn();
+    const onError = vi.fn();
+    const statuses: Array<{ phase: string; attempt: number; retryInMs?: number }> = [];
+
+    const unsubscribe = client.subscribe(onState, onError, (status) => statuses.push(status));
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    const first = FakeWebSocket.instances[0]!;
+    first.emit("close", {});
+    expect(statuses.at(-1)).toMatchObject({ phase: "reconnecting", attempt: 1, retryInMs: 1000 });
+
+    await vi.advanceTimersByTimeAsync(999);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+
+    const second = FakeWebSocket.instances[1]!;
+    second.emit("close", {});
+    expect(statuses.at(-1)).toMatchObject({ phase: "reconnecting", attempt: 2, retryInMs: 2000 });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+
+    const third = FakeWebSocket.instances[2]!;
+    third.emit("message", { data: JSON.stringify({ type: "state", state: { contracts: [] } }) });
+    expect(onState).toHaveBeenCalledWith({ contracts: [] });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://bridge.test/base/api/state");
+    expect(onState).toHaveBeenLastCalledWith({ contracts: [contract] });
+    expect(statuses.some((status) => status.phase === "open")).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+
+    third.emit("close", {});
+    expect(statuses.at(-1)).toMatchObject({ phase: "reconnecting", attempt: 1, retryInMs: 1000 });
+    unsubscribe();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(FakeWebSocket.instances).toHaveLength(3);
+  });
+
+  it("treats unanswered heartbeat pings as a half-open socket and reconnects", async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, "random").mockReturnValue(0.5);
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.instances = [];
+    const client = new OmacBridgeClient("http://bridge.test/base");
+    const statuses: Array<{ phase: string; attempt: number }> = [];
+    const onState = vi.fn();
+
+    const unsubscribe = client.subscribe(onState, vi.fn(), (status) => statuses.push(status));
+    const first = FakeWebSocket.instances[0]!;
+    first.emit("open", {});
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(first.send).toHaveBeenCalledWith(JSON.stringify({ type: "ping" }));
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(statuses.filter((status) => status.phase === "reconnecting")).toHaveLength(0);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(first.close).toHaveBeenCalled();
+    expect(statuses.at(-1)).toMatchObject({ phase: "reconnecting", attempt: 1 });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(FakeWebSocket.instances).toHaveLength(2);
+    unsubscribe();
+  });
+
+  it("keeps the connection open when the server answers a heartbeat ping", async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal("WebSocket", FakeWebSocket);
+    FakeWebSocket.instances = [];
+    const client = new OmacBridgeClient("http://bridge.test/base");
+    const onState = vi.fn();
+    const statuses: Array<{ phase: string }> = [];
+
+    const unsubscribe = client.subscribe(onState, vi.fn(), (status) => statuses.push(status));
+    const first = FakeWebSocket.instances[0]!;
+    first.emit("open", {});
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(first.send).toHaveBeenCalledWith(JSON.stringify({ type: "ping" }));
+    first.emit("message", { data: JSON.stringify({ type: "pong" }) });
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(statuses.filter((status) => status.phase === "reconnecting")).toHaveLength(0);
+    expect(FakeWebSocket.instances).toHaveLength(1);
+    expect(onState).not.toHaveBeenCalled();
+    unsubscribe();
   });
 
   it("resolves a relative bridge URL against the page origin and includes the token", () => {

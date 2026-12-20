@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
@@ -11,7 +11,7 @@ import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
 import type { IssuePriority, Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
-import { AlertCircle, FileText, LoaderCircle } from "@multica/ui/icons";
+import { AlertCircle, FileText, LoaderCircle, Plus, Send, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
@@ -28,6 +28,7 @@ import {
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
+import { askDocsAssistant, askWorkshopAssistant } from "./api";
 import { EvidencePanel, type EvidenceLocateRequest } from "./evidence-panel";
 import {
   KNOWLEDGE_ENTRY_STATUSES,
@@ -47,6 +48,7 @@ import {
   openQuestions,
   splitIdList,
   stageCategoryCounts,
+  stageDocMatchesRequirement,
   upsertKnowledgeEntry,
   withStageDocSourceKnowledgeRef,
   type DocsCatalog,
@@ -54,7 +56,6 @@ import {
   type DocsKnowledgeCategory,
   type DocsKnowledgeEntry,
   type DocsStageDoc,
-  type StageCategoryCount,
   type StageDocCategory,
 } from "./model";
 import {
@@ -62,13 +63,36 @@ import {
   pendingKnowledgeQueue,
   unresolvedQuestionQueue,
   workshopQueue,
-  type GateQueueItem,
-  type WorkshopQueueItem,
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
+import { SplitTreeSection } from "./split-tree";
+import {
+  buildSplitTrees,
+  parentRequirementIdOf,
+  type RequirementSplitNode,
+} from "./split-tree-model";
 import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-panels";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
+import {
+  DOCS_CATEGORY_ENTRIES,
+  buildDocsCategoryCounts,
+  classifyDocsIntent,
+  continueSummary,
+  routeForIntent,
+  type ContinueArtifactRow,
+  type DocsCategoryId,
+  type DocsIntent,
+  type DocsIntentRoute,
+  type LastSession,
+} from "./shell-model";
+import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import { PendingDecisionList } from "./pending-cards";
+import {
+  buildPendingDecisions,
+  pendingDecisionCounts,
+  type PendingDecisionJump,
+} from "./pending-model";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 import { WorkshopZone } from "./workshop";
 import {
@@ -88,15 +112,56 @@ import type {
 } from "./workshop-workspace-model";
 
 type DocsWorkType = "studio" | "workshop" | "library";
+type DocsShellView = "home" | "studio" | "workshop" | "library" | "pending" | "all";
 type StudioMode = "analysis" | "manual";
 type LibraryTab = "stageDocs" | "knowledge";
 type ContextView = "artifacts" | "evidence" | "versions";
 
-const WORK_TYPE_ORDER: readonly DocsWorkType[] = ["studio", "workshop", "library"];
+interface DocsShellTurn {
+  id: string;
+  role: "user" | "assistant";
+  text: string;
+  references?: readonly string[];
+  route?: DocsIntentRoute;
+  unavailable?: string;
+  retryText?: string;
+  intent?: DocsIntent;
+  artifactQuery?: {
+    requirementId: string | null;
+    intent: DocsIntent;
+    message: string;
+  };
+}
+
 const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
+
+let shellTurnSeq = 0;
+function nextShellTurnId(): string {
+  shellTurnSeq += 1;
+  return `turn-${shellTurnSeq}`;
+}
+
+const STAGE_CATEGORY_TO_ID: Partial<Record<string, DocsCategoryId>> = {
+  PRD: "prd",
+  UED: "ued",
+  契约与决策: "contract",
+};
+
+function categoryIdForStage(category: StageDocCategory | "全部"): DocsCategoryId {
+  if (category === "全部") return "stage-docs";
+  return STAGE_CATEGORY_TO_ID[category] ?? "stage-docs";
+}
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function errorStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof record.status === "number") return record.status;
+  if (typeof record.response?.status === "number") return record.response.status;
+  return null;
 }
 
 function focusRing() {
@@ -185,6 +250,10 @@ export interface DocsWorkbenchProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  /** Optional deep-link callback when a stage doc is opened. */
+  onOpenStageDoc?: (docId: string) => void;
+  /** Optional deep-link callback when a knowledge category is opened. */
+  onOpenKnowledge?: (categoryKey: string | null) => void;
 }
 
 function useWorkshopDocMetas(
@@ -314,9 +383,14 @@ export function DocsWorkbench({
   onSelectRequirement,
   onChanged,
   onOpenWorkbench,
+  onOpenStageDoc,
+  onOpenKnowledge,
 }: DocsWorkbenchProps) {
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const [work, setWork] = useState<DocsWorkType>("studio");
+  const [view, setView] = useState<DocsShellView>(() => (selected ? "studio" : "home"));
+  const [activeCategory, setActiveCategory] = useState<DocsCategoryId | null>(null);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [contextOpen, setContextOpen] = useState(false);
   const [studioMode, setStudioMode] = useState<StudioMode>("analysis");
   const [libraryTab, setLibraryTab] = useState<LibraryTab>("stageDocs");
   const [libraryReturnWork, setLibraryReturnWork] = useState<"studio" | "workshop" | null>(null);
@@ -332,6 +406,29 @@ export function DocsWorkbench({
   const [workshopContextView, setWorkshopContextView] = useState<WorkshopRightTab>("preview");
   const [workshopEntryRequest, setWorkshopEntryRequest] =
     useState<WorkshopEntryRequest | null>(null);
+  const [artifactRequest, setArtifactRequest] = useState<{
+    requirementId: string;
+    kind: "prd" | "ued";
+    nonce: number;
+  } | null>(null);
+  const allRequirements = projectRequirements ?? requirements;
+  const [turns, setTurns] = useState<DocsShellTurn[]>([]);
+  const [composerText, setComposerText] = useState("");
+  const [composerError, setComposerError] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [references, setReferences] = useState<string[]>([]);
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
+  const [dragActive, setDragActive] = useState(false);
+  const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [locatedJump, setLocatedJump] = useState<PendingDecisionJump | null>(null);
+  const [lastSession, setLastSession] = useState<LastSession | null>(() =>
+    selected ? { kind: "studio", requirementId: selected.id } : null,
+  );
+  const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
+
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
 
@@ -340,14 +437,38 @@ export function DocsWorkbench({
     [requirements],
   );
   const selectedRow =
-    selected && requirements.some((row) => row.id === selected.id) ? selected : null;
+    selected
+      ? (requirements.find((row) => row.id === selected.id) ??
+        allRequirements.find((row) => row.id === selected.id) ??
+        null)
+      : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const splitTrees = useMemo(
+    () => buildSplitTrees(allRequirements, catalog),
+    [allRequirements, catalog],
+  );
+  const parentRequirementId = useMemo(
+    () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
+    [allRequirements, selectedRow],
+  );
 
   useEffect(() => {
     setContextView("evidence");
     setLocateRequest(null);
     setAgentPrompt(null);
   }, [selectedRowId]);
+
+  useEffect(() => {
+    const nextId = selected?.id ?? null;
+    if (nextId && nextId !== prevSelectedRef.current) {
+      setView("studio");
+      setActiveCategory(null);
+      setLastSession({ kind: "studio", requirementId: nextId });
+      setSidebarOpen(false);
+    }
+    prevSelectedRef.current = nextId;
+  }, [selected?.id]);
+
   const gateTodos = useMemo(() => gateQueue(analysisRows), [analysisRows]);
   const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
   const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
@@ -355,6 +476,33 @@ export function DocsWorkbench({
   const categoryCounts = useMemo(
     () => stageCategoryCounts(catalog ? catalog.stageDocs : EMPTY_STAGE_DOCS),
     [catalog],
+  );
+  const pendingDecisions = useMemo(
+    () =>
+      buildPendingDecisions({
+        catalog,
+        requirements: allRequirements,
+        gateTodos,
+        pendingKnowledge,
+        unresolvedOq,
+        dismissed: handledPendingKeys,
+      }),
+    [catalog, allRequirements, gateTodos, pendingKnowledge, unresolvedOq, handledPendingKeys],
+  );
+  const pendingCounts = useMemo(
+    () => pendingDecisionCounts(pendingDecisions),
+    [pendingDecisions],
+  );
+  const categoryCountsById = useMemo(
+    () =>
+      buildDocsCategoryCounts({
+        summary,
+        categoryCounts,
+        gateTodoCount: pendingCounts.gate,
+        pendingKnowledgeCount: pendingCounts.knowledge,
+        unresolvedQuestionCount: pendingCounts.oq,
+      }),
+    [summary, categoryCounts, pendingCounts.gate, pendingCounts.knowledge, pendingCounts.oq],
   );
   const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
   const docMetas = useWorkshopDocMetas(workshopDocs);
@@ -364,75 +512,192 @@ export function DocsWorkbench({
   );
   const catalogErrorText = knowledgeBase.isError ? errorText(knowledgeBase.error) : "";
 
-  const selectWork = (next: DocsWorkType) => {
-    if (next === "library") {
-      if (work !== "library") setLibraryReturnWork(work);
-      setLibraryTab("stageDocs");
+  const continueData = useMemo(() => {
+    if (!lastSession) return null;
+    if (lastSession.kind === "studio") {
+      const row =
+        selected?.id === lastSession.requirementId
+          ? selected
+          : projectRowsFind(projectRequirements, requirements, lastSession.requirementId);
+      const artifacts: ContinueArtifactRow[] = catalog
+        ? catalog.stageDocs
+            .filter((doc) => stageDocMatchesRequirement(doc, lastSession.requirementId))
+            .sort((left, right) => (right.revision ?? 0) - (left.revision ?? 0))
+            .slice(0, 1)
+            .map((doc) => ({
+              title: doc.docTitle,
+              meta: `${doc.category || "阶段文档"} · ${
+                doc.revision === null ? "revision 未知" : `revision ${doc.revision}`
+              }`,
+              category: doc.category || "阶段文档",
+            }))
+        : [];
+      return continueSummary(lastSession, {
+        requirementTitle: row?.title ?? null,
+        artifacts,
+      });
     }
-    setWork(next);
+    if (lastSession.kind === "workshop") {
+      const first = workshopItems[0];
+      return continueSummary(lastSession, {
+        requirementTitle: null,
+        artifacts: first
+          ? [
+              {
+                title: first.title,
+                meta: `${first.status} · ${
+                  first.revision === null ? "revision 未知" : `revision ${first.revision}`
+                }`,
+                category: first.category || "阶段文档",
+              },
+            ]
+          : [],
+      });
+    }
+    const first = catalog?.stageDocs[0];
+    return continueSummary(lastSession, {
+      requirementTitle: null,
+      artifacts: first
+        ? [
+            {
+              title: first.docTitle,
+              meta: `${first.category || "阶段文档"} · ${
+                first.revision === null ? "revision 未知" : `revision ${first.revision}`
+              }`,
+              category: first.category || "阶段文档",
+            },
+          ]
+        : [],
+    });
+  }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
+
+  const openStudioForRequirement = (requirementId: string) => {
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "studio", requirementId });
   };
 
   const selectRequirementForStudio = (requirementId: string) => {
     onSelectRequirement(requirementId);
-    setStudioMode("analysis");
-    setWork("studio");
+    openStudioForRequirement(requirementId);
   };
 
-  const openStageWork = (category: StageDocCategory | "全部") => {
+  const openSplitDoc = (docId: string, category: "PRD" | "UED") => {
+    setStageCategory(category);
+    openStageDoc(docId);
+  };
+
+  const requestSplitArtifact = (node: RequirementSplitNode, kind: "prd" | "ued") => {
+    onSelectRequirement(node.requirement.id);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setActiveCategory(null);
+    setArtifactRequest((previous) => ({
+      requirementId: node.requirement.id,
+      kind,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  };
+
+  const openSplitTrace = (requirementId: string) => {
+    selectRequirementForStudio(requirementId);
+  };
+
+  const openStageWork = (category: StageDocCategory | "全部", activeId?: DocsCategoryId) => {
     setStageCategory(category);
     setLibraryTab("stageDocs");
-    if (work !== "library") setLibraryReturnWork(work);
-    setWork("library");
+    if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setView("library");
+    setActiveCategory(activeId ?? categoryIdForStage(category));
+    setLastSession({ kind: "library" });
+    setContextOpen(false);
+    setSidebarOpen(false);
   };
 
-  const openKnowledgeWork = (categoryKey?: string | null) => {
+  const openKnowledgeWork = (
+    categoryKey?: string | null,
+    activeId: DocsCategoryId | null = "knowledge",
+  ) => {
     setKnowledgeCategoryKey(categoryKey ?? null);
     setLibraryTab("knowledge");
-    if (work !== "library") setLibraryReturnWork(work);
-    setWork("library");
+    if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setView("library");
+    setActiveCategory(activeId);
+    setLastSession({ kind: "library" });
+    setContextOpen(false);
+    setSidebarOpen(false);
+    onOpenKnowledge?.(categoryKey ?? null);
   };
 
-  const openQueueEntry = (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => {
+  const openPendingEntry = (kind: "knowledge" | "oq", entryId: string) => {
     if (!selectedRow) {
-      openKnowledgeWork(categoryForEntry(catalog, entry.id)?.key ?? null);
+      openKnowledgeWork(categoryForEntry(catalog, entryId)?.key ?? null);
       return;
     }
     setStudioMode("analysis");
-    setWork("studio");
+    setView("studio");
+    setActiveCategory(null);
     setContextView("evidence");
+    setContextOpen(true);
+    setSidebarOpen(false);
     setLocateRequest((previous) => ({
       kind,
-      id: entry.id,
+      id: entryId,
       nonce: (previous?.nonce ?? 0) + 1,
     }));
   };
 
   const askAgentFromEvidence = (text: string) => {
     setStudioMode("analysis");
-    setWork("studio");
+    setView("studio");
+    setActiveCategory(null);
     setContextView("evidence");
+    setContextOpen(true);
     setAgentPrompt((previous) => ({ text, nonce: (previous?.nonce ?? 0) + 1 }));
   };
 
   const openEvidenceTab = () => {
     setStudioMode("analysis");
-    setWork("studio");
+    setView("studio");
+    setActiveCategory(null);
     setContextView("evidence");
+    setContextOpen(true);
   };
 
   const openStageDoc = (docId: string) => {
     setSelectedDocId(docId);
     setLibraryTab("stageDocs");
-    if (work !== "library") setLibraryReturnWork(work);
-    setWork("library");
+    if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setView("library");
+    setActiveCategory(categoryIdForStage(stageCategory));
+    setLastSession({ kind: "library" });
+    setContextOpen(false);
+    setSidebarOpen(false);
+    onOpenStageDoc?.(docId);
   };
 
   const openWorkshopWork = () => {
-    setWork("workshop");
+    setView("workshop");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "workshop" });
   };
 
-  const openWorkshopFromLibrary = (category: StageDocCategory | "全部", requirementId: string | null) => {
-    setWork("workshop");
+  const openWorkshopFromLibrary = (
+    category: StageDocCategory | "全部",
+    requirementId: string | null,
+  ) => {
+    setView("workshop");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setLastSession({ kind: "workshop" });
     setWorkshopContextView("preview");
     setWorkshopEntryRequest((previous) => ({
       nonce: (previous?.nonce ?? 0) + 1,
@@ -443,14 +708,225 @@ export function DocsWorkbench({
   };
 
   useEffect(() => {
-    if (work !== "workshop") {
+    if (view !== "workshop") {
       setWorkshopEntryRequest((current) => (current ? null : current));
     }
-  }, [work]);
+  }, [view]);
 
   const toggleSupplement = () => {
     setShowCreate((value) => !value);
-    setWork("studio");
+    setView("studio");
+    setActiveCategory(null);
+    setContextOpen(false);
+    setSidebarOpen(false);
+  };
+
+  const startNewConversation = () => {
+    setView("home");
+    setActiveCategory(null);
+    setTurns([]);
+    setComposerText("");
+    setComposerError(null);
+    setReferences([]);
+    setSourcePickerOpen(false);
+    setContextOpen(false);
+    setSidebarOpen(false);
+  };
+
+  const selectCategory = (id: DocsCategoryId) => {
+    switch (id) {
+      case "pending":
+        setView("pending");
+        setActiveCategory("pending");
+        setContextOpen(false);
+        setSidebarOpen(false);
+        break;
+      case "all":
+        setView("all");
+        setActiveCategory("all");
+        setContextOpen(false);
+        setSidebarOpen(false);
+        break;
+      case "prd":
+        openStageWork("PRD", "prd");
+        break;
+      case "ued":
+        openStageWork("UED", "ued");
+        break;
+      case "contract":
+        openStageWork("契约与决策", "contract");
+        break;
+      case "stage-docs":
+        openStageWork("全部", "stage-docs");
+        break;
+      case "knowledge":
+        openKnowledgeWork(knowledgeCategoryKey, "knowledge");
+        break;
+    }
+  };
+
+  const selectLibraryTab = (tab: LibraryTab) => {
+    setLibraryTab(tab);
+    if (tab === "knowledge") setActiveCategory("knowledge");
+    else setActiveCategory(categoryIdForStage(stageCategory));
+  };
+
+  const selectStageCategory = (category: StageDocCategory | "全部") => {
+    setStageCategory(category);
+    setActiveCategory(categoryIdForStage(category));
+  };
+
+  const selectKnowledgeCategoryKey = (key: string) => {
+    setKnowledgeCategoryKey(key);
+    setActiveCategory("knowledge");
+  };
+
+  const toggleReference = (label: string) => {
+    setReferences((current) =>
+      current.includes(label)
+        ? current.filter((entry) => entry !== label)
+        : [...current, label],
+    );
+  };
+
+  const addDroppedReferences = (event: DragEvent<HTMLElement>) => {
+    event.preventDefault();
+    setDragActive(false);
+    const files = event.dataTransfer?.files;
+    if (!files) return;
+    const names = Array.from(files)
+      .map((file) => file.name?.trim())
+      .filter((name): name is string => Boolean(name))
+      .map((name) => `文件：${name}`);
+    if (names.length === 0) return;
+    setReferences((current) => [...new Set([...current, ...names])]);
+  };
+
+  const requirementIdForMessage = (raw: string): string | null => {
+    const match = /\b(REQ-[A-Z0-9]+)\b/i.exec(raw);
+    if (match?.[1]) {
+      const wanted = match[1].toUpperCase();
+      const row = allRequirements.find((candidate) => candidate.id.toUpperCase() === wanted);
+      return row?.id ?? wanted;
+    }
+    return selectedRow?.id ?? null;
+  };
+
+  const requestAssistant = async (
+    message: string,
+    intent: DocsIntent,
+    route: DocsIntentRoute,
+  ) => {
+    setSending(true);
+    const artifactQuery = {
+      requirementId: requirementIdForMessage(message),
+      intent,
+      message,
+    };
+    try {
+      const reply =
+        intent === "workshop"
+          ? await askWorkshopAssistant({ projectId: project.id, message })
+          : await askDocsAssistant({ projectId: project.id, message });
+      if (reply.available) {
+        setTurns((previous) => [
+          ...previous,
+          { id: nextShellTurnId(), role: "assistant", text: reply.reply, route, intent, artifactQuery },
+        ]);
+      } else {
+        setTurns((previous) => [
+          ...previous,
+          {
+            id: nextShellTurnId(),
+            role: "assistant",
+            text: "",
+            unavailable: DOCS_COPY.shell.assistantUnavailable(reply.reason),
+            route,
+            intent,
+            retryText: message,
+          },
+        ]);
+      }
+    } catch (error) {
+      setTurns((previous) => [
+        ...previous,
+        {
+          id: nextShellTurnId(),
+          role: "assistant",
+          text: "",
+          unavailable: DOCS_COPY.shell.assistantFailed(errorText(error)),
+          route,
+          intent,
+          retryText: message,
+        },
+      ]);
+    } finally {
+      setSending(false);
+    }
+  };
+
+  const submitTurn = async (overrideText?: string) => {
+    if (sending) return;
+    const raw = (overrideText ?? composerText).trim();
+    if (!raw) {
+      setComposerError(DOCS_COPY.shell.composerEmpty);
+      return;
+    }
+    const message = references.length
+      ? `${raw}\n引用来源：${references.join("、")}`
+      : raw;
+    const intent = classifyDocsIntent(raw);
+    const route = routeForIntent(intent);
+    const userTurn: DocsShellTurn = {
+      id: nextShellTurnId(),
+      role: "user",
+      text: raw,
+      ...(references.length ? { references: [...references] } : {}),
+    };
+    setTurns((previous) => [...previous, userTurn]);
+    if (overrideText === undefined) {
+      setComposerText("");
+      setReferences([]);
+    }
+    setComposerError(null);
+    setSourcePickerOpen(false);
+    await requestAssistant(message, intent, route);
+  };
+
+  const retryAssistant = async (retryText: string) => {
+    if (sending) return;
+    const intent = classifyDocsIntent(retryText);
+    await requestAssistant(retryText, intent, routeForIntent(intent));
+  };
+
+  const openRouteTarget = (route: DocsIntentRoute) => {
+    if (route.target === "studio") {
+      setView("studio");
+      setActiveCategory(null);
+      setContextOpen(false);
+      setSidebarOpen(false);
+      if (selectedRow) {
+        setLastSession({ kind: "studio", requirementId: selectedRow.id });
+      }
+    } else if (route.target === "workshop") {
+      openWorkshopWork();
+    } else {
+      openStageWork("全部", "stage-docs");
+    }
+  };
+
+  const resumeLastSession = () => {
+    if (!lastSession) return;
+    if (lastSession.kind === "studio") {
+      if (selected?.id !== lastSession.requirementId) {
+        onSelectRequirement(lastSession.requirementId);
+      }
+      openStudioForRequirement(lastSession.requirementId);
+    } else if (lastSession.kind === "workshop") {
+      openWorkshopWork();
+    } else {
+      openStageWork(stageCategory, categoryIdForStage(stageCategory));
+    }
   };
 
   const catalogState = {
@@ -461,142 +937,1062 @@ export function DocsWorkbench({
     onRetry: knowledgeBase.refresh,
   };
 
+  const viewTitle =
+    view === "home"
+      ? DOCS_COPY.shell.viewHome
+      : view === "pending"
+        ? DOCS_COPY.shell.viewPending
+        : view === "all"
+          ? DOCS_COPY.shell.viewAllArtifacts
+          : view === "studio"
+            ? DOCS_COPY.shell.viewStudio
+            : view === "workshop"
+              ? DOCS_COPY.shell.viewWorkshop
+              : DOCS_COPY.shell.viewLibrary;
+
+  const composerPlaceholder =
+    view === "home"
+      ? DOCS_COPY.shell.homeComposerPlaceholder
+      : view === "pending"
+        ? DOCS_COPY.shell.pendingComposerPlaceholder
+        : view === "studio"
+          ? DOCS_COPY.shell.studioComposerPlaceholder
+          : view === "workshop"
+            ? DOCS_COPY.shell.workshopComposerPlaceholder
+            : DOCS_COPY.shell.libraryComposerPlaceholder;
+
+  const renderConversationTurns = () =>
+    turns.length > 0 ? (
+      <div
+        data-conversation-stream
+        aria-label="对话流"
+        className="mx-auto grid w-full max-w-3xl gap-3"
+      >
+        {turns.map((turn) =>
+          turn.role === "user" ? (
+            <div key={turn.id} data-turn="user" className="flex justify-end">
+              <div className="max-w-[90%] rounded-xl border bg-muted/40 px-3 py-2">
+                <p className="whitespace-pre-wrap break-words text-label text-foreground">
+                  {turn.text}
+                </p>
+                {turn.references && turn.references.length > 0 ? (
+                  <p className="mt-1 break-words text-caption text-muted-foreground">
+                    {DOCS_COPY.shell.referencesLine(turn.references)}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          ) : (
+            <div key={turn.id} data-turn="assistant" className="grid gap-2">
+              <div className="flex items-start gap-2">
+                <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                  <Sparkles className="size-3.5" aria-hidden="true" />
+                </span>
+                <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
+                  <p className="text-caption text-muted-foreground">
+                    {DOCS_COPY.shell.assistantLabel}
+                  </p>
+                  {turn.unavailable ? (
+                    <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
+                      <p className="break-words">{turn.unavailable}</p>
+                      {turn.retryText ? (
+                        <div>
+                          <Button
+                            type="button"
+                            size="xs"
+                            variant="outline"
+                            disabled={sending}
+                            data-retry-assistant
+                            onClick={() => void retryAssistant(turn.retryText!)}
+                          >
+                            {DOCS_COPY.shell.assistantRetry}
+                          </Button>
+                        </div>
+                      ) : null}
+                    </div>
+                  ) : (
+                    <p className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">
+                      {turn.text}
+                    </p>
+                  )}
+                </div>
+              </div>
+              {turn.route ? (
+                <div
+                  data-route-card={turn.route.target}
+                  className="ml-9 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2"
+                >
+                  <div className="min-w-0">
+                    <p className="text-label font-medium text-foreground">{turn.route.title}</p>
+                    <p className="break-words text-caption text-muted-foreground">
+                      {turn.route.description}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-route-action={turn.route.target}
+                    onClick={() => openRouteTarget(turn.route!)}
+                  >
+                    {turn.route.nextStepAction}
+                  </Button>
+                </div>
+              ) : null}
+              {turn.artifactQuery && !turn.unavailable && turn.text ? (
+                <InlineArtifactStream
+                  wsId={wsId}
+                  projectId={project.id}
+                  catalog={catalog}
+                  catalogLoading={catalogLoading}
+                  catalogError={knowledgeBase.isError}
+                  catalogErrorText={catalogErrorText}
+                  onRetryCatalog={knowledgeBase.refresh}
+                  requirements={allRequirements}
+                  requirementId={turn.artifactQuery.requirementId}
+                  intent={turn.artifactQuery.intent}
+                  message={turn.artifactQuery.message}
+                  onChanged={onChanged}
+                />
+              ) : null}
+            </div>
+          ),
+        )}
+        {sending ? (
+          <p
+            role="status"
+            data-assistant-sending
+            className="ml-9 flex items-center gap-1.5 text-caption text-muted-foreground"
+          >
+            <LoaderCircle
+              className="size-3.5 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            {DOCS_COPY.shell.assistantSending}
+          </p>
+        ) : null}
+      </div>
+    ) : null;
+
+  const renderHome = () => (
+    <section
+      aria-label={DOCS_COPY.shell.viewHome}
+      data-home-view
+      className="mx-auto grid w-full max-w-3xl gap-6"
+    >
+      <div data-home-hero className="grid justify-items-center gap-2 py-4 text-center">
+        <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
+          <Sparkles className="size-5" aria-hidden="true" />
+        </span>
+        <h2 className="break-words font-heading text-title font-semibold">
+          {DOCS_COPY.shell.homeTitle}
+        </h2>
+        <p className="max-w-xl text-body text-muted-foreground">{DOCS_COPY.shell.homeHint}</p>
+      </div>
+
+      <div
+        role="group"
+        aria-label={DOCS_COPY.shell.suggestionLabel}
+        data-home-suggestions
+        className="flex flex-wrap justify-center gap-2"
+      >
+        {DOCS_COPY.shell.suggestions.map((suggestion) => (
+          <button
+            key={suggestion.text}
+            type="button"
+            data-suggestion={suggestion.text}
+            disabled={sending}
+            onClick={() => void submitTurn(suggestion.prompt)}
+            className={cn(
+              "rounded-md border bg-card px-3 py-1.5 text-label text-foreground transition-colors duration-150",
+              "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-60",
+              focusRing(),
+              "motion-reduce:transition-none",
+            )}
+          >
+            {suggestion.text}
+          </button>
+        ))}
+      </div>
+
+      <div
+        role="group"
+        aria-label={DOCS_COPY.shell.quickActionsLabel}
+        data-home-quick-actions
+        className="flex flex-wrap items-center justify-center gap-2"
+      >
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-quick-action="supplement"
+          onClick={() => {
+            setView("studio");
+            setActiveCategory(null);
+            setShowCreate(true);
+            setContextOpen(false);
+          }}
+        >
+          <Plus className="size-3.5" aria-hidden="true" />
+          {DOCS_COPY.shell.quickSupplement}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-quick-action="workshop"
+          onClick={openWorkshopWork}
+        >
+          {DOCS_COPY.shell.quickWorkshop}
+        </Button>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-quick-action="library"
+          onClick={() => openStageWork("全部", "stage-docs")}
+        >
+          {DOCS_COPY.shell.quickLibrary}
+        </Button>
+      </div>
+
+      {continueData ? (
+        <section
+          aria-label={DOCS_COPY.shell.continueTitle}
+          data-continue-last
+          className="grid gap-2 rounded-xl border bg-card p-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-label font-semibold">{DOCS_COPY.shell.continueTitle}</h3>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-continue-action
+              onClick={resumeLastSession}
+            >
+              {DOCS_COPY.shell.continueOpen}
+            </Button>
+          </div>
+          <p className="break-words text-label font-medium text-foreground">
+            {continueData.title}
+          </p>
+          <p className="text-caption text-muted-foreground">{continueData.subtitle}</p>
+          {continueData.artifact ? (
+            <div
+              data-continue-artifact
+              className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border bg-background px-2.5 py-2"
+            >
+              <Badge variant="outline" className="shrink-0">
+                {continueData.artifact.category}
+              </Badge>
+              <span className="min-w-0 flex-1 break-words text-label">
+                {continueData.artifact.title}
+              </span>
+              <span className="text-caption text-muted-foreground">
+                {continueData.artifact.meta}
+              </span>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {analysisRows.length > 0 || workshopItems.length > 0 ? (
+        <section aria-label={DOCS_COPY.shell.inProgressTitle} className="grid gap-3">
+          <h3 className="text-label font-semibold">{DOCS_COPY.shell.inProgressTitle}</h3>
+          {analysisRows.length > 0 ? (
+            <div className="grid gap-1.5">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.shell.inProgressRequirements}
+              </h4>
+              <ul className="grid gap-1.5">
+                {analysisRows.map((row) => (
+                  <li key={row.id}>
+                    <button
+                      type="button"
+                      data-progress-requirement={row.id}
+                      onClick={() => selectRequirementForStudio(row.id)}
+                      className={cn(
+                        "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label transition-colors duration-150",
+                        "hover:bg-muted/40",
+                        focusRing(),
+                        "motion-reduce:transition-none",
+                      )}
+                    >
+                      <span className="break-words font-medium">
+                        <span className="mr-1 font-mono text-caption text-muted-foreground">
+                          {row.id}
+                        </span>
+                        {row.title}
+                      </span>
+                      <span className="text-caption text-muted-foreground">
+                        {workbenchSliceLabel("docs", row)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          {workshopItems.length > 0 ? (
+            <div className="grid gap-1.5">
+              <h4 className="text-caption font-medium text-muted-foreground">
+                {DOCS_COPY.shell.inProgressWorkshop}
+              </h4>
+              <ul className="grid gap-1.5">
+                {workshopItems.map((doc) => (
+                  <li key={doc.docId}>
+                    <button
+                      type="button"
+                      data-progress-workshop={doc.docId}
+                      onClick={openWorkshopWork}
+                      className={cn(
+                        "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label transition-colors duration-150",
+                        "hover:bg-muted/40",
+                        focusRing(),
+                        "motion-reduce:transition-none",
+                      )}
+                    >
+                      <span className="break-words font-medium">{doc.title}</span>
+                      <span className="break-words text-caption text-muted-foreground">
+                        {DOCS_COPY.workshopProgressMeta(doc.status, doc.revision)}
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+    </section>
+  );
+
+  const catalogForbidden = knowledgeBase.isError && (() => {
+    const status = errorStatus(knowledgeBase.error);
+    return status === 401 || status === 403;
+  })();
+
+  const rememberHandledPending = (key: string) => {
+    setHandledPendingKeys((current) => {
+      if (current.has(key)) return current;
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+  };
+
+  const renderPending = () => (
+    <section
+      aria-label={DOCS_COPY.shell.pendingTitle}
+      data-pending-view
+      className="mx-auto grid w-full max-w-3xl gap-4"
+    >
+      <div className="min-w-0">
+        <h2 className="font-heading text-title-sm font-semibold">
+          {DOCS_COPY.pending.headerTitle}
+          <span
+            data-pending-count
+            className="ml-2 text-caption text-muted-foreground"
+          >
+            {DOCS_COPY.shell.pendingCountLabel(pendingCounts.total)}
+          </span>
+        </h2>
+        <p className="mt-1 text-caption text-muted-foreground">
+          {DOCS_COPY.shell.pendingSubtitle}
+        </p>
+      </div>
+
+      {pendingDecisions.length > 0 ? (
+        <p
+          data-pending-summary
+          className="flex min-w-0 items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-caption text-foreground"
+        >
+          <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {DOCS_COPY.pending.summary(
+              pendingCounts.gate,
+              pendingCounts.knowledge,
+              pendingCounts.oq,
+            )}
+          </span>
+        </p>
+      ) : null}
+
+      {locatedJump && catalog ? (
+        <section
+          data-pending-locate={locatedJump.ref.key}
+          aria-label={DOCS_COPY.pending.locateTitle(locatedJump.label)}
+          className="grid gap-2 rounded-xl border bg-background p-3"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 break-words text-label font-medium">
+              {DOCS_COPY.pending.locateTitle(locatedJump.label)}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-pending-locate-close
+              onClick={() => setLocatedJump(null)}
+            >
+              {DOCS_COPY.pending.locateClose}
+            </Button>
+          </div>
+          <InlineArtifactPreview
+            wsId={wsId}
+            projectId={project.id}
+            catalog={catalog}
+            ref={locatedJump.ref}
+            requirements={allRequirements}
+            locateId={locatedJump.locateId}
+            onChanged={onChanged}
+            onRefreshCatalog={knowledgeBase.refresh}
+          />
+        </section>
+      ) : null}
+
+      {catalogLoading ? (
+        <div data-pending-state="loading">
+          <QueueState loading text={DOCS_COPY.shell.pendingCatalogLoading} />
+        </div>
+      ) : catalogForbidden ? (
+        <div data-pending-state="forbidden">
+          <QueueState destructive text={DOCS_COPY.pending.forbidden} />
+        </div>
+      ) : knowledgeBase.isError ? (
+        <div data-pending-state="error">
+          <QueueState
+            destructive
+            text={`${DOCS_COPY.shell.pendingCatalogFailed}${catalogErrorText}`}
+            onRetry={knowledgeBase.refresh}
+          />
+        </div>
+      ) : (
+        <>
+          {pendingDecisions.length > 0 ? (
+            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-2">
+              <PendingDecisionList
+                decisions={pendingDecisions}
+                wsId={wsId}
+                projectId={project.id}
+                catalog={catalog}
+                requirements={allRequirements}
+                onRefreshCatalog={knowledgeBase.refresh}
+                onChanged={onChanged}
+                onHandled={rememberHandledPending}
+                onJump={setLocatedJump}
+                onOpenRequirement={selectRequirementForStudio}
+                onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
+                onOpenEntry={openPendingEntry}
+              />
+            </section>
+          ) : (
+            <div
+              data-pending-empty
+              className="grid justify-items-center gap-2 rounded-xl border border-dashed p-6 text-center"
+            >
+              <p className="text-label font-medium text-foreground">
+                {DOCS_COPY.shell.pendingEmptyTitle}
+              </p>
+              <p className="text-caption text-muted-foreground">{DOCS_COPY.shell.pendingEmptyHint}</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => {
+                    setView("studio");
+                    setShowCreate(true);
+                  }}
+                >
+                  {DOCS_COPY.shell.quickSupplement}
+                </Button>
+                <Button type="button" size="sm" variant="outline" onClick={openWorkshopWork}>
+                  {DOCS_COPY.shell.quickWorkshop}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-pending-empty-ai
+                  onClick={startNewConversation}
+                >
+                  {DOCS_COPY.pending.emptyAi}
+                </Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+    </section>
+  );
+
+  const renderAllArtifacts = () => (
+    <section
+      aria-label={DOCS_COPY.shell.allArtifactsTitle}
+      data-all-artifacts-view
+      className="mx-auto grid w-full max-w-4xl gap-4"
+    >
+      <div>
+        <h2 className="font-heading text-title-sm font-semibold">
+          {DOCS_COPY.shell.allArtifactsTitle}
+          <span className="ml-2 text-caption text-muted-foreground">
+            {DOCS_COPY.shell.allArtifactsCountLabel(categoryCountsById.all)}
+          </span>
+        </h2>
+        <p className="mt-1 text-caption text-muted-foreground">
+          {DOCS_COPY.shell.allArtifactsHint}
+        </p>
+      </div>
+      <CatalogContent {...catalogState}>
+        {(readyCatalog) => {
+          const entries = allKnowledgeEntries(readyCatalog);
+          if (readyCatalog.stageDocs.length === 0 && entries.length === 0) {
+            return (
+              <div className="grid justify-items-center gap-2 rounded-xl border border-dashed p-6 text-center">
+                <p className="text-label font-medium text-foreground">
+                  {DOCS_COPY.shell.allArtifactsEmpty}
+                </p>
+                <p className="text-caption text-muted-foreground">
+                  {DOCS_COPY.shell.allArtifactsEmptyHint}
+                </p>
+              </div>
+            );
+          }
+          return (
+            <div className="grid gap-4">
+              {readyCatalog.stageDocs.length > 0 ? (
+                <section className="grid gap-2">
+                  <h3 className="text-label font-semibold">
+                    {DOCS_COPY.shell.allArtifactsStageDocs}
+                    <span className="ml-2 text-caption text-muted-foreground">
+                      {readyCatalog.stageDocs.length}
+                    </span>
+                  </h3>
+                  <ul className="grid gap-1.5 sm:grid-cols-2">
+                    {readyCatalog.stageDocs.map((doc) => (
+                      <li key={doc.docId ?? doc.docTitle}>
+                        <button
+                          type="button"
+                          disabled={!doc.docId}
+                          data-all-artifact-doc={doc.docId ?? doc.docTitle}
+                          onClick={() => doc.docId && openStageDoc(doc.docId)}
+                          className={cn(
+                            "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
+                            "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-60",
+                            focusRing(),
+                            "motion-reduce:transition-none",
+                          )}
+                        >
+                          <span className="flex min-w-0 items-center gap-1.5">
+                            <FileText
+                              className="size-3.5 shrink-0 text-muted-foreground"
+                              aria-hidden="true"
+                            />
+                            <span className="min-w-0 break-words text-label font-medium">
+                              {doc.docTitle}
+                            </span>
+                          </span>
+                          <span className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                            <Badge variant="outline">{doc.category || "其他"}</Badge>
+                            <span>
+                              {doc.revision === null
+                                ? "revision 未知"
+                                : `revision ${doc.revision}`}
+                            </span>
+                          </span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {entries.length > 0 ? (
+                <section className="grid gap-2">
+                  <h3 className="text-label font-semibold">
+                    {DOCS_COPY.shell.allArtifactsKnowledge}
+                    <span className="ml-2 text-caption text-muted-foreground">{entries.length}</span>
+                  </h3>
+                  <div className="grid gap-3">
+                    {readyCatalog.knowledge.map((category) => (
+                      <div key={category.key} className="grid gap-1.5">
+                        <h4 className="text-caption font-medium text-muted-foreground">
+                          {category.title}
+                          <span className="ml-1.5 font-mono">{category.prefix}</span>
+                        </h4>
+                        <ul className="grid gap-1.5 sm:grid-cols-2">
+                          {category.entries.map((entry) => (
+                            <li key={entry.id}>
+                              <button
+                                type="button"
+                                data-all-artifact-entry={entry.id}
+                                aria-label={DOCS_COPY.shell.allArtifactsOpenKnowledge(
+                                  entry.id,
+                                  entry.title,
+                                )}
+                                onClick={() => openKnowledgeWork(category.key)}
+                                className={cn(
+                                  "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
+                                  "hover:bg-muted/40",
+                                  focusRing(),
+                                  "motion-reduce:transition-none",
+                                )}
+                              >
+                                <span className="break-words text-label font-medium">
+                                  <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                    {entry.id}
+                                  </span>
+                                  {entry.title}
+                                </span>
+                                <span className="text-caption text-muted-foreground">
+                                  {entry.status || "待确认"}
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+              ) : null}
+            </div>
+          );
+        }}
+      </CatalogContent>
+    </section>
+  );
+
   return (
     <div
       data-docs-workbench
-      className="grid min-h-0 min-w-0 gap-4 min-[1100px]:grid-cols-[260px_minmax(0,1fr)_380px] min-[1100px]:items-start"
+      className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
     >
-      <WorkSidebar
-        work={work}
-        onSelectWork={selectWork}
-        analysisRows={analysisRows}
-        gateTodos={gateTodos}
-        pendingKnowledge={pendingKnowledge}
-        unresolvedOq={unresolvedOq}
-        catalog={catalog}
-        catalogLoading={catalogLoading}
-        catalogError={knowledgeBase.isError}
-        catalogErrorText={catalogErrorText}
-        onRetryCatalog={knowledgeBase.refresh}
-        workshopItems={workshopItems}
-        categoryCounts={categoryCounts}
-        summary={summary}
-        supplementOpen={showCreate}
-        onToggleSupplement={toggleSupplement}
-        onSelectRequirement={selectRequirementForStudio}
-        onOpenKnowledge={openKnowledgeWork}
-        onOpenQueueEntry={openQueueEntry}
-        onOpenStageCategory={openStageWork}
-        onOpenLibrary={() => {
-          if (work !== "library") setLibraryReturnWork(work);
-          setLibraryTab("stageDocs");
-          setWork("library");
-        }}
-        onOpenWorkshop={openWorkshopWork}
-      />
-
-      {work === "studio" ? (
-        <StudioWorkspace
-          wsId={wsId}
-          project={project}
-          catalogState={catalogState}
-          selectedRow={selectedRow}
-          hasSelection={Boolean(selected)}
-          analysisRows={analysisRows}
-          prd={prd}
-          studioMode={studioMode}
-          onSelectStudioMode={setStudioMode}
-          showCreate={showCreate}
-          onCloseCreate={() => setShowCreate(false)}
-          createdNotice={createdNotice}
-          onCreated={(createdId) => {
-            setShowCreate(false);
-            setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
-            onChanged();
-            onSelectRequirement(createdId);
-          }}
-          onChanged={onChanged}
-          onOpenWorkbench={onOpenWorkbench}
-          onOpenStageDoc={openStageDoc}
-          onOpenKnowledge={openKnowledgeWork}
-          onOpenEvidenceTab={openEvidenceTab}
-          agentPrompt={agentPrompt}
+      <div className="relative flex min-h-0 min-w-0 flex-1">
+        {sidebarOpen ? (
+          <button
+            type="button"
+            aria-label={DOCS_COPY.shell.closeSidebar}
+            className="absolute inset-0 z-30 bg-foreground/20 min-[1100px]:hidden"
+            onClick={() => setSidebarOpen(false)}
+          />
+        ) : null}
+        <DocsCategorySidebar
+          activeCategory={activeCategory}
+          counts={categoryCountsById}
+          onSelectCategory={selectCategory}
+          onNewConversation={startNewConversation}
+          onToggleSupplement={toggleSupplement}
+          supplementOpen={showCreate}
+          open={sidebarOpen}
+          onClose={() => setSidebarOpen(false)}
+          selectedRequirementId={selectedRowId}
+          splitTrees={splitTrees}
+          onSelectRequirement={selectRequirementForStudio}
+          onOpenSplitDoc={openSplitDoc}
+          onRequestSplitArtifact={requestSplitArtifact}
+          onOpenSplitTrace={openSplitTrace}
         />
-      ) : work === "workshop" ? (
-        <section
-          aria-label={DOCS_COPY.workTypes.workshop}
-          data-work-workspace="workshop"
-          className="flex min-w-0 flex-col gap-3"
-        >
-          <CatalogContent {...catalogState}>
-            {(readyCatalog) => (
-              <WorkshopZone
+
+        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
+          <header
+            data-shell-toolbar
+            className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2.5 sm:px-6"
+          >
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-sidebar-toggle
+              aria-expanded={sidebarOpen}
+              aria-label={DOCS_COPY.shell.openSidebar}
+              className="min-[1100px]:hidden"
+              onClick={() => setSidebarOpen((value) => !value)}
+            >
+              {DOCS_COPY.shell.openSidebar}
+            </Button>
+            <p className="min-w-0 flex-1 truncate text-label font-medium" data-shell-title>
+              {viewTitle}
+            </p>
+            {view === "studio" || view === "workshop" ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                data-context-toggle
+                aria-expanded={contextOpen}
+                onClick={() => setContextOpen((value) => !value)}
+              >
+                {DOCS_COPY.shell.contextToggle}
+              </Button>
+            ) : null}
+          </header>
+
+          <div
+            data-main-scroll
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
+          >
+            {turns.length > 0 ? (
+              <div className="mb-4">{renderConversationTurns()}</div>
+            ) : null}
+
+            {view === "home" ? renderHome() : null}
+            {view === "pending" ? renderPending() : null}
+            {view === "all" ? renderAllArtifacts() : null}
+
+            {view === "studio" ? (
+              <div className="grid gap-4">
+                <StudioWorkspace
+                  wsId={wsId}
+                  project={project}
+                  catalogState={catalogState}
+                  selectedRow={selectedRow}
+                  parentRequirementId={parentRequirementId}
+                  hasSelection={Boolean(selected)}
+                  analysisRows={analysisRows}
+                  prd={prd}
+                  studioMode={studioMode}
+                  onSelectStudioMode={setStudioMode}
+                  artifactRequest={artifactRequest}
+                  showCreate={showCreate}
+                  onCloseCreate={() => setShowCreate(false)}
+                  createdNotice={createdNotice}
+                  onCreated={(createdId) => {
+                    setShowCreate(false);
+                    setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
+                    onChanged();
+                    onSelectRequirement(createdId);
+                    openStudioForRequirement(createdId);
+                  }}
+                  onChanged={onChanged}
+                  onOpenWorkbench={onOpenWorkbench}
+                  onOpenStageDoc={openStageDoc}
+                  onOpenKnowledge={openKnowledgeWork}
+                  onOpenEvidenceTab={openEvidenceTab}
+                  agentPrompt={agentPrompt}
+                  analysisSelectionHint={
+                    selectedRow ? null : (
+                      <div data-studio-choose-requirement className="grid gap-2">
+                        <p className="text-label font-medium text-foreground">
+                          {DOCS_COPY.shell.chooseRequirementTitle}
+                        </p>
+                        <p className="text-caption text-muted-foreground">
+                          {DOCS_COPY.shell.chooseRequirementHint}
+                        </p>
+                        {analysisRows.length > 0 ? (
+                          <ul className="grid gap-1.5 sm:grid-cols-2">
+                            {analysisRows.map((row) => (
+                              <li key={row.id}>
+                                <button
+                                  type="button"
+                                  data-studio-requirement={row.id}
+                                  onClick={() => selectRequirementForStudio(row.id)}
+                                  className={cn(
+                                    "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label",
+                                    "hover:bg-muted/40",
+                                    focusRing(),
+                                    "motion-reduce:transition-none",
+                                  )}
+                                >
+                                  <span className="break-words font-medium">
+                                    <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                      {row.id}
+                                    </span>
+                                    {row.title}
+                                  </span>
+                                  <span className="text-caption text-muted-foreground">
+                                    {workbenchSliceLabel("docs", row)}
+                                  </span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        ) : null}
+                      </div>
+                    )
+                  }
+                />
+                {contextOpen ? (
+                  <ContextPanel
+                    wsId={wsId}
+                    projectId={project.id}
+                    work="studio"
+                    selectedRow={selectedRow}
+                    summary={summary}
+                    workshopTotal={workshopDocs.length}
+                    workshopUnfinalized={workshopItems.length}
+                    pendingKnowledgeCount={pendingKnowledge.length}
+                    unresolvedQuestionCount={unresolvedOq.length}
+                    catalog={catalog}
+                    catalogLoading={catalogLoading}
+                    catalogError={knowledgeBase.isError}
+                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+                    onRefreshCatalog={knowledgeBase.refresh}
+                    onChanged={onChanged}
+                    onOpenStageDoc={openStageDoc}
+                    onOpenKnowledge={openKnowledgeWork}
+                    onAskAgent={askAgentFromEvidence}
+                    locateRequest={locateRequest}
+                    contextView={contextView}
+                    onSelectContextView={setContextView}
+                    workshopSnapshot={workshopSnapshot}
+                    workshopContextView={workshopContextView}
+                    onSelectWorkshopContextView={setWorkshopContextView}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
+            {view === "workshop" ? (
+              <div className="grid gap-4">
+                <section
+                  aria-label={DOCS_COPY.workTypes.workshop}
+                  data-work-workspace="workshop"
+                  className="flex min-w-0 flex-col gap-3"
+                >
+                  <CatalogContent {...catalogState}>
+                    {(readyCatalog) => (
+                      <WorkshopZone
+                        wsId={wsId}
+                        project={project}
+                        catalog={readyCatalog}
+                        requirements={requirements}
+                        projectRequirements={projectRequirements}
+                        contracts={contracts}
+                        onRefreshCatalog={knowledgeBase.refresh}
+                        onChanged={onChanged}
+                        onOpenStageDoc={openStageDoc}
+                        initialSession={workshopSnapshot}
+                        entryRequest={workshopEntryRequest}
+                        onWorkspaceStateChange={setWorkshopSnapshot}
+                      />
+                    )}
+                  </CatalogContent>
+                </section>
+                {contextOpen ? (
+                  <ContextPanel
+                    wsId={wsId}
+                    projectId={project.id}
+                    work="workshop"
+                    selectedRow={selectedRow}
+                    summary={summary}
+                    workshopTotal={workshopDocs.length}
+                    workshopUnfinalized={workshopItems.length}
+                    pendingKnowledgeCount={pendingKnowledge.length}
+                    unresolvedQuestionCount={unresolvedOq.length}
+                    catalog={catalog}
+                    catalogLoading={catalogLoading}
+                    catalogError={knowledgeBase.isError}
+                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+                    onRefreshCatalog={knowledgeBase.refresh}
+                    onChanged={onChanged}
+                    onOpenStageDoc={openStageDoc}
+                    onOpenKnowledge={openKnowledgeWork}
+                    onAskAgent={askAgentFromEvidence}
+                    locateRequest={locateRequest}
+                    contextView={contextView}
+                    onSelectContextView={setContextView}
+                    workshopSnapshot={workshopSnapshot}
+                    workshopContextView={workshopContextView}
+                    onSelectWorkshopContextView={setWorkshopContextView}
+                  />
+                ) : null}
+              </div>
+            ) : null}
+
+            {view === "library" ? (
+              <LibraryWorkspace
                 wsId={wsId}
                 project={project}
-                catalog={readyCatalog}
-                requirements={requirements}
-                projectRequirements={projectRequirements}
-                contracts={contracts}
+                catalogState={catalogState}
+                libraryTab={libraryTab}
+                onSelectLibraryTab={selectLibraryTab}
+                returnWork={libraryReturnWork}
+                onReturnToWork={() => {
+                  if (libraryReturnWork === "studio") {
+                    setView("studio");
+                    setActiveCategory(null);
+                  } else if (libraryReturnWork === "workshop") {
+                    openWorkshopWork();
+                  }
+                }}
+                onOpenWorkshop={() =>
+                  openWorkshopFromLibrary(stageCategory, selectedRow?.id ?? null)
+                }
+                stageCategory={stageCategory}
+                onSelectStageCategory={selectStageCategory}
+                selectedDocId={selectedDocId}
+                onSelectDocId={setSelectedDocId}
+                knowledgeCategoryKey={knowledgeCategoryKey}
+                onSelectKnowledgeCategoryKey={selectKnowledgeCategoryKey}
                 onRefreshCatalog={knowledgeBase.refresh}
                 onChanged={onChanged}
-                onOpenStageDoc={openStageDoc}
-                initialSession={workshopSnapshot}
-                entryRequest={workshopEntryRequest}
-                onWorkspaceStateChange={setWorkshopSnapshot}
+                onOpenRequirement={selectRequirementForStudio}
               />
-            )}
-          </CatalogContent>
-        </section>
-      ) : (
-        <LibraryWorkspace
-          wsId={wsId}
-          project={project}
-          catalogState={catalogState}
-          libraryTab={libraryTab}
-          onSelectLibraryTab={setLibraryTab}
-          returnWork={libraryReturnWork}
-          onReturnToWork={() => {
-            if (libraryReturnWork) setWork(libraryReturnWork);
-          }}
-          onOpenWorkshop={() => openWorkshopFromLibrary(stageCategory, selectedRow?.id ?? null)}
-          stageCategory={stageCategory}
-          onSelectStageCategory={setStageCategory}
-          selectedDocId={selectedDocId}
-          onSelectDocId={setSelectedDocId}
-          knowledgeCategoryKey={knowledgeCategoryKey}
-          onSelectKnowledgeCategoryKey={setKnowledgeCategoryKey}
-          onRefreshCatalog={knowledgeBase.refresh}
-          onChanged={onChanged}
-        />
-      )}
+            ) : null}
+          </div>
 
-      <ContextPanel
-        wsId={wsId}
-        projectId={project.id}
-        work={work}
-        selectedRow={selectedRow}
-        summary={summary}
-        workshopTotal={workshopDocs.length}
-        workshopUnfinalized={workshopItems.length}
-        pendingKnowledgeCount={pendingKnowledge.length}
-        unresolvedQuestionCount={unresolvedOq.length}
-        catalog={catalog}
-        catalogLoading={catalogLoading}
-        catalogError={knowledgeBase.isError}
-        catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
-        onRefreshCatalog={knowledgeBase.refresh}
-        onChanged={onChanged}
-        onOpenStageDoc={openStageDoc}
-        onOpenKnowledge={openKnowledgeWork}
-        onAskAgent={askAgentFromEvidence}
-        locateRequest={locateRequest}
-        contextView={contextView}
-        onSelectContextView={setContextView}
-        workshopSnapshot={workshopSnapshot}
-        workshopContextView={workshopContextView}
-        onSelectWorkshopContextView={setWorkshopContextView}
-      />
+          <form
+            aria-label={DOCS_COPY.shell.composerLabel}
+            data-ai-composer
+            onSubmit={(event) => {
+              event.preventDefault();
+              void submitTurn();
+            }}
+            onDragOver={(event) => {
+              event.preventDefault();
+              setDragActive(true);
+            }}
+            onDragLeave={() => setDragActive(false)}
+            onDrop={addDroppedReferences}
+            className={cn(
+              "shrink-0 border-t bg-background px-4 py-3 sm:px-6",
+              dragActive ? "bg-primary/5" : undefined,
+            )}
+          >
+            <div className="mx-auto grid w-full max-w-3xl gap-2">
+              {references.length > 0 ? (
+                <div
+                  aria-label={DOCS_COPY.shell.referencesLabel}
+                  className="flex flex-wrap gap-1.5"
+                >
+                  {references.map((label) => (
+                    <span
+                      key={label}
+                      className="inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-caption"
+                    >
+                      <span className="min-w-0 break-words">
+                        {DOCS_COPY.shell.attachmentChip(label)}
+                      </span>
+                      <button
+                        type="button"
+                        aria-label={DOCS_COPY.shell.removeReference(label)}
+                        onClick={() => toggleReference(label)}
+                        className={cn("rounded-md px-1 text-muted-foreground", focusRing())}
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              ) : null}
+
+              {sourcePickerOpen ? (
+                <div
+                  role="group"
+                  aria-label={DOCS_COPY.shell.sourcePickerLabel}
+                  className="grid max-h-40 gap-1.5 overflow-y-auto rounded-xl border bg-card p-2"
+                >
+                  {(catalog?.materials ?? []).length === 0 ? (
+                    <p className="px-1 py-1 text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.addSourceEmpty}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {(catalog?.materials ?? []).map((material) => {
+                        const label = `${material.materialId} ${material.name}`.trim();
+                        const active = references.includes(label);
+                        return (
+                          <button
+                            key={material.materialId || material.name || material.docId}
+                            type="button"
+                            data-material-option={material.materialId || material.name}
+                            aria-pressed={active}
+                            onClick={() => toggleReference(label)}
+                            className={cn(
+                              "rounded-md border px-2.5 py-1 text-caption transition-colors duration-150",
+                              active ? "border-primary/40 bg-primary/5 font-medium" : "bg-background",
+                              focusRing(),
+                              "motion-reduce:transition-none",
+                            )}
+                          >
+                            {label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              <div
+                className={cn(
+                  "flex min-w-0 items-end gap-2 rounded-xl border bg-card p-2",
+                  dragActive ? "border-primary/50" : undefined,
+                )}
+              >
+                <Textarea
+                  ref={composerRef}
+                  aria-label={DOCS_COPY.shell.composerLabel}
+                  value={composerText}
+                  onChange={(event) => {
+                    setComposerText(event.target.value);
+                    if (composerError) setComposerError(null);
+                  }}
+                  rows={2}
+                  placeholder={composerPlaceholder}
+                  className="min-h-10 flex-1 resize-none border-0 bg-transparent text-label shadow-none"
+                />
+                <Button
+                  type="submit"
+                  size="sm"
+                  disabled={sending}
+                  aria-label={
+                    sending ? DOCS_COPY.shell.composerSendingAria : DOCS_COPY.shell.composerSendAria
+                  }
+                  data-composer-send
+                >
+                  {sending ? (
+                    <LoaderCircle
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Send aria-hidden="true" />
+                  )}
+                  {sending ? DOCS_COPY.shell.composerSending : DOCS_COPY.shell.composerSend}
+                </Button>
+              </div>
+
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-add-source
+                  aria-expanded={sourcePickerOpen}
+                  onClick={() => setSourcePickerOpen((value) => !value)}
+                >
+                  <Plus aria-hidden="true" />
+                  {DOCS_COPY.shell.addSource}
+                </Button>
+                <span className="text-caption text-muted-foreground">
+                  {DOCS_COPY.shell.dropHint}
+                </span>
+                {composerError ? (
+                  <p role="alert" className="text-caption text-destructive">
+                    {composerError}
+                  </p>
+                ) : null}
+              </div>
+            </div>
+          </form>
+        </main>
+      </div>
     </div>
+  );
+}
+
+function projectRowsFind(
+  projectRequirements: readonly WorkbenchRequirement[] | undefined,
+  requirements: readonly WorkbenchRequirement[],
+  requirementId: string,
+): WorkbenchRequirement | null {
+  return (
+    projectRequirements?.find((row) => row.id === requirementId) ??
+    requirements.find((row) => row.id === requirementId) ??
+    null
   );
 }
 
@@ -608,385 +2004,123 @@ interface CatalogViewState {
   onRetry: () => void;
 }
 
-interface WorkSidebarProps {
-  work: DocsWorkType;
-  onSelectWork: (work: DocsWorkType) => void;
-  analysisRows: readonly WorkbenchRequirement[];
-  gateTodos: readonly GateQueueItem[];
-  pendingKnowledge: readonly DocsKnowledgeEntry[];
-  unresolvedOq: readonly DocsKnowledgeEntry[];
-  catalog: DocsCatalog | null;
-  catalogLoading: boolean;
-  catalogError: boolean;
-  catalogErrorText: string;
-  onRetryCatalog: () => void;
-  workshopItems: readonly WorkshopQueueItem[];
-  categoryCounts: readonly StageCategoryCount[];
-  summary: DocsCatalogSummary;
-  supplementOpen: boolean;
+interface DocsCategorySidebarProps {
+  activeCategory: DocsCategoryId | null;
+  counts: Readonly<Record<DocsCategoryId, number>>;
+  onSelectCategory: (id: DocsCategoryId) => void;
+  onNewConversation: () => void;
   onToggleSupplement: () => void;
+  supplementOpen: boolean;
+  open: boolean;
+  onClose: () => void;
+  selectedRequirementId: string | null;
+  splitTrees: readonly RequirementSplitNode[];
   onSelectRequirement: (requirementId: string) => void;
-  onOpenKnowledge: (categoryKey?: string | null) => void;
-  onOpenQueueEntry: (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => void;
-  onOpenStageCategory: (category: StageDocCategory | "全部") => void;
-  onOpenLibrary: () => void;
-  onOpenWorkshop: () => void;
+  onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
+  onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
+  onOpenSplitTrace: (requirementId: string) => void;
 }
 
-function WorkSidebar({
-  work,
-  onSelectWork,
-  analysisRows,
-  gateTodos,
-  pendingKnowledge,
-  unresolvedOq,
-  catalog,
-  catalogLoading,
-  catalogError,
-  catalogErrorText,
-  onRetryCatalog,
-  workshopItems,
-  categoryCounts,
-  summary,
-  supplementOpen,
+function DocsCategorySidebar({
+  activeCategory,
+  counts,
+  onSelectCategory,
+  onNewConversation,
   onToggleSupplement,
+  supplementOpen,
+  open,
+  onClose,
+  selectedRequirementId,
+  splitTrees,
   onSelectRequirement,
-  onOpenKnowledge,
-  onOpenQueueEntry,
-  onOpenStageCategory,
-  onOpenLibrary,
-  onOpenWorkshop,
-}: WorkSidebarProps) {
-  const itemClass = cn(
-    "flex min-w-0 flex-col gap-0.5 rounded-lg border bg-background px-2.5 py-2 text-left transition-colors duration-150",
-    "hover:bg-muted/40",
-    focusRing(),
-    "motion-reduce:transition-none",
-  );
-  const groups = (
-    <>
-      {gateTodos.length > 0 ? (
-        <div className="grid gap-1">
-          <h4 className="text-caption font-medium text-muted-foreground">
-            {DOCS_COPY.pendingGateTitle}
-          </h4>
-          <ul className="grid gap-1">
-            {gateTodos.map((todo) => (
-              <li key={todo.id}>
-                <button
-                  type="button"
-                  data-gate-todo={todo.gate}
-                  data-gate-todo-requirement={todo.id}
-                  onClick={() => onSelectRequirement(todo.id)}
-                  className={itemClass}
-                >
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="shrink-0">
-                      {todo.gateShortLabel}
-                    </Badge>
-                    <span className="min-w-0 break-words text-label font-medium">
-                      {todo.id} {todo.title}
-                    </span>
-                  </span>
-                  <span className="break-words text-caption text-muted-foreground">
-                    {DOCS_COPY.pendingGateMeta(todo.status, todo.gateTitle)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {catalogLoading ? (
-        <QueueState loading text={DOCS_COPY.loadingKnowledgeBase} />
-      ) : catalogError ? (
-        <QueueState
-          destructive
-          text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
-          onRetry={onRetryCatalog}
-        />
-      ) : catalog ? (
-        <>
-          {pendingKnowledge.length > 0 ? (
-            <div className="grid gap-1">
-              <h4 className="text-caption font-medium text-muted-foreground">
-                {DOCS_COPY.pendingKnowledgeTitle}
-              </h4>
-              <ul className="grid gap-1">
-                {pendingKnowledge.map((entry) => (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      data-pending-knowledge={entry.id}
-                      onClick={() => onOpenQueueEntry("knowledge", entry)}
-                      className={itemClass}
-                    >
-                      <span className="break-words text-label font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
-                          {entry.id}
-                        </span>
-                        {entry.title}
-                      </span>
-                      <span className="break-words text-caption text-muted-foreground">
-                        {DOCS_COPY.pendingKnowledgeSource(entry.source)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {unresolvedOq.length > 0 ? (
-            <div className="grid gap-1">
-              <h4 className="text-caption font-medium text-muted-foreground">
-                {DOCS_COPY.pendingQuestionsTitle}
-              </h4>
-              <ul className="grid gap-1">
-                {unresolvedOq.map((entry) => (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      data-unresolved-oq={entry.id}
-                      onClick={() => onOpenQueueEntry("oq", entry)}
-                      className={itemClass}
-                    >
-                      <span className="break-words text-label font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
-                          {entry.id}
-                        </span>
-                        {entry.title}
-                      </span>
-                      <span className="break-words text-caption text-muted-foreground">
-                        {entry.status || "待确认"} · {DOCS_COPY.pendingKnowledgeSource(entry.source)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null}
-
-          {gateTodos.length === 0 && pendingKnowledge.length === 0 && unresolvedOq.length === 0 ? (
-            <p className="text-caption text-muted-foreground">{DOCS_COPY.pendingEmpty}</p>
-          ) : null}
-        </>
-      ) : null}
-    </>
-  );
-
-  const progressHasItems =
-    analysisRows.length > 0 || (!catalogLoading && !catalogError && workshopItems.length > 0);
-
+  onOpenSplitDoc,
+  onRequestSplitArtifact,
+  onOpenSplitTrace,
+}: DocsCategorySidebarProps) {
   return (
     <aside
-      aria-label={DOCS_COPY.myWorkTitle}
-      data-work-sidebar
-      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-3"
+      aria-label={DOCS_COPY.shell.sidebarLabel}
+      data-category-sidebar
+      className={cn(
+        "min-h-0 w-60 shrink-0 flex-col gap-3 overflow-y-auto border-r bg-card p-3",
+        open ? "fixed inset-y-0 left-0 z-40 flex shadow-xl" : "hidden",
+        "min-[1100px]:static min-[1100px]:z-auto min-[1100px]:flex min-[1100px]:shadow-none",
+      )}
     >
-      <div className="grid gap-2">
-        <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.myWorkTitle}</h2>
-        <div role="group" aria-label={DOCS_COPY.workTypeLabel} className="grid gap-1">
-          {WORK_TYPE_ORDER.map((key) => {
-            const active = work === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                data-work-type={key}
-                aria-pressed={active}
-                onClick={() => onSelectWork(key)}
+      <div className="flex items-center justify-between gap-2 min-[1100px]:hidden">
+        <span className="text-label font-semibold">{DOCS_COPY.shell.sidebarLabel}</span>
+        <Button type="button" size="xs" variant="outline" onClick={onClose}>
+          {DOCS_COPY.shell.closeSidebar}
+        </Button>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        data-new-conversation
+        onClick={onNewConversation}
+        className="justify-center"
+      >
+        <Plus aria-hidden="true" />
+        {DOCS_COPY.shell.newConversation}
+      </Button>
+      <nav aria-label={DOCS_COPY.shell.categoryNavLabel} className="grid gap-1">
+        {DOCS_CATEGORY_ENTRIES.map((entry) => {
+          const active = activeCategory === entry.id;
+          const count = counts[entry.id];
+          return (
+            <button
+              key={entry.id}
+              type="button"
+              data-category={entry.id}
+              aria-pressed={active}
+              aria-label={`${entry.label} ${count}`}
+              onClick={() => onSelectCategory(entry.id)}
+              className={cn(
+                "flex min-w-0 items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-label transition-colors duration-150",
+                "hover:bg-muted/40",
+                focusRing(),
+                "motion-reduce:transition-none",
+                active
+                  ? "border-primary/40 bg-primary/5 font-medium text-foreground"
+                  : "border-transparent bg-background text-muted-foreground",
+              )}
+            >
+              <span className="min-w-0 flex-1 break-words">{entry.label}</span>
+              <span
+                data-category-count={entry.id}
                 className={cn(
-                  "rounded-lg border px-2.5 py-2 text-left text-label transition-colors duration-150",
-                  "hover:bg-muted/40",
-                  focusRing(),
-                  "motion-reduce:transition-none",
-                  active
-                    ? "border-primary/40 bg-primary/5 font-medium text-foreground"
-                    : "bg-background text-muted-foreground",
+                  "inline-flex min-w-5 shrink-0 items-center justify-center rounded-full px-1 text-caption tabular-nums",
+                  active ? "bg-primary/10 text-primary" : "bg-muted text-muted-foreground",
                 )}
               >
-                {DOCS_COPY.workTypes[key]}
-              </button>
-            );
-          })}
-        </div>
+                {count}
+              </span>
+            </button>
+          );
+        })}
+      </nav>
+      <SplitTreeSection
+        trees={splitTrees}
+        selectedId={selectedRequirementId}
+        onSelect={onSelectRequirement}
+        onOpenDoc={onOpenSplitDoc}
+        onRequestArtifact={onRequestSplitArtifact}
+        onOpenTrace={onOpenSplitTrace}
+      />
+      <p className="text-caption text-muted-foreground">{DOCS_COPY.shell.sidebarHint}</p>
+      <div className="mt-auto grid gap-2 border-t pt-3">
         <Button
           type="button"
           size="sm"
           variant="outline"
+          data-action="supplement"
           aria-expanded={supplementOpen}
           onClick={onToggleSupplement}
         >
-          {DOCS_COPY.supplementRequirement}
+          {DOCS_COPY.shell.supplementAction}
         </Button>
       </div>
-
-      <section aria-label={DOCS_COPY.pendingTitle} data-pending-decisions className="grid gap-2">
-        <h3 className="text-label font-semibold">{DOCS_COPY.pendingTitle}</h3>
-        {groups}
-      </section>
-
-      <section aria-label={DOCS_COPY.inProgressTitle} data-in-progress className="grid gap-2">
-        <h3 className="text-label font-semibold">{DOCS_COPY.inProgressTitle}</h3>
-        {analysisRows.length > 0 ? (
-          <div className="grid gap-1">
-            <h4 className="text-caption font-medium text-muted-foreground">
-              {DOCS_COPY.inProgressRequirementTitle}
-            </h4>
-            <ul className="grid gap-1">
-              {analysisRows.map((row) => (
-                <li key={row.id}>
-                  <button
-                    type="button"
-                    data-progress-requirement={row.id}
-                    onClick={() => onSelectRequirement(row.id)}
-                    className={itemClass}
-                  >
-                    <span className="break-words text-label font-medium">
-                      <span className="mr-1 font-mono text-caption text-muted-foreground">
-                        {row.id}
-                      </span>
-                      {row.title}
-                    </span>
-                    <span className="text-caption text-muted-foreground">
-                      {workbenchSliceLabel("docs", row)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-        ) : null}
-
-        {catalogLoading ? (
-          <QueueState loading text={DOCS_COPY.loadingKnowledgeBase} />
-        ) : catalogError ? (
-          <QueueState
-            destructive
-            text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
-            onRetry={onRetryCatalog}
-          />
-        ) : catalog ? (
-          workshopItems.length > 0 ? (
-            <div className="grid gap-1">
-              <h4 className="text-caption font-medium text-muted-foreground">
-                {DOCS_COPY.inProgressWorkshopTitle}
-              </h4>
-              <ul className="grid gap-1">
-                {workshopItems.map((doc) => (
-                  <li key={doc.docId}>
-                    <button
-                      type="button"
-                      data-progress-workshop={doc.docId}
-                      onClick={onOpenWorkshop}
-                      className={itemClass}
-                    >
-                      <span className="break-words text-label font-medium">{doc.title}</span>
-                      <span className="break-words text-caption text-muted-foreground">
-                        {DOCS_COPY.workshopProgressMeta(doc.status, doc.revision)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </div>
-          ) : null
-        ) : null}
-
-        {!progressHasItems && !catalogLoading && !catalogError ? (
-          <p className="text-caption text-muted-foreground">{DOCS_COPY.inProgressEmpty}</p>
-        ) : null}
-      </section>
-
-      <section
-        aria-label={DOCS_COPY.librarySummaryTitle}
-        data-library-summary
-        className="grid gap-2"
-      >
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h3 className="text-label font-semibold">{DOCS_COPY.librarySummaryTitle}</h3>
-          <Button type="button" size="xs" variant="outline" onClick={onOpenLibrary}>
-            {DOCS_COPY.openLibrary}
-          </Button>
-        </div>
-        {catalogLoading ? (
-          <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
-            <LoaderCircle
-              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            {DOCS_COPY.loadingKnowledgeBase}
-          </p>
-        ) : catalogError ? (
-          <QueueState
-            destructive
-            text={`${DOCS_COPY.loadKnowledgeBaseFailed}：${catalogErrorText}`}
-            onRetry={onRetryCatalog}
-          />
-        ) : catalog ? (
-          <>
-            <p className="text-caption text-muted-foreground">
-              {DOCS_COPY.librarySummaryCounts(summary.stageDocs, summary.knowledgeEntries)}
-            </p>
-            {summary.stageDocs === 0 ? (
-              <p className="text-caption text-muted-foreground">
-                {DOCS_COPY.librarySummaryEmpty}
-              </p>
-            ) : (
-              <ul className="grid gap-1">
-                {categoryCounts
-                  .filter((entry) => entry.count > 0)
-                  .map((entry) => (
-                    <li key={entry.category}>
-                      <button
-                        type="button"
-                        data-library-category={entry.category}
-                        aria-label={DOCS_COPY.libraryCategoryLabel(entry.category, entry.count)}
-                        onClick={() => onOpenStageCategory(entry.category)}
-                        className={cn(itemClass, "flex-row items-center justify-between gap-2")}
-                      >
-                        <span className="min-w-0 break-words">{entry.category}</span>
-                        <Badge variant="outline" className="shrink-0 tabular-nums">
-                          {entry.count}
-                        </Badge>
-                      </button>
-                    </li>
-                  ))}
-              </ul>
-            )}
-            {catalog.knowledge.length > 0 ? (
-              <ul className="grid gap-1">
-                {catalog.knowledge.map((category) => (
-                  <li key={category.key}>
-                    <button
-                      type="button"
-                      data-library-knowledge-category={category.key}
-                      aria-label={DOCS_COPY.libraryKnowledgeCategoryLabel(
-                        category.title,
-                        category.entries.length,
-                      )}
-                      onClick={() => onOpenKnowledge(category.key)}
-                      className={cn(itemClass, "flex-row items-center justify-between gap-2")}
-                    >
-                      <span className="min-w-0 break-words">
-                        {category.title}
-                        <span className="ml-1.5 font-mono text-caption text-muted-foreground">
-                          {category.prefix}
-                        </span>
-                      </span>
-                      <Badge variant="outline" className="shrink-0 tabular-nums">
-                        {category.entries.length}
-                      </Badge>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </>
-        ) : null}
-      </section>
     </aside>
   );
 }
@@ -996,11 +2130,13 @@ interface StudioWorkspaceProps {
   project: Project;
   catalogState: CatalogViewState;
   selectedRow: WorkbenchRequirement | null;
+  parentRequirementId: string | null;
   hasSelection: boolean;
   analysisRows: readonly WorkbenchRequirement[];
   prd: RequirementPrdSource | null;
   studioMode: StudioMode;
   onSelectStudioMode: (mode: StudioMode) => void;
+  artifactRequest: { requirementId: string; kind: "prd" | "ued"; nonce: number } | null;
   showCreate: boolean;
   onCloseCreate: () => void;
   createdNotice: string | null;
@@ -1011,6 +2147,7 @@ interface StudioWorkspaceProps {
   onOpenKnowledge: (categoryKey?: string | null) => void;
   onOpenEvidenceTab: () => void;
   agentPrompt?: { text: string; nonce: number } | null;
+  analysisSelectionHint?: ReactNode;
 }
 
 function StudioWorkspace({
@@ -1018,11 +2155,13 @@ function StudioWorkspace({
   project,
   catalogState,
   selectedRow,
+  parentRequirementId,
   hasSelection,
   analysisRows,
   prd,
   studioMode,
   onSelectStudioMode,
+  artifactRequest,
   showCreate,
   onCloseCreate,
   createdNotice,
@@ -1033,6 +2172,7 @@ function StudioWorkspace({
   onOpenKnowledge,
   onOpenEvidenceTab,
   agentPrompt,
+  analysisSelectionHint,
 }: StudioWorkspaceProps) {
   const emptyState = (
     <div
@@ -1051,6 +2191,7 @@ function StudioWorkspace({
             {DOCS_COPY.studioEmptyPoolHint}
           </p>
         ) : null}
+        {!hasSelection ? analysisSelectionHint : null}
       </div>
     </div>
   );
@@ -1125,6 +2266,7 @@ function StudioWorkspace({
                     project={project}
                     catalog={readyCatalog}
                     selectedRequirementId={selectedRow.id}
+                    parentRequirementId={parentRequirementId}
                     onRefreshCatalog={catalogState.onRetry}
                     onChanged={onChanged}
                   />
@@ -1134,6 +2276,8 @@ function StudioWorkspace({
                     wsId={wsId}
                     project={project}
                     requirement={selectedRow}
+                    parentRequirementId={parentRequirementId}
+                    artifactRequest={artifactRequest}
                     catalog={readyCatalog}
                     prd={prd}
                     onChanged={onChanged}
@@ -1173,6 +2317,7 @@ interface LibraryWorkspaceProps {
   onSelectKnowledgeCategoryKey: (key: string) => void;
   onRefreshCatalog: () => void;
   onChanged: () => void;
+  onOpenRequirement: (requirementId: string) => void;
 }
 
 function LibraryWorkspace({
@@ -1192,6 +2337,7 @@ function LibraryWorkspace({
   onSelectKnowledgeCategoryKey,
   onRefreshCatalog,
   onChanged,
+  onOpenRequirement,
 }: LibraryWorkspaceProps) {
   return (
     <section
@@ -1254,6 +2400,7 @@ function LibraryWorkspace({
               onSelectDocId={onSelectDocId}
               onRefreshCatalog={onRefreshCatalog}
               onChanged={onChanged}
+              onOpenRequirement={onOpenRequirement}
             />
           ) : (
             <KnowledgeZone
@@ -1326,12 +2473,15 @@ function ContextPanel({
   const showStudioTabs = work === "studio" && Boolean(selectedRow);
   const studioReady = showStudioTabs && catalogReady && Boolean(catalog);
   return (
-    <aside
-      aria-label={DOCS_COPY.contextTitle}
+    <section
+      role="region"
+      aria-label={DOCS_COPY.shell.contextPanelTitle}
       data-context-panel
-      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-3"
+      className="flex min-w-0 flex-col gap-4 rounded-xl border bg-muted/20 p-3"
     >
-      <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.contextTitle}</h2>
+      <h2 className="font-heading text-title-sm font-semibold">
+        {DOCS_COPY.shell.contextPanelTitle}
+      </h2>
 
       {showStudioTabs ? (
         <div
@@ -1483,7 +2633,7 @@ function ContextPanel({
           )}
         </section>
       )}
-    </aside>
+    </section>
   );
 }
 
@@ -1731,6 +2881,7 @@ function StageDocsZone({
   onSelectDocId,
   onRefreshCatalog,
   onChanged,
+  onOpenRequirement,
 }: {
   wsId: string;
   project: Project;
@@ -1741,6 +2892,7 @@ function StageDocsZone({
   onSelectDocId: (docId: string | null) => void;
   onRefreshCatalog: () => void;
   onChanged: () => void;
+  onOpenRequirement: (requirementId: string) => void;
 }) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
@@ -2061,6 +3213,40 @@ function StageDocsZone({
                   <span>{DOCS_COPY.stageDocRelated(selectedDoc.relatedRequirements)}</span>
                   <span>{DOCS_COPY.stageDocSourceKnowledge(selectedDoc.sourceKnowledgeIds)}</span>
                 </div>
+                {selectedDoc.parentRequirement || selectedDoc.splitItem ? (
+                  <div
+                    data-stage-doc-backlinks
+                    className="mt-2 flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="text-caption text-muted-foreground">
+                      {DOCS_COPY.stageDocBacklinksLabel}
+                    </span>
+                    {selectedDoc.parentRequirement ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-backlink="parent"
+                        data-backlink-requirement={selectedDoc.parentRequirement}
+                        onClick={() => onOpenRequirement(selectedDoc.parentRequirement ?? "")}
+                      >
+                        {DOCS_COPY.stageDocParentBacklink(selectedDoc.parentRequirement)}
+                      </Button>
+                    ) : null}
+                    {selectedDoc.splitItem ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-backlink="split"
+                        data-backlink-requirement={selectedDoc.splitItem}
+                        onClick={() => onOpenRequirement(selectedDoc.splitItem ?? "")}
+                      >
+                        {DOCS_COPY.stageDocSplitBacklink(selectedDoc.splitItem)}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {selectedDoc.issues.length > 0 ? (

@@ -15,7 +15,16 @@ func TestProjectSystemPromptForStage(t *testing.T) {
 			t.Fatalf("workshop prompt missing %q", want)
 		}
 	}
-	if got := projectSystemPromptForStage("docs.spec"); got != projectSystemPrompt {
+	spec := projectSystemPromptForStage("docs.spec")
+	if spec != specPrdSystemPrompt {
+		t.Fatalf("docs.spec should select the dedicated PRD spec prompt")
+	}
+	for _, want := range []string{"核心流程", "异常流", "Given-When-Then", "非功能六项", "待确认", "来源", "JSON"} {
+		if !strings.Contains(spec, want) {
+			t.Fatalf("spec prompt missing %q", want)
+		}
+	}
+	if got := projectSystemPromptForStage("docs.other"); got != projectSystemPrompt {
 		t.Fatalf("other project stages should keep the research prompt")
 	}
 	report := projectSystemPromptForStage(ResearchReportStageID)

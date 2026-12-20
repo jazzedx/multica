@@ -1,0 +1,14 @@
+{
+  "type": "review",
+  "node_id": "node-demo-1",
+  "reviewer": "reviewer-qa",
+  "author": "developer-bot",
+  "verdict": "approve",
+  "findings": [
+    {
+      "id": "F-1",
+      "severity": "info",
+      "message": "Hash chain verified; no blocking findings."
+    }
+  ]
+}

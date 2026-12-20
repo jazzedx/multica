@@ -92,7 +92,7 @@ func projectWorkbenchStore(t *testing.T) *projectFakeStore {
 			Title:        "MAT-001 客户访谈纪要",
 			Revision:     1,
 			VersionCount: 1,
-			Content: "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n客户希望微信渠道也能查询订单。\n",
+			Content:      "- 素材类型：访谈纪要\n- 来源：客户访谈\n- 采集时间：2026-12-01\n- 关联需求：无\n- 处理状态：已处理\n\n## 可检索文本\n\n客户希望微信渠道也能查询订单。\n",
 		},
 		{
 			ID:           mustUUID(t, "bbbbbbbb-0000-0000-0000-000000000002"),
@@ -101,7 +101,7 @@ func projectWorkbenchStore(t *testing.T) *projectFakeStore {
 			Title:        "业务规则",
 			Revision:     2,
 			VersionCount: 1,
-			Content: "### BR-001 退款时限\n- 标题：退款时限\n- 内容：签收后 7 天内可退款。\n- 来源：MAT-001\n- 关联需求：无\n- 状态：已确认\n\n### OQ-001 发票规则\n- 标题：发票规则\n- 内容：是否支持电子发票待确认。\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n",
+			Content:      "### BR-001 退款时限\n- 标题：退款时限\n- 内容：签收后 7 天内可退款。\n- 来源：MAT-001\n- 关联需求：无\n- 状态：已确认\n\n### OQ-001 发票规则\n- 标题：发票规则\n- 内容：是否支持电子发票待确认。\n- 来源：MAT-001\n- 关联需求：无\n- 状态：待确认\n",
 		},
 	}
 
@@ -126,8 +126,8 @@ func TestProjectReplyAnswersFromProjectKnowledgeBase(t *testing.T) {
 
 	var out availableReply
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, workspaceID string, _ pgtype.UUID) bool {
 			guardCalled = true
 			return workspaceID == testWorkspaceID
@@ -194,8 +194,8 @@ func TestProjectReplyRetrievesBuriedMaterialInsteadOfTruncating(t *testing.T) {
 
 	var out availableReply
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 			return true
 		},
@@ -237,8 +237,8 @@ func TestProjectReplyScopesRetrievalToTheRequestedProject(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"reply":"签收后 7 天内可退款（BR-001，已确认）。"}`}
 
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 			return true
 		},
@@ -254,8 +254,8 @@ func TestProjectReplyStopsWhenGuardDenies(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(w http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 			w.WriteHeader(http.StatusNotFound)
 			return false
@@ -271,7 +271,7 @@ func TestProjectReplyReportsMissingProjectAsNotFound(t *testing.T) {
 	store.fakeStore.project = nil
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, projectQuestion()).Want(http.StatusNotFound)
+	callAssistant(t, Endpoint{Store: store, Runner: model}, projectQuestion()).Want(http.StatusNotFound)
 	if model.calls != 0 {
 		t.Fatalf("model calls = %d, want none for a missing project", model.calls)
 	}
@@ -280,7 +280,7 @@ func TestProjectReplyReportsMissingProjectAsNotFound(t *testing.T) {
 func TestProjectReplyRejectsBadProjectID(t *testing.T) {
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
-	callAssistant(t, Endpoint{Store: store, Model: model}, map[string]string{
+	callAssistant(t, Endpoint{Store: store, Runner: model}, map[string]string{
 		"projectId": "not-a-uuid",
 		"message":   "问题",
 	}).Want(http.StatusBadRequest)
