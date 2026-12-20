@@ -167,11 +167,19 @@ selfhost-build: ## Build backend/web from the current checkout and start the sel
 # scripts/vertex-harness-deploy.sh; set SELFHOST_BUILD_VERSION to override.
 SELFHOST_BUILD_VERSION ?= $(CLI_VERSION)-vtx.$(shell git rev-parse --short=9 HEAD 2>/dev/null || echo unknown)$(shell git diff --quiet HEAD 2>/dev/null || echo -dirty)
 
+# Machines follow the server's CLI by commit, so a dirty build adds a hash of
+# its changes: two different dirty builds of one HEAD must not look alike.
+# Target-specific so that other targets do not hash the work tree. Without a
+# readable repository (no .git, or git refusing the checkout) the commit is
+# "unknown", which machines never follow.
+selfhost-build-start: SELFHOST_BUILD_COMMIT ?= $(shell c=$$(git rev-parse HEAD 2>/dev/null) || { echo unknown; exit 0; }; if git diff --quiet HEAD 2>/dev/null; then echo $$c; else echo $$c-dirty.$$(git diff HEAD 2>/dev/null | { sha256sum 2>/dev/null || shasum -a 256; } | cut -c1-8); fi)
+
 # Internal: see selfhost-start.
 selfhost-build-start:
 	@scripts/persist-selfhost-lark-key.sh
 	@echo "==> Building Multica $(SELFHOST_BUILD_VERSION) from the current checkout..."
 	VERSION="$(SELFHOST_BUILD_VERSION)" CLI_VERSION="$(SELFHOST_BUILD_VERSION)" NEXT_PUBLIC_APP_VERSION="$(SELFHOST_BUILD_VERSION)" \
+		COMMIT="$(SELFHOST_BUILD_COMMIT)" \
 		env -u MULTICA_LARK_SECRET_KEY $(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
 	@bash scripts/selfhost-wait.sh build
 

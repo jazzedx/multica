@@ -27,6 +27,7 @@ cat >"$fixture/bin/docker" <<EOF
   else
     echo 'key unset'
   fi
+  printf 'commit=%s\n' "\${COMMIT-}"
 } >>"$fixture/docker.log"
 EOF
 chmod +x "$fixture/bin/docker"
@@ -38,7 +39,7 @@ printf '%s\n' "$key" >"$fixture/private/lark-secret-key"
 # run_make <target>: runs one recipe in the fixture with a clean environment.
 run_make() {
   : >"$fixture/docker.log"
-  env -i PATH="$fixture/bin:$PATH" HOME="$fixture/home" \
+  env -i PATH="$fixture/bin:$PATH" HOME="$fixture/home" GIT_CEILING_DIRECTORIES="$fixture" \
     make --no-print-directory -C "$repo" -f "$ROOT_DIR/Makefile" "$1" ENV_FILE=.env \
     >"$fixture/make.out" 2>&1 || fail "make $1 failed: $(cat "$fixture/make.out")"
 }
@@ -56,5 +57,39 @@ for target in selfhost-start selfhost-build-start; do
     fail "$target: Compose received MULTICA_LARK_SECRET_KEY from Make: $(cat "$fixture/docker.log")"
   fi
 done
+
+# Outside a git repository the build is stamped "unknown", which machines
+# never follow, and git's complaints stay out of the build output.
+run_make selfhost-build-start
+[[ $(sed -n 's/^commit=//p' "$fixture/docker.log") == unknown ]] ||
+  fail "build without git: unexpected $(grep '^commit=' "$fixture/docker.log")"
+if grep -qi '^usage: git' "$fixture/make.out"; then
+  fail "build without git: git printed to the build output: $(cat "$fixture/make.out")"
+fi
+
+# The build is stamped with the full commit, plus a hash of the changes when
+# the tree is dirty, so machines that follow the server's CLI by commit pick
+# up every rebuild.
+git_fixture() {
+  git -C "$repo" -c user.name=fixture -c user.email=fixture@example.com "$@"
+}
+git_fixture init -q
+echo one >"$repo/tracked.txt"
+git_fixture add tracked.txt
+git_fixture commit -q -m fixture
+head=$(git_fixture rev-parse HEAD)
+
+build_commit() {
+  run_make selfhost-build-start
+  sed -n 's/^commit=//p' "$fixture/docker.log"
+}
+[[ $(build_commit) == "$head" ]] || fail "clean build: expected COMMIT=$head, got $(build_commit)"
+echo two >"$repo/tracked.txt"
+first=$(build_commit)
+[[ $first =~ ^$head-dirty\.[0-9a-f]{8}$ ]] || fail "dirty build: unexpected COMMIT=$first"
+echo three >"$repo/tracked.txt"
+second=$(build_commit)
+[[ $second =~ ^$head-dirty\.[0-9a-f]{8}$ && $second != "$first" ]] ||
+  fail "a different dirty build reused COMMIT=$first (got $second)"
 
 echo "Self-host make recipe checks passed"
