@@ -155,3 +155,24 @@ func TestWorkbenchValidatesFilters(t *testing.T) {
 		testutil.Call(t, testHandler.ListWorkbench, req).Want(http.StatusBadRequest)
 	}
 }
+
+func TestWorkbenchOldestWaitFollowsScope(t *testing.T) {
+	project := newDeliveryProject(t, "workbench oldest wait", nil, "workspace")
+	other := newDeliveryMember(t, "member")
+	dbfx.Issue(t, "Someone else's old review", testutil.Cols{"project_id": project, "status": "in_review",
+		"assignee_type": "member", "assignee_id": other, "last_activity_at": testutil.Raw("now() - interval '6 days'")})
+	mine := dbfx.Issue(t, "My recent review", testutil.Cols{"project_id": project, "status": "in_review",
+		"last_activity_at": testutil.Raw("now() - interval '3 hours'")})
+	q := "project_id=" + project
+	all := loadWorkbench(t, testUserID, q+"&scope=all")
+	got := loadWorkbench(t, testUserID, q+"&scope=mine")
+	if got.Total != 1 || len(got.Items) != 1 || got.Items[0].ID != mine || got.OldestWait == nil || got.Items[0].WaitingSince == nil {
+		t.Fatalf("want only my task with a wait: %+v", got)
+	}
+	if *got.OldestWait != *got.Items[0].WaitingSince {
+		t.Fatalf("oldest wait %s is not my task's %s", *got.OldestWait, *got.Items[0].WaitingSince)
+	}
+	if all.OldestWait == nil || *all.OldestWait >= *got.OldestWait {
+		t.Fatalf("all scope should include the older task: all=%v mine=%v", all.OldestWait, *got.OldestWait)
+	}
+}

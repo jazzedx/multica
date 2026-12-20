@@ -128,7 +128,7 @@ WITH facts AS MATERIALIZED (
            count(*) FILTER (WHERE r.overdue) AS overdue_count,
            count(*) FILTER (WHERE r.due_soon) AS due_soon_count,
            count(*) FILTER (WHERE r.trouble) AS trouble_count,
-           min(r.waiting_since)::timestamptz AS oldest_wait,
+           min(r.waiting_since) FILTER (WHERE r.matches)::timestamptz AS oldest_wait,
            count(*) FILTER (WHERE r.matches) AS total
     FROM ranked r
 ), page AS (
