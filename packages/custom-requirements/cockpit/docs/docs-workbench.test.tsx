@@ -21,13 +21,29 @@ interface DocVersionRecord {
   message: string;
   action: "create" | "edit" | "restore";
   createdAt: string;
+  actionRef?: number;
+  authorType?: string;
+  authorId?: string;
+  updatedAt?: string;
+  contributors?: { type: string; id: string }[];
+  docThreadId?: string | null;
+  docThreadQuote?: string | null;
+  taskId?: string | null;
+  issueId?: string | null;
 }
 
 const mocks = vi.hoisted(() => ({
   catalogRaw: null as unknown,
   docs: {} as Record<string, DocRecord>,
   docSeq: 0,
-  timelineComments: [] as { type: string; content: string; created_at: string }[],
+  timelineComments: [] as {
+    type: string;
+    content: string;
+    created_at: string;
+    actor_name?: string;
+    actor_type?: string;
+    actor_id?: string;
+  }[],
   issueDescription: "" as string,
   gateError: null as unknown,
   gateRequest: null as { issueId: string; gateId: string; note?: string; architectureChanged?: boolean } | null,
@@ -52,6 +68,7 @@ const mocks = vi.hoisted(() => ({
   assistantRequests: [] as unknown[],
   assistantError: null as unknown,
   docVersion: null as { content: string; revision?: number } | null,
+  docVersionByNumber: {} as Record<number, { content: string; revision?: number } | null>,
   docVersions: {} as Record<string, DocVersionRecord[]>,
   docVersionsErrors: [] as string[],
   persistGateComment: false,
@@ -79,7 +96,10 @@ vi.mock("@multica/core/docs", () => ({
   }),
   docVersionOptions: (wsId: string, id: string, number: number) => ({
     queryKey: ["test-doc-version", wsId, id, number],
-    queryFn: async () => mocks.docVersion,
+    queryFn: async () =>
+      Object.prototype.hasOwnProperty.call(mocks.docVersionByNumber, number)
+        ? mocks.docVersionByNumber[number]
+        : mocks.docVersion,
   }),
 }));
 
@@ -507,6 +527,7 @@ beforeEach(() => {
   mocks.assistantRequests = [];
   mocks.assistantError = null;
   mocks.docVersion = null;
+  mocks.docVersionByNumber = {};
   mocks.docVersions = {};
   mocks.docVersionsErrors = [];
   mocks.persistGateComment = false;
@@ -523,10 +544,53 @@ beforeEach(() => {
   });
   mocks.updateDoc.mockReset();
   mocks.updateDoc.mockImplementation(
-    async ({ id, content, baseRevision }: { id: string; content: string; baseRevision: number }) => {
-      const current = mocks.docs[id] ?? { id, title: id, content, revision: baseRevision };
-      const next: DocRecord = { ...current, content, revision: baseRevision + 1 };
+    async ({
+      id,
+      content,
+      baseRevision,
+      action,
+      actionRef,
+      message,
+    }: {
+      id: string;
+      content?: string;
+      baseRevision: number;
+      action?: "edit" | "restore";
+      actionRef?: number;
+      message?: string;
+    }) => {
+      const current = mocks.docs[id] ?? {
+        id,
+        title: id,
+        content: content ?? "",
+        revision: baseRevision,
+      };
+      let nextContent =
+        typeof content === "string"
+          ? content
+          : action === "restore" && typeof actionRef === "number"
+            ? (mocks.docVersionByNumber[actionRef]?.content ?? current.content)
+            : current.content;
+      if (action === "restore" && typeof actionRef === "number") {
+        const source = mocks.docVersionByNumber[actionRef];
+        if (source && typeof source.content === "string") nextContent = source.content;
+      }
+      const nextRevision = baseRevision + 1;
+      const next: DocRecord = { ...current, content: nextContent, revision: nextRevision };
       mocks.docs[id] = next;
+      const existing = mocks.docVersions[id] ?? [];
+      mocks.docVersions[id] = [
+        {
+          number: nextRevision,
+          message: message ?? "",
+          action: action === "restore" ? "restore" : "edit",
+          createdAt: new Date().toISOString(),
+          authorType: "member",
+          authorId: "current-user",
+          ...(action === "restore" && typeof actionRef === "number" ? { actionRef } : {}),
+        },
+        ...existing,
+      ];
       return next;
     },
   );
@@ -7308,5 +7372,357 @@ describe("MULT-186 产物写路径：让 AI 改与手动编辑", () => {
     );
     expect(prd.getAttribute("data-artifact-status")).toBe("待确认");
     expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("人工补充要求");
+  });
+});
+
+describe("MULT-187 版本与签认账本", () => {
+  const LEDGER_V1 = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v1",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 列表导出",
+    "- 优先级：P1",
+    "- 业务规则：R-08 导出最多 1 万行",
+    "- 验收标准：Given 已选择范围 When 点击导出 Then 生成文件",
+    "",
+  ].join("\n");
+
+  const LEDGER_V2 = LEDGER_V1.replace("状态/版本说明：v1", "状态/版本说明：v2").replace(
+    "R-08 导出最多 1 万行",
+    "R-08 导出最多 5000 行",
+  );
+
+  const LEDGER_V3 = LEDGER_V2.replace("状态/版本说明：v2", "状态/版本说明：v3").replace(
+    "R-08 导出最多 5000 行",
+    "R-08 导出最多 3000 行",
+  );
+
+  const LEDGER_G3_COMMENT = [
+    "/note",
+    "<!-- pipeline:gate gate=gate_3 -->",
+    "",
+    "人工门禁「G3 PRD 确认」已通过。",
+    "",
+    "G3 风险签认（2 项）：",
+    "- BIZ-001 待确认知识",
+    "- OQ-001 未决 OQ",
+    "",
+    "依据文档：",
+    "- PRD：《REQ-0241 PRD》（doc-prd）revision=2",
+  ].join("\n");
+
+  function setupLedgerWorkbench(options: { signedAt?: string } = {}) {
+    mocks.catalogRaw = baseCatalogRaw();
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": {
+        id: "doc-prd",
+        title: "REQ-0241 PRD",
+        revision: 3,
+        content: LEDGER_V3,
+      },
+    };
+    mocks.docVersions = {
+      "doc-prd": [
+        {
+          number: 3,
+          message: "AI 修订：将导出上限改为 3000 行",
+          action: "edit",
+          createdAt: "2026-12-18T03:00:00Z",
+          authorType: "agent",
+          authorId: "agent-1",
+        },
+        {
+          number: 2,
+          message: "人工将导出上限改为 5000 行",
+          action: "edit",
+          createdAt: "2026-12-18T02:00:00Z",
+          authorType: "member",
+          authorId: "user-zhang",
+        },
+        {
+          number: 1,
+          message: "初始创建",
+          action: "create",
+          createdAt: "2026-12-18T00:00:00Z",
+          authorType: "member",
+          authorId: "user-zhang",
+        },
+      ],
+    };
+    mocks.docVersionByNumber = {
+      1: { content: LEDGER_V1 },
+      2: { content: LEDGER_V2 },
+      3: { content: LEDGER_V3 },
+    };
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->\n\n人工门禁「G2 范围确认」已通过。",
+        created_at: "2026-12-18T01:00:00Z",
+        actor_name: "张三",
+      },
+      {
+        type: "comment",
+        content: LEDGER_G3_COMMENT,
+        created_at: options.signedAt ?? new Date().toISOString(),
+        actor_name: "李四",
+      },
+    ];
+  }
+
+  async function openLedgerCard(
+    container: HTMLElement,
+    options: { openLedger?: boolean } = {},
+  ): Promise<HTMLElement> {
+    mocks.assistantReply = { available: true, reply: "已展示 REQ-0241 的产物" };
+    const input = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "查看 REQ-0241 的产物" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    const card = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-inline-artifact="doc:doc-prd"]',
+      ) as HTMLElement | null;
+      expect(found?.querySelector("[data-artifact-body]")?.textContent).toContain(
+        "R-08 导出最多 3000 行",
+      );
+      return found as HTMLElement;
+    });
+    if (options.openLedger !== false) {
+      fireEvent.click(card.querySelector("[data-artifact-ledger-toggle]") as HTMLElement);
+      await waitFor(() =>
+        expect(card.querySelector("[data-artifact-ledger]")).toBeTruthy(),
+      );
+    }
+    return card;
+  }
+
+  it("renders real versions and signoff records, binds signoffs to revisions and jumps to that version's diff", async () => {
+    setupLedgerWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await openLedgerCard(container);
+    const ledger = card.querySelector("[data-artifact-ledger]") as HTMLElement;
+
+    const v3 = ledger.querySelector('[data-ledger-version="3"]') as HTMLElement;
+    expect(v3.getAttribute("data-ledger-version-current")).toBe("true");
+    expect(v3.querySelector("[data-ledger-version-author]")?.textContent).toContain(
+      "AI 代理（agent-1）",
+    );
+    expect(v3.querySelector("[data-ledger-version-summary]")?.textContent).toContain(
+      "AI 修订：将导出上限改为 3000 行",
+    );
+    const v2 = ledger.querySelector('[data-ledger-version="2"]') as HTMLElement;
+    expect(v2.querySelector("[data-ledger-version-author]")?.textContent).toContain(
+      "项目成员（user-zhang）",
+    );
+    expect(v2.querySelector("[data-ledger-version-signoff]")?.textContent).toContain("G3");
+    const v1 = ledger.querySelector('[data-ledger-version="1"]') as HTMLElement;
+    expect(v1.querySelector("[data-ledger-version-basis-empty]")?.textContent).toContain(
+      "依据来源：未记录",
+    );
+
+    const g2 = ledger.querySelector('[data-ledger-signoff="gate_2"]') as HTMLElement;
+    expect(g2.textContent).toContain("签认人：张三");
+    expect(g2.querySelector("[data-ledger-signoff-binding-empty]")?.textContent).toContain(
+      "该签认记录未绑定文档版本",
+    );
+    const g3 = ledger.querySelector('[data-ledger-signoff="gate_3"]') as HTMLElement;
+    expect(g3.textContent).toContain("签认人：李四");
+    expect(g3.textContent).toContain("结果：记录 2 项风险并通过");
+    expect(g3.querySelector('[data-ledger-signoff-risks="2"]')?.textContent).toContain("BIZ-001");
+    expect(g3.querySelector("[data-ledger-signoff-handling]")?.textContent).toContain(
+      "处理方式：记录风险后通过",
+    );
+    expect(
+      g3.querySelector('[data-ledger-signoff-binding="doc-prd:2"]')?.textContent,
+    ).toContain("绑定版本：PRD《REQ-0241 PRD》v2");
+    const pending = ledger.querySelector(
+      '[data-ledger-signoff-pending="gate_4"]',
+    ) as HTMLElement;
+    expect(pending.textContent).toContain("AI 只能将产物置为「待签认」");
+    expect(pending.textContent).not.toContain("签认人：");
+
+    fireEvent.click(g3.querySelector('[data-ledger-jump-version="2"]') as HTMLElement);
+    await waitFor(() =>
+      expect(card.querySelector('[data-diff-target-version="2"]')).toBeTruthy(),
+    );
+    expect(card.querySelector("[data-artifact-ledger]")).toBeNull();
+    const diffView = await waitFor(() => {
+      const found = card.querySelector("[data-diff-view]") as HTMLElement | null;
+      expect(found?.textContent).toContain("R-08 导出最多 5000 行");
+      return found as HTMLElement;
+    });
+    expect(diffView.textContent).toContain("R-08 导出最多 1 万行");
+    expect(card.querySelector("[data-diff-target-label]")?.textContent).toContain("v1 → v2");
+
+    fireEvent.click(card.querySelector("[data-artifact-ledger-toggle]") as HTMLElement);
+    const reopened = await waitFor(() => {
+      const found = card.querySelector("[data-artifact-ledger]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    fireEvent.click(
+      reopened.querySelector('[data-ledger-version-diff="1"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(card.querySelector('[data-diff-target-version="1"]')).toBeTruthy(),
+    );
+    expect(card.querySelector("[data-diff-initial-version]")?.textContent).toContain(
+      "R-08 导出最多 1 万行",
+    );
+  });
+
+  it("shows honest empty states when there are no version or signoff records", async () => {
+    setupLedgerWorkbench();
+    mocks.timelineComments = [];
+    mocks.docVersions = {};
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await openLedgerCard(container);
+    const ledger = card.querySelector("[data-artifact-ledger]") as HTMLElement;
+    await waitFor(() =>
+      expect(ledger.querySelector('[data-ledger-versions-empty="empty"]')).toBeTruthy(),
+    );
+    expect(ledger.querySelector("[data-ledger-versions-empty]")?.textContent).toBe(
+      "暂无版本记录",
+    );
+    expect(ledger.querySelector('[data-ledger-signoff-empty="empty"]')?.textContent).toBe(
+      "暂无门禁签认记录",
+    );
+    expect(ledger.querySelector("[data-ledger-signoff]")).toBeNull();
+    expect(ledger.querySelector("[data-ledger-signoff-pending]")?.textContent).toContain(
+      "AI 不能代签",
+    );
+    expect(ledger.textContent).not.toContain("签认人：");
+  });
+
+  it("explicitly marks AI-cannot-sign and disables signing with a member reason when the viewer is not allowed", async () => {
+    setupLedgerWorkbench();
+    mocks.timelineError = Object.assign(new Error("无权限"), { status: 403 });
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await openLedgerCard(container, { openLedger: false });
+    expect(card.querySelector("[data-artifact-signoff]")?.getAttribute("data-artifact-signoff")).toBe(
+      "unavailable",
+    );
+    const gateBar = card.querySelector(
+      '[data-inline-gate="gate_3"][data-signoff-state="unavailable"]',
+    ) as HTMLElement;
+    expect(gateBar).toBeTruthy();
+    const blockedButton = gateBar.querySelector('[data-gate-sign="gate_3"]') as HTMLButtonElement;
+    expect(blockedButton.disabled).toBe(true);
+    expect(blockedButton.getAttribute("data-gate-sign-blocked")).toBe("member-required");
+    expect(gateBar.querySelector('[data-gate-sign-reason="member-required"]')?.textContent).toContain(
+      "需项目成员确认",
+    );
+    fireEvent.click(blockedButton);
+    expect(mocks.gateRequest).toBeNull();
+
+    fireEvent.click(card.querySelector("[data-artifact-ledger-toggle]") as HTMLElement);
+    const ledger = await waitFor(() => {
+      const found = card.querySelector("[data-artifact-ledger]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(ledger.querySelector('[data-ledger-signoff-state="forbidden"]')?.textContent).toContain(
+      "无权限读取该需求的签认记录（需项目成员确认）",
+    );
+    expect(ledger.querySelector("[data-ledger-signoff-retry]")).toBeTruthy();
+  });
+
+  it("offers a bounded withdrawal window, restores through the real doc restore API and keeps audit entries", async () => {
+    setupLedgerWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await openLedgerCard(container);
+    const ledger = card.querySelector("[data-artifact-ledger]") as HTMLElement;
+    const withdrawal = ledger.querySelector("[data-ledger-withdrawal]") as HTMLElement;
+    expect(withdrawal.getAttribute("data-withdrawal-state")).toBe("open");
+    expect(withdrawal.textContent).toContain("G3 已签认 v2");
+    expect(withdrawal.textContent).toContain("30 分钟撤回窗口");
+    const withdrawButton = withdrawal.querySelector('[data-ledger-withdraw="1"]') as HTMLElement;
+    expect(withdrawButton.textContent).toContain("撤回为 v1 并生成新版本");
+
+    fireEvent.click(withdrawButton);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    expect(mocks.updateDoc).toHaveBeenCalledWith({
+      id: "doc-prd",
+      baseRevision: 3,
+      action: "restore",
+      actionRef: 1,
+      message: "留痕修订：恢复为 v1",
+    });
+    await waitFor(() =>
+      expect(ledger.querySelector("[data-ledger-restore-notice]")?.textContent).toContain(
+        "已生成留痕修订版本 v4（恢复自 v1）",
+      ),
+    );
+    expect(ledger.querySelector("[data-ledger-restore-notice]")?.textContent).toContain(
+      "原签认记录保留",
+    );
+    const restored = await waitFor(() => {
+      const found = ledger.querySelector('[data-ledger-version="4"]') as HTMLElement | null;
+      expect(found?.querySelector("[data-ledger-version-summary]")?.textContent).toContain(
+        "留痕修订：恢复为 v1",
+      );
+      return found as HTMLElement;
+    });
+    expect(restored.getAttribute("data-ledger-version-current")).toBe("true");
+    expect(restored.querySelector("[data-ledger-version-basis]")?.textContent).toContain(
+      "依据：恢复自 v1",
+    );
+    expect(ledger.querySelector('[data-ledger-signoff="gate_3"]')).toBeTruthy();
+    expect(ledger.querySelector('[data-ledger-signoff-binding="doc-prd:2"]')).toBeTruthy();
+    expect(
+      ledger.querySelector('[data-ledger-version="2"] [data-ledger-version-signoff]')?.textContent,
+    ).toContain("G3");
+    await waitFor(() =>
+      expect(card.querySelector("[data-artifact-body]")?.textContent).toContain(
+        "R-08 导出最多 1 万行",
+      ),
+    );
+  });
+
+  it("shows ledger load failures with retry and reports a failed traceable restore without fabricating a version", async () => {
+    setupLedgerWorkbench();
+    mocks.docVersionsErrors = ["doc-prd"];
+    mocks.timelineError = new Error("时间线不可用");
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const card = await openLedgerCard(container);
+    const ledger = card.querySelector("[data-artifact-ledger]") as HTMLElement;
+    const versionsError = await waitFor(() => {
+      const found = ledger.querySelector(
+        '[data-ledger-versions-state="error"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(versionsError.textContent).toContain("版本记录加载失败：版本历史读取失败");
+    expect(
+      ledger.querySelector('[data-ledger-signoff-state="error"]')?.textContent,
+    ).toContain("签认记录加载失败：时间线不可用");
+
+    mocks.docVersionsErrors = [];
+    mocks.timelineError = null;
+    fireEvent.click(ledger.querySelector("[data-ledger-versions-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(ledger.querySelector('[data-ledger-version="3"]')).toBeTruthy(),
+    );
+    fireEvent.click(ledger.querySelector("[data-ledger-signoff-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(ledger.querySelector('[data-ledger-signoff="gate_3"]')).toBeTruthy(),
+    );
+
+    mocks.updateDoc.mockRejectedValueOnce(new Error("写入失败"));
+    fireEvent.click(ledger.querySelector('[data-ledger-version-restore="1"]') as HTMLElement);
+    await waitFor(() =>
+      expect(ledger.querySelector("[data-ledger-restore-error]")?.textContent).toContain(
+        "留痕修订失败：写入失败",
+      ),
+    );
+    expect(ledger.querySelector('[data-ledger-version="4"]')).toBeNull();
+    expect(ledger.querySelector('[data-ledger-version="3"]')).toBeTruthy();
   });
 });

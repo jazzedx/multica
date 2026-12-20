@@ -13,6 +13,7 @@ import {
   inlineGateBarState,
   inlineSourceSummary,
   parseGateComments,
+  parseGateDocuments,
   parseG3RiskNote,
   selectInlineArtifacts,
 } from "./inline-artifact-model";
@@ -331,5 +332,34 @@ describe("inline artifact model", () => {
     expect(inlineGateBarState({ approvedGates: ["gate_2"], gateId: "gate_3" })).toBe("pending");
     expect(inlineGateBarState({ approvedGates: ["gate_2"], gateId: "gate_4" })).toBe("locked");
     expect(inlineGateBarState({ approvedGates: ["gate_2"], gateId: "gate_2" })).toBe("passed");
+  });
+
+  it("binds parsed gate records to the document revisions they cite", () => {
+    const content = [
+      "/note",
+      "<!-- pipeline:gate gate=gate_3 -->",
+      "",
+      "人工门禁「G3 PRD 确认」已通过。",
+      "",
+      "依据文档：",
+      "- PRD：《REQ-0241 PRD》（doc-prd）revision=2",
+      "- UED：《REQ-0241 UED》（doc-ued）revision=1",
+    ].join("\n");
+    expect(parseGateDocuments(content)).toEqual([
+      { kind: "PRD", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
+      { kind: "UED", docId: "doc-ued", title: "REQ-0241 UED", revision: 1 },
+    ]);
+    const parsed = parseGateComments([
+      { content, created_at: "2026-12-18T02:00:00Z", actor_name: "李四" },
+    ]);
+    expect(parsed.records.gate_3).toMatchObject({
+      signer: "李四",
+      result: "人工门禁「G3 PRD 确认」已通过。",
+      documents: [
+        { kind: "PRD", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
+        { kind: "UED", docId: "doc-ued", title: "REQ-0241 UED", revision: 1 },
+      ],
+    });
+    expect(parsed.records.gate_3?.result).not.toContain("依据文档");
   });
 });

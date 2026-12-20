@@ -5,11 +5,12 @@ import { useQuery } from "@tanstack/react-query";
 import {
   docCommentsOptions,
   docDetailOptions,
+  docVersionsOptions,
   docVersionOptions,
   useUpdateDoc,
 } from "@multica/core/docs";
 import { issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
-import type { IssueStatus } from "@multica/core/types";
+import type { DocVersion, IssueStatus } from "@multica/core/types";
 import { AlertCircle, Check, FileText, LoaderCircle, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -22,6 +23,7 @@ import {
   type AnalysisGateId,
 } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { ArtifactLedger } from "./artifact-ledger";
 import { askWorkshopAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
 import {
@@ -35,12 +37,15 @@ import {
   inlineGateBarState,
   inlineSourceSummary,
   parseGateComments,
+  parseGateDocuments,
   selectInlineArtifacts,
+  type GateBoundDocument,
   type InlineArtifactRef,
   type InlineArtifactStatus,
   type InlineGateRecord,
   type InlineSourceRef,
 } from "./inline-artifact-model";
+import { deriveSignOffState, type SignOffState } from "./ledger-model";
 import { InlinePendingDecisions } from "./pending-cards";
 import {
   buildInlinePendingDecisions,
@@ -110,6 +115,7 @@ interface InlineGateBarProps {
   nextGateTitle: string;
   busy: boolean;
   error?: GateSignError;
+  signOff?: SignOffState;
   onSign: (gateId: AnalysisGateId) => void;
 }
 
@@ -121,6 +127,7 @@ function InlineGateBar({
   nextGateTitle,
   busy,
   error,
+  signOff,
   onSign,
 }: InlineGateBarProps) {
   const title = ANALYSIS_GATE_TITLES[gateId];
@@ -129,11 +136,19 @@ function InlineGateBar({
     gateId === "gate_3" && risks.length > 0
       ? DOCS_COPY.inlineArtifact.g3WithRisks(risks.length)
       : DOCS_COPY.inlineArtifact.approveGate(code);
+  const memberRequired = signOff?.disabledReason === "member-required";
+  const canSign = state === "pending" ? (signOff ? signOff.canSign : !busy) : false;
+  const pendingReason = memberRequired
+    ? DOCS_COPY.inlineArtifact.signOffMemberRequired
+    : busy
+      ? DOCS_COPY.inlineArtifact.approving
+      : null;
   return (
     <section
       aria-label={DOCS_COPY.inlineArtifact.gateSectionLabel(title)}
       data-inline-gate={gateId}
       data-gate-state={state}
+      data-signoff-state={signOff?.kind ?? state}
       className={cn(
         "grid gap-1.5 rounded-lg border p-2.5",
         state === "passed"
@@ -206,16 +221,26 @@ function InlineGateBar({
               </ul>
             </div>
           ) : null}
-          <div>
-            <Button
-              type="button"
-              size="xs"
-              data-gate-sign={gateId}
-              disabled={busy}
-              onClick={() => onSign(gateId)}
-            >
-              {busy ? DOCS_COPY.inlineArtifact.approving : approveLabel}
-            </Button>
+          <div className="grid gap-1">
+            <div>
+              <Button
+                type="button"
+                size="xs"
+                data-gate-sign={gateId}
+                data-gate-sign-blocked={memberRequired ? "member-required" : undefined}
+                disabled={!canSign}
+                onClick={() => {
+                  if (canSign) onSign(gateId);
+                }}
+              >
+                {busy && !memberRequired ? DOCS_COPY.inlineArtifact.approving : approveLabel}
+              </Button>
+            </div>
+            {pendingReason && memberRequired ? (
+              <p data-gate-sign-reason="member-required" className="text-caption text-muted-foreground">
+                {pendingReason}
+              </p>
+            ) : null}
           </div>
           {error ? (
             <div
@@ -256,9 +281,29 @@ function InlineGateBar({
         </p>
       ) : null}
       {state === "unavailable" ? (
-        <p className="text-caption text-muted-foreground">
-          {DOCS_COPY.inlineArtifact.gateUnavailable}
-        </p>
+        <div className="grid gap-1">
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.inlineArtifact.gateUnavailable}
+          </p>
+          {memberRequired ? (
+            <div className="grid gap-1">
+              <div>
+                <Button
+                  type="button"
+                  size="xs"
+                  data-gate-sign={gateId}
+                  data-gate-sign-blocked="member-required"
+                  disabled
+                >
+                  {approveLabel}
+                </Button>
+              </div>
+              <p data-gate-sign-reason="member-required" className="text-caption text-muted-foreground">
+                {DOCS_COPY.inlineArtifact.signOffGateDisabled}
+              </p>
+            </div>
+          ) : null}
+        </div>
       ) : null}
     </section>
   );
@@ -342,6 +387,11 @@ function InlineArtifactCard({
   );
   const [applyingRevision, setApplyingRevision] = useState(false);
   const [applyError, setApplyError] = useState<string | null>(null);
+  const [ledgerOpen, setLedgerOpen] = useState(false);
+  const [diffVersion, setDiffVersion] = useState<number | null>(null);
+  const [restoringVersion, setRestoringVersion] = useState<number | null>(null);
+  const [restoreError, setRestoreError] = useState<string | null>(null);
+  const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
   const updateDoc = useUpdateDoc();
 
   const docId = ref.docId ?? "";
@@ -354,20 +404,45 @@ function InlineArtifactCard({
     ...docCommentsOptions(wsId, docId),
     enabled: Boolean(wsId && hasDoc),
   });
+  const versionsQuery = useQuery({
+    ...docVersionsOptions(wsId, docId),
+    enabled: Boolean(wsId && hasDoc && ledgerOpen),
+  });
   const detailData = detail.data as { content?: string; revision?: number } | undefined;
   const serverRevision =
     typeof detailData?.revision === "number" ? detailData.revision : (ref.revision ?? 0);
   const currentRevision =
     written && written.revision > serverRevision ? written.revision : serverRevision;
   const previousNumber = currentRevision > 1 ? currentRevision - 1 : 0;
-  const showCompare = activeTab === "diff" && compareOn && previousNumber > 0 && hasDoc;
-  const previousVersion = useQuery({
-    ...docVersionOptions(wsId, docId, previousNumber || 1),
-    enabled: Boolean(wsId && hasDoc && showCompare),
+  const defaultCompareEnabled =
+    activeTab === "diff" && compareOn && diffVersion === null && previousNumber > 0 && hasDoc;
+  const versionCompareEnabled =
+    activeTab === "diff" && compareOn && diffVersion !== null && hasDoc;
+  const baseVersionNumber =
+    diffVersion === null ? previousNumber || 1 : diffVersion > 1 ? diffVersion - 1 : 1;
+  const baseVersionQuery = useQuery({
+    ...docVersionOptions(wsId, docId, baseVersionNumber),
+    enabled: Boolean(wsId && hasDoc && (defaultCompareEnabled || versionCompareEnabled)),
   });
-  const previousData = previousVersion.data as { content?: string } | null | undefined;
-  const previousContent =
-    typeof previousData?.content === "string" ? previousData.content : null;
+  const targetVersionOpts = docVersionOptions(wsId, docId, diffVersion ?? 1);
+  const targetVersionQuery = useQuery({
+    ...targetVersionOpts,
+    queryKey: [...targetVersionOpts.queryKey, "ledger-target"],
+    enabled: Boolean(
+      wsId &&
+        hasDoc &&
+        versionCompareEnabled &&
+        diffVersion !== null &&
+        diffVersion > 1 &&
+        diffVersion < currentRevision,
+    ),
+  });
+  const baseVersionData = baseVersionQuery.data as { content?: string } | null | undefined;
+  const baseVersionContent =
+    typeof baseVersionData?.content === "string" ? baseVersionData.content : null;
+  const targetVersionData = targetVersionQuery.data as { content?: string } | null | undefined;
+  const targetVersionContent =
+    typeof targetVersionData?.content === "string" ? targetVersionData.content : null;
 
   const content = useMemo(() => {
     if (ref.kind === "knowledge") return ref.entry ? composeKnowledgeFullText(ref.entry) : "";
@@ -379,13 +454,15 @@ function InlineArtifactCard({
     () => buildInlineSources({ ref, catalog, content }),
     [ref, catalog, content],
   );
-  const diff = useMemo(
-    () =>
-      previousContent === null
-        ? null
-        : buildInlineDiff(previousContent, content),
-    [previousContent, content],
-  );
+  const diff = useMemo(() => {
+    if (diffVersion !== null) {
+      if (diffVersion === 1) return null;
+      const right = diffVersion === currentRevision ? content : targetVersionContent;
+      if (baseVersionContent === null || right === null) return null;
+      return buildInlineDiff(baseVersionContent, right);
+    }
+    return baseVersionContent === null ? null : buildInlineDiff(baseVersionContent, content);
+  }, [diffVersion, currentRevision, content, baseVersionContent, targetVersionContent]);
 
   const approvedGates = gate?.approvedGates ?? [];
   const status = statusOverride ?? deriveArtifactStatus(ref, approvedGates);
@@ -411,6 +488,63 @@ function InlineArtifactCard({
 
   const mappedGate = gateForArtifactKind(ref.kind);
   const comments = commentsQuery.data ?? [];
+  const signOffState: SignOffState | null = mappedGate
+    ? deriveSignOffState({
+        gateId: mappedGate,
+        gateStatus: gate?.status ?? "loading",
+        approvedGates,
+        nextGate: gate?.nextGate ?? null,
+        busy: gate?.busyGate === mappedGate,
+      })
+    : null;
+
+  const openVersionDiff = (version: number) => {
+    setDiffVersion(version);
+    setCompareOn(true);
+    setActiveTab("diff");
+    setLedgerOpen(false);
+  };
+
+  const restoreVersionTo = async (version: number) => {
+    if (!hasDoc || restoringVersion !== null) return;
+    setRestoringVersion(version);
+    setRestoreError(null);
+    setRestoreNotice(null);
+    try {
+      const updated = (await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: currentRevision,
+        action: "restore",
+        actionRef: version,
+        message: `留痕修订：恢复为 v${version}`,
+      })) as { revision?: unknown; content?: unknown } | undefined;
+      const restoredRevision =
+        typeof updated?.revision === "number" ? updated.revision : null;
+      const restoredContent =
+        typeof updated?.content === "string" && updated.content.trim() ? updated.content : null;
+      if (restoredContent && restoredRevision !== null) {
+        setWritten({ revision: restoredRevision, content: restoredContent });
+      }
+      setRestoreNotice(DOCS_COPY.inlineArtifact.ledgerRestoreDone(restoredRevision, version));
+      setStatusOverride(null);
+      setDiffVersion(null);
+      await Promise.all([
+        detail.refetch(),
+        ledgerOpen ? versionsQuery.refetch() : Promise.resolve(),
+      ]);
+      onRefreshCatalog?.();
+      onChanged?.();
+    } catch (error) {
+      if (errorStatus(error) === 409) {
+        setRestoreError(DOCS_COPY.inlineArtifact.ledgerRestoreConflict);
+        await detail.refetch();
+      } else {
+        setRestoreError(DOCS_COPY.inlineArtifact.ledgerRestoreFailed(errorText(error)));
+      }
+    } finally {
+      setRestoringVersion(null);
+    }
+  };
 
   const runRevision = async (attempt: { target: string; instruction: string }) => {
     if (!projectId || !hasDoc || revisionBusy) return;
@@ -507,7 +641,7 @@ function InlineArtifactCard({
       setRevisionInstruction("");
       setRevisionTarget("");
       setManualNotice(DOCS_COPY.inlineArtifact.revisionSaved(updatedRevision));
-      await detail.refetch();
+      await Promise.all([detail.refetch(), ledgerOpen ? versionsQuery.refetch() : Promise.resolve()]);
       onRefreshCatalog?.();
       onChanged?.();
     } catch (error) {
@@ -725,11 +859,144 @@ function InlineArtifactCard({
       );
     }
     if (hasDoc && detail.isError) return renderDetailError();
-    if (!hasDoc || previousNumber === 0) {
+    if (diffVersion === null && (!hasDoc || previousNumber === 0)) {
       return (
         <p data-diff-empty className="text-caption text-muted-foreground">
           {DOCS_COPY.inlineArtifact.diffEmpty(Math.max(0, currentRevision - 1))}
         </p>
+      );
+    }
+    const needsTargetQuery = diffVersion !== null && diffVersion > 1 && diffVersion < currentRevision;
+    const activeLoading =
+      diffVersion === null
+        ? baseVersionQuery.isLoading
+        : diffVersion === 1
+          ? baseVersionQuery.isLoading
+          : baseVersionQuery.isLoading || (needsTargetQuery && targetVersionQuery.isLoading);
+    const activeFailed =
+      diffVersion === null
+        ? baseVersionQuery.isError
+        : diffVersion === 1
+          ? baseVersionQuery.isError
+          : baseVersionQuery.isError || (needsTargetQuery && targetVersionQuery.isError);
+    const activeErrorText = baseVersionQuery.isError
+      ? errorText(baseVersionQuery.error)
+      : needsTargetQuery && targetVersionQuery.isError
+        ? errorText(targetVersionQuery.error)
+        : "";
+    const retryActive = () => {
+      void baseVersionQuery.refetch();
+      if (needsTargetQuery) void targetVersionQuery.refetch();
+    };
+    const renderDiffState = () => {
+      if (activeLoading) {
+        return (
+          <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
+            <LoaderCircle
+              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
+              aria-hidden="true"
+            />
+            {DOCS_COPY.inlineArtifact.diffLoading}
+          </p>
+        );
+      }
+      if (activeFailed) {
+        return (
+          <div
+            role="alert"
+            data-diff-state="error"
+            className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+          >
+            <p className="min-w-0 flex-1 break-words">
+              {`${DOCS_COPY.inlineArtifact.diffFailed}${activeErrorText}`}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={retryActive}
+            >
+              {DOCS_COPY.inlineArtifact.retry}
+            </Button>
+          </div>
+        );
+      }
+      if (diff) {
+        return (
+          <div
+            data-diff-view
+            className="max-h-72 overflow-auto rounded-lg border bg-background font-mono text-caption"
+          >
+            {diff.lines.map((line, index) => (
+              <div
+                key={`${line.type}-${index}-${line.text}`}
+                data-diff-line={line.type}
+                className={cn(
+                  "whitespace-pre-wrap break-words px-2 py-0.5",
+                  line.type === "added" && "bg-primary/10 text-foreground",
+                  line.type === "removed" && "bg-destructive/10 text-destructive",
+                  line.type === "same" && "text-muted-foreground",
+                )}
+              >
+                {`${line.type === "added" ? "+ " : line.type === "removed" ? "- " : "  "}${line.text}`}
+              </div>
+            ))}
+          </div>
+        );
+      }
+      return (
+        <p data-diff-empty className="text-caption text-muted-foreground">
+          {DOCS_COPY.inlineArtifact.diffEmpty(previousNumber)}
+        </p>
+      );
+    };
+    if (diffVersion !== null) {
+      return (
+        <div
+          data-artifact-diff
+          data-diff-target-version={diffVersion}
+          className="grid gap-2"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-diff-clear-version
+                onClick={() => {
+                  setDiffVersion(null);
+                  setCompareOn(true);
+                }}
+              >
+                {DOCS_COPY.inlineArtifact.diffBackCurrent}
+              </Button>
+              <span data-diff-target-label className="text-caption text-muted-foreground">
+                {diffVersion === 1
+                  ? DOCS_COPY.inlineArtifact.diffInitialVersion
+                  : DOCS_COPY.inlineArtifact.diffVersionTarget(
+                      `v${diffVersion - 1}`,
+                      `v${diffVersion}`,
+                    )}
+              </span>
+            </div>
+            {diff ? (
+              <span data-diff-summary className="text-caption text-muted-foreground">
+                {diff.summary}
+              </span>
+            ) : null}
+          </div>
+          {diffVersion === 1 && !activeLoading && !activeFailed && baseVersionContent !== null ? (
+            <pre
+              data-diff-initial-version
+              className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-background p-2 font-mono text-caption text-foreground"
+            >
+              {baseVersionContent}
+            </pre>
+          ) : (
+            renderDiffState()
+          )}
+        </div>
       );
     }
     return (
@@ -755,56 +1022,8 @@ function InlineArtifactCard({
           <p data-diff-off className="text-caption text-muted-foreground">
             {DOCS_COPY.inlineArtifact.diffOff(currentRevision)}
           </p>
-        ) : previousVersion.isLoading ? (
-          <p role="status" className="flex items-center gap-1.5 text-caption text-muted-foreground">
-            <LoaderCircle
-              className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none"
-              aria-hidden="true"
-            />
-            {DOCS_COPY.inlineArtifact.diffLoading}
-          </p>
-        ) : previousVersion.isError ? (
-          <div
-            role="alert"
-            data-diff-state="error"
-            className="flex min-w-0 flex-wrap items-start justify-between gap-2 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
-          >
-            <p className="min-w-0 flex-1 break-words">
-              {`${DOCS_COPY.inlineArtifact.diffFailed}${errorText(previousVersion.error)}`}
-            </p>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              onClick={() => void previousVersion.refetch()}
-            >
-              {DOCS_COPY.inlineArtifact.retry}
-            </Button>
-          </div>
-        ) : diff ? (
-          <div
-            data-diff-view
-            className="max-h-72 overflow-auto rounded-lg border bg-background font-mono text-caption"
-          >
-            {diff.lines.map((line, index) => (
-              <div
-                key={`${line.type}-${index}-${line.text}`}
-                data-diff-line={line.type}
-                className={cn(
-                  "whitespace-pre-wrap break-words px-2 py-0.5",
-                  line.type === "added" && "bg-primary/10 text-foreground",
-                  line.type === "removed" && "bg-destructive/10 text-destructive",
-                  line.type === "same" && "text-muted-foreground",
-                )}
-              >
-                {`${line.type === "added" ? "+ " : line.type === "removed" ? "- " : "  "}${line.text}`}
-              </div>
-            ))}
-          </div>
         ) : (
-          <p data-diff-empty className="text-caption text-muted-foreground">
-            {DOCS_COPY.inlineArtifact.diffEmpty(previousNumber)}
-          </p>
+          renderDiffState()
         )}
       </div>
     );
@@ -961,6 +1180,11 @@ function InlineArtifactCard({
             <span data-artifact-version>
               {DOCS_COPY.inlineArtifact.versionLine(versionText)}
             </span>
+            {signOffState && signOffState.kind !== "no-gate" ? (
+              <span data-artifact-signoff={signOffState.kind} className="text-muted-foreground">
+                {DOCS_COPY.inlineArtifact.signOffStates[signOffState.kind]}
+              </span>
+            ) : null}
             {relatedTitle ? (
               <span data-artifact-related>
                 {DOCS_COPY.inlineArtifact.relatedLine(relatedTitle)}
@@ -973,8 +1197,54 @@ function InlineArtifactCard({
           >
             {DOCS_COPY.inlineArtifact.sourceLine(sourceSummary)}
           </p>
+          <div>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-artifact-ledger-toggle
+              aria-expanded={ledgerOpen}
+              onClick={() => setLedgerOpen((value) => !value)}
+            >
+              {ledgerOpen
+                ? DOCS_COPY.inlineArtifact.ledgerClose
+                : DOCS_COPY.inlineArtifact.ledgerToggle}
+            </Button>
+          </div>
         </div>
       </header>
+
+      {ledgerOpen ? (
+        <ArtifactLedger
+          artifactRef={ref}
+          currentRevision={currentRevision}
+          hasDoc={hasDoc}
+          versions={(versionsQuery.data ?? []) as DocVersion[]}
+          versionsState={
+            !hasDoc
+              ? "no-doc"
+              : versionsQuery.isLoading
+                ? "loading"
+                : versionsQuery.isError
+                  ? "error"
+                  : "ready"
+          }
+          versionsErrorText={versionsQuery.isError ? errorText(versionsQuery.error) : ""}
+          onRetryVersions={() => void versionsQuery.refetch()}
+          gateAvailable={Boolean(gate)}
+          gateStatus={gate?.status ?? "loading"}
+          gateErrorText={gate?.timelineErrorText ?? ""}
+          onRetryGate={() => gate?.onRetryTimeline()}
+          approvedGates={approvedGates}
+          nextGate={gate?.nextGate ?? null}
+          records={gate?.records ?? {}}
+          onJumpToVersion={openVersionDiff}
+          onRestoreVersion={(version) => void restoreVersionTo(version)}
+          restoringVersion={restoringVersion}
+          restoreError={restoreError}
+          restoreNotice={restoreNotice}
+        />
+      ) : null}
 
       {hasDoc ? (
         <div className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -1249,6 +1519,7 @@ function InlineArtifactCard({
               setStatusOverride("待确认");
               setManualNotice(DOCS_COPY.inlineArtifact.manualSaved);
               void detail.refetch();
+              if (ledgerOpen) void versionsQuery.refetch();
               onRefreshCatalog?.();
               onChanged?.();
             }}
@@ -1294,6 +1565,7 @@ function InlineArtifactCard({
           }
           busy={gate.busyGate === mappedGate}
           error={gate.errors[mappedGate]}
+          signOff={signOffState ?? undefined}
           onSign={gate.onSign}
         />
       ) : null}
@@ -1431,10 +1703,26 @@ export function InlineArtifactStream({
     return ANALYSIS_GATE_SEQUENCE.filter((gate) => merged.has(gate));
   }, [parsedGates.approvedGates, localApprovals.approvedGates]);
   const nextGate = useMemo(() => nextAnalysisGate(approvedGates), [approvedGates]);
-  const records = useMemo(
-    () => ({ ...localApprovals.records, ...parsedGates.records }),
-    [localApprovals.records, parsedGates.records],
-  );
+  const records = useMemo(() => {
+    const merged: Partial<Record<AnalysisGateId, InlineGateRecord>> = {
+      ...localApprovals.records,
+    };
+    for (const gateId of ANALYSIS_GATE_SEQUENCE) {
+      const parsed = parsedGates.records[gateId];
+      if (!parsed) continue;
+      const local = merged[gateId];
+      merged[gateId] = {
+        ...local,
+        ...parsed,
+        ...(parsed.documents && parsed.documents.length > 0
+          ? { documents: parsed.documents }
+          : local?.documents && local.documents.length > 0
+            ? { documents: local.documents }
+            : {}),
+      };
+    }
+    return merged;
+  }, [localApprovals.records, parsedGates.records]);
   const g3Risks = parsedGates.g3Risks ?? g3CatalogRisks;
 
   const timelineStatus: InlineGateContext["status"] = !issueId
@@ -1491,6 +1779,15 @@ export function InlineArtifactStream({
         gateId,
         ...(note ? { note } : {}),
       });
+      const boundDocuments: GateBoundDocument[] =
+        result.recordedDocuments.length > 0
+          ? result.recordedDocuments.map((doc) => ({
+              kind: doc.kind,
+              docId: doc.docId,
+              title: doc.title,
+              revision: doc.revision,
+            }))
+          : parseGateDocuments(result.comment);
       const record: InlineGateRecord = {
         gateId,
         approvedAt: new Date().toISOString(),
@@ -1500,6 +1797,7 @@ export function InlineArtifactStream({
             ? `记录 ${risks.length} 项风险并通过`
             : "已通过",
         ...(gateId === "gate_3" && risks.length > 0 ? { risks } : {}),
+        ...(boundDocuments.length > 0 ? { documents: boundDocuments } : {}),
       };
       setLocalApprovals((current) => {
         const merged = new Set<string>([
@@ -1725,6 +2023,13 @@ export function InlineArtifactStream({
             nextGateTitle={nextGate ? ANALYSIS_GATE_TITLES[nextGate] : DOCS_COPY.inlineArtifact.allGatesPassed}
             busy={busyGate === "gate_2"}
             error={gateErrors.gate_2}
+            signOff={deriveSignOffState({
+              gateId: "gate_2",
+              gateStatus: gateContext?.status ?? "error",
+              approvedGates,
+              nextGate,
+              busy: busyGate === "gate_2",
+            })}
             onSign={(gateId) => {
               void signGate(gateId);
             }}

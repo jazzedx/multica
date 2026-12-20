@@ -22,3 +22,4 @@ export * from "./workshop-model";
 export * from "./model";
 export * from "./gwt-model";
 export * from "./split-model";
+export * from "./ledger-model";

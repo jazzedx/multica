@@ -655,12 +655,43 @@ export function buildG3SoftRisks(input: {
   return risks;
 }
 
+export interface GateBoundDocument {
+  kind: string;
+  docId: string;
+  title: string;
+  revision: number;
+}
+
 export interface InlineGateRecord {
   gateId: AnalysisGateId;
   approvedAt: string;
   signer: string;
   result: string;
   risks?: string[];
+  documents?: GateBoundDocument[];
+}
+
+const GATE_DOC_LINE = /^-\s*([^：:]+?)\s*[：:]\s*《([^》]*)》\s*（([^）]+)）\s*revision\s*=\s*(\d+)\s*$/;
+
+/** Reads the document revisions a gate approval record explicitly cites. */
+export function parseGateDocuments(content: string | undefined): GateBoundDocument[] {
+  if (!content) return [];
+  const seen = new Set<string>();
+  const documents: GateBoundDocument[] = [];
+  for (const raw of content.replace(/\r\n?/g, "\n").split("\n")) {
+    const match = GATE_DOC_LINE.exec(raw.trim());
+    if (!match) continue;
+    const kind = (match[1] ?? "").trim();
+    const title = (match[2] ?? "").trim();
+    const docId = (match[3] ?? "").trim();
+    const revision = Number(match[4]);
+    if (!docId || !Number.isFinite(revision) || revision <= 0) continue;
+    const key = `${kind}:${docId}:${revision}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    documents.push({ kind, docId, title, revision });
+  }
+  return documents;
 }
 
 export interface ParsedGateState {
@@ -710,6 +741,7 @@ function recordFromGateComment(
       !line.startsWith("/note") &&
       !/^人工门禁已通过。?$/.test(line) &&
       !G3_RISK_HEADER.test(line) &&
+      !line.startsWith("依据文档") &&
       !/^-\s+/.test(line),
   );
   const explicit = resultLines.join(" ");
@@ -717,12 +749,14 @@ function recordFromGateComment(
     risks && risks.length > 0
       ? `记录 ${risks.length} 项风险并通过`
       : explicit || "已通过";
+  const documents = parseGateDocuments(raw);
   return {
     gateId,
     approvedAt: comment.created_at ?? "",
     signer: comment.actor_name?.trim() || "当前成员",
     result,
     ...(risks && risks.length > 0 ? { risks } : {}),
+    ...(documents.length > 0 ? { documents } : {}),
   };
 }
 
