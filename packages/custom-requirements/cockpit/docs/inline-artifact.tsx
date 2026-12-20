@@ -336,6 +336,8 @@ interface InlineArtifactCardProps {
   gate?: InlineGateContext;
   onChanged?: () => void;
   onRefreshCatalog?: () => void;
+  /** Section heading or rule id located from global search / pending jumps. */
+  highlightId?: string | null;
 }
 
 function revisionSourcesText(draft: ArtifactRevisionDraft): string {
@@ -363,6 +365,7 @@ function InlineArtifactCard({
   gate,
   onChanged,
   onRefreshCatalog,
+  highlightId,
 }: InlineArtifactCardProps) {
   const [activeTab, setActiveTab] = useState<"body" | "diff" | "sources" | "comments">("body");
   const [expanded, setExpanded] = useState(false);
@@ -451,6 +454,16 @@ function InlineArtifactCard({
     if (written && written.revision >= serverRevision) return written.content;
     return detailData?.content ?? "";
   }, [ref.kind, ref.entry, written, serverRevision, detailData?.content]);
+  const normalizedHighlight = highlightId?.trim().toLowerCase() ?? "";
+  const highlightMatches = (value: string | null | undefined): boolean =>
+    Boolean(normalizedHighlight) && Boolean(value) && value!.toLowerCase().includes(normalizedHighlight);
+
+  useEffect(() => {
+    if (!normalizedHighlight) return;
+    setActiveTab("body");
+    setExpanded(true);
+    if (ref.kind === "ued") setWireframeOpen(true);
+  }, [normalizedHighlight, ref.kind]);
   const view = useMemo(() => buildInlineDocumentView(ref.kind, content), [ref.kind, content]);
   const sources = useMemo(
     () => buildInlineSources({ ref, catalog, content }),
@@ -710,45 +723,63 @@ function InlineArtifactCard({
       <div data-artifact-body className="grid gap-2">
         {ref.kind === "prd" && view.rules.length > 0 ? (
           <div data-prd-rules className="grid gap-1.5">
-            {view.rules.map((rule) => (
-              <div key={rule.id} className="grid gap-0.5 rounded-lg border bg-background p-2 text-caption">
-                <p className="font-medium text-foreground">
-                  <span className="mr-1 font-mono text-muted-foreground">{rule.id}</span>
-                  {rule.title}
-                </p>
-                {rule.rules.length > 0 ? (
-                  <ul className="list-disc pl-4 text-muted-foreground">
-                    {rule.rules.map((item) => (
-                      <li key={item} className="break-words">
-                        {item}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-                {rule.acceptance.length > 0 ? (
-                  <ul className="list-disc pl-4 text-muted-foreground">
-                    {rule.acceptance.map((item) => (
-                      <li key={item} className="break-words">
-                        {DOCS_COPY.inlineArtifact.acceptanceLine(item)}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
-              </div>
-            ))}
+            {view.rules.map((rule) => {
+              const ruleMatch = highlightMatches(rule.id) || highlightMatches(rule.title);
+              return (
+                <div
+                  key={rule.id}
+                  {...(ruleMatch ? { "data-artifact-locate-match": highlightId ?? undefined } : {})}
+                  className={cn(
+                    "grid gap-0.5 rounded-lg border bg-background p-2 text-caption",
+                    ruleMatch && "border-primary bg-primary/5",
+                  )}
+                >
+                  <p className="font-medium text-foreground">
+                    <span className="mr-1 font-mono text-muted-foreground">{rule.id}</span>
+                    {rule.title}
+                  </p>
+                  {rule.rules.length > 0 ? (
+                    <ul className="list-disc pl-4 text-muted-foreground">
+                      {rule.rules.map((item) => (
+                        <li key={item} className="break-words">
+                          {item}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {rule.acceptance.length > 0 ? (
+                    <ul className="list-disc pl-4 text-muted-foreground">
+                      {rule.acceptance.map((item) => (
+                        <li key={item} className="break-words">
+                          {DOCS_COPY.inlineArtifact.acceptanceLine(item)}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
         ) : null}
 
         {ref.kind === "prd" && view.gwt.length > 0 ? (
           <ul data-prd-gwt className="grid gap-1 text-caption">
-            {view.gwt.map((entry) => (
-              <li key={entry.id} className="rounded-lg border bg-background p-2">
-                <span className="mr-1 font-mono text-muted-foreground">{entry.id}</span>
-                <span className="break-words">
-                  {DOCS_COPY.inlineArtifact.gwtLine(entry)}
-                </span>
-              </li>
-            ))}
+            {view.gwt.map((entry) => {
+              const gwtMatch =
+                highlightMatches(entry.id) || highlightMatches(DOCS_COPY.inlineArtifact.gwtLine(entry));
+              return (
+                <li
+                  key={entry.id}
+                  {...(gwtMatch ? { "data-artifact-locate-match": highlightId ?? undefined } : {})}
+                  className={cn("rounded-lg border bg-background p-2", gwtMatch && "border-primary bg-primary/5")}
+                >
+                  <span className="mr-1 font-mono text-muted-foreground">{entry.id}</span>
+                  <span className="break-words">
+                    {DOCS_COPY.inlineArtifact.gwtLine(entry)}
+                  </span>
+                </li>
+              );
+            })}
           </ul>
         ) : null}
 
@@ -778,13 +809,19 @@ function InlineArtifactCard({
                   <p className="text-caption text-muted-foreground">{DOCS_COPY.inlineArtifact.empty}</p>
                 ) : (
                   <div className="grid gap-2 sm:grid-cols-2">
-                    {view.wireframe.map((slot) => (
-                      <div
-                        key={slot.heading}
-                        data-wireframe-slot={slot.heading}
-                        className="grid gap-1 rounded-md border bg-muted/20 p-2"
-                      >
-                        <p className="text-caption font-medium text-foreground">{slot.heading}</p>
+                    {view.wireframe.map((slot) => {
+                      const slotMatch = highlightMatches(slot.heading);
+                      return (
+                        <div
+                          key={slot.heading}
+                          data-wireframe-slot={slot.heading}
+                          {...(slotMatch ? { "data-artifact-locate-match": highlightId ?? undefined } : {})}
+                          className={cn(
+                            "grid gap-1 rounded-md border bg-muted/20 p-2",
+                            slotMatch && "border-primary bg-primary/5",
+                          )}
+                        >
+                          <p className="text-caption font-medium text-foreground">{slot.heading}</p>
                         {slot.items.length === 0 ? (
                           <p className="text-caption text-muted-foreground">
                             {DOCS_COPY.inlineArtifact.wireframePending}
@@ -798,8 +835,9 @@ function InlineArtifactCard({
                             ))}
                           </ul>
                         )}
-                      </div>
-                    ))}
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </section>
@@ -810,7 +848,13 @@ function InlineArtifactCard({
         {ref.kind === "contract" && view.contractSnippet.length > 0 ? (
           <pre
             data-contract-snippet
-            className="max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/20 p-2 font-mono text-caption text-foreground"
+            {...(highlightMatches(view.contractSnippet.join("\n"))
+              ? { "data-artifact-locate-match": highlightId ?? undefined }
+              : {})}
+            className={cn(
+              "max-h-40 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-muted/20 p-2 font-mono text-caption text-foreground",
+              highlightMatches(view.contractSnippet.join("\n")) && "border-primary bg-primary/5",
+            )}
           >
             {view.contractSnippet.join("\n")}
           </pre>
@@ -841,7 +885,19 @@ function InlineArtifactCard({
             data-artifact-fulltext
             className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-background p-2 text-caption text-foreground"
           >
-            {content}
+            {content.split("\n").map((line, index) => {
+              const lineMatch = highlightMatches(line);
+              return (
+                <span
+                  key={`${index}-${line}`}
+                  {...(lineMatch ? { "data-artifact-locate-match": highlightId ?? undefined } : {})}
+                  className={cn("block", lineMatch && "bg-primary/10")}
+                >
+                  {line}
+                  {"\n"}
+                </span>
+              );
+            })}
           </pre>
         ) : null}
       </div>
@@ -1160,6 +1216,7 @@ function InlineArtifactCard({
       data-inline-artifact={ref.key}
       data-artifact-kind={ref.kind}
       data-artifact-status={status}
+      data-artifact-highlight={highlightId ?? undefined}
       className="grid gap-2 rounded-xl border bg-card p-3"
     >
       <header className="flex min-w-0 items-start gap-2">
@@ -1624,6 +1681,7 @@ export function InlineArtifactPreview({
         requirements={requirements}
         onChanged={onChanged}
         onRefreshCatalog={onRefreshCatalog}
+        highlightId={locateId}
       />
     </div>
   );
