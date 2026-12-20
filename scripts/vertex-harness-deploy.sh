@@ -9,6 +9,10 @@ if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
   exit 1
 fi
 
+# Keep the Lark/Feishu encryption key outside replaceable checkout config and
+# refuse a deployment that would make existing bindings unreadable.
+scripts/persist-selfhost-lark-key.sh
+
 base=$(sed -n 's/^ARG CLI_VERSION=//p' Dockerfile)
 COMMIT=$(git rev-parse HEAD)
 VERSION="${base}-vtx.$(git rev-parse --short=9 HEAD)"

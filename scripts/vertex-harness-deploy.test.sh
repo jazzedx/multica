@@ -12,6 +12,8 @@ trap 'rm -r -- "$fixture"' EXIT
 mkdir "$fixture/scripts"
 cp Dockerfile docker-compose.selfhost*.yml docker-compose.vertex-harness*.yml "$fixture"
 cp scripts/vertex-harness-deploy.sh "$fixture/scripts"
+cp scripts/persist-selfhost-lark-key.sh "$fixture/scripts"
+chmod +x "$fixture/scripts/persist-selfhost-lark-key.sh"
 cd "$fixture"
 export JWT_SECRET=fixture COLLAB_SECRET=fixture MULTICA_IMAGE_TAG=test-release
 export MULTICA_COLLAB_IMAGE=local/collab

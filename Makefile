@@ -122,6 +122,7 @@ selfhost: ## Create .env if needed, then pull and start the official self-hosted
 # is included before Compose reads POSTGRES_PASSWORD from the environment.
 # ENV_FILE is pinned because Compose reads .env even when .env.worktree exists.
 selfhost-start:
+	@scripts/persist-selfhost-lark-key.sh
 	@echo "==> Pulling official Multica images..."
 	@if ! $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) pull; then \
 		echo ""; \
@@ -166,6 +167,7 @@ SELFHOST_BUILD_VERSION ?= $(CLI_VERSION)-vtx.$(shell git rev-parse --short=9 HEA
 
 # Internal: see selfhost-start.
 selfhost-build-start:
+	@scripts/persist-selfhost-lark-key.sh
 	@echo "==> Building Multica $(SELFHOST_BUILD_VERSION) from the current checkout..."
 	VERSION="$(SELFHOST_BUILD_VERSION)" CLI_VERSION="$(SELFHOST_BUILD_VERSION)" NEXT_PUBLIC_APP_VERSION="$(SELFHOST_BUILD_VERSION)" \
 		$(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
