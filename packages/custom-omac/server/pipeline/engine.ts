@@ -389,6 +389,10 @@ export function computeReadyNodes(state: PipelineState, maxParallel: number): Pi
     .filter((node) => node.status === "pending" || node.status === "ready")
     .filter((node) => !state.dispatch[node.node_id])
     .filter((node) => {
+      const root = lineageRoot(state, node);
+      return root.node_id === node.node_id || root.status !== "escalated";
+    })
+    .filter((node) => {
       const issue = state.issues[node.issue_id];
       if (issue && (issue.status === "done" || issue.status === "cancelled")) return false;
       return node.deps.every((dep) => depSatisfied(state, dep));
@@ -703,11 +707,27 @@ async function handleGateVerdict(
       handled_gate_hash: gate.hash,
       updated_at: now,
     };
+    const nextNodes: Record<string, PipelineNode> = {
+      ...state.nodes,
+      [node.node_id]: updatedNode,
+    };
+    if (node.kind === "fix") {
+      const root = lineageRoot(state, node);
+      if (
+        root.node_id !== node.node_id &&
+        (root.status === "pending" ||
+          root.status === "ready" ||
+          root.status === "dispatched" ||
+          root.status === "failed")
+      ) {
+        nextNodes[root.node_id] = { ...root, status: "passed", updated_at: now };
+      }
+    }
     state = pipelineStateSchema.parse({
       ...state,
       issues: nextIssues,
       updated_at: now,
-      nodes: { ...state.nodes, [node.node_id]: updatedNode },
+      nodes: nextNodes,
     });
     return { state, exitCode: 0, changed: true };
   }

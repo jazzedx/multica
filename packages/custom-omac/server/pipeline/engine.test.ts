@@ -306,6 +306,8 @@ describe("pipeline engine: gate and advance", () => {
     expect(third.state.nodes.root?.attempts.every((attempt) => attempt.verdict === "fail")).toBe(true);
     expect(third.state.escalations).toHaveLength(1);
     expect(third.actions.some((action) => action.type === "escalation")).toBe(true);
+    // Pending fix nodes of an escalated lineage are never ready to dispatch.
+    expect(computeReadyNodes(third.state, 5)).toEqual([]);
     const escalationComment = multica.comments.find((comment) => comment.content.includes("升级人工"));
     expect(escalationComment).toBeDefined();
     expect(escalationComment?.content).toContain("尝试记录");
@@ -379,6 +381,8 @@ describe("pipeline engine: gate and advance", () => {
     const afterFix = await advanceState(deps, { ci: { status: "success" } });
     expect(afterFix.exitCode).toBe(0);
     expect(afterFix.state.nodes[fixNode!.node_id]?.status).toBe("passed");
+    // A passing fix closes the failed lineage root it reworks.
+    expect(afterFix.state.nodes.impl?.status).toBe("passed");
   });
 
   it("resume syncs facts first and never dispatches a node twice", async () => {

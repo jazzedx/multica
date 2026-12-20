@@ -29,6 +29,7 @@ node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts <com
 
 - 门禁失败且未超 `max_retries` 时，`advance` 在根 issue 下创建 `fix` 子 issue 节点、写返工评论，并记录 attempt（gate hash、原因、证据路径、fix 节点）；下游依赖从失败节点改接到 fix 节点。
 - 重试计数与 attempt 记录写在节点（lineage root）上并持久化到 `pipeline/state` 分支；超过 `max_retries` 时标记 `escalated`、写入升级评论（失败原因、尝试记录、建议选项）并以配置的 `escalation_exit_code`（默认 `20`）退出。
+- fix 节点门禁通过后，其 lineage 根节点自动置为 `passed`；lineage 已 `escalated` 时，其遗留 pending fix 节点不再进入就绪集合（`computeReadyNodes`）。
 
 ## 合并
 
