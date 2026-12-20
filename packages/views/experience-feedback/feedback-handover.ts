@@ -5,23 +5,26 @@ import { isProjectArchived, projectListOptions } from "@multica/core/projects";
 import type { Issue, Project } from "@multica/core/types";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { useModalStore } from "@multica/core/modals";
+import {
+  rememberedFeedbackHandoverProject,
+  useFeedbackHandoverStore,
+} from "@multica/core/experience-feedback/handover-store";
 import { toast } from "sonner";
 import { experienceFeedbackTypeDocumentLabel } from "./feedback-labels";
 
-/** Default handover target when a workspace project matches this name. */
-export const FEEDBACK_HANDOVER_PROJECT_NAME = "Vertex Multica体验反馈收集";
+type HandoverProject = Pick<Project, "id">;
 
-type HandoverProject = Pick<Project, "id" | "title" | "visibility" | "status">;
-
-export function feedbackHandoverProject(projects: HandoverProject[], type: string) {
-  if (type === "problem" || type === "optimization") {
-    const fast = projects.filter((p) =>
-      p.title === "Multica 快速修复" && p.visibility === "workspace" && p.status === "in_progress",
-    );
-    if (fast.length === 1) return fast[0];
-  }
-  return projects.find((p) => p.title === FEEDBACK_HANDOVER_PROJECT_NAME) ??
-    projects.find((p) => p.title.includes("体验反馈收集"));
+/**
+ * The project the create-issue modal preselects: the one this person last
+ * handed this type of feedback over to, if it is still available. Nothing is
+ * inferred from project names.
+ */
+export function feedbackHandoverProject<P extends HandoverProject>(
+  projects: P[],
+  rememberedProjectId: string | null,
+): P | undefined {
+  if (!rememberedProjectId) return undefined;
+  return projects.find((p) => p.id === rememberedProjectId);
 }
 
 /** Same field order as「新建反馈」: 类型 → 场景 → 标题 → 说明 */
@@ -68,7 +71,8 @@ export async function openExperienceFeedbackHandover(opts: {
   if (!detail) return;
 
   const projects = projectList.projects.filter((p) => !isProjectArchived(p));
-  const project = feedbackHandoverProject(projects, detail.type_key);
+  const typeKey = detail.type_key;
+  const project = feedbackHandoverProject(projects, rememberedFeedbackHandoverProject(workspaceId, typeKey));
 
   const displayId = row.display_id;
 
@@ -83,6 +87,9 @@ export async function openExperienceFeedbackHandover(opts: {
     }),
     project_id: project?.id ?? null,
     on_created: async (issue: Issue) => {
+      // Remember where this type of feedback went, so the next handover
+      // starts there.
+      useFeedbackHandoverStore.getState().remember(workspaceId, typeKey, issue.project_id ?? null);
       try {
         await api.transitionExperienceFeedback(workspaceId, displayId, {
           action: "link_issue",

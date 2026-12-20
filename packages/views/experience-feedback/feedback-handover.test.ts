@@ -1,34 +1,29 @@
 // @vitest-environment node
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { experienceFeedbackKeys } from "@multica/core/experience-feedback/queries";
 import { projectKeys } from "@multica/core/projects";
 import { createQueryClient } from "@multica/core/query-client";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
-import {
-  feedbackHandoverProject,
-  FEEDBACK_HANDOVER_PROJECT_NAME,
-  openExperienceFeedbackHandover,
-} from "./feedback-handover";
+import { useFeedbackHandoverStore } from "@multica/core/experience-feedback/handover-store";
+import type { Issue } from "@multica/core/types";
+import { feedbackHandoverProject, openExperienceFeedbackHandover } from "./feedback-handover";
 
 const modal = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@multica/core/modals", () => ({ useModalStore: { getState: () => modal } }));
 
-const fast = { id: "a", title: "Multica 快速修复", visibility: "workspace", status: "in_progress" } as const;
-const full = { ...fast, id: "b", title: FEEDBACK_HANDOVER_PROJECT_NAME };
-
-it("offers the active shared fast project for bugs and optimizations", () => {
-  for (const type of ["problem", "optimization"]) {
-    expect(feedbackHandoverProject([full, fast], type)).toEqual(fast);
-  }
-  expect(feedbackHandoverProject([fast, full], "requirement")).toEqual(full);
+beforeEach(() => {
+  modal.open.mockReset();
+  useFeedbackHandoverStore.setState({ lastProject: {} });
 });
 
-it("does not redirect to private, paused or ambiguous projects", () => {
-  expect(feedbackHandoverProject([{ ...fast, visibility: "private" }, full], "problem")).toEqual(full);
-  expect(feedbackHandoverProject([{ ...fast, status: "paused" }, full], "problem")).toEqual(full);
-  expect(feedbackHandoverProject([fast, { ...fast, id: "c" }, full], "problem")).toEqual(full);
-  expect(feedbackHandoverProject([], "problem")).toBeUndefined();
+const fixFast = { id: "a", title: "Quick fixes" };
+const intake = { id: "b", title: "Feedback intake" };
+
+it("preselects only the remembered project, never one picked by its name", () => {
+  expect(feedbackHandoverProject([fixFast, intake], null)).toBeUndefined();
+  expect(feedbackHandoverProject([fixFast, intake], "b")).toEqual(intake);
+  expect(feedbackHandoverProject([fixFast], "gone")).toBeUndefined();
 });
 
 it("reads the detail and projects from the query cache, skipping archived projects", async () => {
@@ -41,11 +36,12 @@ it("reads the detail and projects from the query cache, skipping archived projec
   });
   client.setQueryData(projectKeys.list("ws"), {
     projects: [
-      { ...full, id: "archived", archived_at: "2026-01-01T00:00:00Z" },
-      { ...full, id: "live", archived_at: null },
+      { ...intake, id: "archived", archived_at: "2026-01-01T00:00:00Z" },
+      { ...intake, id: "live", archived_at: null },
     ],
   });
 
+  useFeedbackHandoverStore.getState().remember("ws", "requirement", "archived");
   await openExperienceFeedbackHandover({
     queryClient: client,
     workspaceId: "ws",
@@ -56,7 +52,20 @@ it("reads the detail and projects from the query cache, skipping archived projec
   expect(fetch).not.toHaveBeenCalled();
   expect(modal.open).toHaveBeenCalledWith(
     "create-issue",
-    expect.objectContaining({ initial_title: "Cached", project_id: "live" }),
+    expect.objectContaining({ initial_title: "Cached", project_id: null }),
   );
+
+  // The project the task was created in is preselected next time, per type.
+  const payload = modal.open.mock.calls[0]![1] as { on_created: (issue: Issue) => Promise<void> };
+  await payload.on_created({ id: "issue-1", project_id: "live" } as Issue);
+  modal.open.mockClear();
+  await openExperienceFeedbackHandover({
+    queryClient: client,
+    workspaceId: "ws",
+    row: { display_id: "VERT-BUG-1" } as ExperienceFeedbackListItem,
+    sceneLine: "scene",
+  });
+  expect(modal.open).toHaveBeenCalledWith("create-issue", expect.objectContaining({ project_id: "live" }));
+  expect(useFeedbackHandoverStore.getState().lastProject).toEqual({ "ws:requirement": "live" });
   vi.unstubAllGlobals();
 });
