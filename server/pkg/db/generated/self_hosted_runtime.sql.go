@@ -43,7 +43,8 @@ type AdoptSelfHostedMachineRuntimesByAdminParams struct {
 }
 
 // Ownership moves for self-hosted cloud machines: a machine an administrator
-// marks self-hosted moves to the workspace service account.
+// marks self-hosted moves to the workspace service account, and goes back to
+// the member whose credential runs it when that account is turned off.
 // An administrator marked the machine self-hosted: every local runtime a
 // person still owns moves to the service account at once, keeping that person
 // as the credential owner (their daemon keeps running) and the access policy
@@ -91,4 +92,109 @@ func (q *Queries) CountSharedDefinitionAgentsOnMachine(ctx context.Context, arg 
 	var column_1 int64
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const reclaimRetiredServiceAccountRuntimesForCredentialOwner = `-- name: ReclaimRetiredServiceAccountRuntimesForCredentialOwner :many
+UPDATE agent_runtime r
+SET owner_id = $1,
+    transport_owner_id = NULL,
+    visibility = COALESCE(r.prior_visibility, r.visibility),
+    shared_with = CASE WHEN r.prior_shared_with IS NULL THEN r.shared_with
+        ELSE ARRAY(
+            SELECT u FROM unnest(r.prior_shared_with) AS u
+            WHERE EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = r.workspace_id AND m.user_id = u)
+        ) END,
+    prior_visibility = NULL,
+    prior_shared_with = NULL,
+    updated_at = now()
+WHERE r.workspace_id = $2
+  AND r.daemon_id = $3
+  AND r.transport_owner_id = $1
+  AND r.owner_id IN (
+      SELECT su.id FROM "user" su
+      WHERE su.kind = 'service' AND su.deleted_at IS NOT NULL
+  )
+RETURNING r.id
+`
+
+type ReclaimRetiredServiceAccountRuntimesForCredentialOwnerParams struct {
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	DaemonID    pgtype.Text `json:"daemon_id"`
+}
+
+// Rows left behind by a service account that was turned off before its
+// member-run runtimes were handed back: the member whose credential runs the
+// machine takes them over when it reconnects without a current account.
+func (q *Queries) ReclaimRetiredServiceAccountRuntimesForCredentialOwner(ctx context.Context, arg ReclaimRetiredServiceAccountRuntimesForCredentialOwnerParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, reclaimRetiredServiceAccountRuntimesForCredentialOwner, arg.OwnerID, arg.WorkspaceID, arg.DaemonID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const returnServiceAccountRuntimesToTransportOwners = `-- name: ReturnServiceAccountRuntimesToTransportOwners :many
+UPDATE agent_runtime r
+SET owner_id = r.transport_owner_id,
+    transport_owner_id = NULL,
+    visibility = COALESCE(r.prior_visibility, r.visibility),
+    shared_with = CASE WHEN r.prior_shared_with IS NULL THEN r.shared_with
+        ELSE ARRAY(
+            SELECT u FROM unnest(r.prior_shared_with) AS u
+            WHERE EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = r.workspace_id AND m.user_id = u)
+        ) END,
+    prior_visibility = NULL,
+    prior_shared_with = NULL,
+    updated_at = now()
+WHERE r.workspace_id = $1
+  AND r.owner_id = $2
+  AND r.transport_owner_id IS NOT NULL
+  AND EXISTS (
+      SELECT 1 FROM member m
+      WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+  )
+RETURNING r.id
+`
+
+type ReturnServiceAccountRuntimesToTransportOwnersParams struct {
+	WorkspaceID      pgtype.UUID `json:"workspace_id"`
+	ServiceAccountID pgtype.UUID `json:"service_account_id"`
+}
+
+// Turning the service account off: runtimes that run on a member's own
+// credential go back to that member, with the access policy they had before
+// the move, instead of being taken down with the account. Runtimes whose
+// credential owner has left the workspace stay with the account and are
+// taken down. The predicate matches GetServiceAccountImpact.
+func (q *Queries) ReturnServiceAccountRuntimesToTransportOwners(ctx context.Context, arg ReturnServiceAccountRuntimesToTransportOwnersParams) ([]pgtype.UUID, error) {
+	rows, err := q.db.Query(ctx, returnServiceAccountRuntimesToTransportOwners, arg.WorkspaceID, arg.ServiceAccountID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []pgtype.UUID{}
+	for rows.Next() {
+		var id pgtype.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }

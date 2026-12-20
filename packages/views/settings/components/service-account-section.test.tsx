@@ -30,7 +30,7 @@ const ENABLED = {
     created_by: "user-1",
     created_at: "2026-12-15T00:00:00Z",
   },
-  impact: { runtimes: 2, agents: 3, daemon_credentials: 1 },
+  impact: { runtimes: 2, agents: 3, daemon_credentials: 1, returned_runtimes: 0 },
 };
 const DISABLED = { enabled: false, account: null, impact: null };
 
@@ -89,6 +89,44 @@ describe("ServiceAccountSection", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
   });
 
+  it("says which runtimes go back to their member instead of going offline", async () => {
+    vi.mocked(api.getWorkspaceServiceAccount).mockResolvedValue({
+      ...ENABLED,
+      impact: { runtimes: 1, agents: 0, daemon_credentials: 1, returned_runtimes: 3 },
+    });
+    const { user } = setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Create a service account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByTestId("service-account-impact-returned")).toHaveTextContent(
+      "3 runtimes run on a member's own login: they go back to that member and stay online.",
+    );
+  });
+
+  it("uses the singular form for one returned runtime", async () => {
+    vi.mocked(api.getWorkspaceServiceAccount).mockResolvedValue({
+      ...ENABLED,
+      impact: { runtimes: 1, agents: 0, daemon_credentials: 1, returned_runtimes: 1 },
+    });
+    const { user } = setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Create a service account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(await within(dialog).findByTestId("service-account-impact-returned")).toHaveTextContent(
+      "1 runtime runs on a member's own login: it goes back to that member and stays online.",
+    );
+  });
+
+  it("omits the returned line when every runtime signs in as the account", async () => {
+    vi.mocked(api.getWorkspaceServiceAccount).mockResolvedValue(ENABLED);
+    const { user } = setup();
+
+    await user.click(await screen.findByRole("switch", { name: "Create a service account" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await within(dialog).findByTestId("service-account-impact");
+    expect(within(dialog).queryByTestId("service-account-impact-returned")).toBeNull();
+  });
+
   it("refetches the impact when the dialog opens and waits for it", async () => {
     let resolveFresh: (value: typeof ENABLED) => void = () => {};
     vi.mocked(api.getWorkspaceServiceAccount)
@@ -102,7 +140,7 @@ describe("ServiceAccountSection", () => {
     expect(within(dialog).getByTestId("service-account-impact-loading")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Turn off" })).toBeDisabled();
 
-    resolveFresh({ ...ENABLED, impact: { runtimes: 5, agents: 7, daemon_credentials: 2 } });
+    resolveFresh({ ...ENABLED, impact: { runtimes: 5, agents: 7, daemon_credentials: 2, returned_runtimes: 0 } });
     expect(await within(dialog).findByTestId("service-account-impact")).toHaveTextContent(
       "Affected: 5 runtimes · 7 agents · 2 connected daemons",
     );

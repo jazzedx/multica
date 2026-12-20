@@ -62,6 +62,10 @@ type serviceAccountImpactResponse struct {
 	Runtimes          int64 `json:"runtimes"`
 	Agents            int64 `json:"agents"`
 	DaemonCredentials int64 `json:"daemon_credentials"`
+	// ReturnedRuntimes run on a member's own credential: turning the
+	// setting off hands them back to that member instead of taking them
+	// down, so they are not counted in Runtimes.
+	ReturnedRuntimes int64 `json:"returned_runtimes"`
 }
 
 type serviceAccountResponse struct {
@@ -110,6 +114,7 @@ func (h *Handler) loadServiceAccountState(ctx context.Context, workspaceID pgtyp
 			Runtimes:          impact.Runtimes,
 			Agents:            impact.Agents,
 			DaemonCredentials: impact.DaemonCredentials,
+			ReturnedRuntimes:  impact.ReturnedRuntimes,
 		},
 	}, nil
 }
@@ -272,12 +277,27 @@ func (h *Handler) DisableWorkspaceServiceAccount(w http.ResponseWriter, r *http.
 
 	serviceUserID := parseUUID(state.Account.UserID)
 	wsID := uuidToString(workspaceID)
+	// Machines that run on a member's own credential go back to that member
+	// before the account leaves, so only machines that sign in as the
+	// account are taken down with it. Idempotent, so a retry repeats it.
+	// While the account is a member this runs inside the revocation's
+	// transaction: a member's register could otherwise move the returned
+	// rows back to the account before the revocation selects its runtimes,
+	// and their agents would be archived.
+	var returned []pgtype.UUID
+	returnRuntimes := func(ctx context.Context, q *db.Queries) error {
+		var err error
+		returned, err = q.ReturnServiceAccountRuntimesToTransportOwners(ctx, db.ReturnServiceAccountRuntimesToTransportOwnersParams{
+			WorkspaceID: workspaceID, ServiceAccountID: serviceUserID,
+		})
+		return err
+	}
 	member, err := h.Queries.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{
 		UserID: serviceUserID, WorkspaceID: workspaceID,
 	})
 	switch {
 	case err == nil:
-		result, rerr := h.revokeAndRemoveMember(ctx, workspaceID, serviceUserID, member.ID, parseUUID(actorID))
+		result, rerr := h.revokeAndRemoveMember(withRevokeBeforeRuntimeSelection(ctx, returnRuntimes), workspaceID, serviceUserID, member.ID, parseUUID(actorID))
 		if rerr != nil {
 			slog.Warn("disable service account: revoke failed", append(logger.RequestAttrs(r), "error", rerr, "workspace_id", wsID)...)
 			writeError(w, http.StatusInternalServerError, "failed to disable service account")
@@ -295,10 +315,19 @@ func (h *Handler) DisableWorkspaceServiceAccount(w http.ResponseWriter, r *http.
 		})
 		h.notifyDaemonWorkspacesChanged(state.Account.UserID)
 	case errors.Is(err, pgx.ErrNoRows):
-		// A previous attempt already removed the membership.
+		// A previous attempt already removed the membership; nothing is
+		// revoked any more, so the return runs on its own.
+		if err := returnRuntimes(ctx, h.Queries); err != nil {
+			slog.Warn("disable service account: return member-run runtimes failed", append(logger.RequestAttrs(r), "error", err, "workspace_id", wsID)...)
+			writeError(w, http.StatusInternalServerError, "failed to disable service account")
+			return
+		}
 	default:
 		writeError(w, http.StatusInternalServerError, "failed to disable service account")
 		return
+	}
+	if len(returned) > 0 {
+		h.PublishRuntimeRefresh(wsID, "member", actorID, "service_account")
 	}
 
 	retired, err := h.retireServiceAccount(ctx, workspaceID)

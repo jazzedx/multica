@@ -77,7 +77,12 @@ export function ServiceAccountSection({ wsId }: { wsId: string }) {
     );
   };
 
-  const impact = state?.impact ?? { runtimes: 0, agents: 0, daemon_credentials: 0 };
+  const impact = state?.impact ?? {
+    runtimes: 0,
+    agents: 0,
+    daemon_credentials: 0,
+    returned_runtimes: 0,
+  };
   const impactLoading = confirmDisable && isFetching;
 
   return (
@@ -136,13 +141,25 @@ export function ServiceAccountSection({ wsId }: { wsId: string }) {
           {impactLoading ? (
             <Skeleton className="h-5 w-2/3" data-testid="service-account-impact-loading" />
           ) : (
-            <p className="text-body" data-testid="service-account-impact">
-              {t(($) => $.self_hosted.service_account.disable_impact, {
-                runtimes: impact.runtimes,
-                agents: impact.agents,
-                daemons: impact.daemon_credentials,
-              })}
-            </p>
+            <>
+              <p className="text-body" data-testid="service-account-impact">
+                {t(($) => $.self_hosted.service_account.disable_impact, {
+                  runtimes: impact.runtimes,
+                  agents: impact.agents,
+                  daemons: impact.daemon_credentials,
+                })}
+              </p>
+              {impact.returned_runtimes > 0 ? (
+                <p
+                  className="text-body text-muted-foreground"
+                  data-testid="service-account-impact-returned"
+                >
+                  {t(($) => $.self_hosted.service_account.disable_returned, {
+                    count: impact.returned_runtimes,
+                  })}
+                </p>
+              ) : null}
+            </>
           )}
           <AlertDialogFooter>
             <AlertDialogCancel disabled={disable.isPending}>

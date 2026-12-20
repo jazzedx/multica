@@ -58,15 +58,32 @@ ORDER BY m.created_at ASC;
 -- name: GetServiceAccountImpact :one
 -- What turning the setting off takes down: the account's runtimes in the
 -- workspace, the active agents bound to them, and its daemon credentials.
+-- Runtimes that run on a member's own credential go back to that member
+-- instead (ReturnServiceAccountRuntimesToTransportOwners) and are counted
+-- apart.
 SELECT
     (SELECT count(*) FROM agent_runtime r
-      WHERE r.workspace_id = @workspace_id AND r.owner_id = @user_id)::bigint AS runtimes,
+      WHERE r.workspace_id = @workspace_id AND r.owner_id = @user_id
+        AND NOT (r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        )))::bigint AS runtimes,
     (SELECT count(*) FROM agent a
       JOIN agent_runtime r ON r.id = a.runtime_id
       WHERE r.workspace_id = @workspace_id AND r.owner_id = @user_id
-        AND a.archived_at IS NULL)::bigint AS agents,
+        AND a.archived_at IS NULL
+        AND NOT (r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        )))::bigint AS agents,
     (SELECT count(*) FROM daemon_credential dc
-      WHERE dc.user_id = @user_id)::bigint AS daemon_credentials;
+      WHERE dc.user_id = @user_id)::bigint AS daemon_credentials,
+    (SELECT count(*) FROM agent_runtime r
+      WHERE r.workspace_id = @workspace_id AND r.owner_id = @user_id
+        AND r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        ))::bigint AS returned_runtimes;
 
 -- name: DeleteDaemonCredentialsByUser :many
 DELETE FROM daemon_credential

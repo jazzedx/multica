@@ -3038,6 +3038,7 @@
     "empty": "还没有机器连接到这个工作区。",
     "owner": "所有者：{{name}}",
     "service_account": {
+      "disable_returned_other": "{{count}} 个运行时使用成员本人的登录凭据接入：它们会归还给该成员，保持在线。",
       "title": "服务账号",
       "description": "自托管云端机器上的守护进程以这个账号登录。它不是成员本人：不占席位，不能被 @ 或指派任务。",
       "toggle_label": "自动创建服务账号",

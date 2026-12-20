@@ -3038,6 +3038,7 @@
     "empty": "還沒有機器連線到這個工作區。",
     "owner": "擁有者：{{name}}",
     "service_account": {
+      "disable_returned_other": "{{count}} runtimes run on a member's own login: they go back to that member and stay online.",
       "title": "服務帳號",
       "description": "自託管雲端機器上的守護程序以這個帳號登入。它不是成員本人：不佔席位，不能被 @ 或指派任務。",
       "toggle_label": "自動建立服務帳號",

@@ -173,13 +173,27 @@ func (q *Queries) DeleteWorkspaceServiceAccounts(ctx context.Context, workspaceI
 const getServiceAccountImpact = `-- name: GetServiceAccountImpact :one
 SELECT
     (SELECT count(*) FROM agent_runtime r
-      WHERE r.workspace_id = $1 AND r.owner_id = $2)::bigint AS runtimes,
+      WHERE r.workspace_id = $1 AND r.owner_id = $2
+        AND NOT (r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        )))::bigint AS runtimes,
     (SELECT count(*) FROM agent a
       JOIN agent_runtime r ON r.id = a.runtime_id
       WHERE r.workspace_id = $1 AND r.owner_id = $2
-        AND a.archived_at IS NULL)::bigint AS agents,
+        AND a.archived_at IS NULL
+        AND NOT (r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        )))::bigint AS agents,
     (SELECT count(*) FROM daemon_credential dc
-      WHERE dc.user_id = $2)::bigint AS daemon_credentials
+      WHERE dc.user_id = $2)::bigint AS daemon_credentials,
+    (SELECT count(*) FROM agent_runtime r
+      WHERE r.workspace_id = $1 AND r.owner_id = $2
+        AND r.transport_owner_id IS NOT NULL AND EXISTS (
+            SELECT 1 FROM member m
+            WHERE m.workspace_id = r.workspace_id AND m.user_id = r.transport_owner_id
+        ))::bigint AS returned_runtimes
 `
 
 type GetServiceAccountImpactParams struct {
@@ -191,14 +205,23 @@ type GetServiceAccountImpactRow struct {
 	Runtimes          int64 `json:"runtimes"`
 	Agents            int64 `json:"agents"`
 	DaemonCredentials int64 `json:"daemon_credentials"`
+	ReturnedRuntimes  int64 `json:"returned_runtimes"`
 }
 
 // What turning the setting off takes down: the account's runtimes in the
 // workspace, the active agents bound to them, and its daemon credentials.
+// Runtimes that run on a member's own credential go back to that member
+// instead (ReturnServiceAccountRuntimesToTransportOwners) and are counted
+// apart.
 func (q *Queries) GetServiceAccountImpact(ctx context.Context, arg GetServiceAccountImpactParams) (GetServiceAccountImpactRow, error) {
 	row := q.db.QueryRow(ctx, getServiceAccountImpact, arg.WorkspaceID, arg.UserID)
 	var i GetServiceAccountImpactRow
-	err := row.Scan(&i.Runtimes, &i.Agents, &i.DaemonCredentials)
+	err := row.Scan(
+		&i.Runtimes,
+		&i.Agents,
+		&i.DaemonCredentials,
+		&i.ReturnedRuntimes,
+	)
 	return i, err
 }
 

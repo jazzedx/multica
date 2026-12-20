@@ -3038,6 +3038,7 @@
     "empty": "No machine has connected to this workspace yet.",
     "owner": "Owner: {{name}}",
     "service_account": {
+      "disable_returned_other": "{{count}} runtimes run on a member's own login: they go back to that member and stay online.",
       "title": "Service account",
       "description": "Daemons on self-hosted cloud machines sign in as this account. It is not a person: it takes no seat and cannot be mentioned or assigned work.",
       "toggle_label": "Create a service account",

@@ -121,6 +121,10 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 		return empty, err
 	}
 
+	if err := runRevokeBeforeRuntimeSelection(ctx, qtx); err != nil {
+		return empty, err
+	}
+
 	runtimes, err := qtx.ListAgentRuntimesByOwner(ctx, db.ListAgentRuntimesByOwnerParams{
 		WorkspaceID: workspaceID,
 		OwnerID:     userID,

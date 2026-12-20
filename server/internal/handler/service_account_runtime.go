@@ -36,16 +36,42 @@ func publishServiceAccountRuntime(ctx context.Context, qtx *db.Queries, rt db.Ag
 // account take over the runtimes a machine registered under a service account
 // that has since been retired (the setting turned off and on again), so the
 // machine reconnects with a new bootstrap token instead of hitting the
-// ownership fence. It changes nothing for any other caller. The update locks
-// the runtime rows FOR NO KEY UPDATE, the same lock the upserts after it take.
+// ownership fence. A member whose own credential runs a machine the retired
+// account still names takes it back when no current account claims it. It
+// changes nothing for any other caller. The updates lock the runtime rows
+// FOR NO KEY UPDATE, the same lock the upserts after them take.
 func adoptRetiredServiceAccountRuntimes(ctx context.Context, qtx *db.Queries, workspaceID pgtype.UUID, daemonID string, ownerID pgtype.UUID) error {
 	if daemonID == "" {
 		return nil
 	}
-	_, err := qtx.AdoptRetiredServiceAccountRuntimes(ctx, db.AdoptRetiredServiceAccountRuntimesParams{
+	if _, err := qtx.AdoptRetiredServiceAccountRuntimes(ctx, db.AdoptRetiredServiceAccountRuntimesParams{
+		OwnerID: ownerID, WorkspaceID: workspaceID, DaemonID: strToText(daemonID),
+	}); err != nil {
+		return err
+	}
+	_, err := qtx.ReclaimRetiredServiceAccountRuntimesForCredentialOwner(ctx, db.ReclaimRetiredServiceAccountRuntimesForCredentialOwnerParams{
 		OwnerID: ownerID, WorkspaceID: workspaceID, DaemonID: strToText(daemonID),
 	})
 	return err
+}
+
+type revokeBeforeRuntimeSelectionKey struct{}
+
+// withRevokeBeforeRuntimeSelection makes revokeMember run fn on its own
+// transaction, after its locks and before it selects the runtimes to take
+// down. A step that changes which runtimes the revoked user owns then commits
+// or rolls back with the revocation, and no concurrent write can land between
+// the two.
+func withRevokeBeforeRuntimeSelection(ctx context.Context, fn func(context.Context, *db.Queries) error) context.Context {
+	return context.WithValue(ctx, revokeBeforeRuntimeSelectionKey{}, fn)
+}
+
+func runRevokeBeforeRuntimeSelection(ctx context.Context, qtx *db.Queries) error {
+	fn, _ := ctx.Value(revokeBeforeRuntimeSelectionKey{}).(func(context.Context, *db.Queries) error)
+	if fn == nil {
+		return nil
+	}
+	return fn(ctx, qtx)
 }
 
 type userGetter interface {

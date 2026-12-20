@@ -7,6 +7,9 @@ export const ServiceAccountImpactSchema = z
     runtimes: count,
     agents: count,
     daemon_credentials: count,
+    // Runtimes that run on a member's own login: turning the setting off
+    // hands them back to that member. Older servers omit it.
+    returned_runtimes: count,
   })
   .loose();
 

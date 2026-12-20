@@ -39,7 +39,16 @@ describe("service account schemas", () => {
       impact: { runtimes: 1, agents: 2, daemon_credentials: 3 },
     });
     expect(parsed.account?.user_id).toBe("u");
-    expect(parsed.impact).toEqual({ runtimes: 1, agents: 2, daemon_credentials: 3 });
+    expect(parsed.impact).toEqual({ runtimes: 1, agents: 2, daemon_credentials: 3, returned_runtimes: 0 });
+  });
+
+  it("reads the runtimes that go back to their member", () => {
+    const parsed = WorkspaceServiceAccountSchema.parse({
+      enabled: true,
+      account: { user_id: "u", name: "n", email: "e", created_by: null, created_at: "t" },
+      impact: { runtimes: 1, agents: 2, daemon_credentials: 3, returned_runtimes: 4 },
+    });
+    expect(parsed.impact?.returned_runtimes).toBe(4);
   });
 
   it("degrades malformed fields instead of failing", () => {
@@ -50,7 +59,7 @@ describe("service account schemas", () => {
     });
     expect(parsed.enabled).toBe(false);
     expect(parsed.account).toBeNull();
-    expect(parsed.impact).toEqual({ runtimes: 0, agents: 0, daemon_credentials: 0 });
+    expect(parsed.impact).toEqual({ runtimes: 0, agents: 0, daemon_credentials: 0, returned_runtimes: 0 });
     expect(
       ServiceAccountDaemonCredentialsSchema.parse([
         { id: "c", daemon_id: "d", profile: null, device_name: "m", created_at: "t", last_used_at: 5 },
