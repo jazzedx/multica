@@ -435,21 +435,25 @@ export function workloadCodeVisible(
 }
 
 /** Why the code block has no figures to show, or null when it does. */
-export type WorkloadCodeNote = "pending" | "none" | "unavailable" | "partial" | "truncated" | "empty";
+export type WorkloadCodeNote = "pending" | "none" | "project" | "unavailable" | "partial" | "truncated" | "empty";
 
 /**
  * A partial block has two causes: a connected repository did not answer, or
  * every repository answered but at least one history stopped at the provider
  * page cap. The coverage pair tells them apart, so the note does not blame
  * repositories that were read.
+ *
+ * Repositories belong to the workspace, not to a project, so a project view
+ * gets no code figures; it says so instead of claiming nothing is connected.
  */
 export function workloadCodeNote(
   rows: readonly WorkloadRow[],
   codeStatus: DashboardWorkloadCodeStatus | undefined,
   coverage?: { connected: number; read: number },
+  projectScoped = false,
 ): WorkloadCodeNote | null {
   if (codeStatus === "pending") return "pending";
-  if (codeStatus === "none" || codeStatus === undefined) return "none";
+  if (codeStatus === "none" || codeStatus === undefined) return projectScoped ? "project" : "none";
   if (codeStatus === "unavailable") return "unavailable";
   if (codeStatus === "partial") {
     return coverage && coverage.connected > 0 && coverage.read >= coverage.connected ? "truncated" : "partial";

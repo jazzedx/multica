@@ -380,6 +380,7 @@ describe("workloadCodeVisible / workloadCodeNote", () => {
   it("names why an empty code block is empty and stays quiet when it is partial", () => {
     expect(workloadCodeNote([withCode], "none")).toBe("none");
     expect(workloadCodeNote([withCode], undefined)).toBe("none");
+    expect(workloadCodeNote([withCode], "none", undefined, true)).toBe("project");
     expect(workloadCodeNote([withCode], "unavailable")).toBe("unavailable");
     expect(workloadCodeNote([withCode], "partial")).toBe("partial");
     expect(workloadCodeNote([withCode], "partial", { connected: 3, read: 2 })).toBe("partial");

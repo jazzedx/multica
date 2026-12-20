@@ -334,6 +334,13 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	codeDone := make(chan struct{})
 	go func() {
 		defer close(codeDone)
+		// Code volume is read from the workspace's repositories, which are not
+		// tied to a project. Under a project filter it would be a workspace
+		// figure under a project title, so the board hides the columns.
+		if project.Valid {
+			code.status = WorkloadCodeNone
+			return
+		}
 		// The interactive board can paint its roster without waiting on
 		// external hosts. Exports and older clients still get one full report.
 		if r.URL.Query().Get("code") == "defer" {

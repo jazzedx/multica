@@ -601,3 +601,23 @@ func TestGetDashboardWorkloadDeferCode(t *testing.T) {
 		t.Fatal("inconsistent final workload")
 	}
 }
+
+func TestGetDashboardWorkloadSkipsCodeUnderProjectFilter(t *testing.T) {
+	if testHandler == nil {
+		t.Skip("database not available")
+	}
+	project := newDeliveryProject(t, "workload code scope", nil, "workspace")
+	for _, query := range []string{"days=7&code=defer", "days=7"} {
+		w := httptest.NewRecorder()
+		testHandler.GetDashboardWorkload(w, newRequest(http.MethodGet, "/api/dashboard/workload?tz=UTC&project_id="+project+"&"+query, nil))
+		var data DashboardWorkloadResponse
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &data) != nil {
+			t.Fatalf("response %d: %s", w.Code, w.Body.String())
+		}
+		// Repositories belong to the workspace, not the project: a project view
+		// must not carry workspace-wide code volume, nor wait for it.
+		if data.CodeStatus != WorkloadCodeNone || data.CodeReposConnected != 0 || data.CodeReposRead != 0 {
+			t.Fatalf("%s: code reported under a project filter: %+v", query, data)
+		}
+	}
+}

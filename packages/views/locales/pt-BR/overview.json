@@ -1,4 +1,5 @@
 {
+  "wl_code_project": "Code volume is counted across the workspace's repositories, so it is hidden while a project is selected.",
   "wl_code_truncated": "Every repository answered, but a long history was cut off at the page limit; these figures undercount.",
   "title": "Visão geral",
   "online_count": "{{online}} de {{total}} agentes online",

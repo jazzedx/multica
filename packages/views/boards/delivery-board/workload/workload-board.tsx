@@ -271,6 +271,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
       <>
       <WorkloadPlot
         rows={rows} summary={summary} codeStatus={codeStatus} codeCoverage={codeCoverage} selected={selected}
+        codeProjectScoped={projectId !== null}
         onSelect={setSelectedId} onDetails={focusRow}
       />
 

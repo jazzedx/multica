@@ -168,6 +168,7 @@ export function WorkloadPlot({
   summary,
   codeStatus,
   codeCoverage,
+  codeProjectScoped = false,
   selected,
   onSelect,
   onDetails,
@@ -176,6 +177,7 @@ export function WorkloadPlot({
   summary: WorkloadSummary;
   codeStatus?: DashboardWorkloadCodeStatus;
   codeCoverage?: { connected: number; read: number };
+  codeProjectScoped?: boolean;
   selected: WorkloadRow | undefined;
   onSelect: (id: string | null) => void;
   onDetails: (row: WorkloadRow) => void;
@@ -267,7 +269,7 @@ export function WorkloadPlot({
         })
       : null;
   const codeVisible = workloadCodeVisible(rows, codeStatus);
-  const codeNoteKey = workloadCodeNote(rows, codeStatus, codeCoverage);
+  const codeNoteKey = workloadCodeNote(rows, codeStatus, codeCoverage, codeProjectScoped);
   const coverage = codeCoverage && codeCoverage.connected > 0 ? codeCoverage : null;
   const coverageNote = coverage
     ? t(($) => $.wl_code_read, { read: coverage.read, total: coverage.connected })
@@ -275,6 +277,7 @@ export function WorkloadPlot({
   const codeNote =
     codeNoteKey === "pending" ? t(($) => $.wl_loading)
       : codeNoteKey === "none" ? t(($) => $.wl_code_none)
+      : codeNoteKey === "project" ? t(($) => $.wl_code_project)
       : codeNoteKey === "unavailable" ? t(($) => $.wl_code_unavailable)
         : codeNoteKey === "partial" ? t(($) => $.wl_code_partial)
           : codeNoteKey === "truncated" ? t(($) => $.wl_code_truncated)
