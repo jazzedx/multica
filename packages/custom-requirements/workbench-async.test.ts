@@ -53,6 +53,25 @@ describe("workbench async transport", () => {
     );
   });
 
+  it("polls with no-store so a cached pending response cannot stall the loop", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ available: false, pending: true, requestId: "req-cache" })
+      .mockResolvedValueOnce({ available: true, reply: "完成" });
+
+    await requestWorkbenchEndpoint(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { pollIntervalMs: 1 },
+    );
+
+    expect(mocks.request.mock.calls[1]?.[0]).toBe(
+      "/api/workbench/assistant/requests/req-cache",
+    );
+    expect(mocks.request.mock.calls[1]?.[1]).toEqual(
+      expect.objectContaining({ cache: "no-store" }),
+    );
+  });
+
   it("cancels the active server request when aborted", async () => {
     const controller = new AbortController();
     mocks.request
