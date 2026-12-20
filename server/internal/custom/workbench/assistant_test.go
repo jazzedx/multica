@@ -2,6 +2,7 @@ package workbench
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -128,20 +129,27 @@ type fakeModel struct {
 	raw     string
 	err     error
 	// block waits for the caller's context deadline before returning, so tests
-	// can exercise the endpoint's timeout path without a live model.
+	// can exercise the endpoint's timeout path without a live agent run.
 	block bool
 
 	calls        int
 	model        string
 	systemPrompt string
 	userPrompt   string
+	tasks        map[string]TaskState
 }
 
-func (m *fakeModel) Enabled() bool { return m.enabled }
+func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor, _ string) (AgentRef, *Unavailable) {
+	if !m.enabled {
+		return AgentRef{}, &Unavailable{Reason: ReasonAssistantUnconfigured}
+	}
+	return AgentRef{}, nil
+}
 
-func (m *fakeModel) GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, _ float64, _ int64) (string, error) {
+func (m *fakeModel) EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error) {
 	m.calls++
-	m.model, m.systemPrompt, m.userPrompt = model, systemPrompt, userPrompt
+	m.systemPrompt = req.SystemPrompt
+	m.userPrompt = req.UserPrompt
 	if m.block {
 		<-ctx.Done()
 		return "", ctx.Err()
@@ -149,7 +157,31 @@ func (m *fakeModel) GenerateJSON(ctx context.Context, model, systemPrompt, userP
 	if m.err != nil {
 		return "", m.err
 	}
-	return m.raw, nil
+	if m.tasks == nil {
+		m.tasks = map[string]TaskState{}
+	}
+	result, _ := json.Marshal(map[string]string{"output": m.raw})
+	m.tasks[req.ID] = TaskState{ID: req.ID, Status: "completed", Context: req.Context, Result: result}
+	return req.ID, nil
+}
+
+func (m *fakeModel) LoadTask(_ context.Context, taskID string) (TaskState, error) {
+	if m.tasks != nil {
+		if task, ok := m.tasks[taskID]; ok {
+			return task, nil
+		}
+	}
+	return TaskState{}, ErrTaskNotFound
+}
+
+func (m *fakeModel) CancelTask(_ context.Context, _ Actor, taskID string) error {
+	if m.tasks != nil {
+		if task, ok := m.tasks[taskID]; ok && task.Status != "completed" && task.Status != "failed" {
+			task.Status = "cancelled"
+			m.tasks[taskID] = task
+		}
+	}
+	return nil
 }
 
 func mustUUID(t *testing.T, value string) pgtype.UUID {
@@ -335,7 +367,7 @@ func TestReplyIsUnavailableWhenTheModelIsNotConfigured(t *testing.T) {
 	model := &fakeModel{enabled: false, raw: `{"reply":"不应被调用"}`}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -371,7 +403,7 @@ func TestReplyRefusesACallerWhoIsNotAWorkspaceMember(t *testing.T) {
 	store.member = nil
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusForbidden)
 
 	if model.calls != 0 {
@@ -388,7 +420,7 @@ func TestReplyReportsAMissingIssueAsNotFound(t *testing.T) {
 	store.issue = nil
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusNotFound)
 
 	if model.calls != 0 {
@@ -404,7 +436,7 @@ func TestReplyAnswersWithTheServerAssembledContext(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"reply":"可以派发 PRD 草案。"}`}
 
 	var out availableReply
-	response := callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	response := callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -483,7 +515,7 @@ func TestReplyIsUnavailableWhenTheModelOutputCannotBeUsed(t *testing.T) {
 			model := &fakeModel{enabled: true, raw: testCase.raw, err: testCase.err}
 
 			var out unavailableReply
-			callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+			callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 				Want(http.StatusOK).
 				JSON(&out)
 
@@ -510,7 +542,7 @@ func TestReplyRejectsAnInvalidRequest(t *testing.T) {
 			store := workbenchStore(t)
 			model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 
-			callAssistant(t, Endpoint{Store: store, Model: model}, body).
+			callAssistant(t, Endpoint{Store: store, Runner: model}, body).
 				Want(http.StatusBadRequest)
 
 			if len(store.reads) != 0 || model.calls != 0 {
@@ -524,7 +556,7 @@ func TestReplyRejectsAnInvalidRequest(t *testing.T) {
 func TestReplyRejectsMalformedJSON(t *testing.T) {
 	store := workbenchStore(t)
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
-	callAssistant(t, Endpoint{Store: store, Model: model}, `{"issueId":`).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, `{"issueId":`).
 		Want(http.StatusBadRequest)
 	if len(store.reads) != 0 {
 		t.Fatalf("reads = %v, want none for a malformed body", store.reads)
@@ -638,7 +670,7 @@ func TestPromptOrdersHandoffsAcrossSubIssuesByTime(t *testing.T) {
 	)
 	model := &fakeModel{enabled: true, raw: `{"reply":"已经交接过了。"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusOK)
 
 	prompt := model.userPrompt
@@ -680,7 +712,7 @@ func TestPromptBreaksHandoffTimeTiesByActivityRow(t *testing.T) {
 	)
 	model := &fakeModel{enabled: true, raw: `{"reply":"已经交接过了。"}`}
 
-	callAssistant(t, Endpoint{Store: store, Model: model}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, question()).
 		Want(http.StatusOK)
 
 	prompt := model.userPrompt
@@ -753,7 +785,7 @@ func TestReplyReportsModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	model := &fakeModel{enabled: true, block: true}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, question()).
+	callAssistant(t, Endpoint{Store: store, Runner: model, Timeout: 20 * time.Millisecond}, question()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -767,7 +799,7 @@ func TestProjectReplyReportsModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	model := &fakeModel{enabled: true, block: true}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, projectQuestion()).
+	callAssistant(t, Endpoint{Store: store, Runner: model, Timeout: 20 * time.Millisecond}, projectQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 

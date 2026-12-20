@@ -1,4 +1,5 @@
 import { api } from "@multica/core/api";
+import { requestWorkbenchEndpoint } from "../../workbench-async";
 import {
   parseConfirmationSheetResult,
   parseGapQuestionsReply,
@@ -122,15 +123,18 @@ export async function askResearchAssistant(input: {
   message: string;
   signal?: AbortSignal;
 }): Promise<ResearchAssistantReply> {
-  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
-    method: "POST",
-    body: JSON.stringify({
-      projectId: input.projectId,
-      stageId: input.zone,
-      message: input.message,
-    }),
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    RESEARCH_ASSISTANT_ENDPOINT,
+    {
+      method: "POST",
+      body: JSON.stringify({
+        projectId: input.projectId,
+        stageId: input.zone,
+        message: input.message,
+      }),
+    },
+    { signal: input.signal },
+  );
   return parseResearchAssistantReply(raw);
 }
 
@@ -142,7 +146,7 @@ export async function askResearchDeliverableAssistant(input: {
   materialIds?: readonly string[];
 }): Promise<ResearchAssistantReply> {
   const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
-  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
+  const raw = await requestWorkbenchEndpoint(RESEARCH_ASSISTANT_ENDPOINT, {
     method: "POST",
     body: JSON.stringify({
       projectId: input.projectId,
@@ -178,11 +182,11 @@ export async function askWorkbenchAssistant(input: {
     if (input.context.entryId) context.entryId = input.context.entryId;
     body.context = context;
   }
-  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
-    method: "POST",
-    body: JSON.stringify(body),
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    RESEARCH_ASSISTANT_ENDPOINT,
+    { method: "POST", body: JSON.stringify(body) },
+    { signal: input.signal },
+  );
   return parseWorkbenchAssistantReply(raw);
 }
 
@@ -199,11 +203,11 @@ export async function extractKnowledgeDrafts(input: {
     materialIds.length === 1
       ? { projectId: input.projectId, materialId: materialIds[0] }
       : { projectId: input.projectId, materialIds };
-  const raw = await api.request(KNOWLEDGE_DRAFTS_ENDPOINT, {
-    method: "POST",
-    body: JSON.stringify(body),
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    KNOWLEDGE_DRAFTS_ENDPOINT,
+    { method: "POST", body: JSON.stringify(body) },
+    { signal: input.signal },
+  );
   const reply = parseKnowledgeDraftReply(raw);
   if (!reply) throw new Error("知识草稿返回内容无法识别");
   return reply;
@@ -220,11 +224,11 @@ export async function generateGapQuestions(input: {
   };
   const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
   if (materialIds.length > 0) body.materialIds = materialIds;
-  const raw = await api.request(RESEARCH_ASSISTANT_ENDPOINT, {
-    method: "POST",
-    body: JSON.stringify(body),
-    ...(input.signal ? { signal: input.signal } : {}),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    RESEARCH_ASSISTANT_ENDPOINT,
+    { method: "POST", body: JSON.stringify(body) },
+    { signal: input.signal },
+  );
   const reply = parseGapQuestionsReply(raw);
   if (!reply) throw new Error("待追问问题返回内容无法识别");
   return reply;

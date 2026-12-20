@@ -181,13 +181,13 @@ export type ResearchAgentTimeouts = Partial<Record<ResearchAgentIntent, number>>
 
 /**
  * Client-side timeout budget per assistant intent. It is intentionally longer
- * than the server's reply budget (100s) so a structured server timeout or an
- * upstream failure arrives first, while a hung connection still ends.
+ * than the server's 5-minute agent-run deadline so a structured server timeout
+ * or an upstream failure arrives first, while a hung connection still ends.
  */
 export const RESEARCH_AGENT_REQUEST_TIMEOUTS: Record<ResearchAgentIntent, number> = {
-  auto: 115_000,
-  extract_drafts: 115_000,
-  gap_questions: 115_000,
+  auto: 330_000,
+  extract_drafts: 330_000,
+  gap_questions: 330_000,
 };
 
 function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {

@@ -1,8 +1,6 @@
 package workbench
 
 import (
-	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -13,8 +11,9 @@ import (
 
 // Intent routing for the unified research workbench conversation. A caller
 // sends one of: question (legacy), auto (natural language / compound),
-// extract_drafts or gap_questions. The server owns the prompts, model and
-// context projection, so an intent only selects a fixed capability.
+// extract_drafts or gap_questions. The server owns the prompts and context
+// projection; an intent only selects a fixed capability. Ambiguous auto
+// requests default to a project question without any server-side LLM call.
 const (
 	IntentAuto          = "auto"
 	IntentQuestion      = "question"
@@ -170,35 +169,6 @@ func decodeProjectIntentRequest(w http.ResponseWriter, request Request, intent s
 	return request, true
 }
 
-// replyExtractDraftsIntent runs the fixed draft-extraction capability through
-// the unified assistant endpoint.
-func (e Endpoint) replyExtractDraftsIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, util.UUIDToString(actor.WorkspaceID), request.project) {
-		return
-	}
-	outcome, err := e.extractDraftsForProject(r.Context(), draftRequest{project: request.project, materialIDs: request.materialIDs}, actor)
-	if err != nil {
-		writeProjectLookupError(w, err, "failed to read the project knowledge base")
-		return
-	}
-	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
-		return
-	}
-	reply := draftResultReply(outcome.entries)
-	writeJSON(w, http.StatusOK, assistantIntentAvailableReply{
-		Available: true,
-		Intent:    IntentExtractDrafts,
-		Reply:     reply,
-		Entries:   outcome.entries,
-		Results: []assistantResult{{
-			Kind:      "drafts",
-			Available: true,
-			Entries:   outcome.entries,
-		}},
-	})
-}
-
 func draftResultReply(entries []draftItem) string {
 	if len(entries) == 0 {
 		return "没有提取到新的待确认知识草稿。"
@@ -219,6 +189,8 @@ func writeProjectLookupError(w http.ResponseWriter, err error, message string) {
 		writeError(w, http.StatusNotFound, "project not found")
 	case errors.Is(err, errMaterialNotFound), errors.Is(err, errGapMaterialNotFound):
 		writeError(w, http.StatusNotFound, "material not found")
+	case errors.Is(err, errKnowledgeBaseUnavail):
+		writeError(w, http.StatusInternalServerError, message)
 	default:
 		writeError(w, http.StatusInternalServerError, message)
 	}
@@ -227,36 +199,6 @@ func writeProjectLookupError(w http.ResponseWriter, err error, message string) {
 type intentStep struct {
 	Intent      string   `json:"intent"`
 	MaterialIDs []string `json:"materialIds,omitempty"`
-}
-
-// classifyAutoIntent resolves a natural-language message into ordered steps.
-// Explicit phrasing is routed deterministically; ambiguous free text asks the
-// model for a whitelisted plan, degrading to a plain question when the model
-// output is unusable.
-func (e Endpoint) classifyAutoIntent(rctx context.Context, request Request) []intentStep {
-	if steps, ok := ruleIntentSteps(request.Message); ok {
-		return steps
-	}
-	scopeHint := "全局知识库"
-	if len(request.materialIDs) > 0 {
-		scopeHint = "已选素材：" + strings.Join(request.materialIDs, "、")
-	}
-	system := `你是项目调研工作台的意图路由器。只输出一个 JSON 对象，不要输出其他文字：
-{"steps":[{"intent":"extract_drafts|gap_questions|question"}]}
-规则：
-- 用户要求整理/提取知识草稿时使用 extract_drafts；
-- 用户要求扫描/识别知识缺口、待追问问题时使用 gap_questions；
-- 普通问答使用 question；
-- 用户提出复合要求时按执行顺序输出最多 3 步（例如先整理草稿再找缺口）；
-- 不要输出任何其他字段或解释文字，不要输出 HTML 注释。`
-	user := "【用户消息】\n" + request.Message + "\n【当前上下文】\n" + scopeHint + "\n"
-	ctx, cancel := context.WithTimeout(rctx, e.timeout())
-	defer cancel()
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, system, user, 0, maxCompletionTokens)
-	if err != nil {
-		return []intentStep{{Intent: IntentQuestion}}
-	}
-	return parseIntentSteps(raw)
 }
 
 func ruleIntentSteps(message string) ([]intentStep, bool) {
@@ -288,153 +230,4 @@ func containsAny(text string, needles ...string) bool {
 		}
 	}
 	return false
-}
-
-func parseIntentSteps(raw string) []intentStep {
-	var parsed struct {
-		Steps []struct {
-			Intent string `json:"intent"`
-		} `json:"steps"`
-	}
-	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
-		return []intentStep{{Intent: IntentQuestion}}
-	}
-	steps := make([]intentStep, 0, maxAssistantSteps)
-	seen := map[string]bool{}
-	for _, item := range parsed.Steps {
-		if len(steps) >= maxAssistantSteps {
-			break
-		}
-		intent := strings.ToLower(strings.TrimSpace(item.Intent))
-		switch intent {
-		case IntentExtractDrafts, IntentGapQuestions, IntentQuestion:
-		default:
-			continue
-		}
-		if seen[intent] {
-			continue
-		}
-		seen[intent] = true
-		steps = append(steps, intentStep{Intent: intent})
-	}
-	if len(steps) == 0 {
-		return []intentStep{{Intent: IntentQuestion}}
-	}
-	return steps
-}
-
-// replyAutoIntent classifies and runs a natural-language or compound request,
-// returning one reply with sequential result cards.
-func (e Endpoint) replyAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	workspaceID := util.UUIDToString(actor.WorkspaceID)
-	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
-		return
-	}
-	steps := e.classifyAutoIntent(r.Context(), request)
-	if len(steps) == 1 && steps[0].Intent == IntentQuestion {
-		e.writeProjectQuestionReply(w, r, request, actor)
-		return
-	}
-
-	results := make([]assistantResult, 0, len(steps))
-	replies := make([]string, 0, len(steps))
-	var topAnswer *projectAvailableReply
-	anyAvailable := false
-	lastReason := ""
-	for _, step := range steps {
-		switch step.Intent {
-		case IntentExtractDrafts:
-			outcome, err := e.extractDraftsForProject(r.Context(), draftRequest{project: request.project, materialIDs: request.materialIDs}, actor)
-			if err != nil {
-				writeProjectLookupError(w, err, "failed to read the project knowledge base")
-				return
-			}
-			if outcome.available {
-				anyAvailable = true
-				replies = append(replies, draftResultReply(outcome.entries))
-			} else {
-				lastReason = outcome.reason
-				replies = append(replies, outcome.reason)
-			}
-			results = append(results, assistantResult{
-				Kind:      "drafts",
-				Available: outcome.available,
-				Reason:    outcome.reason,
-				Retryable: !outcome.available && retryableReason(outcome.reason),
-				Entries:   outcome.entries,
-			})
-		case IntentGapQuestions:
-			outcome, err := e.answerGapQuestionsForProject(r.Context(), request, actor)
-			if err != nil {
-				writeProjectLookupError(w, err, "failed to read the project knowledge base")
-				return
-			}
-			if outcome.available {
-				anyAvailable = true
-				replies = append(replies, gapResultReply(outcome.questions))
-			} else {
-				lastReason = outcome.reason
-				replies = append(replies, outcome.reason)
-			}
-			results = append(results, assistantResult{
-				Kind:      "gap_questions",
-				Available: outcome.available,
-				Reason:    outcome.reason,
-				Retryable: !outcome.available && retryableReason(outcome.reason),
-				Questions: outcome.questions,
-			})
-		case IntentQuestion:
-			outcome, err := e.answerProjectQuestion(r.Context(), request, actor)
-			if err != nil {
-				writeProjectLookupError(w, err, "failed to read the project knowledge base")
-				return
-			}
-			if outcome.available {
-				anyAvailable = true
-				answer := outcome.answer
-				topAnswer = &answer
-				replies = append(replies, answer.Reply)
-				results = append(results, assistantResult{Kind: "question", Available: true})
-			} else {
-				lastReason = outcome.reason
-				replies = append(replies, outcome.reason)
-				results = append(results, assistantResult{
-					Kind:      "question",
-					Available: false,
-					Reason:    outcome.reason,
-					Retryable: retryableReason(outcome.reason),
-				})
-			}
-		}
-	}
-	if !anyAvailable {
-		if lastReason == "" {
-			lastReason = reasonUpstreamFailed
-		}
-		writeJSON(w, http.StatusOK, unavailableReplyFor(lastReason))
-		return
-	}
-	reply := strings.Join(replies, " ")
-	if reply == "" {
-		reply = "已完成处理。"
-	}
-	response := assistantIntentAvailableReply{
-		Available: true,
-		Intent:    IntentAuto,
-		Reply:     reply,
-		Results:   results,
-	}
-	if len(steps) == 1 && steps[0].Intent == IntentExtractDrafts {
-		response.Intent = IntentExtractDrafts
-	}
-	if len(steps) == 1 && steps[0].Intent == IntentGapQuestions {
-		response.Intent = IntentGapQuestions
-	}
-	if topAnswer != nil {
-		grounded := topAnswer.Grounded
-		response.Grounded = &grounded
-		response.Citations = topAnswer.Citations
-		response.SuggestedQuestions = topAnswer.SuggestedQuestions
-	}
-	writeJSON(w, http.StatusOK, response)
 }

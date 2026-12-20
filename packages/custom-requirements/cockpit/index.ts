@@ -1,4 +1,20 @@
 export { CockpitPage, type CockpitPageProps } from "./cockpit-page";
+export {
+  CockpitAssistantConfigPage,
+  ASSISTANT_CONFIG_ENDPOINT,
+  ASSISTANT_CONFIG_COPY,
+} from "./assistant-config";
+export {
+  DEFAULT_AGENT_LABEL,
+  agentOptionLabel,
+  bindingLabel,
+  groupAssistantConfig,
+  parseAssistantConfig,
+  type AssistantConfig,
+  type AssistantGroup,
+  type AssistantKindConfig,
+  type SelectableAssistantAgent,
+} from "./assistant-config-model";
 export { COCKPIT_COPY } from "./copy";
 export { DevWorkbench, type DevWorkbenchProps } from "./dev/dev-workbench";
 export {

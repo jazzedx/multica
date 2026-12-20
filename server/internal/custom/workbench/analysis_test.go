@@ -50,11 +50,11 @@ func TestAnalysisReplyCarriesTheAnalysisPackageAndDraftFields(t *testing.T) {
 	)
 	model := &fakeModel{
 		enabled: true,
-		raw: `{"reply":"建议先确认 OQ-001。","scopeDraft":["列表导出"],"exclusionDraft":["导入"],"oqSuggestions":[{"id":"OQ-001","decision":"延后","owner":"张三"}]}`,
+		raw:     `{"reply":"建议先确认 OQ-001。","scopeDraft":["列表导出"],"exclusionDraft":["导入"],"oqSuggestions":[{"id":"OQ-001","decision":"延后","owner":"张三"}]}`,
 	}
 
 	var out availableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, analysisQuestion()).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, analysisQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -96,8 +96,8 @@ func TestAnalysisReplyHonorsProjectGuardAndProjectMismatch(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"reply":"不应被调用"}`}
 	guardCalled := false
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(w http.ResponseWriter, r *http.Request, workspaceID string, projectID pgtype.UUID) bool {
 			guardCalled = true
 			w.WriteHeader(http.StatusNotFound)
@@ -118,7 +118,7 @@ func TestAnalysisReplyHonorsProjectGuardAndProjectMismatch(t *testing.T) {
 		"stageId":   analysisStageID,
 		"message":   "问题",
 	}
-	callAssistant(t, Endpoint{Store: workbenchStore(t), Model: model}, otherProject).
+	callAssistant(t, Endpoint{Store: workbenchStore(t), Runner: model}, otherProject).
 		Want(http.StatusNotFound)
 	if model.calls != 0 {
 		t.Fatalf("model calls = %d, want none when projectId does not match the issue project", model.calls)
