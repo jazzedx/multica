@@ -109,7 +109,7 @@ var stageSeeds = []stageSeed{
 		Color:    designColor,
 		Agent:    "TechLead",
 		Brief:    "TechLead：按每个 L1 子需求输出接口契约与技术方案，并登记该 L1 各自的 PRD/UED；按 needs-ui / needs-db-migration 标签补充 UED 规范与 SQL 变更脚本",
-		Work:     "按每个 L1 子需求分别推进，不把某个 L1 的产物写回 L0 或其他 L1：为每个 L1 生成或关联属于该 L1 的 PRD 与 UED（在阶段文档元数据记录父需求 L0 与拆分项 L1 回链），输出接口契约与技术方案。若挂 needs-ui 标签，唤醒 UED Agent 补充原型与交互规范；若挂 needs-db-migration 标签，必须输出 SQL 变更脚本、回滚 SQL、备份检查与锁表风险评估。在评论区输出标准 Tech Spec（目标文件清单、测试计划、风险与回滚），方案就绪后推入 Ready。",
+		Work:     "按每个 L1 子需求推进，不把某个 L1 的产物写回 L0 或其他 L1：为每个 L1 生成或关联属于该 L1 的 PRD 与 UED（在阶段文档元数据记录父需求 L0 与拆分项 L1 回链），输出接口契约与技术方案。若挂 needs-ui 标签，唤醒 UED Agent 补充原型与交互规范；若挂 needs-db-migration 标签，输出 SQL 变更脚本、回滚 SQL、备份检查与锁表风险评估。评论区输出标准 Tech Spec（目标文件清单、测试计划、风险与回滚），方案就绪后推入 Ready。",
 		Next:     ReadyStatusKey,
 		Back:     InitialStatusKey,
 	},
