@@ -107,8 +107,11 @@
   width: max-content;
   gap: 1px;
   padding: 0.25rem;
-  background: color-mix(in srgb, black 75%, transparent);
-  backdrop-filter: blur(8px);
+  /* Opaque, no backdrop-filter: a blurred layer over the image is the same
+     Chromium compositing fault that flickers black in the data table header
+     (electron#12906, chromium#339841685), and here it made hovering an image
+     paint the chat list black (MULT-171). */
+  background: var(--tooltip);
   border-radius: var(--radius);
   opacity: 0;
   pointer-events: none;

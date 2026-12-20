@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ledongthuc/pdf"
 )
 
 const (
@@ -23,6 +25,10 @@ const (
 	// Office package. Attachments are already bounded at upload time; this also
 	// stops a crafted zip bomb from exhausting memory.
 	maxDocumentXMLEntryBytes = 16 << 20
+
+	// maxPDFPages bounds how many pages of a PDF are scanned for text. Larger
+	// PDFs still get the first pages; the rune budget below bounds the result.
+	maxPDFPages = 200
 )
 
 var (
@@ -36,11 +42,12 @@ var documentTextExtensions = map[string]bool{
 	".docx": true,
 	".xlsx": true,
 	".pptx": true,
+	".pdf":  true,
 }
 
 // SupportsDocumentText reports whether ExtractDocumentText handles filename.
-// Only formats whose text can be recovered from an XML part inside a zip
-// package are supported today.
+// Office formats are read from XML parts inside a zip package; PDFs are read
+// from their text layer.
 func SupportsDocumentText(filename string) bool {
 	return documentTextExtensions[documentExtension(filename)]
 }
@@ -50,13 +57,21 @@ func documentExtension(filename string) string {
 	return strings.ToLower(path.Ext(normalized))
 }
 
-// ExtractDocumentText reads plain text from a .docx, .xlsx or .pptx attachment.
-// Paragraphs and rows are kept as separate lines; the result is trimmed and
-// bounded by MaxExtractedDocumentTextRunes.
+// ExtractDocumentText reads plain text from a .docx, .xlsx, .pptx or .pdf
+// attachment. Paragraphs and rows are kept as separate lines; the result is
+// trimmed and bounded by MaxExtractedDocumentTextRunes. A PDF without a text
+// layer (for example a scan) returns an empty string without an error.
 func ExtractDocumentText(filename string, data []byte) (string, error) {
 	ext := documentExtension(filename)
 	if !documentTextExtensions[ext] {
 		return "", ErrUnsupportedDocumentText
+	}
+	if ext == ".pdf" {
+		text, err := extractPDFText(data)
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", ErrUnreadableDocumentText, err)
+		}
+		return normalizeDocumentText(text), nil
 	}
 	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 	if err != nil {
@@ -76,6 +91,83 @@ func ExtractDocumentText(filename string, data []byte) (string, error) {
 		return "", fmt.Errorf("%w: %v", ErrUnreadableDocumentText, err)
 	}
 	return normalizeDocumentText(text), nil
+}
+
+// PDFPageCount reports the page count of a PDF. It is used to enforce the
+// direct-to-model attachment page cap before sending a scanned PDF upstream.
+func PDFPageCount(data []byte) (pages int, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			pages, err = 0, fmt.Errorf("malformed PDF: %v", r)
+		}
+	}()
+	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return 0, err
+	}
+	return reader.NumPage(), nil
+}
+
+// extractPDFText reads the text layer from up to maxPDFPages pages. Encrypted
+// or malformed PDFs are reported as errors; a PDF with no extractable text
+// yields an empty string.
+func extractPDFText(data []byte) (text string, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			if text != "" {
+				err = nil
+				return
+			}
+			text, err = "", fmt.Errorf("malformed PDF: %v", r)
+		}
+	}()
+	reader, err := pdf.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return "", err
+	}
+	pages := reader.NumPage()
+	if pages <= 0 {
+		return "", nil
+	}
+	if pages > maxPDFPages {
+		pages = maxPDFPages
+	}
+	rawCap := MaxExtractedDocumentTextRunes * 2
+	var b strings.Builder
+	written := 0
+	for i := 1; i <= pages; i++ {
+		pageText, pageErr := reader.Page(i).GetPlainText(nil)
+		if pageErr != nil {
+			if written > 0 {
+				break
+			}
+			return "", pageErr
+		}
+		pageText = strings.TrimSpace(pageText)
+		if pageText == "" {
+			continue
+		}
+		if written > 0 {
+			b.WriteByte('\n')
+			written++
+		}
+		runes := []rune(pageText)
+		remaining := rawCap - written
+		if remaining <= 0 {
+			break
+		}
+		if len(runes) > remaining {
+			b.WriteString(string(runes[:remaining]))
+			written += remaining
+			break
+		}
+		b.WriteString(pageText)
+		written += len(runes)
+		if written >= rawCap {
+			break
+		}
+	}
+	return b.String(), nil
 }
 
 func extractDOCXText(zr *zip.Reader) (string, error) {

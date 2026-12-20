@@ -83,6 +83,7 @@ type retrievedChunk struct {
 type projectRetrieval struct {
 	Materials []retrievedChunk
 	Knowledge []retrievedChunk
+	Truncated bool
 }
 
 // retrieveProjectContext selects the most relevant material and knowledge
@@ -201,13 +202,16 @@ func retrieveProjectContext(f projectFacts, question string) projectRetrieval {
 		}
 	}
 
+	knowledge, knowledgeTruncated := selectChunks(knowledgeDocs, maxRetrievedKnowledgeChunks, maxKnowledgeChunksPerEntry, maxKnowledgeContextRunes)
+	materials, materialTruncated := selectChunks(materialDocs, maxRetrievedMaterialChunks, maxMaterialChunksPerMaterial, maxMaterialContextRunes)
 	return projectRetrieval{
-		Knowledge: selectChunks(knowledgeDocs, maxRetrievedKnowledgeChunks, maxKnowledgeChunksPerEntry, maxKnowledgeContextRunes),
-		Materials: selectChunks(materialDocs, maxRetrievedMaterialChunks, maxMaterialChunksPerMaterial, maxMaterialContextRunes),
+		Knowledge: knowledge,
+		Materials: materials,
+		Truncated: knowledgeTruncated || materialTruncated,
 	}
 }
 
-func selectChunks(candidates []retrievedChunk, maxChunks, maxPerParent, maxRunes int) []retrievedChunk {
+func selectChunks(candidates []retrievedChunk, maxChunks, maxPerParent, maxRunes int) ([]retrievedChunk, bool) {
 	sort.SliceStable(candidates, func(i, j int) bool {
 		if candidates[i].score != candidates[j].score {
 			return candidates[i].score > candidates[j].score
@@ -220,22 +224,26 @@ func selectChunks(candidates []retrievedChunk, maxChunks, maxPerParent, maxRunes
 	selected := make([]retrievedChunk, 0, maxChunks)
 	perParent := map[string]int{}
 	totalRunes := 0
+	truncated := false
 	for _, candidate := range candidates {
 		if len(selected) >= maxChunks {
+			truncated = true
 			break
 		}
 		if perParent[candidate.ID] >= maxPerParent {
+			truncated = true
 			continue
 		}
 		cost := utf8.RuneCountInString(candidate.Text)
 		if totalRunes+cost > maxRunes && len(selected) > 0 {
+			truncated = true
 			break
 		}
 		selected = append(selected, candidate)
 		perParent[candidate.ID]++
 		totalRunes += cost
 	}
-	return selected
+	return selected, truncated
 }
 
 // scoreChunkText scores only the chunk body, so a long entry's unrelated

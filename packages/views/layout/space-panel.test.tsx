@@ -18,11 +18,25 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 vi.mock("../navigation", () => ({
   useNavigation: () => ({ pathname: navigation.pathname }),
 }));
-vi.mock("./panels/work-panel", () => ({
-  WorkPanel: () => <div data-testid="work-panel" />,
-  KeptRowsRelease: () => null,
-}));
-vi.mock("./panels/team-panel", () => ({ TeamPanel: () => <div data-testid="team-panel" /> }));
+vi.mock("./panels/work-panel", async () => {
+  const { useContext } = await import("react");
+  const { PanelScrollFadeContext } = await import("./panel-nav");
+  return {
+    WorkPanel: () => (
+      <div data-testid="work-panel" data-fade={String(useContext(PanelScrollFadeContext))} />
+    ),
+    KeptRowsRelease: () => null,
+  };
+});
+vi.mock("./panels/team-panel", async () => {
+  const { useContext } = await import("react");
+  const { PanelScrollFadeContext } = await import("./panel-nav");
+  return {
+    TeamPanel: () => (
+      <div data-testid="team-panel" data-fade={String(useContext(PanelScrollFadeContext))} />
+    ),
+  };
+});
 vi.mock("./panels/autopilots-panel", () => ({
   AutopilotsPanel: () => <div data-testid="autopilots-panel" />,
 }));
@@ -112,10 +126,16 @@ describe("SpacePanel", () => {
       act(() => shell!.requestPeek("team"));
       act(() => vi.advanceTimersByTime(200));
       expect(peek()).not.toBeNull();
-      expect(screen.getByTestId("team-panel")).toBeInTheDocument();
+      // A floating preview must not run the PanelBody scroll-fade mask: it is
+      // composited as an opaque black block over the preview in affected
+      // browsers.
+      expect(screen.getByTestId("team-panel")).toHaveAttribute("data-fade", "false");
 
       act(() => sidebar!.setOpen(true));
       expect(peek()).toBeNull();
+      // The desktop panel is unmasked too (MULT-171): hovering its rows
+      // repaints the mask as a black block in the same browsers.
+      expect(screen.getByTestId("work-panel")).toHaveAttribute("data-fade", "false");
     } finally {
       vi.useRealTimers();
     }

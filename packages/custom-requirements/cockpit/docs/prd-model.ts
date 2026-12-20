@@ -33,6 +33,8 @@ import {
  */
 
 export const PRD_GENERATION_METHOD = "AI 草稿";
+export const PRD_DRAFT_SOURCE_TEMPLATE = "模板拼装";
+export const PRD_DRAFT_SOURCE_AI = "AI 模型生成";
 
 function uniqueStrings(values: readonly string[]): string[] {
   const result: string[] = [];
@@ -134,6 +136,8 @@ export function generatePrdDraftForRequirement(input: {
   projectName: string;
   catalog: DocsCatalog | null;
   pkg: AnalysisPackage;
+  /** Parent L0 identifier when this PRD belongs to an L1 split item. */
+  parentRequirement?: string | null;
 }): PrdDraftBundle {
   const assets = studioAssets(input.catalog);
   const entries = allKnowledgeEntries(input.catalog);
@@ -215,15 +219,20 @@ export function generatePrdDraftForRequirement(input: {
     .filter((doc) => doc.category.trim() !== "PRD")
     .map((doc) => `${doc.docId}@${doc.revision ?? "?"}`);
   const upstreamRevision = upstreamDocs.length > 0 ? upstreamDocs.join("；") : null;
+  const parentRequirement = input.parentRequirement?.trim() || null;
   const content = buildStageDocContent({
     title,
     project: input.projectName,
     relatedRequirements: [input.requirementId],
+    ...(parentRequirement
+      ? { parentRequirement, splitItem: input.requirementId }
+      : {}),
     category: "PRD",
     versionNote: PRD_GENERATION_METHOD,
     sourceKnowledgeIds,
     body: renderPrdSpec(spec),
     generationMethod: PRD_GENERATION_METHOD,
+    draftSource: PRD_DRAFT_SOURCE_TEMPLATE,
     ...(upstreamRevision ? { upstreamRevision } : {}),
   });
   return {

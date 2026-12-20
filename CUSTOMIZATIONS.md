@@ -336,15 +336,34 @@ confirmation still enforced server-side); a person still edits or locks them to
 `已确认`. Material detail's 「提炼知识」 button and an archived drop-box note
 call `POST /api/workbench/knowledge-drafts` directly and write the returned
 entries as `待确认` in one step; the research assistant's draft-review card
-remains available for previewing and confirming drafts into `已确认` (files
-without searchable text wait for manual transcription or auto-read
-attachments). Tests live in `server/internal/custom/workbench/drafts_test.go`.
+remains available for previewing and confirming drafts into `已确认`.
 
-Additional upstream seam for this endpoint:
+Materials without searchable text but with original attachments are prepared by
+the extraction endpoint itself: document formats handled by the local extractor
+(PDF/Word/Excel/PowerPoint) are parsed first and feed the existing text path;
+when none yields text (scanned or image-only PDF, unparsed formats) the original
+attachment is forwarded to the model as file input
+when the injected model implements `AttachmentModel` (`llm.Client` does:
+PDF via `file` content part, images via `image_url`; aliases
+`llm.FileAttachment`). `Endpoint.Attachments` loads the workspace-scoped
+attachment bytes through the handler adapter; limits are 10 MiB and 100 PDF
+pages per file, at most 4 attachments per request, and unsupported/rejected,
+too-large, or unreadable attachments return explicit `{available:false, reason}`
+texts (`reasonAttachmentUnsupported` / `reasonAttachmentTooLarge` /
+`reasonAttachmentUnreadable`) instead of an empty draft list. All source ids
+still pass through the existing requested-material allowlist and fall back to
+the first processed material. The frontend treats any material with a
+resolvable attachment as extractable, hydrates PDF text layers automatically,
+and keeps 「补录正文」 as the manual fallback. Tests live in
+`server/internal/custom/workbench/{drafts_test,attachments_test,llm_attachment_test}.go`.
+
+Additional upstream seams for this endpoint:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/workbench_drafts.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{...}.ExtractDrafts`; the route line is the second `RequireHumanActor` route in `router.go` already noted above | Low. Adapter only; no logic. |
+| `server/internal/handler/workbench_agent.go` | `workbenchEndpoint()` passes `Model: h.LLM` and `Attachments: workbenchAttachmentLoader{h: h}` so both the knowledge-drafts endpoint and the assistant `extract_drafts` intent can use the attachment fallback | Low. Two fields in the existing thin adapter; no logic. |
+| `server/internal/handler/workbench_attachments.go` | new thin adapter implementing `workbench.AttachmentLoader`: workspace-scoped `GetAttachment`, `Storage.GetReader`, `LimitReader` up to `workbench.MaxModelAttachmentBytes`, returning `workbench.ErrAttachmentTooLarge` over the cap | Low. Own file, no upstream counterpart; no extraction logic. |
+| `server/pkg/llm/client.go` | `GenerateJSONWithAttachments` (PDF `file` content part / image `image_url` data URL), `FileAttachment`, `ErrUnsupportedAttachment`, and the shared `generateJSONMessages` helper; package doc consumer list notes the optional attachment input | Low. Additive method + refactor; `GenerateJSON` behavior unchanged; attachment-rejection errors map to `ErrUnsupportedAttachment`. |
 
 ### Project-scoped knowledge retrieval (research workbench assistant)
 
@@ -364,19 +383,22 @@ ids, and marks `待确认` / `已废弃` entries as such instead of presenting t
 confirmed. Tests live in `server/internal/custom/workbench/retrieval_test.go`
 and `project_test.go`. No new table, route or upstream seam was added.
 
-### Office document attachment text extraction (research materials)
+### Office/PDF document attachment text extraction (research materials)
 
-Delivering a material with a Word, Excel or PowerPoint attachment fills its
-`可检索文本` automatically so the user does not have to transcribe it manually
-before 提炼知识. `server/internal/custom/knowledgebase/document_text.go` reads the
-XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
+Delivering a material with a Word, Excel, PowerPoint or PDF attachment fills
+its `可检索文本` automatically so the user does not have to transcribe it
+manually before 提炼知识. `server/internal/custom/knowledgebase/document_text.go`
+reads the XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
 (`xl/sharedStrings.xml` + `xl/worksheets/sheetN.xml`) and `.pptx`
 (`ppt/slides/slideN.xml`) zip packages, bounded to 20000 runes and 16 MiB per
-decompressed part. Other formats (PDF, audio, images, legacy `.doc`/`.xls`/`.ppt`)
-keep the manual 「补录正文」 path.
+decompressed part. PDFs are read from their text layer through
+`github.com/ledongthuc/pdf` (first 200 pages, bounded by the same 20000-rune
+limit; a PDF without a text layer returns an empty string and is handled by the
+workbench direct-to-model fallback). Other formats (audio, images, legacy
+`.doc`/`.xls`/`.ppt`) keep the manual 「补录正文」 path or the model fallback.
 
 The frontend (`packages/custom-requirements/cockpit/research/`) reads plain-text
-attachments in the browser and calls the extraction endpoint for Office
+attachments in the browser and calls the extraction endpoint for Office and PDF
 documents during delivery, material-detail upload, draft hydration and when a
 material without searchable text is opened. Extracted text is written into the
 material doc's `## 可检索文本` section and existing auto-extraction runs as soon
@@ -388,6 +410,7 @@ as the material has text. Tests live in
 | --- | --- | --- |
 | `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText`; no extraction logic in the handler | Low. Adapter only. |
 | `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
+| `server/go.mod`, `server/go.sum` | `github.com/ledongthuc/pdf` module for the custom PDF text-layer reader | Low. New dependency only used by `knowledgebase/document_text.go`. |
 
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
@@ -1384,3 +1407,55 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `packages/custom-requirements/flowpilot/*` | 新增前端护栏面板、模型、文案与测试 | Low. Own custom package. |
 | `packages/custom-requirements/package.json` | 导出 `./flowpilot` | Low. Registry line. |
 | `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | 挂载 `<FlowpilotPanel issueId={id} />` | Low. Thin mount point; panel renders nothing outside v1.1. |
+
+## 需求管理 P2：L0→L1 拆分、门禁状态同步与 GWT 可追溯（MULT-149）
+
+`server/internal/custom/requirementmgmt` 新增 P2 纯模型与校验：
+
+- `p2_level_split.go`：新增「需求层级」属性（L0 包需求 / L1 Feature/Story / L2 Task），L0→L1 拆分硬规则（INVEST 可独立验收+可独立交付、禁止按前端/后端/数据库等技术层拆分、NFR 六项前移到 L0 且 L1 继承标注受影响质量属性），G2 拆分签认项与 `G2SplitPackageProblems`。
+- `p2_channel.go`：按需求类型/标签自动选择标准/轻量通道；轻量通道跳过 G2/G5，仅保留 `gate_4` 合并一次人工确认（覆盖 G3/G4）；轻量合并设计稿模板与内嵌契约字段自动校验；`PlanGateSync` 计算门禁通过后的根/子 Issue 状态同步（标准 G2–G4 → `gate_2…gate_4`，G5 根 `gate_5` / L1 → `station_6`；轻量合并确认 → `station_7`）。
+- `p2_gwt.go`：解析可验证 Given-When-Then 条目；校验 L2 任务卡必须引用 L1 GWT 与当前契约版本，并提供 G8 前未覆盖 GWT 清单。
+- `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts` 及单测：与后端一致的纯前端模型并导出到 `cockpit/docs/index.ts`。
+- `packages/custom-requirements/workflow-stages.ts`：标准通道 `station_2` 与轻量通道 `station_1` 补充拆分/合并设计稿 instructions，G2 清单补充拆分清单、INVEST、NFR 继承签认项。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p2_{level_split,channel,gwt}.go` | 新增 P2 纯模型：需求层级与拆分校验、双通道门禁/同步计划、GWT 追溯与未覆盖清单 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/seed.go` | 新增「需求层级」属性种子（L0/L1/L2 固定 option id） | Low. Additive property seed; idempotent seeding unchanged. |
+| `server/internal/custom/requirementmgmt/p2_*_test.go`、`seed_test.go` | 新增 P2 单测并更新属性种子断言 | Low. Tests only. |
+| `server/internal/handler/requirement_flow.go` | Gate decision 接入通道门禁规则（轻量仅 `gate_4` 合并确认）、轻量合并设计稿校验、G2 拆分包预检，以及通过后按 `PlanGateSync` 同步根/子 Issue 状态并在响应返回 `statusSync` | **Medium.** Upstream handler body seam; gate handler 仍为 member（`RequireHumanActor`），标准 G2→G5 顺序不变。Re-apply on merges touching `requirement_flow.go`. |
+| `packages/custom-requirements/cockpit/docs/{split-model,gwt-model}.ts`、`*.test.ts`、`index.ts` | 新增前端纯模型、单测与导出 | Low. Own custom package. |
+| `packages/custom-requirements/workflow-stages.ts` | G2 清单与双通道拆分 instructions 补齐 | Low. Additive copy/config in own custom package. |
+
+## 需求管理 P3：AI 优先入口、分流器与 G1–G9 DoR 预检（MULT-150）
+
+`server/internal/custom/requirementmgmt` 新增 P3 纯模型与规则（不新增表、不做历史迁移，测试不依赖外部 LLM）：
+
+- `p3_intake.go`：AI 可用/降级契约（降级态不返回草稿或通道结论）、四信号分流器（影响面 / 数据模型或外部契约 / 是否需要 UED / 风险等级；不确定默认标准通道并给出「按轻量处理」建议，人工可覆盖一次）、自然语言输入生成 L0 与 L1 Story 草稿（缺失字段一律标「待确认」）、自动选项目/标签/通道、逐字段澄清。
+- `p3_precheck.go`：G1–G9 DoR 预检报告（通过/缺项/风险/争议 + 证据链接）；签认界面仅返回缺项与争议项；一键澄清补稿并重算预检，不改门禁 handler 的 member 限制。
+- `p3_metrics.go`：打回原因结构化标记（`analysis:return categories=`）与门禁度量（耗时、打回率、缺项类型分布），沿用时间线评论，不新增存储。
+- `p3_lightweight.go`：轻量通道端到端计划与校验，只使用既有状态脊柱（`todo → station_1 → gate_4 → station_7 → station_8 → gate_8 → station_9 → archive_confirm`），到上线人工签认 2 次 + 澄清 1 次 ≤ 3 次。
+- `packages/custom-requirements/cockpit/p3/`：统一 AI 入口面板、DoR 预检/澄清/打回/度量面板与客户端纯模型、API 解析和单测；由 cockpit 页面与需求分析/研发门禁区域挂载。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/requirementmgmt/p3_{intake,precheck,metrics,lightweight}.go` | 新增 P3 纯模型与规则、降级态契约、门禁预检与度量 | Low. Own custom package; additive files. |
+| `server/internal/custom/requirementmgmt/p3_test.go` | 新增分流器、草稿/澄清、G1–G9 预检与降级态、结构化打回与度量、轻量通道预算单测 | Low. Tests only. |
+| `server/internal/handler/requirement_p3.go` | 新建薄适配器：成员/项目校验与时间线/文档装载，全部决策委托 requirementmgmt；预检/打回/指标接口不放行门禁 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增 6 行路由（`channel-route` / `intake-draft` / `intake-clarify` / `gate-precheck` / `return-reason` / `gate-metrics`），均走 `RequireHumanActor` 且 handler 自校验成员 | Low. Registry shape. |
+| `packages/custom-requirements/cockpit/p3/*` | 统一入口/预检/打回/度量面板、API 适配与纯模型单测/组件测试 | Low. Own custom package. |
+| `packages/custom-requirements/cockpit/{cockpit-page.tsx,index.ts,docs/requirement-analysis.tsx,dev/dev-workbench.tsx}` | 挂载统一 AI 入口按钮与门禁预检面板（定制包内部改动） | Low. Custom package only. |
+
+## 文档工作台 Epic 拆分：AI 生成 L1 建议 + G2 确认清单 + 一键创建子 Issue（MULT-159）
+
+- `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`：`docs.analysis` 固定提示词新增 `splitSuggestions` 输出契约；服务端按垂直切片规则（INVEST、禁止技术层拆分、继承 NFR 六项受影响质量属性）与来源可追溯（素材/知识 ID 必须存在于分析包）校验，只返回有效建议并把被拒原因放进 `splitProblems`。
+- `server/internal/custom/requirementmgmt/p2_split_create.go`：拆分项校验（含来源与标题唯一）、L1 子 Issue 描述渲染与 L0 拆分包确认评论；`SplitChildrenIdempotencyKey` 用去空白小写标题做重复创建匹配。
+- `server/internal/handler/requirement_split.go`：`POST /api/requirements/split-children` 薄适配器，解析工作区「需求」标签与「需求层级」L1 选项，按标题幂等批量创建 L1 子 Issue（父子关系、标签、属性、可选 `gate_2`），并补写拆分包确认评论。
+- `packages/custom-requirements/cockpit/docs/{split-model.ts,analysis-model.ts,analysis-session.tsx,requirement-analysis.tsx,api.ts,copy.ts}`：拆分建议解析/草稿校验/批量创建响应解析；G2 确认卡展示可编辑拆分清单（未确认标注 AI 建议）、确认后写入时间线标记并一键创建 L1 子 Issue。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/handler/requirement_split.go` | 新建薄适配器：成员/项目/标签校验，批量创建 L1 子 Issue 并幂等返回已有子项；规则与文案在 requirementmgmt | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/router.go` | 认证组新增一行路由 `POST /api/requirements/split-children`（`RequireHumanActor`，handler 自校验成员） | Low. Registry shape. |
+| `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
+| `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |

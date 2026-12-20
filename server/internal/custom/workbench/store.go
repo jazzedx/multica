@@ -8,6 +8,20 @@ import (
 	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
+// assistantModel is fixed server-side: the empty string means the deployment's
+// configured default model, chosen by the model client, never by the caller.
+const assistantModel = ""
+
+// Model is the server-side LLM surface used as a fallback when a material has
+// no locally extracted searchable text and its original attachment must be
+// forwarded to an attachment-capable model channel.
+type Model interface {
+	Enabled() bool
+	GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, temperature float64, maxCompletionTokens int64) (string, error)
+}
+
+var _ Model = (*llm.Client)(nil)
+
 // Store is the slice of the generated query set the assistant reads. Every
 // call is scoped to the workspace the caller was authorized against, so
 // nothing here can widen access.
@@ -28,13 +42,3 @@ type Store interface {
 }
 
 var _ Store = (*db.Queries)(nil)
-
-// Model is the server-internal LLM client the endpoint calls. It is an
-// interface so tests can drive the endpoint with a fake model and no upstream
-// request; *llm.Client is the only production implementation.
-type Model interface {
-	Enabled() bool
-	GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, temperature float64, maxCompletionTokens int64) (string, error)
-}
-
-var _ Model = (*llm.Client)(nil)

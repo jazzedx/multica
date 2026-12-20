@@ -27,7 +27,6 @@ import {
   devGateProblems,
   devGateTargetStatus,
   nextDevGate,
-  DEV_GATE_TITLES,
 } from "../../lifecycle";
 import type { RequirementType } from "../../model";
 import { linkedContractsForRequirement, requirementDeliveryEvidence } from "../model";
@@ -40,6 +39,7 @@ import {
   type WorkbenchRequirement,
 } from "../workbench-model";
 import { approveRequirementGate, createDirectRequirement, gateErrorMessage, setRequirementProperty } from "./api";
+import { GatePrecheckPanel } from "../p3";
 import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
@@ -810,15 +810,14 @@ function SelectedRequirementView({
         )}
       </section>
 
-      <section aria-label={DEV_COPY.blueprintTitle} className="grid gap-1.5">
+      <section aria-label={DEV_COPY.blueprintTitle} className="grid gap-1.5" title={DEV_COPY.blueprintHint}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{DEV_COPY.blueprintTitle}</h4>
-          <Badge variant="outline">{DEV_COPY.linkedContracts(linked.length)}</Badge>
+          <Badge variant="outline">
+            {linked.length === 0 ? DEV_COPY.blueprintNoContract : DEV_COPY.linkedContracts(linked.length)}
+          </Badge>
         </div>
-        <p className="text-caption text-muted-foreground">{DEV_COPY.blueprintHint}</p>
-        {linked.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DEV_COPY.blueprintNoContract}</p>
-        ) : (
+        {linked.length > 0 ? (
           <ul className="grid gap-2">
             {linked.map((contract) => (
               <li key={contract.id} className="grid gap-1 rounded-lg border bg-background p-2.5">
@@ -844,7 +843,7 @@ function SelectedRequirementView({
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
       </section>
 
       <GatePanel requirement={requirement} onChanged={onChanged} />
@@ -966,39 +965,40 @@ function GatePanel({
   };
 
   return (
-    <section aria-label={DEV_COPY.devLoopTitle} className="grid gap-2">
-      <h4 className="text-label font-semibold">{DEV_COPY.devLoopTitle}</h4>
-      <p className="text-caption text-muted-foreground">{DEV_COPY.devLoopHint}</p>
-      <div className="flex flex-wrap items-center gap-2" data-next-gate={nextGate ?? ""}>
-        {nextGate ? (
-          <>
+    <section
+      aria-label={DEV_COPY.devLoopTitle}
+      title={DEV_COPY.devLoopHint}
+      className="grid gap-2"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-label font-semibold">{DEV_COPY.devLoopTitle}</h4>
+        <div className="flex flex-wrap items-center gap-2" data-next-gate={nextGate ?? ""}>
+          {nextGate ? (
             <Badge variant="outline">{DEV_COPY.gateCurrent(devGateTitle(nextGate))}</Badge>
-            <Badge variant="secondary">{DEV_COPY.nextGateBadge(DEV_GATE_TITLES[nextGate])}</Badge>
-          </>
-        ) : (
-          <Badge variant="secondary">{DEV_COPY.gateNoPending}</Badge>
-        )}
-      </div>
-      <div className="grid gap-1">
-        <span className="text-caption font-medium text-muted-foreground">
-          {DEV_COPY.approvedGatesTitle}
-        </span>
-        {approvedGates.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DEV_COPY.approvedGatesEmpty}</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {approvedGates.map((gate) => (
-              <Badge key={gate} variant="outline">
-                {gate}
-              </Badge>
-            ))}
-          </div>
-        )}
+          ) : (
+            <Badge variant="secondary">{DEV_COPY.gateNoPending}</Badge>
+          )}
+          <span className="text-caption text-muted-foreground">
+            {DEV_COPY.approvedGatesInline(approvedGates.map((gate) => devGateTitle(gate)).join("、"))}
+          </span>
+        </div>
       </div>
       {problems.length > 0 ? (
         <p role="alert" className="text-caption text-destructive">
           {`${DEV_COPY.gateBlocked}${problems.join("；")}`}
         </p>
+      ) : null}
+      {nextGate ? (
+        <GatePrecheckPanel
+          issueId={issueId}
+          gateId={nextGate}
+          requirementType={requirementType}
+          requirementId={requirement.id}
+          onApplyDescription={async (nextDescription) => {
+            await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
+            await timeline.refetch();
+          }}
+        />
       ) : null}
       {nextGate ? (
         <>

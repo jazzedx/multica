@@ -14,6 +14,7 @@ import {
   fetchProjectKnowledgeBase,
   writeKnowledgeEntry,
 } from "./api";
+import { useAssistantAgent } from "../assistant-picker";
 import { RESEARCH_COPY } from "./copy";
 import {
   DELIVERABLE_LENGTHS,
@@ -173,8 +174,12 @@ export function ResearchDeliverablePanel({
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
   const projectName = catalog.projectName || project.title;
-
   const [templateKey, setTemplateKey] = useState<DeliverableTemplateKey>("research_report");
+  const assistant = useAssistantAgent({
+    wsId: project.workspace_id ?? "",
+    requirementKey: project.id,
+    kind: templateKey === "meeting_summary" ? "research_meeting" : "research_report",
+  });
   const [params, setParams] = useState<DeliverableParams>(() => defaultDeliverableParams("research_report"));
   const [step, setStep] = useState<"params" | "outline" | "body" | "review">("params");
   const [outline, setOutline] = useState("");
@@ -318,6 +323,7 @@ export function ResearchDeliverablePanel({
         stageId: RESEARCH_DELIVERABLE_STAGE_IDS[templateKey],
         message: buildDeliverableAssistantMessage({ mode: "outline", context: targetContext }),
         materialIds: targetContext.materials.map((source) => source.id),
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         setAssistantNotice(
@@ -351,6 +357,7 @@ export function ResearchDeliverablePanel({
           outline,
         }),
         materialIds: targetContext.materials.map((source) => source.id),
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         setAssistantNotice(
@@ -513,6 +520,7 @@ export function ResearchDeliverablePanel({
           instruction: reviseInstruction,
         }),
         materialIds: context.materials.map((source) => source.id),
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         setAssistantNotice(`${RESEARCH_COPY.deliverable.reviseUnavailable}${reply.reason}`);
@@ -782,6 +790,7 @@ export function ResearchDeliverablePanel({
             <h4 className="flex items-center gap-1.5 text-label font-semibold">
               {RESEARCH_COPY.deliverable.reviseLabel}
             </h4>
+            {assistant.picker}
             <Textarea
               aria-label={RESEARCH_COPY.deliverable.reviseLabel}
               data-deliverable-revise-input
