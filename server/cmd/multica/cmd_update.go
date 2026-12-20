@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -81,8 +82,14 @@ func runUpdate(_ *cobra.Command, _ []string) error {
 func updateFromSelfHost(serverURL, token string) error {
 	fmt.Fprintf(os.Stderr, "Checking the CLI published by %s...\n", serverURL)
 	rel, err := cli.FetchServerCLIMetadata(context.Background(), serverURL, token)
+	if errors.Is(err, cli.ErrServerPublishesNoCLI) {
+		return fmt.Errorf("%w; install the CLI your deployment provides instead of updating from %s", err, serverURL)
+	}
 	if err != nil {
 		return fmt.Errorf("update from self-hosted server failed: %w", err)
+	}
+	if !cli.FollowableCommit(rel.Commit) {
+		return fmt.Errorf("the server's CLI carries no commit to compare with (%q); install the CLI your deployment provides", rel.Commit)
 	}
 	if rel.Commit == commit {
 		fmt.Fprintln(os.Stderr, "Already up to date.")

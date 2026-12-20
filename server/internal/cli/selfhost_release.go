@@ -8,7 +8,9 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -178,12 +180,20 @@ func serverCLIReleasePath(token string) string {
 	return "/api/cli/release"
 }
 
+// ErrServerPublishesNoCLI means the server answered but hands out no CLI, as a
+// server whose image ships none, or one without the release route, does.
+var ErrServerPublishesNoCLI = errors.New("the server does not publish a CLI")
+
 // FetchServerCLIMetadata reads a self-hosted server's CLI description for this
 // platform without downloading the archive.
 func FetchServerCLIMetadata(ctx context.Context, baseURL, token string) (*ServerCLIRelease, error) {
 	client := NewAPIClient(baseURL, "", token)
 	var rel ServerCLIRelease
 	if err := client.GetJSON(ctx, serverCLIReleasePath(token)+localPlatformQuery(), &rel); err != nil {
+		var httpErr *HTTPError
+		if errors.As(err, &httpErr) && httpErr.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w: %w", ErrServerPublishesNoCLI, err)
+		}
 		return nil, err
 	}
 	return &rel, nil
