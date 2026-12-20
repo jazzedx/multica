@@ -124,9 +124,16 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	}
 
 	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts}, request.AgentID)
+	outdated := false
 	if unavailable != nil {
-		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
-		return
+		if unavailable.Reason != ReasonAssistantRuntimeOutdated {
+			writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
+			return
+		}
+		// The runtime predates workbench assistant support: serve the fixed
+		// extraction through the server-side model exactly like the
+		// runner-less shape instead of queueing a task it would misread.
+		outdated = true
 	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
@@ -142,9 +149,13 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	if prep.needsDirectModel() {
+	if prep.needsDirectModel() || outdated {
 		if e.Model == nil || !e.Model.Enabled() {
-			writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+			reason := reasonModelUnconfigured
+			if outdated {
+				reason = ReasonAssistantRuntimeOutdated
+			}
+			writeJSON(w, http.StatusOK, unavailableReplyFor(reason))
 			return
 		}
 		outcome, err := e.extractDraftsFromPrep(ctx, prep)

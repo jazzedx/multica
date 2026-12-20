@@ -13,6 +13,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
+	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
 // pendingReply is the 200 response for a submitted assistant request whose
@@ -457,39 +458,74 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if prep.needsDirectModel() {
-		if e.Model == nil || !e.Model.Enabled() {
-			writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
-			return
-		}
 		ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
 		defer cancel()
-		outcome, err := e.extractDraftsFromPrep(ctx, prep)
-		if err != nil {
-			writeProjectLookupError(w, err, "failed to read the project knowledge base")
-			return
-		}
-		if !outcome.available {
-			writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
-			return
-		}
-		entries := outcome.entries
-		if entries == nil {
-			entries = []draftItem{}
-		}
-		writeJSON(w, http.StatusOK, assistantIntentAvailableReply{
-			Available: true,
-			Intent:    IntentExtractDrafts,
-			Reply:     draftResultReply(entries),
-			Entries:   entries,
-			Results: []assistantResult{{
-				Kind:      "drafts",
-				Available: true,
-				Entries:   entries,
-			}},
-		})
+		e.writeDirectDraftsIntent(w, ctx, prep)
 		return
 	}
 	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep)}})
+}
+
+// writeDirectDraftsIntent serves one extract_drafts intent through the
+// server-side model and writes the unified assistant reply.
+func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Context, prep draftPrep) {
+	if e.Model == nil || !e.Model.Enabled() {
+		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+		return
+	}
+	outcome, err := e.extractDraftsFromPrep(ctx, prep)
+	if err != nil {
+		writeProjectLookupError(w, err, "failed to read the project knowledge base")
+		return
+	}
+	if !outcome.available {
+		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
+		return
+	}
+	entries := outcome.entries
+	if entries == nil {
+		entries = []draftItem{}
+	}
+	writeJSON(w, http.StatusOK, assistantIntentAvailableReply{
+		Available: true,
+		Intent:    IntentExtractDrafts,
+		Reply:     draftResultReply(entries),
+		Entries:   entries,
+		Results: []assistantResult{{
+			Kind:      "drafts",
+			Available: true,
+			Entries:   entries,
+		}},
+	})
+}
+
+// replyOutdatedAssistant handles a request whose assistant runtime predates
+// workbench assistant support. Draft extraction can still run through the
+// server-side model; every other intent gets an explicit outdated reason
+// immediately instead of a queued task the old daemon would misread as an
+// issue run.
+func (e Endpoint) replyOutdatedAssistant(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
+	directDrafts := request.Intent == IntentExtractDrafts
+	if request.Intent == IntentAuto {
+		steps, ok := ruleIntentSteps(request.Message)
+		directDrafts = ok && len(steps) == 1 && steps[0].Intent == IntentExtractDrafts
+	}
+	if !directDrafts || e.Model == nil || !e.Model.Enabled() {
+		writeJSON(w, http.StatusOK, unavailableReplyFor(ReasonAssistantRuntimeOutdated))
+		return
+	}
+	workspaceID := util.UUIDToString(actor.WorkspaceID)
+	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+	defer cancel()
+	prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, request.project, request.materialIDs)
+	if err != nil {
+		writeProjectLookupError(w, err, "failed to read the project knowledge base")
+		return
+	}
+	e.writeDirectDraftsIntent(w, ctx, prep)
 }
 
 func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
@@ -670,7 +706,9 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		}
 		reason := reasonUpstreamFailed
 		combined := strings.ToLower(state.FailureReason + " " + state.Error)
-		if strings.Contains(combined, "timeout") || strings.Contains(combined, "deadline") {
+		if strings.Contains(combined, string(taskfailure.ReasonAgentRuntimeVersionUnsupported)) {
+			reason = ReasonAssistantRuntimeOutdated
+		} else if strings.Contains(combined, "timeout") || strings.Contains(combined, "deadline") {
 			reason = reasonModelTimeout
 		}
 		result.available = false

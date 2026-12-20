@@ -4369,6 +4369,14 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 	// JSONB written by the workbench customization package.
 	if task.Context != nil && !task.IssueID.Valid && !task.ChatSessionID.Valid && !task.AutopilotRunID.Valid && !task.DocID.Valid {
 		if wb, ok := workbench.ParseTaskContext(task.Context); ok {
+			if !requestHasClientCapability(r, protocol.DaemonCapabilityWorkbenchAssistantV1) {
+				return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(
+					r.Context(), task,
+					"This agent's runtime is too old to run workbench assistant tasks. Update the Multica CLI on that machine, then ask again.",
+					taskfailure.ReasonAgentRuntimeVersionUnsupported,
+					"error_workbench_assistant_unsupported", http.StatusConflict, "daemon does not support workbench assistant tasks",
+				)
+			}
 			resp.WorkspaceID = wb.WorkspaceID
 			resp.WorkbenchAssistantPrompt = wb.Prompt
 			resp.ThreadName = "工作台助手"

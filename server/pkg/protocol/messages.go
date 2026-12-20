@@ -103,6 +103,12 @@ const (
 	// CLI has `doc comment add`. An older daemon would treat such a task as an
 	// issue run with no issue, so the claim fails it before launch instead.
 	DaemonCapabilityDocCommentV1 = "doc-comment-v1"
+	// DaemonCapabilityWorkbenchAssistantV1 advertises that the daemon renders
+	// one-shot workbench assistant tasks from the server-assembled
+	// workbench_assistant_prompt instead of treating them as ordinary issue
+	// runs. An older daemon ignores that field and would start an issue prompt
+	// with no issue, so the server refuses to dispatch such tasks to it.
+	DaemonCapabilityWorkbenchAssistantV1 = "workbench-assistant-v1"
 
 	TaskSupplementFailureTurnNotStarted   = "turn_not_started"
 	TaskSupplementFailureProviderRejected = "provider_rejected"

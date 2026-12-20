@@ -58,25 +58,27 @@ const markerCommentLimit = 500
 // Reasons the page shows when the assistant cannot answer. They are product
 // copy, not diagnostics: the page falls back to the comment thread and says why.
 const (
-	ReasonAssistantUnconfigured = "助手智能体未配置，助手不可用"
-	ReasonAssistantMissing      = "助手智能体不存在或已删除"
-	ReasonAssistantDisabled     = "助手智能体未启用或已停用"
-	ReasonAssistantNotInvokable = "当前成员无权调用助手智能体"
-	ReasonAssistantRuntimeDown  = "助手智能体运行时离线"
-	ReasonModelTimeout          = "助手智能体响应超时"
-	ReasonAgentCancelled        = "助手调用已取消"
-	ReasonUpstreamFailed        = "助手暂时不可用"
-	ReasonBadModelOutput        = "助手返回的内容无法解析"
+	ReasonAssistantUnconfigured    = "助手智能体未配置，助手不可用"
+	ReasonAssistantMissing         = "助手智能体不存在或已删除"
+	ReasonAssistantDisabled        = "助手智能体未启用或已停用"
+	ReasonAssistantNotInvokable    = "当前成员无权调用助手智能体"
+	ReasonAssistantRuntimeDown     = "助手智能体运行时离线"
+	ReasonAssistantRuntimeOutdated = "助手智能体运行时版本过旧，不支持工作台助手，请升级 Multica CLI 后重试"
+	ReasonModelTimeout             = "助手智能体响应超时"
+	ReasonAgentCancelled           = "助手调用已取消"
+	ReasonUpstreamFailed           = "助手暂时不可用"
+	ReasonBadModelOutput           = "助手返回的内容无法解析"
 
-	reasonAssistantUnconfigured = ReasonAssistantUnconfigured
-	reasonAssistantMissing      = ReasonAssistantMissing
-	reasonAssistantDisabled     = ReasonAssistantDisabled
-	reasonAssistantNotInvokable = ReasonAssistantNotInvokable
-	reasonAssistantRuntimeDown  = ReasonAssistantRuntimeDown
-	reasonModelTimeout          = ReasonModelTimeout
-	reasonAgentCancelled        = ReasonAgentCancelled
-	reasonUpstreamFailed        = ReasonUpstreamFailed
-	reasonBadModelOutput        = ReasonBadModelOutput
+	reasonAssistantUnconfigured    = ReasonAssistantUnconfigured
+	reasonAssistantMissing         = ReasonAssistantMissing
+	reasonAssistantDisabled        = ReasonAssistantDisabled
+	reasonAssistantNotInvokable    = ReasonAssistantNotInvokable
+	reasonAssistantRuntimeDown     = ReasonAssistantRuntimeDown
+	reasonAssistantRuntimeOutdated = ReasonAssistantRuntimeOutdated
+	reasonModelTimeout             = ReasonModelTimeout
+	reasonAgentCancelled           = ReasonAgentCancelled
+	reasonUpstreamFailed           = ReasonUpstreamFailed
+	reasonBadModelOutput           = ReasonBadModelOutput
 
 	reasonModelUnconfigured     = "服务端未配置模型，助手不可用"
 	reasonAttachmentUnsupported = "当前模型渠道不支持直接解析该附件，请补录正文后重试"
@@ -243,6 +245,10 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 
 	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request), request.AgentID)
 	if unavailable != nil {
+		if unavailable.Reason == ReasonAssistantRuntimeOutdated {
+			e.replyOutdatedAssistant(w, r, request, actor)
+			return
+		}
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
 	}

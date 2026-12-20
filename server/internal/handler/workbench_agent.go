@@ -12,6 +12,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // WorkbenchAssistantConfig returns the workspace's per-kind assistant agent
@@ -86,6 +87,13 @@ func (r *workbenchAgentRunner) ResolveAssistant(ctx context.Context, actor workb
 	actorType, actorID := "member", util.UUIDToString(actor.UserID)
 	if !h.canInvokeAgent(ctx, agent, actorType, actorID, "", util.UUIDToString(actor.WorkspaceID)) {
 		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonAssistantNotInvokable}
+	}
+	runtime, err := h.Queries.GetAgentRuntime(ctx, agent.RuntimeID)
+	if err != nil {
+		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonUpstreamFailed, Retryable: true}
+	}
+	if !runtimeHasCapability(runtime.Metadata, protocol.DaemonCapabilityWorkbenchAssistantV1) {
+		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonAssistantRuntimeOutdated}
 	}
 	return workbench.AgentRef{ID: agent.ID, RuntimeID: agent.RuntimeID, Name: agent.Name}, nil
 }

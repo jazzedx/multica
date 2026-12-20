@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
 // pendingRunner keeps enqueued tasks queued/running until a test settles them,
@@ -336,5 +337,81 @@ func TestUnavailableAgentShortCircuitsBeforeContextReads(t *testing.T) {
 	}
 	if len(store.reads) != 1 || store.reads[0] != "GetMemberByUserAndWorkspace" {
 		t.Fatalf("reads = %v, want only the membership check", store.reads)
+	}
+}
+
+func TestAssistantQuestionReportsOutdatedRuntimeWithoutEnqueue(t *testing.T) {
+	runner := &pendingRunner{unavailable: &Unavailable{Reason: ReasonAssistantRuntimeOutdated}}
+	var out unavailableReply
+	callAssistant(t, Endpoint{Store: workbenchStore(t), Runner: runner}, question()).
+		Want(http.StatusOK).
+		JSON(&out)
+	if out.Available || out.Reason != ReasonAssistantRuntimeOutdated || out.Retryable {
+		t.Fatalf("response = %+v, want non-retryable outdated runtime reason", out)
+	}
+	if len(runner.enqueued) != 0 {
+		t.Fatalf("enqueued = %d, want none for an outdated runtime", len(runner.enqueued))
+	}
+}
+
+func TestAssistantExtractDraftsIntentFallsBackToServerModelOnOutdatedRuntime(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{
+		enabled: true,
+		raw:     `{"entries":[{"category":"business_rule","title":"退款时限","content":"签收后 7 天内可退款","source":"MAT-001"}]}`,
+	}
+	runner := &pendingRunner{unavailable: &Unavailable{Reason: ReasonAssistantRuntimeOutdated}}
+
+	for _, tc := range []struct {
+		name   string
+		intent string
+	}{
+		{name: "extract_drafts", intent: IntentExtractDrafts},
+		{name: "auto routes to drafts", intent: IntentAuto},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			model.calls = 0
+			runner.enqueued = nil
+			var out assistantIntentAvailableReply
+			callAssistant(t, Endpoint{Store: store, Runner: runner, Model: model}, map[string]any{
+				"projectId": testProjectID,
+				"intent":    tc.intent,
+				"message":   "整理所选素材为知识草稿",
+				"context": map[string]any{
+					"scope":       "selection",
+					"materialIds": []string{"MAT-001"},
+				},
+			}).Want(http.StatusOK).JSON(&out)
+			if !out.Available || out.Intent != IntentExtractDrafts || len(out.Entries) != 1 {
+				t.Fatalf("response = %+v, want one server-side extracted draft", out)
+			}
+			if out.Entries[0].Source != "MAT-001" {
+				t.Fatalf("draft source = %q, want canonical MAT-001", out.Entries[0].Source)
+			}
+			if len(runner.enqueued) != 0 {
+				t.Fatalf("enqueued = %d, want none for an outdated runtime", len(runner.enqueued))
+			}
+			if model.calls != 1 {
+				t.Fatalf("model calls = %d, want 1 server-side extraction", model.calls)
+			}
+		})
+	}
+}
+
+func TestPollMapsRuntimeVersionUnsupportedToOutdatedReason(t *testing.T) {
+	runner := &pendingRunner{}
+	endpoint := Endpoint{Store: workbenchStore(t), Runner: runner}
+	var pending pendingReply
+	callAssistant(t, endpoint, question()).Want(http.StatusOK).JSON(&pending)
+	for id, task := range runner.tasks {
+		task.Status = "failed"
+		task.FailureReason = string(taskfailure.ReasonAgentRuntimeVersionUnsupported)
+		task.Error = "runtime too old for workbench assistant"
+		runner.tasks[id] = task
+	}
+	var out unavailableReply
+	pollAssistant(t, endpoint, pending.RequestID).Want(http.StatusOK).JSON(&out)
+	if out.Available || out.Reason != ReasonAssistantRuntimeOutdated || out.Retryable {
+		t.Fatalf("response = %+v, want non-retryable outdated runtime reason", out)
 	}
 }
