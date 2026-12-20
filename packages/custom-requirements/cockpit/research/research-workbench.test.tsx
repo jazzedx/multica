@@ -3482,6 +3482,62 @@ describe("ResearchWorkbench assistant structured answers", () => {
     ).toBeTruthy();
   });
 
+  it("polls an async agent run for the selected material and renders the reply", async () => {
+    const baseRequest = mocks.request.getMockImplementation()!;
+    let polls = 0;
+    const seen: { path: string; init?: { method?: string; body?: string } }[] = [];
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        seen.push({ path, init });
+        if (path === "/api/workbench/assistant" && init?.method === "POST") {
+          return { available: false, pending: true, requestId: "req-analysis", retryable: true };
+        }
+        if (path === "/api/workbench/assistant/requests/req-analysis") {
+          polls += 1;
+          if (polls === 1) {
+            return { available: false, pending: true, requestId: "req-analysis", retryable: true };
+          }
+          return mocks.assistantReply;
+        }
+        return baseRequest(path, init);
+      },
+    );
+
+    renderWorkbench();
+    await waitForCatalog();
+    const checkbox = screen
+      .getAllByRole("checkbox")
+      .find((element) => element.getAttribute("aria-label")?.includes("MAT-001"));
+    expect(checkbox).toBeTruthy();
+    fireEvent.click(checkbox!);
+    await waitFor(() => expect(document.querySelector("[data-selection-count]")).toBeTruthy());
+    const panel = openPanel();
+    ask(panel, "分析");
+
+    expect(panel.querySelector("[data-agent-loading]")).toBeTruthy();
+    const replyBlock = (await waitFor(
+      () => {
+        const node = panel.querySelector("[data-assistant-reply]") as HTMLElement | null;
+        if (!node?.textContent?.includes("客户希望支持导出")) throw new Error("reply not rendered");
+        return node;
+      },
+      { timeout: 3000 },
+    )) as HTMLElement;
+    expect(replyBlock.textContent).toContain("客户希望支持导出");
+    expect(panel.querySelector("[data-agent-loading]")).toBeNull();
+    expect(polls).toBe(2);
+
+    const submit = seen.find(
+      (call) => call.path === "/api/workbench/assistant" && call.init?.method === "POST",
+    );
+    const payload = JSON.parse(submit?.init?.body ?? "{}") as {
+      message?: string;
+      context?: { scope?: string; materialIds?: string[] };
+    };
+    expect(payload.message).toBe("分析");
+    expect(payload.context).toMatchObject({ scope: "selection", materialIds: ["MAT-001"] });
+  });
+
   it("keeps legacy plain-text replies working without structured sections", async () => {
     mocks.assistantReply = { available: true, reply: "旧版纯文本回答。" };
     renderWorkbench();

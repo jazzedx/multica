@@ -520,6 +520,7 @@ func decodeGapRequest(w http.ResponseWriter, request Request) (Request, bool) {
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		slog.Warn("workbench assistant response write failed", "error", err)
