@@ -42,6 +42,7 @@ import {
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
+import { useIsMobile } from "@multica/ui/hooks/use-mobile";
 import { movedAppsHref, resolveSettingsLocation, settingsHref } from "./settings-navigation";
 import { AppLink, useNavigation } from "../../navigation";
 import { useRestoredScrollRef } from "../../platform/scroll-restoration";
@@ -370,6 +371,9 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
 
   // --- search ---------------------------------------------------------------
   const [query, setQuery] = useState("");
+  // Below md the results stack over the page, so they close once one is
+  // chosen; wider layouts keep the list beside the page.
+  const isMobile = useIsMobile();
   const [activeResult, setActiveResult] = useState(0);
   const pageKeywords = useSettingsPageKeywords();
   const searchPages = useMemo(
@@ -395,6 +399,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         integration: result.integration,
       }),
     );
+    if (isMobile) setQuery("");
   };
 
   // --- anchors --------------------------------------------------------------
@@ -524,7 +529,7 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         innerClassName="border-surface-border max-md:h-auto max-md:w-full max-md:border-r-0 max-md:border-b"
       >
         <PanelHeader as="h1" title={t(($) => $.page.title)} leading={<CollapsedNavTrigger />} />
-        <div className="px-4 pb-4 md:hidden">
+        <div className={cn("px-4 pb-4 md:hidden", query && "hidden")}>
           <label className="sr-only" htmlFor="settings-navigation">
             {t(($) => $.page.navigate)}
           </label>
@@ -552,7 +557,8 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         </div>
         {/* Same insets as a nav row: the border on the row highlight's edge,
             the glyph on the icon column, the text on the label column. */}
-        <div className="relative mx-2 mb-3 hidden shrink-0 md:block">
+        {/* Below md the search sits under the select and its results replace it. */}
+        <div className="relative mx-4 mb-3 shrink-0 md:mx-2">
           <Search
             aria-hidden="true"
             className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
@@ -602,7 +608,10 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
         </div>
         <nav
           aria-label={t(($) => $.page.title)}
-          className="hidden min-h-0 overflow-x-hidden overflow-y-auto scrollbar-gutter-panel pb-6 md:block"
+          className={cn(
+            "min-h-0 overflow-x-hidden overflow-y-auto scrollbar-gutter-panel pb-6 md:block",
+            query ? "max-md:max-h-[50vh]" : "hidden",
+          )}
         >
           {query ? (
             searchResults

@@ -188,6 +188,23 @@ describe("SettingsPage nav trigger", () => {
     expect(trigger().className).toContain("lg:hidden");
   });
 
+  it("offers settings search below md, with results in place of the page select", () => {
+    // jsdom applies no stylesheet, so the CSS gates are asserted by class.
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+    const select = screen.getByRole("combobox", { name: "Go to settings page" });
+    const hiddenAncestor = (node: HTMLElement) => node.closest(".hidden");
+    expect(hiddenAncestor(input)).toBeNull();
+    expect(hiddenAncestor(select)).toBeNull();
+
+    fireEvent.change(input, { target: { value: "members" } });
+
+    expect(hiddenAncestor(input)).toBeNull();
+    expect(hiddenAncestor(select)).not.toBeNull();
+    expect(nav().classList.contains("hidden")).toBe(false);
+    expect(within(nav()).getAllByRole("option").length).toBeGreaterThan(0);
+  });
+
   it("still renders standalone, without a sidebar around it", () => {
     // Desktop mounts settings inside its own shell; the trigger has to no-op
     // rather than throw when there is no SidebarProvider above it.
@@ -605,6 +622,35 @@ describe("SettingsPage search", () => {
     );
   });
 
+  it("closes the results below md once one is chosen", () => {
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+
+    fireEvent.change(input, { target: { value: "time zone" } });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    fireEvent.click(within(results).getByRole("option", { name: /Time zone/ }));
+
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&section=timezone");
+    expect(input).toHaveValue("");
+    expect(screen.queryByRole("listbox")).toBeNull();
+    const select = screen.getByRole("combobox", { name: "Go to settings page" });
+    expect(select.closest(".hidden")).toBeNull();
+  });
+
+  it("keeps the results beside the page from md up", () => {
+    layout.compact = false;
+    renderWithI18n(<SettingsPage />);
+    const input = screen.getByRole("searchbox", { name: "Search settings" });
+
+    fireEvent.change(input, { target: { value: "time zone" } });
+    const results = screen.getByRole("listbox", { name: "Search settings" });
+    fireEvent.click(within(results).getByRole("option", { name: /Time zone/ }));
+
+    expect(push).toHaveBeenCalledWith("/acme/settings?tab=preferences&section=timezone");
+    expect(input).toHaveValue("time zone");
+    expect(screen.getByRole("listbox", { name: "Search settings" })).toBeInTheDocument();
+  });
+
   it("opens the highlighted result from the keyboard and clears on Escape", () => {
     renderWithI18n(<SettingsPage />);
     const input = screen.getByRole("searchbox", { name: "Search settings" });
@@ -650,6 +696,8 @@ describe("SettingsPage search", () => {
     ["令牌", "poisson-account"],
     ["令牌", "tokens"],
   ])("finds the page by the word %s", (query, tab) => {
+    // Opens every result in turn, so use the width that keeps the list open.
+    layout.compact = false;
     renderWithI18n(<SettingsPage />);
     fireEvent.change(screen.getByRole("searchbox", { name: "Search settings" }), {
       target: { value: query },
