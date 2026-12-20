@@ -21,6 +21,9 @@ import {
   CheckCheck,
   ChevronDown,
   ChevronRight,
+  CircleCheck,
+  CircleDashed,
+  Clock,
   FileText,
   LayoutGrid,
   LoaderCircle,
@@ -105,7 +108,6 @@ import {
   isPlainTextAttachment,
   isRevisionConflict,
   isOpenQuestion,
-  isPendingMaterial,
   knowledgeLinkedToMaterial,
   matchesResearchFilter,
   materialAttachmentHref,
@@ -1717,13 +1719,17 @@ function NavTree({
               const draftPendingCount =
                 pendingDraftCountByMaterial.get(material.materialId.trim().toUpperCase()) ?? 0;
               const draftPending = draftPendingCount > 0;
-              const pending = isPendingMaterial(material, catalog, pendingDraftMaterialIds);
               const extracted = isMaterialExtracted(material, catalog);
               const extractionState = draftPending
                 ? "draft-pending"
                 : extracted
                   ? "extracted"
                   : "unextracted";
+              const extractionLabel = draftPending
+                ? RESEARCH_COPY.materialDraftPendingBadge
+                : extracted
+                  ? RESEARCH_COPY.materialExtractedBadge
+                  : RESEARCH_COPY.materialUnextractedBadge;
               const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
               return (
                           <li key={material.docId ?? material.materialId}>
@@ -1747,38 +1753,33 @@ function NavTree({
                                 className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
                               >
                                 <span className="min-w-0 flex-1">
-                                  <span className="block truncate">
-                                    <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
-                                    {materialDisplayName(material)}
-                                  </span>
-                                  <span className="mt-0.5 flex flex-wrap items-center gap-1">
-                                    <Badge
-                                      variant="outline"
+                                  <span className="flex min-w-0 items-center gap-1">
+                                    <span
                                       data-extraction-state={extractionState}
                                       data-draft-pending-count={draftPending ? draftPendingCount : undefined}
+                                      title={extractionLabel}
                                       className={cn(
-                                        "shrink-0",
+                                        "inline-flex shrink-0 items-center",
                                         draftPending
-                                          ? "border-warning/30 bg-warning/10 text-warning"
+                                          ? "text-warning"
                                           : extracted
-                                            ? "border-success/30 bg-success/10 text-success"
-                                            : "border-info/30 bg-info/10 text-info",
+                                            ? "text-success"
+                                            : "text-info",
                                       )}
                                     >
-                                      {extracted || draftPending ? (
-                                        <Check className="size-3" aria-hidden="true" />
+                                      {draftPending ? (
+                                        <Clock className="size-3.5" aria-hidden="true" />
+                                      ) : extracted ? (
+                                        <CircleCheck className="size-3.5" aria-hidden="true" />
                                       ) : (
-                                        <span className="size-1.5 rounded-full bg-current" aria-hidden="true" />
+                                        <CircleDashed className="size-3.5" aria-hidden="true" />
                                       )}
-                                      {draftPending
-                                        ? RESEARCH_COPY.materialDraftPendingBadge
-                                        : extracted
-                                          ? RESEARCH_COPY.materialExtractedBadge
-                                          : RESEARCH_COPY.materialUnextractedBadge}
-                                    </Badge>
-                                    {pending ? (
-                                      <Badge variant="secondary" className="shrink-0">{RESEARCH_COPY.materialPendingBadge}</Badge>
-                                    ) : null}
+                                      <span className="sr-only">{extractionLabel}</span>
+                                    </span>
+                                    <span className="min-w-0 truncate">
+                                      <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
+                                      {materialDisplayName(material)}
+                                    </span>
                                   </span>
                                 </span>
                               </button>

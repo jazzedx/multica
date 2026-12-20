@@ -32,9 +32,24 @@ function isRequirementWorkflow(workflow: Pick<IssueWorkflow, "name">): boolean {
   return workflow.name.trim() === UNIFIED_WORKFLOW_NAME;
 }
 
-/** A stage column of the unified (stage_N) or linear (flow_*) pipelines. */
+/**
+ * Status keys of the v1.1 eight-column unified pipeline. Backlog is its fixed
+ * head and never a middle row; the rest render as stage cards, and `biz_audit`
+ * is the person-handled stage that also carries its own review gate.
+ */
+const V11_STAGE_KEYS = new Set([
+  "design_spec",
+  "ready",
+  "in_progress",
+  "code_review",
+  "biz_audit",
+  "ready_to_release",
+  "released",
+]);
+
+/** A stage column of the unified (stage_N / v1.1) or linear (flow_*) pipelines. */
 function isStageKey(key: string): boolean {
-  return /^stage_\d+$/.test(key) || /^flow_[a-z]+$/.test(key);
+  return /^stage_\d+$/.test(key) || /^flow_[a-z]+$/.test(key) || V11_STAGE_KEYS.has(key);
 }
 
 /**
