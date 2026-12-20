@@ -29,10 +29,6 @@ export interface GatePrecheckPanelProps {
   onApplyDescription?: (description: string) => Promise<void> | void;
 }
 
-function errorMessage(error: unknown): string {
-  return error instanceof Error && error.message ? error.message : String(error);
-}
-
 function statusLabel(status: GatePrecheckItemView["status"]): string {
   switch (status) {
     case "missing":
@@ -103,12 +99,10 @@ export function GatePrecheckPanel({
       if (result.clarificationProblems.length > 0) {
         setError(result.clarificationProblems.join("；"));
       }
-    } catch (caught) {
-      setStatus({
-        ...degradedStatus(P3_COPY.errorPrefix + errorMessage(caught)),
-      });
+    } catch {
+      setStatus(degradedStatus(P3_COPY.precheckDegradedHint));
       setReport(null);
-      setError(P3_COPY.errorPrefix + errorMessage(caught));
+      setError(null);
     } finally {
       setLoading(false);
     }
@@ -145,13 +139,13 @@ export function GatePrecheckPanel({
         try {
           await onApplyDescription(result.description);
           setNotice(P3_COPY.precheckClarifyAction);
-        } catch (caught) {
-          setError(P3_COPY.precheckSaveFailed(errorMessage(caught)));
+        } catch {
+          setError(P3_COPY.precheckSaveFailed);
         }
       }
       await refreshMetrics();
-    } catch (caught) {
-      setError(P3_COPY.errorPrefix + errorMessage(caught));
+    } catch {
+      setError(P3_COPY.precheckActionFailed);
     } finally {
       setClarifyingItem(null);
     }
@@ -176,14 +170,15 @@ export function GatePrecheckPanel({
       }
       await load();
       await refreshMetrics();
-    } catch (caught) {
-      setError(P3_COPY.errorPrefix + errorMessage(caught));
+    } catch {
+      setError(P3_COPY.precheckActionFailed);
     } finally {
       setReturning(false);
     }
   };
 
   const degraded = status?.degraded === true || report?.degraded === true;
+  const hasMetrics = metrics !== null && metrics.totalApprovals + metrics.totalReturns > 0;
   const categorySummary = metrics
     ? Object.entries(metrics.categoryCounts)
         .map(([category, count]) => `${category}×${count}`)
@@ -215,18 +210,20 @@ export function GatePrecheckPanel({
               {precheckConclusionLabel(report)}
             </Badge>
           ) : null}
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            onClick={() => {
-              void load();
-              void refreshMetrics();
-            }}
-            disabled={loading}
-          >
-            {loading ? P3_COPY.precheckRefreshing : P3_COPY.precheckRefresh}
-          </Button>
+          {degraded ? null : (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              onClick={() => {
+                void load();
+                void refreshMetrics();
+              }}
+              disabled={loading}
+            >
+              {loading ? P3_COPY.precheckRefreshing : P3_COPY.precheckRefresh}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -234,21 +231,30 @@ export function GatePrecheckPanel({
         <div
           role="status"
           data-precheck-degraded
-          className="grid gap-1 rounded-lg border border-warning/40 bg-warning/5 p-2.5 text-caption"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-warning/40 bg-warning/5 px-2.5 py-2 text-caption"
         >
-          <p className="font-medium text-foreground">{P3_COPY.precheckDegradedTitle}</p>
-          <p className="text-muted-foreground">{status?.reason || report?.reason || P3_COPY.precheckDegradedHint}</p>
-          <p className="text-muted-foreground">{P3_COPY.precheckDegradedHint}</p>
+          <p className="min-w-0">
+            <span className="font-medium text-foreground">{P3_COPY.precheckDegradedTitle}</span>
+            <span className="ml-1.5 text-muted-foreground">{P3_COPY.precheckDegradedHint}</span>
+          </p>
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            disabled={loading}
+            onClick={() => {
+              void load();
+              void refreshMetrics();
+            }}
+          >
+            {loading ? P3_COPY.precheckRefreshing : P3_COPY.precheckRetry}
+          </Button>
         </div>
       ) : null}
 
       {report && status?.available ? (
         <>
-          {report.signoffItems.length === 0 ? (
-            <p className="rounded-lg border bg-muted/30 p-2 text-caption text-muted-foreground">
-              {P3_COPY.precheckSignoffEmpty}
-            </p>
-          ) : (
+          {report.signoffItems.length > 0 ? (
             <section aria-label={P3_COPY.precheckSignoffTitle} className="grid gap-1.5">
               <h5 className="text-caption font-semibold text-foreground">{P3_COPY.precheckSignoffTitle}</h5>
               {report.signoffItems.map((item) => (
@@ -295,7 +301,7 @@ export function GatePrecheckPanel({
                 </div>
               ))}
             </section>
-          )}
+          ) : null}
 
           <p
             role="status"
@@ -345,38 +351,38 @@ export function GatePrecheckPanel({
         </p>
       ) : null}
 
-      <section aria-label={P3_COPY.precheckMetricsTitle} className="grid gap-1 rounded-lg border bg-background p-2.5">
-        <h5 className="text-label font-semibold">{P3_COPY.precheckMetricsTitle}</h5>
-        {metrics && metrics.totalApprovals + metrics.totalReturns > 0 ? (
-          <>
-            <p className="text-caption text-muted-foreground">
-              {P3_COPY.precheckMetricsSummary(
-                metrics.totalApprovals,
-                metrics.totalReturns,
-                percent(metrics.overallReturnRate),
-              )}
-            </p>
-            {categorySummary ? (
-              <p className="text-caption text-muted-foreground">{P3_COPY.precheckCategories(categorySummary)}</p>
-            ) : null}
-            <ul className="grid gap-1 text-caption">
-              {metrics.gates.map((gate) => (
-                <li key={gate.gateId} className="flex flex-wrap gap-2">
-                  <span className="font-medium text-foreground">{gateTitleOf(gate.gateId)}</span>
-                  <span className="text-muted-foreground">{P3_COPY.precheckReturnRate(percent(gate.returnRate))}</span>
-                  {gate.hasDuration ? (
-                    <span className="text-muted-foreground">
-                      {P3_COPY.precheckDuration(gate.averageDurationSeconds)}
-                    </span>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          </>
-        ) : (
-          <p className="text-caption text-muted-foreground">{P3_COPY.precheckMetricsEmpty}</p>
-        )}
-      </section>
+      {hasMetrics && metrics ? (
+        <section aria-label={P3_COPY.precheckMetricsTitle} className="grid gap-1 rounded-lg border bg-background p-2.5">
+          <h5 className="text-label font-semibold">{P3_COPY.precheckMetricsTitle}</h5>
+          <p className="text-caption text-muted-foreground">
+            {P3_COPY.precheckMetricsSummary(
+              metrics.totalApprovals,
+              metrics.totalReturns,
+              percent(metrics.overallReturnRate),
+            )}
+          </p>
+          {categorySummary ? (
+            <p className="text-caption text-muted-foreground">{P3_COPY.precheckCategories(categorySummary)}</p>
+          ) : null}
+          <ul className="grid gap-1 text-caption">
+            {metrics.gates.map((gate) => (
+              <li key={gate.gateId} className="flex flex-wrap gap-2">
+                <span className="font-medium text-foreground">{gateTitleOf(gate.gateId)}</span>
+                <span className="text-muted-foreground">{P3_COPY.precheckReturnRate(percent(gate.returnRate))}</span>
+                {gate.hasDuration ? (
+                  <span className="text-muted-foreground">
+                    {P3_COPY.precheckDuration(gate.averageDurationSeconds)}
+                  </span>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : (
+        <p data-precheck-metrics-empty className="text-caption text-muted-foreground">
+          {P3_COPY.precheckMetricsEmpty}
+        </p>
+      )}
     </section>
   );
 }

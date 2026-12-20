@@ -117,6 +117,7 @@ export const DEV_COPY = {
   nextGateBadge: (title: string) => `下一门禁 ${title}`,
   approvedGatesTitle: "已通过门禁",
   approvedGatesEmpty: "尚未记录门禁。",
+  approvedGatesInline: (gates: string) => (gates ? `已通过：${gates}` : "已通过：无"),
   gateTitleOf: (gateId: string, title: string) => `${gateId} ${title}`,
 
   upgradeTitle: "升级为标准需求",

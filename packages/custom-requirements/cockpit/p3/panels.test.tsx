@@ -166,7 +166,7 @@ describe("P3 panels", () => {
     render(<GatePrecheckPanel issueId="issue-1" gateId="gate_3" requirementType="标准" onApplyDescription={onApplyDescription} />);
     expect(await screen.findByText("PRD 阶段文档已登记")).toBeTruthy();
     expect(screen.queryByText("通过项")).toBeNull();
-    expect(screen.getByText("存在缺项：未签认不放行")).toBeTruthy();
+    expect(screen.getByText("存在缺项，暂不可签认放行")).toBeTruthy();
     expect(screen.getByText("mention://doc/d1")).toBeTruthy();
     fireEvent.change(screen.getByLabelText("PRD 阶段文档已登记"), { target: { value: "已登记 PRD 文档" } });
     fireEvent.click(screen.getByRole("button", { name: "一键澄清并刷新" }));
@@ -185,8 +185,53 @@ describe("P3 panels", () => {
     });
     render(<GatePrecheckPanel issueId="issue-1" gateId="gate_8" requirementType="轻量" />);
     expect(await screen.findByText("AI 预检已降级")).toBeTruthy();
-    expect(screen.getByText("AI 服务暂时不可用")).toBeTruthy();
-    expect(screen.queryByText("预检通过，等待人工签认放行（门禁 handler 仍为成员）")).toBeNull();
+    expect(screen.getByText("暂不可用，可重试")).toBeTruthy();
+    expect(screen.queryByText("预检通过，可签认放行")).toBeNull();
     expect(screen.queryByRole("button", { name: "一键澄清并刷新" })).toBeNull();
+  });
+
+  it("merges a failed precheck request into one concise notice without raw error codes and retries", async () => {
+    mocks.requestGatePrecheck.mockRejectedValueOnce(new Error("API error: 404 Not Found"));
+    render(<GatePrecheckPanel issueId="issue-1" gateId="gate_6" requirementType="标准" />);
+    expect(await screen.findByText("AI 预检已降级")).toBeTruthy();
+    expect(screen.getByText("暂不可用，可重试")).toBeTruthy();
+    expect(screen.queryByText(/API error|404/)).toBeNull();
+    expect(screen.queryAllByText(/请求失败/)).toHaveLength(0);
+    mocks.requestGatePrecheck.mockResolvedValueOnce({
+      status: { available: false, degraded: true, reason: "AI 服务暂时不可用", retryable: true },
+      report: null,
+      clarificationProblems: [],
+      description: "",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "重试预检" }));
+    await waitFor(() => expect(mocks.requestGatePrecheck).toHaveBeenCalledTimes(2));
+  });
+
+  it("compresses empty gate metrics into a single muted line", async () => {
+    mocks.requestGatePrecheck.mockResolvedValue({
+      status: { available: true, degraded: false, reason: "", retryable: false },
+      report: {
+        available: true,
+        degraded: false,
+        reason: "",
+        retryable: false,
+        gateId: "gate_6",
+        gateTitle: "G6 粒度确认",
+        requirementType: "标准",
+        conclusion: "pass",
+        passed: 1,
+        missing: 0,
+        risks: 0,
+        disputed: 0,
+        items: [],
+        signoffItems: [],
+        evidence: [],
+      },
+      clarificationProblems: [],
+      description: "",
+    });
+    render(<GatePrecheckPanel issueId="issue-1" gateId="gate_6" requirementType="标准" />);
+    expect(await screen.findByText("门禁度量：暂无数据")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "门禁度量" })).toBeNull();
   });
 });
