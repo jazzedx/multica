@@ -253,12 +253,18 @@ export function DeliveryBoardView({
   const noProjectRiskTotal = riskCounts?.get(NO_PROJECT_RISK_KEY)?.total ?? 0;
 
   const noProjectTotal = noProjectProgress.data?.total ?? 0;
+  // The 无项目 group is not a project: it has no category, no plan dates and
+  // no title to search, so any focus or filter beyond the full list hides it,
+  // like it hides every project that does not match.
   const showNoProject =
-    noProjectProgress.isLoading ||
-    noProjectProgress.isError ||
-    noProjectTotal > 0 ||
-    noProjectRisks.length > 0 ||
-    noProjectRiskTotal > 0;
+    focus === "rows" &&
+    filters.category === null &&
+    !filters.search.trim() &&
+    (noProjectProgress.isLoading ||
+      noProjectProgress.isError ||
+      noProjectTotal > 0 ||
+      noProjectRisks.length > 0 ||
+      noProjectRiskTotal > 0);
 
   const statusOptions = [
     { value: "rows", label: t(($) => $.delivery.kpi.rows), count: kpis.rows },
@@ -326,13 +332,13 @@ export function DeliveryBoardView({
         </p>
       ) : null}
 
-      {rows.length === 0 ? (
+      {rows.length === 0 && !showNoProject ? (
         <CollectionPageState
           icon={Package}
           title={t(($) => $.delivery.empty)}
           description={t(($) => $.delivery.empty_hint)}
         />
-      ) : visibleRows.length === 0 ? (
+      ) : visibleRows.length === 0 && !showNoProject ? (
         <p className="rounded-xl border bg-card px-4 py-10 text-center text-caption text-muted-foreground">
           {t(($) => $.delivery.empty_filtered)}
         </p>

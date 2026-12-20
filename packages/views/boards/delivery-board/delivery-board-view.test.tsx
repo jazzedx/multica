@@ -26,6 +26,8 @@ const mocks = vi.hoisted(() => ({
   tableProps: [] as Array<Record<string, unknown>>,
   workloadRenders: 0,
   workloadFetches: { days: 0, range: 0 },
+  noProjectTotal: 0,
+  noProjects: false,
 }));
 
 // Each call builds a fresh options object, exactly like the real
@@ -77,7 +79,10 @@ vi.mock("@multica/core/delivery", () => {
       list: (wsId: string) => ["project", wsId, "delivery", "list"],
       risks: (wsId: string, today: string) => ["project", wsId, "delivery", "risks", today],
     },
-    deliveryRowsOptions: () => ({ queryKey: ["project", "ws", "delivery", "list"], queryFn: async () => rows }),
+    deliveryRowsOptions: () => ({
+      queryKey: ["project", "ws", "delivery", "list"],
+      queryFn: async () => (mocks.noProjects ? { items: [], total: 0 } : rows),
+    }),
     deliveryRisksOptions: () => ({
       queryKey: ["project", "ws", "delivery", "risks", "2026-12-18"],
       queryFn: async () => {
@@ -88,7 +93,7 @@ vi.mock("@multica/core/delivery", () => {
     }),
     noProjectDeliveryProgressOptions: () => ({
       queryKey: ["project", "ws", "delivery", "issues", "__no_project__", "progress"],
-      queryFn: async () => ({ total: 0, progress: undefined }),
+      queryFn: async () => ({ total: mocks.noProjectTotal, progress: undefined }),
     }),
   };
 });
@@ -167,6 +172,8 @@ afterEach(() => {
   mocks.workloadRenders = 0;
   mocks.workloadFetches.days = 0;
   mocks.workloadFetches.range = 0;
+  mocks.noProjectTotal = 0;
+  mocks.noProjects = false;
 });
 
 /**
@@ -286,5 +293,35 @@ describe("DeliveryBoardView header sync", () => {
     fireEvent.change(search, { target: { value: "zz" } });
     expect(screen.getByText(/No projects match/)).toBeInTheDocument();
     expect(mocks.workloadRenders).toBe(workloadRenders);
+  });
+});
+
+describe("DeliveryBoardView 无项目 row", () => {
+  function renderBoard() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
+    render(
+      <QueryClientProvider client={client}>
+        <DeliveryBoardView />
+      </QueryClientProvider>,
+    );
+  }
+
+  it("follows the project filters: a search hides it like any project that does not match", async () => {
+    mocks.noProjectTotal = 4;
+    renderBoard();
+    await waitFor(() => expect(mocks.tableProps.at(-1)?.noProject).toMatchObject({ total: 4 }));
+    const search = screen.getByRole("textbox", { name: "Search project, deliverable or next task" });
+    fireEvent.change(search, { target: { value: "交付" } });
+    expect(mocks.tableProps.at(-1)?.noProject).toBeUndefined();
+    fireEvent.change(search, { target: { value: "zz" } });
+    expect(screen.getByText(/No projects match/)).toBeInTheDocument();
+  });
+
+  it("still lists tasks without a project when the workspace has no project", async () => {
+    mocks.noProjectTotal = 2;
+    mocks.noProjects = true;
+    renderBoard();
+    await waitFor(() => expect(mocks.tableProps.at(-1)?.noProject).toMatchObject({ total: 2 }));
+    expect(mocks.tableProps.at(-1)?.rows).toEqual([]);
   });
 });

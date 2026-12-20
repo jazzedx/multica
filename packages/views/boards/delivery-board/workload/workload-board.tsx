@@ -212,8 +212,11 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
             <Button variant="outline" size="sm" onClick={() => void projects.refetch()}>{t(($) => $.retry)} · {t(($) => $.usage_by_project)}</Button>
           ) : (
             <BoardSelect
-              ariaLabel={t(($) => $.usage_by_project)}
-              className="w-52"
+              // Scopes the workload figures only; the project list below keeps
+              // its own filters, so the trigger names what it narrows.
+              label={t(($) => $.wl_project_scope)}
+              ariaLabel={t(($) => $.wl_project_scope_aria)}
+              className="w-60"
               value={projectId ?? ""}
               onChange={(next) => setProjectId(next || null)}
               options={[
