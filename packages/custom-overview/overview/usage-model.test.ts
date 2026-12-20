@@ -8,6 +8,8 @@ import type {
   IssueUsageSummary,
 } from "@multica/core/types";
 import {
+  RESTRICTED_AGENTS_ROW_ID,
+  agentLabel,
   buildProjectUsage,
   dailyTrend,
   emptyFacts,
@@ -197,5 +199,23 @@ describe("usage-model", () => {
     );
     expect(rows.map((r) => r.projectId)).toEqual(["p2", "p1"]);
     expect(rows[1]!.tokens).toBe(0);
+  });
+});
+
+describe("agentLabel", () => {
+  const names = new Map([["a1", "Builder"]]);
+  const labels = { other: "Other agents", unavailable: "Deleted or hidden agent" };
+
+  it("names a listed agent", () => {
+    expect(agentLabel("a1", names, labels)).toBe("Builder");
+  });
+
+  it("labels the server's restricted bucket instead of showing its sentinel", () => {
+    expect(RESTRICTED_AGENTS_ROW_ID).toBe("__restricted_agents__");
+    expect(agentLabel(RESTRICTED_AGENTS_ROW_ID, names, labels)).toBe("Other agents");
+  });
+
+  it("never shows a raw id for an agent the viewer cannot list", () => {
+    expect(agentLabel("5f1e0c7a-0000-4000-8000-000000000000", names, labels)).toBe("Deleted or hidden agent");
   });
 });

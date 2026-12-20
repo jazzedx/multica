@@ -25,7 +25,7 @@ import { OverviewPlot } from "./visual/overview-plot";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
 import { UsagePlot } from "./visual/usage-plot";
-import { foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
+import { agentLabel, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
 
@@ -156,6 +156,10 @@ export function OverviewDashboard({
   const avgSeconds = runCount ? scopedSeconds / runCount : null;
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
+  const agentLabels = {
+    other: t(($) => $.usage_other_agents),
+    unavailable: t(($) => $.usage_deleted_agent),
+  };
   const topAgents = useMemo(
     () => model.agents.filter((item) => item.handoffCount > 0).sort((a,b) => b.handoffCount - a.handoffCount).slice(0, 6),
     [model.agents],
@@ -347,7 +351,7 @@ export function OverviewDashboard({
                 <span className="viz-note">{t(($) => $.dash_token_empty)}</span>
               ) : (
                 usageLeaders.map((row) => {
-                  const name = agentNames.get(row.agentId) ?? row.agentId;
+                  const name = agentLabel(row.agentId, agentNames, agentLabels);
                   const share = totals.tokens > 0 ? Math.round((row.tokens / totals.tokens) * 100) : null;
                   return (
                     <span key={row.agentId} className="viz-model" title={name + " · " + row.tokens.toLocaleString()}>

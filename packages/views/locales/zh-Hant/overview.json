@@ -3,6 +3,8 @@
   "wl_project_scope_aria": "Project scope of the workload figures (does not filter the project list below)",
   "wl_compare_task_both": "兩個區間都有",
   "wl_code_project": "Code volume is counted across the workspace's repositories, so it is hidden while a project is selected.",
+  "usage_other_agents": "Other agents",
+  "usage_deleted_agent": "Deleted or hidden agent",
   "wl_code_truncated": "Every repository answered, but a long history was cut off at the page limit; these figures undercount.",
   "title": "總覽",
   "online_count": "{{online}} / {{total}} 個智慧體線上",

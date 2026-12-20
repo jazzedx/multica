@@ -3,6 +3,8 @@
   "wl_project_scope_aria": "工作量统计的项目范围（不筛选下方的项目列表）",
   "wl_compare_task_both": "两个区间都有",
   "wl_code_project": "代码量按整个工作区的仓库统计，选择项目后不显示。",
+  "usage_other_agents": "其他智能体",
+  "usage_deleted_agent": "已删除或不可见的智能体",
   "wl_code_truncated": "代码仓库均已读取，但有仓库的提交历史过长、超出分页上限被截断，数字偏少。",
   "title": "总览",
   "online_count": "{{online}} / {{total}} 个智能体在线",

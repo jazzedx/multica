@@ -45,6 +45,7 @@ import {
   type PhaseBreakdownRow,
 } from "./phase-model";
 import {
+  agentLabel,
   buildProjectUsage,
   filterUsageTable,
   foldRunsByRole,
@@ -56,6 +57,7 @@ import {
   summarizeUsageRows,
   usageTableModels,
   withRoleModels,
+  type AgentLabels,
   type TokenBreakdown,
   type UsageFacts,
   type UsagePresence,
@@ -80,6 +82,14 @@ const RANGES = [7, 30, 90] as const;
 const MAX_SCOPED_ROWS = 100;
 /** Cross-task comparison is opt-in, so only a bounded sibling fan-out is paid. */
 const STAGE_CROSS_TASK_LIMIT = 6;
+
+/** Labels for agent ids the viewer cannot resolve to a name. */
+function useAgentLabels(): AgentLabels {
+  const { t } = useT("overview");
+  const other = t(($) => $.usage_other_agents);
+  const unavailable = t(($) => $.usage_deleted_agent);
+  return useMemo(() => ({ other, unavailable }), [other, unavailable]);
+}
 
 const STAGE_IDS: StageId[] = ["queue", "dispatch", "context", "execution"];
 
@@ -309,6 +319,7 @@ function AgentTimeCard({
   noData: string;
 }) {
   const { t } = useT("overview");
+  const agentLabels = useAgentLabels();
   const max = Math.max(1, ...rows.map((row) => row.seconds));
   return (
     <Card className="gap-2 shadow-none">
@@ -323,7 +334,7 @@ function AgentTimeCard({
           <div key={row.agentId} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
             <span className="min-w-0 flex-1">
               <span className="block truncate text-body font-medium">
-                {agentNames.get(row.agentId) ?? row.agentId}
+                {agentLabel(row.agentId, agentNames, agentLabels)}
               </span>
               <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                 {t(($) => $.usage_run_count, { count: row.reportedRuns })}
@@ -1024,6 +1035,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   });
 
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
+  const agentLabels = useAgentLabels();
   const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
   const projectName = projects.find((project) => project.id === state.projectId)?.title ?? "";
   const selectedIssue = projectIssues.find((issue) => issue.id === state.issueId) ?? null;
@@ -1120,7 +1132,7 @@ export function UsageBoard({ wsId, agents, squads }: {
         const runs = time?.task_count ?? row.bucketTaskCount;
         return {
           key: row.agentId,
-          label: agentNames.get(row.agentId) ?? row.agentId,
+          label: agentLabel(row.agentId, agentNames, agentLabels),
           models: row.models,
           providers: row.providers,
           runs,
@@ -1176,7 +1188,7 @@ export function UsageBoard({ wsId, agents, squads }: {
         costCoverage: row.costCoverage,
       };
     });
-  }, [agentNames, agentRows, breakdown, projectRuntimeQueries, projectQueries, projects, runTimeQuery.data, t]);
+  }, [agentLabels, agentNames, agentRows, breakdown, projectRuntimeQueries, projectQueries, projects, runTimeQuery.data, t]);
   const issueTotals = sumIssueUsage(issueUsageQuery.data);
   const issueCoverage = issueUsageQuery.data
     ? t(($) => $.usage_coverage, {
@@ -1317,11 +1329,11 @@ export function UsageBoard({ wsId, agents, squads }: {
                   ) : roles.map((role) => (
                     <div key={role.agentId} className="flex flex-wrap items-center gap-3 px-3 py-3">
                       <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-label font-semibold">
-                        {(agentNames.get(role.agentId) ?? role.agentId).slice(0, 1).toUpperCase()}
+                        {agentLabel(role.agentId, agentNames, agentLabels).slice(0, 1).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-body font-medium">
-                          {agentNames.get(role.agentId) ?? role.agentId}
+                          {agentLabel(role.agentId, agentNames, agentLabels)}
                         </span>
                         <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                           {t(($) => $.usage_run_count, { count: role.runCount })}
@@ -1404,7 +1416,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                       )}>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-body font-medium">
-                            {agentNames.get(task.agent_id) ?? task.agent_id}
+                            {agentLabel(task.agent_id, agentNames, agentLabels)}
                           </span>
                           <span className="mt-0.5 block truncate text-caption text-muted-foreground">
                             {task.status} · {task.id.slice(0, 8)}
@@ -1510,7 +1522,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                   title={t(($) => $.usage_by_agent)}
                   rows={agentRows.map((row) => ({
                     key: row.agentId,
-                    label: agentNames.get(row.agentId) ?? row.agentId,
+                    label: agentLabel(row.agentId, agentNames, agentLabels),
                     detail: t(($) => $.usage_run_count, { count: row.bucketTaskCount }),
                     tokens: row.tokens,
                   }))}

@@ -148,6 +148,32 @@ export function summarizeUsageRows(rows: readonly PricedUsageRow[]): UsageFacts 
   return facts;
 }
 
+/**
+ * Agent id the server uses for the bucket of agents it will not name to this
+ * viewer (private agents, hidden system carriers). Mirrors
+ * `restrictedAgentsRowID` in server/internal/handler/dashboard.go; the two
+ * strings must stay in sync.
+ */
+export const RESTRICTED_AGENTS_ROW_ID = "__restricted_agents__";
+
+export interface AgentLabels {
+  /** The server's bucket of agents it will not name. */
+  other: string;
+  /** An id that matches no listed agent: deleted, or not visible to the viewer. */
+  unavailable: string;
+}
+
+/** Display name for an agent id; never the raw id. */
+export function agentLabel(
+  id: string,
+  names: ReadonlyMap<string, string>,
+  labels: AgentLabels,
+): string {
+  const name = names.get(id);
+  if (name) return name;
+  return id === RESTRICTED_AGENTS_ROW_ID ? labels.other : labels.unavailable;
+}
+
 export interface AgentUsageRow extends UsageFacts {
   agentId: string;
 }
