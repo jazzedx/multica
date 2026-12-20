@@ -8,6 +8,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
 } from "react";
 import type { QueryClient } from "@tanstack/react-query";
@@ -66,6 +67,8 @@ import {
 import { matchesPinyin } from "./pinyin-match";
 import {
   createSuggestionPopupRender,
+  usePointerHoverGuard,
+  useScopedSelectionKey,
 } from "./suggestion-popup";
 import {
   isPickerAcceptKey,
@@ -631,19 +634,23 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
     );
     const [activeTab, setActiveTab] = useState<MentionFilterTab>("all");
     const [tabsAvailable, setTabsAvailable] = useState(false);
-    // Selection is tracked by item identity, NOT by a positional index. The
-    // list is re-bucketed by groupItems() and grows asynchronously (server
-    // search results), so a slot index is not a stable target — the row under
-    // index N changes as the list reorders. selectedKey pins the highlight to
-    // a specific item; the numeric index is derived from it against the SAME
-    // order the popup renders (orderedItems). null means "no explicit pick yet"
-    // → the first rendered row is highlighted by default.
-    const [selectedKey, setSelectedKey] = useState<string | null>(null);
     const [serverItems, setServerItems] = useState<MentionItem[]>([]);
     const [isSearching, setIsSearching] = useState(false);
     const [searchedQuery, setSearchedQuery] = useState("");
     const itemRefs = useRef<(HTMLButtonElement | null)[]>([]);
     const normalizedQuery = query.trim();
+    const handleRowMouseMove = usePointerHoverGuard();
+    // Selection is tracked by item identity, NOT by a positional index. The
+    // list is re-bucketed by groupItems() and grows asynchronously (server
+    // search results), so a slot index is not a stable target — the row under
+    // index N changes as the list reorders. selectedKey pins the highlight to
+    // a specific item within the current (tab, raw query) scope and resets to
+    // null whenever the query (including trailing spaces that alter sync
+    // actor filtering) or tab changes so an earlier query's pick can never
+    // stick or resurface when async results land (MUL-3607, MUL-11660).
+    const [selectedKey, setSelectedKey] = useScopedSelectionKey(
+      `${activeTab}\n${query}`,
+    );
 
     useEffect(() => {
       const q = normalizedQuery;
@@ -851,7 +858,6 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
               ? (current + 1) % tabs.length
               : (current + tabs.length - 1) % tabs.length;
           setActiveTab(tabs[next]!);
-          setSelectedKey(null);
           return true;
         }
         // Arrow keys plus the Ctrl+N/J/P/K aliases the command bar accepts —
@@ -995,8 +1001,10 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
             }
             showAgentBadge={group.label !== "Agents"}
             selected={idx === selectedIndex}
-            onHover={() => {
-              if (!item.disabledReason) setSelectedKey(mentionItemKey(item));
+            onHover={(event) => {
+              handleRowMouseMove(event, () => {
+                if (!item.disabledReason) setSelectedKey(mentionItemKey(item));
+              });
             }}
             onSelect={() => selectItem(item)}
             buttonRef={(el) => { itemRefs.current[idx] = el; }}
@@ -1061,7 +1069,7 @@ function MentionRow({
   statusIcon?: string | null;
   showAgentBadge?: boolean;
   selected: boolean;
-  onHover: () => void;
+  onHover: (event: ReactMouseEvent<HTMLButtonElement>) => void;
   onSelect: () => void;
   buttonRef: (el: HTMLButtonElement | null) => void;
 }) {
@@ -1081,7 +1089,7 @@ function MentionRow({
           selected ? "bg-accent" : "hover:bg-accent/50"
         } ${isClosed ? "opacity-60" : ""}`}
         onMouseDown={(e) => e.preventDefault()}
-        onMouseEnter={onHover}
+        onMouseMove={onHover}
         onClick={onSelect}
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center">
@@ -1124,7 +1132,7 @@ function MentionRow({
           selected ? "bg-accent" : "hover:bg-accent/50"
         }`}
         onMouseDown={(e) => e.preventDefault()}
-        onMouseEnter={onHover}
+        onMouseMove={onHover}
         onClick={onSelect}
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center">
@@ -1156,7 +1164,7 @@ function MentionRow({
           selected ? "bg-accent" : "hover:bg-accent/50"
         }`}
         onMouseDown={(e) => e.preventDefault()}
-        onMouseEnter={onHover}
+        onMouseMove={onHover}
         onClick={onSelect}
       >
         <span className="flex h-7 w-7 shrink-0 items-center justify-center">
@@ -1185,7 +1193,7 @@ function MentionRow({
         selected ? "bg-accent" : disabledMessage ? "" : "hover:bg-accent/50"
       } ${disabledMessage ? "cursor-not-allowed opacity-50" : ""}`}
       onMouseDown={(e) => e.preventDefault()}
-      onMouseEnter={onHover}
+      onMouseMove={onHover}
       onClick={onSelect}
     >
       <ActorAvatar
