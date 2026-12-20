@@ -500,32 +500,19 @@ func (e Endpoint) writeDirectDraftsIntent(w http.ResponseWriter, ctx context.Con
 }
 
 // replyOutdatedAssistant handles a request whose assistant runtime predates
-// workbench assistant support. Draft extraction can still run through the
-// server-side model; every other intent gets an explicit outdated reason
-// immediately instead of a queued task the old daemon would misread as an
-// issue run.
+// workbench assistant support. Every workbench intent is served through the
+// server-side model with the same fixed prompts and validation as the agent
+// queue path, so an old daemon stops working before it misreads the task
+// instead of leaving the assistant unavailable. Without a configured model
+// the caller still gets the explicit outdated reason.
 func (e Endpoint) replyOutdatedAssistant(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	directDrafts := request.Intent == IntentExtractDrafts
-	if request.Intent == IntentAuto {
-		steps, ok := ruleIntentSteps(request.Message)
-		directDrafts = ok && len(steps) == 1 && steps[0].Intent == IntentExtractDrafts
-	}
-	if !directDrafts || e.Model == nil || !e.Model.Enabled() {
+	if e.Model == nil || !e.Model.Enabled() {
 		writeJSON(w, http.StatusOK, unavailableReplyFor(ReasonAssistantRuntimeOutdated))
-		return
-	}
-	workspaceID := util.UUIDToString(actor.WorkspaceID)
-	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
 	defer cancel()
-	prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, request.project, request.materialIDs)
-	if err != nil {
-		writeProjectLookupError(w, err, "failed to read the project knowledge base")
-		return
-	}
-	e.writeDirectDraftsIntent(w, ctx, prep)
+	e.serveOutdatedFallback(w, r.WithContext(ctx), request, actor)
 }
 
 func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
