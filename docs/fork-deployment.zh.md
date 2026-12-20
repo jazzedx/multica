@@ -1,7 +1,8 @@
 # 私有部署的开关
 
 二开只在企业内部以网页端运行。上游面向公开产品的入口不是删掉，而是关掉：代码和上游一致，
-关与不关由下面两处决定。升级上游版本时，这些入口背后的代码不会产生冲突。
+关与不关由下面两处决定。合并上游版本时，这些入口背后的代码不会产生冲突。
+合并的步骤和每种裁剪靠什么守住，见 [合并上游版本](upstream-merge.zh.md)。
 
 ## 网页端：`apps/web/platform/deployment.ts`
 
@@ -34,9 +35,15 @@
   - `/api/cloud-billing`、`/api/cloud-subscriptions`、`/api/webhooks/stripe`、
     `/api/contact-sales` 及其下的路由。
 
+  `deployment_routes_fork_test.go` 遍历真实的路由表：安装、绑定、回调类路由里出现的渠道或厂商，
+  除了白名单（飞书等）都必须关掉；路径里带计费、销售、推广字样的路由要么关掉，要么写明理由放行；
+  关闭清单里的每一项都要还能匹配到路由，上游改名会被发现。
+
 ## 上游自带开关、二开不用改的
 
-- 计费界面由功能开关 `billing_workspace_subscriptions` 控制，默认关闭。
+- 计费界面由功能开关 `billing_workspace_subscriptions` 控制，插件目录由 `plugins_v1` 控制，
+  Composio 应用由 `composio_mcp_apps` 控制，都默认关闭。上游一旦改成默认开启或去掉开关，
+  `server/internal/featureflags/keys_fork_test.go` 会失败或编译不过。
 - 前端埋点在服务端不返回 PostHog 密钥时不初始化；Google Analytics 只有设置了
   `GOOGLE_ANALYTICS_ID` 才加载。
 
@@ -44,6 +51,8 @@
 
 - 营销页（`apps/web/app/(landing)`、`apps/web/features/landing`）：带上游品牌和对外内容。
 - 商业许可证目录 `server/ee`、`packages/ee`。
+
+完整清单和理由在 `scripts/vertex/trims.json`，`pnpm test:scripts` 检查它们没有回来。
 
 ## 分离服务器看板和任务的 SSH 授权
 

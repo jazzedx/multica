@@ -1,0 +1,97 @@
+# 合并上游版本
+
+二开跟随上游发布合并。本文是合并时的操作手册：先说定下来的做法，再列每次合并的步骤，
+最后对照每一项裁剪靠什么守住。裁剪清单本身在 `scripts/vertex/trims.json`，每一项都写了理由。
+
+## 定下来的做法
+
+- 上游版本用 `git merge` 合入，不变基、不改写二开的历史。历史问题用新提交修。
+- 营销页继续删除，商业许可证目录 `packages/ee`、`server/ee` 必须整目录删除。
+- 桌面端、移动端保留源码、移出构建，两个目录与上游逐字一致，见 [桌面端和移动端目录的去留](fork-desktop-mobile-decision.zh.md)。
+- 上游的入口按"关入口、留代码"处理，开关集中在两处，见 [私有部署的开关](fork-deployment.zh.md)。
+- 上游新增的迁移在合并时顺延改号，排到二开已用编号之后。
+
+## 每次合并的步骤
+
+1. 取上游：`git fetch upstream --tags`。
+2. 预检（只读，不改任何分支、暂存区和工作区）：
+
+   ```bash
+   scripts/vertex/upstream-merge.sh precheck upstream/main   # 或某个版本标签，例如 v0.18.0
+   ```
+
+   输出包括：
+   - 冲突按类别分组：
+     - `TRIM`：落在裁剪清单里的路径，或者合并结果里出现了禁止的引用（例如 `server/sqlc.yaml` 的 ee 段）；
+     - `GENERATED`：锁文件和 sqlc 生成代码；
+     - `MIGRATION`：迁移文件和迁移登记；
+     - `DOC-LOCALE`：文档和多语言文案；
+     - `FEATURE`：其余真正要看代码的冲突。
+   - 不报冲突、但会被加回来的裁剪路径。只处理冲突列表的话，这些文件会悄悄进来。
+   - 合并结果里的禁止引用。
+   - 上游新增的迁移里，编号已被二开占用的那些。
+   - 二开在"必须与上游一致"的目录里的改动。
+3. 在工作分支上合并：`git merge <ref>`。有冲突就停在合并状态，不要急着提交。
+4. 合并后处理：
+
+   ```bash
+   scripts/vertex/upstream-merge.sh post
+   ```
+
+   它会 `git rm` 掉所有裁剪路径（顺带解决它们的修改/删除冲突），按类别列出剩下的冲突，
+   检查桌面端、移动端目录是否仍与上游一致，最后跑裁剪守卫。它不会提交。
+   退出码 1 表示还有事要做，输出里列着。
+5. 按类别解决剩下的冲突：
+   - `TRIM`：删掉禁止的引用，例如 `server/sqlc.yaml` 里整段 `ee/` 配置。
+   - `GENERATED`：任取一边，先解决源文件（`server/pkg/db/queries/*.sql`、各 `package.json`），再重新生成：
+     `make sqlc`、`pnpm install --lockfile-only`，改过 `reserved_slugs.json` 时还要 `pnpm generate:reserved-slugs`。
+   - `MIGRATION`：给预检列出的撞号迁移改号，同步改迁移登记和引用这些文件名的测试。
+   - `DOC-LOCALE`：先取上游的措辞，再只在中英文里补回二开的改动。
+   - `FEATURE`：逐个看代码。动手前先查 `git log upstream/main -- <路径>`，上游已经做了同一件事的，用上游的实现。
+6. 再跑一次 `scripts/vertex/upstream-merge.sh post`，退出码为 0 后提交合并。
+7. 验证：
+   - `pnpm test:scripts`（含裁剪守卫）；
+   - `cd server && go build ./... && go test ./cmd/server -run 'TestDeployment|TestRouteFamily|TestCloseDeploymentRoutes' && go test ./internal/featureflags`
+     （`cmd/server` 的测试需要数据库，用临时库，不要指向在用的实例）；
+   - `cd server && go test ./internal/migrations ./cmd/migrate`；
+   - `pnpm --filter @multica/views exec vitest run feature-map`；
+   - 前端的类型检查、lint 和测试。
+
+## 每项裁剪靠什么守住
+
+| 功能 | 做法 | 界面上的关口 | 服务端的关口 | 守住它的测试 |
+| --- | --- | --- | --- | --- |
+| 商业许可代码（`packages/ee`、`server/ee`） | 整目录删除 | 无 | 不编译进服务端 | `scripts/vertex/trims.test.mjs`（路径和引用） |
+| 营销页 | 删除源码，旧地址重定向 | `apps/web/proxy.ts` 与 `apps/web/lib/hidden-landing.ts` | 无 | `apps/web/lib/hidden-landing.test.ts`、`scripts/vertex/trims.test.mjs` |
+| 桌面端、移动端 | 保留源码，移出工作区 | `deployment.ts` 的 `desktopApp: false` | 无 | `upstream-merge.sh post` 检查目录与上游一致 |
+| 飞书以外的消息渠道 | 关入口 | `deployment.ts` 的 `channels`（白名单） | `deployment.go` 按路径段关闭 | `deployment_routes_fork_test.go`、`settings-navigation.deployment.test.ts` |
+| 厂商托管的运行时（Qoder） | 关入口 | `deployment.ts` 的 `hostedRuntimes` | `deployment.go` 关闭 `qoder` 路径段 | `deployment_routes_fork_test.go`（清单仍能匹配到路由） |
+| 托管版计费、销售表单 | 关入口加功能开关 | `billing_workspace_subscriptions` 开关 | `deployment.go` 按路径前缀关闭 | `deployment_routes_fork_test.go`、`keys_fork_test.go` |
+| 插件目录、Composio 应用 | 上游开关默认关闭 | `plugins_v1`、`composio_mcp_apps` 开关 | 处理函数检查同一开关 | `server/internal/featureflags/keys_fork_test.go` |
+| 更新日志、Discord、GitHub 标星 | 关入口 | `deployment.ts` 的 `marketing` | `deployment.go` 关闭 `star-prompt`、`github-star` | `help-launcher.deployment.test.tsx`、`deployment_routes_fork_test.go` |
+| 遥测和产品分析 | 环境变量默认值 | 无 | `deployment.go` 的默认值 | `deployment_test.go` |
+| 功能目录（名称与用途的唯一来源） | 二开自有的登记表 | 侧栏、命令面板、功能地图读它 | 无 | `packages/views/feature-map/registry-coverage.test.ts`（设置页标签和工作区页面都要登记） |
+
+`trims.json` 的 `idleUpstreamFiles` 列着营销页删除后留下、但属于上游的文件（`landing.css`、`sitemap.ts` 等）。
+它们闲置是有意的：删掉只会多出修改/删除冲突，不要当成二开残留去清理。
+
+已知的空档：服务端无法从路由形状认出一个新的厂商托管运行时，只能在预检列出的 `FEATURE`
+冲突和上游的更新说明里留意；`/api/site/star` 这类营销页的接口仍对外提供，原因写在测试的放行清单里。
+
+## 待决事项
+
+下面几项是这次评估建议、但还没有定的，先记在这里，不在合并时顺手改：
+
+- **二开迁移改用独立编号段**：不再给上游迁移改号，二开的新迁移放到上游碰不到的编号段（例如 5000 以上），
+  迁移按数字前缀排序。现在的做法每次要改名几十到上百个文件，编号也快越过 1000，届时按文件名排序会乱。
+- **营销页恢复源码还是继续删除**：恢复后靠现有的重定向关掉，合并时不再有修改/删除冲突，
+  代价是仓库里带着上游品牌的对外内容。
+- **二开 CI 放进自己的工作流文件**：上游的工作流恢复原样，二开的检查（含裁剪守卫）放进单独的文件，
+  只在 `vertex-dev` 触发，合并时 `.github` 基本不再冲突。
+- **二开文档和文案放进自己的文件和命名空间**：二开的说明写进二开自己的文档页，多语言文档只改中英文；
+  二开功能的界面文案放进二开自己的命名空间，减少每次合并按语言数放大的冲突。
+- **外部文档同步（externalwiki、kbsync）彻底下线**：界面和处理函数已经删除，剩下的代码、中转协议分支和
+  `doc_sync_*` 表要么删掉，要么写明保留到哪个版本。
+- 其余较小的几项：已关闭渠道和计费的回调页仍能按地址打开（会报错，不会泄露）、移动端补丁的全局放行、
+  二开的功能开关写在上游的 `keys.go` 里、二开表的工作区清理语句追加在上游的 `workspace_delete.sql` 里、
+  `/api/site/star` 是否关闭。
