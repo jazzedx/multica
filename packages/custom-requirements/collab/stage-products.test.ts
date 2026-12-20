@@ -112,7 +112,7 @@ describe("stage products", () => {
     const products = productsOfStage(build(), "analysis");
     expect(products.find((product) => product.id === "analysis:package")).toMatchObject({
       kind: "analysis",
-      title: "需求分析包",
+      title: "需求分析结果",
       meta: "已确认",
       source: "analysis",
       analysis: PKG,

@@ -10,6 +10,13 @@ import { stripAnalysisPackages } from "./mika-analysis";
 
 export type MikaChatRole = "user" | "assistant";
 
+/** The collapsed summary of an auto-generated analysis request. */
+export interface MikaAutoPrompt {
+  title: string;
+  summary: string;
+  fullText: string;
+}
+
 /** One row the chat renders; `analysis` blocks are shown as the package card. */
 export interface MikaChatItem {
   id: string;
@@ -17,6 +24,41 @@ export interface MikaChatItem {
   text: string;
   /** `HH:mm` trimmed from the server timestamp, or null when absent. */
   at: string | null;
+  /** Present when the user message is the auto-generated analysis request. */
+  autoPrompt?: MikaAutoPrompt;
+}
+
+const AUTO_PROMPT_HEAD = /^请分析需求\s+(\S+?)\s*「(.+?)」/;
+const AUTO_PROMPT_BODY = /(?:^|\n)##\s*需求正文\s*\n([\s\S]*?)(?=\n##\s|$)/;
+const AUTO_PROMPT_STAGES = /(?:^|\n)##\s*固定流程阶段/;
+const AUTO_PROMPT_SUMMARY_LIMIT = 60;
+
+/**
+ * The automatic analysis request (`buildAnalysisRequest`) carries the whole
+ * requirement body and prompt scaffolding. It is still stored as a real user
+ * chat message; here it is folded into a title + one-line summary + full text.
+ * Ordinary user messages return null and keep rendering as a plain bubble.
+ */
+export function summarizeAutoPrompt(text: string): MikaAutoPrompt | null {
+  const normalized = text.replace(/\r\n/g, "\n").trim();
+  if (!normalized.startsWith("请分析需求")) return null;
+  const head = AUTO_PROMPT_HEAD.exec(normalized);
+  if (!head) return null;
+  const hasBody = AUTO_PROMPT_BODY.test(normalized);
+  const hasStages = AUTO_PROMPT_STAGES.test(normalized);
+  if (!hasBody && !hasStages) return null;
+  const bodyMatch = AUTO_PROMPT_BODY.exec(normalized);
+  const body = (bodyMatch?.[1] ?? "").replace(/\s+/g, " ").trim();
+  const excerpt = body
+    ? body.length > AUTO_PROMPT_SUMMARY_LIMIT
+      ? `${body.slice(0, AUTO_PROMPT_SUMMARY_LIMIT)}…`
+      : body
+    : COLLAB_COPY.mika.autoPrompt.emptyBody;
+  return {
+    title: COLLAB_COPY.mika.autoPrompt.title(head[1]!, head[2]!),
+    summary: `${COLLAB_COPY.mika.autoPrompt.bodyPrefix}${excerpt}`,
+    fullText: normalized,
+  };
 }
 
 export interface CollabStorage {
@@ -92,11 +134,13 @@ export function toMikaChatItem(message: ChatMessage): MikaChatItem | null {
     // explicitly reported a no-response turn.
     if (!content.trim()) return null;
   }
+  const autoPrompt = message.role === "user" ? summarizeAutoPrompt(content) : null;
   return {
     id: message.id,
     role: message.role,
     text,
     at: clockOf(message.created_at),
+    ...(autoPrompt ? { autoPrompt } : {}),
   };
 }
 
