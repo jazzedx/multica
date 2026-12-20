@@ -56,8 +56,9 @@ export const KNOWLEDGE_DRAFTS_ENDPOINT = "/api/workbench/knowledge-drafts";
 export const KNOWLEDGE_ENTRIES_ENDPOINT = "/api/workbench/knowledge-entries";
 
 /**
- * Extracts plain text from an Office document attachment (.docx/.xlsx/.pptx)
- * on the server so delivered materials can fill 可检索文本 automatically.
+ * Extracts plain text from a server-parsed document attachment
+ * (.docx/.xlsx/.pptx/.pdf) so delivered materials can fill 可检索文本
+ * automatically.
  */
 export async function fetchAttachmentExtractedText(
   attachmentId: string,

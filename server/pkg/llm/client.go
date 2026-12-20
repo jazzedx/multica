@@ -50,7 +50,11 @@
 //     chain, the selected stage's four blocks, artifact titles, recent
 //     requirement comments, the newest workbench-chat comments, the names of
 //     the agents, squads and people involved and the question text. Document
-//     bodies and attachment contents are never included.
+//     bodies and attachment contents are never included for assistant
+//     questions; material knowledge-draft extraction may forward the original
+//     PDF/image attachment (up to 10 MiB, 100 PDF pages, 4 files) when the
+//     material has no locally extracted text layer, and returns a structured
+//     unavailable reason when the channel or model does not accept it.
 //
 // Request shape beyond the prompts is deployment-controlled and lives in
 // Config: MaxRetries (transport budget) and DisableThinking, which appends
@@ -89,9 +93,11 @@ package llm
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
+	"path"
 	"strings"
 	"time"
 
@@ -118,6 +124,19 @@ const defaultRequestTimeout = 60 * time.Second
 // title generation keeps the original title) so a misconfigured self-hosted
 // deployment never dials OpenAI with no key.
 var ErrNotConfigured = errors.New("llm: no API key or base URL configured")
+
+// ErrUnsupportedAttachment means the attachment type is not accepted by this
+// layer or was rejected by the configured model channel. Callers surface an
+// explicit unavailable reason instead of treating it as an empty extraction.
+var ErrUnsupportedAttachment = errors.New("llm: attachment input not supported by model channel")
+
+// FileAttachment is one original attachment sent alongside a JSON generation
+// prompt. The workbench package aliases this type for its model seam.
+type FileAttachment struct {
+	Name        string
+	ContentType string
+	Data        []byte
+}
 
 // Config holds the tunables for the LLM layer. All fields are optional; an
 // empty Config yields a disabled client (see Client.Enabled).
@@ -449,7 +468,47 @@ func (c *Client) GenerateJSON(ctx context.Context, model, systemPrompt, userProm
 		messages = append(messages, openai.SystemMessage(systemPrompt))
 	}
 	messages = append(messages, openai.UserMessage(userPrompt))
+	return c.generateJSONMessages(ctx, model, messages, temperature, maxCompletionTokens)
+}
 
+// GenerateJSONWithAttachments is GenerateJSON's file-aware sibling. PDFs and
+// images ride as OpenAI content parts (file / image_url) so a material without
+// a locally extracted text layer can still be read by a capable model channel.
+// Unsupported types or a channel rejection return ErrUnsupportedAttachment.
+func (c *Client) GenerateJSONWithAttachments(ctx context.Context, model, systemPrompt, userPrompt string, attachments []FileAttachment, temperature float64, maxCompletionTokens int64) (string, error) {
+	if !c.Enabled() {
+		return "", ErrNotConfigured
+	}
+	if len(attachments) == 0 {
+		return c.GenerateJSON(ctx, model, systemPrompt, userPrompt, temperature, maxCompletionTokens)
+	}
+
+	parts := make([]openai.ChatCompletionContentPartUnionParam, 0, len(attachments)+1)
+	parts = append(parts, openai.TextContentPart(userPrompt))
+	for _, attachment := range attachments {
+		part, ok := attachmentContentPart(attachment)
+		if !ok {
+			return "", ErrUnsupportedAttachment
+		}
+		parts = append(parts, part)
+	}
+	messages := make([]openai.ChatCompletionMessageParamUnion, 0, 2)
+	if strings.TrimSpace(systemPrompt) != "" {
+		messages = append(messages, openai.SystemMessage(systemPrompt))
+	}
+	messages = append(messages, openai.UserMessage(parts))
+
+	raw, err := c.generateJSONMessages(ctx, model, messages, temperature, maxCompletionTokens)
+	if err != nil {
+		if isUnsupportedAttachmentError(err) {
+			return "", fmt.Errorf("%w: %v", ErrUnsupportedAttachment, err)
+		}
+		return "", err
+	}
+	return raw, nil
+}
+
+func (c *Client) generateJSONMessages(ctx context.Context, model string, messages []openai.ChatCompletionMessageParamUnion, temperature float64, maxCompletionTokens int64) (string, error) {
 	params := openai.ChatCompletionNewParams{
 		Messages: messages,
 		Model:    shared.ChatModel(strings.TrimSpace(model)),
@@ -531,6 +590,71 @@ func (c *Client) GenerateJSON(ctx context.Context, model, systemPrompt, userProm
 		return "", errors.New("llm: upstream returned empty JSON content")
 	}
 	return choice.Message.Content, nil
+}
+
+func attachmentContentPart(attachment FileAttachment) (openai.ChatCompletionContentPartUnionParam, bool) {
+	mime := attachmentMIME(attachment.Name, attachment.ContentType)
+	if mime == "" || len(attachment.Data) == 0 {
+		return openai.ChatCompletionContentPartUnionParam{}, false
+	}
+	dataURL := "data:" + mime + ";base64," + base64.StdEncoding.EncodeToString(attachment.Data)
+	switch {
+	case mime == "application/pdf":
+		name := strings.TrimSpace(attachment.Name)
+		if name == "" {
+			name = "attachment.pdf"
+		}
+		return openai.FileContentPart(openai.ChatCompletionContentPartFileFileParam{
+			FileData: param.NewOpt(dataURL),
+			Filename: param.NewOpt(name),
+		}), true
+	case strings.HasPrefix(mime, "image/"):
+		return openai.ImageContentPart(openai.ChatCompletionContentPartImageImageURLParam{URL: dataURL}), true
+	default:
+		return openai.ChatCompletionContentPartUnionParam{}, false
+	}
+}
+
+func attachmentMIME(name, contentType string) string {
+	normalized := strings.ReplaceAll(strings.TrimSpace(name), `\`, "/")
+	switch strings.ToLower(path.Ext(normalized)) {
+	case ".pdf":
+		return "application/pdf"
+	case ".png":
+		return "image/png"
+	case ".jpg", ".jpeg":
+		return "image/jpeg"
+	case ".webp":
+		return "image/webp"
+	case ".gif":
+		return "image/gif"
+	}
+	mime := strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
+	switch mime {
+	case "application/pdf", "image/png", "image/jpeg", "image/webp", "image/gif":
+		return mime
+	}
+	return ""
+}
+
+func isUnsupportedAttachmentError(err error) bool {
+	if errors.Is(err, ErrUnsupportedAttachment) {
+		return true
+	}
+	var apiErr *openai.Error
+	if !errors.As(err, &apiErr) {
+		return false
+	}
+	if apiErr.StatusCode != http.StatusBadRequest && apiErr.StatusCode != http.StatusUnsupportedMediaType && apiErr.StatusCode != http.StatusUnprocessableEntity {
+		return false
+	}
+	message := strings.ToLower(apiErr.Message + " " + apiErr.Code + " " + apiErr.Param)
+	for _, token := range []string{"file", "attachment", "pdf", "image", "content part", "content_part", "multimodal", "vision"} {
+		if strings.Contains(message, token) {
+			return true
+		}
+	}
+	return false
 }
 
 func isUnsupportedParameter(err error, parameter string) bool {

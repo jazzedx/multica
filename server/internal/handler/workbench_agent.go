@@ -57,8 +57,10 @@ func (h *Handler) workbenchRunner() workbench.AgentRunner {
 
 func (h *Handler) workbenchEndpoint() workbench.Endpoint {
 	return workbench.Endpoint{
-		Store:  h.Queries,
-		Runner: h.workbenchRunner(),
+		Store:       h.Queries,
+		Runner:      h.workbenchRunner(),
+		Model:       h.LLM,
+		Attachments: workbenchAttachmentLoader{h: h},
 		ProjectGuard: func(w http.ResponseWriter, r *http.Request, workspaceID string, projectID pgtype.UUID) bool {
 			return h.requireProjectVisible(w, r, workspaceID, projectID, http.StatusNotFound, "project not found")
 		},

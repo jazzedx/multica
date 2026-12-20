@@ -77,6 +77,11 @@ const (
 	reasonAgentCancelled        = ReasonAgentCancelled
 	reasonUpstreamFailed        = ReasonUpstreamFailed
 	reasonBadModelOutput        = ReasonBadModelOutput
+
+	reasonModelUnconfigured     = "服务端未配置模型，助手不可用"
+	reasonAttachmentUnsupported = "当前模型渠道不支持直接解析该附件，请补录正文后重试"
+	reasonAttachmentTooLarge    = "附件超出直接解析上限（单份不超过 10 MB、PDF 不超过 100 页或附件过多），请拆分或补录正文后重试"
+	reasonAttachmentUnreadable  = "素材附件无法读取或解析失败，请重新上传或补录正文后重试"
 )
 
 // HandlerRef names a handler a workflow column or squad roster points at:
@@ -102,6 +107,12 @@ type Endpoint struct {
 	// Runner submits, polls and cancels the workspace assistant agent's runs.
 	// Nil leaves the assistant unavailable rather than panicking.
 	Runner AgentRunner
+	// Model optionally serves the attachment fallback for materials without
+	// locally extracted text; nil keeps those materials unavailable.
+	Model Model
+	// Attachments reads original attachment bytes for materials that have no
+	// locally extracted searchable text. Nil keeps the text-only path.
+	Attachments AttachmentLoader
 	// Timeout bounds one assistant run; zero uses defaultReplyTimeout.
 	Timeout time.Duration
 	// ProjectGuard optionally checks the project's visibility for

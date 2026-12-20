@@ -15,6 +15,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
 // draftSystemPrompt is fixed server-side. A caller can only name the project
@@ -99,6 +100,29 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 
+	// An endpoint built without an agent runner (the direct-model shape used
+	// by attachment extraction tests and lightweight deployments) serves both
+	// text and attachment materials through the injected model.
+	if e.Runner == nil {
+		ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+		defer cancel()
+		workspaceID := util.UUIDToString(actor.WorkspaceID)
+		if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
+			return
+		}
+		outcome, err := e.extractDraftsDirect(ctx, actor, request)
+		if err != nil {
+			writeProjectLookupError(w, err, "failed to read the project knowledge base")
+			return
+		}
+		if !outcome.available {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
+			return
+		}
+		writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: outcome.entries})
+		return
+	}
+
 	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts}, request.AgentID)
 	if unavailable != nil {
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
@@ -113,34 +137,51 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	prep, err := prepareDrafts(ctx, e.Store, actor.WorkspaceID, request.project, request.materialIDs)
+	prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, request.project, request.materialIDs)
 	if err != nil {
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
+	if prep.needsDirectModel() {
+		if e.Model == nil || !e.Model.Enabled() {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+			return
+		}
+		outcome, err := e.extractDraftsFromPrep(ctx, prep)
+		if err != nil {
+			writeProjectLookupError(w, err, "failed to read the project knowledge base")
+			return
+		}
+		if !outcome.available {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
+			return
+		}
+		writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: outcome.entries})
+		return
+	}
 	e.submitPrepared(w, r, actor, agents, submission{
 		Mode: ModeDraftsEndpoint,
-		Plans: []stepPlan{{
-			Step:         StepDrafts,
-			Kind:         KindKnowledgeDrafts,
-			ProjectID:    util.UUIDToString(request.project),
-			MaterialIDs:  request.materialIDs,
-			SystemPrompt: draftSystemPrompt,
-			UserPrompt:   prep.prompt(),
-			Immediate:    immediateForDrafts(prep),
-		}},
+		Plans: []stepPlan{draftPlanFromPrep(util.UUIDToString(request.project), "", request.materialIDs, prep)},
 	})
 }
 
 // draftPrep is the read-only knowledge-base projection one draft extraction
 // sees, kept so the same material scope also validates the agent's output.
 type draftPrep struct {
-	projectTitle   string
-	usable         []knowledgebase.MaterialDoc
-	existing       []knowledgebase.KnowledgeEntry
-	existingByID   map[string]string
-	allowed        map[string]string
-	fallbackSource string
+	projectTitle     string
+	usable           []knowledgebase.MaterialDoc
+	existing         []knowledgebase.KnowledgeEntry
+	existingByID     map[string]string
+	allowed          map[string]string
+	fallbackSource   string
+	modelAttachments []ModelAttachment
+	attachmentReason string
+}
+
+// needsDirectModel reports whether an attachment-only material has to be sent
+// directly to the server-side model because no local text layer exists.
+func (p draftPrep) needsDirectModel() bool {
+	return len(p.modelAttachments) > 0 || (len(p.usable) == 0 && p.attachmentReason != "")
 }
 
 func immediateForDrafts(prep draftPrep) string {
@@ -150,11 +191,122 @@ func immediateForDrafts(prep draftPrep) string {
 	return ""
 }
 
+// draftPlanFromPrep builds the agent-task step plan for one draft extraction
+// from the prepared material scope.
+func draftPlanFromPrep(projectID, stageID string, materialIDs []string, prep draftPrep) stepPlan {
+	plan := stepPlan{
+		Step:         StepDrafts,
+		Kind:         KindKnowledgeDrafts,
+		ProjectID:    projectID,
+		StageID:      stageID,
+		MaterialIDs:  materialIDs,
+		SystemPrompt: draftSystemPrompt,
+		UserPrompt:   prep.prompt(),
+	}
+	if len(prep.usable) == 0 {
+		plan.Immediate = ImmediateDrafts
+		plan.SystemPrompt = ""
+		plan.UserPrompt = ""
+	}
+	return plan
+}
+
+type draftExtractionOutcome struct {
+	available bool
+	reason    string
+	entries   []draftItem
+}
+
+// extractDraftsDirect serves the endpoint when it is built without an agent
+// runner: the injected model handles both text and attachment materials.
+func (e Endpoint) extractDraftsDirect(ctx context.Context, actor Actor, request draftRequest) (draftExtractionOutcome, error) {
+	if e.Model == nil || !e.Model.Enabled() {
+		return draftExtractionOutcome{available: false, reason: reasonModelUnconfigured}, nil
+	}
+	prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, request.project, request.materialIDs)
+	if err != nil {
+		return draftExtractionOutcome{}, err
+	}
+	return e.extractDraftsFromPrep(ctx, prep)
+}
+
+// extractDraftsFromPrep runs the fixed draft prompt and validates the reply
+// against the prepared material scope. Attachment-only materials ride along as
+// original model attachments when their local text layer was empty.
+func (e Endpoint) extractDraftsFromPrep(ctx context.Context, prep draftPrep) (draftExtractionOutcome, error) {
+	if len(prep.usable) == 0 {
+		if prep.attachmentReason != "" {
+			return draftExtractionOutcome{available: false, reason: prep.attachmentReason}, nil
+		}
+		return draftExtractionOutcome{available: true, entries: []draftItem{}}, nil
+	}
+	if e.Model == nil || !e.Model.Enabled() {
+		return draftExtractionOutcome{available: false, reason: reasonModelUnconfigured}, nil
+	}
+	raw, err := e.generateDraftsJSON(ctx, prep.projectTitle, prep.usable, prep.existing, prep.modelAttachments)
+	if err != nil {
+		if errors.Is(err, llm.ErrUnsupportedAttachment) && len(prep.modelAttachments) > 0 {
+			textOnly := make([]knowledgebase.MaterialDoc, 0, len(prep.usable))
+			for _, material := range prep.usable {
+				if strings.TrimSpace(material.SearchableText) != "" {
+					textOnly = append(textOnly, material)
+				}
+			}
+			if len(textOnly) > 0 && len(textOnly) < len(prep.usable) {
+				allowed := make(map[string]string, len(textOnly))
+				for _, material := range textOnly {
+					allowed[strings.ToUpper(material.MaterialID)] = material.MaterialID
+				}
+				prep.usable = textOnly
+				prep.allowed = allowed
+				prep.fallbackSource = textOnly[0].MaterialID
+				prep.modelAttachments = nil
+				raw, err = e.generateDraftsJSON(ctx, prep.projectTitle, prep.usable, prep.existing, nil)
+			}
+		}
+		if err != nil {
+			if errors.Is(err, llm.ErrUnsupportedAttachment) {
+				return draftExtractionOutcome{available: false, reason: reasonAttachmentUnsupported}, nil
+			}
+			return draftExtractionOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
+		}
+	}
+	drafts, ok := prep.parse(raw)
+	if !ok {
+		return draftExtractionOutcome{available: false, reason: reasonBadModelOutput}, nil
+	}
+	return draftExtractionOutcome{available: true, entries: drafts}, nil
+}
+
+// generateDraftsJSON sends the fixed draft prompt, optionally with the
+// original attachments of materials that have no locally extracted text.
+func (e Endpoint) generateDraftsJSON(
+	ctx context.Context,
+	projectTitle string,
+	materials []knowledgebase.MaterialDoc,
+	existing []knowledgebase.KnowledgeEntry,
+	attachments []ModelAttachment,
+) (string, error) {
+	prompt := draftPrompt(projectTitle, materials, existing)
+	if len(attachments) == 0 {
+		return e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, prompt, 0, maxDraftCompletionTokens)
+	}
+	attachmentModel, ok := e.Model.(AttachmentModel)
+	if !ok {
+		return "", llm.ErrUnsupportedAttachment
+	}
+	return attachmentModel.GenerateJSONWithAttachments(ctx, assistantModel, draftSystemPrompt, prompt, attachments, 0, maxDraftCompletionTokens)
+}
+
 // prepareDrafts resolves the effective material scope and the existing
 // knowledge entries for one extraction request. An empty material scope
 // selects all materials with searchable text (up to the cap), which lets
-// auto-routed global requests extract from the whole project.
-func prepareDrafts(rctx context.Context, store Store, workspaceID pgtype.UUID, projectID pgtype.UUID, materialIDs []string) (draftPrep, error) {
+// auto-routed global requests extract from the whole project. Materials
+// without searchable text but with attachments are first parsed locally
+// (PDF/Office text layers) and otherwise queued for the attachment model
+// fallback.
+func (e Endpoint) prepareDrafts(rctx context.Context, workspaceID pgtype.UUID, projectID pgtype.UUID, materialIDs []string) (draftPrep, error) {
+	store := e.Store
 	project, err := store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
 		ID:          projectID,
 		WorkspaceID: workspaceID,
@@ -203,6 +355,39 @@ func prepareDrafts(rctx context.Context, store Store, workspaceID pgtype.UUID, p
 	for _, material := range materials {
 		if strings.TrimSpace(material.SearchableText) != "" {
 			prep.usable = append(prep.usable, material)
+			continue
+		}
+		if len(material.Attachments) == 0 {
+			continue
+		}
+		outcome := e.prepareMaterialAttachments(rctx, workspaceID, material)
+		if strings.TrimSpace(outcome.text) != "" {
+			material.SearchableText = outcome.text
+			prep.usable = append(prep.usable, material)
+			continue
+		}
+		if len(outcome.attachments) > 0 {
+			if _, supportsAttachments := e.Model.(AttachmentModel); supportsAttachments {
+				if len(prep.modelAttachments)+len(outcome.attachments) <= maxModelAttachments {
+					prep.usable = append(prep.usable, material)
+					prep.modelAttachments = append(prep.modelAttachments, outcome.attachments...)
+					continue
+				}
+				if outcome.reason == "" {
+					outcome.reason = reasonAttachmentTooLarge
+				}
+			} else if outcome.reason == "" {
+				outcome.reason = reasonAttachmentUnsupported
+			}
+		} else if outcome.reason == "" {
+			if _, supportsAttachments := e.Model.(AttachmentModel); !supportsAttachments {
+				outcome.reason = reasonAttachmentUnsupported
+			} else {
+				outcome.reason = reasonAttachmentUnreadable
+			}
+		}
+		if outcome.reason != "" && prep.attachmentReason == "" {
+			prep.attachmentReason = outcome.reason
 		}
 	}
 	for _, material := range prep.usable {
@@ -388,7 +573,11 @@ func draftPrompt(projectTitle string, materials []knowledgebase.MaterialDoc, exi
 		if budget < 0 {
 			budget = 0
 		}
-		text := truncateRunes(strings.TrimSpace(material.SearchableText), budget)
+		materialText := strings.TrimSpace(material.SearchableText)
+		if materialText == "" && len(material.Attachments) > 0 {
+			materialText = "（本地未提取到正文，请直接解析随消息提供的该素材原始附件）"
+		}
+		text := truncateRunes(materialText, budget)
 		remaining -= utf8.RuneCountInString(text)
 		b.WriteString(text)
 		if multiple {
