@@ -85,3 +85,36 @@ it("reads the detail once after saving an edit", async () => {
   expect(requests[0]).toBe("PUT /api/workspaces/ws/experience-feedback/F-1");
   expect(detailReads).toHaveLength(1);
 });
+
+it("says a linked task drives the feedback only once it is accepted", async () => {
+  const detail = {
+    id: "F-1", display_id: "F-1", type_key: "problem", title: "Linked",
+    scene_key: "boards.task", status: "pending", updated_at: "2026-01-01",
+    reporter: { type: "member", id: "u1" }, body: "",
+    linked_issue: { id: "i1", identifier: "MUL-1" },
+  };
+  vi.stubGlobal("fetch", async (url: string) =>
+    new URL(url).pathname.endsWith("/comments") ? Response.json([]) : Response.json(detail),
+  );
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(
+    <QueryClientProvider client={client}>
+      <FeedbackDetailSheet workspaceId="ws" refId="F-1" onClose={vi.fn()} />
+    </QueryClientProvider>,
+    { locale: "zh-Hans" },
+  );
+  expect(await screen.findByText(/尚未接纳/)).toBeInTheDocument();
+  expect(screen.queryByText("处理人随主任务同步")).toBeNull();
+  cleanup();
+
+  detail.status = "accepted";
+  const accepted = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(
+    <QueryClientProvider client={accepted}>
+      <FeedbackDetailSheet workspaceId="ws" refId="F-1" onClose={vi.fn()} />
+    </QueryClientProvider>,
+    { locale: "zh-Hans" },
+  );
+  expect(await screen.findByText("处理人随主任务同步")).toBeInTheDocument();
+});

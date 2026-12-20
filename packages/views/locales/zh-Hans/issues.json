@@ -64,7 +64,7 @@
     "choose": "选择流转状态",
     "no_action": "当前状态无可流转选项",
     "view_diagram": "查看状态流程图",
-    "scope": "工作区成员均可提交反馈。关联后，处理人和进度随主任务同步。",
+    "scope": "工作区成员均可提交反馈。接纳并关联任务后，处理人和进度随主任务同步。",
     "verify_hint": "通过后反馈会闭环。若仍未解决，请附上说明或截图，反馈将回到开发中。",
     "delete_hint": "将永久删除 {{id}} \"{{title}}\" 及其评论和流转记录。",
     "attachments": "附件",
@@ -110,7 +110,8 @@
     "remove": "取消关联 {{id}}",
     "add": "追加关联",
     "loading": "加载中...",
-    "warning": "{{count}} 个任务同时进行中"
+    "warning": "{{count}} 个任务同时进行中",
+    "pending_hint": "尚未接纳：接纳后，处理人和进度才会随主任务同步"
   },
   "dependencies": {
     "marker": "等待 {{identifiers}}",

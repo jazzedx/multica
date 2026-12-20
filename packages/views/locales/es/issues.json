@@ -64,7 +64,7 @@
     "choose": "Elegir estado",
     "no_action": "No hay cambios disponibles",
     "view_diagram": "Ver flujo de estados",
-    "scope": "Los miembros pueden enviar comentarios. El responsable y el progreso se sincronizan con la tarea principal vinculada.",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "La aprobación cierra el comentario. Si sigue pendiente, añade detalles o una captura para devolverlo a desarrollo.",
     "delete_hint": "Se eliminarán definitivamente {{id}} «{{title}}», sus comentarios y su historial.",
     "attachments": "Archivos adjuntos",
@@ -110,7 +110,8 @@
     "remove": "Desvincular {{id}}",
     "add": "Añadir tarea",
     "loading": "Cargando…",
-    "warning": "{{count}} tareas en curso"
+    "warning": "{{count}} tareas en curso",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

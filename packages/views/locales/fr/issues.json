@@ -64,7 +64,7 @@
     "choose": "Choisir un statut",
     "no_action": "Aucun changement possible",
     "view_diagram": "Voir le cycle de traitement",
-    "scope": "Les membres peuvent envoyer des retours. Le responsable et la progression suivent la tâche principale liée.",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "L’approbation clôt le retour. Sinon, ajoutez des détails ou une capture pour le renvoyer en développement.",
     "delete_hint": "{{id}} « {{title}} », ses commentaires et son historique seront définitivement supprimés.",
     "attachments": "Pièces jointes",
@@ -110,7 +110,8 @@
     "remove": "Dissocier {{id}}",
     "add": "Ajouter une tâche",
     "loading": "Chargement…",
-    "warning": "{{count}} tâches en cours"
+    "warning": "{{count}} tâches en cours",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

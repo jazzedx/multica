@@ -64,7 +64,7 @@
     "choose": "Choose a status",
     "no_action": "No status changes available",
     "view_diagram": "View status workflow",
-    "scope": "Workspace members can submit feedback. The assignee and progress follow the primary task once linked.",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "Approval closes the feedback. If unresolved, add details or a screenshot to return it to development.",
     "delete_hint": "This permanently deletes {{id}} \"{{title}}\", its comments and status history.",
     "attachments": "Attachments",
@@ -110,7 +110,8 @@
     "remove": "Unlink {{id}}",
     "add": "Add a task",
     "loading": "Loading...",
-    "warning": "{{count}} tasks in progress"
+    "warning": "{{count}} tasks in progress",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

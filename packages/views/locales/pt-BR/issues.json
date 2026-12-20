@@ -64,7 +64,7 @@
     "choose": "Escolher status",
     "no_action": "Não há alterações disponíveis",
     "view_diagram": "Ver fluxo de status",
-    "scope": "Os membros podem enviar feedback. O responsável e o progresso acompanham a tarefa principal vinculada.",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "A aprovação encerra o feedback. Se o problema persistir, adicione detalhes ou uma captura para devolvê-lo ao desenvolvimento.",
     "delete_hint": "Isso exclui permanentemente {{id}} “{{title}}”, os comentários e o histórico.",
     "attachments": "Anexos",
@@ -110,7 +110,8 @@
     "remove": "Desvincular {{id}}",
     "add": "Adicionar tarefa",
     "loading": "Carregando…",
-    "warning": "{{count}} tarefas em andamento"
+    "warning": "{{count}} tarefas em andamento",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

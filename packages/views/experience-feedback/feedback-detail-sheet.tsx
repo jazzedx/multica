@@ -300,8 +300,14 @@ export function FeedbackDetailSheet({
                         })
                       }
                     />
+                    {/* The linked task drives the feedback only once it is
+                        accepted; until then say so rather than imply sync. */}
                     {detail.linked_issue ? (
-                      <span>{t(($) => $.feedback_links.sync_hint)}</span>
+                      <span>
+                        {detail.status === "pending"
+                          ? t(($) => $.feedback_links.pending_hint)
+                          : t(($) => $.feedback_links.sync_hint)}
+                      </span>
                     ) : null}
                   </div>
                   {detail.source_issues?.length ? (

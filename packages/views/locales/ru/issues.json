@@ -64,7 +64,7 @@
     "choose": "Выбрать статус",
     "no_action": "Нет доступных переходов",
     "view_diagram": "Показать схему статусов",
-    "scope": "Участники могут оставлять отзывы. Исполнитель и ход работы синхронизируются с основной связанной задачей.",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "Подтверждение закроет отзыв. Если проблема осталась, добавьте описание или снимок экрана, чтобы вернуть её в разработку.",
     "delete_hint": "Отзыв {{id}} «{{title}}», комментарии и история статусов будут удалены навсегда.",
     "attachments": "Вложения",
@@ -110,7 +110,8 @@
     "remove": "Отвязать {{id}}",
     "add": "Добавить задачу",
     "loading": "Загрузка…",
-    "warning": "Задач в работе одновременно — {{count}}"
+    "warning": "Задач в работе одновременно — {{count}}",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",

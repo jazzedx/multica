@@ -64,7 +64,7 @@
     "choose": "選擇流轉狀態",
     "no_action": "目前無法變更狀態",
     "view_diagram": "檢視狀態流程圖",
-    "scope": "工作區成員皆可提交回饋。關聯後，處理人和進度會隨主任務同步。",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "通過後回饋會結案。若仍未解決，請附上說明或截圖，回饋將回到開發中。",
     "delete_hint": "將永久刪除 {{id}}「{{title}}」及其評論和流轉記錄。",
     "attachments": "附件",
@@ -110,7 +110,8 @@
     "remove": "取消關聯 {{id}}",
     "add": "追加關聯",
     "loading": "載入中…",
-    "warning": "{{count}} 個任務同時進行中"
+    "warning": "{{count}} 個任務同時進行中",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "等待 {{identifiers}}",

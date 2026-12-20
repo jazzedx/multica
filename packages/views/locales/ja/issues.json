@@ -64,7 +64,7 @@
     "choose": "ステータスを選択",
     "no_action": "変更できるステータスはありません",
     "view_diagram": "ステータスの流れを表示",
-    "scope": "ワークスペースのメンバーが投稿できます。リンク後はメインタスクの担当者と進捗が反映されます。",
+    "scope": "Workspace members can submit feedback. Once the feedback is accepted and linked, the assignee and progress follow the primary task.",
     "verify_hint": "承認すると完了します。未解決の場合は説明か画像を添えて開発に戻してください。",
     "delete_hint": "{{id}}「{{title}}」とコメント、変更履歴が完全に削除されます。",
     "attachments": "添付ファイル",
@@ -110,7 +110,8 @@
     "remove": "{{id}} の関連を解除",
     "add": "関連を追加",
     "loading": "読み込み中…",
-    "warning": "{{count}} 件のタスクが同時に進行中"
+    "warning": "{{count}} 件のタスクが同時に進行中",
+    "pending_hint": "Not accepted yet: the assignee and progress follow the primary task once it is accepted"
   },
   "dependencies": {
     "marker": "Waiting for {{identifiers}}",
