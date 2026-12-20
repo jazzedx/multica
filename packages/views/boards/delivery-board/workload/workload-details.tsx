@@ -1,11 +1,19 @@
 "use client";
 
 import { useState } from "react";
-import type { DashboardWorkload, DashboardWorkloadCost } from "@multica/core/types";
+import type { DashboardWorkloadCost } from "@multica/core/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useLocale, useT } from "../../../i18n";
-import { reportedCost, type WorkloadRow, type WorkloadSummary } from "./workload-model";
+import {
+  referenceCost,
+  reportedCost,
+  type WorkloadCostCoverage,
+  type WorkloadCostEstimate,
+  type WorkloadProjectCost,
+  type WorkloadRow,
+  type WorkloadSummary,
+} from "./workload-model";
 
 export interface CostRow {
   id: string;
@@ -18,6 +26,8 @@ export interface WorkloadDetails {
   project: string;
   member: string;
   amount: string;
+  /** How the headline reference cost is made up (estimated / partial / …). */
+  amountNote: string;
   headers: string[];
   hint: string;
   projectCosts: CostRow[];
@@ -26,9 +36,21 @@ export interface WorkloadDetails {
   observations: string[];
 }
 
-function costValues(cost: DashboardWorkloadCost) {
+type CoverageKey = "wl_cost" | "usage_estimated" | "usage_incomplete" | "usage_no_price";
+
+function coverageKey(coverage: WorkloadCostCoverage): CoverageKey {
+  switch (coverage) {
+    case "reported": return "wl_cost";
+    case "estimated": return "usage_estimated";
+    case "partial": return "usage_incomplete";
+    default: return "usage_no_price";
+  }
+}
+
+function costValues(cost: DashboardWorkloadCost & WorkloadCostEstimate) {
   const { priced_records: known, unpriced_records: missing } = cost;
   return [
+    referenceCost(cost),
     reportedCost(cost),
     cost.tokens.toLocaleString("en-US"),
     known === undefined || missing === undefined ? "—" : `${known} / ${known + missing}`,
@@ -45,7 +67,7 @@ export function useWorkloadDetails({
 }: {
   rows: WorkloadRow[];
   summary: WorkloadSummary;
-  projects?: DashboardWorkload["projects"];
+  projects?: WorkloadProjectCost[];
 }): WorkloadDetails {
   const { t } = useT("overview");
   const highlights: string[] = [];
@@ -78,8 +100,10 @@ export function useWorkloadDetails({
     title: t(($) => $.wl_cost_title),
     project: t(($) => $.wl_project_cost),
     member: t(($) => $.wl_member),
-    amount: reportedCost(summary),
+    amount: referenceCost(summary),
+    amountNote: t(($) => $[coverageKey(summary.costCoverage)]),
     headers: [
+      t(($) => $.wl_reference_cost),
       t(($) => $.wl_cost),
       t(($) => $.wl_tokens),
       t(($) => $.wl_price_coverage),
@@ -135,9 +159,10 @@ export function WorkloadCosts({
   return (
     <Card className="min-w-0 gap-3 shadow-none">
       <CardHeader className="flex flex-wrap items-center justify-between gap-2">
-        <CardTitle className="flex items-baseline gap-3">
+        <CardTitle className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
           {details.title}
           <span className="text-title tabular-nums">{details.amount}</span>
+          <span className="text-caption text-muted-foreground">{details.amountNote}</span>
         </CardTitle>
         <SegmentedToggle
           size="board"

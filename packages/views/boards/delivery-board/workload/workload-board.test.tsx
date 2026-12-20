@@ -5,11 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardWorkload, DashboardWorkloadPerson } from "@multica/core/types";
 
-const { workloadCalls, compareProps, downloads, blobs } = vi.hoisted(() => ({
+const { workloadCalls, compareProps, downloads, blobs, workloadData } = vi.hoisted(() => ({
   workloadCalls: [] as Array<{ days: number }>,
   compareProps: [] as Array<{ initialPreset: string }>,
   downloads: [] as string[],
   blobs: [] as Blob[],
+  workloadData: { current: null as DashboardWorkload | null },
 }));
 
 function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
@@ -42,6 +43,7 @@ vi.mock("./queries", () => ({
     queryKey: ["dashboard", "workload", "days", days],
     queryFn: async (): Promise<DashboardWorkload> => {
       workloadCalls.push({ days });
+      if (workloadData.current) return workloadData.current;
       return { from: "2026-12-01T00:00:00Z", to: "2026-12-18T16:00:00Z", days, people: [person()] };
     },
   }),
@@ -120,6 +122,7 @@ beforeEach(() => {
   compareProps.length = 0;
   downloads.length = 0;
   blobs.length = 0;
+  workloadData.current = null;
   URL.createObjectURL = vi.fn((blob: Blob) => {
     blobs.push(blob);
     return "blob:mock";
@@ -191,5 +194,26 @@ describe("WorkloadBoard export and compare entry", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "退出对比" }));
     expect(screen.getByTestId("plot")).toBeInTheDocument();
+  });
+});
+
+describe("WorkloadBoard reference cost", () => {
+  it("shows the estimated token cost per member in the member detail table", async () => {
+    workloadData.current = {
+      from: "2026-12-01T00:00:00Z", to: "2026-12-18T16:00:00Z", days: 7,
+      people: [person({ user_id: "u1", tokens: 1_100_000, unpriced_records: 1 })],
+      usage_by_model: [{
+        user_id: "u1", project_id: null, provider: "anthropic", model: "claude-opus-5", failed: false,
+        input_tokens: 1_000_000, output_tokens: 100_000, cache_read_tokens: 0, cache_write_tokens: 0,
+        cost_usd_ticks: 0, uncosted_input_tokens: 1_000_000, uncosted_output_tokens: 100_000,
+        uncosted_cache_read_tokens: 0, uncosted_cache_write_tokens: 0,
+      }],
+    };
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "参考费用" })).toBeInTheDocument();
+    // claude-opus-5: $5 input + $25 output per million → $7.50, shown both
+    // as the cost card headline and in the member's row cell.
+    expect(screen.getAllByText("$7.50").length).toBeGreaterThanOrEqual(2);
   });
 });

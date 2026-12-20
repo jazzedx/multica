@@ -4,10 +4,13 @@ import type {
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
   DashboardWorkloadPerson,
+  DashboardWorkloadProject,
   DashboardWorkloadProjectTrend,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
+  DashboardWorkloadUsage,
 } from "@multica/core/types";
+import { estimateCost, formatUsd, isModelPriced } from "../../../runtimes/utils";
 
 /**
  * Pure view model for the workload board and the weekly report.
@@ -18,7 +21,30 @@ import type {
  * zero, because "0%" and "nobody ran anything" are different statements.
  */
 
-export interface WorkloadRow extends DashboardWorkloadPerson {
+/**
+ * How a reference cost is made up, mirroring the usage board's coverage:
+ * `reported` is provider-charged only, `estimated` includes rate-table
+ * estimates for tokens no provider priced, `partial` also has tokens on an
+ * unpriced model, and `unknown` means nothing in the group could be priced.
+ */
+export type WorkloadCostCoverage = "reported" | "estimated" | "partial" | "unknown";
+
+export interface WorkloadCostEstimate {
+  /**
+   * Reference cost in USD: provider-reported cost plus a rate-table estimate
+   * for the uncosted tokens, priced per (provider, model) with the same
+   * estimateCost the usage & cost board uses (参考费用).
+   */
+  estimatedCostUsd: number;
+  costCoverage: WorkloadCostCoverage;
+}
+
+export const EMPTY_COST_ESTIMATE: WorkloadCostEstimate = { estimatedCostUsd: 0, costCoverage: "unknown" };
+
+/** Project cost row enriched with its reference cost estimate. */
+export interface WorkloadProjectCost extends DashboardWorkloadProject, WorkloadCostEstimate {}
+
+export interface WorkloadRow extends DashboardWorkloadPerson, WorkloadCostEstimate {
   isUnattributed?: boolean;
   /** done / created, or null when this member requested nothing. */
   completion: number | null;
@@ -56,6 +82,8 @@ export type WorkloadMetricKey =
   | "comments"
   | "runs"
   | "tokens"
+  /** Reference cost of the member's tokens, in USD. */
+  | "estimatedCostUsd"
   | "lines"
   /** What the code column shows, so sorting matches the numbers in it. */
   | "displayLines"
@@ -77,7 +105,10 @@ function successRate({ runs, runs_failed, runs_succeeded }: RunCounts): number |
   return resolved > 0 && resolved <= runs ? Math.round((runs_succeeded / resolved) * 100) : null;
 }
 
-export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
+export function toWorkloadRow(
+  person: DashboardWorkloadPerson,
+  cost: WorkloadCostEstimate = EMPTY_COST_ESTIMATE,
+): WorkloadRow {
   const completion = person.issues_created > 0
     ? Math.round((person.issues_done / person.issues_created) * 100)
     : null;
@@ -88,6 +119,7 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
   const codeLines = (person.code_additions ?? 0) + (person.code_deletions ?? 0);
   return {
     ...person,
+    ...cost,
     completion,
     success,
     avgRunSeconds,
@@ -117,8 +149,88 @@ export function toWorkloadRow(person: DashboardWorkloadPerson): WorkloadRow {
   };
 }
 
-export function workloadRows(people: readonly DashboardWorkloadPerson[]): WorkloadRow[] {
-  return people.map(toWorkloadRow);
+export function workloadRows(
+  people: readonly DashboardWorkloadPerson[],
+  costByUser?: ReadonlyMap<string, WorkloadCostEstimate>,
+): WorkloadRow[] {
+  return people.map((person) => toWorkloadRow(person, costByUser?.get(person.user_id)));
+}
+
+/** `reported` + `estimated` stay distinct; any gap makes the whole partial. */
+export function combineCostCoverage(a: WorkloadCostCoverage, b: WorkloadCostCoverage): WorkloadCostCoverage {
+  if (a === "unknown") return b;
+  if (b === "unknown") return a;
+  if (a === "partial" || b === "partial") return "partial";
+  if (a === "estimated" || b === "estimated") return "estimated";
+  return "reported";
+}
+
+// Same rules as summarizeUsageRows on the usage board: provider-reported and
+// estimated halves are priced with estimateCost, and a group whose unpriced
+// tokens hit a model with no rate is "partial" (or "unknown" when nothing in
+// it could be priced at all).
+function foldUsageRows(rows: readonly DashboardWorkloadUsage[]): WorkloadCostEstimate {
+  let estimatedCostUsd = 0;
+  let reported = false;
+  let estimated = false;
+  let missing = false;
+  for (const row of rows) {
+    const tokens = row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens;
+    const unpriced =
+      (row.uncosted_input_tokens ?? 0) +
+      (row.uncosted_output_tokens ?? 0) +
+      (row.uncosted_cache_read_tokens ?? 0) +
+      (row.uncosted_cache_write_tokens ?? 0);
+    if ((row.cost_usd_ticks ?? 0) > 0 || tokens > unpriced) reported = true;
+    if (unpriced > 0) {
+      if (isModelPriced(row.model, row.provider)) estimated = true;
+      else missing = true;
+    }
+    if (unpriced > 0 || (row.cost_usd_ticks ?? 0) > 0) estimatedCostUsd += estimateCost(row);
+  }
+  const costCoverage: WorkloadCostCoverage =
+    reported || estimated ? (missing ? "partial" : estimated ? "estimated" : "reported") : "unknown";
+  return { estimatedCostUsd, costCoverage };
+}
+
+export interface WorkloadCostEstimates {
+  byUser: Map<string, WorkloadCostEstimate>;
+  byProject: Map<string | null, WorkloadCostEstimate>;
+  total: WorkloadCostEstimate;
+}
+
+/**
+ * Fallback for a server that predates usage_by_model: it only carries the
+ * provider-reported sum, so show that as a reported figure instead of a dash.
+ */
+function reportedEstimate(cost: DashboardWorkloadCost): WorkloadCostEstimate {
+  const reported = (cost.cost_usd_ticks ?? 0) > 0 || (cost.priced_records ?? 0) > 0;
+  return { estimatedCostUsd: costUsdOf(cost.cost_usd_ticks ?? 0), costCoverage: reported ? "reported" : "unknown" };
+}
+
+/**
+ * Prices the workload's per-model usage rows the way the usage & cost board
+ * does: provider-reported cost plus a rate-table estimate for the tokens the
+ * provider did not price, summed per (provider, model). Rows are folded by
+ * member (user id, "" for unattributed) and by project (null for no project),
+ * so each total adds up across both axes.
+ */
+export function workloadCostEstimates(rows: readonly DashboardWorkloadUsage[]): WorkloadCostEstimates {
+  const userRows = new Map<string, DashboardWorkloadUsage[]>();
+  const projectRows = new Map<string | null, DashboardWorkloadUsage[]>();
+  for (const row of rows) {
+    const byUser = userRows.get(row.user_id) ?? [];
+    byUser.push(row);
+    userRows.set(row.user_id, byUser);
+    const byProject = projectRows.get(row.project_id) ?? [];
+    byProject.push(row);
+    projectRows.set(row.project_id, byProject);
+  }
+  return {
+    byUser: new Map([...userRows].map(([id, list]) => [id, foldUsageRows(list)])),
+    byProject: new Map([...projectRows].map(([id, list]) => [id, foldUsageRows(list)])),
+    total: foldUsageRows(rows),
+  };
 }
 
 /**
@@ -143,7 +255,7 @@ export function sortWorkloadRows(
   });
 }
 
-export interface WorkloadSummary extends DashboardWorkloadTotals {
+export interface WorkloadSummary extends DashboardWorkloadTotals, WorkloadCostEstimate {
   /** done / created across the roster, null when nothing was requested. */
   completion: number | null;
   /** Successful / resolved runs, null without a measured outcome. */
@@ -179,9 +291,13 @@ export function summarizeWorkload(
   let priorityScore = 0;
   let priorityScoreDone = 0;
   let priorityScoreCompleted = 0;
+  let estimatedCostUsd = 0;
+  let costCoverage: WorkloadCostCoverage = "unknown";
   const folded = rows.reduce<DashboardWorkloadTotals & { activeMembers: number }>(
     (acc, row) => {
       if (!row.isUnattributed) acc.members += 1;
+      estimatedCostUsd += row.estimatedCostUsd ?? 0;
+      costCoverage = combineCostCoverage(costCoverage, row.costCoverage ?? "unknown");
       acc.issues_created += row.issues_created;
       acc.issues_done += row.issues_done;
       acc.issues_active += row.issues_active;
@@ -243,6 +359,8 @@ export function summarizeWorkload(
   const totals = serverTotals ?? folded;
   return {
     ...totals,
+    estimatedCostUsd,
+    costCoverage,
     activeMembers: folded.activeMembers,
     priorityScore: serverTotals?.priority_score ?? priorityScore,
     priorityScoreDone: serverTotals?.priority_score_done ?? priorityScoreDone,
@@ -469,7 +587,16 @@ export function costUsdOf(ticks: number): number {
 /** The same projection feeds the board, report preview and downloaded file. */
 export function workloadSnapshot(data: DashboardWorkload, personId: string, unknownLabel: string) {
   const people = personId ? data.people.filter((row) => row.user_id === personId) : data.people;
-  const rows = workloadRows(people);
+  const usageRows = data.usage_by_model;
+  const estimates = usageRows ? workloadCostEstimates(usageRows) : null;
+  // Without the per-model breakdown, price what the server does carry: the
+  // provider-reported sum (per person, project and in total).
+  const byUser = estimates?.byUser ?? new Map<string, WorkloadCostEstimate>();
+  if (!estimates) {
+    for (const person of data.people) byUser.set(person.user_id, reportedEstimate(person));
+    if (data.unattributed) byUser.set("", reportedEstimate(data.unattributed));
+  }
+  const rows = workloadRows(people, byUser);
   if (!personId && data.unattributed) {
     rows.push({
       ...toWorkloadRow({
@@ -480,14 +607,29 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
         role: "",
         avatar_url: null,
         agents: 0,
-      }),
+      }, byUser.get("")),
       isUnattributed: true,
     });
   }
+  const projects: WorkloadProjectCost[] | undefined = personId
+    ? undefined
+    : data.projects?.map((project) => ({
+        ...project,
+        ...(estimates
+          ? (estimates.byProject.get(project.project_id) ?? EMPTY_COST_ESTIMATE)
+          : reportedEstimate(project)),
+      }));
+  // The summary's reference cost is priced from the same usage rows, not by
+  // merging row coverages: a member whose only usage has no rate reads
+  // "unknown" alone but must still mark the team total "partial".
+  const summary = summarizeWorkload(rows, personId ? undefined : data.totals);
+  const summaryEstimate = estimates
+    ? foldUsageRows(personId ? usageRows!.filter((row) => row.user_id === personId) : usageRows!)
+    : null;
   return {
     rows,
-    summary: summarizeWorkload(rows, personId ? undefined : data.totals),
-    projects: personId ? undefined : data.projects,
+    summary: summaryEstimate ? { ...summary, ...summaryEstimate } : summary,
+    projects,
     daily: data.daily ?? [],
     projectTrends: personId ? [] : (data.project_trends ?? []),
     // Why the code block is empty matters: an unconnected workspace has no
@@ -502,6 +644,17 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
       read: data.code_repos_read ?? 0,
     },
   };
+}
+
+/**
+ * The reference cost (参考费用) the way the usage & cost board shows it: a
+ * dash when nothing could be priced, "<$0.01" for a sub-cent figure, and
+ * formatUsd otherwise.
+ */
+export function referenceCost(cost: WorkloadCostEstimate): string {
+  if (cost.costCoverage === "unknown") return "—";
+  if (cost.estimatedCostUsd > 0 && cost.estimatedCostUsd < 0.01) return "<$0.01";
+  return formatUsd(cost.estimatedCostUsd);
 }
 
 /** A reported zero is meaningful. An unpriced record has no dollar amount. */

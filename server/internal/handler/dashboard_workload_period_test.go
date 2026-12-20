@@ -150,3 +150,62 @@ func TestWorkloadCostsAndCoverage(t *testing.T) {
 		t.Fatal("member costs differ from project costs")
 	}
 }
+
+func TestWorkloadUsageByModel(t *testing.T) {
+	p := newDeliveryProject(t, "Usage by model", nil, "workspace")
+	runtime := dbfx.Runtime(t, "Workload usage models")
+	agent := dbfx.Agent(t, "Workload usage models", runtime)
+	stamp := time.Date(2024, 2, 29, 12, 0, 0, 0, time.UTC)
+	id := dbfx.Issue(t, "Usage model issue", testutil.Cols{"project_id": p, "created_at": stamp})
+	task := func(status string) string {
+		return dbfx.Task(t, agent, testutil.Cols{"issue_id": id, "runtime_id": runtime, "status": status, "created_at": stamp,
+			"started_at": stamp, "completed_at": stamp.Add(time.Minute)})
+	}
+	failed := task("failed")
+	completed := task("completed")
+	usage := func(taskID, provider, model string, tokens, cost any) {
+		cols := testutil.Cols{"task_id": taskID, "provider": provider, "model": model, "created_at": stamp}
+		if tokens, ok := tokens.(int); ok {
+			cols["input_tokens"], cols["output_tokens"] = tokens, tokens
+		}
+		if cost != nil {
+			cols["cost_usd_ticks"] = cost
+		}
+		dbfx.Insert(t, "task_usage", cols)
+	}
+	usage(failed, "Anthropic", "claude-opus-5", 40, nil)
+	usage(completed, "OpenAI", "gpt-5.6-sol", 30, 1250000000)
+
+	data := readWorkloadPeriod(t, testUserID, p)
+	if len(data.UsageByModel) != 2 {
+		t.Fatalf("usage rows = %+v", data.UsageByModel)
+	}
+	byModel := map[string]WorkloadUsageRow{}
+	for _, row := range data.UsageByModel {
+		if row.ProjectID == nil || *row.ProjectID != p || row.UserID != testUserID {
+			t.Fatalf("row subject = %+v", row)
+		}
+		byModel[row.Provider+":"+row.Model] = row
+	}
+	claude, ok := byModel["anthropic:claude-opus-5"]
+	if !ok || !claude.Failed || claude.InputTokens != 40 || claude.OutputTokens != 40 ||
+		claude.UncostedInputTokens != 40 || claude.UncostedOutputTokens != 40 || claude.CostUSDTicks != 0 {
+		t.Fatalf("claude row = %+v", claude)
+	}
+	openai, ok := byModel["openai:gpt-5.6-sol"]
+	if !ok || openai.Failed || openai.InputTokens != 30 || openai.CostUSDTicks != 1250000000 ||
+		openai.UncostedInputTokens != 0 || openai.UncostedOutputTokens != 0 {
+		t.Fatalf("openai row = %+v", openai)
+	}
+
+	// A project filter must not leak another project's usage.
+	other := newDeliveryProject(t, "Other usage by model", nil, "workspace")
+	otherIssue := dbfx.Issue(t, "Other usage model issue", testutil.Cols{"project_id": other, "created_at": stamp})
+	otherTask := dbfx.Task(t, agent, testutil.Cols{"issue_id": otherIssue, "runtime_id": runtime, "status": "completed", "created_at": stamp,
+		"started_at": stamp, "completed_at": stamp.Add(time.Minute)})
+	dbfx.Insert(t, "task_usage", testutil.Cols{"task_id": otherTask, "provider": "anthropic", "model": "claude-opus-5", "created_at": stamp, "input_tokens": 7})
+	filtered := readWorkloadPeriod(t, testUserID, p)
+	if len(filtered.UsageByModel) != 2 {
+		t.Fatalf("project filter leaked usage: %+v", filtered.UsageByModel)
+	}
+}

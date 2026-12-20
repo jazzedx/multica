@@ -10,6 +10,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
 import { projectListOptions } from "@multica/core/projects/queries";
+import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-store";
 import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
@@ -18,11 +19,13 @@ import { dashboardWorkloadOptions, dashboardWorkloadRangeOptions } from "./queri
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
+  referenceCost,
   reportedCost,
   sortWorkloadRows,
   summarizeWorkload,
   workloadCodeVisible,
   workloadSnapshot,
+  type WorkloadCostCoverage,
   type WorkloadMetricKey,
   type WorkloadRow,
 } from "./workload-model";
@@ -38,6 +41,14 @@ import { AppLink } from "../../../navigation";
 const RANGES = ["daily", 7, 30, 90] as const;
 type RangeOption = (typeof RANGES)[number];
 
+function costCoverageKey(coverage: WorkloadCostCoverage) {
+  switch (coverage) {
+    case "reported": return "wl_cost" as const;
+    case "estimated": return "usage_estimated" as const;
+    case "partial": return "usage_incomplete" as const;
+    default: return "usage_no_price" as const;
+  }
+}
 function priorityLabelKey(priority: string) {
   return priority === "urgent" || priority === "high" || priority === "medium" || priority === "low"
     ? (`wl_priority_${priority}` as const)
@@ -60,6 +71,8 @@ interface SortState {
 export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: string; workspaceName: string; projectsSection?: ReactNode }) {
   const { t } = useT("overview");
   const viewerId = useAuthStore((s) => s.user?.id ?? "");
+  // Saved custom rates change estimateCost's output; subscribing re-prices the board.
+  const pricings = useCustomPricingStore((s) => s.pricings);
   const { calendar, today } = useBoardDay();
   const [projectId, setProjectId] = useState<string | null>(null);
   const projects = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
@@ -77,16 +90,21 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const [compareMode, setCompareMode] = useState(false);
   const [exportError, setExportError] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
-  const snapshot = useMemo(() => report
-    ? workloadSnapshot(report, "", t(($) => $.wl_unknown))
-    : {
-        rows: [],
-        summary: summarizeWorkload([]),
-        codeStatus: "none" as const,
-        codeCoverage: { connected: 0, read: 0 },
-        daily: [],
-        projectTrends: [],
-      }, [report, t]);
+  const snapshot = useMemo(() => {
+    // estimateCost reads saved custom rates imperatively; reading them here
+    // keeps the memo in step when a rate is changed on the runtimes page.
+    void pricings;
+    return report
+      ? workloadSnapshot(report, "", t(($) => $.wl_unknown))
+      : {
+          rows: [],
+          summary: summarizeWorkload([]),
+          codeStatus: "none" as const,
+          codeCoverage: { connected: 0, read: 0 },
+          daily: [],
+          projectTrends: [],
+        };
+  }, [report, t, pricings]);
   const { rows, summary, codeCoverage } = snapshot;
   const codeStatus = snapshot.codeStatus === "pending" && complete.isError ? "unavailable" : snapshot.codeStatus;
   const details = useWorkloadDetails(snapshot);
@@ -166,6 +184,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
     { key: "comments", label: t(($) => $.wl_comments), numeric: true },
     { key: "runs", label: t(($) => $.wl_runs), numeric: true },
     { key: "tokens", label: t(($) => $.wl_tokens), numeric: true },
+    { key: "estimatedCostUsd", label: t(($) => $.wl_reference_cost), numeric: true },
     ...(codeVisible ? [
       { key: "commits" as WorkloadMetricKey, label: t(($) => $.wl_commits), numeric: true },
       { key: "code_merges" as WorkloadMetricKey, label: t(($) => $.wl_code_merges), numeric: true },
@@ -389,6 +408,12 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                     ) : null}
                   </td>
                   <td className="px-2 py-2.5 text-right tabular-nums">{formatTokenCount(row.tokens)}</td>
+                  <td
+                    className="px-2 py-2.5 text-right tabular-nums"
+                    title={t(($) => $[costCoverageKey(row.costCoverage)])}
+                  >
+                    {referenceCost(row)}
+                  </td>
                   {codeVisible ? (
                     <>
                       <td className="px-2 py-2.5 text-right tabular-nums">{(row.commits ?? 0) || "—"}</td>
@@ -446,6 +471,7 @@ function MemberDetail({ row, codeVisible }: { row: WorkloadRow; codeVisible: boo
     [t(($) => $.wl_runs), String(row.runs ?? 0)],
     [t(($) => $.wl_success), row.success === null ? "—" : `${row.success}%`],
     [t(($) => $.wl_tokens), formatTokenCount(row.tokens ?? 0)],
+    [t(($) => $.wl_reference_cost), referenceCost(row)],
     [t(($) => $.wl_cost), reportedCost(row)],
     [t(($) => $.wl_priority_score), String(row.priorityScore)],
     [t(($) => $.wl_priority_score_done), String(row.priorityScoreDone)],

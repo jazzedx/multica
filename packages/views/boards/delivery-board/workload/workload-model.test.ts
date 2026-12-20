@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
-import type { DashboardWorkloadPerson } from "@multica/core/types";
+import type { DashboardWorkloadPerson, DashboardWorkloadUsage } from "@multica/core/types";
 import {
   TREND_TOTAL_ID,
   activeWorkloadRows,
@@ -12,6 +12,8 @@ import {
   workloadCodeNote,
   workloadCodeVisible,
   reportedCost,
+  referenceCost,
+  workloadCostEstimates,
   metricPeak,
   percentShare,
   reportRange,
@@ -430,5 +432,108 @@ describe("priority-weighted contribution", () => {
     const tasks = taskValueRows(rows);
     expect(tasks.map((task) => task.identifier)).toEqual(["P-2", "P-1"]);
     expect(tasks[0]).toMatchObject({ weight: 5, priority: "urgent", owner: "Ada" });
+  });
+});
+
+describe("workload reference cost", () => {
+  const usage = (over: Partial<DashboardWorkloadUsage> = {}): DashboardWorkloadUsage => ({
+    user_id: "one",
+    project_id: "p1",
+    provider: "anthropic",
+    model: "claude-opus-5",
+    failed: false,
+    input_tokens: 0,
+    output_tokens: 0,
+    cache_read_tokens: 0,
+    cache_write_tokens: 0,
+    cost_usd_ticks: 0,
+    uncosted_input_tokens: 0,
+    uncosted_output_tokens: 0,
+    uncosted_cache_read_tokens: 0,
+    uncosted_cache_write_tokens: 0,
+    ...over,
+  });
+
+  it("prices uncosted tokens with the usage board's rate table per model", () => {
+    // claude-opus-5: $5 input, $25 output per million.
+    const rows = [usage({ input_tokens: 1_000_000, output_tokens: 100_000, uncosted_input_tokens: 1_000_000, uncosted_output_tokens: 100_000 })];
+    const snapshot = workloadSnapshot({
+      from: "", to: "", days: 1,
+      people: [person({ user_id: "one", tokens: 1_100_000, unpriced_records: 1 })],
+      usage_by_model: rows,
+    }, "", "Unknown");
+    expect(snapshot.rows[0]!.estimatedCostUsd).toBeCloseTo(7.5, 6);
+    expect(snapshot.rows[0]!.costCoverage).toBe("estimated");
+    expect(snapshot.summary.estimatedCostUsd).toBeCloseTo(7.5, 6);
+    expect(snapshot.summary.costCoverage).toBe("estimated");
+    expect(referenceCost(snapshot.rows[0]!)).toBe("$7.50");
+  });
+
+  it("adds provider-reported cost and leaves unpriced models out", () => {
+    const rows = [
+      // Provider billed this row themselves.
+      usage({ provider: "openai", model: "gpt-5.6-sol", input_tokens: 100, cost_usd_ticks: 12_500_000_000 }),
+      // No rate for this model: tokens stay unpriced and mark the group partial.
+      usage({ provider: "custom", model: "my-custom-model", input_tokens: 500, uncosted_input_tokens: 500 }),
+    ];
+    const estimates = workloadCostEstimates(rows);
+    const own = estimates.byUser.get("one")!;
+    expect(own.estimatedCostUsd).toBeCloseTo(1.25, 6);
+    expect(own.costCoverage).toBe("partial");
+    expect(referenceCost(own)).toBe("$1.25");
+    expect(estimates.byProject.get("p1")).toEqual(own);
+    expect(estimates.total).toEqual(own);
+  });
+
+  it("reports reported / unknown coverage and distinguishes zero from missing", () => {
+    expect(referenceCost({ estimatedCostUsd: 0, costCoverage: "unknown" })).toBe("—");
+    expect(referenceCost({ estimatedCostUsd: 0.001, costCoverage: "reported" })).toBe("<$0.01");
+    expect(referenceCost({ estimatedCostUsd: 1549, costCoverage: "estimated" })).toBe("$1549");
+    const priced = workloadCostEstimates([
+      usage({ provider: "openai", model: "gpt-5.6-sol", output_tokens: 10, cost_usd_ticks: 3 }),
+    ]);
+    expect(priced.total.costCoverage).toBe("reported");
+    expect(workloadCostEstimates([]).total.costCoverage).toBe("unknown");
+  });
+
+  it("keeps projects and the unattributed bucket priced separately", () => {
+    const snapshot = workloadSnapshot({
+      from: "", to: "", days: 1,
+      people: [person({ user_id: "one", tokens: 1_000_000 })],
+      unattributed: person({ user_id: "", tokens: 1_000_000 }),
+      projects: [{ project_id: null, name: "", tokens: 1_000_000, cost_usd_ticks: 0 }],
+      usage_by_model: [
+        usage({ project_id: "p1", input_tokens: 1_000_000, uncosted_input_tokens: 1_000_000 }),
+        usage({ user_id: "", project_id: null, input_tokens: 1_000_000, uncosted_input_tokens: 1_000_000 }),
+      ],
+    }, "", "Unknown");
+    const own = snapshot.rows.find((row) => row.user_id === "one")!;
+    const unknown = snapshot.rows.find((row) => row.isUnattributed)!;
+    expect(own.estimatedCostUsd).toBeCloseTo(5, 6);
+    expect(unknown.estimatedCostUsd).toBeCloseTo(5, 6);
+    expect(snapshot.projects?.[0]?.estimatedCostUsd).toBeCloseTo(5, 6);
+    expect(snapshot.summary.estimatedCostUsd).toBeCloseTo(10, 6);
+  });
+
+  it("keeps the reported cost when an older server omits usage_by_model", () => {
+    const snapshot = workloadSnapshot({
+      from: "", to: "", days: 1,
+      people: [person({ user_id: "one", tokens: 10, priced_records: 1, cost_usd_ticks: 12_500_000_000 })],
+      projects: [{ project_id: "p1", name: "P", tokens: 10, cost_usd_ticks: 12_500_000_000, priced_records: 1 }],
+      totals: { members: 1, issues_created: 0, issues_done: 0, issues_active: 0, issues_assigned: 0, comments: 0, runs: 0, runs_failed: 0, run_seconds: 0, tokens: 10, cost_usd_ticks: 12_500_000_000, priced_records: 1, prs_merged: 0, additions: 0, deletions: 0 },
+    }, "", "Unknown");
+    expect(snapshot.rows[0]?.estimatedCostUsd).toBeCloseTo(1.25, 6);
+    expect(snapshot.rows[0]?.costCoverage).toBe("reported");
+    expect(snapshot.projects?.[0]?.estimatedCostUsd).toBeCloseTo(1.25, 6);
+    expect(snapshot.summary.estimatedCostUsd).toBeCloseTo(1.25, 6);
+    expect(referenceCost(snapshot.summary)).toBe("$1.25");
+  });
+
+  it("sorts members by reference cost and sinks unmeasured rows", () => {
+    const rows = workloadRows([
+      person({ member_id: "a", name: "A", user_id: "a" }),
+      person({ member_id: "b", name: "B", user_id: "b" }),
+    ], workloadCostEstimates([usage({ user_id: "a", provider: "openai", model: "gpt-5.6-sol", input_tokens: 100, cost_usd_ticks: 1_000_000_000 })]).byUser);
+    expect(sortWorkloadRows(rows, "estimatedCostUsd", "desc").map((row) => row.name)).toEqual(["A", "B"]);
   });
 });

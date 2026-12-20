@@ -191,3 +191,63 @@ LEFT JOIN costs u ON u.subject_id = s.subject_id AND u.by_project = (s.kind = 'p
 LEFT JOIN merged_prs p ON p.user_id = s.subject_id AND s.kind <> 'project'
 LEFT JOIN merged_prs team ON team.user_id IS NULL
 ORDER BY COALESCE(u.tokens,0) DESC, COALESCE(pi.created,0) DESC, s.name ASC, s.subject_id;
+
+-- name: ListDashboardWorkloadUsage :many
+-- Per-(member, project, provider, model, failed) usage behind the roster and
+-- the project costs. It mirrors ListDashboardWorkload's visibility,
+-- attribution and window (same visible/runs_window CTEs) but keeps the
+-- provider + model dimension and the priced/uncosted token split, so the
+-- client can price every token with the same rate table and custom pricing
+-- the usage board uses, instead of only counting provider-reported cost.
+WITH win AS (
+    SELECT @since::timestamptz AS since, @until::timestamptz AS until,
+           '00000000-0000-0000-0000-000000000000'::uuid AS missing
+), roster AS MATERIALIZED (
+    SELECT m.id, m.user_id
+    FROM member m JOIN "user" u ON u.id = m.user_id
+    WHERE m.workspace_id = @workspace_id::uuid AND u.kind = 'human'
+), visible AS MATERIALIZED (
+    SELECT i.id,
+           COALESCE(m.user_id, win.missing) AS user_id,
+           COALESCE(i.project_id, win.missing) AS project_id
+    FROM issue i CROSS JOIN win
+    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+        CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
+    WHERE i.workspace_id = @workspace_id::uuid
+      AND (sqlc.narg('project_id')::uuid IS NULL OR i.project_id = sqlc.narg('project_id')::uuid)
+      AND (sqlc.narg('hidden_project_ids')::uuid[] IS NULL OR
+           NOT (COALESCE(i.project_id, win.missing) = ANY(sqlc.narg('hidden_project_ids')::uuid[])))
+), runs_window AS MATERIALIZED (
+    SELECT i.user_id, i.project_id, t.id, t.started_at, t.completed_at,
+           CASE WHEN t.started_at >= win.until THEN 'queued'
+                WHEN t.completed_at >= win.until THEN
+                    CASE WHEN t.started_at < win.until THEN 'running' ELSE 'queued' END
+                ELSE t.status END AS state
+    FROM agent_task_queue t JOIN visible i ON i.id = t.issue_id CROSS JOIN win
+    WHERE t.created_at < win.until
+      AND NOT (COALESCE(t.agent_id, win.missing) = ANY(sqlc.arg('hidden_agent_ids')::uuid[]))
+      AND (t.created_at >= win.since OR EXISTS (
+          SELECT 1 FROM task_usage uu WHERE uu.task_id = t.id AND uu.created_at >= win.since AND uu.created_at < win.until
+      ))
+)
+SELECT
+    t.user_id::text AS user_id,
+    t.project_id::text AS project_id,
+    LOWER(u.provider)::text AS provider,
+    u.model::text AS model,
+    (t.state = 'failed')::boolean AS failed,
+    SUM(u.input_tokens)::bigint AS input_tokens,
+    SUM(u.output_tokens)::bigint AS output_tokens,
+    SUM(u.cache_read_tokens)::bigint AS cache_read_tokens,
+    SUM(u.cache_write_tokens)::bigint AS cache_write_tokens,
+    COALESCE(SUM(u.cost_usd_ticks), 0)::bigint AS cost_usd_ticks,
+    COALESCE(SUM(u.input_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_input_tokens,
+    COALESCE(SUM(u.output_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_output_tokens,
+    COALESCE(SUM(u.cache_read_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_read_tokens,
+    COALESCE(SUM(u.cache_write_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_write_tokens
+FROM task_usage u
+JOIN runs_window t ON t.id = u.task_id
+CROSS JOIN win
+WHERE u.created_at >= win.since AND u.created_at < win.until
+GROUP BY t.user_id, t.project_id, LOWER(u.provider), u.model, (t.state = 'failed')
+ORDER BY t.user_id, t.project_id, LOWER(u.provider), u.model, (t.state = 'failed');

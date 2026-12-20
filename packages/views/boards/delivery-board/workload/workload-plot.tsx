@@ -11,7 +11,7 @@ import { useT, useLocale } from "../../../i18n";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
-  reportedCost,
+  referenceCost,
   sortWorkloadRows,
   workloadCodeNote,
   workloadCodeVisible,
@@ -244,7 +244,7 @@ export function WorkloadPlot({
       key: "tokens",
       title: t(($) => $.wl_tokens),
       icon: <Coins />,
-      hint: t(($) => $.wl_cost) + " " + reportedCost(summary),
+      hint: t(($) => $.wl_reference_cost) + " " + referenceCost(summary),
       color: colors.amber,
     },
   ] as const;
@@ -478,7 +478,7 @@ export function WorkloadPlot({
                 {t(($) => $.wl_tokens)} <b>{formatTokenCount(target.tokens)}</b>
               </span>
               <span>
-                {t(($) => $.wl_cost)} {reportedCost(target)}
+                {t(($) => $.wl_reference_cost)} {referenceCost(target)}
               </span>
             </div>
             <div className="viz-row justify-between flex-wrap gap-1.5">

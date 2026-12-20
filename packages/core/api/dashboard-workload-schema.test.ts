@@ -72,3 +72,23 @@ describe("workload coverage", () => {
     expect(data.totals?.failed_tokens).toBeUndefined();
   });
 });
+
+describe("workload usage by model", () => {
+  it("keeps the per-model pricing rows and drops a malformed list", () => {
+    const data = DashboardWorkloadSchema.parse({
+      people: [{ user_id: "u1" }],
+      usage_by_model: [{
+        user_id: "u1", project_id: null, provider: "anthropic", model: "claude-opus-5", failed: true,
+        input_tokens: 120, output_tokens: 30, cost_usd_ticks: 5, uncosted_input_tokens: 120,
+      }],
+    });
+    expect(data.usage_by_model).toHaveLength(1);
+    expect(data.usage_by_model?.[0]).toMatchObject({
+      user_id: "u1", project_id: null, provider: "anthropic", model: "claude-opus-5", failed: true,
+      input_tokens: 120, uncosted_input_tokens: 120, uncosted_output_tokens: 0,
+    });
+    // Older servers send none; a broken list must not take the roster down.
+    expect(DashboardWorkloadSchema.parse({ people: [] }).usage_by_model).toBeUndefined();
+    expect(DashboardWorkloadSchema.parse({ people: [], usage_by_model: "bad" }).usage_by_model).toBeUndefined();
+  });
+});
