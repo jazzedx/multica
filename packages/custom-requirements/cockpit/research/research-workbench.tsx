@@ -1449,8 +1449,8 @@ export function ResearchWorkbench({
             </div>
           ) : canvasMode === "output" ? (
             <div className="grid min-h-0 min-w-0 grid-cols-1 gap-3 overflow-y-auto pr-0.5">
-              <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">{topActions()}</div>
               <OutputZone
+                topActions={topActions()}
                 wsId={wsId}
                 project={project}
                 candidates={candidates}
@@ -1588,7 +1588,7 @@ export function ResearchWorkbench({
 // ---------------------------------------------------------------------------
 
 const navRowClass =
-  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
+  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
 const navOutputRowClass =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
 const navRowActive = "bg-primary/10 font-medium text-primary";
@@ -1809,17 +1809,18 @@ function NavTree({
                                 type="button"
                                 data-material={material.materialId}
                                 aria-pressed={active}
+                                title={`${material.materialId} ${materialDisplayName(material)}`.trim()}
                                 onClick={() => onSelectMaterial(material)}
                                 className={cn(navRowClass, focusRing(), "min-w-0 flex-1 items-start", active && navRowActive)}
                               >
                                 <span className="min-w-0 flex-1">
-                                  <span className="flex min-w-0 items-center gap-1">
+                                  <span className="flex min-w-0 items-start gap-1">
                                     <span
                                       data-extraction-state={extractionState}
                                       data-draft-pending-count={draftPending ? draftPendingCount : undefined}
                                       title={extractionLabel}
                                       className={cn(
-                                        "inline-flex shrink-0 items-center",
+                                        "mt-0.5 inline-flex shrink-0 items-center",
                                         draftPending
                                           ? "text-warning"
                                           : extracted
@@ -1836,7 +1837,7 @@ function NavTree({
                                       )}
                                       <span className="sr-only">{extractionLabel}</span>
                                     </span>
-                                    <span className="min-w-0 truncate">
+                                    <span className="line-clamp-2 min-w-0 flex-1 break-words">
                                       <span className="mr-1 font-mono text-muted-foreground">{material.materialId}</span>
                                       {materialDisplayName(material)}
                                     </span>
@@ -1851,11 +1852,15 @@ function NavTree({
         )}
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} data-nav-outputs className="grid min-w-0 shrink-0 grid-cols-1 gap-0.5 border-t pt-2">
-        <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+      <section
+        aria-label={RESEARCH_COPY.navOutputsTitle}
+        data-nav-outputs
+        className="flex min-h-0 max-h-[45%] min-w-0 shrink-0 flex-col gap-1 overflow-hidden border-t pt-2"
+      >
+        <h3 className="flex min-w-0 shrink-0 items-center gap-1.5 text-label font-semibold">
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
-        <ul className="grid min-w-0 grid-cols-1 gap-0.5">
+        <ul className="grid min-h-0 min-w-0 grid-cols-1 gap-0.5 overflow-y-auto pr-0.5">
           <li className="min-w-0">
             <button
               type="button"
@@ -6726,7 +6731,9 @@ function OutputZone({
   onChanged,
   onOpenWorkbench,
   onGoDocsAnalysis,
+  topActions,
 }: {
+  topActions: React.ReactNode;
   wsId: string;
   project: Project;
   candidates: readonly WorkbenchRequirement[];
@@ -6833,26 +6840,32 @@ function OutputZone({
   };
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <div>
-          <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.outputTitle}</h2>
-          <p className="mt-1 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
+    <div
+      data-output-zone
+      className="@container flex min-h-0 min-w-0 flex-1 flex-col gap-4"
+    >
+      <div className="flex min-w-0 flex-col gap-1.5">
+        <div data-output-header className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-2">
+            <h2 className="font-heading text-title-sm font-semibold">{RESEARCH_COPY.outputTitle}</h2>
+            <Badge variant="outline" className="shrink-0 tabular-nums">{RESEARCH_COPY.outputCount(candidates.length)}</Badge>
+          </div>
+          <div className="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+            {topActions}
+            <Button type="button" size="sm" variant="outline" onClick={() => setShowCreate((value) => !value)}>
+              {RESEARCH_COPY.newCandidate}
+            </Button>
+          </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">{RESEARCH_COPY.outputCount(candidates.length)}</Badge>
-          <Button type="button" size="sm" variant="outline" onClick={() => setShowCreate((value) => !value)}>
-            {RESEARCH_COPY.newCandidate}
-          </Button>
-        </div>
+        <p className="min-w-0 text-caption text-muted-foreground">{RESEARCH_COPY.outputHint}</p>
       </div>
 
       {createdNotice ? (
-        <p role="status" className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
+        <p role="status" className="min-w-0 break-words rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">{createdNotice}</p>
       ) : null}
 
       {showCreate ? (
-        <form aria-label={RESEARCH_COPY.newCandidate} onSubmit={submitCreate} className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
+        <form aria-label={RESEARCH_COPY.newCandidate} onSubmit={submitCreate} className="grid min-w-0 gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2">
           <Field id="research-candidate-title" label={RESEARCH_COPY.candidateTitleLabel}>
             <input id="research-candidate-title" value={title} onChange={(event) => setTitle(event.target.value)} className={inputClass} />
           </Field>
@@ -6874,12 +6887,12 @@ function OutputZone({
               <textarea id="research-candidate-description" value={description} onChange={(event) => setDescription(event.target.value)} rows={3} className={inputClass} placeholder={RESEARCH_COPY.candidateDescriptionPlaceholder} />
             </Field>
           </div>
-          <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
+          <fieldset className="grid min-w-0 gap-1.5 rounded-lg border p-3 sm:col-span-2">
             <legend className="px-1 text-label font-medium">{RESEARCH_COPY.candidateTraceMaterialsLabel}</legend>
             {materialOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">{RESEARCH_COPY.materialEmpty}</p>
             ) : (
-              <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+              <div className="grid max-h-36 min-w-0 gap-1 overflow-y-auto sm:grid-cols-2">
                 {materialOptions.map((material) => (
                   <label key={material.materialId || material.docId} className="flex min-w-0 items-center gap-2 text-label">
                     <input type="checkbox" checked={traceMaterials.includes(material.materialId)} onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)} />
@@ -6892,12 +6905,12 @@ function OutputZone({
               </div>
             )}
           </fieldset>
-          <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
+          <fieldset className="grid min-w-0 gap-1.5 rounded-lg border p-3 sm:col-span-2">
             <legend className="px-1 text-label font-medium">{RESEARCH_COPY.candidateTraceKnowledgeLabel}</legend>
             {knowledgeOptions.length === 0 ? (
               <p className="text-caption text-muted-foreground">{RESEARCH_COPY.knowledgeEmpty}</p>
             ) : (
-              <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+              <div className="grid max-h-36 min-w-0 gap-1 overflow-y-auto sm:grid-cols-2">
                 {knowledgeOptions.map((entry) => (
                   <label key={entry.id} className="flex min-w-0 items-center gap-2 text-label">
                     <input type="checkbox" checked={traceKnowledge.includes(entry.id)} onChange={() => toggle(traceKnowledge, entry.id, setTraceKnowledge)} />
@@ -6927,7 +6940,7 @@ function OutputZone({
         </form>
       ) : null}
 
-      <div className="flex min-h-0 flex-1 flex-col gap-3 xl:flex-row">
+      <div className="flex min-h-0 min-w-0 flex-col gap-3 @4xl:flex-row">
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
           {candidates.length === 0 ? (
             <div className="grid min-h-40 place-items-center rounded-xl border border-dashed p-6 text-center">
@@ -6946,9 +6959,17 @@ function OutputZone({
               onOpenWorkbench={onOpenWorkbench}
             />
           )}
+          {candidates.length > 0 && !selectedCandidate ? (
+            <div
+              data-candidate-select-hint
+              className="flex min-w-0 items-center justify-center rounded-xl border bg-card px-4 py-3 text-center text-caption text-muted-foreground"
+            >
+              {RESEARCH_COPY.candidateSelectHint}
+            </div>
+          ) : null}
         </div>
         {selectedCandidate ? (
-          <div className="flex min-w-0 flex-col gap-3 xl:w-[380px] xl:shrink-0">
+          <div className="flex min-w-0 flex-col gap-3 @4xl:w-[380px] @4xl:shrink-0">
             <section aria-label={RESEARCH_COPY.candidateTraceTitle} className="grid gap-2 rounded-xl border bg-card p-4">
               <h3 className="text-label font-semibold">{RESEARCH_COPY.candidateTraceTitle}</h3>
               {!trace?.present ? (
@@ -7006,8 +7027,6 @@ function OutputZone({
               onOpenWorkbench={onOpenWorkbench}
             />
           </div>
-        ) : candidates.length > 0 ? (
-          <p className="text-caption text-muted-foreground xl:w-[380px] xl:shrink-0">{RESEARCH_COPY.candidateSelectHint}</p>
         ) : null}
       </div>
       <span className="sr-only">{`${project.id} ${wsId}`}</span>
@@ -7031,20 +7050,23 @@ function CandidateTable({
   onOpenWorkbench: (href: string | undefined) => void;
 }) {
   return (
-    <div className="min-h-0 flex-1 overflow-auto rounded-xl border bg-card">
-      <table className="w-full min-w-[760px] border-collapse text-left text-label">
-        <thead>
+    <div
+      data-candidate-table
+      className="@container min-h-0 min-w-0 flex-1 overflow-y-auto rounded-xl border bg-card"
+    >
+      <table className="block w-full border-collapse text-left text-label @3xl:table">
+        <thead className="hidden @3xl:table-header-group">
           <tr className="bg-muted/40 text-caption text-muted-foreground">
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colId}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colTitle}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colStatus}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colOrigin}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colPriority}</th>
-            <th className="px-3 py-2 font-medium">{RESEARCH_COPY.colProgress}</th>
-            <th className="px-3 py-2 font-medium" />
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colId}</th>
+            <th className="px-2.5 py-2 font-medium">{RESEARCH_COPY.colTitle}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colStatus}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colOrigin}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colPriority}</th>
+            <th className="whitespace-nowrap px-2.5 py-2 font-medium">{RESEARCH_COPY.colProgress}</th>
+            <th className="px-2.5 py-2 font-medium" />
           </tr>
         </thead>
-        <tbody>
+        <tbody className="block @3xl:table-row-group">
           {candidates.map((row) => {
             const rowSelected = row.id === selectedId;
             const progress = requirementProgress(row, contracts);
@@ -7064,21 +7086,38 @@ function CandidateTable({
                   onSelect(row.id);
                 }}
                 className={cn(
-                  "cursor-pointer border-t transition-colors hover:bg-muted/40 motion-reduce:transition-none",
+                  "flex min-w-0 cursor-pointer flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-3 py-2 transition-colors hover:bg-muted/40 motion-reduce:transition-none @3xl:table-row",
                   focusRing(),
                   rowSelected ? "bg-primary/5" : undefined,
                 )}
               >
-                <td className="whitespace-nowrap px-3 py-2 font-mono text-caption text-muted-foreground">{row.id}</td>
-                <td className="px-3 py-2 font-medium">{row.title}</td>
-                <td className="whitespace-nowrap px-3 py-2"><Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge></td>
-                <td className="whitespace-nowrap px-3 py-2">{requirementOriginLabel(row)}</td>
-                <td className="whitespace-nowrap px-3 py-2">{row.priority}</td>
-                <td className="px-3 py-2 tabular-nums" data-progress={progress ? progress.percent : ""}>
+                <td className="order-1 whitespace-nowrap py-0 font-mono text-caption text-muted-foreground @3xl:table-cell @3xl:px-2.5 @3xl:py-2">
+                  {row.id}
+                </td>
+                <td className="order-3 w-full min-w-0 py-0 font-medium @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
+                  <span className="block min-w-0 truncate" title={row.title}>{row.title}</span>
+                </td>
+                <td className="order-2 ml-auto flex min-w-0 items-center gap-1 whitespace-nowrap py-0 @3xl:table-cell @3xl:ml-0 @3xl:px-2.5 @3xl:py-2">
+                  <span className="text-caption text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colStatus}：`}</span>
+                  <Badge variant="outline">{workbenchSliceLabel("research", row)}</Badge>
+                </td>
+                <td className="order-4 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colOrigin}：`}</span>
+                  {requirementOriginLabel(row)}
+                </td>
+                <td className="order-5 whitespace-nowrap py-0 text-caption @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label">
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colPriority}：`}</span>
+                  {row.priority}
+                </td>
+                <td
+                  className="order-6 whitespace-nowrap py-0 text-caption tabular-nums @3xl:table-cell @3xl:px-2.5 @3xl:py-2 @3xl:text-label"
+                  data-progress={progress ? progress.percent : ""}
+                >
+                  <span className="text-muted-foreground @3xl:hidden">{`${RESEARCH_COPY.colProgress}：`}</span>
                   {progress ? RESEARCH_COPY.progressValue(progress.percent) : RESEARCH_COPY.progressUnavailable}
                 </td>
-                <td className="px-3 py-2 text-right">
-                  <div className="flex justify-end gap-1.5">
+                <td className="order-7 flex w-full min-w-0 justify-end py-0 @3xl:table-cell @3xl:w-auto @3xl:px-2.5 @3xl:py-2">
+                  <div className="flex min-w-0 flex-wrap justify-end gap-1.5">
                     {!lightweight ? (
                       <Button type="button" variant="outline" size="xs" onClick={analyze} onKeyDown={analyze}>{RESEARCH_COPY.candidateAnalyze}</Button>
                     ) : null}
