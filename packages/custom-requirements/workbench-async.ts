@@ -79,7 +79,10 @@ export async function requestWorkbenchEndpoint(
   try {
     for (;;) {
       await wait(options.pollIntervalMs ?? WORKBENCH_POLL_INTERVAL_MS, signal);
-      raw = await api.request(REQUEST_PATH(requestId), signal ? { signal } : undefined);
+      raw = await api.request(
+        REQUEST_PATH(requestId),
+        signal ? { signal, cache: "no-store" } : { cache: "no-store" },
+      );
       const next = pendingRequestId(raw);
       if (!next) return raw;
       requestId = next;

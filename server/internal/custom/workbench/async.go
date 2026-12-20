@@ -182,6 +182,7 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 			writeJSON(w, http.StatusOK, unavailableReplyFor(modelFailureReason(err, ctx)))
 			return
 		}
+		slog.Info("workbench assistant task enqueued", "request_id", chain[i].TaskID, "step", plan.Step, "kind", kind)
 	}
 
 	if requestID == "" {
@@ -304,6 +305,7 @@ func (e Endpoint) Cancel(w http.ResponseWriter, r *http.Request, actor Actor, re
 			slog.Warn("workbench assistant cancel task failed", "request_id", requestID, "task_id", entry.TaskID, "error", err)
 		}
 	}
+	slog.Info("workbench assistant request cancelled", "request_id", requestID)
 	writeJSON(w, http.StatusOK, map[string]any{"cancelled": true, "requestId": requestID})
 }
 
@@ -591,6 +593,7 @@ func (e Endpoint) renderChain(ctx context.Context, actor Actor, tc TaskContext, 
 			}
 			state := states[entry.TaskID]
 			if nonTerminal(state.Status) {
+				slog.Warn("workbench assistant request deadline exceeded", "request_id", root.ID, "task_id", entry.TaskID, "status", state.Status, "deadline", tc.Deadline)
 				_ = e.Runner.CancelTask(ctx, actor, entry.TaskID)
 			}
 		}
@@ -639,6 +642,7 @@ func activeStatusOr(status string) string {
 func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, step string, state TaskState) (parsedStep, error) {
 	result := parsedStep{step: step}
 	if state.Status != "completed" {
+		slog.Warn("workbench assistant task ended without success", "task_id", state.ID, "status", state.Status, "step", step, "failure_reason", state.FailureReason, "error", state.Error)
 		if state.Status == "cancelled" {
 			result.available = false
 			result.reason = reasonAgentCancelled
