@@ -109,11 +109,25 @@ func isMemberActor(actorType, actorID *string, userID string) bool {
 	return actorType != nil && *actorType == "member" && actorID != nil && *actorID == userID
 }
 
+// deliveryHiddenAgents lists the agents whose runs the caller may not see, as
+// the workbench does. Never nil: ANY over a NULL array would hide every run.
+func (h *Handler) deliveryHiddenAgents(w http.ResponseWriter, r *http.Request, workspaceID, role string) ([]pgtype.UUID, bool) {
+	restricted, ok := h.dashboardRestrictedAgents(w, r, workspaceID, role)
+	if !ok {
+		return nil, false
+	}
+	out := make([]pgtype.UUID, 0, len(restricted))
+	for agentID := range restricted {
+		out = append(out, parseUUID(agentID))
+	}
+	return out, true
+}
+
 // Health is read once for all visible projects. A failed read is not a zero.
 func (h *Handler) loadDeliveryHealthMap(
 	ctx context.Context,
 	workspaceID, viewerID pgtype.UUID,
-	projectIDs []pgtype.UUID,
+	projectIDs, hiddenAgentIDs []pgtype.UUID,
 ) map[string]ProjectDeliveryHealth {
 	out := make(map[string]ProjectDeliveryHealth, len(projectIDs))
 	if len(projectIDs) == 0 {
@@ -125,6 +139,7 @@ func (h *Handler) loadDeliveryHealthMap(
 		WorkspaceID:        workspaceID,
 		ProjectIds:         projectIDs,
 		TerminalStatusKeys: keys.terminal,
+		HiddenAgentIds:     hiddenAgentIDs,
 	})
 	if err != nil {
 		slog.Warn("load project delivery health failed",
@@ -191,7 +206,11 @@ func (h *Handler) ListDeliveryPackages(w http.ResponseWriter, r *http.Request) {
 		}
 		projectIDs = append(projectIDs, id)
 	}
-	health := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, projectIDs)
+	hiddenAgents, ok := h.deliveryHiddenAgents(w, r, workspaceID, member.Role)
+	if !ok {
+		return
+	}
+	health := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, projectIDs, hiddenAgents)
 
 	items := make([]DeliveryRowResponse, 0, len(resp))
 	for _, pr := range resp {
@@ -261,6 +280,10 @@ func (h *Handler) UpdateDeliveryPackage(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, msg)
 		return
 	}
+	hiddenAgents, ok := h.deliveryHiddenAgents(w, r, workspaceID, member.Role)
+	if !ok {
+		return
+	}
 
 	pkg, err := h.Queries.UpsertDeliveryPackage(r.Context(), db.UpsertDeliveryPackageParams{
 		WorkspaceID:      wsUUID,
@@ -281,7 +304,7 @@ func (h *Handler) UpdateDeliveryPackage(w http.ResponseWriter, r *http.Request) 
 		Delivery: deliveryPackageToResponse(pkg),
 		CanEdit:  true,
 	}
-	if health, found := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, []pgtype.UUID{project.ID})[projectResp.ID]; found {
+	if health, found := h.loadDeliveryHealthMap(r.Context(), wsUUID, member.UserID, []pgtype.UUID{project.ID}, hiddenAgents)[projectResp.ID]; found {
 		row.Health = health
 	}
 	writeJSON(w, http.StatusOK, row)

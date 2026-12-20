@@ -27,7 +27,8 @@ DELETE FROM delivery_package WHERE project_id = sqlc.arg('project_id')::uuid;
 
 -- name: ListProjectDeliveryHealth :many
 -- One actionable task per visible project. Explicit human assignments take
--- precedence over requesters. Only the latest run on an open issue can fail.
+-- precedence over requesters. Only the latest run on an open issue can fail,
+-- and runs of agents hidden from the viewer are ignored, as on the workbench.
 WITH signals AS MATERIALIZED (
     SELECT i.id, i.project_id, i.due_date, i.updated_at, i.number,
            i.status = 'in_review' AS reviewing,
@@ -51,7 +52,7 @@ WITH signals AS MATERIALIZED (
     FROM issue i
     LEFT JOIN LATERAL (
         SELECT q.status FROM agent_task_queue q
-        WHERE q.issue_id = i.id
+        WHERE q.issue_id = i.id AND NOT (q.agent_id = ANY(sqlc.arg('hidden_agent_ids')::uuid[]))
         ORDER BY q.created_at DESC, q.id DESC LIMIT 1
     ) latest ON true
     WHERE i.workspace_id = sqlc.arg('workspace_id')::uuid

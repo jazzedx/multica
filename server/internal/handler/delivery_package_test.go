@@ -509,3 +509,20 @@ func TestDeliveryFieldCountsCharacters(t *testing.T) {
 	body["delivery_artifact"] = strings.Repeat("字", 501)
 	saveDeliveryAs(t, testUserID, testWorkspaceID, id, body).Want(http.StatusBadRequest)
 }
+
+func TestDeliveryHealthIgnoresRunsOfHiddenAgents(t *testing.T) {
+	project := newDeliveryProject(t, "delivery hidden agent", nil, "workspace")
+	viewer := newDeliveryMember(t, "member")
+	runtime := dbfx.Runtime(t, "delivery hidden runner")
+	agent := dbfx.Agent(t, "delivery private agent", runtime)
+	issue := dbfx.Issue(t, "Failed by a private agent", testutil.Cols{"project_id": project, "status": "in_progress"})
+	dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtime, "issue_id": issue, "status": "failed", "completed_at": testutil.Raw("now()")})
+
+	if got := findDeliveryRow(t, listDeliveryPackagesAs(t, testUserID), project).Health; got.FailedIssues != 1 {
+		t.Fatalf("owner should see the failed run: %+v", got)
+	}
+	got := findDeliveryRow(t, listDeliveryPackagesAs(t, viewer), project).Health
+	if got.FailedIssues != 0 || (got.Next != nil && got.Next.Kind == "failed") {
+		t.Fatalf("member saw a hidden agent's failed run: %+v", got)
+	}
+}

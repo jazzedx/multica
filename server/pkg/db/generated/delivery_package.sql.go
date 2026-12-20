@@ -81,11 +81,11 @@ WITH signals AS MATERIALIZED (
     FROM issue i
     LEFT JOIN LATERAL (
         SELECT q.status FROM agent_task_queue q
-        WHERE q.issue_id = i.id
+        WHERE q.issue_id = i.id AND NOT (q.agent_id = ANY($3::uuid[]))
         ORDER BY q.created_at DESC, q.id DESC LIMIT 1
     ) latest ON true
-    WHERE i.workspace_id = $3::uuid
-      AND i.project_id = ANY($4::uuid[])
+    WHERE i.workspace_id = $4::uuid
+      AND i.project_id = ANY($5::uuid[])
       AND NOT (i.status = ANY($2::text[]))
 ), ranked AS (
     SELECT DISTINCT ON (s.project_id) s.project_id, s.id,
@@ -110,6 +110,7 @@ FROM ranked r JOIN issue i ON i.id = r.id
 type ListProjectDeliveryHealthParams struct {
 	ViewerID           pgtype.UUID   `json:"viewer_id"`
 	TerminalStatusKeys []string      `json:"terminal_status_keys"`
+	HiddenAgentIds     []pgtype.UUID `json:"hidden_agent_ids"`
 	WorkspaceID        pgtype.UUID   `json:"workspace_id"`
 	ProjectIds         []pgtype.UUID `json:"project_ids"`
 }
@@ -127,11 +128,13 @@ type ListProjectDeliveryHealthRow struct {
 }
 
 // One actionable task per visible project. Explicit human assignments take
-// precedence over requesters. Only the latest run on an open issue can fail.
+// precedence over requesters. Only the latest run on an open issue can fail,
+// and runs of agents hidden from the viewer are ignored, as on the workbench.
 func (q *Queries) ListProjectDeliveryHealth(ctx context.Context, arg ListProjectDeliveryHealthParams) ([]ListProjectDeliveryHealthRow, error) {
 	rows, err := q.db.Query(ctx, listProjectDeliveryHealth,
 		arg.ViewerID,
 		arg.TerminalStatusKeys,
+		arg.HiddenAgentIds,
 		arg.WorkspaceID,
 		arg.ProjectIds,
 	)
