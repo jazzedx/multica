@@ -424,10 +424,12 @@ function InlineArtifactCard({
     ...docVersionOptions(wsId, docId, baseVersionNumber),
     enabled: Boolean(wsId && hasDoc && (defaultCompareEnabled || versionCompareEnabled)),
   });
-  const targetVersionOpts = docVersionOptions(wsId, docId, diffVersion ?? 1);
   const targetVersionQuery = useQuery({
-    ...targetVersionOpts,
-    queryKey: [...targetVersionOpts.queryKey, "ledger-target"],
+    ...docVersionOptions(
+      wsId,
+      docId,
+      diffVersion !== null && diffVersion > 1 ? diffVersion : 0,
+    ),
     enabled: Boolean(
       wsId &&
         hasDoc &&
