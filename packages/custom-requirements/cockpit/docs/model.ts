@@ -110,6 +110,12 @@ export interface DocsMaterial {
   docTitle: string;
   materialId: string;
   name: string;
+  /** 处理状态：已处理 counts as confirmed; 待处理/处理中 are 待确认. */
+  status?: string;
+  materialType?: string;
+  source?: string;
+  searchableText?: string;
+  relatedRequirements?: readonly string[];
 }
 
 export interface DocsKnowledgeEntry {
@@ -251,6 +257,11 @@ function parseMaterial(value: unknown): DocsMaterial | null {
     docTitle,
     materialId,
     name: asString(record.name),
+    status: asString(record.status),
+    materialType: asString(record.material_type),
+    source: asString(record.source),
+    searchableText: asString(record.searchable_text),
+    relatedRequirements: asStringArray(record.related_requirements),
   };
 }
 

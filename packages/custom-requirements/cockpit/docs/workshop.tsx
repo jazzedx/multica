@@ -37,6 +37,7 @@ import {
   inferWorkshopTemplate,
   parseWorkshopDocMeta,
   replaceWorkshopDocBody,
+  resolveWorkshopMaterialSelection,
   setWorkshopDocStatus,
   validateWorkshopParams,
   workshopDiffLines,
@@ -53,6 +54,8 @@ import {
   type WorkshopSource,
   type WorkshopTemplateKey,
 } from "./workshop-model";
+import type { DocumentCitation, MaterialUsage } from "./material-model";
+import { WorkshopMaterialUsageSection } from "./workshop-workspace-panels";
 import {
   buildWorkshopCapsules,
   buildWorkshopSteps,
@@ -449,8 +452,26 @@ export function WorkshopZone({
   const [seedRequirementId, setSeedRequirementId] = useState<string | null>(
     initialSession?.seedRequirementId ?? null,
   );
+  const [workshopCitations, setWorkshopCitations] = useState<DocumentCitation[]>(
+    () => initialSession?.citations ?? [],
+  );
+  const [workshopMaterialUsage, setWorkshopMaterialUsage] = useState<MaterialUsage | null>(
+    () => initialSession?.materialUsage ?? null,
+  );
 
   const template = workshopTemplate(templateKey);
+  const materialSelection = useMemo(
+    () => resolveWorkshopMaterialSelection(catalog, params.materialIds),
+    [catalog, params.materialIds],
+  );
+  const assistantMaterialIds = materialSelection.explicit ? materialSelection.selectedIds : undefined;
+  const toggleMaterial = (id: string) => {
+    const current = materialSelection.selectedIds;
+    const exists = current.includes(id);
+    if (exists && current.length <= 1) return;
+    const next = exists ? current.filter((entry) => entry !== id) : [...current, id];
+    setParams((prev) => ({ ...prev, materialIds: next }));
+  };
   const assemblyInput = useMemo(
     () => ({
       projectName,
@@ -517,6 +538,8 @@ export function WorkshopZone({
       capsules: buildWorkshopCapsules({ params, context, meta: selectedMeta }),
       seedCategory,
       seedRequirementId,
+      citations: workshopCitations,
+      materialUsage: workshopMaterialUsage,
     };
   }, [
     panel,
@@ -536,6 +559,8 @@ export function WorkshopZone({
     context,
     seedCategory,
     seedRequirementId,
+    workshopCitations,
+    workshopMaterialUsage,
   ]);
   useEffect(() => {
     onWorkspaceStateChange?.(workspaceSnapshot);
@@ -560,6 +585,8 @@ export function WorkshopZone({
     setBody("");
     setSnapshots([]);
     setAssistantNotice(null);
+    setWorkshopCitations([]);
+    setWorkshopMaterialUsage(null);
     setError(null);
     setNotice(null);
     const nextRequirement =
@@ -583,6 +610,7 @@ export function WorkshopZone({
       defaultWorkshopParams(key, {
         relatedRequirements: current.relatedRequirements,
         instruction: current.instruction,
+        materialIds: current.materialIds,
       }),
     );
     setTitle(workshopDocTitle(workshopTemplate(key), projectName));
@@ -592,6 +620,8 @@ export function WorkshopZone({
     setBody("");
     setSnapshots([]);
     setAssistantNotice(null);
+    setWorkshopCitations([]);
+    setWorkshopMaterialUsage(null);
     setNotice(null);
     setError(null);
   };
@@ -605,11 +635,14 @@ export function WorkshopZone({
         defaultWorkshopParams(nextKey, {
           relatedRequirements: current.relatedRequirements,
           instruction: value,
+          materialIds: current.materialIds,
         }),
       );
       setTitle(workshopDocTitle(workshopTemplate(nextKey), projectName));
       setSnapshots([]);
       setAssistantNotice(null);
+      setWorkshopCitations([]);
+      setWorkshopMaterialUsage(null);
     } else {
       setParams((current) => ({ ...current, instruction: value }));
     }
@@ -632,19 +665,26 @@ export function WorkshopZone({
       const reply = await askWorkshopAssistant({
         projectId: project.id,
         message: buildWorkshopAssistantMessage({ mode: "outline", context: targetContext }),
+        materialIds: assistantMaterialIds,
       });
       if (!reply.available) {
         setAssistantNotice(
           `${DOCS_COPY.workshop.assistantUnavailable(reply.reason)}；${DOCS_COPY.workshop.assistantManualHint}`,
         );
+        setWorkshopCitations([]);
+        setWorkshopMaterialUsage(null);
         setOutline(buildLocalWorkshopOutline(targetContext));
         return;
       }
+      setWorkshopCitations(reply.citations ?? []);
+      setWorkshopMaterialUsage(reply.materialUsage ?? null);
       setOutline(reply.reply);
     } catch (sendError) {
       setAssistantNotice(
         `${DOCS_COPY.workshop.assistantFailed}${errorText(sendError)}；${DOCS_COPY.workshop.assistantManualHint}`,
       );
+      setWorkshopCitations([]);
+      setWorkshopMaterialUsage(null);
       setOutline(buildLocalWorkshopOutline(targetContext));
     } finally {
       setBusy(null);
@@ -659,19 +699,26 @@ export function WorkshopZone({
       const reply = await askWorkshopAssistant({
         projectId: project.id,
         message: buildWorkshopAssistantMessage({ mode: "body", context: targetContext, outline }),
+        materialIds: assistantMaterialIds,
       });
       if (!reply.available) {
         setAssistantNotice(
           `${DOCS_COPY.workshop.assistantUnavailable(reply.reason)}；${DOCS_COPY.workshop.assistantManualHint}`,
         );
+        setWorkshopCitations([]);
+        setWorkshopMaterialUsage(null);
         setBody(buildLocalWorkshopBody(targetContext, outline));
         return;
       }
+      setWorkshopCitations(reply.citations ?? []);
+      setWorkshopMaterialUsage(reply.materialUsage ?? null);
       setBody(reply.reply);
     } catch (sendError) {
       setAssistantNotice(
         `${DOCS_COPY.workshop.assistantFailed}${errorText(sendError)}；${DOCS_COPY.workshop.assistantManualHint}`,
       );
+      setWorkshopCitations([]);
+      setWorkshopMaterialUsage(null);
       setBody(buildLocalWorkshopBody(targetContext, outline));
     } finally {
       setBusy(null);
@@ -766,9 +813,11 @@ export function WorkshopZone({
     setBody("");
     setSnapshots([]);
     setAssistantNotice(null);
+    setWorkshopCitations([]);
+    setWorkshopMaterialUsage(null);
     setError(null);
     setNotice(null);
-    setParams(defaultWorkshopParams(templateKey));
+    setParams(defaultWorkshopParams(templateKey, { materialIds: params.materialIds }));
     setTitle(workshopDocTitle(template, projectName));
   };
 
@@ -950,6 +999,14 @@ export function WorkshopZone({
               )}
             </Badge>
           </span>
+          <span data-workshop-capsule="materials">
+            <Badge variant="outline">
+              {DOCS_COPY.workshop.materialSelectSelected(
+                materialSelection.selectedIds.length,
+                materialSelection.options.length,
+              )}
+            </Badge>
+          </span>
         </div>
       </header>
 
@@ -969,6 +1026,13 @@ export function WorkshopZone({
           contracts={contractList}
           snapshots={snapshots}
           docId={selectedDocId}
+          materialIds={assistantMaterialIds}
+          citations={workshopCitations}
+          materialUsage={workshopMaterialUsage}
+          onUsageChange={(citations, materialUsage) => {
+            setWorkshopCitations(citations);
+            setWorkshopMaterialUsage(materialUsage);
+          }}
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
           onOpenStageDoc={onOpenStageDoc}
@@ -1182,6 +1246,55 @@ export function WorkshopZone({
                   </div>
                 )}
               </fieldset>
+              <fieldset
+                className="grid gap-1.5 rounded-lg border p-3"
+                data-workshop-material-selector
+              >
+                <legend className="px-1 text-label font-medium">
+                  {DOCS_COPY.workshop.materialSelectTitle}
+                </legend>
+                <p className="text-caption text-muted-foreground">
+                  {DOCS_COPY.workshop.materialSelectHint}
+                </p>
+                {materialSelection.options.length === 0 ? (
+                  <p className="text-caption text-muted-foreground">
+                    {DOCS_COPY.workshop.materialSelectEmpty}
+                  </p>
+                ) : (
+                  <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
+                    {materialSelection.options.map((option) => (
+                      <label key={option.id} className="flex min-w-0 items-center gap-2 text-label">
+                        <input
+                          type="checkbox"
+                          data-workshop-material-option={option.id}
+                          checked={materialSelection.selectedIds.includes(option.id)}
+                          onChange={() => toggleMaterial(option.id)}
+                        />
+                        <span className="min-w-0 flex-1 break-words">
+                          <span className="mr-1 font-mono text-caption text-muted-foreground">
+                            {option.id}
+                          </span>
+                          {option.title}
+                        </span>
+                        <Badge
+                          variant={option.confirmed ? "outline" : "secondary"}
+                          data-workshop-material-status={option.id}
+                          className="shrink-0"
+                        >
+                          {option.confirmed
+                            ? DOCS_COPY.workshop.materialSelectConfirmed
+                            : DOCS_COPY.workshop.materialSelectPending}
+                        </Badge>
+                      </label>
+                    ))}
+                  </div>
+                )}
+                {materialSelection.options.some((option) => !option.confirmed) ? (
+                  <p className="text-caption text-muted-foreground">
+                    {DOCS_COPY.workshop.materialSelectPendingNote}
+                  </p>
+                ) : null}
+              </fieldset>
               <ContextSources context={context} onOpenStageDoc={onOpenStageDoc} />
               {templateKey === "retro_summary" ? (
                 <p className="text-caption text-muted-foreground">
@@ -1208,6 +1321,10 @@ export function WorkshopZone({
                   {assistantNotice}
                 </p>
               ) : null}
+              <WorkshopMaterialUsageSection
+                citations={workshopCitations}
+                materialUsage={workshopMaterialUsage}
+              />
               <Field id="workshop-outline" label={DOCS_COPY.workshop.outlineLabel}>
                 <Textarea
                   id="workshop-outline"
@@ -1255,6 +1372,10 @@ export function WorkshopZone({
                   {assistantNotice}
                 </p>
               ) : null}
+              <WorkshopMaterialUsageSection
+                citations={workshopCitations}
+                materialUsage={workshopMaterialUsage}
+              />
               <Field id="workshop-doc-title" label={DOCS_COPY.workshop.docTitleLabel}>
                 <input
                   id="workshop-doc-title"
@@ -1310,6 +1431,10 @@ function ReviewPanel({
   contracts,
   snapshots,
   docId,
+  materialIds,
+  citations,
+  materialUsage,
+  onUsageChange,
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
@@ -1321,6 +1446,13 @@ function ReviewPanel({
   contracts: readonly ContractRecord[];
   snapshots: readonly WorkshopDocSnapshot[];
   docId: string;
+  materialIds?: readonly string[];
+  citations?: readonly DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
+  onUsageChange?: (
+    citations: DocumentCitation[],
+    materialUsage: MaterialUsage | null,
+  ) => void;
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
@@ -1476,6 +1608,7 @@ function ReviewPanel({
           length: matchedTemplate.defaultLength,
           relatedRequirements: latestMeta.relatedRequirements,
           instruction: revisionInput.trim(),
+          materialIds: materialIds ? [...materialIds] : [],
         },
         contracts,
         docSnapshots: snapshots,
@@ -1488,11 +1621,14 @@ function ReviewPanel({
           body: latestMeta.body,
           instruction: revisionInput.trim(),
         }),
+        materialIds,
       });
       if (!reply.available) {
         setAssistantNotice(DOCS_COPY.workshop.assistantUnavailable(reply.reason));
+        onUsageChange?.([], null);
         return;
       }
+      onUsageChange?.(reply.citations ?? [], reply.materialUsage ?? null);
       const nextContent = replaceWorkshopDocBody(latest.content, reply.reply);
       setPendingRevision({
         baseRevision: latest.revision,
@@ -1761,6 +1897,7 @@ function ReviewPanel({
             {assistantNotice}
           </p>
         ) : null}
+        <WorkshopMaterialUsageSection citations={citations} materialUsage={materialUsage} />
         <Field id={`workshop-revision-${docId}`} label={DOCS_COPY.workshop.revisionLabel}>
           <Textarea
             id={`workshop-revision-${docId}`}

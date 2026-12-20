@@ -1,6 +1,14 @@
 import { withoutMarkerComments } from "../../collab/chat";
 import { parseSourceTrace, type RequirementSourceTrace } from "../../model";
 import {
+  materialStatusConfirmed,
+  materialStatusLabel,
+  parseDocumentCitations,
+  parseMaterialUsage,
+  type DocumentCitation,
+  type MaterialUsage,
+} from "./material-model";
+import {
   allKnowledgeEntries,
   categoryForEntry,
   isOpenQuestion,
@@ -132,8 +140,49 @@ export interface AnalysisAssistantSuggestion {
 }
 
 export type AnalysisAssistantReply =
-  | { available: true; reply: string; suggestions: AnalysisAssistantSuggestion }
+  | {
+      available: true;
+      reply: string;
+      suggestions: AnalysisAssistantSuggestion;
+      citations?: DocumentCitation[];
+      materialUsage?: MaterialUsage;
+    }
   | { available: false; reason: string };
+
+export interface AnalysisMaterialOption {
+  id: string;
+  name: string;
+  docId: string | null;
+  docTitle: string;
+  status: string;
+  confirmed: boolean;
+  relatedRequirements: readonly string[];
+}
+
+/**
+ * Project materials the requirement analysis package can add beyond the
+ * requirement's 来源追溯. Only materials with 处理状态=已处理 are confirmed;
+ * pending materials stay selectable but are marked 待确认 and never become a
+ * confirmed basis.
+ */
+export function buildAnalysisMaterialOptions(catalog: DocsCatalog | null): AnalysisMaterialOption[] {
+  const options: AnalysisMaterialOption[] = [];
+  for (const material of catalog?.materials ?? []) {
+    const id = material.materialId.trim();
+    if (!id) continue;
+    const status = materialStatusLabel(material.status);
+    options.push({
+      id,
+      name: material.name || material.docTitle || id,
+      docId: material.docId,
+      docTitle: material.docTitle,
+      status,
+      confirmed: materialStatusConfirmed(status),
+      relatedRequirements: material.relatedRequirements ?? [],
+    });
+  }
+  return options;
+}
 
 export interface G2Draft {
   scope: string[];
@@ -841,7 +890,7 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
     : [];
   const splitSuggestions = parseSplitSuggestions(record.splitSuggestions);
   const splitProblems = stringList(record.splitProblems);
-  return {
+  const parsed: Extract<AnalysisAssistantReply, { available: true }> = {
     available: true,
     reply,
     suggestions: {
@@ -853,4 +902,9 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
       ...(splitProblems.length > 0 ? { splitProblems } : {}),
     },
   };
+  const citations = parseDocumentCitations(record.citations);
+  if (citations.length > 0) parsed.citations = citations;
+  const materialUsage = parseMaterialUsage(record.materialUsage);
+  if (materialUsage) parsed.materialUsage = materialUsage;
+  return parsed;
 }

@@ -20,6 +20,7 @@ const (
 	StepProjectQuestion = "project_question"
 	StepGapQuestions    = "gap_questions"
 	StepDrafts          = "drafts"
+	StepSpecDraft       = "spec_draft"
 )
 
 // Response modes: how the collected step results are rendered for the caller.
@@ -33,6 +34,7 @@ const (
 	ModeAutoSingleGap      = "auto_single_gap"
 	ModeAutoSingleDrafts   = "auto_single_drafts"
 	ModeAutoMulti          = "auto_multi"
+	ModeSpecDraft          = "spec_draft"
 )
 
 // AgentRef identifies the bound assistant agent a run is enqueued for.
@@ -95,22 +97,25 @@ type AgentRunner interface {
 // TaskContext is the JSON stored on an assistant task's context column. The
 // daemon reads Prompt as the full turn prompt when it claims the task.
 type TaskContext struct {
-	Type         string       `json:"type"`
-	WorkspaceID  string       `json:"workspace_id"`
-	RequesterID  string       `json:"requester_user_id"`
-	Step         string       `json:"step"`
-	ResponseMode string       `json:"response_mode"`
-	Intent       string       `json:"intent,omitempty"`
-	IssueID      string       `json:"issue_id,omitempty"`
-	ProjectID    string       `json:"project_id,omitempty"`
-	StageID      string       `json:"stage_id,omitempty"`
-	Analysis     bool         `json:"analysis,omitempty"`
-	MaterialIDs  []string     `json:"material_ids,omitempty"`
-	SystemPrompt string       `json:"system_prompt,omitempty"`
-	UserPrompt   string       `json:"user_prompt,omitempty"`
-	Prompt       string       `json:"prompt"`
-	Chain        []ChainEntry `json:"chain,omitempty"`
-	Deadline     string       `json:"deadline,omitempty"`
+	Type          string       `json:"type"`
+	WorkspaceID   string       `json:"workspace_id"`
+	RequesterID   string       `json:"requester_user_id"`
+	Step          string       `json:"step"`
+	ResponseMode  string       `json:"response_mode"`
+	Intent        string       `json:"intent,omitempty"`
+	IssueID       string       `json:"issue_id,omitempty"`
+	ProjectID     string       `json:"project_id,omitempty"`
+	StageID       string       `json:"stage_id,omitempty"`
+	Analysis      bool         `json:"analysis,omitempty"`
+	MaterialIDs   []string     `json:"material_ids,omitempty"`
+	Question      string       `json:"question,omitempty"`
+	RequirementID string       `json:"requirement_id,omitempty"`
+	DraftKind     string       `json:"draft_kind,omitempty"`
+	SystemPrompt  string       `json:"system_prompt,omitempty"`
+	UserPrompt    string       `json:"user_prompt,omitempty"`
+	Prompt        string       `json:"prompt"`
+	Chain         []ChainEntry `json:"chain,omitempty"`
+	Deadline      string       `json:"deadline,omitempty"`
 }
 
 // ChainEntry is one ordered result slot of a workbench request. TaskID names

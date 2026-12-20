@@ -7,6 +7,7 @@ import {
   type WorkshopScope,
   type WorkshopTemplateKey,
 } from "./workshop-model";
+import type { DocumentCitation, MaterialUsage } from "./material-model";
 import {
   allKnowledgeEntries,
   categoryForEntry,
@@ -396,6 +397,9 @@ export interface WorkshopWorkspaceSnapshot {
   capsules: WorkshopCapsules;
   seedCategory: string | null;
   seedRequirementId: string | null;
+  /** Citations and material usage returned by the latest outline/body/revise reply. */
+  citations?: DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
 }
 
 export interface WorkshopSessionSeed {
@@ -408,6 +412,8 @@ export interface WorkshopSessionSeed {
   selectedDocId?: string | null;
   seedCategory?: string | null;
   seedRequirementId?: string | null;
+  citations?: DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
 }
 
 export interface WorkshopEntryRequest {

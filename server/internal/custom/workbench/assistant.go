@@ -114,9 +114,9 @@ type Endpoint struct {
 // has selected, and the question. Intent selects the project-only gap
 // questions mode; it does not allow a caller to supply a prompt or model.
 type Request struct {
-	IssueID     string          `json:"issueId"`
-	ProjectID   string          `json:"projectId"`
-	StageID     string          `json:"stageId"`
+	IssueID       string          `json:"issueId"`
+	ProjectID     string          `json:"projectId"`
+	StageID       string          `json:"stageId"`
 	Message       string          `json:"message"`
 	Intent        string          `json:"intent"`
 	DraftKind     string          `json:"draftKind"`
@@ -150,6 +150,10 @@ type availableReply struct {
 	KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions,omitempty"`
 	SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions,omitempty"`
 	SplitProblems        []string                             `json:"splitProblems,omitempty"`
+	// Citations and MaterialUsage are only present for requirement-analysis
+	// replies: which materials were cited and which stayed unused.
+	Citations     []projectCitation `json:"citations,omitempty"`
+	MaterialUsage *materialUsage    `json:"materialUsage,omitempty"`
 }
 
 type knowledgeSuggestion struct {
@@ -233,7 +237,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	r = r.WithContext(ctx)
 
 	if request.Intent == IntentSpecDraft {
-		e.replySpecDraft(w, r, request, actor)
+		e.replySpecDraft(w, r, request, actor, agents)
 		return
 	}
 	switch request.Intent {
@@ -254,16 +258,23 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	e.submitIssueQuestion(w, r, request, actor, agents)
 }
 
-// parseAnalysisExtras reads the optional G2 draft fields from an analysis
-// model reply. Missing or malformed extras are ignored; the reply itself
-// still stands.
-func parseAnalysisExtras(raw string) availableReply {
+// parseAnalysisExtras reads the optional G2 draft fields, validated citations
+// and material usage from an analysis model reply. Missing or malformed extras
+// are ignored; the reply itself still stands.
+func parseAnalysisExtras(
+	raw string,
+	facts analysisFacts,
+	question string,
+	truncation promptTruncation,
+) availableReply {
 	var parsed struct {
+		Reply                string                               `json:"reply"`
 		ScopeDraft           []string                             `json:"scopeDraft"`
 		ExclusionDraft       []string                             `json:"exclusionDraft"`
 		OQSuggestions        []oqSuggestion                       `json:"oqSuggestions"`
 		KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions"`
 		SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions"`
+		Citations            json.RawMessage                      `json:"citations"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return availableReply{}
@@ -325,6 +336,39 @@ func parseAnalysisExtras(raw string) availableReply {
 		}
 		extras.SplitSuggestions = append(extras.SplitSuggestions, suggestion)
 	}
+
+	catalog := facts.citationCatalog()
+	var citationItems []json.RawMessage
+	if len(parsed.Citations) > 0 {
+		_ = json.Unmarshal(parsed.Citations, &citationItems)
+	}
+	citations := parseCitations(citationItems, catalog)
+	texts := []string{parsed.Reply}
+	texts = append(texts, extras.ScopeDraft...)
+	texts = append(texts, extras.ExclusionDraft...)
+	for _, suggestion := range extras.KnowledgeSuggestions {
+		texts = append(texts, suggestion.Title, suggestion.Content, suggestion.Source)
+	}
+	availableItems := facts.materialContextItems(question)
+	usedIDs := materialCitationIDs(citations)
+	usedIDs = append(usedIDs, materialIDsReferencedInText(texts, availableItems)...)
+	seenCitations := make(map[string]bool, len(citations))
+	for _, citation := range citations {
+		seenCitations[strings.ToUpper(citation.ID)] = true
+	}
+	for _, id := range normalizeMaterialUsageIDs(usedIDs, availableItems) {
+		key := strings.ToUpper(id)
+		if seenCitations[key] || len(citations) >= maxProjectCitations {
+			continue
+		}
+		if canonical, ok := catalog.index[key]; ok {
+			citations = append(citations, canonical)
+			seenCitations[key] = true
+		}
+	}
+	usage := buildMaterialUsage(availableItems, usedIDs, truncation.truncated, truncation.notes)
+	extras.Citations = citations
+	extras.MaterialUsage = &usage
 	return extras
 }
 
@@ -423,7 +467,14 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
 			return Request{}, false
 		}
-		return normalizeRequestContext(w, request)
+		return normalizeRequestContextLimit(w, request, maxQuestionMaterials)
+	}
+	if request.MaterialIDs != nil && len(request.MaterialIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+		return Request{}, false
+	}
+	if request.issue.Valid {
+		return normalizeRequestContextLimit(w, request, maxQuestionMaterials)
 	}
 	return request, true
 }

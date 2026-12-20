@@ -8,6 +8,12 @@ import {
 } from "./analysis-model";
 import { ARCHITECTURE_STAGE_ID } from "./architecture-model";
 import {
+  parseDocumentCitations,
+  parseMaterialUsage,
+  type DocumentCitation,
+  type MaterialUsage,
+} from "./material-model";
+import {
   parseSplitChildrenResult,
   splitDraftPayload,
   type SplitChildrenCreateResult,
@@ -96,7 +102,7 @@ export async function requestSpecDraft(input: {
   requirementId: string;
   kind: "prd" | "ued";
 }): Promise<SpecDraftReply> {
-  const raw = await api.request("/api/workbench/assistant", {
+  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify({
       projectId: input.projectId,
@@ -225,20 +231,70 @@ export async function generateUedDraftWithFallback(input: {
   }
 }
 
+export type WorkshopAssistantReply =
+  | {
+      available: true;
+      reply: string;
+      grounded?: boolean;
+      citations?: DocumentCitation[];
+      materialUsage?: MaterialUsage;
+    }
+  | { available: false; reason: string };
+
+/** Validates a workshop/architecture/research-deliverable assistant reply. */
+export function parseWorkshopReply(raw: unknown): WorkshopAssistantReply {
+  if (typeof raw !== "object" || raw === null) {
+    return { available: false, reason: "助手返回的内容无法识别" };
+  }
+  const record = raw as Record<string, unknown>;
+  if (record.available !== true) {
+    const reason = typeof record.reason === "string" ? record.reason.trim() : "";
+    return { available: false, reason: reason || "助手返回的内容无法识别" };
+  }
+  const reply = typeof record.reply === "string" ? record.reply.trim() : "";
+  if (!reply) return { available: false, reason: "助手返回的内容无法识别" };
+  const result: Extract<WorkshopAssistantReply, { available: true }> = {
+    available: true,
+    reply,
+  };
+  if (typeof record.grounded === "boolean") result.grounded = record.grounded;
+  const citations = parseDocumentCitations(record.citations);
+  if (citations.length > 0) result.citations = citations;
+  const materialUsage = parseMaterialUsage(record.materialUsage);
+  if (materialUsage) result.materialUsage = materialUsage;
+  return result;
+}
+
+export function normalizeMaterialIdList(ids?: readonly string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const raw of ids ?? []) {
+    const id = raw.trim().toUpperCase();
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    result.push(id);
+  }
+  return result;
+}
+
 /** Asks the project-scoped workshop assistant to draft or revise a workshop doc. */
 export async function askWorkshopAssistant(input: {
   projectId: string;
   message: string;
-}): Promise<AssistantReply> {
+  materialIds?: readonly string[];
+}): Promise<WorkshopAssistantReply> {
+  const materialIds = normalizeMaterialIdList(input.materialIds);
+  const body: Record<string, unknown> = {
+    projectId: input.projectId,
+    stageId: WORKSHOP_STAGE_ID,
+    message: input.message.trim(),
+  };
+  if (materialIds.length > 0) body.materialIds = materialIds;
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
-    body: JSON.stringify({
-      projectId: input.projectId,
-      stageId: WORKSHOP_STAGE_ID,
-      message: input.message.trim(),
-    }),
+    body: JSON.stringify(body),
   });
-  return parseAssistantReply(raw);
+  return parseWorkshopReply(raw);
 }
 
 /** Asks the project-scoped 4A architecture assistant to draft/update a baseline. */
@@ -262,15 +318,19 @@ export async function askAnalysisAssistant(input: {
   issueId: string;
   projectId: string;
   message: string;
+  materialIds?: readonly string[];
 }): Promise<AnalysisAssistantReply> {
+  const materialIds = normalizeMaterialIdList(input.materialIds);
+  const body: Record<string, unknown> = {
+    issueId: input.issueId,
+    projectId: input.projectId,
+    stageId: ANALYSIS_STAGE_ID,
+    message: input.message.trim(),
+  };
+  if (materialIds.length > 0) body.materialIds = materialIds;
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
-    body: JSON.stringify({
-      issueId: input.issueId,
-      projectId: input.projectId,
-      stageId: ANALYSIS_STAGE_ID,
-      message: input.message.trim(),
-    }),
+    body: JSON.stringify(body),
   });
   return parseAnalysisAssistantReply(raw);
 }

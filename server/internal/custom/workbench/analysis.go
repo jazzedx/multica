@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/custom/knowledgebase"
@@ -25,12 +26,14 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 - 只使用给出的事实。事实里没有的，直接说不知道，不要编造素材、知识条目、OQ、阶段文档、范围或状态。
 - 用与用户提问相同的语言回答。
 - 只输出一个 JSON 对象，不要输出任何其他文字，也不要包在代码块里。
-- JSON 的形状是：{"reply":"给用户看的回答","scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}],"knowledgeSuggestions":[{"id":"条目ID或拟新增ID","categoryKey":"知识分类 key（可空）","title":"标题","content":"建议内容","source":"来源（素材/需求/PRD 等，可空）","relatedRequirements":["需求编号"],"kind":"new|update|oq","conflict":false,"conflictReason":"若与已确认知识冲突说明冲突"}],"splitSuggestions":[{"title":"L1 Feature/Story 标题","level":"L1","scope":"这一片独立范围","exclusions":["可选排除项"],"independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["性能效率","信息安全性"],"sources":["MAT-001","BR-001"],"investNote":"INVEST 检查说明"}]}
+- JSON 的形状是：{"reply":"给用户看的回答","citations":[{"type":"material","id":"MAT-001","quote":"素材可检索文本中的原文片段"}],"scopeDraft":["范围条目"],"exclusionDraft":["排除项条目"],"oqSuggestions":[{"id":"OQ-001","decision":"关闭|延后|转需求|豁免","owner":"责任人"}],"knowledgeSuggestions":[{"id":"条目ID或拟新增ID","categoryKey":"知识分类 key（可空）","title":"标题","content":"建议内容","source":"来源（素材/需求/PRD 等，可空）","relatedRequirements":["需求编号"],"kind":"new|update|oq","conflict":false,"conflictReason":"若与已确认知识冲突说明冲突"}],"splitSuggestions":[{"title":"L1 Feature/Story 标题","level":"L1","scope":"这一片独立范围","exclusions":["可选排除项"],"independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["性能效率","信息安全性"],"sources":["MAT-001","BR-001"],"investNote":"INVEST 检查说明"}]}
 - reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions / knowledgeSuggestions / splitSuggestions 可选，仅在有助于修订范围与排除项草稿、给出 OQ 处理建议、给出知识回写建议或进行 Epic 拆分时输出。
 - 当用户要求把 L0 Epic 拆成 L1（例如「拆分」「Epic 拆分」「生成 L1」）时，基于给定的 L0 需求、来源素材、关键知识与范围/排除项，在 splitSuggestions 中给出 2–6 个 L1 Feature/Story 建议；每条必须是可独立验收、可独立交付的垂直切片（independentAcceptance=true、independentDelivery=true），禁止按前端/后端/数据库等技术层拆分，必须标注继承自 L0 NFR 六项的受影响质量属性，并在 investNote 写明 INVEST 检查说明。
 - splitSuggestions 每条必须在 sources 中至少引用一个前面事实里真实出现的来源 ID（素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN），不得引用未出现的 ID；没有来源依据的拆分不要给出。
 - splitSuggestions 只是待在 G2 确认卡上由人编辑确认的建议，不能声称已确认、已通过 G2 或已创建子 Issue。
 - 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN，阶段文档标题与 revision），不要引用没有出现的 ID。
+- 本次回答实际使用了素材内容（包括「素材文档」元数据或「素材片段」原文）时，必须在 citations 中列出实际使用的素材（type=material，id=MAT-NNN），并在 quote 中逐字摘录所依据的素材原文片段；未使用的素材不要列入 citations。
+- 处理状态不是「已处理」的素材为待确认素材，引用时必须明确标注「待确认」，不得写成已确认依据。
 - 状态为「已确认」的知识条目由人确认。引用「待确认」或「已废弃」条目时必须写明其状态，不得把待确认内容说成已确认结论。
 - 缺失来源追溯、未知引用、待确认知识、未决 OQ、缺失范围或排除项时，必须显式标注为缺口/待确认，不得写成已确认。
 - 如果在分析中发现新的业务规则、术语、流程、约束，或发现与既有知识/已确认知识矛盾，可在 knowledgeSuggestions 中给出对 02 业务知识条目（BP/BR/TM/RL/PN）或 OQ- 条目的更新建议。
@@ -41,13 +44,19 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 const analysisMaterialLimit = 20
 const analysisKnowledgeLimit = 40
 const analysisStageDocLimit = 20
+const analysisMaterialExcerptRunes = 600
+const analysisMaterialContextRunes = 6000
 
 type analysisMaterialFact struct {
-	ID       string
-	Name     string
-	DocID    string
-	DocTitle string
-	Found    bool
+	ID        string
+	Name      string
+	DocID     string
+	DocTitle  string
+	Status    string
+	Confirmed bool
+	Selected  bool
+	Found     bool
+	Body      string
 }
 
 type analysisKnowledgeFact struct {
@@ -81,12 +90,49 @@ type analysisFacts struct {
 
 var stageDocMention = regexp.MustCompile(`\[([^\]]*)\]\(mention://doc/([^)\s]+)\)`)
 
+func findAnalysisMaterial(catalog *knowledgebase.Catalog, rawID string) (knowledgebase.MaterialDoc, bool) {
+	if catalog == nil {
+		return knowledgebase.MaterialDoc{}, false
+	}
+	upper := strings.ToUpper(strings.TrimSpace(rawID))
+	if upper == "" {
+		return knowledgebase.MaterialDoc{}, false
+	}
+	for _, material := range catalog.Materials {
+		if strings.ToUpper(strings.TrimSpace(material.MaterialID)) == upper ||
+			strings.Contains(strings.ToUpper(material.DocTitle), upper) {
+			return material, true
+		}
+	}
+	return knowledgebase.MaterialDoc{}, false
+}
+
+func materialFactFromCatalog(id string, material knowledgebase.MaterialDoc, selected bool) analysisMaterialFact {
+	name := material.Name
+	if strings.TrimSpace(name) == "" {
+		name = material.DocTitle
+	}
+	status := materialStatusLabel(material.Status)
+	return analysisMaterialFact{
+		ID:        id,
+		Name:      name,
+		DocID:     material.DocID,
+		DocTitle:  material.DocTitle,
+		Status:    status,
+		Confirmed: materialConfirmed(status),
+		Selected:  selected,
+		Found:     true,
+		Body:      material.SearchableText,
+	}
+}
+
 func loadAnalysisFacts(
 	ctx context.Context,
 	store Store,
 	workspaceID pgtype.UUID,
 	facts facts,
 	contents []string,
+	selectedMaterialIDs []string,
 ) (analysisFacts, error) {
 	pkg := analysisFacts{
 		projectTitle: facts.projectTitle,
@@ -124,29 +170,48 @@ func loadAnalysisFacts(
 		pkg.gaps = append(pkg.gaps, "需求正文缺少「## 来源追溯」小节，无法确认素材与知识依据。")
 	}
 
+	seenMaterials := map[string]bool{}
 	for _, rawID := range pkg.trace.Materials {
 		id := strings.TrimSpace(rawID)
 		upper := strings.ToUpper(id)
-		fact := analysisMaterialFact{ID: id}
-		if catalog != nil {
-			for _, material := range catalog.Materials {
-				if strings.ToUpper(strings.TrimSpace(material.MaterialID)) == upper ||
-					strings.Contains(strings.ToUpper(material.DocTitle), upper) {
-					fact.Name = material.Name
-					if fact.Name == "" {
-						fact.Name = material.DocTitle
-					}
-					fact.DocID = material.DocID
-					fact.DocTitle = material.DocTitle
-					fact.Found = true
-					break
-				}
-			}
+		if seenMaterials[upper] {
+			continue
 		}
-		if !fact.Found {
+		seenMaterials[upper] = true
+		material, found := findAnalysisMaterial(catalog, id)
+		if !found {
 			pkg.gaps = append(pkg.gaps, "来源追溯引用了不存在的素材 "+id)
+			pkg.materials = append(pkg.materials, analysisMaterialFact{ID: id})
+			continue
 		}
-		pkg.materials = append(pkg.materials, fact)
+		if materialID := strings.ToUpper(strings.TrimSpace(material.MaterialID)); materialID != "" {
+			seenMaterials[materialID] = true
+		}
+		pkg.materials = append(pkg.materials, materialFactFromCatalog(id, material, false))
+	}
+
+	for _, rawID := range selectedMaterialIDs {
+		id := strings.TrimSpace(rawID)
+		if id == "" || seenMaterials[strings.ToUpper(id)] {
+			continue
+		}
+		material, found := findAnalysisMaterial(catalog, id)
+		if !found {
+			seenMaterials[strings.ToUpper(id)] = true
+			pkg.gaps = append(pkg.gaps, "本次选择的素材不存在 "+id)
+			pkg.materials = append(pkg.materials, analysisMaterialFact{ID: id, Selected: true})
+			continue
+		}
+		canonicalID := id
+		if trimmed := strings.TrimSpace(material.MaterialID); trimmed != "" {
+			canonicalID = trimmed
+		}
+		if seenMaterials[strings.ToUpper(canonicalID)] {
+			continue
+		}
+		seenMaterials[strings.ToUpper(id)] = true
+		seenMaterials[strings.ToUpper(canonicalID)] = true
+		pkg.materials = append(pkg.materials, materialFactFromCatalog(canonicalID, material, true))
 	}
 
 	seenKnowledge := map[string]bool{}
@@ -274,6 +339,109 @@ func loadAnalysisFacts(
 }
 
 func (a analysisFacts) prompt(message string) string {
+	text, _ := a.promptWithInfo(message)
+	return text
+}
+
+// bestMaterialExcerpt returns the chunk of a material's searchable body that
+// best matches the question tokens (falling back to the first chunk).
+func bestMaterialExcerpt(body string, tokens []queryToken, maxRunes int) string {
+	text := strings.TrimSpace(body)
+	if text == "" {
+		return ""
+	}
+	chunks := chunkText(text, retrievalChunkRunes, retrievalChunkOverlap)
+	best := chunks[0]
+	bestScore := 0.0
+	for _, chunk := range chunks {
+		if score := scoreChunkText(strings.ToLower(chunk), tokens); score > bestScore {
+			best = chunk
+			bestScore = score
+		}
+	}
+	return truncateRunes(best, maxRunes)
+}
+
+func writeAnalysisMaterialExcerpts(
+	b *strings.Builder,
+	materials []analysisMaterialFact,
+	tokens []queryToken,
+	info *promptTruncation,
+) {
+	written := 0
+	totalRunes := 0
+	for _, material := range materials {
+		if !material.Found {
+			continue
+		}
+		excerpt := strings.TrimSpace(bestMaterialExcerpt(material.Body, tokens, analysisMaterialExcerptRunes))
+		if excerpt == "" {
+			continue
+		}
+		cost := utf8.RuneCountInString(excerpt)
+		if written > 0 && totalRunes+cost > analysisMaterialContextRunes {
+			info.add("素材片段总长超过上下文预算，其余素材片段未放入上下文。")
+			break
+		}
+		statusNote := ""
+		if !material.Confirmed {
+			statusNote = "（待确认素材，引用时须标注待确认）"
+		}
+		fmt.Fprintf(b, "- %s %s%s：%s\n", material.ID, material.Name, statusNote, strings.ReplaceAll(excerpt, "\n", "\n  "))
+		written++
+		totalRunes += cost
+	}
+	if written == 0 {
+		b.WriteString("暂无可用素材正文片段（素材未补录可检索文本）。\n")
+	}
+}
+
+func (a analysisFacts) citationCatalog() citationCatalog {
+	catalog := newCitationCatalog()
+	for _, material := range a.materials {
+		if material.Found {
+			catalog.addMaterial(material.ID, material.Name, material.Body)
+		}
+	}
+	for _, entry := range a.knowledge {
+		if entry.Found {
+			catalog.add(projectCitation{Type: "knowledge", ID: entry.ID, Title: entry.Title})
+		}
+	}
+	for _, entry := range a.openQuestions {
+		if entry.Found {
+			catalog.add(projectCitation{Type: "open_question", ID: entry.ID, Title: entry.Title})
+		}
+	}
+	return catalog
+}
+
+func (a analysisFacts) materialContextItems(question string) []materialContextItem {
+	tokens := tokenizeQuery(question)
+	items := make([]materialContextItem, 0, len(a.materials))
+	for _, material := range a.materials {
+		if !material.Found {
+			continue
+		}
+		source := "trace"
+		if material.Selected {
+			source = "selected"
+		}
+		items = append(items, materialContextItem{
+			ID:        material.ID,
+			Title:     material.Name,
+			Status:    materialStatusLabel(material.Status),
+			Confirmed: material.Confirmed,
+			Source:    source,
+			Excerpt:   bestMaterialExcerpt(material.Body, tokens, materialExcerptRunes),
+		})
+	}
+	return items
+}
+
+func (a analysisFacts) promptWithInfo(message string) (string, promptTruncation) {
+	var info promptTruncation
+	tokens := tokenizeQuery(message)
 	var b strings.Builder
 	fmt.Fprintf(&b, "【项目】%s\n", a.projectTitle)
 	fmt.Fprintf(&b, "【需求项】%s\n", a.issueTitle)
@@ -317,15 +485,28 @@ func (a analysisFacts) prompt(message string) string {
 		for index, material := range a.materials {
 			if index >= analysisMaterialLimit {
 				fmt.Fprintf(&b, "…另有 %d 条未列出。\n", len(a.materials)-index)
+				info.add(fmt.Sprintf("可用素材超过 %d 条，其余素材未列入分析包上下文。", analysisMaterialLimit))
 				break
 			}
 			if material.Found {
-				fmt.Fprintf(&b, "- %s %s（文档：%s，docId=%s）\n", material.ID, material.Name, material.DocTitle, material.DocID)
+				sourceLabel := "来源追溯"
+				if material.Selected {
+					sourceLabel = "本次选择"
+				}
+				status := materialStatusLabel(material.Status)
+				statusNote := status
+				if !material.Confirmed {
+					statusNote += "（待确认素材，不得写成已确认依据）"
+				}
+				fmt.Fprintf(&b, "- %s %s（文档：%s，docId=%s，来源：%s，处理状态：%s）\n", material.ID, material.Name, material.DocTitle, material.DocID, sourceLabel, statusNote)
 			} else {
 				fmt.Fprintf(&b, "- %s（不存在）\n", material.ID)
 			}
 		}
 	}
+
+	b.WriteString("\n【素材片段】\n")
+	writeAnalysisMaterialExcerpts(&b, a.materials, tokens, &info)
 
 	b.WriteString("\n【关键知识】\n")
 	if len(a.knowledge) == 0 {
@@ -436,7 +617,7 @@ func (a analysisFacts) prompt(message string) string {
 	}
 
 	fmt.Fprintf(&b, "\n【本次提问】\n%s\n", message)
-	return b.String()
+	return b.String(), info
 }
 
 func fallbackText(value, fallback string) string {

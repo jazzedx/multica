@@ -5804,3 +5804,134 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
   });
 });
 
+
+describe("MULT-162 material scope and usage in workshop and studio", () => {
+  it("lets the docs workshop select project materials and shows citations, unused materials and truncation", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials = [
+      { doc_id: "doc-mat", doc_title: "M-001 访谈", material_id: "M-001", name: "访谈纪要", status: "已处理" },
+      { doc_id: "doc-mat-2", doc_title: "M-002 导出访谈", material_id: "M-002", name: "导出访谈", status: "已处理" },
+      { doc_id: "doc-mat-3", doc_title: "M-003 旧计划", material_id: "M-003", name: "旧计划", status: "待处理" },
+    ];
+    const usage = {
+      available: [
+        { id: "M-001", title: "访谈纪要", status: "已处理", confirmed: true, excerpt: "客户希望微信渠道也能查询订单。" },
+        { id: "M-003", title: "旧计划", status: "待处理", confirmed: false, excerpt: "旧计划待确认。" },
+      ],
+      used: ["M-001"],
+      unused: ["M-003"],
+      truncated: true,
+      truncationNotes: ["项目素材较多，索引仅列出前部素材。"],
+    };
+    mocks.assistantReplies = [
+      {
+        available: true,
+        reply: "# 大纲\n1. 一、阶段概览",
+        citations: [{ type: "material", id: "M-001", title: "访谈纪要", quote: "客户希望微信渠道也能查询订单。" }],
+        materialUsage: usage,
+      },
+      {
+        available: true,
+        reply: "## 一、阶段概览\n- 客户希望微信渠道也能查询订单（来源：M-001）",
+        citations: [{ type: "material", id: "M-001", title: "访谈纪要" }],
+        materialUsage: usage,
+      },
+    ];
+    const { container } = renderWorkbench();
+    openWorkshop();
+    await screen.findByRole("button", { name: "确认参数，生成大纲" });
+
+    expect(container.querySelector('[data-workshop-material-option="M-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-workshop-material-status="M-003"]')?.textContent).toContain("待确认");
+    fireEvent.click(container.querySelector('[data-workshop-material-option="M-002"]') as HTMLElement);
+    fireEvent.click(screen.getByRole("button", { name: "确认参数，生成大纲" }));
+
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    const request = mocks.assistantRequests[0] as { materialIds?: string[]; message: string };
+    expect(request.materialIds).toEqual(["M-001", "M-003"]);
+    expect(request.message).toContain("M-003");
+    expect(request.message).toContain("待确认");
+
+    const used = await waitFor(() => {
+      const node = container.querySelector('[data-workshop-material-used="M-001"]');
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    expect(used.textContent).toContain("访谈纪要");
+    expect(container.querySelector('[data-workshop-material-quote="M-001"]')?.textContent).toContain(
+      "客户希望微信渠道也能查询订单。",
+    );
+    expect(container.querySelector('[data-workshop-material-unused-id="M-003"]')?.textContent).toContain("旧计划");
+    expect(container.querySelector("[data-workshop-material-truncated]")?.textContent).toContain(
+      "项目素材较多",
+    );
+    expect(container.querySelector("[data-workshop-material-pending-note]")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "确认大纲，生成正文" }));
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(2));
+    const bodyRequest = mocks.assistantRequests[1] as { materialIds?: string[] };
+    expect(bodyRequest.materialIds).toEqual(["M-001", "M-003"]);
+    await waitFor(() =>
+      expect(container.querySelector('[data-workshop-material-used="M-001"]')).toBeTruthy(),
+    );
+  });
+
+  it("lets requirement analysis add extra materials and shows used/unused materials with excerpts", async () => {
+    const raw = mocks.catalogRaw as { materials: Record<string, unknown>[] };
+    raw.materials = [
+      { doc_id: "doc-mat", doc_title: "M-001 访谈", material_id: "M-001", name: "访谈纪要", status: "已处理" },
+      { doc_id: "doc-mat-2", doc_title: "M-002 折扣访谈", material_id: "M-002", name: "折扣访谈", status: "已处理" },
+      { doc_id: "doc-mat-3", doc_title: "M-003 迁移计划", material_id: "M-003", name: "迁移计划", status: "待处理" },
+    ];
+    mocks.assistantReply = {
+      available: true,
+      reply: "折扣审批需要财务复核（M-002）。",
+      citations: [
+        { type: "material", id: "M-002", title: "折扣访谈", quote: "折扣审批需要财务复核。" },
+      ],
+      materialUsage: {
+        available: [
+          { id: "M-001", title: "访谈纪要", status: "已处理", confirmed: true, source: "trace" },
+          { id: "M-002", title: "折扣访谈", status: "已处理", confirmed: true, source: "selected", excerpt: "折扣审批需要财务复核。" },
+          { id: "M-003", title: "迁移计划", status: "待处理", confirmed: false, source: "selected", excerpt: "旧系统迁移计划尚未确认。" },
+        ],
+        used: ["M-002"],
+        unused: ["M-001", "M-003"],
+        truncated: true,
+        truncationNotes: ["素材片段总长超过上下文预算，其余素材片段未放入上下文。"],
+      },
+    };
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    await screen.findByRole("region", { name: "分析会话" });
+
+    const option = container.querySelector('[data-analysis-material-option="M-002"]') as HTMLElement;
+    expect(option).toBeTruthy();
+    expect(
+      container.querySelector('[data-analysis-material-option-row="M-003"]')?.textContent,
+    ).toContain("待确认");
+    fireEvent.click(option);
+    fireEvent.change(screen.getByLabelText("向分析助手提问"), {
+      target: { value: "折扣审批怎么走？" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "发送" }));
+
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    const request = mocks.assistantRequests[0] as { materialIds?: string[]; message: string };
+    expect(request.materialIds).toEqual(["M-002"]);
+    expect(request.message).toBe("折扣审批怎么走？");
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-analysis-material-used="M-002"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-analysis-material-quote="M-002"]')?.textContent).toContain(
+      "折扣审批需要财务复核。",
+    );
+    expect(container.querySelector('[data-analysis-material-unused-id="M-001"]')).toBeTruthy();
+    expect(container.querySelector('[data-analysis-material-unused-id="M-003"]')).toBeTruthy();
+    expect(container.querySelector("[data-analysis-material-truncated]")?.textContent).toContain(
+      "素材片段总长超过上下文预算",
+    );
+    expect(container.querySelector("[data-analysis-material-pending-note]")).toBeTruthy();
+  });
+});

@@ -47,8 +47,9 @@ const (
 const reasonSpecUpstreamMissing = "未找到上游 PRD 文档"
 
 var (
-	errIssueNotFound = errors.New("issue not found")
-	specReqIDPattern = regexp.MustCompile(`^REQ-\d{3,}$`)
+	errIssueNotFound  = errors.New("issue not found")
+	errSpecPRDMissing = errors.New("upstream prd missing")
+	specReqIDPattern  = regexp.MustCompile(`^REQ-\d{3,}$`)
 )
 
 // specPrdSystemPrompt is fixed server-side: it writes a PRD body that the
@@ -174,62 +175,99 @@ func decodeSpecRequest(w http.ResponseWriter, request Request) (Request, bool) {
 	return request, true
 }
 
-// replySpecDraft runs the fixed PRD/UED draft generation intent.
-func (e Endpoint) replySpecDraft(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
+// replySpecDraft runs the fixed PRD/UED draft generation intent through the
+// workspace assistant agent queue like the other workbench steps.
+func (e Endpoint) replySpecDraft(
+	w http.ResponseWriter,
+	r *http.Request,
+	request Request,
+	actor Actor,
+	agents map[string]AgentRef,
+) {
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, util.UUIDToString(actor.WorkspaceID), request.project) {
 		return
 	}
-	outcome, err := e.specDraft(r.Context(), request, actor)
+	plan, err := e.prepareSpecDraftPlan(r.Context(), request, actor)
 	if err != nil {
+		if errors.Is(err, errSpecPRDMissing) {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(reasonSpecUpstreamMissing))
+			return
+		}
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
-		return
-	}
-	writeJSON(w, http.StatusOK, specDraftAvailableReply{
-		Available: true,
-		Kind:      request.DraftKind,
-		Body:      outcome.body,
-		Citations: outcome.citations,
-		Pending:   outcome.pending,
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode:   ModeSpecDraft,
+		Intent: IntentSpecDraft,
+		Plans:  []stepPlan{plan},
 	})
 }
 
-func (e Endpoint) specDraft(rctx context.Context, request Request, actor Actor) (specDraftOutcome, error) {
+func (e Endpoint) prepareSpecDraftPlan(rctx context.Context, request Request, actor Actor) (stepPlan, error) {
+	facts, err := e.loadSpecDraftFacts(rctx, request.project, request.issue, request.RequirementID, request.DraftKind, actor)
+	if err != nil {
+		return stepPlan{}, err
+	}
+	var system, promptText string
+	if request.DraftKind == DraftKindUED {
+		system = specUedSystemPrompt
+		promptText = facts.uedPrompt()
+	} else {
+		system = specPrdSystemPrompt
+		promptText = facts.prdPrompt()
+	}
+	return stepPlan{
+		Step:          StepSpecDraft,
+		Kind:          KindResearchQuestion,
+		IssueID:       request.IssueID,
+		ProjectID:     request.ProjectID,
+		StageID:       request.StageID,
+		RequirementID: request.RequirementID,
+		DraftKind:     request.DraftKind,
+		SystemPrompt:  system,
+		UserPrompt:    promptText,
+	}, nil
+}
+
+func (e Endpoint) loadSpecDraftFacts(
+	rctx context.Context,
+	projectID pgtype.UUID,
+	issueID pgtype.UUID,
+	requirementID, draftKind string,
+	actor Actor,
+) (specFacts, error) {
 	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
-		ID:          request.project,
+		ID:          projectID,
 		WorkspaceID: actor.WorkspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return specDraftOutcome{}, errProjectNotFound
+			return specFacts{}, errProjectNotFound
 		}
-		return specDraftOutcome{}, err
+		return specFacts{}, err
 	}
 
 	issue, err := e.Store.GetIssueInWorkspace(rctx, db.GetIssueInWorkspaceParams{
-		ID:          request.issue,
+		ID:          issueID,
 		WorkspaceID: actor.WorkspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return specDraftOutcome{}, errIssueNotFound
+			return specFacts{}, errIssueNotFound
 		}
-		return specDraftOutcome{}, err
+		return specFacts{}, err
 	}
-	if issue.ProjectID.Valid && issue.ProjectID != request.project {
-		return specDraftOutcome{}, errIssueNotFound
+	if issue.ProjectID.Valid && issue.ProjectID != projectID {
+		return specFacts{}, errIssueNotFound
 	}
 
 	knowledgeStore, ok := e.Store.(knowledgebase.Store)
 	if !ok {
-		return specDraftOutcome{}, errKnowledgeBaseUnavail
+		return specFacts{}, errKnowledgeBaseUnavail
 	}
-	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
+	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, actor.WorkspaceID, util.UUIDToString(projectID), project.Title)
 	if err != nil {
-		return specDraftOutcome{}, err
+		return specFacts{}, err
 	}
 
 	comments, err := e.Store.ListCommentsForIssue(rctx, db.ListCommentsForIssueParams{
@@ -238,7 +276,7 @@ func (e Endpoint) specDraft(rctx context.Context, request Request, actor Actor) 
 		Limit:       markerCommentLimit,
 	})
 	if err != nil {
-		return specDraftOutcome{}, err
+		return specFacts{}, err
 	}
 	commentContents := make([]string, 0, len(comments))
 	for _, comment := range comments {
@@ -249,36 +287,37 @@ func (e Endpoint) specDraft(rctx context.Context, request Request, actor Actor) 
 	if issue.Description.Valid {
 		description = issue.Description.String
 	}
-	facts := buildSpecFacts(project.Title, request.RequirementID, issue.Title, description, catalog, commentContents)
-	if request.DraftKind == DraftKindUED {
-		prd, err := loadSpecPRD(rctx, knowledgeStore, actor.WorkspaceID, catalog, request.RequirementID)
+	facts := buildSpecFacts(project.Title, requirementID, issue.Title, description, catalog, commentContents)
+	if draftKind == DraftKindUED {
+		prd, err := loadSpecPRD(rctx, knowledgeStore, actor.WorkspaceID, catalog, requirementID)
 		if err != nil {
-			return specDraftOutcome{}, err
+			return specFacts{}, err
 		}
 		if prd == nil {
-			return specDraftOutcome{available: false, reason: reasonSpecUpstreamMissing}, nil
+			return specFacts{}, errSpecPRDMissing
 		}
 		facts.PRD = prd
 	}
+	return facts, nil
+}
 
-	timeout := e.timeout()
-	ctx, cancel := context.WithTimeout(rctx, timeout)
-	defer cancel()
-
-	var system, promptText string
-	if request.DraftKind == DraftKindUED {
-		system = specUedSystemPrompt
-		promptText = facts.uedPrompt()
-	} else {
-		system = specPrdSystemPrompt
-		promptText = facts.prdPrompt()
-	}
-
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, system, promptText, 0, specDraftMaxCompletionTokens)
+func (e Endpoint) parseSpecDraftStep(ctx context.Context, actor Actor, tc TaskContext, raw string) (specDraftOutcome, error) {
+	projectID, err := util.ParseUUID(tc.ProjectID)
 	if err != nil {
-		return specDraftOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
+		return specDraftOutcome{}, errProjectNotFound
 	}
-	if request.DraftKind == DraftKindUED {
+	issueID, err := util.ParseUUID(tc.IssueID)
+	if err != nil {
+		return specDraftOutcome{}, errIssueNotFound
+	}
+	facts, err := e.loadSpecDraftFacts(ctx, projectID, issueID, tc.RequirementID, tc.DraftKind, actor)
+	if err != nil {
+		if errors.Is(err, errSpecPRDMissing) {
+			return specDraftOutcome{available: false, reason: reasonSpecUpstreamMissing}, nil
+		}
+		return specDraftOutcome{}, err
+	}
+	if tc.DraftKind == DraftKindUED {
 		return parseSpecUedReply(raw, facts), nil
 	}
 	return parseSpecPrdReply(raw, facts), nil

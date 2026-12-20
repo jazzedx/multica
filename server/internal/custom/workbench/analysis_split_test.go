@@ -73,7 +73,7 @@ func TestParseAnalysisExtrasSplitSuggestions(t *testing.T) {
 	raw := `{"reply":"建议拆分为两个 L1。","splitSuggestions":[` +
 		`{"title":"按审批状态筛选并导出订单","level":"L1","scope":"按状态筛选导出","exclusions":["不包含对账"],"independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["性能效率"],"sources":["MAT-001","BR-001"],"investNote":"可独立验收"},` +
 		`{"title":"导出结果分页下载","level":"L1","independentAcceptance":true,"independentDelivery":true,"affectedQualityAttributes":["易用性"],"sources":["BR-001"]}]}`
-	extras := parseAnalysisExtras(raw)
+	extras := parseAnalysisExtras(raw, analysisFacts{}, "", promptTruncation{})
 	if len(extras.SplitSuggestions) != 2 {
 		t.Fatalf("split suggestions = %+v, want 2", extras.SplitSuggestions)
 	}

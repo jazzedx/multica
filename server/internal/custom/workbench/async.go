@@ -27,16 +27,19 @@ type pendingReply struct {
 }
 
 type stepPlan struct {
-	Step         string
-	Kind         string
-	IssueID      string
-	ProjectID    string
-	StageID      string
-	Analysis     bool
-	MaterialIDs  []string
-	SystemPrompt string
-	UserPrompt   string
-	Immediate    string
+	Step          string
+	Kind          string
+	IssueID       string
+	ProjectID     string
+	StageID       string
+	Analysis      bool
+	MaterialIDs   []string
+	Question      string
+	RequirementID string
+	DraftKind     string
+	SystemPrompt  string
+	UserPrompt    string
+	Immediate     string
 }
 
 type submission struct {
@@ -130,6 +133,9 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		root.StageID = first.StageID
 		root.Analysis = first.Analysis
 		root.MaterialIDs = first.MaterialIDs
+		root.Question = first.Question
+		root.RequirementID = first.RequirementID
+		root.DraftKind = first.DraftKind
 		root.SystemPrompt = first.SystemPrompt
 		root.UserPrompt = first.UserPrompt
 	}
@@ -145,6 +151,9 @@ func (e Endpoint) submitPrepared(w http.ResponseWriter, r *http.Request, actor A
 		tc.StageID = plan.StageID
 		tc.Analysis = plan.Analysis
 		tc.MaterialIDs = plan.MaterialIDs
+		tc.Question = plan.Question
+		tc.RequirementID = plan.RequirementID
+		tc.DraftKind = plan.DraftKind
 		tc.SystemPrompt = plan.SystemPrompt
 		tc.UserPrompt = plan.UserPrompt
 		tc.Prompt = agentPrompt(plan.SystemPrompt, plan.UserPrompt)
@@ -326,7 +335,7 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 	system := systemPrompt
 	kind := KindResearchQuestion
 	if isAnalysis {
-		analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents)
+		analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents, request.materialIDs)
 		if err != nil {
 			slog.Warn("workbench assistant analysis context failed", "issue_id", request.IssueID, "error", err)
 			writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
@@ -344,6 +353,8 @@ func (e Endpoint) submitIssueQuestion(w http.ResponseWriter, r *http.Request, re
 			IssueID:      request.IssueID,
 			StageID:      request.StageID,
 			Analysis:     isAnalysis,
+			MaterialIDs:  request.materialIDs,
+			Question:     request.Message,
 			SystemPrompt: system,
 			UserPrompt:   userPrompt,
 		}},
@@ -371,6 +382,7 @@ func (e Endpoint) prepareProjectQuestionPlan(ctx context.Context, request Reques
 		ProjectID:    request.ProjectID,
 		StageID:      request.StageID,
 		MaterialIDs:  request.materialIDs,
+		Question:     request.Message,
 		SystemPrompt: projectSystemPromptForStage(request.StageID),
 		UserPrompt:   facts.prompt(request.Message),
 	}, nil
@@ -533,6 +545,7 @@ type parsedStep struct {
 	entries     []draftItem
 	questions   []gapQuestionItem
 	projectText *projectAvailableReply
+	spec        *specDraftOutcome
 }
 
 func (e Endpoint) renderChain(ctx context.Context, actor Actor, tc TaskContext, root TaskState) chainOutcome {
@@ -659,7 +672,6 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		result.available = true
 		result.reply = reply
 		if tc.Analysis {
-			extras := parseAnalysisExtras(raw)
 			issueID, err := util.ParseUUID(tc.IssueID)
 			if err != nil {
 				return result, err
@@ -668,10 +680,12 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 			if err != nil {
 				return result, err
 			}
-			analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents)
+			analysis, err := loadAnalysisFacts(ctx, e.Store, actor.WorkspaceID, facts, facts.commentContents, tc.MaterialIDs)
 			if err != nil {
 				return result, err
 			}
+			_, truncation := analysis.promptWithInfo(tc.Question)
+			extras := parseAnalysisExtras(raw, analysis, tc.Question, truncation)
 			extras.SplitSuggestions, extras.SplitProblems = validateSplitSuggestions(analysis, extras.SplitSuggestions)
 			result.extras = extras
 		}
@@ -702,12 +716,20 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		}
 		result.available = true
 		result.reply = parsed.Reply
+		_, truncation := facts.promptWithInfo(tc.Question)
+		availableMaterials := facts.materialContextItems(tc.Question)
+		usedIDs := materialCitationIDs(parsed.Citations)
+		if parsed.Grounded {
+			usedIDs = append(usedIDs, materialIDsReferencedInText([]string{parsed.Reply}, availableMaterials)...)
+		}
+		usage := buildMaterialUsage(availableMaterials, usedIDs, truncation.truncated, truncation.notes)
 		result.projectText = &projectAvailableReply{
 			Available:          true,
 			Reply:              parsed.Reply,
 			Grounded:           parsed.Grounded,
 			Citations:          parsed.Citations,
 			SuggestedQuestions: parsed.SuggestedQuestions,
+			MaterialUsage:      &usage,
 		}
 	case StepGapQuestions:
 		projectID, err := util.ParseUUID(tc.ProjectID)
@@ -743,6 +765,21 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		}
 		result.available = true
 		result.entries = entries
+	case StepSpecDraft:
+		outcome, err := e.parseSpecDraftStep(ctx, actor, tc, raw)
+		if err != nil {
+			return result, err
+		}
+		if !outcome.available {
+			result.available = false
+			result.reason = outcome.reason
+			if result.reason == "" {
+				result.reason = reasonBadModelOutput
+			}
+			return result, nil
+		}
+		result.available = true
+		result.spec = &outcome
 	default:
 		result.available = false
 		result.reason = reasonUpstreamFailed
@@ -769,6 +806,8 @@ func (e Endpoint) renderReply(tc TaskContext, parsed []parsedStep) any {
 			answer.KnowledgeSuggestions = step.extras.KnowledgeSuggestions
 			answer.SplitSuggestions = step.extras.SplitSuggestions
 			answer.SplitProblems = step.extras.SplitProblems
+			answer.Citations = step.extras.Citations
+			answer.MaterialUsage = step.extras.MaterialUsage
 		}
 		return answer
 	case ModeProjectQuestion, ModeAutoSingleQuestion:
@@ -834,6 +873,22 @@ func (e Endpoint) renderReply(tc TaskContext, parsed []parsedStep) any {
 				Available: true,
 				Entries:   entries,
 			}},
+		}
+	case ModeSpecDraft:
+		step := parsed[0]
+		if !step.available || step.spec == nil {
+			reason := step.reason
+			if reason == "" {
+				reason = reasonBadModelOutput
+			}
+			return unavailableReply{Reason: reason, Retryable: retryableReason(reason)}
+		}
+		return specDraftAvailableReply{
+			Available: true,
+			Kind:      tc.DraftKind,
+			Body:      step.spec.body,
+			Citations: step.spec.citations,
+			Pending:   step.spec.pending,
 		}
 	case ModeAutoMulti:
 		results := make([]assistantResult, 0, len(parsed))

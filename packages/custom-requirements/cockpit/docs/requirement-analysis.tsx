@@ -25,10 +25,12 @@ import {
   analysisChatComment,
   analysisSessionTurns,
   analysisSplitComment,
+  buildAnalysisMaterialOptions,
   buildAnalysisPackage,
   hasAnalysisSplitConfirmation,
   type AnalysisAssistantSuggestion,
 } from "./analysis-model";
+import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
 import {
   askAnalysisAssistant,
@@ -968,6 +970,33 @@ export function RequirementAnalysis({
     () => analysisSessionTurns(comments, requirement.id),
     [comments, requirement.id],
   );
+  const [selectedExtraMaterialIds, setSelectedExtraMaterialIds] = useState<string[]>([]);
+  const [analysisCitations, setAnalysisCitations] = useState<DocumentCitation[]>([]);
+  const [analysisMaterialUsage, setAnalysisMaterialUsage] = useState<MaterialUsage | null>(null);
+  useEffect(() => {
+    setSelectedExtraMaterialIds([]);
+    setAnalysisCitations([]);
+    setAnalysisMaterialUsage(null);
+  }, [requirement.id]);
+  const analysisMaterialOptions = useMemo(
+    () =>
+      buildAnalysisMaterialOptions(catalog).filter(
+        (option) =>
+          !analysisPackage.materials.some(
+            (material) =>
+              material.found &&
+              material.id.trim().toUpperCase() === option.id.trim().toUpperCase(),
+          ),
+      ),
+    [catalog, analysisPackage.materials],
+  );
+  const toggleExtraMaterial = (materialId: string) => {
+    setSelectedExtraMaterialIds((current) =>
+      current.includes(materialId)
+        ? current.filter((entry) => entry !== materialId)
+        : [...current, materialId],
+    );
+  };
   const artifactReport = useMemo(() => analysisArtifacts(markers.artifacts), [markers.artifacts]);
   const registeredPrd = artifactReport.current.prd;
   const stagePrd = useMemo(
@@ -2015,15 +2044,20 @@ export function RequirementAnalysis({
         issueId,
         projectId: project.id,
         message,
+        materialIds: selectedExtraMaterialIds,
       });
       if (!reply.available) {
         setChatUnavailable(reply.reason);
+        setAnalysisCitations([]);
+        setAnalysisMaterialUsage(null);
         return false;
       }
       await createComment.mutateAsync({
         content: analysisChatComment(requirement.id, "assistant", reply.reply),
       });
       setAssistantSuggestions(reply.suggestions);
+      setAnalysisCitations(reply.citations ?? []);
+      setAnalysisMaterialUsage(reply.materialUsage ?? null);
       await timeline.refetch();
       onChanged();
       return true;
@@ -3076,6 +3110,12 @@ export function RequirementAnalysis({
         >
           {DOCS_COPY.studioContextMaterials(studioCapsules.materials)}
         </button>
+        <span
+          data-context-capsule="selectedMaterials"
+          className="inline-flex items-center rounded-md border px-2 py-0.5 text-caption text-muted-foreground"
+        >
+          {`${DOCS_COPY.analysisMaterialSelectTitle} ${selectedExtraMaterialIds.length}/${analysisMaterialOptions.length}`}
+        </span>
         <button
           type="button"
           data-context-capsule="knowledge"
@@ -3153,6 +3193,11 @@ export function RequirementAnalysis({
         onOpenStageDoc={onOpenStageDoc}
         onOpenKnowledge={onOpenKnowledge}
         agentPrompt={agentPrompt}
+        materialOptions={analysisMaterialOptions}
+        selectedExtraMaterialIds={selectedExtraMaterialIds}
+        onToggleMaterial={toggleExtraMaterial}
+        citations={analysisCitations}
+        materialUsage={analysisMaterialUsage}
       />
 
       <section

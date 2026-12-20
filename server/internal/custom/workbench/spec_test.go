@@ -77,8 +77,8 @@ func TestSpecDraftPRDUsesDedicatedPromptAndValidatesOutput(t *testing.T) {
 
 	var out specDraftAvailableReply
 	callAssistant(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, workspaceID string, _ pgtype.UUID) bool {
 			return workspaceID == testWorkspaceID
 		},
@@ -175,7 +175,7 @@ func TestSpecDraftUEDReadsUpstreamPRDAndRequiresStates(t *testing.T) {
 	}
 
 	var out specDraftAvailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, specDraftRequest("ued")).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, specDraftRequest("ued")).
 		Want(http.StatusOK).JSON(&out)
 
 	if !out.Available || out.Kind != DraftKindUED {
@@ -217,7 +217,7 @@ func TestSpecDraftUEDUnavailableWithoutRegisteredPRD(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"blocks":[]}`}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, specDraftRequest("ued")).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, specDraftRequest("ued")).
 		Want(http.StatusOK).JSON(&out)
 	if out.Available || out.Reason != reasonSpecUpstreamMissing {
 		t.Fatalf("response = %+v, want unavailable with the missing PRD reason", out)
@@ -232,7 +232,7 @@ func TestSpecDraftShortCircuitsWhenModelUnconfigured(t *testing.T) {
 	model := &fakeModel{enabled: false, raw: `{}`}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, specDraftRequest("prd")).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, specDraftRequest("prd")).
 		Want(http.StatusOK).JSON(&out)
 	if out.Available || strings.TrimSpace(out.Reason) == "" {
 		t.Fatalf("response = %+v, want unavailable with a reason", out)
@@ -251,17 +251,17 @@ func TestSpecDraftRejectsMalformedRequestsAndOutput(t *testing.T) {
 
 	bad := specDraftRequest("prd")
 	bad["draftKind"] = "doc"
-	callAssistant(t, Endpoint{Store: store, Model: model}, bad).Want(http.StatusBadRequest)
+	callAssistant(t, Endpoint{Store: store, Runner: model}, bad).Want(http.StatusBadRequest)
 
 	missing := specDraftRequest("prd")
 	missing["requirementId"] = ""
-	callAssistant(t, Endpoint{Store: store, Model: model}, missing).Want(http.StatusBadRequest)
+	callAssistant(t, Endpoint{Store: store, Runner: model}, missing).Want(http.StatusBadRequest)
 	if model.calls != 0 {
 		t.Fatalf("model calls = %d, want none for rejected requests", model.calls)
 	}
 
 	var out unavailableReply
-	callAssistant(t, Endpoint{Store: store, Model: model}, specDraftRequest("prd")).
+	callAssistant(t, Endpoint{Store: store, Runner: model}, specDraftRequest("prd")).
 		Want(http.StatusOK).JSON(&out)
 	if out.Available || out.Reason != reasonBadModelOutput {
 		t.Fatalf("response = %+v, want an unusable-output reason", out)

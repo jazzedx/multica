@@ -70,6 +70,13 @@ var (
 // normalizeRequestContext resolves the effective material scope for a
 // request. It returns false after writing the 400 response.
 func normalizeRequestContext(w http.ResponseWriter, request Request) (Request, bool) {
+	return normalizeRequestContextLimit(w, request, maxDraftMaterials)
+}
+
+// normalizeRequestContextLimit is normalizeRequestContext with an explicit
+// material cap: question answers may scope more materials than the 10-material
+// draft-extraction and gap-question intents.
+func normalizeRequestContextLimit(w http.ResponseWriter, request Request, maxMaterials int) (Request, bool) {
 	var rawIDs []string
 	scope := ""
 	previewID := ""
@@ -121,8 +128,15 @@ func normalizeRequestContext(w http.ResponseWriter, request Request) (Request, b
 		}
 		return request, true
 	}
-	if len(rawIDs) > maxDraftMaterials {
-		writeError(w, http.StatusBadRequest, fmt.Sprintf("materialIds supports at most %d materials", maxDraftMaterials))
+	limit := maxMaterials
+	if hasExplicitContext && request.Context.MaterialIDs != nil {
+		// The structured context.selection shape keeps its original
+		// 10-material contract; top-level question materialIds use the wider
+		// question cap.
+		limit = maxDraftMaterials
+	}
+	if len(rawIDs) > limit {
+		writeError(w, http.StatusBadRequest, fmt.Sprintf("materialIds supports at most %d materials", limit))
 		return Request{}, false
 	}
 	seen := make(map[string]bool, len(rawIDs))
