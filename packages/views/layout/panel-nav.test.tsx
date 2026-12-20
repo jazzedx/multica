@@ -13,11 +13,24 @@ function scroller() {
 }
 
 describe("PanelBody scroll fade", () => {
-  it("applies the scroll fade by default", () => {
+  // The mask is composited as a solid black layer in some Chromium builds
+  // (MULT-165, MULT-171), so panels stay unmasked unless they opt in.
+  it("leaves panels unmasked by default", () => {
     render(
       <PanelBody>
         <span>rows</span>
       </PanelBody>,
+    );
+    expect(scroller()).not.toHaveAttribute("style");
+  });
+
+  it("applies the scroll fade when a caller opts in", () => {
+    render(
+      <PanelScrollFadeContext.Provider value={true}>
+        <PanelBody>
+          <span>rows</span>
+        </PanelBody>
+      </PanelScrollFadeContext.Provider>,
     );
     expect(scroller()).toHaveStyle({ opacity: "0.5" });
   });
