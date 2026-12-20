@@ -3118,6 +3118,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Get("/usage/by-agent", h.GetDashboardUsageByAgent)
 				r.Get("/usage/by-squad", h.GetDashboardUsageBySquad)
 				r.Get("/usage/by-source", h.GetDashboardUsageBySource)
+				r.Get("/usage/by-project", h.GetDashboardUsageByProject)
 				r.Get("/collaboration", h.GetCollaboration)
 				r.Get("/agent-runtime", h.GetDashboardAgentRunTime)
 				r.Get("/squad-runtime", h.GetDashboardSquadRunTime)
