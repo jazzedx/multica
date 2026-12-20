@@ -555,6 +555,11 @@ export function ResearchWorkbench({
   const [deliverMode, setDeliverMode] = useState<DeliverMode>("text");
   const [deliverStatus, setDeliverStatus] = useState<string | null>(null);
   const [delivering, setDelivering] = useState(false);
+  useEffect(() => {
+    if (!deliverStatus) return;
+    const timer = setTimeout(() => setDeliverStatus(null), 5000);
+    return () => clearTimeout(timer);
+  }, [deliverStatus]);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement>(null);
   const deliverTriggerRef = useRef<HTMLElement | null>(null);
@@ -582,7 +587,6 @@ export function ResearchWorkbench({
     }
     extractingMaterialKeysRef.current.add(key);
     setExtractingMaterialIds(Array.from(extractingMaterialKeysRef.current));
-    setNotice(RESEARCH_COPY.materialExtractGenerating(materialId));
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -1344,36 +1348,63 @@ export function ResearchWorkbench({
       data-research-workbench
       className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-hidden bg-page-canvas"
     >
-      {notice ? (
+      {notice || deliverStatus ? (
         <div
           role="status"
-          className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+          aria-live="polite"
+          data-workbench-status
+          className="flex min-h-8 min-w-0 max-w-full shrink-0 items-center gap-2 overflow-hidden whitespace-nowrap rounded-lg border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
         >
-          <span>{notice}</span>
-          {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
-            <a
-              href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
-              data-sheet-doc-link={noticeSheetDoc.docId}
-              onClick={(event) => {
-                if (!navigation) return;
-                event.preventDefault();
-                navigation.push(paths.workspace(slug).docDetail(noticeSheetDoc.docId));
-              }}
-              className={cn("font-medium text-primary hover:underline", focusRing())}
+          {notice ? (
+            <>
+              <span className="min-w-0 flex-1 truncate" title={notice}>
+                {notice}
+              </span>
+              {noticeSheetDoc && noticeSheetDoc.notice === notice ? (
+                <a
+                  href={paths.workspace(slug).docDetail(noticeSheetDoc.docId)}
+                  data-sheet-doc-link={noticeSheetDoc.docId}
+                  title={RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
+                  onClick={(event) => {
+                    if (!navigation) return;
+                    event.preventDefault();
+                    navigation.push(paths.workspace(slug).docDetail(noticeSheetDoc.docId));
+                  }}
+                  className={cn("min-w-0 max-w-[45%] shrink truncate font-medium text-primary hover:underline", focusRing())}
+                >
+                  {RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
+                </a>
+              ) : null}
+            </>
+          ) : null}
+          {deliverStatus ? (
+            <span
+              data-deliver-status
+              title={deliverStatus}
+              className={cn(
+                "min-w-0 truncate",
+                notice ? "max-w-[45%] shrink-0 border-l border-surface-border pl-2" : "flex-1",
+              )}
             >
-              {RESEARCH_COPY.sheetDocOpen(noticeSheetDoc.docTitle)}
-            </a>
+              {deliverStatus}
+            </span>
+          ) : null}
+          {deliverStatus ? (
+            <button
+              type="button"
+              data-deliver-status-dismiss
+              aria-label={RESEARCH_COPY.deliverStatusDismiss}
+              title={RESEARCH_COPY.deliverStatusDismiss}
+              onClick={() => setDeliverStatus(null)}
+              className={cn(
+                "grid size-5 shrink-0 place-items-center rounded-sm text-muted-foreground transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/60 hover:text-foreground",
+                focusRing(),
+              )}
+            >
+              <X className="size-3.5" aria-hidden="true" />
+            </button>
           ) : null}
         </div>
-      ) : null}
-      {deliverStatus ? (
-        <p
-          role="status"
-          data-deliver-status
-          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
-        >
-          {deliverStatus}
-        </p>
       ) : null}
 
       {knowledgeGate(
@@ -6308,7 +6339,7 @@ function MaterialDetail({
   };
 
   return (
-    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
+    <section aria-label={RESEARCH_COPY.materialDetailTitle} data-material-detail={material.materialId} data-surface="card" className="grid min-w-0 max-w-full grid-cols-1 gap-3 rounded-xl border border-surface-border bg-surface p-3 shadow-[var(--surface-shadow)]">
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
           <h3 className="min-w-0 break-words font-heading text-title-sm font-semibold">
@@ -6406,6 +6437,22 @@ function MaterialDetail({
           <p className="min-w-0 break-words whitespace-pre-wrap rounded-lg border bg-background px-3 py-2 text-label">{material.searchableText || RESEARCH_COPY.materialBodyEmpty}</p>
         )}
         <p className="min-w-0 break-words text-caption text-muted-foreground">{RESEARCH_COPY.materialDraftHint}</p>
+        {extracting ? (
+          <p
+            role="status"
+            aria-live="polite"
+            data-extract-status
+            className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground"
+          >
+            <LoaderCircle className="size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span
+              className="min-w-0 truncate"
+              title={RESEARCH_COPY.materialExtractGenerating(material.materialId)}
+            >
+              {RESEARCH_COPY.materialExtractGenerating(material.materialId)}
+            </span>
+          </p>
+        ) : null}
       </section>
       <section
         aria-label={RESEARCH_COPY.materialAttachmentsTitle}
