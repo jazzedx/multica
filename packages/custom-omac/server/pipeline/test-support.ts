@@ -5,6 +5,8 @@ import { defaultConfig, type PipelineConfig } from "./config.ts";
 import { createPipelineDeps, type PipelineDeps } from "./engine.ts";
 import type {
   CommentOptions,
+  IssueCreateOptions,
+  IssueUpdateOptions,
   MulticaIssue,
   MulticaPort,
   WakeupOptions,
@@ -48,6 +50,8 @@ export class FakeMultica implements MulticaPort {
   readonly statusCalls: Array<{ id: string; status: string; options?: { noStart?: boolean } }> = [];
   readonly comments: Array<{ id: string; content: string; options?: CommentOptions }> = [];
   readonly wakeups: Array<{ id: string; options: WakeupOptions }> = [];
+  readonly createCalls: IssueCreateOptions[] = [];
+  readonly updateCalls: Array<{ id: string; options: IssueUpdateOptions }> = [];
   versionResult: ExecResult = { stdout: "multica 1.0.0", stderr: "", exitCode: 0 };
 
   addIssue(issue: MulticaIssue, parentId?: string): void {
@@ -126,6 +130,39 @@ export class FakeMultica implements MulticaPort {
     this.calls.push({ method: "issueWakeupCreate", args: [issueId, options] });
     this.wakeups.push({ id: issueId, options });
     return { id: `wakeup-${this.wakeups.length}` };
+  }
+
+  async issueCreate(options: IssueCreateOptions): Promise<MulticaIssue> {
+    this.calls.push({ method: "issueCreate", args: [options] });
+    this.createCalls.push(options);
+    const index = this.createCalls.length;
+    const issue = makeIssue(`fix-issue-${index}`, {
+      identifier: `MULT-FIX-${index}`,
+      title: options.title,
+      ...(options.description !== undefined ? { description: options.description } : {}),
+      status: options.status ?? "todo",
+      blocked_by: [...(options.blockedBy ?? [])],
+      parent_issue_id: options.parent ?? null,
+      assignee_id: options.assigneeId ?? null,
+      assignee_type: options.assigneeId ? "agent" : null,
+    });
+    this.addIssue(issue, options.parent);
+    return structuredClone(issue);
+  }
+
+  async issueUpdate(id: string, options: IssueUpdateOptions): Promise<unknown> {
+    this.calls.push({ method: "issueUpdate", args: [id, options] });
+    this.updateCalls.push({ id, options });
+    const issue = this.issues.get(id);
+    if (issue) {
+      if (options.addBlockedBy) {
+        issue.blocked_by = [...new Set([...issue.blocked_by, ...options.addBlockedBy])];
+      }
+      if (options.removeBlockedBy) {
+        issue.blocked_by = issue.blocked_by.filter((dep) => !options.removeBlockedBy!.includes(dep));
+      }
+    }
+    return { ok: true };
   }
 }
 

@@ -13,6 +13,7 @@ import {
   gateNode,
   initPipeline,
   loadState,
+  mergeNode,
   PipelineError,
   resumeState,
   syncState,
@@ -34,6 +35,7 @@ Commands:
   gate <node>     Collect node evidence, run gate rules, append gate report
   advance         One loop round: sync -> judge -> act -> persist
   resume          Resume after interruption: sync facts first, never re-dispatch
+  merge <node>    Squash-merge source branch into target branch and append merge evidence
   doctor          Check multica CLI, git, state branch and schema availability
   schema          Print exported JSON Schemas for the three evidence types
 
@@ -46,6 +48,11 @@ Common options:
   --multica-bin <path>   multica executable (default MULTICA_CLI_PATH or multica)
   --ci <status>          CI conclusion for gate/advance (e.g. success, failure)
   --ci-url <url>         CI conclusion URL
+  --source-branch <ref>  Source branch for merge
+  --target-branch <ref>  Target local branch for merge
+  --pr-url <url>         Pull/merge request URL recorded in merge evidence
+  --merged-by <name>     Actor recorded in merge evidence (default pipeline)
+  --merge-message <msg>  Commit message for the squash merge commit
   --no-start             Do not start agent runs on status/assign changes
   --max-parallel <n>     Override max_parallel
   --max-retries <n>      Override max_retries
@@ -252,6 +259,28 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
         ),
       );
       return result.exitCode;
+    }
+    case "merge": {
+      const node = args.positional[0];
+      if (!node) throw new PipelineError("merge requires a node argument");
+      const sourceBranch = flag(args, "source-branch");
+      const targetBranch = flag(args, "target-branch");
+      const prUrl = flag(args, "pr-url");
+      if (!sourceBranch || !targetBranch || !prUrl) {
+        throw new PipelineError("merge requires --source-branch, --target-branch and --pr-url");
+      }
+      const mergedBy = flag(args, "merged-by");
+      const mergeMessage = flag(args, "merge-message");
+      const result = await mergeNode(deps, {
+        node,
+        sourceBranch,
+        targetBranch,
+        prUrl,
+        ...(mergedBy ? { mergedBy } : {}),
+        ...(mergeMessage ? { commitMessage: mergeMessage } : {}),
+      });
+      stdout(JSON.stringify(result, null, 2));
+      return 0;
     }
     case "doctor": {
       const result = await doctorPipeline(deps);
