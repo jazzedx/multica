@@ -133,7 +133,9 @@ describe("SpacePanel", () => {
 
       act(() => sidebar!.setOpen(true));
       expect(peek()).toBeNull();
-      expect(screen.getByTestId("work-panel")).toHaveAttribute("data-fade", "true");
+      // The desktop panel is unmasked too (MULT-171): hovering its rows
+      // repaints the mask as a black block in the same browsers.
+      expect(screen.getByTestId("work-panel")).toHaveAttribute("data-fade", "false");
     } finally {
       vi.useRealTimers();
     }

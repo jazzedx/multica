@@ -35,7 +35,6 @@ import {
 } from "@multica/ui/icons";
 import { CopyCheckIcon } from "@multica/ui/components/common/copy-check-icon";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
-import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { useReducedMotion } from "@multica/core/appearance";
 import { isTaskMessageTaskId, taskMessagesOptions } from "@multica/core/chat/queries";
 import { RichContent } from "../../rich-content";
@@ -253,12 +252,13 @@ export function ChatMessageList({
     active,
     revealKey,
   );
+  // No scroll-edge fade here: some Chromium / WebView builds composite the
+  // mask's opaque stop as a solid black layer, and hovering an image inside
+  // the list (its fixed, blurred toolbar creates a composited layer) turned
+  // that into a black screen (MULT-165, MULT-171).
   useEffect(() => {
     if (active && hasReachedLiveEnd) onRevealed?.();
   }, [active, hasReachedLiveEnd, onRevealed]);
-  // Soft edge fade hinting more content above/below. Kept small so it barely
-  // grazes full-bleed previews (image / HTML) at the edges.
-  const fadeStyle = useScrollFade(scrollRef, 16);
   const reduceMotion = useReducedMotion();
   const playedTransition = hasReachedLiveEnd && !reduceMotion ? enterTransition : null;
   const enterClass =
@@ -403,7 +403,6 @@ export function ChatMessageList({
       ref={setScrollContainerRef}
       data-tab-scroll-root
       data-chat-enter-transition={playedTransition ?? undefined}
-      style={fadeStyle}
       // The gutter lives on the scroll container, so it applies once to the
       // whole list — rows, header, footer — and the scrollbar still rides the
       // surface edge rather than being inset with the text.
