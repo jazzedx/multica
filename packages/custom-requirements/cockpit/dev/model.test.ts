@@ -94,6 +94,9 @@ describe("dev workbench delivery slices", () => {
   it("derives the next dev gate from the workflow column and clears it on release", () => {
     expect(pendingDevGateFor(req({ lifecycle: "ready_for_dev" }))).toBe("gate_6");
     expect(pendingDevGateFor(req({ statusKey: "station_6" }))).toBe("gate_6");
+    expect(pendingDevGateFor(req({ statusKey: "biz_audit" }))).toBe("biz_audit_review");
+    expect(devGateTitle("biz_audit_review")).toBe("业务审核");
+    expect(pendingDevGateFor(req({ statusKey: "code_review" }))).toBeNull();
     expect(pendingDevGateFor(req({ statusKey: "gate_6" }))).toBe("gate_7");
     expect(pendingDevGateFor(req({ statusKey: "station_7" }))).toBe("gate_7");
     expect(pendingDevGateFor(req({ statusKey: "station_8" }))).toBe("gate_8");

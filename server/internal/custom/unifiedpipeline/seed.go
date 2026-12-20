@@ -1,6 +1,7 @@
 // Package unifiedpipeline seeds the one full-chain R&D pipeline every new
 // workspace opens onto: a single IssueWorkflow that runs from requirement
-// clarification to retrospective knowledge capture over eight stages.
+// intake to release over eight stages, following the v1.1 collaboration
+// proposal.
 //
 // Seeding is data: a declaration is built here and handed to
 // server/internal/custom/pipeline, which validates it and writes it without
@@ -28,85 +29,179 @@ const (
 	// WorkflowName is the pipeline's name as a person reads it in the UI.
 	WorkflowName = "统一研发流水线"
 	// WorkflowDescription is the one line the workflow list shows.
-	WorkflowDescription = "从需求澄清/拆分到复盘沉淀的八阶段研发流水线：智能体产出、人工审核把关、产物汇总上线"
+	WorkflowDescription = "人机协同研发流水线 v1.1：Backlog → Design / Spec → Ready → In Progress → Code Review → Biz Audit → Ready to Release → Released；标签按需旁路，人工 biz-approved 审批后自动建 PR 合入集成分支并按 Milestone 统一上线"
 	// ProjectTitle is the project the workflow is bound to. New issues filed
 	// under it run the pipeline.
 	ProjectTitle = "统一研发流水线"
 	// ProjectDescription explains what the project is for.
-	ProjectDescription = "统一研发流水线的落地项目：根需求 issue 按八阶段推进。"
+	ProjectDescription = "统一研发流水线的落地项目：根需求 issue 按提案 v1.1 八阶段推进。"
 
-	// InitialStatusKey is where an issue enters the pipeline: the first stage.
-	InitialStatusKey = "stage_1"
-	// ReleasedStatusKey is the 合并/上线 column.
-	ReleasedStatusKey = "stage_7"
-	// ArchiveSummaryKey is the 产物汇总 column.
-	ArchiveSummaryKey = "stage_5"
-	// ArchiveConfirmKey is the 人工审核 column.
-	ArchiveConfirmKey = "stage_6"
-	// ReviewGateKey is the approval gate folded behind the 人工审核 stage.
-	ReviewGateKey = "stage_6_review"
-	// ArchivedStatusKey is the terminal 复盘(知识沉淀) column.
-	ArchivedStatusKey = "stage_8"
+	// InitialStatusKey is where an issue enters the pipeline: the 需求池 column.
+	InitialStatusKey = "backlog"
+	// DesignStatusKey is the 方案与设计 column (TechLead, optional UED).
+	DesignStatusKey = "design_spec"
+	// ReadyStatusKey is the 就绪队列 column where TechLead checks dependencies.
+	ReadyStatusKey = "ready"
+	// InProgressStatusKey is the 开发中 column handled by Engineer.
+	InProgressStatusKey = "in_progress"
+	// CodeReviewStatusKey is the AI 质检 column handled by CodeReviewer with QA.
+	CodeReviewStatusKey = "code_review"
+	// BizAuditStatusKey is the 人工业务审核 column.
+	BizAuditStatusKey = "biz_audit"
+	// ReadyToReleaseStatusKey is the 自动建 PR 并合入集成分支 column.
+	ReadyToReleaseStatusKey = "ready_to_release"
+	// ReleasedStatusKey is the terminal 统一上线 column.
+	ReleasedStatusKey = "released"
+	// ArchivedStatusKey is the terminal column whose entry triggers the
+	// knowledge archive. It is the same column as ReleasedStatusKey.
+	ArchivedStatusKey = ReleasedStatusKey
 
-	stationColor  = "#2563eb"
-	gateColor     = "#6b7280"
-	releasedColor = "#16a34a"
-	archiveColor  = "#7c3aed"
+	statusCategoryUnstarted = "unstarted"
+	statusCategoryStarted   = "started"
+	statusCategoryDone      = "done"
 
-	statusCategoryStarted = "started"
-	statusCategoryDone    = "done"
+	backlogColor       = "#6b7280"
+	designColor        = "#8b5cf6"
+	readyColor         = "#0ea5e9"
+	progressColor      = "#f59e0b"
+	reviewColor        = "#f59e0b"
+	auditColor         = "#6b7280"
+	releaseReadyColor  = "#16a34a"
+	releasedColor      = "#16a34a"
 
 	// The handler types the workflow stores, named here so this package's own
 	// tests can assert on them without reaching into the engine.
 	handlerTypeAgent  = pipeline.ExecutorAgent
 	handlerTypeMember = pipeline.ExecutorMember
+	handlerTypeNone   = pipeline.ExecutorNone
 )
 
-// stageSeed is one of the eight stages of the unified pipeline. Seven stages
-// are handed to an agent; the 人工审核 stage is handed to a person and is read
-// as the workflow's one approval gate.
+// stageSeed is one of the eight stages of the unified pipeline.
 type stageSeed struct {
-	Number int
-	Name   string
-	Agent  string
-	Brief  string
-	Work   string
-	Human  bool
+	Key      string
+	Name     string
+	Category string
+	Color    string
+	Agent    string
+	Brief    string
+	Work     string
+	Human    bool
+	Next     string
+	Back     string
 }
 
-// stageSeeds is the full-chain pipeline's eight stages, in flow order.
+// stageSeeds is the full-chain pipeline's eight stages, in flow order. The
+// entry column parks work for a person, Biz Audit is the one person-handled
+// gate between two agent stages, and every other column hands off to an agent.
 var stageSeeds = []stageSeed{
-	{Number: 1, Name: "需求澄清/拆分(UED按需)", Agent: "Clarifier", Brief: "澄清需求边界并按需协同 UED，拆分可独立交付的需求项", Work: "需求澄清与拆分：澄清范围边界、识别开放问题，按需协同 UED 产出交互稿，并拆分为可独立验收的需求项。"},
-	{Number: 2, Name: "开发方案设计", Agent: "Architect", Brief: "输出开发方案、架构/契约与数据模型设计", Work: "开发方案设计：产出架构设计、版本化接口契约、数据模型与 ADR 草案，确认方案可落地。"},
-	{Number: 3, Name: "开发/单元测试", Agent: "Developer", Brief: "按方案实现代码并补齐单元测试，记录自测结果", Work: "开发与单元测试：按已确认方案实现代码与单元测试，覆盖正常路径、边界条件与异常路径，记录实际执行的命令与结果。"},
-	{Number: 4, Name: "业务测试", Agent: "Tester", Brief: "执行业务场景测试与回归，记录缺陷与验证结果", Work: "业务测试：按需求验收标准执行业务场景测试与回归，记录测试结果与缺陷回流。"},
-	{Number: 5, Name: "产物汇总（测试截图/修改文件清单/遗留问题）", Agent: "Archivist", Brief: "汇总测试截图、修改文件清单与遗留问题", Work: "产物汇总：整理本需求的测试截图、修改文件清单与遗留问题，作为人工审核的输入。"},
-	{Number: 6, Name: "人工审核", Human: true, Work: "人工审核：核验产物汇总中的测试截图、修改文件清单与遗留问题，通过后放行合并上线，或退回修改。"},
-	{Number: 7, Name: "合并/上线", Agent: "Releaser", Brief: "合并代码并完成上线发布与验证", Work: "合并/上线：完成代码合并、上线发布与发布后验证，记录上线结果。"},
-	{Number: 8, Name: "复盘(知识沉淀)", Agent: "Archivist", Brief: "完成复盘并沉淀可复用的知识文档", Work: "复盘与知识沉淀：总结目标达成、问题根因与可跟踪的改进项，归档沉淀文档供后续复用。"},
+	{
+		Key:      InitialStatusKey,
+		Name:     "Backlog",
+		Category: statusCategoryUnstarted,
+		Color:    backlogColor,
+		Work:     "需求池：人类或 Product Alchemist 澄清需求边界与验收标准，按垂直切片拆解为带 REQ-ID 的原子 Issue，并关联所属迭代 Milestone；拆解完成后推入 Design / Spec。",
+		Next:     DesignStatusKey,
+	},
+	{
+		Key:      DesignStatusKey,
+		Name:     "Design / Spec",
+		Category: statusCategoryStarted,
+		Color:    designColor,
+		Agent:    "TechLead",
+		Brief:    "TechLead：输出接口契约与技术方案，按 needs-ui / needs-db-migration 标签补充 UED 规范与 SQL 变更脚本",
+		Work:     "输出接口契约与技术方案。若挂 needs-ui 标签，唤醒 UED Agent 补充原型与交互规范；若挂 needs-db-migration 标签，必须输出 SQL 变更脚本、回滚 SQL、备份检查与锁表风险评估。在评论区输出标准 Tech Spec（目标文件清单、测试计划、风险与回滚），方案就绪后推入 Ready。",
+		Next:     ReadyStatusKey,
+		Back:     InitialStatusKey,
+	},
+	{
+		Key:      ReadyStatusKey,
+		Name:     "Ready",
+		Category: statusCategoryStarted,
+		Color:    readyColor,
+		Agent:    "TechLead",
+		Brief:    "TechLead：检查前置依赖 DAG 与单并发锁状态，满足后交由空闲 Engineer 认领",
+		Work:     "检查前置依赖（DAG）是否已解决并确认单并发锁状态：前置任务均已达到 Ready to Release 及以上时推入 In Progress，由空闲 Engineer Agent 认领；未满足则说明阻塞项并保持当前列，不要直接编码。",
+		Next:     InProgressStatusKey,
+		Back:     DesignStatusKey,
+	},
+	{
+		Key:      InProgressStatusKey,
+		Name:     "In Progress",
+		Category: statusCategoryStarted,
+		Color:    progressColor,
+		Agent:    "Engineer",
+		Brief:    "Engineer：从集成分支拉出独立特性分支与 worktree，执行 TDD 开发并仅推送特性分支，不创建 PR",
+		Work:     "从最新集成分支拉出独立特性分支与 Git Worktree，执行 TDD 开发。仅 git push 推送特性分支，禁止创建 PR。本地单测全绿并推送远端特性分支后推入 Code Review；收到打回意见在同一分支继续提交并推送。若 Issue 挂 need-human-help 标签（自愈熔断），停止开发并等待人工介入。",
+		Next:     CodeReviewStatusKey,
+		Back:     ReadyStatusKey,
+	},
+	{
+		Key:      CodeReviewStatusKey,
+		Name:     "Code Review",
+		Category: statusCategoryStarted,
+		Color:    reviewColor,
+		Agent:    "CodeReviewer",
+		Brief:    "CodeReviewer + QA：审查分支 Diff 的代码规范与边界风险，QA 部署预览环境并输出业务验收包",
+		Work:     "基于特性分支 Diff 双维质检：Reviewer 审查代码规范、边界与迁移风险并核验测试证据；QA 部署分支预览环境、跑通 E2E 并生成业务验收包（分支、预览地址、变更摘要、验证证据与操作指引）。不通过：逐条列出可执行修改意见并打回 In Progress；通过：Reviewer 给出 APPROVED 且 QA 贴出验收包后推入 Biz Audit。",
+		Next:     BizAuditStatusKey,
+		Back:     InProgressStatusKey,
+	},
+	{
+		Key:      BizAuditStatusKey,
+		Name:     "Biz Audit",
+		Category: statusCategoryStarted,
+		Color:    auditColor,
+		Human:    true,
+		Work:     "人工业务审核：审阅 QA 提供的业务验收包，确认业务逻辑与需求一致。在评论区回复 /approve 或添加 biz-approved 标签后流转至 Ready to Release；驳回则写明业务修改意见并打回 In Progress 继续修改分支。",
+		Next:     ReadyToReleaseStatusKey,
+		Back:     InProgressStatusKey,
+	},
+	{
+		Key:      ReadyToReleaseStatusKey,
+		Name:     "Ready to Release",
+		Category: statusCategoryStarted,
+		Color:    releaseReadyColor,
+		Agent:    "Integrator",
+		Brief:    "Integrator：检测到 biz-approved 后自动建 PR 合入集成分支，待同 Milestone 全部就绪后统一上线",
+		Work:     "仅当检测到 biz-approved 信号时继续（缺失则说明并挂 need-human-help）。自动创建指向集成分支的 PR 并合并，成功后删除远端特性分支并清理本地 Worktree，在评论区记录 PR 链接与合并结果。同一 Milestone 下所有任务均进入 Ready to Release 后，发起集成分支合入 main 的汇总 PR 并流转至 Released；未齐则保持在当前列等待。",
+		Next:     ReleasedStatusKey,
+		Back:     BizAuditStatusKey,
+	},
+	{
+		Key:      ReleasedStatusKey,
+		Name:     "Released",
+		Category: statusCategoryDone,
+		Color:    releasedColor,
+		Agent:    "Integrator",
+		Brief:    "Integrator + 人类：集成分支合并 main 并执行上线验证，生成整批发布说明并关闭 Milestone 关联 Issue",
+		Work:     "同一 Milestone 下全部任务进入 Ready to Release 后，发起集成分支 → main 的汇总 PR 并合并，执行生产上线验证，生成整批发布说明并批量关闭该 Milestone 下全部关联 Issue。",
+	},
+}
+
+// extraAgentSeeds are specialists the pipeline seeds without handing them a
+// column: a column's instructions wake them by mention when their label is
+// present.
+var extraAgentSeeds = []pipeline.Agent{
+	{
+		Name:         "QA",
+		Brief:        "QA：部署特性分支预览、执行 E2E 回归并按模板输出业务验收包",
+		Instructions: "你是人机协同研发流水线的 QA。Code Review 阶段收到 Reviewer 请求后，部署特性分支预览环境、跑通 E2E 回归，并在评论区输出业务验收包：关联需求、测试分支、预览地址、变更摘要、验证证据（自动化测试、核心截图、关键接口响应）与操作指引。验收包齐备后由 CodeReviewer 将 Issue 推入 Biz Audit，不要自行推进状态。",
+	},
+	{
+		Name:         "UED",
+		Brief:        "UED：仅在 needs-ui 标签触发时于 Design / Spec 阶段补充原型与交互规范",
+		Instructions: "你是人机协同研发流水线的 UED。仅当 Issue 挂 needs-ui 标签并被 TechLead 唤醒时介入：在 Design / Spec 阶段补充原型、交互与视觉规范并写入评论区，完成后通知 TechLead 继续完善 Tech Spec，不要自行推进状态；没有 needs-ui 标签时不要介入。",
+	},
 }
 
 // workflowStep is one stored column of a workflow, as pipeline writes it.
 type workflowStep = pipeline.StoredStep
-
-func stageKey(number int) string { return fmt.Sprintf("stage_%d", number) }
 
 // declaration is the unified pipeline as data. It is the only thing this
 // package owns; pipeline validates it and writes it.
 func declaration() pipeline.Declaration {
 	columns := make([]pipeline.Column, 0, len(stageSeeds))
 	for _, stage := range stageSeeds {
-		category := statusCategoryStarted
-		color := stationColor
-		switch stage.Number {
-		case 6:
-			color = gateColor
-		case 7:
-			color = releasedColor
-		case 8:
-			category = statusCategoryDone
-			color = archiveColor
-		}
 		executor := pipeline.Executor{
 			Kind: pipeline.ExecutorAgent,
 			Agent: pipeline.Agent{
@@ -115,17 +210,22 @@ func declaration() pipeline.Declaration {
 				Instructions: agentInstructions(stage),
 			},
 		}
-		if stage.Human {
+		switch {
+		case stage.Key == InitialStatusKey:
+			executor = pipeline.Executor{Kind: pipeline.ExecutorNone}
+		case stage.Human:
 			executor = pipeline.Executor{Kind: pipeline.ExecutorMember}
 		}
 		columns = append(columns, pipeline.Column{
-			Key:          stageKey(stage.Number),
-			Name:         stage.Name,
-			Category:     category,
-			Color:        color,
-			Description:  stage.Work,
-			Instructions: stage.Work,
-			Executor:     executor,
+			Key:           stage.Key,
+			Name:          stage.Name,
+			Category:      stage.Category,
+			Color:         stage.Color,
+			Description:   stage.Work,
+			Instructions:  stage.Work,
+			Executor:      executor,
+			NextStatusKey: stage.Next,
+			BackStatusKey: stage.Back,
 		})
 	}
 	return pipeline.Declaration{
@@ -135,13 +235,14 @@ func declaration() pipeline.Declaration {
 		ProjectDescription:  ProjectDescription,
 		InitialStatusKey:    InitialStatusKey,
 		Columns:             columns,
+		Agents:              append([]pipeline.Agent{}, extraAgentSeeds...),
 	}
 }
 
 // agentInstructions is the compact system prompt for a stage's agent: what
 // it produces, what it leaves to a person, and that it never advances a gate.
 func agentInstructions(stage stageSeed) string {
-	return strings.TrimSpace(fmt.Sprintf("你负责阶段「%s」。你产出草稿与校验结果，决策与签字由人完成。\n\n## 交付\n%s\n\n不要自行推进人工审核——由人确认。", stage.Name, stage.Work))
+	return strings.TrimSpace(fmt.Sprintf("你负责阶段「%s」。你产出草稿与校验结果，决策与签字由人完成。\n\n## 交付\n%s", stage.Name, stage.Work))
 }
 
 // Store is the slice of the generated query set seeding needs.
@@ -187,7 +288,7 @@ func (pipelineStore) AddSquadMember(context.Context, db.AddSquadMemberParams) (d
 }
 
 // Ensure seeds the unified pipeline into one workspace. ownerID is the member
-// every human gate is handed to: the workspace owner at creation time, or the
+// the person gate is handed to: the workspace owner at creation time, or the
 // owner a backfill pass found. It runs inside the caller's transaction and
 // leaves what a workspace already has untouched.
 func Ensure(ctx context.Context, q Store, workspaceID, ownerID pgtype.UUID) error {
@@ -253,7 +354,11 @@ func declarationSteps(ctx context.Context, q Store, workspaceID, ownerID pgtype.
 	steps := make([]workflowStep, 0, len(stageSeeds))
 	for _, stage := range stageSeeds {
 		handler := pipeline.StoredHandler{Type: handlerTypeMember, ID: uuidText(ownerID)}
-		if !stage.Human {
+		switch {
+		case stage.Key == InitialStatusKey:
+			handler = pipeline.StoredHandler{Type: pipeline.ExecutorNone}
+		case stage.Human:
+		default:
 			id, ok := byName[strings.ToLower(strings.TrimSpace(stage.Agent))]
 			if !ok {
 				return nil, fmt.Errorf("agent %q was not seeded", stage.Agent)
@@ -261,9 +366,11 @@ func declarationSteps(ctx context.Context, q Store, workspaceID, ownerID pgtype.
 			handler = pipeline.StoredHandler{Type: handlerTypeAgent, ID: uuidText(id)}
 		}
 		steps = append(steps, workflowStep{
-			StatusKey:    stageKey(stage.Number),
-			Handler:      handler,
-			Instructions: stage.Work,
+			StatusKey:     stage.Key,
+			Handler:       handler,
+			Instructions:  stage.Work,
+			NextStatusKey: stage.Next,
+			BackStatusKey: stage.Back,
 		})
 	}
 	encoded, err := json.Marshal(steps)

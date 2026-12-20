@@ -20,20 +20,22 @@ import {
 
 /** Gate columns of the unified workflow, in reading order. Mirrors the seed. */
 const GATE_COLUMNS: ReadonlyArray<{ key: string; name: string }> = [
-  { key: "gate_1", name: "G1 材料确认" },
-  { key: "gate_2", name: "G2 范围确认" },
-  { key: "gate_3", name: "G3 PRD 确认" },
-  { key: "gate_4", name: "G4 设计确认" },
-  { key: "gate_5", name: "G5 契约确认" },
-  { key: "gate_6", name: "G6 粒度确认" },
-  { key: "gate_7", name: "G7 提测确认" },
-  { key: "gate_8", name: "G8 验收确认" },
-  { key: "gate_9", name: "G9 发布确认" },
-  { key: "archive_confirm", name: "归档确认" },
+  { key: "biz_audit", name: "业务审核" },
+  { key: "released", name: "统一上线" },
 ];
 
 /** Display names of the unified workflow's stage columns. */
 const STAGE_LABELS: Readonly<Record<string, string>> = {
+  backlog: "Backlog",
+  design_spec: "Design / Spec",
+  ready: "Ready",
+  in_progress: "In Progress",
+  code_review: "Code Review",
+  biz_audit: "Biz Audit",
+  ready_to_release: "Ready to Release",
+  released: "Released",
+  // Previous station_* keys stay mapped so archived artifacts written by older
+  // runs keep their readable labels.
   station_1: "需求调研",
   station_2: "产品分析",
   station_3: "PRD 定稿",
@@ -43,7 +45,6 @@ const STAGE_LABELS: Readonly<Record<string, string>> = {
   station_7: "开发",
   station_8: "测试联调",
   station_9: "发布复盘",
-  archive_summary: "产物汇总",
 };
 
 /** The four layers under one root requirement issue. An incomplete tree is reported, not thrown. */
@@ -82,9 +83,11 @@ export interface ArchiveConfirmations {
 export function archiveConfirmations(approvedGates: readonly string[]): ArchiveConfirmations {
   const approved = new Set(approvedGates);
   const business = approved.has(ARCHIVE_BUSINESS_CONFIRM_GATE)
+    || approved.has("biz_audit")
     || approved.has("gate_8")
     || approved.has("gate_9");
   const engineering = approved.has(ARCHIVE_ENGINEERING_CONFIRM_GATE)
+    || approved.has("released")
     || approved.has("archive_confirm");
   return { business, engineering, complete: business && engineering };
 }
