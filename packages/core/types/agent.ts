@@ -1464,6 +1464,33 @@ export interface DashboardWorkloadProject extends DashboardWorkloadCost {
   name: string;
 }
 
+/**
+ * One (member, project, provider, model, failed) usage bucket behind the
+ * workload board. Provider + model and the priced/uncosted split keep the
+ * client's estimateCost (the usage board's 参考费用) applicable: the server
+ * reports provider-charged cost plus the tokens that still need a rate-table
+ * estimate per model.
+ */
+export interface DashboardWorkloadUsage {
+  /** Member user id; empty for the unattributed bucket. */
+  user_id: string;
+  /** Project id; null for usage outside any project. */
+  project_id: string | null;
+  provider: string;
+  model: string;
+  /** Only failed runs' usage. */
+  failed: boolean;
+  input_tokens: number;
+  output_tokens: number;
+  cache_read_tokens: number;
+  cache_write_tokens: number;
+  cost_usd_ticks: number;
+  uncosted_input_tokens: number;
+  uncosted_output_tokens: number;
+  uncosted_cache_read_tokens: number;
+  uncosted_cache_write_tokens: number;
+}
+
 export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {
   /** Newly requested tasks and their state at the cutoff. */
   issues_created: number;
@@ -1592,6 +1619,8 @@ export interface DashboardWorkload {
   daily?: DashboardWorkloadDailyPoint[];
   /** Remaining open tasks per project per day, matching daily's dates. */
   project_trends?: DashboardWorkloadProjectTrend[];
+  /** Per-model token usage behind the roster and project costs, for pricing. */
+  usage_by_model?: DashboardWorkloadUsage[];
 }
 
 export type RuntimeUpdateStatus =

@@ -149,6 +149,7 @@ export type {
   DashboardWorkloadPerson,
   DashboardWorkloadTotals,
   DashboardWorkloadTrendPoint,
+  DashboardWorkloadUsage,
 } from "./agent";
 export { RUNTIME_PROFILE_PROTOCOL_FAMILIES, RUNTIME_PROFILE_RUNTIME_TYPES } from "./agent";
 export type { Workspace, WorkspaceRepo, WorkspaceMcpServer, WorkspaceMcpTool, Member, MemberRole, User, MemberWithUser, Invitation, ShareLink, ShareLinkInfo } from "./workspace";

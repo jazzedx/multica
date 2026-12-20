@@ -2579,6 +2579,25 @@ const DashboardWorkloadProjectTrendSchema = z.object({
   remaining_trend: z.array(DashboardWorkloadTrendPointSchema).default([]),
 }).loose();
 
+// Per-(member, project, provider, model, failed) usage the client prices with
+// the same rate table as the usage board. An older server sends none.
+const DashboardWorkloadUsageSchema = z.object({
+  user_id: z.string().default(""),
+  project_id: z.string().nullable().catch(null),
+  provider: z.string().default(""),
+  model: z.string().default(""),
+  failed: z.boolean().catch(false),
+  input_tokens: z.number().default(0),
+  output_tokens: z.number().default(0),
+  cache_read_tokens: z.number().default(0),
+  cache_write_tokens: z.number().default(0),
+  cost_usd_ticks: z.number().default(0),
+  uncosted_input_tokens: z.number().default(0),
+  uncosted_output_tokens: z.number().default(0),
+  uncosted_cache_read_tokens: z.number().default(0),
+  uncosted_cache_write_tokens: z.number().default(0),
+}).loose();
+
 export const DashboardWorkloadSchema = z.object({
   from: z.string().default(""),
   to: z.string().default(""),
@@ -2591,6 +2610,7 @@ export const DashboardWorkloadSchema = z.object({
   code_status: z.enum(["ok", "partial", "unavailable", "none", "pending"]).optional().catch(undefined),
   daily: z.array(DashboardWorkloadDailyPointSchema).default([]),
   project_trends: z.array(DashboardWorkloadProjectTrendSchema).optional().catch(undefined),
+  usage_by_model: z.array(DashboardWorkloadUsageSchema).optional().catch(undefined),
 }).loose();
 
 const DeliveryRiskKindSchema = z.enum(["blocked", "overdue", "due_soon"]);

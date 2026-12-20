@@ -225,6 +225,32 @@ type DashboardWorkloadResponse struct {
 	// day, matching Daily's dates. The total series is Daily.Remaining; this
 	// list breaks it down by project.
 	ProjectTrends []WorkloadProjectTrend `json:"project_trends"`
+	// UsageByModel is the per-(member, project, provider, model, failed)
+	// token breakdown behind the roster and project costs. Provider + model
+	// and the priced/uncosted split stay on the wire so the client prices
+	// every token with the same rate table and custom pricing the usage
+	// board uses (参考费用), not only the provider-reported cost.
+	UsageByModel []WorkloadUsageRow `json:"usage_by_model"`
+}
+
+// WorkloadUsageRow is one usage bucket behind the workload board. UserID is
+// empty and ProjectID nil for the unattributed / no-project buckets, matching
+// the People and Projects entries they belong to.
+type WorkloadUsageRow struct {
+	UserID                   string  `json:"user_id"`
+	ProjectID                *string `json:"project_id"`
+	Provider                 string  `json:"provider"`
+	Model                    string  `json:"model"`
+	Failed                   bool    `json:"failed"`
+	InputTokens              int64   `json:"input_tokens"`
+	OutputTokens             int64   `json:"output_tokens"`
+	CacheReadTokens          int64   `json:"cache_read_tokens"`
+	CacheWriteTokens         int64   `json:"cache_write_tokens"`
+	CostUSDTicks             int64   `json:"cost_usd_ticks"`
+	UncostedInputTokens      int64   `json:"uncosted_input_tokens"`
+	UncostedOutputTokens     int64   `json:"uncosted_output_tokens"`
+	UncostedCacheReadTokens  int64   `json:"uncosted_cache_read_tokens"`
+	UncostedCacheWriteTokens int64   `json:"uncosted_cache_write_tokens"`
 }
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
@@ -315,7 +341,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := DashboardWorkloadResponse{From: since.UTC().Format(time.RFC3339Nano), To: until.UTC().Format(time.RFC3339Nano),
 		GeneratedAt: generatedAt.Format(time.RFC3339Nano), Days: days,
-		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}, ProjectTrends: []WorkloadProjectTrend{}}
+		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}, ProjectTrends: []WorkloadProjectTrend{}, UsageByModel: []WorkloadUsageRow{}}
 	for _, row := range rows {
 		resp.add(row)
 	}
@@ -349,6 +375,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		}
 		code = h.loadWorkloadCode(r, member, since, until)
 	}()
+	h.attachWorkloadUsageByModel(r, &resp, member, since, until, project, hidden, ids)
 	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden)
 	h.attachWorkloadInsights(r, &resp, member, since, until, project, hidden)
 	<-codeDone
@@ -415,6 +442,48 @@ func (r *DashboardWorkloadResponse) add(row db.ListDashboardWorkloadRow) {
 	t.FailedCostUsdTicks += m.FailedCostUsdTicks
 	// Shared changes are deduplicated for the whole team in the query.
 	t.PRsMerged, t.Additions, t.Deletions = row.TeamMerged, row.TeamAdditions, row.TeamDeletions
+}
+
+// attachWorkloadUsageByModel fills the per-model usage breakdown behind the
+// roster and project costs. Like the work items, a failure here leaves the
+// list empty rather than failing the board: the roster itself answered.
+func (h *Handler) attachWorkloadUsageByModel(
+	r *http.Request,
+	resp *DashboardWorkloadResponse,
+	member db.Member,
+	since, until time.Time,
+	project pgtype.UUID,
+	hidden projectaccess.Hidden,
+	hiddenAgents []pgtype.UUID,
+) {
+	rows, err := h.Queries.ListDashboardWorkloadUsage(r.Context(), db.ListDashboardWorkloadUsageParams{
+		WorkspaceID: member.WorkspaceID, ProjectID: project, HiddenProjectIds: hidden.Param(), HiddenAgentIds: hiddenAgents,
+		Since: pgtype.Timestamptz{Time: since, Valid: true}, Until: pgtype.Timestamptz{Time: until, Valid: true},
+	})
+	if err != nil {
+		slog.Warn("workload usage by model unavailable", "workspace_id", uuidToString(member.WorkspaceID), "error", err)
+		return
+	}
+	out := make([]WorkloadUsageRow, 0, len(rows))
+	for _, row := range rows {
+		u := WorkloadUsageRow{
+			Provider: row.Provider, Model: row.Model, Failed: row.Failed,
+			InputTokens: row.InputTokens, OutputTokens: row.OutputTokens,
+			CacheReadTokens: row.CacheReadTokens, CacheWriteTokens: row.CacheWriteTokens,
+			CostUSDTicks:        row.CostUsdTicks,
+			UncostedInputTokens: row.UncostedInputTokens, UncostedOutputTokens: row.UncostedOutputTokens,
+			UncostedCacheReadTokens: row.UncostedCacheReadTokens, UncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+		}
+		if row.UserID != noProjectSQL {
+			u.UserID = row.UserID
+		}
+		if row.ProjectID != noProjectSQL {
+			projectID := row.ProjectID
+			u.ProjectID = &projectID
+		}
+		out = append(out, u)
+	}
+	resp.UsageByModel = out
 }
 
 // workloadRecentIssueLimit is how many work items one member's row carries.
