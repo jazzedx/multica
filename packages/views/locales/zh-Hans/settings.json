@@ -45,7 +45,7 @@
     "in_use": "请先解除此站点的引用再删除。Git 连接 {{git}} 个，MCP 服务器 {{mcp}} 个，服务器 {{servers}} 个。",
     "revoke_first": "请先撤销中转站注册，再删除记录。",
     "missing_record": "此中转站记录已不存在。",
-    "manage_required": "需要工作空间管理员权限才能管理中转站。",
+    "manage_required": "需要工作区管理员权限才能管理中转站。",
     "platform_linux": "Linux（含 WSL）",
     "platform_windows": "Windows PowerShell",
     "platform": "站点操作系统",
