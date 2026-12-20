@@ -18,6 +18,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/serverconn"
+	"golang.org/x/sync/singleflight"
 )
 
 type serverSummary struct {
@@ -597,7 +598,7 @@ func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedSer
 		writeJSON(w, 200, s.sample)
 		return
 	}
-	result, e := h.collectServerSample(r.Context(), s)
+	result, e := h.collectServerSampleShared(r.Context(), s)
 	if e != nil {
 		if errors.Is(e, errServerBusy) {
 			if stored, ok := storedSampleWhileBusy(s.sample, time.Now()); ok {
@@ -666,9 +667,38 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 		return result, e
 	}
 	if tag.RowsAffected() == 0 {
+		// A concurrent collection may have stored a newer reading for the same
+		// connection settings; that one answers this request too. Only an
+		// edited or deleted server is a real conflict.
+		var stored *serverconn.Sample
+		var updated time.Time
+		e = h.DB.QueryRow(ctx, `SELECT sample,updated_at FROM workspace_server WHERE workspace_id=$1 AND id=$2`, s.Workspace, s.ID).Scan(&stored, &updated)
+		if e == nil && updated.Equal(s.UpdatedAt) && stored != nil && !stored.SampledAt.Before(result.SampledAt) {
+			return *stored, nil
+		}
 		return result, pgx.ErrNoRows
 	}
 	return result, nil
+}
+
+// serverSampleFlight merges concurrent live samples of the same server.
+var serverSampleFlight singleflight.Group
+
+// collectServerSampleShared lets concurrent requests for one server share a
+// single live collection. The collection outlives any one caller's request,
+// and each caller stops waiting when its own request ends.
+func (h *Handler) collectServerSampleShared(ctx context.Context, s savedServer) (serverconn.Sample, error) {
+	key := s.Workspace + "/" + s.ID + "/" + s.UpdatedAt.UTC().Format(time.RFC3339Nano)
+	done := serverSampleFlight.DoChan(key, func() (any, error) {
+		return h.collectServerSample(context.WithoutCancel(ctx), s)
+	})
+	select {
+	case <-ctx.Done():
+		return serverconn.Sample{}, ctx.Err()
+	case res := <-done:
+		sample, _ := res.Val.(serverconn.Sample)
+		return sample, res.Err
+	}
 }
 
 // relaySampleMissingContainers reports a sample from a station built before
