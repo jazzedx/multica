@@ -30,6 +30,7 @@ import { BridgeStore } from "./store.ts";
 
 const MAX_JSON_BYTES = 2 * 1024 * 1024;
 const MAX_ATTACHMENT_BYTES = 2 * 1024 * 1024;
+const WS_HEARTBEAT_INTERVAL_MS = 25_000;
 const BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 const ALLOWED_MIME_TYPES = new Set([
   "image/png",
@@ -230,7 +231,9 @@ export function createBridgeServer(
   const builtinDispatch = isMulticaDispatchConfigured(config);
   let notifications: Promise<void> = Promise.resolve();
   let synchronizations: Promise<void> = Promise.resolve();
+  const startedAt = Date.now();
   const wss = new WebSocketServer({ noServer: true });
+  const wsHeartbeats = new Set<ReturnType<typeof setInterval>>();
 
   const broadcast = (): void => {
     notifications = notifications.then(async () => {
@@ -322,7 +325,14 @@ export function createBridgeServer(
       const pathname = url.pathname;
       if (pathname === "/api/health") {
         if (req.method !== "GET") throw new HttpError(405, "Method not allowed");
-        sendJson(res, 200, { ok: true, multica: Boolean(multica), executor: Boolean(config.omacBin) || builtinDispatch }, origin);
+        sendJson(res, 200, {
+          ok: true,
+          multica: Boolean(multica),
+          executor: Boolean(config.omacBin) || builtinDispatch,
+          startedAt,
+          uptimeMs: Date.now() - startedAt,
+          runtime: process.version,
+        }, origin);
         return;
       }
       if (pathname === "/api/state") {
@@ -515,11 +525,46 @@ export function createBridgeServer(
     wss.handleUpgrade(req, socket, head, (client) => wss.emit("connection", client, req));
   });
   wss.on("connection", (client) => {
+    let alive = true;
+    const heartbeat = setInterval(() => {
+      if (!alive) {
+        client.terminate();
+        return;
+      }
+      alive = false;
+      try {
+        client.ping();
+      } catch {
+        client.terminate();
+      }
+    }, WS_HEARTBEAT_INTERVAL_MS);
+    heartbeat.unref?.();
+    wsHeartbeats.add(heartbeat);
+    const stopHeartbeat = () => {
+      clearInterval(heartbeat);
+      wsHeartbeats.delete(heartbeat);
+    };
+    client.on("pong", () => {
+      alive = true;
+    });
+    client.on("message", (data) => {
+      alive = true;
+      try {
+        const message = JSON.parse(String(data)) as { type?: unknown } | null;
+        if (message?.type === "ping" && client.readyState === WebSocket.OPEN) {
+          client.send(JSON.stringify({ type: "pong" }));
+        }
+      } catch {
+        // Ignore malformed client frames; the protocol heartbeat handles dead sockets.
+      }
+    });
+    client.on("close", stopHeartbeat);
+    client.on("error", stopHeartbeat);
     void store.getState().then((state) => {
       if (client.readyState === WebSocket.OPEN) {
         client.send(JSON.stringify({ type: "state", state }));
       }
-    });
+    }).catch(() => undefined);
   });
 
   const tail = new EventTail(config.omacDir, store, { multica, onChange: broadcast });
@@ -561,6 +606,8 @@ export function createBridgeServer(
         await tail.close();
         started = false;
       }
+      for (const heartbeat of wsHeartbeats) clearInterval(heartbeat);
+      wsHeartbeats.clear();
       for (const client of wss.clients) client.terminate();
       await new Promise<void>((resolve) => wss.close(() => resolve()));
       if (server.listening) {

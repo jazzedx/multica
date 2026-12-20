@@ -1138,7 +1138,9 @@ function BlueprintZone({
       ? DEV_COPY.bridgeConnected
       : omac.connection === "loading"
         ? DEV_COPY.bridgeConnecting
-        : DEV_COPY.bridgeDisconnected;
+        : omac.connection === "reconnecting"
+          ? DEV_COPY.bridgeReconnecting
+          : DEV_COPY.bridgeDisconnected;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1184,12 +1186,26 @@ function BlueprintZone({
           variant={omac.connection === "error" ? "destructive" : "outline"}
           className="shrink-0"
         >
-          {omac.connection === "loading" ? (
+          {omac.connection === "loading" || omac.connection === "reconnecting" ? (
             <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           ) : null}
           {connectionLabel}
         </Badge>
       </div>
+
+      {omac.connection === "reconnecting" ? (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-muted/40 px-4 py-2 text-label text-muted-foreground"
+        >
+          <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{DEV_COPY.bridgeReconnectingNotice}</span>
+          <Button type="button" variant="outline" size="sm" onClick={omac.reconnect}>
+            <RefreshCw aria-hidden="true" />
+            {DEV_COPY.reconnect}
+          </Button>
+        </div>
+      ) : null}
 
       {omac.connection === "error" ? (
         <div
@@ -1198,7 +1214,7 @@ function BlueprintZone({
         >
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words">
-            {`${DEV_COPY.bridgeError} ${omac.connectionError ?? ""}`.trim()}
+            {omac.connectionError || DEV_COPY.bridgeError}
           </span>
           <Button type="button" variant="outline" size="sm" onClick={omac.reconnect}>
             <RefreshCw aria-hidden="true" />
@@ -1213,6 +1229,7 @@ function BlueprintZone({
           bridge={bridge}
           state={omac.state}
           onState={omac.setState}
+          serverAvailable={omac.connection === "connected"}
           initialParentIssueId={linked ? (linked.issueId ?? linked.id) : undefined}
           projectId={linked?.projectId ?? project.id}
           requirementContext={linked ? requirementContext : null}

@@ -269,6 +269,48 @@ describe("DevWorkbench wish studio", () => {
     expect(screen.getByTestId("omac-workspace").getAttribute("data-parent")).toBe("issue-uuid-5");
   });
 
+  it("shows a weak reconnecting notice and disables server actions while keeping the draft editable", () => {
+    const reconnect = vi.fn();
+    renderWorkbench({
+      omac: {
+        state: { contracts: [] },
+        setState: vi.fn(),
+        connection: "reconnecting",
+        connectionError: "实时连接已断开，页面不会用本地数据代替服务端状态。（目标地址：http://bridge.test）",
+        polling: true,
+        reconnect,
+      } as unknown as DevWorkbenchProps["omac"],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "许愿台" }));
+    expect(screen.getByText(DEV_COPY.bridgeReconnecting)).toBeTruthy();
+    const notice = screen.getByText(DEV_COPY.bridgeReconnectingNotice);
+    expect(notice.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(omacMock.props.at(-1)?.serverAvailable).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: DEV_COPY.reconnect }));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
+  it("shows the diagnostic error banner with a retry action", () => {
+    const reconnect = vi.fn();
+    renderWorkbench({
+      omac: {
+        state: { contracts: [] },
+        setState: vi.fn(),
+        connection: "error",
+        connectionError: "Bridge 鉴权失败（HTTP 401）：请检查 token 配置（目标地址：http://bridge.test）",
+        polling: false,
+        reconnect,
+      } as unknown as DevWorkbenchProps["omac"],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "许愿台" }));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toContain("HTTP 401");
+    expect(alert.textContent).toContain("http://bridge.test");
+    fireEvent.click(screen.getByRole("button", { name: DEV_COPY.reconnect }));
+    expect(reconnect).toHaveBeenCalledTimes(1);
+  });
+
   it("resets the draft and association when switching linked requirements or unlinking", () => {
     const rowA = requirement();
     const rowB = requirement({

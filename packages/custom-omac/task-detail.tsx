@@ -23,6 +23,8 @@ interface TaskDetailProps {
   /** Task ID as shown on the board; defaults to the contract-local ID. */
   taskLabel?: string;
   changeState?: RequirementChangeState | null;
+  /** False while the bridge is reconnecting; server writes are disabled then. */
+  serverAvailable?: boolean;
   onState: (state: BridgeState) => void;
   onContractUpdated?: (contract: ContractRecord) => void;
   onClose: () => void;
@@ -44,6 +46,7 @@ export function TaskDetail({
   task,
   taskLabel,
   changeState = null,
+  serverAvailable = true,
   onState,
   onContractUpdated,
   onClose,
@@ -60,7 +63,7 @@ export function TaskDetail({
   if (changeState?.questionsChanged) changedParts.push(OMAC_COPY.requirementQuestionsChanged);
 
   const acknowledgeChange = async () => {
-    if (!changeState) return;
+    if (!changeState || !serverAvailable) return;
     setPending("ack");
     setError(null);
     setNotice(null);
@@ -79,6 +82,7 @@ export function TaskDetail({
   };
 
   const refresh = async () => {
+    if (!serverAvailable) return;
     setPending("refresh");
     setError(null);
     setNotice(null);
@@ -95,6 +99,7 @@ export function TaskDetail({
 
   const injectHitl = async (event: FormEvent) => {
     event.preventDefault();
+    if (!serverAvailable) return;
     const message = hitlMessage.trim();
     if (!message) {
       setError(OMAC_COPY.hitlEmpty);
@@ -160,7 +165,7 @@ export function TaskDetail({
               variant="outline"
               size="sm"
               className="mt-3"
-              disabled={pending !== null}
+              disabled={pending !== null || !serverAvailable}
               aria-busy={pending === "ack"}
               onClick={() => void acknowledgeChange()}
             >
@@ -175,7 +180,7 @@ export function TaskDetail({
           variant="outline"
           size="sm"
           className="mt-4 w-full"
-          disabled={pending !== null}
+          disabled={pending !== null || !serverAvailable}
           aria-busy={pending === "refresh"}
           onClick={() => void refresh()}
         >
@@ -275,12 +280,17 @@ export function TaskDetail({
             <Button
               type="submit"
               className="mt-3 w-full"
-              disabled={pending !== null || taskSuspended}
+              disabled={pending !== null || taskSuspended || !serverAvailable}
               aria-busy={pending === "hitl"}
             >
               {pending === "hitl" ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Send aria-hidden="true" />}
               {pending === "hitl" ? OMAC_COPY.hitlSubmitting : OMAC_COPY.hitlSubmit}
             </Button>
+            {!serverAvailable ? (
+              <p role="status" className="mt-2 text-label text-muted-foreground">
+                {OMAC_COPY.waitingReconnect}
+              </p>
+            ) : null}
           </form>
         </section>
       </div>

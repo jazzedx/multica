@@ -1,0 +1,40 @@
+# Optional add-on service for the OMAC bridge container. The bridge binds to
+# loopback on the host (network_mode: host) so the existing
+# deploy/nginx-omac-bridge.conf location can forward /omac-bridge/ HTTP and
+# WebSocket traffic to 127.0.0.1:4399.
+#
+# Usage:
+#   docker compose -f docker-compose.selfhost.yml \
+#     -f docker-compose.omac-bridge.yml up -d omac-bridge
+#
+# Required on the host: OMAC_BRIDGE_TOKEN (matching the web build's
+# NEXT_PUBLIC_OMAC_BRIDGE_TOKEN), OMAC_ALLOWED_ORIGINS (public site origin) and
+# OMAC_WORKSPACE_PATH (repository mounted at /workspace).
+name: multica
+
+services:
+  omac-bridge:
+    build:
+      context: .
+      dockerfile: Dockerfile.omac-bridge
+    image: ${MULTICA_OMAC_BRIDGE_IMAGE:-multica-omac-bridge:local}
+    restart: unless-stopped
+    network_mode: host
+    environment:
+      OMAC_HOST: 127.0.0.1
+      OMAC_PORT: ${OMAC_BRIDGE_PORT:-4399}
+      OMAC_WORKSPACE_DIR: /workspace
+      OMAC_BRIDGE_TOKEN: ${OMAC_BRIDGE_TOKEN:-}
+      OMAC_ALLOWED_ORIGINS: ${OMAC_ALLOWED_ORIGINS:-}
+    volumes:
+      - ${OMAC_WORKSPACE_PATH:-.}:/workspace
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "node -e \"fetch('http://127.0.0.1:' + (process.env.OMAC_PORT || 4399) + '/api/health', { headers: process.env.OMAC_BRIDGE_TOKEN ? { 'x-omac-bridge-token': process.env.OMAC_BRIDGE_TOKEN } : {} }).then((response) => process.exit(response.ok ? 0 : 1)).catch(() => process.exit(1))\"",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
