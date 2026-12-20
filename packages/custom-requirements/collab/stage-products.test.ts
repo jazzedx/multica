@@ -2,9 +2,13 @@ import { describe, expect, it } from "vitest";
 import type { FlowConfig, FlowStep } from "./contract";
 import type { AnalysisPackage } from "./mika-analysis";
 import {
+  PRODUCT_SUMMARY_LIMIT,
   buildStageProducts,
+  chatProductFeed,
   groupProductsByTask,
   kindOfAttachment,
+  productCardHasFullText,
+  productCardSummary,
   productCommentText,
   productsOfStage,
   pullRequestStateLabel,
@@ -243,5 +247,35 @@ describe("stage products", () => {
       taskHref: () => null,
     });
     expect(returned[0]).toMatchObject({ title: "打回记录：人工审核 → 开发", meta: "已完成" });
+  });
+
+  it("聊天产物流去重阶段汇总副本，保留原始产物与顺序", () => {
+    const feed = chatProductFeed(build());
+    const ids = feed.map((product) => product.id);
+    expect(ids).toContain("mr:child-1:pr1");
+    expect(ids).not.toContain("mr:child-1:pr1:release");
+    expect(ids).toContain("analysis:package");
+    expect(ids).toContain("attachment:child-1:a2");
+    expect(feed.find((product) => product.id === "mr:child-1:pr1")).toMatchObject({
+      title: "!12 登录实现",
+      meta: "已合并",
+    });
+  });
+
+  it("产物卡片摘要：长文本截断折叠，短文本原样，文档/分析/长文可展开全文", () => {
+    const longText = "很长的产物说明".repeat(20);
+    const long = build().find((product) => product.id === "analysis:package")!;
+    const longProduct = { ...long, description: longText };
+    expect(productCardSummary(longProduct)).toBe(`${longText.slice(0, PRODUCT_SUMMARY_LIMIT)}…`);
+    expect(productCardHasFullText(longProduct)).toBe(true);
+
+    const shortProduct = { ...long, description: "简短摘要", analysis: null, docId: null };
+    expect(productCardSummary(shortProduct)).toBe("简短摘要");
+    expect(productCardHasFullText(shortProduct)).toBe(false);
+
+    expect(productCardSummary({ ...shortProduct, description: null, meta: "已确认" })).toBe("已确认");
+    expect(productCardSummary({ ...shortProduct, description: null, meta: null })).toBe("已产出产物，点击查看详情");
+    expect(productCardHasFullText({ ...shortProduct, description: null, docId: "doc-1" })).toBe(true);
+    expect(productCardHasFullText({ ...shortProduct, description: null, analysis: PKG })).toBe(true);
   });
 });

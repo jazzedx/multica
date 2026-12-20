@@ -340,6 +340,53 @@ export function productsOfStage(
   );
 }
 
+/** How much of a product's description the chat card shows before folding. */
+export const PRODUCT_SUMMARY_LIMIT = 80;
+
+/**
+ * The chat stream's product feed. It reads the same StageProduct rows as the
+ * left ledger; the release stage's cross-stage mirrors and duplicate ids are
+ * dropped so one real artifact is pushed to the conversation once.
+ */
+export function chatProductFeed(products: readonly StageProduct[]): StageProduct[] {
+  const ids = new Set(products.map((product) => product.id));
+  const seen = new Set<string>();
+  const feed: StageProduct[] = [];
+  for (const product of products) {
+    if (product.id.endsWith(":release")) {
+      const baseId = product.id.slice(0, -":release".length);
+      if (ids.has(baseId)) continue;
+    }
+    if (seen.has(product.id)) continue;
+    seen.add(product.id);
+    feed.push(product);
+  }
+  return feed;
+}
+
+/** One-line chat card summary: a folded description, the state meta, or a fallback. */
+export function productCardSummary(product: Pick<StageProduct, "description" | "meta">): string {
+  const description = (product.description ?? "").trim();
+  if (description) {
+    return description.length > PRODUCT_SUMMARY_LIMIT
+      ? `${description.slice(0, PRODUCT_SUMMARY_LIMIT)}…`
+      : description;
+  }
+  const meta = (product.meta ?? "").trim();
+  if (meta) return meta;
+  return COLLAB_COPY.stage.productCard.summaryFallback;
+}
+
+/** Whether the chat product card has a full text / document body to expand. */
+export function productCardHasFullText(
+  product: Pick<StageProduct, "description" | "analysis" | "docId">,
+): boolean {
+  const description = (product.description ?? "").trim();
+  if (description.length > PRODUCT_SUMMARY_LIMIT) return true;
+  if (product.analysis) return true;
+  return Boolean(product.docId);
+}
+
 /** Groups products by split task, preserving first-seen order; null groups tasks-less items. */
 export function groupProductsByTask(
   products: readonly StageProduct[],
