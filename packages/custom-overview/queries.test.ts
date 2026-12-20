@@ -8,6 +8,7 @@ import {
   USAGE_PAGE_SIZE,
   dashboardUsageDailyOptions,
   fetchWorkspaceOverviewIssues,
+  graphOptions,
   issueRunsOptions,
   issueUsageOptions,
   workspaceOverviewIssuesOptions,
@@ -114,5 +115,19 @@ describe("overview cache freshness", () => {
     expect(startsWith(options.queryKey, issueKeys.all("ws"))).toBe(true);
     expect(options.staleTime).toBe(30_000);
     expect(options.refetchOnWindowFocus).toBe(true);
+  });
+});
+
+describe("collaboration graph cache", () => {
+  it("shares one cached graph per scope across the three boards", () => {
+    const keys = ["agent-relations", "squad-roundtable", "task-river"].map(
+      (board) => graphOptions("ws", "viewer", `/boards/${board}?ws=ws`).queryKey,
+    );
+    expect(new Set(keys.map((key) => JSON.stringify(key))).size).toBe(1);
+    expect(graphOptions("ws", "viewer", "/boards/task-river?scope=global").queryKey)
+      .not.toEqual(keys[0]);
+    const options = graphOptions("ws", "viewer", "/boards/task-river?ws=ws");
+    expect(options.staleTime).toBe(60_000);
+    expect(options.gcTime).toBeGreaterThan(0);
   });
 });

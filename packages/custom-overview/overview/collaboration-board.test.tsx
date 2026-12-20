@@ -315,4 +315,14 @@ describe("CollaborationBoard shell", () => {
     expect(document.querySelector('[data-viz="squads"]')).toBe(frame);
     expect(within(picker).getByRole("button", { name: "First team" }).getAttribute("aria-pressed")).toBe("true");
   });
+
+  it("applies each board's emptiness rule to the shared graph", async () => {
+    served = { ...graph, tasks: [], events: [] };
+    renderBoard("tasks");
+    expect(await screen.findByText("No activity to show in this view yet.")).toBeTruthy();
+    cleanup();
+    renderBoard("agents");
+    await frameOf("agents");
+    expect(screen.queryByText("No activity to show in this view yet.")).toBeNull();
+  });
 });

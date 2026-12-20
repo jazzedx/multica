@@ -19,7 +19,7 @@ import { TasksPlot } from "./visual/tasks-plot";
 import { AgentsPlot } from "./visual/agents-plot";
 import { activityWindow, indexGraph } from "./visual/activity-series";
 import { useActivityText } from "./visual/activity-content";
-import type { BoardGraph } from "../graph-data";
+import { boardGraphEmpty, type BoardGraph } from "../graph-data";
 
 const RANGE_DAYS = [0, 7, 30, 90] as const;
 
@@ -98,7 +98,8 @@ function GraphBoard({
       {t(($) => $.retry)}
     </Button>
   );
-  const graph = board.data?.graph;
+  const data = board.data?.graph;
+  const graph = data && !boardGraphEmpty(view, data) ? data : null;
   // A squad link that names a squad this viewer cannot see never falls back
   // to another squad on its own; the viewer can leave it for the board with
   // the default squad.
@@ -132,7 +133,7 @@ function GraphBoard({
             <span className="sr-only">{t(($) => $.loading)}</span>
           </div>
         ) : focusedSquad ? (
-          // An empty graph (204) cannot hold the linked squad either.
+          // An empty graph cannot hold the linked squad either.
           unavailable
         ) : (
           <StateCard>

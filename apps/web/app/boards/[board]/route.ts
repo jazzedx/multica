@@ -5,8 +5,8 @@ import { resolveDevRemoteApiUrl, resolveRemoteApiUrl } from "@/config/runtime-ur
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-// Every board reads the same viewer graph as JSON; the slug selects which
-// emptiness rules apply.
+// Every board reads the same viewer graph as JSON. The client decides per
+// board whether there is anything to draw, so the boards share one cache.
 const BOARDS = new Set(["agent-relations", "squad-roundtable", "task-river"]);
 
 export async function GET(
@@ -43,11 +43,6 @@ export async function GET(
     // Clients send format=graph; the graph is also the answer without it.
     const { graph, warnings } = await collectViewerGraph(config, scope);
     headers.set("x-board-warnings", String(warnings));
-    // The squad board validates ?squad= on the client against the same graph.
-    if (
-      (board === "task-river" && !graph.tasks.length) ||
-      (!graph.tasks.length && !graph.actors.some((a) => a.kind !== "member"))
-    ) return new Response(null, { status: 204, headers });
     return Response.json(graph, { headers });
   } catch {
     return new Response("Board data unavailable", { status: 502, headers });

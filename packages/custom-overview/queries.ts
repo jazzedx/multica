@@ -167,13 +167,29 @@ export function issueRunsOptions(issueId: string) {
 export { useTaskMessages as useStageMessages } from "@multica/core/chat/queries";
 export { taskContextReceiptOptions as stageReceiptOptions } from "@multica/core/agents/queries";
 
+/**
+ * The part of a board URL that selects the graph: its scope parameters. The
+ * board slug only chose emptiness rules, which the client now applies, so
+ * the three collaboration boards share one cached graph per scope.
+ */
+export function graphScopeKey(src: string): string {
+  const query = src.indexOf("?");
+  const params = new URLSearchParams(query < 0 ? "" : src.slice(query + 1));
+  params.delete("format");
+  params.sort();
+  return params.toString();
+}
+
 // The graph is private to the current viewer. Keep credentials out of
-// request URLs and query keys.
+// request URLs and query keys. Collecting it is expensive, so switching
+// between boards or back to the page reuses it for a minute; the board's
+// refresh button still refetches on demand.
 export function graphOptions(wsId: string, viewer: string, src: string) {
   return queryOptions({
-    queryKey: ["workspaces", wsId, "overview-graph", viewer, src],
+    queryKey: ["workspaces", wsId, "overview-graph", viewer, graphScopeKey(src)],
     enabled: !!wsId && !!viewer,
-    gcTime: 0,
+    staleTime: 60_000,
+    gcTime: 5 * 60_000,
     retry: false,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) => {

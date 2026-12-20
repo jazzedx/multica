@@ -49,3 +49,13 @@ export type GraphEvent = BoardGraph["events"][number];
 export type GraphTask = BoardGraph["tasks"][number];
 export type GraphActor = BoardGraph["actors"][number];
 export type GraphTeam = BoardGraph["teams"][number];
+
+/**
+ * Whether a board has nothing to draw. All boards read one graph per scope,
+ * so each board decides emptiness itself: the task board needs tasks; the
+ * others also draw agents and squads without tasks.
+ */
+export function boardGraphEmpty(view: "agents" | "squads" | "tasks", graph: BoardGraph): boolean {
+  if (graph.tasks.length) return false;
+  return view === "tasks" || !graph.actors.some((actor) => actor.kind !== "member");
+}
