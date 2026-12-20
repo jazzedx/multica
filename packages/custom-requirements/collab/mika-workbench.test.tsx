@@ -240,9 +240,45 @@ describe("MikaWorkbench stage strip", () => {
     expect(current).toHaveLength(1);
     expect(current[0]?.getAttribute("aria-label")).toBe("第 6 阶段，人工审核");
     expect(within(current[0]!).getAllByText("等待人工确认").length).toBeGreaterThan(0);
-    const gateCard = screen.getByText("门禁确认").closest("div");
-    expect(gateCard?.textContent).toContain("阶段「人工审核」正在等待人工确认。");
-    expect(screen.getByRole("button", { name: "打开门禁表单" })).toBeTruthy();
+    const card = screen.getByRole("region", { name: "当前阶段" });
+    expect(within(card).getByText("6. 人工审核")).toBeTruthy();
+    expect(within(card).getByText("阶段「人工审核」正在等待人工确认。")).toBeTruthy();
+    expect(within(card).getByRole("button", { name: "打开门禁表单" })).toBeTruthy();
+  });
+});
+
+describe("MikaWorkbench compact top area", () => {
+  it("当前阶段卡片压成一行：阶段、指引与主操作按钮，不重复状态和处理者", () => {
+    setup({}, { currentStep: "stage_3" });
+    const card = screen.getByRole("region", { name: "当前阶段" });
+    expect(card.className).not.toContain("flex-col");
+    expect(within(card).getByText("3. 开发/单元测试")).toBeTruthy();
+    expect(within(card).getByText("选择阶段条中的阶段可查看详情与产物。")).toBeTruthy();
+    expect(within(card).queryByText("运行中")).toBeNull();
+    expect(within(card).queryByText(/处理者/)).toBeNull();
+  });
+
+  it("页头只保留需求标题、编号与协同图按钮，流程来源收进协同图抽屉", () => {
+    const source = "流程来源：产品调研与方案交付流程 · f6936d22-…c865";
+    setup({ source });
+    const header = screen.getByRole("heading", { level: 1, name: "协同工作台改造" }).closest("header");
+    expect(header).toBeTruthy();
+    expect(header!.className).not.toContain("flex-wrap");
+    expect(within(header!).getByText("MULT-144")).toBeTruthy();
+    expect(within(header!).getByRole("button", { name: "查看协同图" })).toBeTruthy();
+    expect(screen.queryByText("人机协同工作台")).toBeNull();
+    expect(document.body.textContent).not.toContain("流程来源");
+    expect(document.body.textContent).not.toContain("f6936d22");
+
+    fireEvent.click(within(header!).getByRole("button", { name: "查看协同图" }));
+    const drawer = screen.getByRole("complementary", { name: "协同图" });
+    expect(within(drawer).getByText(source)).toBeTruthy();
+    expect(document.body.textContent).toContain("f6936d22-…c865");
+  });
+
+  it("未提供需求时页头保留工作台标题作为回退", () => {
+    setup({ requirement: null });
+    expect(screen.getByRole("heading", { level: 2, name: "人机协同工作台" })).toBeTruthy();
   });
 });
 

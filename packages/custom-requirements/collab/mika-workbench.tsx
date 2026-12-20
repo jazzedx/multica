@@ -34,7 +34,7 @@ import {
 } from "./handoff";
 import type { AnalysisFinding, AnalysisPackage } from "./mika-analysis";
 import type { MikaChatItem } from "./mika-chat";
-import type { CollabGraph, FlowConfig, HandlerRef, StepRunStatus } from "./contract";
+import type { CollabGraph, FlowConfig, StepRunStatus } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot, StepMaterial } from "./workbench-types";
 import type { ChatMessage as IssueChatMessage } from "./panels";
 import type { Gatekeeper } from "./materials";
@@ -177,7 +177,7 @@ export function StageStrip({
                 aria-label={COLLAB_COPY.stage.detailLabel(station.index, station.title)}
                 onClick={() => onSelect(station.stepId)}
                 className={cn(
-                  "flex w-full flex-col gap-1 rounded-xl border px-2.5 py-2 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
+                  "flex w-full flex-col gap-0.5 rounded-xl border px-2.5 py-1.5 text-left transition-colors duration-150 ease-[cubic-bezier(0.23,1,0.32,1)] motion-reduce:transition-none",
                   "hover:bg-muted/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring",
                   dim ? "border-border bg-muted/30" : "border-border bg-card",
                   station.gateId && "border-l-2 border-l-amber-500/70",
@@ -428,15 +428,11 @@ function HandoffCard({
 }
 
 function FlowCards({
-  config,
   stations,
-  directory,
   currentId,
   onOpenGate,
 }: {
-  config: FlowConfig;
   stations: readonly StationCard[];
-  directory: WorkbenchDirectory;
   currentId: string | null;
   onOpenGate: () => void;
 }) {
@@ -445,54 +441,41 @@ function FlowCards({
   const gateStation = stations.find((station) => station.gateReady) ?? null;
   const first = stations[0] ?? null;
   const allDone = stations.length > 0 && stations.every((station) => station.status === "completed");
-  const handler: HandlerRef | null | undefined = current
-    ? config.steps.find((step) => step.id === current.stepId)?.handler
-    : null;
-  const meta = current ? STATUS_META[current.status] : null;
   return (
-    <section aria-label={copy.stageCardTitle} className="flex min-w-0 flex-col gap-2">
-      <div className="flex min-w-0 flex-col gap-1 rounded-xl border border-border bg-muted/20 px-3 py-2">
-        <p className="text-caption font-medium text-muted-foreground">{copy.stageCardTitle}</p>
-        {current ? (
-          <>
-            <p className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-label font-semibold">
-              <span className="break-words">{`${current.index}. ${current.title}`}</span>
-              {meta ? (
-                <span className={cn("text-caption font-medium", STATUS_TEXT_CLASS[current.status])}>
-                  {meta.label}
-                </span>
-              ) : null}
-            </p>
-            <p className="break-words text-caption text-muted-foreground">
-              {`${COLLAB_COPY.stage.handler}${COLLAB_COPY.separator}${handlerLabelOf(handler ?? null, directory)}`}
-            </p>
-          </>
-        ) : allDone ? (
-          <p className="text-label">{copy.stageCardAllDone}</p>
-        ) : first ? (
-          <p className="text-label text-muted-foreground">{copy.stageCardNotStarted(first.title)}</p>
-        ) : null}
-      </div>
-      {gateStation ? (
-        <div className="flex min-w-0 flex-col gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/5 px-3 py-2">
-          <p className="inline-flex items-center gap-1.5 text-label font-semibold text-amber-800 dark:text-amber-200">
-            <ShieldCheck className="size-4 shrink-0" aria-hidden="true" />
-            {copy.gateCardTitle}
+    <section
+      aria-label={copy.stageCardTitle}
+      className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-border bg-muted/20 px-3 py-1.5"
+    >
+      {current ? (
+        <>
+          <p className="flex min-w-0 shrink-0 items-baseline gap-1.5 text-label">
+            <span className="text-caption font-medium text-muted-foreground">{copy.stageCardTitle}</span>
+            <span className="min-w-0 truncate font-semibold">{`${current.index}. ${current.title}`}</span>
           </p>
-          <p className="break-words text-label text-foreground">{copy.gateCardWaiting(gateStation.title)}</p>
-          <Button type="button" size="sm" variant="outline" onClick={onOpenGate} className="self-start">
-            {copy.gateCardAction}
-          </Button>
-        </div>
+          {gateStation ? (
+            <>
+              <p className="min-w-0 flex-1 break-words text-caption text-amber-800 dark:text-amber-200">
+                {copy.gateCardWaiting(gateStation.title)}
+              </p>
+              <Button type="button" size="sm" variant="outline" onClick={onOpenGate} className="shrink-0">
+                {copy.gateCardAction}
+              </Button>
+            </>
+          ) : (
+            <p className="min-w-0 flex-1 break-words text-caption text-muted-foreground">{copy.stageCardHint}</p>
+          )}
+        </>
+      ) : allDone ? (
+        <p className="min-w-0 text-label">{copy.stageCardAllDone}</p>
+      ) : first ? (
+        <p className="min-w-0 break-words text-label text-muted-foreground">{copy.stageCardNotStarted(first.title)}</p>
       ) : null}
     </section>
   );
 }
 
 function MikaChatPanel({
-  config,
   stations,
-  directory,
   currentId,
   chat,
   analysisConfirmed,
@@ -501,9 +484,7 @@ function MikaChatPanel({
   onOpenGate,
   composerRef,
 }: {
-  config: FlowConfig;
   stations: readonly StationCard[];
-  directory: WorkbenchDirectory;
   currentId: string | null;
   chat: MikaChatModelView;
   analysisConfirmed: boolean;
@@ -650,13 +631,7 @@ function MikaChatPanel({
               </p>
             ) : null}
 
-            <FlowCards
-              config={config}
-              stations={stations}
-              directory={directory}
-              currentId={currentId}
-              onOpenGate={onOpenGate}
-            />
+            <FlowCards stations={stations} currentId={currentId} onOpenGate={onOpenGate} />
             <AnalysisCard
               finding={chat.analysis}
               confirmed={analysisConfirmed}
@@ -725,6 +700,7 @@ function GraphView({
   lockedIds,
   selectedId,
   animate,
+  source,
   dispatch,
 }: {
   state: WorkbenchState;
@@ -735,12 +711,16 @@ function GraphView({
   lockedIds: ReadonlySet<string>;
   selectedId: string | null;
   animate: boolean;
+  source?: string;
   dispatch: (action: WorkbenchAction) => void;
 }) {
   const rows = stageHandlerRows(state.config, directory);
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      <p className="text-caption text-muted-foreground">{COLLAB_COPY.mika.graphHint}</p>
+      <div className="flex min-w-0 flex-col gap-1">
+        <p className="text-caption text-muted-foreground">{COLLAB_COPY.mika.graphHint}</p>
+        {source ? <p className="break-words text-caption text-muted-foreground">{source}</p> : null}
+      </div>
       <ul className="flex min-w-0 flex-col gap-1.5">
         {rows.map((row) => (
           <li
@@ -891,24 +871,18 @@ export function MikaWorkbench({
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
 
   return (
-    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3 sm:p-4">
-      <header className="flex min-w-0 shrink-0 flex-wrap items-center gap-x-2 gap-y-1">
-        <span className="shrink-0 text-caption font-medium text-muted-foreground">
-          {COLLAB_COPY.page.title}
-        </span>
+    <div className="flex h-full min-h-0 w-full min-w-0 flex-1 flex-col gap-2 overflow-hidden p-3">
+      <header className="flex min-w-0 shrink-0 items-center gap-2">
         {requirement ? (
           <>
-            <h1 className="min-w-0 break-words font-heading text-title-sm font-semibold">{requirement.title}</h1>
+            <h1 className="min-w-0 truncate font-heading text-title-sm font-semibold">{requirement.title}</h1>
             <span className="shrink-0 rounded-md border px-1.5 py-0.5 font-mono text-caption text-muted-foreground">
               {requirement.identifier}
             </span>
           </>
         ) : (
-          <h2 className="font-heading text-title-sm font-semibold">{COLLAB_COPY.page.title}</h2>
+          <h2 className="min-w-0 truncate font-heading text-title-sm font-semibold">{COLLAB_COPY.page.title}</h2>
         )}
-        {source ? (
-          <span className="min-w-0 max-w-full truncate text-caption text-muted-foreground">{source}</span>
-        ) : null}
         <Button
           type="button"
           size="sm"
@@ -956,9 +930,7 @@ export function MikaWorkbench({
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
         <MikaChatPanel
-          config={state.config}
           stations={stations}
-          directory={directory}
           currentId={currentId}
           chat={chat}
           analysisConfirmed={analysisConfirmed}
@@ -1002,6 +974,7 @@ export function MikaWorkbench({
                   lockedIds={lockedIds}
                   selectedId={selectedId}
                   animate={moving}
+                  source={source}
                   dispatch={dispatch}
                 />
               ) : researchMode && research ? (
