@@ -356,6 +356,16 @@ describe("first run of the resource list pages", () => {
     await screen.findByText("No repositories connected yet");
   });
 
+  it.each([
+    ["Code activity", () => (noRepositories(), <RepositoriesPage />)],
+    ["Servers", () => (noServers(), <ServersPage />)],
+  ] as const)("names the %s list page once, in its header", async (name, page) => {
+    renderWithI18n(<Page url="/acme/list">{page()}</Page>);
+    await screen.findByText(/Ask a workspace owner or admin/);
+    expect(screen.getAllByText(name, { exact: true })).toHaveLength(1);
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent(name);
+  });
+
   it.each(["owner", "admin"])("sends an %s to Settings > Code", async (role) => {
     access.role = role;
     noRepositories();

@@ -48,10 +48,14 @@ export function ResourcePage({
   const scrollRef = useRestoredScrollRef(pathname);
   return (
     <div className="flex h-full min-w-0 flex-col overflow-hidden bg-page-canvas">
+      {/* A list page names itself once, in the header; a detail page keeps
+          its section there and its own name above the content. */}
       <PageHeader>
-        <span className="truncate text-body font-medium">
-          {breadcrumb || title}
-        </span>
+        {breadcrumb ? (
+          <span className="truncate text-body font-medium">{breadcrumb}</span>
+        ) : (
+          <h1 className="truncate text-body font-medium">{title}</h1>
+        )}
       </PageHeader>
       {intro ? <PageIntro feature={intro} /> : null}
       <main
@@ -69,12 +73,18 @@ export function ResourcePage({
               {back.label}
             </AppLink>
           )}
-          <div className="flex flex-wrap items-center gap-3">
-            <h1 className="min-w-0 flex-1 break-words text-title font-semibold">
-              {title}
-            </h1>
-            {actions}
-          </div>
+          {breadcrumb ? (
+            <div className="flex flex-wrap items-center gap-3">
+              <h1 className="min-w-0 flex-1 break-words text-title font-semibold">
+                {title}
+              </h1>
+              {actions}
+            </div>
+          ) : actions ? (
+            <div className="flex flex-wrap items-center justify-end gap-3">
+              {actions}
+            </div>
+          ) : null}
           {children}
         </div>
       </main>
