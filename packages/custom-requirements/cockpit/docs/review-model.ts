@@ -18,8 +18,17 @@ import {
   type DocsKnowledgeCategory,
   type DocsKnowledgeChanges,
 } from "./model";
-import { g3Precheck, generatePrdDraftForRequirement, stageDocHeaderField } from "./prd-model";
-import { g4Precheck, generateUedDraftForRequirement } from "./ued-model";
+import {
+  g3Precheck,
+  generatePrdDraftForRequirement,
+  stageDocHeaderField,
+  type PrdDraftBundle,
+} from "./prd-model";
+import {
+  g4Precheck,
+  generateUedDraftForRequirement,
+  type UedDraftBundle,
+} from "./ued-model";
 
 /**
  * MULT-103 pure model for the consolidated analysis review sheet, upstream
@@ -834,6 +843,9 @@ export function buildStaleRevisionDraft(input: {
   catalog: DocsCatalog | null;
   pkg: AnalysisPackage;
   docs: Partial<Record<AnalysisArtifactKind, ReviewDocSnapshot>>;
+  /** AI-authored replacements; omitted or unavailable falls back to templates. */
+  aiPrd?: PrdDraftBundle;
+  aiUed?: UedDraftBundle;
 }): StaleRevisionDraft | null {
   const target = input.docs[input.artifactKind];
   if (!target) return null;
@@ -847,13 +859,15 @@ export function buildStaleRevisionDraft(input: {
   let content = target.content;
   let method: StaleRevisionDraft["method"] = "header-sync";
   if (input.artifactKind === "prd") {
-    const bundle = generatePrdDraftForRequirement({
-      requirementId: input.requirementId,
-      requirementTitle: input.requirementTitle,
-      projectName: input.projectName,
-      catalog: input.catalog,
-      pkg: input.pkg,
-    });
+    const bundle =
+      input.aiPrd ??
+      generatePrdDraftForRequirement({
+        requirementId: input.requirementId,
+        requirementTitle: input.requirementTitle,
+        projectName: input.projectName,
+        catalog: input.catalog,
+        pkg: input.pkg,
+      });
     content = bundle.content;
     if (upstreamHeader) {
       content = replaceUpstreamRevisionHeader(
@@ -865,18 +879,20 @@ export function buildStaleRevisionDraft(input: {
   } else if (input.artifactKind === "ued") {
     const prd = input.docs.prd;
     if (prd) {
-      const bundle = generateUedDraftForRequirement({
-        requirementId: input.requirementId,
-        requirementTitle: input.requirementTitle,
-        projectName: input.projectName,
-        catalog: input.catalog ?? null,
-        prd: {
-          docId: prd.docId,
-          title: prd.title || "PRD",
-          revision: prd.revision ?? 0,
-          content: prd.content,
-        },
-      });
+      const bundle =
+        input.aiUed ??
+        generateUedDraftForRequirement({
+          requirementId: input.requirementId,
+          requirementTitle: input.requirementTitle,
+          projectName: input.projectName,
+          catalog: input.catalog ?? null,
+          prd: {
+            docId: prd.docId,
+            title: prd.title || "PRD",
+            revision: prd.revision ?? 0,
+            content: prd.content,
+          },
+        });
       content = bundle.content;
       method = "regenerated";
     }

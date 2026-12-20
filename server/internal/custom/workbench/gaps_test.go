@@ -41,7 +41,7 @@ func TestGapQuestionsAssembleProjectContextParseAndDeduplicate(t *testing.T) {
 	}
 
 	var out gapQuestionsAvailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+	callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -122,7 +122,7 @@ func TestGapQuestionsScopeFiltersMaterialsAndRejectsOutOfScopeSources(t *testing
 	}
 
 	var out gapQuestionsAvailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callGapQuestions(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId":   testProjectID,
 		"intent":      IntentGapQuestions,
 		"materialIds": []string{"mat-001", "MAT-001"},
@@ -145,7 +145,7 @@ func TestGapQuestionsReturnEmptyWithoutModelCallWhenNoUsableMaterialText(t *test
 	model := &fakeModel{enabled: true, raw: `{"questions":[{"title":"不应返回","gapType":"missing_rule","reason":"x","sources":["MAT-001"]}]}`}
 
 	var out gapQuestionsAvailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+	callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 	if !out.Available || out.Questions == nil || len(out.Questions) != 0 {
@@ -161,7 +161,7 @@ func TestGapQuestionsAcceptAnEmptyQuestionList(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
 
 	var out gapQuestionsAvailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+	callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 	if !out.Available || out.Questions == nil || len(out.Questions) != 0 {
@@ -186,7 +186,7 @@ func TestGapQuestionsReportUnusableModelOutput(t *testing.T) {
 			store := projectWorkbenchStore(t)
 			model := &fakeModel{enabled: true, raw: tc.raw}
 			var out unavailableReply
-			callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+			callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 				Want(http.StatusOK).
 				JSON(&out)
 			if out.Available || out.Reason != reasonBadModelOutput {
@@ -201,7 +201,7 @@ func TestGapQuestionsReportUpstreamFailureAndUnconfiguredModel(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &fakeModel{enabled: true, err: errors.New("upstream down")}
 		var out unavailableReply
-		callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+		callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 			Want(http.StatusOK).
 			JSON(&out)
 		if out.Available || out.Reason != reasonUpstreamFailed {
@@ -215,8 +215,8 @@ func TestGapQuestionsReportUpstreamFailureAndUnconfiguredModel(t *testing.T) {
 		guardCalled := false
 		var out unavailableReply
 		callGapQuestions(t, Endpoint{
-			Store: store,
-			Model: model,
+			Store:  store,
+			Runner: model,
 			ProjectGuard: func(w http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 				guardCalled = true
 				return true
@@ -242,7 +242,7 @@ func TestGapQuestionsRejectNonMembersAndInvisibleProjects(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		store.fakeStore.member = nil
 		model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
-		callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).Want(http.StatusForbidden)
+		callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).Want(http.StatusForbidden)
 		if model.calls != 0 {
 			t.Fatalf("model calls = %d, want none for a non-member", model.calls)
 		}
@@ -255,8 +255,8 @@ func TestGapQuestionsRejectNonMembersAndInvisibleProjects(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
 		callGapQuestions(t, Endpoint{
-			Store: store,
-			Model: model,
+			Store:  store,
+			Runner: model,
 			ProjectGuard: func(w http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 				w.WriteHeader(http.StatusNotFound)
 				return false
@@ -271,7 +271,7 @@ func TestGapQuestionsRejectNonMembersAndInvisibleProjects(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		store.fakeStore.project = nil
 		model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
-		callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).Want(http.StatusNotFound)
+		callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).Want(http.StatusNotFound)
 		if model.calls != 0 {
 			t.Fatalf("model calls = %d, want none for a missing project", model.calls)
 		}
@@ -280,7 +280,7 @@ func TestGapQuestionsRejectNonMembersAndInvisibleProjects(t *testing.T) {
 	t.Run("missing scoped material", func(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
-		callGapQuestions(t, Endpoint{Store: store, Model: model}, map[string]any{
+		callGapQuestions(t, Endpoint{Store: store, Runner: model}, map[string]any{
 			"projectId":   testProjectID,
 			"intent":      IntentGapQuestions,
 			"materialIds": []string{"MAT-001", "MAT-999"},
@@ -315,7 +315,7 @@ func TestGapQuestionsRejectInvalidRequestsBeforeReading(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := projectWorkbenchStore(t)
 			model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
-			callGapQuestions(t, Endpoint{Store: store, Model: model}, tc.body).Want(tc.status)
+			callGapQuestions(t, Endpoint{Store: store, Runner: model}, tc.body).Want(tc.status)
 			if len(store.reads) != 0 || model.calls != 0 {
 				t.Fatalf("reads = %v, model calls = %d, want none for a rejected request", store.reads, model.calls)
 			}
@@ -325,7 +325,7 @@ func TestGapQuestionsRejectInvalidRequestsBeforeReading(t *testing.T) {
 	t.Run("malformed json", func(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &fakeModel{enabled: true, raw: `{"questions":[]}`}
-		callGapQuestions(t, Endpoint{Store: store, Model: model}, `{"projectId":`).Want(http.StatusBadRequest)
+		callGapQuestions(t, Endpoint{Store: store, Runner: model}, `{"projectId":`).Want(http.StatusBadRequest)
 		if len(store.reads) != 0 || model.calls != 0 {
 			t.Fatalf("reads = %v, model calls = %d, want none for malformed json", store.reads, model.calls)
 		}
@@ -344,7 +344,7 @@ func TestGapQuestionsCapCountAndLengths(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"questions":[` + strings.Join(items, ",") + `]}`}
 
 	var out gapQuestionsAvailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model}, gapQuestion()).
+	callGapQuestions(t, Endpoint{Store: store, Runner: model}, gapQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 	if !out.Available || len(out.Questions) != maxGapQuestions {
@@ -367,7 +367,7 @@ func TestGapQuestionsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	model := &fakeModel{enabled: true, block: true}
 
 	var out unavailableReply
-	callGapQuestions(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, gapQuestion()).
+	callGapQuestions(t, Endpoint{Store: store, Runner: model, Timeout: 20 * time.Millisecond}, gapQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 
@@ -385,9 +385,8 @@ func TestGapQuestionsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	}
 }
 
-func TestDefaultReplyTimeoutStaysUnderWebProxyLimit(t *testing.T) {
-	const webProxyTimeout = 120 * time.Second
-	if defaultReplyTimeout >= webProxyTimeout {
-		t.Fatalf("defaultReplyTimeout = %s, want under the %s Web proxy timeout", defaultReplyTimeout, webProxyTimeout)
+func TestDefaultReplyTimeoutCoversLongAgentRuns(t *testing.T) {
+	if defaultReplyTimeout < 3*time.Minute {
+		t.Fatalf("defaultReplyTimeout = %s, want at least 3m for workspace agent runs", defaultReplyTimeout)
 	}
 }

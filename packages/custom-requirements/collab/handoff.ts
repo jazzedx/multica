@@ -1,14 +1,17 @@
 import { withoutMarkerComments } from "./chat";
-import { stepsInOrder } from "./config";
 import type { FlowConfig, HandlerKind, HandlerRef } from "./contract";
 import { COLLAB_COPY } from "./copy";
 import { formatAnalysisPackage, type AnalysisPackage } from "./mika-analysis";
+import { STAGE_VIEW_DEFS, stageHandlerOf, viewStepIds, type StageViewId } from "./stage-view";
 import type { WorkbenchDirectory } from "./workbench-types";
 
+export { handlerLabelOf } from "./handler-label";
+
 /**
- * Handing a confirmed analysis package to the fixed handler of the workflow's
- * first stage. The target is read from the same `FlowConfig` the stage strip
- * renders, never chosen in the chat: there is no temporary squad picker.
+ * Handing a confirmed analysis package to the fixed squad handler configured
+ * for the first squad stage (stage 2, 开发方案设计). The target is read from
+ * the same fixed seven-stage configuration the stage strip renders, never
+ * chosen in the chat: there is no temporary squad picker.
  *
  * Nothing here starts work by itself. `handoffBlockerReason` keeps the action
  * closed until the package exists and a person confirmed it, and
@@ -18,10 +21,14 @@ import type { WorkbenchDirectory } from "./workbench-types";
  */
 
 export interface FixedHandler {
-  /** The first workflow stage this handler owns. */
+  /** The real workflow status key the root issue moves to on handoff. */
   stepId: string;
+  /** The visible stage title this fixed handler owns, e.g. 开发方案设计. */
   stepTitle: string;
+  /** 1-based order among the visible seven stages. */
   order: number;
+  /** The visible stage this handler is configured for. */
+  viewStageId: StageViewId;
   /** The handler kind, which is also the issue's `assignee_type`. */
   kind: HandlerKind;
   /** The value written to the issue's `assignee_id` (squad id, agent id, or member user id). */
@@ -29,7 +36,7 @@ export interface FixedHandler {
   displayName: string;
   /** The squad leader's name when the handler is a squad. */
   leaderName: string | null;
-  /** Ready-to-read label: `Clarifier（智能体）` or `需求小队（Squad · Leader：TechLead）`. */
+  /** Ready-to-read label: `Architect（智能体）` or `需求小队（Squad · Leader：TechLead）`. */
   label: string;
 }
 
@@ -43,27 +50,6 @@ function kindText(kind: HandlerKind): string {
   return COLLAB_COPY.network[kind];
 }
 
-/** A read-only label for one stage handler, shared by the stage strip and the graph view. */
-export function handlerLabelOf(handler: HandlerRef | null | undefined, directory: WorkbenchDirectory): string {
-  if (!handler) return COLLAB_COPY.stage.noHandler;
-  if (handler.kind === "agent") {
-    const agent = directory.agents.find((candidate) => candidate.id === handler.id);
-    return `${agent?.name ?? handler.id}（${COLLAB_COPY.network.agent}）`;
-  }
-  if (handler.kind === "member") {
-    const member = directory.members.find(
-      (candidate) => candidate.id === handler.id || candidate.userId === handler.id,
-    );
-    return `${member?.name ?? handler.id}（${COLLAB_COPY.network.member}）`;
-  }
-  const squad = directory.squads.find((candidate) => candidate.id === handler.id);
-  const leader = squad ? directory.agents.find((candidate) => candidate.id === squad.leaderId) : undefined;
-  const name = squad?.name ?? handler.id;
-  return leader
-    ? `${name}（${COLLAB_COPY.network.squad} · ${COLLAB_COPY.network.leader}${COLLAB_COPY.separator}${leader.name}）`
-    : `${name}（${COLLAB_COPY.network.squad}）`;
-}
-
 export interface StageHandlerRow {
   stepId: string;
   order: number;
@@ -72,41 +58,33 @@ export interface StageHandlerRow {
   gateTitle: string | null;
 }
 
-/** Every stage with its fixed handler and review gate, in workflow order. */
+/** Every visible stage with its fixed handler and review gate, in order. */
 export function stageHandlerRows(
   config: FlowConfig,
   directory: WorkbenchDirectory,
+  mikaName?: string | null,
 ): StageHandlerRow[] {
-  return stepsInOrder(config).map((step, index) => ({
-    stepId: step.id,
-    order: index + 1,
-    title: step.title,
-    handlerLabel: handlerLabelOf(step.handler, directory),
-    gateTitle: config.gates.find((gate) => gate.afterStep === step.id)?.title ?? null,
+  const mapping = viewStepIds(config);
+  return STAGE_VIEW_DEFS.map((def) => ({
+    stepId: mapping[def.id][0] ?? def.id,
+    order: def.order,
+    title: def.title,
+    handlerLabel: stageHandlerOf(def.id, config, directory, mikaName).label,
+    gateTitle: config.gates.find((gate) => mapping[def.id].includes(gate.afterStep))?.title ?? null,
   }));
 }
 
-/**
- * The fixed target of "交给小队": the handler of the workflow's first stage.
- * The pipeline starts there, so the root issue is assigned to that handler —
- * a squad is assigned as a squad (the platform wakes its leader), an agent as
- * that agent, and a person as that member's user id.
- */
-export function fixedHandoffTarget(
-  config: FlowConfig,
+function resolveHandler(
+  handler: HandlerRef,
+  stage: (typeof STAGE_VIEW_DEFS)[number],
+  stepId: string,
   directory: WorkbenchDirectory,
 ): FixedHandlerLookup {
-  const first = stepsInOrder(config)[0];
-  if (!first) return { target: null, problem: COLLAB_COPY.mika.handoffNoTarget };
-  const handler = first.handler;
-  if (!handler) return { target: null, problem: COLLAB_COPY.mika.handoffNoTarget };
-
-  const base = { stepId: first.id, stepTitle: first.title, order: 1 };
-
+  const base = { stepId, stepTitle: stage.title, order: stage.order, viewStageId: stage.id };
   if (handler.kind === "agent") {
     const agent = directory.agents.find((candidate) => candidate.id === handler.id);
     if (!agent) {
-      return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(first.title, kindText("agent")) };
+      return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(stage.title, kindText("agent")) };
     }
     return {
       target: {
@@ -120,13 +98,12 @@ export function fixedHandoffTarget(
       problem: null,
     };
   }
-
   if (handler.kind === "member") {
     const member = directory.members.find(
       (candidate) => candidate.id === handler.id || candidate.userId === handler.id,
     );
     if (!member) {
-      return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(first.title, kindText("member")) };
+      return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(stage.title, kindText("member")) };
     }
     return {
       target: {
@@ -140,10 +117,9 @@ export function fixedHandoffTarget(
       problem: null,
     };
   }
-
   const squad = directory.squads.find((candidate) => candidate.id === handler.id);
   if (!squad) {
-    return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(first.title, kindText("squad")) };
+    return { target: null, problem: COLLAB_COPY.mika.handoffTargetMissing(stage.title, kindText("squad")) };
   }
   const leader = directory.agents.find((candidate) => candidate.id === squad.leaderId);
   if (!leader) return { target: null, problem: COLLAB_COPY.mika.handoffSquadNoLeader(squad.name) };
@@ -158,6 +134,30 @@ export function fixedHandoffTarget(
     },
     problem: null,
   };
+}
+
+/**
+ * The fixed squad target of "交给小队": stage 2 (开发方案设计) and the later
+ * squad stages map one-to-one to the workflow handlers; the first configured
+ * handler from stage 2 onward receives the root issue and its analysis
+ * package. A squad is assigned as a squad (the platform wakes its leader), an
+ * agent as that agent, and a person as that member's user id.
+ */
+export function fixedHandoffTarget(
+  config: FlowConfig,
+  directory: WorkbenchDirectory,
+  mikaName?: string | null,
+): FixedHandlerLookup {
+  const design = STAGE_VIEW_DEFS.find((stage) => stage.order === 2);
+  if (!design) return { target: null, problem: COLLAB_COPY.mika.handoffNoTarget };
+  const mapping = viewStepIds(config);
+  const stageMapping = stageHandlerOf(design.id, config, directory, mikaName);
+  if (!stageMapping.handler) {
+    return { target: null, problem: COLLAB_COPY.mika.handoffStageNoHandler(design.title) };
+  }
+  const stepId = mapping[design.id][0];
+  if (!stepId) return { target: null, problem: COLLAB_COPY.mika.handoffStageNoHandler(design.title) };
+  return resolveHandler(stageMapping.handler, design, stepId, directory);
 }
 
 /** The one key a root issue's handoff is recorded under; repeated clicks reuse it. */

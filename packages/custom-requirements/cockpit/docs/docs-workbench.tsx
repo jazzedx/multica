@@ -67,6 +67,12 @@ import {
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
+import { SplitTreeSection } from "./split-tree";
+import {
+  buildSplitTrees,
+  parentRequirementIdOf,
+  type RequirementSplitNode,
+} from "./split-tree-model";
 import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-panels";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
@@ -332,6 +338,12 @@ export function DocsWorkbench({
   const [workshopContextView, setWorkshopContextView] = useState<WorkshopRightTab>("preview");
   const [workshopEntryRequest, setWorkshopEntryRequest] =
     useState<WorkshopEntryRequest | null>(null);
+  const [artifactRequest, setArtifactRequest] = useState<{
+    requirementId: string;
+    kind: "prd" | "ued";
+    nonce: number;
+  } | null>(null);
+  const allRequirements = projectRequirements ?? requirements;
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
 
@@ -340,8 +352,20 @@ export function DocsWorkbench({
     [requirements],
   );
   const selectedRow =
-    selected && requirements.some((row) => row.id === selected.id) ? selected : null;
+    selected
+      ? (requirements.find((row) => row.id === selected.id) ??
+        allRequirements.find((row) => row.id === selected.id) ??
+        null)
+      : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const splitTrees = useMemo(
+    () => buildSplitTrees(allRequirements, catalog),
+    [allRequirements, catalog],
+  );
+  const parentRequirementId = useMemo(
+    () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
+    [allRequirements, selectedRow],
+  );
 
   useEffect(() => {
     setContextView("evidence");
@@ -427,6 +451,30 @@ export function DocsWorkbench({
     setWork("library");
   };
 
+  const openSplitDoc = (docId: string, category: "PRD" | "UED") => {
+    setStageCategory(category);
+    openStageDoc(docId);
+  };
+
+  const requestSplitArtifact = (node: RequirementSplitNode, kind: "prd" | "ued") => {
+    onSelectRequirement(node.requirement.id);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setWork("studio");
+    setArtifactRequest((previous) => ({
+      requirementId: node.requirement.id,
+      kind,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+  };
+
+  const openSplitTrace = (requirementId: string) => {
+    onSelectRequirement(requirementId);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setWork("studio");
+  };
+
   const openWorkshopWork = () => {
     setWork("workshop");
   };
@@ -484,6 +532,11 @@ export function DocsWorkbench({
         supplementOpen={showCreate}
         onToggleSupplement={toggleSupplement}
         onSelectRequirement={selectRequirementForStudio}
+        selectedRequirementId={selectedRowId}
+        splitTrees={splitTrees}
+        onOpenSplitDoc={openSplitDoc}
+        onRequestSplitArtifact={requestSplitArtifact}
+        onOpenSplitTrace={openSplitTrace}
         onOpenKnowledge={openKnowledgeWork}
         onOpenQueueEntry={openQueueEntry}
         onOpenStageCategory={openStageWork}
@@ -501,11 +554,13 @@ export function DocsWorkbench({
           project={project}
           catalogState={catalogState}
           selectedRow={selectedRow}
+          parentRequirementId={parentRequirementId}
           hasSelection={Boolean(selected)}
           analysisRows={analysisRows}
           prd={prd}
           studioMode={studioMode}
           onSelectStudioMode={setStudioMode}
+          artifactRequest={artifactRequest}
           showCreate={showCreate}
           onCloseCreate={() => setShowCreate(false)}
           createdNotice={createdNotice}
@@ -567,6 +622,7 @@ export function DocsWorkbench({
           onSelectKnowledgeCategoryKey={setKnowledgeCategoryKey}
           onRefreshCatalog={knowledgeBase.refresh}
           onChanged={onChanged}
+          onOpenRequirement={selectRequirementForStudio}
         />
       )}
 
@@ -626,6 +682,11 @@ interface WorkSidebarProps {
   supplementOpen: boolean;
   onToggleSupplement: () => void;
   onSelectRequirement: (requirementId: string) => void;
+  selectedRequirementId: string | null;
+  splitTrees: readonly RequirementSplitNode[];
+  onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
+  onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
+  onOpenSplitTrace: (requirementId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
   onOpenQueueEntry: (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => void;
   onOpenStageCategory: (category: StageDocCategory | "全部") => void;
@@ -651,6 +712,11 @@ function WorkSidebar({
   supplementOpen,
   onToggleSupplement,
   onSelectRequirement,
+  selectedRequirementId,
+  splitTrees,
+  onOpenSplitDoc,
+  onRequestSplitArtifact,
+  onOpenSplitTrace,
   onOpenKnowledge,
   onOpenQueueEntry,
   onOpenStageCategory,
@@ -822,6 +888,15 @@ function WorkSidebar({
           {DOCS_COPY.supplementRequirement}
         </Button>
       </div>
+
+      <SplitTreeSection
+        trees={splitTrees}
+        selectedId={selectedRequirementId}
+        onSelect={onSelectRequirement}
+        onOpenDoc={onOpenSplitDoc}
+        onRequestArtifact={onRequestSplitArtifact}
+        onOpenTrace={onOpenSplitTrace}
+      />
 
       <section aria-label={DOCS_COPY.pendingTitle} data-pending-decisions className="grid gap-2">
         <h3 className="text-label font-semibold">{DOCS_COPY.pendingTitle}</h3>
@@ -996,11 +1071,13 @@ interface StudioWorkspaceProps {
   project: Project;
   catalogState: CatalogViewState;
   selectedRow: WorkbenchRequirement | null;
+  parentRequirementId: string | null;
   hasSelection: boolean;
   analysisRows: readonly WorkbenchRequirement[];
   prd: RequirementPrdSource | null;
   studioMode: StudioMode;
   onSelectStudioMode: (mode: StudioMode) => void;
+  artifactRequest: { requirementId: string; kind: "prd" | "ued"; nonce: number } | null;
   showCreate: boolean;
   onCloseCreate: () => void;
   createdNotice: string | null;
@@ -1018,11 +1095,13 @@ function StudioWorkspace({
   project,
   catalogState,
   selectedRow,
+  parentRequirementId,
   hasSelection,
   analysisRows,
   prd,
   studioMode,
   onSelectStudioMode,
+  artifactRequest,
   showCreate,
   onCloseCreate,
   createdNotice,
@@ -1125,6 +1204,7 @@ function StudioWorkspace({
                     project={project}
                     catalog={readyCatalog}
                     selectedRequirementId={selectedRow.id}
+                    parentRequirementId={parentRequirementId}
                     onRefreshCatalog={catalogState.onRetry}
                     onChanged={onChanged}
                   />
@@ -1134,6 +1214,8 @@ function StudioWorkspace({
                     wsId={wsId}
                     project={project}
                     requirement={selectedRow}
+                    parentRequirementId={parentRequirementId}
+                    artifactRequest={artifactRequest}
                     catalog={readyCatalog}
                     prd={prd}
                     onChanged={onChanged}
@@ -1173,6 +1255,7 @@ interface LibraryWorkspaceProps {
   onSelectKnowledgeCategoryKey: (key: string) => void;
   onRefreshCatalog: () => void;
   onChanged: () => void;
+  onOpenRequirement: (requirementId: string) => void;
 }
 
 function LibraryWorkspace({
@@ -1192,6 +1275,7 @@ function LibraryWorkspace({
   onSelectKnowledgeCategoryKey,
   onRefreshCatalog,
   onChanged,
+  onOpenRequirement,
 }: LibraryWorkspaceProps) {
   return (
     <section
@@ -1254,6 +1338,7 @@ function LibraryWorkspace({
               onSelectDocId={onSelectDocId}
               onRefreshCatalog={onRefreshCatalog}
               onChanged={onChanged}
+              onOpenRequirement={onOpenRequirement}
             />
           ) : (
             <KnowledgeZone
@@ -1731,6 +1816,7 @@ function StageDocsZone({
   onSelectDocId,
   onRefreshCatalog,
   onChanged,
+  onOpenRequirement,
 }: {
   wsId: string;
   project: Project;
@@ -1741,6 +1827,7 @@ function StageDocsZone({
   onSelectDocId: (docId: string | null) => void;
   onRefreshCatalog: () => void;
   onChanged: () => void;
+  onOpenRequirement: (requirementId: string) => void;
 }) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
@@ -2061,6 +2148,40 @@ function StageDocsZone({
                   <span>{DOCS_COPY.stageDocRelated(selectedDoc.relatedRequirements)}</span>
                   <span>{DOCS_COPY.stageDocSourceKnowledge(selectedDoc.sourceKnowledgeIds)}</span>
                 </div>
+                {selectedDoc.parentRequirement || selectedDoc.splitItem ? (
+                  <div
+                    data-stage-doc-backlinks
+                    className="mt-2 flex flex-wrap items-center gap-1.5"
+                  >
+                    <span className="text-caption text-muted-foreground">
+                      {DOCS_COPY.stageDocBacklinksLabel}
+                    </span>
+                    {selectedDoc.parentRequirement ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-backlink="parent"
+                        data-backlink-requirement={selectedDoc.parentRequirement}
+                        onClick={() => onOpenRequirement(selectedDoc.parentRequirement ?? "")}
+                      >
+                        {DOCS_COPY.stageDocParentBacklink(selectedDoc.parentRequirement)}
+                      </Button>
+                    ) : null}
+                    {selectedDoc.splitItem ? (
+                      <Button
+                        type="button"
+                        size="xs"
+                        variant="outline"
+                        data-backlink="split"
+                        data-backlink-requirement={selectedDoc.splitItem}
+                        onClick={() => onOpenRequirement(selectedDoc.splitItem ?? "")}
+                      >
+                        {DOCS_COPY.stageDocSplitBacklink(selectedDoc.splitItem)}
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
               </div>
 
               {selectedDoc.issues.length > 0 ? (

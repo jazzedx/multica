@@ -10,6 +10,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { useAssistantAgent } from "../assistant-picker";
 import { askWorkshopAssistant } from "./api";
 import { DOCS_COPY } from "./copy";
 import type { DocsCatalog, DocsStageDoc } from "./model";
@@ -137,6 +138,11 @@ export function VariantPanel({
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
   const projectName = catalog.projectName || project.title;
+  const assistant = useAssistantAgent({
+    wsId: project.workspace_id ?? "",
+    requirementKey: project.id,
+    kind: "workshop_assistant",
+  });
   const contractList = contracts ?? EMPTY_CONTRACTS;
   const existingDocs = useMemo(
     () =>
@@ -423,6 +429,7 @@ export function VariantPanel({
             context,
             outline: context.template.outline.join("\n"),
           }),
+          agentId: assistant.agentId ?? undefined,
         });
         if (!reply.available) {
           setAssistantNotice(
@@ -504,6 +511,7 @@ export function VariantPanel({
             context,
             outline: template.outline.join("\n"),
           }),
+          agentId: assistant.agentId ?? undefined,
         });
         if (!reply.available) {
           setAssistantNotice(
@@ -778,6 +786,7 @@ export function VariantPanel({
             {DOCS_COPY.variants.draftTriggerHint}
           </p>
         </div>
+        {assistant.picker}
         <div className="grid gap-1">
           <label htmlFor="draft-period" className="text-label font-medium text-foreground">
             {DOCS_COPY.variants.periodLabel}

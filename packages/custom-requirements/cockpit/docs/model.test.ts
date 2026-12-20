@@ -203,6 +203,8 @@ describe("parseDocsCatalog", () => {
         relatedRequirements: [],
         versionNote: "",
         sourceKnowledgeIds: [],
+        parentRequirement: "",
+        splitItem: "",
         issues: [],
       },
     ]);
@@ -221,6 +223,56 @@ describe("stage doc helpers", () => {
     expect(stageDocForRequirement(catalog.stageDocs, "REQ-0241", "PRD")?.docId).toBe("doc-prd");
     expect(stageDocById(catalog.stageDocs, "doc-ued")?.docTitle).toBe("REQ-0241 UED");
     expect(stageDocById(catalog.stageDocs, null)).toBeNull();
+  });
+
+  it("does not match a requirement identifier that is only a prefix of another", () => {
+    const doc = {
+      ...catalog.stageDocs[0]!,
+      docId: "doc-prefix",
+      docTitle: "PRD - REQ-024 另一需求",
+      relatedRequirements: [],
+    };
+    expect(stageDocMatchesRequirement(doc, "REQ-024")).toBe(true);
+    expect(stageDocMatchesRequirement(doc, "REQ-0241")).toBe(false);
+    expect(stageDocForRequirement([doc], "REQ-0241", "PRD")).toBeNull();
+  });
+
+  it("writes and parses parent L0 / split item backlinks in the stage doc header", () => {
+    const content = buildStageDocContent({
+      title: "PRD - REQ-0242 子需求",
+      project: "项目一",
+      relatedRequirements: ["REQ-0242"],
+      parentRequirement: "REQ-0241",
+      splitItem: "REQ-0242",
+      category: "PRD",
+      versionNote: "v1",
+      sourceKnowledgeIds: [],
+      body: "正文",
+    });
+    expect(content).toContain("- 关联需求：REQ-0242");
+    expect(content).toContain("- 父需求：REQ-0241");
+    expect(content).toContain("- 拆分项：REQ-0242");
+    const parsed = parseDocsCatalog({
+      project_id: "p1",
+      project_name: "项目一",
+      exists: true,
+      stage_docs: [
+        {
+          doc_id: "doc-l1",
+          doc_title: "PRD - REQ-0242 子需求",
+          revision: 1,
+          category: "PRD",
+          project: "项目一",
+          related_requirements: ["REQ-0242"],
+          version_note: "v1",
+          source_knowledge_ids: [],
+          parent_requirement: "REQ-0241",
+          split_item: "REQ-0242",
+        },
+      ],
+    })!;
+    expect(parsed.stageDocs[0]?.parentRequirement).toBe("REQ-0241");
+    expect(parsed.stageDocs[0]?.splitItem).toBe("REQ-0242");
   });
 
   it("counts stage docs per category with all eight categories present", () => {

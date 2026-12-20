@@ -19,6 +19,8 @@ import {
  */
 
 export const UED_GENERATION_METHOD = "AI 草稿";
+export const UED_DRAFT_SOURCE_TEMPLATE = "模板拼装";
+export const UED_DRAFT_SOURCE_AI = "AI 模型生成";
 
 export type UedStateKey = "normal" | "empty" | "loading" | "error" | "boundary";
 
@@ -303,6 +305,8 @@ export function generateUedDraftForRequirement(input: {
   projectName: string;
   catalog?: DocsCatalog | null;
   prd: UedPrdSource;
+  /** Parent L0 identifier when this UED belongs to an L1 split item. */
+  parentRequirement?: string | null;
 }): UedDraftBundle {
   const spec = parsePrdSpec(input.prd.content ?? "");
   const requirements = spec.requirements;
@@ -319,16 +323,21 @@ export function generateUedDraftForRequirement(input: {
       : `## ${input.requirementId} ${input.requirementTitle}\n- 字段：待补充\n- 状态覆盖：\n  - 正常：待补充\n  - 空状态：待补充\n  - 加载中：待补充\n  - 异常：待补充\n  - 边界：待补充`;
   const title = `UED - ${input.requirementId} ${input.requirementTitle}`.trim();
   const upstreamRevision = `PRD ${input.prd.docId}@${input.prd.revision}`;
+  const parentRequirement = input.parentRequirement?.trim() || null;
   const content = buildStageDocContent({
     title,
     project: input.projectName,
     relatedRequirements: [input.requirementId],
+    ...(parentRequirement
+      ? { parentRequirement, splitItem: input.requirementId }
+      : {}),
     category: "UED",
     versionNote: UED_GENERATION_METHOD,
     sourceKnowledgeIds,
     sourceRequirementIds: requirementIds,
     body,
     generationMethod: UED_GENERATION_METHOD,
+    draftSource: UED_DRAFT_SOURCE_TEMPLATE,
     upstreamRevision,
   });
   return {
