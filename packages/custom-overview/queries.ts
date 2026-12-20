@@ -133,6 +133,16 @@ export function dashboardRunTimeOptions(wsId: string, days: number, projectId: s
   });
 }
 
+/** Every project's usage and run time in one request, plus an unnamed rest. */
+export function dashboardUsageByProjectOptions(wsId: string, days: number, day: UsageDay) {
+  const tz = day.calendar.timeZone;
+  return queryOptions({
+    queryKey: usageKeys.dashboard(wsId, "usage-by-project", days, null, tz, day.today),
+    queryFn: () => api.getDashboardUsageByProject({ days, tz }),
+    enabled: !!wsId,
+  });
+}
+
 export function usageProjectListOptions(wsId: string) {
   return queryOptions({
     queryKey: usageKeys.projects(wsId),

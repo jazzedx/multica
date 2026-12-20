@@ -305,21 +305,64 @@ export function withRoleModels(
 
 export { formatTokenCount } from "@multica/views/common/format-token-count";
 
-/** Projects that actually have usage rows, sorted by total tokens desc. */
-export interface ProjectUsageRow extends UsageFacts {
-  project: Project | null;
-  projectId: string;
+/** One project's slice of GET /api/dashboard/usage/by-project. */
+export interface ProjectUsageInput {
+  project_id: string;
+  models: readonly PricedUsageRow[];
+  total_seconds: number;
+  task_count: number;
+  failed_count: number;
+  cancelled_count: number;
 }
 
-export function buildProjectUsage(
-  projects: readonly Project[],
-  usageByProject: ReadonlyMap<string, UsageFacts>,
-): ProjectUsageRow[] {
-  const rows = projects.map((project) => {
-    const totals = usageByProject.get(project.id) ?? emptyFacts();
-    return { project, projectId: project.id, ...totals };
-  });
-  return rows.sort((a, b) => b.tokens - a.tokens);
+/** Key of the row holding usage outside any listed project. */
+export const OTHER_PROJECTS_KEY = "";
+
+/**
+ * Detail-table rows for the by-project breakdown: one row per listed project
+ * (empty ones included) plus one row for everything else — usage outside any
+ * project, in projects the viewer may not see, or in projects the list does
+ * not return. The rows cover the whole workspace, so their shares are shares
+ * of the workspace total.
+ */
+export function buildProjectDetailRows(
+  projects: readonly Pick<Project, "id" | "title">[],
+  rows: readonly ProjectUsageInput[],
+  otherLabel: string,
+): UsageTableRow[] {
+  const listed = new Set(projects.map((project) => project.id));
+  const byId = new Map<string, ProjectUsageInput[]>();
+  for (const row of rows) {
+    const key = listed.has(row.project_id) ? row.project_id : OTHER_PROJECTS_KEY;
+    byId.set(key, [...(byId.get(key) ?? []), row]);
+  }
+  const build = (key: string, label: string): UsageTableRow => {
+    const parts = byId.get(key) ?? [];
+    const facts = summarizeUsageRows(parts.flatMap((part) => part.models));
+    const runs = parts.reduce((sum, part) => sum + part.task_count, 0);
+    const seconds = parts.reduce((sum, part) => sum + part.total_seconds, 0);
+    return {
+      key,
+      label,
+      models: facts.models,
+      providers: facts.providers,
+      runs,
+      failed: parts.reduce((sum, part) => sum + part.failed_count, 0),
+      cancelled: parts.reduce((sum, part) => sum + part.cancelled_count, 0),
+      input: facts.input,
+      output: facts.output,
+      cacheRead: facts.cacheRead,
+      cacheWrite: facts.cacheWrite,
+      tokens: facts.tokens,
+      avgSeconds: runs > 0 ? seconds / runs : null,
+      costUsd: facts.costUsd,
+      costCoverage: facts.costCoverage,
+    };
+  };
+  const out = projects.map((project) => build(project.id, project.title));
+  const other = build(OTHER_PROJECTS_KEY, otherLabel);
+  if (other.tokens > 0 || (other.runs ?? 0) > 0 || other.costUsd > 0) out.push(other);
+  return out.sort((a, b) => b.tokens - a.tokens);
 }
 
 export interface UsageTableRow {

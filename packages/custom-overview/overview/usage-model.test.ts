@@ -11,13 +11,13 @@ import {
   RESTRICTED_AGENTS_ROW_ID,
   agentLabel,
   buildAgentDetailRows,
-  buildProjectUsage,
+  buildProjectDetailRows,
   dailyTrend,
-  emptyFacts,
   filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
+  OTHER_PROJECTS_KEY,
   runCountsByAgent,
   runUsage,
   sortUsageTable,
@@ -189,18 +189,29 @@ describe("usage-model", () => {
     expect(formatTokenCount(Number.NaN)).toBe("—");
   });
 
-  it("builds project rows, sorting by usage and keeping empty projects visible", () => {
+  it("builds project rows that cover the workspace, with one unnamed rest", () => {
     const projects = [
       { id: "p1", title: "One" },
       { id: "p2", title: "Two" },
-    ] as Array<{ id: string; title: string }>;
-    // buildProjectUsage accepts Project[]; cast through unknown for test fixtures.
-    const rows = buildProjectUsage(
-      projects as never,
-      new Map([["p2", { ...emptyFacts(), input: 5, output: 0, cacheRead: 0, cacheWrite: 0, tokens: 5 }]]),
-    );
-    expect(rows.map((r) => r.projectId)).toEqual(["p2", "p1"]);
-    expect(rows[1]!.tokens).toBe(0);
+    ];
+    const usage = (input: number) => [{ provider: "test", model: "m", input_tokens: input, output_tokens: 0, cache_read_tokens: 0, cache_write_tokens: 0 }];
+    const runtime = { total_seconds: 60, task_count: 2, failed_count: 1, cancelled_count: 0 };
+    const rows = buildProjectDetailRows(projects, [
+      { project_id: "p2", models: usage(5), ...runtime },
+      // Outside any project, and a project the list does not return.
+      { project_id: "", models: usage(30), ...runtime },
+      { project_id: "p9", models: usage(10), total_seconds: 0, task_count: 0, failed_count: 0, cancelled_count: 0 },
+    ], "Other");
+    expect(rows.map((r) => [r.key, r.label, r.tokens])).toEqual([
+      [OTHER_PROJECTS_KEY, "Other", 40],
+      ["p2", "Two", 5],
+      ["p1", "One", 0],
+    ]);
+    expect(rows[1]).toMatchObject({ runs: 2, failed: 1, avgSeconds: 30 });
+    expect(rows[2]).toMatchObject({ runs: 0, avgSeconds: null });
+    // Nothing outside the listed projects: no rest row.
+    expect(buildProjectDetailRows(projects, [{ project_id: "p1", models: usage(1), ...runtime }], "Other")
+      .map((r) => r.key)).toEqual(["p1", "p2"]);
   });
 });
 

@@ -6,6 +6,7 @@ import { issueKeys } from "@multica/core/issues/queries";
 import type { DashboardUsageDaily, Issue } from "@multica/core/types";
 import {
   USAGE_PAGE_SIZE,
+  dashboardUsageByProjectOptions,
   dashboardUsageDailyOptions,
   fetchWorkspaceOverviewIssues,
   graphOptions,
@@ -16,7 +17,7 @@ import {
 } from "./queries";
 
 vi.mock("@multica/core/api", () => ({
-  api: { getDashboardUsageDaily: vi.fn(), listIssues: vi.fn() },
+  api: { getDashboardUsageDaily: vi.fn(), getDashboardUsageByProject: vi.fn(), listIssues: vi.fn() },
 }));
 
 const issue = (id: number) => ({ id: String(id) }) as Issue;
@@ -129,5 +130,16 @@ describe("collaboration graph cache", () => {
     const options = graphOptions("ws", "viewer", "/boards/task-river?ws=ws");
     expect(options.staleTime).toBe(60_000);
     expect(options.gcTime).toBeGreaterThan(0);
+  });
+});
+
+describe("usage by project", () => {
+  it("asks for every project in one request for the chosen window", async () => {
+    vi.mocked(api.getDashboardUsageByProject).mockResolvedValue([]);
+    const day = { calendar: { timeZone: "Asia/Shanghai" }, today: "2026-12-20" };
+    const client = new QueryClient();
+    await client.fetchQuery(dashboardUsageByProjectOptions("ws", 7, day));
+    expect(api.getDashboardUsageByProject).toHaveBeenCalledTimes(1);
+    expect(api.getDashboardUsageByProject).toHaveBeenCalledWith({ days: 7, tz: "Asia/Shanghai" });
   });
 });

@@ -18,6 +18,7 @@ import type { Agent, AgentTask, Squad } from "@multica/core/types";
 import {
   dashboardRunTimeOptions,
   dashboardUsageByAgentOptions,
+  dashboardUsageByProjectOptions,
   dashboardUsageDailyOptions,
   issueRunsOptions,
   issueUsageOptions,
@@ -47,11 +48,12 @@ import {
 import {
   agentLabel,
   buildAgentDetailRows,
-  buildProjectUsage,
+  buildProjectDetailRows,
   filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
+  OTHER_PROJECTS_KEY,
   runCountsByAgent,
   runUsage,
   sortUsageTable,
@@ -80,8 +82,6 @@ import {
 } from "./time-model";
 
 const RANGES = [7, 30, 90] as const;
-/** Guard against a pathological number of issues/projects fanning out queries. */
-const MAX_SCOPED_ROWS = 100;
 /** Cross-task comparison is opt-in, so only a bounded sibling fan-out is paid. */
 const STAGE_CROSS_TASK_LIMIT = 6;
 
@@ -819,18 +819,16 @@ function UsageDetailTable({
   tab,
   onTab,
   pending,
-  unavailable,
-  retry,
   rows,
   onOpen,
+  canOpen,
 }: {
   tab: "project" | "agent";
   onTab: (tab: "project" | "agent") => void;
   pending: boolean;
-  unavailable: number;
-  retry: () => void;
   rows: UsageTableRow[];
   onOpen?: (key: string) => void;
+  canOpen?: (key: string) => boolean;
 }) {
   const { t } = useT("overview");
   const [search, setSearch] = useState("");
@@ -917,11 +915,7 @@ function UsageDetailTable({
         </div>
       </CardHeader>
       <CardContent className="overflow-x-auto px-2 pb-2">
-        {unavailable > 0 && <div role="alert" className="mb-2 flex flex-wrap items-center gap-2 px-2 text-label text-warning">
-          {t(($) => $.usage_partial_rows, { total: unavailable })}
-          <Button size="sm" variant="outline" onClick={retry}>{t(($) => $.retry)}</Button>
-        </div>}
-        {pending ? <Skeleton className="h-32" aria-label={t(($) => $.loading)} /> : rows.length === 0 && unavailable > 0 ? null : rows.length === 0 ? (
+        {pending ? <Skeleton className="h-32" aria-label={t(($) => $.loading)} /> : rows.length === 0 ? (
           <div className="flex min-h-32 items-center justify-center text-body text-muted-foreground">
             {tab === "project" ? t(($) => $.usage_no_projects) : t(($) => $.usage_no_data)}
           </div>
@@ -957,7 +951,7 @@ function UsageDetailTable({
             <tbody>
               {visible.map((row) => {
                 const share = totalTokens > 0 ? Math.round((row.tokens / totalTokens) * 100) : 0;
-                const open = onOpen ? () => onOpen(row.key) : undefined;
+                const open = onOpen && (canOpen?.(row.key) ?? true) ? () => onOpen(row.key) : undefined;
                 return (
                   <tr
                     key={row.key}
@@ -1036,30 +1030,13 @@ export function UsageBoard({ wsId, agents, squads }: {
   const issueRunsQuery = useQuery(issueRunsOptions(state.issueId ?? ""));
 
   const projects = useMemo(() => projectsQuery.data ?? [], [projectsQuery.data]);
-  const projectQueries = useQueries({
-    queries: state.projectId === null && byProject
-      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardUsageDailyOptions(wsId, days, project.id, day))
-      : [],
-  });
-
-  const projectRuntimeQueries = useQueries({
-    queries: state.projectId === null && breakdown === "project"
-      ? projects.slice(0, MAX_SCOPED_ROWS).map((project) => dashboardRunTimeOptions(wsId, days, project.id, day))
-      : [],
+  const byProjectQuery = useQuery({
+    ...dashboardUsageByProjectOptions(wsId, days, day),
+    enabled: !!wsId && byProject && state.projectId === null,
   });
 
   const projectIssues = useMemo(() => scopedIssues.data?.issues ?? [], [scopedIssues.data]);
   const totalIssues = scopedIssues.data?.total ?? 0;
-  const incompleteProjects = new Set<number>();
-  for (const [index, query] of projectQueries.entries()) {
-    if (query.isError || projectRuntimeQueries[index]?.isError) incompleteProjects.add(index);
-  }
-  const retryMissingProjects = () => {
-    for (const index of incompleteProjects) {
-      if (projectQueries[index]?.isError) void projectQueries[index]?.refetch();
-      if (projectRuntimeQueries[index]?.isError) void projectRuntimeQueries[index]?.refetch();
-    }
-  };
   const issueUsageQueries = useQueries({
     queries: state.issueId === null && state.projectId !== null
       ? projectIssues.map((issue) => issueUsageOptions(issue.id))
@@ -1165,46 +1142,8 @@ export function UsageBoard({ wsId, agents, squads }: {
         (id) => agentLabel(id, agentNames, agentLabels),
       );
     }
-    const totals = new Map<string, UsageFacts>();
-    const candidates = projects.slice(0, MAX_SCOPED_ROWS);
-    const runtimeByProject = new Map(candidates.map((project, index) => [project.id, projectRuntimeQueries[index]?.data]));
-    const listed = candidates.filter((project, index) => {
-      const usage = projectQueries[index];
-      const runtime = projectRuntimeQueries[index];
-      if (!usage?.isSuccess || !runtime?.isSuccess) return false;
-      totals.set(project.id, summarizeUsageRows(usage.data));
-      return true;
-    });
-    return buildProjectUsage(listed, totals).map((row): UsageTableRow => {
-      const timeRows = runtimeByProject.get(row.projectId);
-      const time = timeRows?.reduce(
-        (acc, item) => ({
-          seconds: acc.seconds + item.total_seconds,
-          runs: acc.runs + item.task_count,
-          failed: acc.failed + item.failed_count,
-          cancelled: acc.cancelled + item.cancelled_count,
-        }),
-        { seconds: 0, runs: 0, failed: 0, cancelled: 0 },
-      );
-      return {
-        key: row.projectId,
-        label: row.project?.title ?? t(($) => $.usage_no_project),
-        models: row.models,
-        providers: row.providers,
-        runs: time ? time.runs : null,
-        failed: time?.failed ?? 0,
-        cancelled: time?.cancelled ?? 0,
-        input: row.input,
-        output: row.output,
-        cacheRead: row.cacheRead,
-        cacheWrite: row.cacheWrite,
-        tokens: row.tokens,
-        avgSeconds: time && time.runs > 0 ? time.seconds / time.runs : null,
-        costUsd: row.costUsd,
-        costCoverage: row.costCoverage,
-      };
-    });
-  }, [agentLabels, agentNames, agentRows, breakdown, projectRuntimeQueries, projectQueries, projects, runTimeQuery.data, t]);
+    return buildProjectDetailRows(projects, byProjectQuery.data ?? [], t(($) => $.usage_other_projects));
+  }, [agentLabels, agentNames, agentRows, breakdown, byProjectQuery.data, projects, runTimeQuery.data, t]);
   const issueTotals = sumIssueUsage(issueUsageQuery.data);
   const issueCoverage = issueUsageQuery.data
     ? t(($) => $.usage_coverage, {
@@ -1217,6 +1156,7 @@ export function UsageBoard({ wsId, agents, squads }: {
     ? [issueUsageQuery, issueRunsQuery]
     : [dailyQuery, byAgentQuery, runTimeQuery];
   if (byProject) required.push(projectsQuery);
+  if (byProject && !state.projectId && !state.issueId) required.push(byProjectQuery);
   if (state.projectId) required.push(scopedIssues);
   const anyError = required.some((query) => query.isError);
   const loading = required.some((query) => query.isLoading);
@@ -1622,19 +1562,13 @@ export function UsageBoard({ wsId, agents, squads }: {
                 key={breakdown}
                 tab={breakdown}
                 onTab={setBreakdown}
-                pending={projectQueries.some((q) => q.isLoading) || projectRuntimeQueries.some((q) => q.isLoading)}
-                unavailable={incompleteProjects.size}
-                retry={retryMissingProjects}
+                pending={byProject && byProjectQuery.isLoading}
                 rows={detailRows}
                 onOpen={breakdown === "project"
                   ? (projectId) => setState({ projectId, issueId: null, showRoles: false })
                   : undefined}
+                canOpen={(key) => key !== OTHER_PROJECTS_KEY}
               />
-              {byProject && projects.length > MAX_SCOPED_ROWS && (
-                <p className="text-caption text-muted-foreground">
-                  {t(($) => $.usage_truncated, { count: MAX_SCOPED_ROWS })}
-                </p>
-              )}
             </>
           )}
         </>

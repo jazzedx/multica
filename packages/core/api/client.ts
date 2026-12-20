@@ -383,6 +383,7 @@ import { type Logger, noopLogger } from "../logger";
 import { createRequestId, createSafeId } from "../utils";
 import { getCurrentSlug, getCurrentWsId } from "../platform/workspace-storage";
 import { parseWithFallback } from "./schema";
+import { DashboardUsageByProjectListSchema, type DashboardUsageByProject } from "./dashboard-usage-by-project";
 import {
   parseExperienceFeedbackComments,
   parseExperienceFeedbackDetail,
@@ -3944,6 +3945,15 @@ export class ApiClient {
       params,
       DashboardUsageBySourceListSchema,
       "GET /api/dashboard/usage/by-source",
+    );
+  }
+
+  async getDashboardUsageByProject(params: DashboardRequestParams): Promise<DashboardUsageByProject[]> {
+    return this.fetchDashboardRows(
+      "/api/dashboard/usage/by-project",
+      params,
+      DashboardUsageByProjectListSchema,
+      "GET /api/dashboard/usage/by-project",
     );
   }
 
