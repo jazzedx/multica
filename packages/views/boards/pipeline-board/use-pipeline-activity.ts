@@ -53,6 +53,25 @@ export function combineActivity(results: UseQueryResult<RepositoryActivity>[]) {
   };
 }
 
+/**
+ * Repositories whose window failed with nothing loaded earlier: they are
+ * missing from every total. One that kept earlier data is only a little stale.
+ */
+export function unreadableRepositories<R>(
+  scoped: readonly R[],
+  activity: Pick<ReturnType<typeof combineActivity>, "data" | "isError">,
+): R[] {
+  return scoped.filter((_, i) => activity.isError[i] && !activity.data[i]);
+}
+
+/**
+ * One unreadable repository must not hide the others: the board fails as a
+ * whole only when the repository list or every scoped repository is unreadable.
+ */
+export function pipelineUnreadable(listError: boolean, scoped: number, failed: number) {
+  return listError || (scoped > 0 && failed === scoped);
+}
+
 export function usePipelineActivity(filters: PipelineFilterState) {
   const wsId = useWorkspaceId();
   const { calendar } = filters;
@@ -182,6 +201,10 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     [openQuery?.data, openQuery?.dataUpdatedAt, prefix],
   );
 
+  const failedRepos = useMemo(
+    () => unreadableRepositories(scopedRepos, activity),
+    [activity, scopedRepos],
+  );
   const partial = datasets.some((data) => data.partial) || datasets.length !== scopedRepos.length;
 
   const toolRow = toolId ? repoRows.find((row) => row.repository.id === toolId) : undefined;
@@ -260,7 +283,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     partial,
     noReadyRepos: !repos.isPending && repos.isSuccess && readyRepos.length === 0,
     isLoading: repos.isPending || (scopedRepos.length > 0 && activityPending),
-    isError: repos.isError || activity.isError.some(Boolean),
+    isError: pipelineUnreadable(repos.isError, scopedRepos.length, failedRepos.length),
+    failedRepos,
     openSectionError: !!openQuery?.isError,
     openSectionLoading: openQuery ? openQuery.isPending : false,
     refetch,

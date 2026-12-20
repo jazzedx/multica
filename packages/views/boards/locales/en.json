@@ -286,6 +286,7 @@
     }
   },
   "pipeline": {
+    "repos_unreadable": "Couldn't read {{names}} right now. The figures below leave these repositories out.",
     "title": "Code pipeline",
     "range": "Range",
     "scope": "Aggregate repo",

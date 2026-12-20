@@ -286,6 +286,7 @@
     }
   },
   "pipeline": {
+    "repos_unreadable": "暂时无法读取 {{names}}，下方统计不含这些仓库。",
     "title": "代码流水线",
     "range": "统计范围",
     "scope": "聚合仓",

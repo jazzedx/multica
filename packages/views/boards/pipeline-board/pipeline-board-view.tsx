@@ -234,6 +234,22 @@ export function PipelineBoardView({
         toolLine={toolLine}
       />
 
+      {activity.failedRepos.length > 0 ? (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center gap-2 rounded-md bg-warning/10 px-3 py-2 text-caption text-warning"
+        >
+          <span className="min-w-0 flex-1">
+            {t(($) => $.pipeline.repos_unreadable, {
+              names: activity.failedRepos.map((repo) => repo.name).join(", "),
+            })}
+          </span>
+          <Button variant="outline" size="xs" onClick={() => void handleRefresh()}>
+            {t(($) => $.retry)}
+          </Button>
+        </div>
+      ) : null}
+
       <PipelineSummaryStrip
         commits={activity.commitsTotal}
         merges={activity.mergeTotal}
