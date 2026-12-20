@@ -33,6 +33,7 @@ import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import { buildWorkspaceOverview } from "./model";
 import { buildMissionOverview, type Mission, type MissionNode } from "./mission-model";
 import { CollaborationNetwork } from "./collaboration-network";
+import { issueOwner, useOwnerNames } from "./owner";
 
 interface MissionControlProps {
   issues: Issue[];
@@ -104,6 +105,7 @@ function MissionTaskCard({
   const wsId = useWorkspaceId();
   const paths = useWorkspacePaths();
   const statusLabel = useStatusLabel(wsId);
+  const ownerNames = useOwnerNames(wsId);
   const { issue } = node;
   const category = issueStatusCategory(issue);
   const parent = issue.parent_issue_id ? issuesById.get(issue.parent_issue_id) : undefined;
@@ -206,7 +208,12 @@ function MissionTaskCard({
         ) : (
           <span className="flex items-center gap-2 text-caption text-muted-foreground">
             <Users className="size-3.5 shrink-0" aria-hidden="true" />
-            {issue.assignee_id ? t(($) => $.member) : t(($) => $.unassigned)}
+            {issueOwner(issue, ownerNames, {
+              unassigned: t(($) => $.unassigned),
+              member: t(($) => $.member),
+              agent: t(($) => $.viz_agent),
+              squad: t(($) => $.viz_squad),
+            }).label}
           </span>
         )}
       </div>

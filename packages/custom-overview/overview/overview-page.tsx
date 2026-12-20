@@ -229,7 +229,6 @@ export function OverviewPage() {
                   model={model}
                   issues={issuesQuery.data?.issues ?? []}
                   agents={agentsQuery.data ?? []}
-                  squads={squads}
                   online={onlineAgentIds.size}
                   onOpen={changeView}
                 />

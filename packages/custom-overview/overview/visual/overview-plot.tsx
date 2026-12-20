@@ -23,6 +23,7 @@ import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import { FlowMap } from "./flow-map";
 import { matchesFlow, type FlowSelection } from "./flow-layout";
+import { issueOwner, useOwnerNames } from "../owner";
 import { distribution, ink, missionMap, statusTone, type Destination } from "./overview-series";
 
 type Mode = "owners" | "roots";
@@ -53,19 +54,18 @@ export function OverviewPlot({
   const [page, setPage] = useState(0);
   const { summary } = model;
   const roots = useMemo(() => missionMap(missions), [missions]);
+  const ownerNames = useOwnerNames(wsId);
   const owner = useMemo(() => {
-    const names = new Map<string, string>([
-      ...model.agents.map(({ agent }) => ["agent/" + agent.id, agent.name] as const),
-      ...model.squads.map(({ squad }) => ["squad/" + squad.id, squad.name] as const),
-    ]);
-    return (issue: Issue) => {
-      if (!issue.assignee_id) return { id: "unassigned", label: t(($) => $.unassigned) };
-      if (issue.assignee_type === "member") return { id: "users", label: t(($) => $.member) };
-      const id = issue.assignee_type + "/" + issue.assignee_id;
-      const label = names.get(id);
-      return label ? { id, label } : { id: "unresolved", label: t(($) => $.wl_others) };
+    // Unresolved owners get their own name so they are never confused with
+    // the overflow bucket, which is labelled "others".
+    const labels = {
+      unassigned: t(($) => $.unassigned),
+      member: t(($) => $.member),
+      agent: t(($) => $.owner_hidden),
+      squad: t(($) => $.owner_hidden),
     };
-  }, [model.agents, model.squads, t]);
+    return (issue: Issue) => issueOwner(issue, ownerNames, labels);
+  }, [ownerNames, t]);
   const flow = useMemo(
     () =>
       distribution(

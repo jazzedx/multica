@@ -21,6 +21,7 @@ import { AppLink } from "@multica/views/navigation";
 import { useT } from "@multica/views/i18n";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
 import type { Mission } from "../mission-model";
+import { issueOwner, useOwnerNames } from "../owner";
 import type { AgentExecution } from "../model";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotSearch } from "./plot-controls";
@@ -182,27 +183,20 @@ function Plan({ mode, mission, agents, squads, agentId, chooseAgent }: Props & {
         : [],
     [points, term],
   );
-  const [agentNames, leaderIds, squadNames] = useMemo(
-    () =>
-      [
-        new Map(agents.map((item) => [item.agent.id, item.agent.name])),
-        new Map(squads.map((s) => [s.id, s.leader_id])),
-        new Map(squads.map((s) => [s.id, s.name])),
-      ] as const,
-    [agents, squads],
-  );
+  const ownerNames = useOwnerNames(wsId);
+  const leaderIds = useMemo(() => new Map(squads.map((s) => [s.id, s.leader_id])), [squads]);
   const assignee = (issue: Issue) =>
     issue.assignee_type === "agent"
       ? issue.assignee_id
       : issue.assignee_type === "squad" && issue.assignee_id
         ? leaderIds.get(issue.assignee_id)
         : null;
-  const label = (issue: Issue) => {
-    if (!issue.assignee_id) return t(($) => $.unassigned);
-    if (issue.assignee_type === "agent") return agentNames.get(issue.assignee_id) ?? t(($) => $.agents);
-    if (issue.assignee_type === "squad") return squadNames.get(issue.assignee_id) ?? t(($) => $.squads);
-    return t(($) => $.member);
-  };
+  const label = (issue: Issue) => issueOwner(issue, ownerNames, {
+    unassigned: t(($) => $.unassigned),
+    member: t(($) => $.member),
+    agent: t(($) => $.viz_agent),
+    squad: t(($) => $.viz_squad),
+  }).label;
   const current = matches.length ? matches[hit % matches.length] : undefined;
   const focused = (pinned && plan.points.get(pinned)) || current || null;
   const traced = focused || (play.index === null && hover ? plan.points.get(hover) : null);

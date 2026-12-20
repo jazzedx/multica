@@ -17,7 +17,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { issueStatusCategory } from "@multica/core/issues";
 import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
-import type { Agent, Issue, Squad } from "@multica/core/types";
+import type { Agent, Issue } from "@multica/core/types";
 import { AppLink } from "@multica/views/navigation";
 import { useT } from "@multica/views/i18n";
 import { dashboardRunTimeOptions, dashboardUsageByAgentOptions, dashboardUsageDailyOptions } from "../queries";
@@ -25,6 +25,7 @@ import { OverviewPlot } from "./visual/overview-plot";
 import { buildMissionOverview } from "./mission-model";
 import type { WorkspaceOverview } from "./model";
 import { UsagePlot } from "./visual/usage-plot";
+import { issueOwner, useOwnerNames } from "./owner";
 import { agentLabel, foldUsageByAgent, formatTokenCount, summarizeUsageRows } from "./usage-model";
 
 const TOKEN_DAYS = 30;
@@ -129,7 +130,6 @@ export function OverviewDashboard({
   model,
   issues,
   agents,
-  squads,
   online,
   onOpen,
 }: {
@@ -137,7 +137,6 @@ export function OverviewDashboard({
   model: WorkspaceOverview;
   issues: Issue[];
   agents: Agent[];
-  squads: Squad[];
   online: number;
   onOpen: (view: DetailView) => void;
 }) {
@@ -155,7 +154,7 @@ export function OverviewDashboard({
   const scopedSeconds = runTimeQuery.data?.reduce((sum, row) => sum + row.total_seconds, 0) ?? 0;
   const avgSeconds = runCount ? scopedSeconds / runCount : null;
   const agentNames = useMemo(() => new Map(agents.map((agent) => [agent.id, agent.name])), [agents]);
-  const squadNames = useMemo(() => new Map(squads.map((squad) => [squad.id, squad.name])), [squads]);
+  const ownerNames = useOwnerNames(wsId);
   const agentLabels = {
     other: t(($) => $.usage_other_agents),
     unavailable: t(($) => $.usage_deleted_agent),
@@ -194,12 +193,12 @@ export function OverviewDashboard({
   const usageReady =
     !usageRequests.some((query) => query.isError || query.isLoading) && !!usageQuery.data?.length;
 
-  const assigneeOf = (issue: Issue) => {
-    if (!issue.assignee_id) return t(($) => $.unassigned);
-    if (issue.assignee_type === "agent") return agentNames.get(issue.assignee_id) ?? issue.assignee_id;
-    if (issue.assignee_type === "squad") return squadNames.get(issue.assignee_id) ?? issue.assignee_id;
-    return t(($) => $.member);
-  };
+  const assigneeOf = (issue: Issue) => issueOwner(issue, ownerNames, {
+    unassigned: t(($) => $.unassigned),
+    member: t(($) => $.member),
+    agent: t(($) => $.owner_hidden),
+    squad: t(($) => $.owner_hidden),
+  }).label;
 
   return (
     <div className="space-y-4">
