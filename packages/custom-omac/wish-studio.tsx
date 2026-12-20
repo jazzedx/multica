@@ -45,6 +45,8 @@ interface WishStudioProps {
   projectId?: string;
   /** Requirement issue/PRD input that seeds the planner's blueprint. */
   requirementContext?: OmacRequirementContext | null;
+  /** False while the bridge is reconnecting; local editing stays enabled. */
+  serverAvailable?: boolean;
 }
 
 function errorText(error: unknown): string {
@@ -57,7 +59,9 @@ export function WishStudio({
   initialParentIssueId,
   projectId,
   requirementContext = null,
+  serverAvailable = true,
 }: WishStudioProps) {
+  const offline = !serverAvailable;
   const [messages, setMessages] = useState<StudioMessage[]>([]);
   const [blueprint, setBlueprint] = useState<WishBlueprint | null>(null);
   const [history, setHistory] = useState<WishHistoryMessage[]>([]);
@@ -160,6 +164,10 @@ export function WishStudio({
   const submitMessage = (event: FormEvent) => {
     event.preventDefault();
     if (planning) return;
+    if (offline) {
+      setInputError(OMAC_COPY.waitingReconnect);
+      return;
+    }
     const value = input.trim();
     if (!value) {
       setInputError(blueprint ? OMAC_COPY.emptyFeedback : OMAC_COPY.emptyWish);
@@ -185,7 +193,7 @@ export function WishStudio({
 
   const retryPlan = () => {
     const failed = failedPlan.current;
-    if (!failed || planning) return;
+    if (!failed || planning || offline) return;
     void runPlan(failed.request, failed.userText);
   };
 
@@ -209,6 +217,7 @@ export function WishStudio({
   };
 
   const loadRepoFiles = async () => {
+    if (offline) return;
     setRepoFilesLoading(true);
     setRepoFilesError(null);
     try {
@@ -234,7 +243,7 @@ export function WishStudio({
   };
 
   const upload = async (file: File | undefined) => {
-    if (!file) return;
+    if (!file || offline) return;
     setUploading(true);
     setUploadError(null);
     try {
@@ -249,6 +258,10 @@ export function WishStudio({
   };
 
   const dispatch = async () => {
+    if (offline) {
+      setDispatchError(OMAC_COPY.waitingReconnect);
+      return;
+    }
     if (!blueprint) {
       setDispatchError(OMAC_COPY.noDraftToDispatch);
       return;
@@ -343,7 +356,7 @@ export function WishStudio({
           {planError ? (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-label text-destructive">
               <p className="break-words">{planError}</p>
-              <Button type="button" variant="outline" size="sm" className="mt-2" disabled={planning} onClick={retryPlan}>
+              <Button type="button" variant="outline" size="sm" className="mt-2" disabled={planning || offline} onClick={retryPlan}>
                 {OMAC_COPY.retryPlan}
               </Button>
             </div>
@@ -353,11 +366,11 @@ export function WishStudio({
         <div className="border-t p-4">
           <div className="mb-2 flex flex-wrap items-center gap-2">
             <span className="flex-1 text-label font-medium">{OMAC_COPY.attachments}</span>
-            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={togglePicker} aria-expanded={pickerOpen}>
+            <Button type="button" variant="outline" size="sm" disabled={busy || offline} onClick={togglePicker} aria-expanded={pickerOpen}>
               <AtSign aria-hidden="true" />
               {pickerOpen ? OMAC_COPY.closeFilePicker : OMAC_COPY.repoFilePicker}
             </Button>
-            <Button type="button" variant="outline" size="sm" disabled={busy || uploading} onClick={() => uploadInput.current?.click()}>
+            <Button type="button" variant="outline" size="sm" disabled={busy || offline || uploading} onClick={() => uploadInput.current?.click()}>
               {uploading ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" /> : <Upload aria-hidden="true" />}
               {uploading ? OMAC_COPY.uploadingFile : OMAC_COPY.uploadFile}
             </Button>
@@ -458,7 +471,10 @@ export function WishStudio({
               />
             </label>
             {inputError ? <p role="alert" className="mt-2 text-label text-destructive">{inputError}</p> : null}
-            <Button type="submit" className="mt-3 w-full" disabled={busy}>
+            {offline ? (
+              <p role="status" className="mt-2 text-label text-muted-foreground">{OMAC_COPY.waitingReconnect}</p>
+            ) : null}
+            <Button type="submit" className="mt-3 w-full" disabled={busy || offline}>
               {planning
                 ? <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
                 : <Send aria-hidden="true" />}
@@ -480,7 +496,7 @@ export function WishStudio({
             <ImpactProbe
               bridge={bridge}
               defaultTerms={requirementContext?.title ?? ""}
-              disabled={busy}
+              disabled={busy || offline}
             />
             <div className="sticky bottom-0 mt-4 border-t bg-background pt-4">
               <label className="mb-3 grid gap-1.5 text-label font-medium">
@@ -519,10 +535,13 @@ export function WishStudio({
                 </div>
               ) : null}
               {dispatchError ? <p role="alert" className="mb-3 whitespace-pre-wrap text-label text-destructive">{dispatchError}</p> : null}
+              {offline ? (
+                <p role="status" className="mb-3 text-label text-muted-foreground">{OMAC_COPY.waitingReconnect}</p>
+              ) : null}
               <Button
                 type="button"
                 className="w-full"
-                disabled={busy || blockers.length > 0}
+                disabled={busy || blockers.length > 0 || offline}
                 aria-busy={locked}
                 onClick={() => void dispatch()}
               >
