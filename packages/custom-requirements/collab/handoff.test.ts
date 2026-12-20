@@ -271,7 +271,7 @@ describe("handoff marker and idempotent controller", () => {
 
   it("确认是硬门槛：没有分析包、未确认、交接中或无固定处理者时给出阻断原因", () => {
     expect(handoffBlockerReason({ analysis: null, confirmed: true, target: AGENT_TARGET, busy: false })).toContain(
-      "尚未产出需求分析包",
+      "尚未产出需求分析结果",
     );
     expect(handoffBlockerReason({ analysis: PKG, confirmed: false, target: AGENT_TARGET, busy: false })).toContain(
       "请先确认分析结果",
