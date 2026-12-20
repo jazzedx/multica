@@ -1,0 +1,135 @@
+{
+  "$comment": "What this fork removes from upstream and must keep removed across upstream merges. Read by scripts/vertex/trims.mjs (check, prune, precheck) and pinned by scripts/vertex/trims.test.mjs. Runbook: docs/upstream-merge.zh.md.",
+  "forbiddenPaths": [
+    {
+      "path": "packages/ee",
+      "reason": "Commercial-license frontend packages; the license grants no right to use them, so the whole directory stays deleted."
+    },
+    {
+      "path": "server/ee",
+      "reason": "Commercial-license server packages; the license grants no right to use them, so the whole directory stays deleted."
+    },
+    {
+      "path": "server/cmd/server/ee.go",
+      "reason": "Links server/ee into the server binary."
+    },
+    {
+      "path": "apps/web/app/(landing)",
+      "reason": "Upstream marketing site routes: upstream branding and public-facing content."
+    },
+    {
+      "path": "apps/web/features/landing",
+      "reason": "Upstream marketing site sources: upstream branding and public-facing content."
+    },
+    {
+      "path": "apps/web/content/use-cases",
+      "reason": "Marketing use-case articles."
+    },
+    {
+      "path": "apps/web/lib/use-cases-i18n.ts",
+      "reason": "Only used by the marketing use-case pages."
+    },
+    {
+      "path": "apps/web/app/llms.txt",
+      "reason": "Marketing llms.txt route; it reads the deleted marketing content."
+    },
+    {
+      "path": "apps/web/app/sitemap.test.ts",
+      "reason": "Tests upstream's marketing sitemap; here apps/web/app/sitemap.ts returns no pages."
+    }
+  ],
+  "forbiddenReferences": [
+    {
+      "id": "ee-package-import",
+      "pattern": "[\"']@multica/ee(?:/[^\"']*)?[\"']",
+      "include": [
+        "apps/web/**",
+        "packages/**",
+        "package.json",
+        "pnpm-workspace.yaml",
+        "knip.json",
+        "knip.jsonc",
+        "Dockerfile",
+        "Dockerfile.web"
+      ],
+      "reason": "Imports or depends on the deleted @multica/ee package. apps/desktop is out of the build and keeps upstream's import."
+    },
+    {
+      "id": "ee-tailwind-source",
+      "pattern": "@source\\s+[\"'][^\"'\\n]*packages/ee\\b",
+      "include": ["apps/web/**/*.css", "packages/**/*.css"],
+      "reason": "Tailwind scans the deleted packages/ee directory."
+    },
+    {
+      "id": "ee-sqlc-block",
+      "pattern": "^\\s*-?\\s*(?:queries|out|schema):\\s*[\"']?ee/",
+      "include": ["server/sqlc.yaml"],
+      "reason": "sqlc generates code into the deleted server/ee directory; drop the whole ee/ block."
+    },
+    {
+      "id": "ee-go-import",
+      "pattern": "^\\s*(?:import\\s+)?(?:[A-Za-z_][A-Za-z0-9_]*\\s+|\\.\\s+)?\"github\\.com/multica-ai/multica/server/ee(?:/[^\"]*)?\"",
+      "include": ["server/**/*.go"],
+      "reason": "Go code imports the deleted server/ee packages."
+    },
+    {
+      "id": "ee-docker-copy",
+      "pattern": "^\\s*COPY\\b[^\\n]*\\b(?:server|packages)/ee\\b",
+      "include": ["Dockerfile", "Dockerfile.web"],
+      "reason": "An image build copies the deleted ee directories."
+    }
+  ],
+  "mustMatchUpstream": [
+    {
+      "path": "apps/desktop",
+      "reason": "Out of the build: kept byte-identical to upstream so it never conflicts. What re-enabling needs is in docs/fork-desktop-mobile-decision.zh.md."
+    },
+    {
+      "path": "apps/mobile",
+      "reason": "Out of the build: kept byte-identical to upstream so it never conflicts."
+    }
+  ],
+  "idleUpstreamFiles": [
+    {
+      "path": "apps/web/app/landing.css",
+      "reason": "Upstream marketing stylesheet, still imported by globals.css. Kept: deleting it only adds modify/delete conflicts."
+    },
+    {
+      "path": "apps/web/app/sitemap.ts",
+      "reason": "Reduced to an empty sitemap; the marketing pages it listed are deleted."
+    },
+    {
+      "path": "apps/web/app/robots.ts",
+      "reason": "Upstream file; harmless with no public pages."
+    },
+    {
+      "path": "apps/web/lib/use-cases-source.ts",
+      "reason": "Upstream use-case loader; the content it reads is deleted. Kept to avoid conflicts."
+    },
+    {
+      "path": "apps/web/lib/use-case-locale-fallback.ts",
+      "reason": "Upstream use-case helper; idle. Kept to avoid conflicts."
+    },
+    {
+      "path": "apps/web/lib/landing-locale-path.ts",
+      "reason": "Upstream marketing locale helper; idle. Kept to avoid conflicts."
+    }
+  ],
+  "conflictClasses": [
+    {
+      "class": "GENERATED",
+      "paths": ["pnpm-lock.yaml", "server/pkg/db/generated/**", "packages/core/paths/reserved-slugs.ts"],
+      "hint": "Take either side, resolve the sources (queries/*.sql, package.json), then regenerate: make sqlc / pnpm install --lockfile-only / pnpm generate:reserved-slugs."
+    },
+    {
+      "class": "MIGRATION",
+      "paths": ["server/migrations/**", "server/cmd/migrate/**", "server/internal/migrations/**"],
+      "hint": "Renumber upstream's new migrations past the fork's range and update the registrations that name them."
+    },
+    {
+      "class": "DOC-LOCALE",
+      "paths": ["apps/docs/**", "docs/**", "**/locales/**", "**/*.md", "**/*.mdx"],
+      "hint": "Take upstream's wording, then re-apply the fork's change in en/zh only."
+    }
+  ]
+}
