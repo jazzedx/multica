@@ -168,11 +168,24 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
       evidence[evidencePath] = { type: "implementation", parse_error: true, path: evidencePath };
     }
   }
+  const decisionPaths = await source.listFiles("decisions/");
+  const decisions: Record<string, unknown> = {};
+  for (const decisionPath of decisionPaths) {
+    if (!/^decisions\/[^/]+\.json$/.test(decisionPath)) continue;
+    const text = await source.readText(decisionPath);
+    if (text === null) continue;
+    try {
+      decisions[decisionPath] = JSON.parse(text);
+    } catch {
+      // A malformed decision record is ignored rather than breaking the snapshot.
+    }
+  }
   const fileTimes = await source.fileTimes("evidence/");
   const snapshot = normalizeSnapshot({
     state,
     workflowYaml,
     evidence,
+    decisions,
     fileTimes,
     source: {
       mode: "live",

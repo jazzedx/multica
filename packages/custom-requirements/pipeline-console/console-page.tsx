@@ -17,10 +17,13 @@ import {
   type RunTab,
   type SnapshotEnvelope,
 } from "./model";
+import { EvidenceView } from "./evidence-view";
+import { InboxView } from "./inbox-view";
 import { OverviewView } from "./overview-view";
 import { buttonClass, headingClass, Panel, subTextClass, TonePill } from "./primitives";
 import { RunDetailView } from "./run-detail-view";
 import { ConsoleSidebar } from "./sidebar";
+import { TraceView } from "./trace-view";
 
 export interface PipelineConsolePageProps {
   initialRun?: string | null;
@@ -378,6 +381,26 @@ export function PipelineConsolePage({
         hint={CONSOLE_COPY.emptyRunHint}
         actionLabel={CONSOLE_COPY.backOverview}
         onAction={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
+      />
+    );
+  } else if (location.view === "inbox") {
+    content = <InboxView snapshot={snapshot} onRefresh={() => void query.refetch()} />;
+  } else if (location.view === "trace") {
+    content = (
+      <TraceView
+        snapshot={snapshot}
+        onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
+        onOpenEvidence={() => go({ view: "evidence" })}
+      />
+    );
+  } else if (location.view === "evidence") {
+    content = (
+      <EvidenceView
+        snapshot={snapshot}
+        onOpenNode={(nodeId) =>
+          go({ view: "run", run: snapshot.runs[0]?.id ?? null, node: nodeId, tab: "dag" })
+        }
+        onOpenTrace={() => go({ view: "trace" })}
       />
     );
   } else {

@@ -19,3 +19,11 @@ export {
   type PipelineState,
   type SnapshotInput,
 } from "./normalize";
+export {
+  appendDecisionFile,
+  executeDecision,
+  type DecisionOutcome,
+  type DecisionPort,
+  type ExecuteDecisionOptions,
+  type GitDecisionResult,
+} from "./decision";

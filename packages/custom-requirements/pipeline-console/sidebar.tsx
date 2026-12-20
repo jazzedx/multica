@@ -68,7 +68,10 @@ export function ConsoleSidebar({
   view: ConsoleView;
   onNavigate: (view: ConsoleView) => void;
 }) {
-  const waiting = snapshot?.metrics.waiting_confirmation ?? 0;
+  const inboxCount = snapshot
+    ? snapshot.inbox.waiting_signoffs.length + snapshot.inbox.escalations.length
+    : 0;
+  const waiting = inboxCount > 0 ? inboxCount : (snapshot?.metrics.waiting_confirmation ?? 0);
   const health = snapshot?.health;
   return (
     <aside className="flex w-full shrink-0 flex-row gap-1 overflow-x-auto bg-[#0f172a] p-2 text-[#cbd5e1] min-[1180px]:min-h-0 min-[1180px]:w-[216px] min-[1180px]:flex-col min-[1180px]:overflow-y-auto min-[1180px]:p-3">
@@ -134,7 +137,6 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("evidence")}
             icon={<FileText className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navEvidence}
-            soon
           />
         </div>
         <div className="min-w-[140px] min-[1180px]:min-w-0">

@@ -165,14 +165,14 @@ describe("PipelineConsolePage", () => {
     expect(screen.getAllByText(/重试超限/).length).toBeGreaterThan(0);
   });
 
-  it("shows placeholders for Stage 2/3 navigation", async () => {
+  it("shows placeholders for Stage 3 workflow/settings navigation", async () => {
     renderPage({ initialDemo: true });
     await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navInbox) }));
-    expect(screen.getByRole("heading", { name: CONSOLE_COPY.placeholderInboxTitle })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navWorkflow) }));
     expect(screen.getByRole("heading", { name: CONSOLE_COPY.placeholderWorkflowTitle })).toBeTruthy();
     expect(screen.getByText("flow_review")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navSettings) }));
+    expect(screen.getByRole("heading", { name: CONSOLE_COPY.placeholderSettingsTitle })).toBeTruthy();
   });
 
   it("shows a loading skeleton while the snapshot request is pending", () => {
