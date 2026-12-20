@@ -341,6 +341,8 @@ interface InlineArtifactCardProps {
   gate?: InlineGateContext;
   onChanged?: () => void;
   onRefreshCatalog?: () => void;
+  /** Enter the low-frequency focused review mode from the artifact header. */
+  onFocusReview?: (ref: InlineArtifactRef) => void;
   /** Section heading or rule id located from global search / pending jumps. */
   highlightId?: string | null;
 }
@@ -370,6 +372,7 @@ function InlineArtifactCard({
   gate,
   onChanged,
   onRefreshCatalog,
+  onFocusReview,
   highlightId,
 }: InlineArtifactCardProps) {
   const [activeTab, setActiveTab] = useState<"body" | "diff" | "sources" | "comments">("body");
@@ -1418,7 +1421,19 @@ function InlineArtifactCard({
           >
             {DOCS_COPY.inlineArtifact.sourceLine(sourceSummary)}
           </p>
-          <div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {onFocusReview ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-artifact-focus-review
+                aria-label={DOCS_COPY.inlineArtifact.focusReviewAria(ref.title)}
+                onClick={() => onFocusReview(ref)}
+              >
+                {DOCS_COPY.inlineArtifact.focusReview}
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="xs"
@@ -1803,6 +1818,7 @@ export interface InlineArtifactPreviewProps {
   locateId?: string | null;
   onChanged?: () => void;
   onRefreshCatalog?: () => void;
+  onFocusReview?: (ref: InlineArtifactRef) => void;
 }
 
 /** Standalone inline artifact card used by pending-card jump targets. */
@@ -1815,6 +1831,7 @@ export function InlineArtifactPreview({
   locateId,
   onChanged,
   onRefreshCatalog,
+  onFocusReview,
 }: InlineArtifactPreviewProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1843,6 +1860,7 @@ export function InlineArtifactPreview({
         requirements={requirements}
         onChanged={onChanged}
         onRefreshCatalog={onRefreshCatalog}
+        onFocusReview={onFocusReview}
         highlightId={locateId}
       />
     </div>
@@ -1863,6 +1881,7 @@ export interface InlineArtifactStreamProps {
   message: string;
   onChanged: () => void;
   onGateApproved?: (gateId: AnalysisGateId) => void;
+  onFocusReview?: (ref: InlineArtifactRef) => void;
 }
 
 export function InlineArtifactStream({
@@ -1879,6 +1898,7 @@ export function InlineArtifactStream({
   message,
   onChanged,
   onGateApproved,
+  onFocusReview,
 }: InlineArtifactStreamProps) {
   const updateIssue = useUpdateIssue();
   const [localApprovals, setLocalApprovals] = useState<{
@@ -2326,6 +2346,7 @@ export function InlineArtifactStream({
             gate={gateContext}
             onChanged={onChanged}
             onRefreshCatalog={onRetryCatalog}
+            onFocusReview={onFocusReview}
           />
         ))
       )}

@@ -431,10 +431,13 @@ function baseDocs(): Record<string, DocRecord> {
   };
 }
 
+let lastRenderedSelectedId: string | null = null;
+
 function renderWorkbench(
   overrides: Partial<DocsWorkbenchProps> = {},
   options: { openContext?: boolean } = {},
 ) {
+  lastRenderedSelectedId = overrides.selected?.id ?? null;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
@@ -488,7 +491,10 @@ function openWorkshop() {
 function openStudio() {
   if (document.querySelector('[data-work-workspace="studio"]')) return;
   openHome();
-  const row = document.querySelector("[data-progress-requirement]") as HTMLElement | null;
+  const preferred = lastRenderedSelectedId
+    ? (document.querySelector(`[data-progress-requirement="${lastRenderedSelectedId}"]`) as HTMLElement | null)
+    : null;
+  const row = preferred ?? (document.querySelector("[data-progress-requirement]") as HTMLElement | null);
   if (row) {
     fireEvent.click(row);
   } else {
@@ -511,6 +517,7 @@ function openKnowledgeLibrary() {
 }
 
 function openManualStudio() {
+  if (!document.querySelector('[data-work-workspace="studio"]')) openStudio();
   fireEvent.click(document.querySelector('[data-studio-mode="manual"]') as HTMLElement);
 }
 
@@ -2216,6 +2223,8 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -2263,6 +2272,8 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -2341,6 +2352,8 @@ describe("Spec & UED Studio", () => {
       },
     };
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -3692,6 +3705,8 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
 
   it("lands on the selected requirement's studio and switches between Agent session and the legacy manual studio", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(
@@ -4023,6 +4038,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("groups real catalog evidence without auto-confirming or mixing pending into confirmed", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
@@ -4070,6 +4087,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("confirms a pending entry on click, writes back to 02 业务知识 and updates catalog and sidebar", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4117,6 +4136,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("revises content and status through the inline form and persists after refresh", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4153,6 +4174,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
     );
@@ -4179,6 +4202,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     });
     const before = mocks.docs["doc-br"]!.content;
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4222,6 +4247,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       },
     ];
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
     );
@@ -4275,6 +4302,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("defers an open question through the decision comment and keeps the disposition after refresh", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
     );
@@ -4300,6 +4329,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-oq="OQ-001"]')?.textContent).toContain(
         "处置：延后",
@@ -4312,6 +4343,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("prefills and focuses the analysis session input for 问 Agent without sending or fabricating a reply", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4346,6 +4379,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       return original(input);
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4379,6 +4414,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("jumps from 待你拍板 items to the studio evidence view and locates the entry", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4432,6 +4469,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       status: "待确认",
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openPending();
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BR-007"]')).toBeTruthy(),
@@ -4481,6 +4520,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       ].join("\n"),
     };
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-stale-kind="ued"]')).toBeTruthy(),
     );
@@ -4508,6 +4549,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     mocks.docs = baseDocs();
     mocks.issueDescription = "无来源追溯的需求";
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
     );
@@ -4530,6 +4573,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/versions", () => {
   it("shows the studio work head, real G2–G5 steps, context capsules and switches capsules to evidence", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector("[data-studio-head]")).toBeTruthy(),
@@ -4602,6 +4647,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
   it("keeps the session and confirmation card first, and keeps secondary artifact/review panels reachable", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const session = await screen.findByRole("region", { name: "分析会话" });
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     expect(
@@ -4621,6 +4668,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
     mocks.issueDescription = G3_DESCRIPTION;
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     const approve = await within(card).findByRole("button", {
@@ -4655,6 +4704,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const refreshed = await waitFor(() => {
       const found = second.container.querySelector("[data-g3-risk-record]") as HTMLElement | null;
       expect(found).toBeTruthy();
@@ -4693,6 +4744,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       "- 导入",
     ].join("\n");
     renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     const approve = await within(card).findByRole("button", { name: "通过 G3" });
     expect(within(card).queryByRole("button", { name: /记录 .* 项风险/ })).toBeNull();
@@ -4712,6 +4765,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       },
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     fireEvent.click(
       await within(card).findByRole("button", { name: "通过 G3，记录 2 项风险" }),
@@ -4748,6 +4803,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       updatedAt: "2026-12-16T09:00:00Z",
     };
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     fireEvent.click(first.container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
     await waitFor(() =>
@@ -4771,6 +4828,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(second.container.querySelector('[data-context-view="versions"]') as HTMLElement);
     await waitFor(() =>
       expect(second.container.querySelector('[data-studio-version-item="doc-prd:2"]')).toBeTruthy(),
@@ -4796,6 +4855,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     mocks.catalogRaw = { ...baseCatalogRaw(), stage_docs: [] };
     mocks.docs = baseDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector("[data-studio-artifacts-empty]")).toBeTruthy(),
@@ -5098,6 +5159,8 @@ describe("MULT-133 conversational workshop workspace and right rail", () => {
 
   it("enters from the library with category and optional requirement context and restores the session across work switches", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(container.querySelector('[data-category="ued"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-index-open-library="ued"]')).toBeTruthy(),
@@ -5180,6 +5243,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     mocks.issueDescription = G4_DESCRIPTION;
     mocks.persistGateComment = true;
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector('[data-g3-risk-record="2"]')).toBeTruthy(),
@@ -5227,6 +5292,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
   it("walks the evidence path: confirm pending knowledge, write back 02 业务知识, update the left queue and keep the source", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
@@ -5266,6 +5333,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
     );
@@ -5358,6 +5427,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
   it("walks the document library path: stage doc edit, knowledge browse, artifact deep link and candidate creation", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openStageLibrary();
     await waitFor(() => expect(container.querySelector('[data-doc="doc-prd"]')).toBeTruthy());
 
@@ -5475,6 +5546,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
   it("shows timeline loading/failure states with retry in the studio and evidence panels, and recovers", async () => {
     mocks.timelineError = new Error("时间线读取失败");
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const studio = container.querySelector('[data-work-workspace="studio"]') as HTMLElement;
     const studioError = await waitFor(() => {
       const found = container.querySelector('[data-studio-timeline-state="error"]') as HTMLElement | null;
@@ -5560,25 +5633,31 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
   it("uses semantic landmarks and pressed buttons without legacy zone tab roles, and keeps visible focus styles", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    openStudio();
+    const toggle = container.querySelector(
+      "[data-focus-review-header] [data-context-toggle]",
+    ) as HTMLElement;
+    if (container.querySelector("[data-context-panel]")) fireEvent.click(toggle);
     await screen.findByRole("region", { name: "逐需求分析" });
 
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(container.querySelectorAll('[role="tablist"]')).toHaveLength(0);
     expect(screen.getByRole("complementary", { name: "文档分类" })).toBeTruthy();
     expect(container.querySelector('[data-work-type="studio"]')).toBeNull();
-    expect(container.querySelector('[data-context-panel]')).toBeNull();
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
 
     for (const selector of [
       '[data-category="pending"]',
       '[data-new-conversation]',
-      "[data-composer-send]",
+      "[data-focus-review-exit]",
     ]) {
       const control = container.querySelector(selector) as HTMLElement | null;
       expect(control).toBeTruthy();
       expect(control?.className).toMatch(/focus-visible:(outline|ring)/);
     }
     for (const button of container.querySelectorAll(
-      "[data-category-sidebar] button, [data-ai-composer] button",
+      "[data-category-sidebar] button, [data-focus-review-header] button",
     )) {
       const label =
         (button.textContent ?? "").trim() ||
@@ -5592,6 +5671,10 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 describe("MULT-183 docs workbench v2 shell and AI entry", () => {
   function composerInput(container: HTMLElement): HTMLTextAreaElement {
     return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  function composerInputOrNull(container: HTMLElement): HTMLTextAreaElement | null {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement | null;
   }
 
   it("opens on the AI home and routes a typed requirement into the conversation stream", async () => {
@@ -5697,7 +5780,9 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
 
   it("shows continue last with a real artifact row after leaving a conversation and resumes it", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
-    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "想推进哪份文档？直接说。" })).toBeTruthy();
 
     fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
     const card = await waitFor(() => {
@@ -5707,11 +5792,17 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
     });
     expect(card.textContent).toContain("继续上次");
     expect(card.textContent).toContain("REQ-0241 跨端消息已读同步");
-    const artifact = card.querySelector("[data-continue-artifact]") as HTMLElement;
-    expect(artifact.textContent).toContain("REQ-0241 PRD");
-    expect(artifact.textContent).toContain("PRD · revision 2");
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-continue-artifact]")?.textContent,
+      ).toContain("REQ-0241 PRD"),
+    );
+    expect(
+      container.querySelector("[data-continue-artifact]")?.textContent,
+    ).toContain("PRD · revision 2");
 
     fireEvent.click(card.querySelector("[data-continue-action]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(await screen.findByRole("region", { name: "逐需求分析" })).toBeTruthy();
   });
@@ -5776,7 +5867,12 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
       container.querySelector('[data-index-open-library="doc:doc-prd"]') as HTMLElement,
     );
     expect(onOpenStageDoc).toHaveBeenCalledWith("doc-prd");
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    expect(composerInputOrNull(container)).toBeNull();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
 
     fireEvent.click(container.querySelector('[data-category="knowledge"]') as HTMLElement);
     await waitFor(() =>
@@ -5786,10 +5882,10 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
       container.querySelector('[data-index-open-library="knowledge"]') as HTMLElement,
     );
     expect(onOpenKnowledge).toHaveBeenCalledWith(null);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(
       container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(composerInput(container).placeholder).toBe("输入要查阅、新建或修改的文档…");
   });
 });
 
@@ -5883,6 +5979,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L0,
     });
+    openStudio();
+    openContext();
     const sidebar = screen.getByRole("complementary", { name: "文档分类" });
     const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
     expect(tree.querySelector('[data-split-root="REQ-0241"]')).toBeTruthy();
@@ -5939,6 +6037,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -5995,6 +6095,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -6057,6 +6159,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -6119,6 +6223,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     await waitFor(() =>
       expect(
@@ -6171,6 +6277,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L0,
     });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
@@ -7768,9 +7876,11 @@ describe("MULT-187 版本与签认账本", () => {
     });
     if (options.openLedger !== false) {
       fireEvent.click(card.querySelector("[data-artifact-ledger-toggle]") as HTMLElement);
-      await waitFor(() =>
-        expect(card.querySelector("[data-artifact-ledger]")).toBeTruthy(),
-      );
+      await waitFor(() => {
+        expect(card.querySelector("[data-artifact-ledger]")).toBeTruthy();
+        expect(card.querySelector('[data-ledger-versions-state="loading"]')).toBeNull();
+        expect(card.querySelector('[data-ledger-signoff-state="loading"]')).toBeNull();
+      });
     }
     return card;
   }
@@ -8107,7 +8217,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
     mocks.catalogRaw = stage6CatalogRaw();
     mocks.docs = stage6Docs();
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
-    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
     fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]')).toBeTruthy(),
@@ -8120,7 +8231,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
       expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeTruthy(),
     );
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
-    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
     const locate = container.querySelector(
       '[data-conversation-locate="doc:doc-prd"]',
     ) as HTMLElement;
@@ -8141,7 +8253,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
       container.querySelector('[data-mixed-thread-open="req:REQ-0241"]') as HTMLElement,
     );
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
-    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 
   it("opens global search with Ctrl+K / ⌘K and locates a rule id and a section with keyboard navigation", async () => {
@@ -8916,5 +9029,152 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
     expect(await screen.findByText("建议补充超期 >30 天禁用逻辑")).toBeTruthy();
     await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+  });
+});
+
+describe("MULT-192 旧多栏工作台收敛为专注审阅模式", () => {
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  async function openArtifactCard(container: HTMLElement, message: string, key: string) {
+    mocks.assistantReply = { available: true, reply: "已展示相关产物" };
+    fireEvent.change(composerInput(container), { target: { value: message } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    return waitFor(() => {
+      const card = container.querySelector(
+        `[data-inline-artifact="${key}"]`,
+      ) as HTMLElement | null;
+      expect(card).toBeTruthy();
+      expect(card?.querySelector("[data-artifact-body]")).toBeTruthy();
+      return card as HTMLElement;
+    });
+  }
+
+  it("keeps the conversation shell as default even with a selected requirement and enters focus review only from the artifact header", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+
+    const card = await openArtifactCard(container, "查看 REQ-0241 的产物", "doc:doc-prd");
+    const entry = card.querySelector("[data-artifact-focus-review]") as HTMLElement;
+    expect(entry).toBeTruthy();
+    expect(entry.textContent).toBe("专注审阅");
+    expect(entry.closest("header")).toBeTruthy();
+    expect(entry.className).toMatch(/focus-visible:(outline|ring)/);
+
+    fireEvent.click(entry);
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+    expect(container.querySelector("[data-focus-review-title]")?.textContent).toBe(
+      "专注审阅模式",
+    );
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "逐需求分析" })).toBeTruthy();
+    await waitFor(() => expect(container.querySelector("[data-context-panel]")).toBeTruthy());
+    expect(container.querySelector("[data-ai-composer]")).toBeNull();
+
+    const toggle = container.querySelector("[data-focus-review-header] [data-context-toggle]") as
+      | HTMLElement
+      | null;
+    expect(toggle).toBeTruthy();
+    fireEvent.click(toggle!);
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+    fireEvent.click(toggle!);
+    expect(container.querySelector("[data-context-panel]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector("[data-ai-composer]")).toBeTruthy();
+    expect(container.querySelector('[data-inline-artifact="doc:doc-prd"]')).toBeTruthy();
+  });
+
+  it("opens the matching legacy workspace for knowledge artifacts and exits with Escape", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const card = await openArtifactCard(container, "查看 BIZ-001 业务知识", "entry:BIZ-001");
+    fireEvent.click(card.querySelector("[data-artifact-focus-review]") as HTMLElement);
+
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+  });
+
+  it("keeps legacy entries compatible by entering focus review mode and returning to the conversation shell", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.click(container.querySelector('[data-quick-action="workshop"]') as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    expect(container.querySelector("[data-focus-review-exit]")).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-category="stage-docs"]') as HTMLElement);
+    const enter = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-index-open-library="stage-docs"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    fireEvent.click(enter);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-index-category]")).toBeTruthy();
+  });
+
+  it("keeps every legacy work surface reachable through focus review tabs and preserves callbacks", async () => {
+    const onOpenStageDoc = vi.fn();
+    const { container } = renderWorkbench({ selected: ROWS[0]!, onOpenStageDoc });
+    const card = await openArtifactCard(container, "查看 REQ-0241 的产物", "doc:doc-prd");
+    fireEvent.click(card.querySelector("[data-artifact-focus-review]") as HTMLElement);
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    const tabs = container.querySelectorAll("[data-focus-review-header] [data-focus-review-work]");
+    expect(tabs).toHaveLength(3);
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="workshop"]') as HTMLElement,
+    );
+    expect(container.querySelector('[data-focus-review]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-workshop-template]").length).toBeGreaterThan(0),
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="library"]') as HTMLElement,
+    );
+    expect(container.querySelector('[data-focus-review]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="studio"]') as HTMLElement,
+    );
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 });

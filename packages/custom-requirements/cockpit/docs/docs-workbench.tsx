@@ -416,7 +416,13 @@ export function DocsWorkbench({
   onOpenKnowledge,
 }: DocsWorkbenchProps) {
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const [view, setView] = useState<DocsShellView>(() => (selected ? "studio" : "home"));
+  const [view, setView] = useState<DocsShellView>("home");
+  const [focusReview, setFocusReview] = useState<{
+    returnView: DocsShellView;
+    entryKey: string | null;
+    nonce: number;
+  } | null>(null);
+  const [reviewRequirementId, setReviewRequirementId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<DocsCategoryId | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -585,6 +591,9 @@ export function DocsWorkbench({
         null)
       : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const focusSelectedRow = reviewRequirementId
+    ? (allRequirements.find((row) => row.id === reviewRequirementId) ?? selectedRow ?? null)
+    : selectedRow;
   const autoAdvanceRequirement = useMemo(() => {
     if (selectedRow) return selectedRow;
     for (let index = turns.length - 1; index >= 0; index -= 1) {
@@ -643,7 +652,6 @@ export function DocsWorkbench({
   useEffect(() => {
     const nextId = selected?.id ?? null;
     if (nextId && nextId !== prevSelectedRef.current) {
-      setView("studio");
       setActiveCategory(null);
       setLastSession({ kind: "studio", requirementId: nextId });
       setSidebarOpen(false);
@@ -898,12 +906,26 @@ export function DocsWorkbench({
     });
   }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
 
-  const openStudioForRequirement = (requirementId: string) => {
+  const shellViewOutsideReview = (): DocsShellView =>
+    view === "studio" || view === "workshop" || view === "library" ? "home" : view;
+
+  const ensureFocusReview = (entryKey: string | null = null) => {
+    setFocusReview((current) =>
+      current ?? { returnView: shellViewOutsideReview(), entryKey, nonce: 1 },
+    );
+  };
+
+  const openStudioForRequirement = (
+    requirementId: string,
+    options: { contextOpen?: boolean } = {},
+  ) => {
+    ensureFocusReview();
+    setReviewRequirementId(requirementId);
     setStudioMode("analysis");
     setContextView("evidence");
     setView("studio");
     setActiveCategory(null);
-    setContextOpen(false);
+    setContextOpen(options.contextOpen ?? false);
     setSidebarOpen(false);
     setLastSession({ kind: "studio", requirementId });
   };
@@ -922,8 +944,11 @@ export function DocsWorkbench({
     onSelectRequirement(node.requirement.id);
     setStudioMode("analysis");
     setContextView("evidence");
+    ensureFocusReview();
+    setReviewRequirementId(node.requirement.id);
     setView("studio");
     setActiveCategory(null);
+    setContextOpen(true);
     setArtifactRequest((previous) => ({
       requirementId: node.requirement.id,
       kind,
@@ -936,6 +961,7 @@ export function DocsWorkbench({
   };
 
   const openStageWork = (category: StageDocCategory | "全部", activeId?: DocsCategoryId) => {
+    ensureFocusReview();
     setStageCategory(category);
     setLibraryTab("stageDocs");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -950,6 +976,7 @@ export function DocsWorkbench({
     categoryKey?: string | null,
     activeId: DocsCategoryId | null = "knowledge",
   ) => {
+    ensureFocusReview();
     setKnowledgeCategoryKey(categoryKey ?? null);
     setLibraryTab("knowledge");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -966,6 +993,8 @@ export function DocsWorkbench({
       openKnowledgeWork(categoryForEntry(catalog, entryId)?.key ?? null);
       return;
     }
+    ensureFocusReview();
+    setReviewRequirementId(selectedRow.id);
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -980,6 +1009,8 @@ export function DocsWorkbench({
   };
 
   const askAgentFromEvidence = (text: string) => {
+    if (selectedRow) setReviewRequirementId(selectedRow.id);
+    ensureFocusReview();
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -989,6 +1020,8 @@ export function DocsWorkbench({
   };
 
   const openEvidenceTab = () => {
+    if (selectedRow) setReviewRequirementId(selectedRow.id);
+    ensureFocusReview();
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -997,6 +1030,7 @@ export function DocsWorkbench({
   };
 
   const openStageDoc = (docId: string) => {
+    ensureFocusReview();
     setSelectedDocId(docId);
     setLibraryTab("stageDocs");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -1009,6 +1043,7 @@ export function DocsWorkbench({
   };
 
   const openWorkshopWork = () => {
+    ensureFocusReview();
     setView("workshop");
     setActiveCategory(null);
     setContextOpen(false);
@@ -1020,6 +1055,7 @@ export function DocsWorkbench({
     category: StageDocCategory | "全部",
     requirementId: string | null,
   ) => {
+    ensureFocusReview();
     setView("workshop");
     setActiveCategory(null);
     setContextOpen(false);
@@ -1042,7 +1078,9 @@ export function DocsWorkbench({
 
   const toggleSupplement = () => {
     setShowCreate((value) => !value);
-    setView("studio");
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setView("home");
     setActiveCategory(null);
     setContextOpen(false);
     setSidebarOpen(false);
@@ -1050,6 +1088,8 @@ export function DocsWorkbench({
 
   const startNewConversation = () => {
     setView("home");
+    setFocusReview(null);
+    setReviewRequirementId(null);
     setActiveCategory(null);
     setTurns([]);
     setOnlyArtifacts(false);
@@ -1060,6 +1100,7 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     setLocatedArtifact(null);
+    setShowCreate(false);
   };
 
   const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
@@ -1075,6 +1116,8 @@ export function DocsWorkbench({
 
   const selectCategory = (id: DocsCategoryId) => {
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setFocusReview(null);
+    setReviewRequirementId(null);
     setContextOpen(false);
     setSidebarOpen(false);
     setActiveCategory(id);
@@ -1126,16 +1169,20 @@ export function DocsWorkbench({
   const openIndexEntry = (entry: ArtifactIndexEntry) => {
     if (entry.requirementId) {
       onSelectRequirement(entry.requirementId);
-      openStudioForRequirement(entry.requirementId);
-    } else {
-      setView("home");
-      setActiveCategory(null);
+      setLastSession({ kind: "studio", requirementId: entry.requirementId });
     }
+    setView("home");
+    setActiveCategory(null);
     locateArtifact(entry.ref, null);
   };
 
   const openIndexThread = (thread: MixedListThread) => {
-    if (thread.requirementId) selectRequirementForStudio(thread.requirementId);
+    if (thread.requirementId) {
+      onSelectRequirement(thread.requirementId);
+      setLastSession({ kind: "studio", requirementId: thread.requirementId });
+    }
+    setView("home");
+    setActiveCategory(null);
     setSearchOpen(false);
     setSidebarOpen(false);
   };
@@ -1143,13 +1190,118 @@ export function DocsWorkbench({
   const openSearchResult = (result: DocsSearchResult) => {
     if (result.requirementId) {
       onSelectRequirement(result.requirementId);
-      openStudioForRequirement(result.requirementId);
-    } else {
-      setView("home");
-      setActiveCategory(null);
+      setLastSession({ kind: "studio", requirementId: result.requirementId });
     }
+    setView("home");
+    setActiveCategory(null);
     locateArtifact(result.ref, result.locateId);
   };
+
+  const openArtifactFocusReview = (ref: InlineArtifactRef) => {
+    const returnView = shellViewOutsideReview();
+    setSidebarOpen(false);
+    setActiveCategory(null);
+    if (ref.kind === "knowledge") {
+      const categoryKey = ref.entryId
+        ? (categoryForEntry(catalog, ref.entryId)?.key ?? null)
+        : null;
+      const requirementId =
+        ref.relatedRequirements.find((id) =>
+          allRequirements.some((row) => row.id === id),
+        ) ?? null;
+      setFocusReview((current) => ({
+        returnView,
+        entryKey: ref.key,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
+      setReviewRequirementId(requirementId);
+      setKnowledgeCategoryKey(categoryKey);
+      setLibraryTab("knowledge");
+      setView("library");
+      setContextOpen(false);
+      setLastSession({ kind: "library" });
+      return;
+    }
+    if (ref.kind === "stage-doc") {
+      const category = (STAGE_DOC_CATEGORIES as readonly string[]).includes(ref.category)
+        ? (ref.category as StageDocCategory)
+        : "全部";
+      const requirementId =
+        ref.relatedRequirements.find((id) =>
+          allRequirements.some((row) => row.id === id),
+        ) ?? null;
+      setFocusReview((current) => ({
+        returnView,
+        entryKey: ref.key,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
+      setReviewRequirementId(requirementId);
+      setStageCategory(category);
+      setSelectedDocId(ref.docId);
+      setLibraryTab("stageDocs");
+      setView("library");
+      setContextOpen(false);
+      setLastSession({ kind: "library" });
+      if (ref.docId) onOpenStageDoc?.(ref.docId);
+      return;
+    }
+    const requirementId =
+      ref.relatedRequirements.find((id) =>
+        allRequirements.some((row) => row.id === id),
+      ) ??
+      selectedRow?.id ??
+      null;
+    setFocusReview((current) => ({
+      returnView,
+      entryKey: ref.key,
+      nonce: (current?.nonce ?? 0) + 1,
+    }));
+    setReviewRequirementId(requirementId);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setContextOpen(true);
+    if (requirementId) setLastSession({ kind: "studio", requirementId });
+  };
+
+  const exitFocusReview = () => {
+    const back = focusReview?.returnView ?? "home";
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setContextOpen(false);
+    setView(back === "studio" || back === "workshop" || back === "library" ? "home" : back);
+  };
+
+  const switchReviewWork = (work: DocsWorkType) => {
+    setView(work);
+    setActiveCategory(null);
+    if (work === "studio") {
+      if (!reviewRequirementId && selectedRow) setReviewRequirementId(selectedRow.id);
+      setStudioMode("analysis");
+      setContextView("evidence");
+      setContextOpen(true);
+    } else if (work === "workshop") {
+      setWorkshopContextView("preview");
+      setContextOpen(true);
+    } else {
+      setContextOpen(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!focusReview) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      const back = focusReview.returnView;
+      setFocusReview(null);
+      setReviewRequirementId(null);
+      setContextOpen(false);
+      setView(back === "studio" || back === "workshop" || back === "library" ? "home" : back);
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [focusReview]);
 
   const selectLibraryTab = (tab: LibraryTab) => {
     setLibraryTab(tab);
@@ -1320,12 +1472,17 @@ export function DocsWorkbench({
 
   const openRouteTarget = (route: DocsIntentRoute) => {
     if (route.target === "studio") {
-      setView("studio");
-      setActiveCategory(null);
-      setContextOpen(false);
-      setSidebarOpen(false);
       if (selectedRow) {
-        setLastSession({ kind: "studio", requirementId: selectedRow.id });
+        openStudioForRequirement(selectedRow.id, { contextOpen: false });
+      } else {
+        ensureFocusReview();
+        setReviewRequirementId(null);
+        setStudioMode("analysis");
+        setContextView("evidence");
+        setView("studio");
+        setActiveCategory(null);
+        setContextOpen(false);
+        setSidebarOpen(false);
       }
     } else if (route.target === "workshop") {
       openWorkshopWork();
@@ -1561,24 +1718,14 @@ export function DocsWorkbench({
         ? DOCS_COPY.shell.viewPending
         : view === "index"
           ? DOCS_CATEGORY_LABELS[activeCategory ?? "all"]
-          : view === "studio"
-            ? DOCS_COPY.shell.viewStudio
-            : view === "workshop"
-              ? DOCS_COPY.shell.viewWorkshop
-              : DOCS_COPY.shell.viewLibrary;
+          : DOCS_COPY.focusReview.title;
 
   const composerPlaceholder =
     view === "home"
       ? DOCS_COPY.shell.homeComposerPlaceholder
       : view === "pending"
         ? DOCS_COPY.shell.pendingComposerPlaceholder
-        : view === "index"
-          ? DOCS_COPY.shell.indexComposerPlaceholder
-          : view === "studio"
-            ? DOCS_COPY.shell.studioComposerPlaceholder
-            : view === "workshop"
-              ? DOCS_COPY.shell.workshopComposerPlaceholder
-              : DOCS_COPY.shell.libraryComposerPlaceholder;
+        : DOCS_COPY.shell.indexComposerPlaceholder;
 
   const renderConversationTurns = () =>
     turns.length > 0 ? (
@@ -1770,6 +1917,7 @@ export function DocsWorkbench({
                   intent={turn.artifactQuery.intent}
                   message={turn.artifactQuery.message}
                   onChanged={onChanged}
+                  onFocusReview={openArtifactFocusReview}
                   onGateApproved={(gateId) =>
                     setAutoAdvanceLocalApprovals((current) =>
                       current.includes(gateId) ? current : [...current, gateId],
@@ -2084,6 +2232,7 @@ export function DocsWorkbench({
             locateId={locatedJump.locateId}
             onChanged={onChanged}
             onRefreshCatalog={knowledgeBase.refresh}
+            onFocusReview={openArtifactFocusReview}
           />
         </section>
       ) : null}
@@ -2188,6 +2337,201 @@ export function DocsWorkbench({
     );
   };
 
+  const renderReviewWorkspaces = () => (
+    <>
+      {view === "studio" ? (
+        <div className="grid gap-4">
+          <StudioWorkspace
+            wsId={wsId}
+            project={project}
+            catalogState={catalogState}
+            selectedRow={focusSelectedRow}
+            parentRequirementId={parentRequirementId}
+            hasSelection={Boolean(focusSelectedRow)}
+            analysisRows={analysisRows}
+            prd={prd}
+            studioMode={studioMode}
+            onSelectStudioMode={setStudioMode}
+            artifactRequest={artifactRequest}
+            showCreate={showCreate}
+            onCloseCreate={() => setShowCreate(false)}
+            createdNotice={createdNotice}
+            onCreated={(createdId) => {
+              setShowCreate(false);
+              setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
+              onChanged();
+              onSelectRequirement(createdId);
+              openStudioForRequirement(createdId);
+            }}
+            onChanged={onChanged}
+            onOpenWorkbench={onOpenWorkbench}
+            onOpenStageDoc={openStageDoc}
+            onOpenKnowledge={openKnowledgeWork}
+            onOpenEvidenceTab={openEvidenceTab}
+            agentPrompt={agentPrompt}
+            analysisSelectionHint={
+              focusSelectedRow ? null : (
+                <div data-studio-choose-requirement className="grid gap-2">
+                  <p className="text-label font-medium text-foreground">
+                    {DOCS_COPY.shell.chooseRequirementTitle}
+                  </p>
+                  <p className="text-caption text-muted-foreground">
+                    {DOCS_COPY.shell.chooseRequirementHint}
+                  </p>
+                  {analysisRows.length > 0 ? (
+                    <ul className="grid gap-1.5 sm:grid-cols-2">
+                      {analysisRows.map((row) => (
+                        <li key={row.id}>
+                          <button
+                            type="button"
+                            data-studio-requirement={row.id}
+                            onClick={() => selectRequirementForStudio(row.id)}
+                            className={cn(
+                              "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label",
+                              "hover:bg-muted/40",
+                              focusRing(),
+                              "motion-reduce:transition-none",
+                            )}
+                          >
+                            <span className="break-words font-medium">
+                              <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                {row.id}
+                              </span>
+                              {row.title}
+                            </span>
+                            <span className="text-caption text-muted-foreground">
+                              {workbenchSliceLabel("docs", row)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              )
+            }
+          />
+          {contextOpen ? (
+            <ContextPanel
+              wsId={wsId}
+              projectId={project.id}
+              work="studio"
+              selectedRow={focusSelectedRow}
+              summary={summary}
+              workshopTotal={workshopDocs.length}
+              workshopUnfinalized={workshopItems.length}
+              pendingKnowledgeCount={pendingKnowledge.length}
+              unresolvedQuestionCount={unresolvedOq.length}
+              catalog={catalog}
+              catalogLoading={catalogLoading}
+              catalogError={knowledgeBase.isError}
+              catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onOpenStageDoc={openStageDoc}
+              onOpenKnowledge={openKnowledgeWork}
+              onAskAgent={askAgentFromEvidence}
+              locateRequest={locateRequest}
+              contextView={contextView}
+              onSelectContextView={setContextView}
+              workshopSnapshot={workshopSnapshot}
+              workshopContextView={workshopContextView}
+              onSelectWorkshopContextView={setWorkshopContextView}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "workshop" ? (
+        <div className="grid gap-4">
+          <section
+            aria-label={DOCS_COPY.workTypes.workshop}
+            data-work-workspace="workshop"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <CatalogContent {...catalogState}>
+              {(readyCatalog) => (
+                <WorkshopZone
+                  wsId={wsId}
+                  project={project}
+                  catalog={readyCatalog}
+                  requirements={requirements}
+                  projectRequirements={projectRequirements}
+                  contracts={contracts}
+                  onRefreshCatalog={knowledgeBase.refresh}
+                  onChanged={onChanged}
+                  onOpenStageDoc={openStageDoc}
+                  initialSession={workshopSnapshot}
+                  entryRequest={workshopEntryRequest}
+                  onWorkspaceStateChange={setWorkshopSnapshot}
+                />
+              )}
+            </CatalogContent>
+          </section>
+          {contextOpen ? (
+            <ContextPanel
+              wsId={wsId}
+              projectId={project.id}
+              work="workshop"
+              selectedRow={focusSelectedRow}
+              summary={summary}
+              workshopTotal={workshopDocs.length}
+              workshopUnfinalized={workshopItems.length}
+              pendingKnowledgeCount={pendingKnowledge.length}
+              unresolvedQuestionCount={unresolvedOq.length}
+              catalog={catalog}
+              catalogLoading={catalogLoading}
+              catalogError={knowledgeBase.isError}
+              catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onOpenStageDoc={openStageDoc}
+              onOpenKnowledge={openKnowledgeWork}
+              onAskAgent={askAgentFromEvidence}
+              locateRequest={locateRequest}
+              contextView={contextView}
+              onSelectContextView={setContextView}
+              workshopSnapshot={workshopSnapshot}
+              workshopContextView={workshopContextView}
+              onSelectWorkshopContextView={setWorkshopContextView}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "library" ? (
+        <LibraryWorkspace
+          wsId={wsId}
+          project={project}
+          catalogState={catalogState}
+          libraryTab={libraryTab}
+          onSelectLibraryTab={selectLibraryTab}
+          returnWork={libraryReturnWork}
+          onReturnToWork={() => {
+            if (libraryReturnWork === "studio") {
+              setView("studio");
+              setActiveCategory(null);
+            } else if (libraryReturnWork === "workshop") {
+              openWorkshopWork();
+            }
+          }}
+          onOpenWorkshop={() =>
+            openWorkshopFromLibrary(stageCategory, focusSelectedRow?.id ?? null)
+          }
+          stageCategory={stageCategory}
+          onSelectStageCategory={selectStageCategory}
+          selectedDocId={selectedDocId}
+          onSelectDocId={setSelectedDocId}
+          knowledgeCategoryKey={knowledgeCategoryKey}
+          onSelectKnowledgeCategoryKey={selectKnowledgeCategoryKey}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onChanged={onChanged}
+          onOpenRequirement={selectRequirementForStudio}
+        />
+      ) : null}
+    </>
+  );
+
   return (
     <div
       data-docs-workbench
@@ -2220,8 +2564,70 @@ export function DocsWorkbench({
           onOpenSplitTrace={openSplitTrace}
         />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <header
+        <main
+          data-focus-review={focusReview ? "true" : undefined}
+          data-focus-review-work={focusReview ? view : undefined}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          {focusReview ? (
+            <header
+              data-focus-review-header
+              className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2.5 sm:px-6"
+            >
+              <div className="grid min-w-0 flex-1 gap-0.5">
+                <p
+                  data-focus-review-title
+                  className="break-words text-label font-semibold text-foreground"
+                >
+                  {DOCS_COPY.focusReview.title}
+                </p>
+                <p className="break-words text-caption text-muted-foreground">
+                  {DOCS_COPY.focusReview.hint}
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label={DOCS_COPY.focusReview.workTabsLabel}
+                className="flex min-w-0 flex-wrap items-center gap-1.5"
+              >
+                {(["studio", "workshop", "library"] as const).map((work) => (
+                  <Button
+                    key={work}
+                    type="button"
+                    size="xs"
+                    variant={view === work ? "brand" : "outline"}
+                    data-focus-review-work={work}
+                    aria-pressed={view === work}
+                    onClick={() => switchReviewWork(work)}
+                  >
+                    {DOCS_COPY.workTypes[work]}
+                  </Button>
+                ))}
+              </div>
+              {view === "studio" || view === "workshop" ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-context-toggle
+                  aria-expanded={contextOpen}
+                  onClick={() => setContextOpen((value) => !value)}
+                >
+                  {DOCS_COPY.shell.contextToggle}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-focus-review-exit
+                onClick={exitFocusReview}
+              >
+                {DOCS_COPY.focusReview.exit}
+              </Button>
+            </header>
+          ) : (
+            <header
             data-shell-toolbar
             className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2.5 sm:px-6"
           >
@@ -2245,29 +2651,24 @@ export function DocsWorkbench({
               size="sm"
               variant="outline"
               data-open-search
-              onClick={() => setSearchOpen(true)}
-            >
+            onClick={() => setSearchOpen(true)}
+          >
               <Search aria-hidden="true" />
               {DOCS_COPY.shell.quickSearch}
             </Button>
-            {view === "studio" || view === "workshop" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                data-context-toggle
-                aria-expanded={contextOpen}
-                onClick={() => setContextOpen((value) => !value)}
-              >
-                {DOCS_COPY.shell.contextToggle}
-              </Button>
-            ) : null}
           </header>
+          )}
 
           <div
             data-main-scroll
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
           >
+            {focusReview ? (
+              <div data-focus-review-content className="mx-auto grid w-full max-w-5xl gap-4">
+                {renderReviewWorkspaces()}
+              </div>
+            ) : (
+            <>
             {locatedArtifact && catalog ? (
               <section
                 data-conversation-locate={locatedArtifact.ref.key}
@@ -2306,8 +2707,49 @@ export function DocsWorkbench({
                   locateId={locatedArtifact.locateId}
                   onChanged={onChanged}
                   onRefreshCatalog={knowledgeBase.refresh}
+                  onFocusReview={openArtifactFocusReview}
                 />
               </section>
+            ) : null}
+
+            {showCreate ? (
+              <section
+                aria-label={DOCS_COPY.shell.supplementAction}
+                data-supplement-view
+                className="mx-auto mb-4 grid w-full max-w-3xl gap-2"
+              >
+                <CatalogContent {...catalogState}>
+                  {(readyCatalog) => (
+                    <SupplementRequirementForm
+                      wsId={wsId}
+                      project={project}
+                      catalog={readyCatalog}
+                      onCancel={() => {
+                        setShowCreate(false);
+                        setCreatedNotice(null);
+                      }}
+                      onCreated={(createdId) => {
+                        setShowCreate(false);
+                        setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
+                        onChanged();
+                        onSelectRequirement(createdId);
+                        setLastSession({ kind: "studio", requirementId: createdId });
+                        setView("home");
+                      }}
+                    />
+                  )}
+                </CatalogContent>
+              </section>
+            ) : null}
+
+            {createdNotice && !showCreate ? (
+              <p
+                data-created-notice
+                role="status"
+                className="mx-auto mb-4 w-full max-w-3xl rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+              >
+                {createdNotice}
+              </p>
             ) : null}
 
             {turns.length > 0 ? (
@@ -2318,198 +2760,12 @@ export function DocsWorkbench({
             {view === "pending" ? renderPending() : null}
             {view === "index" ? renderIndex() : null}
 
-            {view === "studio" ? (
-              <div className="grid gap-4">
-                <StudioWorkspace
-                  wsId={wsId}
-                  project={project}
-                  catalogState={catalogState}
-                  selectedRow={selectedRow}
-                  parentRequirementId={parentRequirementId}
-                  hasSelection={Boolean(selected)}
-                  analysisRows={analysisRows}
-                  prd={prd}
-                  studioMode={studioMode}
-                  onSelectStudioMode={setStudioMode}
-                  artifactRequest={artifactRequest}
-                  showCreate={showCreate}
-                  onCloseCreate={() => setShowCreate(false)}
-                  createdNotice={createdNotice}
-                  onCreated={(createdId) => {
-                    setShowCreate(false);
-                    setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
-                    onChanged();
-                    onSelectRequirement(createdId);
-                    openStudioForRequirement(createdId);
-                  }}
-                  onChanged={onChanged}
-                  onOpenWorkbench={onOpenWorkbench}
-                  onOpenStageDoc={openStageDoc}
-                  onOpenKnowledge={openKnowledgeWork}
-                  onOpenEvidenceTab={openEvidenceTab}
-                  agentPrompt={agentPrompt}
-                  analysisSelectionHint={
-                    selectedRow ? null : (
-                      <div data-studio-choose-requirement className="grid gap-2">
-                        <p className="text-label font-medium text-foreground">
-                          {DOCS_COPY.shell.chooseRequirementTitle}
-                        </p>
-                        <p className="text-caption text-muted-foreground">
-                          {DOCS_COPY.shell.chooseRequirementHint}
-                        </p>
-                        {analysisRows.length > 0 ? (
-                          <ul className="grid gap-1.5 sm:grid-cols-2">
-                            {analysisRows.map((row) => (
-                              <li key={row.id}>
-                                <button
-                                  type="button"
-                                  data-studio-requirement={row.id}
-                                  onClick={() => selectRequirementForStudio(row.id)}
-                                  className={cn(
-                                    "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label",
-                                    "hover:bg-muted/40",
-                                    focusRing(),
-                                    "motion-reduce:transition-none",
-                                  )}
-                                >
-                                  <span className="break-words font-medium">
-                                    <span className="mr-1 font-mono text-caption text-muted-foreground">
-                                      {row.id}
-                                    </span>
-                                    {row.title}
-                                  </span>
-                                  <span className="text-caption text-muted-foreground">
-                                    {workbenchSliceLabel("docs", row)}
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                    )
-                  }
-                />
-                {contextOpen ? (
-                  <ContextPanel
-                    wsId={wsId}
-                    projectId={project.id}
-                    work="studio"
-                    selectedRow={selectedRow}
-                    summary={summary}
-                    workshopTotal={workshopDocs.length}
-                    workshopUnfinalized={workshopItems.length}
-                    pendingKnowledgeCount={pendingKnowledge.length}
-                    unresolvedQuestionCount={unresolvedOq.length}
-                    catalog={catalog}
-                    catalogLoading={catalogLoading}
-                    catalogError={knowledgeBase.isError}
-                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onOpenStageDoc={openStageDoc}
-                    onOpenKnowledge={openKnowledgeWork}
-                    onAskAgent={askAgentFromEvidence}
-                    locateRequest={locateRequest}
-                    contextView={contextView}
-                    onSelectContextView={setContextView}
-                    workshopSnapshot={workshopSnapshot}
-                    workshopContextView={workshopContextView}
-                    onSelectWorkshopContextView={setWorkshopContextView}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {view === "workshop" ? (
-              <div className="grid gap-4">
-                <section
-                  aria-label={DOCS_COPY.workTypes.workshop}
-                  data-work-workspace="workshop"
-                  className="flex min-w-0 flex-col gap-3"
-                >
-                  <CatalogContent {...catalogState}>
-                    {(readyCatalog) => (
-                      <WorkshopZone
-                        wsId={wsId}
-                        project={project}
-                        catalog={readyCatalog}
-                        requirements={requirements}
-                        projectRequirements={projectRequirements}
-                        contracts={contracts}
-                        onRefreshCatalog={knowledgeBase.refresh}
-                        onChanged={onChanged}
-                        onOpenStageDoc={openStageDoc}
-                        initialSession={workshopSnapshot}
-                        entryRequest={workshopEntryRequest}
-                        onWorkspaceStateChange={setWorkshopSnapshot}
-                      />
-                    )}
-                  </CatalogContent>
-                </section>
-                {contextOpen ? (
-                  <ContextPanel
-                    wsId={wsId}
-                    projectId={project.id}
-                    work="workshop"
-                    selectedRow={selectedRow}
-                    summary={summary}
-                    workshopTotal={workshopDocs.length}
-                    workshopUnfinalized={workshopItems.length}
-                    pendingKnowledgeCount={pendingKnowledge.length}
-                    unresolvedQuestionCount={unresolvedOq.length}
-                    catalog={catalog}
-                    catalogLoading={catalogLoading}
-                    catalogError={knowledgeBase.isError}
-                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onOpenStageDoc={openStageDoc}
-                    onOpenKnowledge={openKnowledgeWork}
-                    onAskAgent={askAgentFromEvidence}
-                    locateRequest={locateRequest}
-                    contextView={contextView}
-                    onSelectContextView={setContextView}
-                    workshopSnapshot={workshopSnapshot}
-                    workshopContextView={workshopContextView}
-                    onSelectWorkshopContextView={setWorkshopContextView}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {view === "library" ? (
-              <LibraryWorkspace
-                wsId={wsId}
-                project={project}
-                catalogState={catalogState}
-                libraryTab={libraryTab}
-                onSelectLibraryTab={selectLibraryTab}
-                returnWork={libraryReturnWork}
-                onReturnToWork={() => {
-                  if (libraryReturnWork === "studio") {
-                    setView("studio");
-                    setActiveCategory(null);
-                  } else if (libraryReturnWork === "workshop") {
-                    openWorkshopWork();
-                  }
-                }}
-                onOpenWorkshop={() =>
-                  openWorkshopFromLibrary(stageCategory, selectedRow?.id ?? null)
-                }
-                stageCategory={stageCategory}
-                onSelectStageCategory={selectStageCategory}
-                selectedDocId={selectedDocId}
-                onSelectDocId={setSelectedDocId}
-                knowledgeCategoryKey={knowledgeCategoryKey}
-                onSelectKnowledgeCategoryKey={selectKnowledgeCategoryKey}
-                onRefreshCatalog={knowledgeBase.refresh}
-                onChanged={onChanged}
-                onOpenRequirement={selectRequirementForStudio}
-              />
-            ) : null}
+            </>
+            )}
           </div>
 
+          {!focusReview ? (
+            <>
           {renderAutoAdvanceBar()}
 
           <form
@@ -2657,6 +2913,8 @@ export function DocsWorkbench({
               </div>
             </div>
           </form>
+            </>
+          ) : null}
         </main>
       </div>
       <GlobalSearchDialog
