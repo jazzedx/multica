@@ -41,8 +41,8 @@ func TestExtractDraftsAnswersFromMaterialAndForcesSource(t *testing.T) {
 
 	var out draftsAvailableReply
 	callDrafts(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(_ http.ResponseWriter, _ *http.Request, workspaceID string, _ pgtype.UUID) bool {
 			guardCalled = true
 			return workspaceID == testWorkspaceID
@@ -104,8 +104,8 @@ func TestExtractDraftsShortCircuitsWhenTheModelIsUnconfigured(t *testing.T) {
 
 	var out unavailableReply
 	callDrafts(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(w http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 			guardCalled = true
 			return true
@@ -131,7 +131,7 @@ func TestExtractDraftsRefusesANonMember(t *testing.T) {
 	store.fakeStore.member = nil
 	model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
 
-	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusForbidden)
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusForbidden)
 	if model.calls != 0 {
 		t.Fatalf("model calls = %d, want none for a non-member", model.calls)
 	}
@@ -142,8 +142,8 @@ func TestExtractDraftsStopsWhenGuardDenies(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
 
 	callDrafts(t, Endpoint{
-		Store: store,
-		Model: model,
+		Store:  store,
+		Runner: model,
 		ProjectGuard: func(w http.ResponseWriter, _ *http.Request, _ string, _ pgtype.UUID) bool {
 			w.WriteHeader(http.StatusNotFound)
 			return false
@@ -159,7 +159,7 @@ func TestExtractDraftsReportsMissingProjectAndMaterial(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		store.fakeStore.project = nil
 		model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
-		callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusNotFound)
+		callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusNotFound)
 		if model.calls != 0 {
 			t.Fatalf("model calls = %d, want none for a missing project", model.calls)
 		}
@@ -167,7 +167,7 @@ func TestExtractDraftsReportsMissingProjectAndMaterial(t *testing.T) {
 	t.Run("missing material", func(t *testing.T) {
 		store := projectWorkbenchStore(t)
 		model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
-		callDrafts(t, Endpoint{Store: store, Model: model}, map[string]string{
+		callDrafts(t, Endpoint{Store: store, Runner: model}, map[string]string{
 			"projectId":  testProjectID,
 			"materialId": "MAT-999",
 		}).Want(http.StatusNotFound)
@@ -190,7 +190,7 @@ func TestExtractDraftsRejectsBadRequests(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := projectWorkbenchStore(t)
 			model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
-			callDrafts(t, Endpoint{Store: store, Model: model}, tc.body).Want(http.StatusBadRequest)
+			callDrafts(t, Endpoint{Store: store, Runner: model}, tc.body).Want(http.StatusBadRequest)
 			if model.calls != 0 {
 				t.Fatalf("model calls = %d, want none for a rejected request", model.calls)
 			}
@@ -204,7 +204,7 @@ func TestExtractDraftsReturnsEmptyWithoutModelCallWhenMaterialHasNoText(t *testi
 	model := &fakeModel{enabled: true, raw: `{"entries":[{"category":"business_rule","title":"x","content":"y"}]}`}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 	if !out.Available || len(out.Entries) != 0 {
 		t.Fatalf("response = %+v, want available with no drafts", out)
 	}
@@ -218,7 +218,7 @@ func TestExtractDraftsAcceptsAnEmptyEntryList(t *testing.T) {
 	model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 	if !out.Available || out.Entries == nil || len(out.Entries) != 0 {
 		t.Fatalf("response = %+v, want available with an empty entries array", out)
 	}
@@ -239,7 +239,7 @@ func TestExtractDraftsReportsUnusableModelOutput(t *testing.T) {
 			store := projectWorkbenchStore(t)
 			model := &fakeModel{enabled: true, raw: tc.raw}
 			var out unavailableReply
-			callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+			callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 			if out.Available || out.Reason != reasonBadModelOutput {
 				t.Fatalf("response = %+v, want %q", out, reasonBadModelOutput)
 			}
@@ -251,7 +251,7 @@ func TestExtractDraftsReportsUpstreamFailure(t *testing.T) {
 	store := projectWorkbenchStore(t)
 	model := &fakeModel{enabled: true, err: errors.New("upstream down")}
 	var out unavailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 	if out.Available || out.Reason != reasonUpstreamFailed {
 		t.Fatalf("response = %+v, want %q", out, reasonUpstreamFailed)
 	}
@@ -287,7 +287,7 @@ func TestExtractDraftsMergesRequestedMaterialsAndValidatesSources(t *testing.T) 
 	}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callDrafts(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId":   testProjectID,
 		"materialIds": []string{"MAT-002", "mat-001", "MAT-002"},
 	}).Want(http.StatusOK).JSON(&out)
@@ -363,7 +363,7 @@ func TestExtractDraftsRejectsInvalidMaterialScopes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := projectWorkbenchStore(t)
 			model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
-			callDrafts(t, Endpoint{Store: store, Model: model}, tc.body).Want(tc.status)
+			callDrafts(t, Endpoint{Store: store, Runner: model}, tc.body).Want(tc.status)
 			if model.calls != 0 {
 				t.Fatalf("model calls = %d, want none for a rejected material scope", model.calls)
 			}
@@ -379,7 +379,7 @@ func TestExtractDraftsReturnsEmptyWhenAllSelectedMaterialsHaveNoText(t *testing.
 	model := &fakeModel{enabled: true, raw: `{"entries":[{"category":"business_rule","title":"x","content":"y"}]}`}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callDrafts(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId":   testProjectID,
 		"materialIds": []string{"MAT-001", "MAT-004"},
 	}).Want(http.StatusOK).JSON(&out)
@@ -401,7 +401,7 @@ func TestExtractDraftsSkipsEmptyMaterialsWhenOtherSelectedMaterialsHaveText(t *t
 	}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callDrafts(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId":   testProjectID,
 		"materialIds": []string{"MAT-001", "MAT-005"},
 	}).Want(http.StatusOK).JSON(&out)
@@ -427,7 +427,7 @@ func TestExtractDraftsValidatesConflictMarkers(t *testing.T) {
 	}
 
 	var out draftsAvailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
+	callDrafts(t, Endpoint{Store: store, Runner: model}, draftQuestion()).Want(http.StatusOK).JSON(&out)
 	if !out.Available || len(out.Entries) != 2 {
 		t.Fatalf("response = %+v, want two drafts", out)
 	}
@@ -449,7 +449,7 @@ func TestExtractDraftsRefusesANonMemberForMaterialScope(t *testing.T) {
 	store.fakeStore.member = nil
 	model := &fakeModel{enabled: true, raw: `{"entries":[]}`}
 
-	callDrafts(t, Endpoint{Store: store, Model: model}, map[string]any{
+	callDrafts(t, Endpoint{Store: store, Runner: model}, map[string]any{
 		"projectId":   testProjectID,
 		"materialIds": []string{"MAT-001"},
 	}).Want(http.StatusForbidden)
@@ -463,7 +463,7 @@ func TestExtractDraftsReportModelTimeoutAsStructuredUnavailable(t *testing.T) {
 	model := &fakeModel{enabled: true, block: true}
 
 	var out unavailableReply
-	callDrafts(t, Endpoint{Store: store, Model: model, Timeout: 20 * time.Millisecond}, draftQuestion()).
+	callDrafts(t, Endpoint{Store: store, Runner: model, Timeout: 20 * time.Millisecond}, draftQuestion()).
 		Want(http.StatusOK).
 		JSON(&out)
 

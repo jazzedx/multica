@@ -73,12 +73,14 @@ export function usePanelScrollRef() {
 }
 
 /**
- * Whether `PanelBody` masks its scroll edges. Some Android Chromium/WebView
- * builds paint the mask's opaque stop as a solid black layer inside the
- * compact nav sheet, covering its rows, so the sheet turns the fade off on
- * touch screens, where scrolling already shows the overflow.
+ * Whether `PanelBody` masks its scroll edges. Some Chromium/WebView builds
+ * composite the mask's opaque stop as a solid black layer over the panel
+ * rows — also on hover in the desktop Work panel, where a row's highlight
+ * repaints inside the mask (MULT-165, MULT-171). The fade is therefore opt-in
+ * and off by default; the floating overlays (the compact nav sheet and the
+ * space panel preview) keep it off explicitly as well.
  */
-export const PanelScrollFadeContext = createContext(true);
+export const PanelScrollFadeContext = createContext(false);
 
 export function PanelBody({
   children,

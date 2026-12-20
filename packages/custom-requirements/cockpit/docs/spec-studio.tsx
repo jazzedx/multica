@@ -20,6 +20,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
+import { useAssistantAgent } from "../assistant-picker";
 import { askDocsAssistant } from "./api";
 import { DOCS_COPY } from "./copy";
 import { buildStageDocContent, type DocsCatalog } from "./model";
@@ -59,6 +60,7 @@ export interface SpecStudioProps {
   project: Project;
   catalog: DocsCatalog;
   selectedRequirementId?: string | null;
+  parentRequirementId?: string | null;
   onRefreshCatalog: () => void;
   onChanged: () => void;
 }
@@ -150,11 +152,17 @@ export function SpecStudio({
   project,
   catalog,
   selectedRequirementId = null,
+  parentRequirementId = null,
   onRefreshCatalog,
   onChanged,
 }: SpecStudioProps) {
   const createDoc = useCreateDoc();
   const updateDoc = useUpdateDoc();
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: selectedRequirementId ?? project.id,
+    kind: "docs_copilot",
+  });
   const assets = useMemo(() => studioAssets(catalog), [catalog]);
   const decisionDocs = useMemo(() => studioDecisionDocs(catalog), [catalog]);
 
@@ -323,6 +331,9 @@ export function SpecStudio({
       title,
       project: catalog.projectName || project.title,
       relatedRequirements: related,
+      ...(parentRequirementId && selectedRequirementId
+        ? { parentRequirement: parentRequirementId, splitItem: selectedRequirementId }
+        : {}),
       category,
       versionNote: "v1",
       sourceKnowledgeIds: mountedIds,
@@ -650,6 +661,7 @@ export function SpecStudio({
         projectId: project.id,
         message: text,
         contextRefs: mountedIds,
+        agentId: assistant.agentId ?? undefined,
       });
       if (!reply.available) {
         pushMessage("assistant", DOCS_COPY.studio.copilotAssistantUnavailable(reply.reason));
@@ -1397,6 +1409,7 @@ export function SpecStudio({
           }}
           className="grid gap-2"
         >
+          {assistant.picker}
           <Textarea
             aria-label={DOCS_COPY.studio.copilotInputLabel}
             value={copilotInput}

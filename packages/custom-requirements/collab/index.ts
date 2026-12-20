@@ -207,7 +207,7 @@ export type { WorkbenchPorts } from "./workbench-effects";
 
 // MULT-144: the stage strip on top and Mika's chat underneath.
 export { MikaWorkbench, StageStrip } from "./mika-workbench";
-export type { MikaChatModelView, MikaHandoffModel, MikaWorkbenchProps } from "./mika-workbench";
+export type { MikaChatModelView, MikaHandoffModel, MikaReviewModel, MikaStageProductModel, MikaWorkbenchProps } from "./mika-workbench";
 export {
   ANALYSIS_FENCE_LANGUAGE,
   analysisFingerprint,
@@ -253,3 +253,104 @@ export type {
 } from "./handoff";
 export { useMikaChat } from "./use-mika-chat";
 export type { MikaAgentRef, MikaChatContext, MikaChatModel } from "./use-mika-chat";
+export {
+  STAGE_VIEW_DEFS,
+  returnTargetStages,
+  returnTargetStepId,
+  stageHandlerOf,
+  stageViewStates,
+  viewOfStep,
+  viewStepIds,
+} from "./stage-view";
+export type {
+  StageBadgeStatus,
+  StageHandlerKind,
+  StageHandlerView,
+  StageStepMap,
+  StageViewDef,
+  StageViewId,
+  StageViewInput,
+  StageViewState,
+} from "./stage-view";
+export {
+  buildStageProducts,
+  groupProductsByTask,
+  kindOfAttachment,
+  productCommentText,
+  productsOfStage,
+  pullRequestStateLabel,
+  stageTaskLabel,
+} from "./stage-products";
+export type {
+  BuildStageProductsInput,
+  ProductArtifactInput,
+  ProductAttachmentInput,
+  ProductCommentInput,
+  ProductKind,
+  ProductPullRequestInput,
+  ProductSource,
+  StageProduct,
+  StageTask,
+} from "./stage-products";
+
+// MULT-148: explicit workflow status → fixed seven-stage workbench mapping
+// and stage artifact aggregation.
+export {
+  CHANNEL_WORKFLOWS,
+  GATE_CHECKLISTS,
+  LIFECYCLE_STATUS_KEYS,
+  LIGHTWEIGHT_CHANNEL_WORKFLOW,
+  LIGHTWEIGHT_CHANNEL_WORKFLOW_NAME,
+  STANDARD_CHANNEL_WORKFLOW,
+  STANDARD_CHANNEL_WORKFLOW_NAME,
+  WORKBENCH_STAGES,
+  WORKBENCH_STAGE_BY_STATUS_KEY,
+  isLifecycleStatusKey,
+  mapChannelWorkflows,
+  mapWorkflowToStages,
+  parseInstructionChecklist,
+  returnTargetStatusKey,
+  returnTargetsBefore,
+  stageMappingRows,
+  stageOfStatusKey,
+  workbenchStageDef,
+} from "../workflow-stages";
+export type {
+  ChannelWorkflowConfig,
+  GateChecklistDef,
+  NormalizedHandlerKind,
+  StageGateView,
+  StageMapOptions,
+  StageMappingRow,
+  StageReturnTarget,
+  StageStepView,
+  StageView,
+  WorkbenchStageDef,
+  WorkbenchStageId,
+  WorkflowChannel,
+  WorkflowLike,
+  WorkflowStageMap,
+  WorkflowStepLike,
+} from "../workflow-stages";
+export {
+  STAGE_BY_DOC_CATEGORY,
+  aggregateStageArtifacts,
+  artifactsOfStage,
+  classifyComment,
+  parseStageDocHeader,
+} from "../stage-artifacts";
+export type {
+  ArtifactKind,
+  CommentClassification,
+  StageArtifact,
+  StageArtifactGroup,
+  StageArtifactInput,
+  StageArtifactSummary,
+  StageAttachmentInput,
+  StageCommentInput,
+  StageDocHeader,
+  StageDocInput,
+  StagePullRequestInput,
+  StageReturnInput,
+  StageSubIssueInput,
+} from "../stage-artifacts";

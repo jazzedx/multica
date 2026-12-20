@@ -6,10 +6,12 @@ import {
   analysisDecisionComment,
   analysisSessionComment,
   analysisSessionTurns,
+  analysisSplitComment,
   buildAnalysisPackage,
   buildG2Draft,
   g2PrecheckProblems,
   hasAnalysisSession,
+  hasAnalysisSplitConfirmation,
   parseAnalysisAssistantReply,
   parseAnalysisDecision,
 } from "./analysis-model";
@@ -261,6 +263,74 @@ describe("analysis package assembly", () => {
 });
 
 describe("analysis session comments and assistant reply parsing", () => {
+  it("parses assistant split suggestions and server split problems", () => {
+    const parsed = parseAnalysisAssistantReply({
+      available: true,
+      reply: "建议拆成两个 L1。",
+      splitSuggestions: [
+        {
+          title: "按审批状态筛选并导出订单",
+          level: "L1",
+          scope: "按状态筛选导出",
+          independentAcceptance: true,
+          independentDelivery: true,
+          affectedQualityAttributes: ["性能效率"],
+          sources: ["MAT-001", "BR-001"],
+          investNote: "可独立验收、可独立交付",
+        },
+        {
+          title: "导出结果分页下载",
+          level: "L1",
+          scope: "分页下载导出文件",
+          independentAcceptance: true,
+          independentDelivery: true,
+          affectedQualityAttributes: ["易用性"],
+          sources: ["BR-002"],
+        },
+      ],
+      splitProblems: ["拆分建议：L1「旧建议」缺少可追溯来源"],
+    });
+    expect(parsed.available).toBe(true);
+    if (!parsed.available) return;
+    expect(parsed.suggestions.splitSuggestions?.map((entry) => entry.title)).toEqual([
+      "按审批状态筛选并导出订单",
+      "导出结果分页下载",
+    ]);
+    expect(parsed.suggestions.splitSuggestions?.[0]?.sources).toEqual(["MAT-001", "BR-001"]);
+    expect(parsed.suggestions.splitSuggestions?.[0]?.investNote).toBe("可独立验收、可独立交付");
+    expect(parsed.suggestions.splitProblems).toEqual([
+      "拆分建议：L1「旧建议」缺少可追溯来源",
+    ]);
+  });
+
+  it("writes and detects the confirmed split package marker", () => {
+    const comment = analysisSplitComment("REQ-0241", {
+      scope: ["列表导出"],
+      exclusions: ["导入"],
+      children: [
+        {
+          title: "按审批状态筛选并导出订单",
+          scope: "按状态筛选导出",
+          exclusions: [],
+          affectedQualityAttributes: ["性能效率"],
+          sources: ["MAT-001", "BR-001"],
+          independentAcceptance: true,
+          independentDelivery: true,
+        },
+      ],
+    });
+    expect(comment).toContain("<!-- analysis:split requirement=REQ-0241 confirmed=true -->");
+    expect(comment).toContain("INVEST 检查结果：通过");
+    expect(comment).toContain("NFR 六项：功能性、性能效率、兼容性、易用性、可靠性、信息安全性");
+    expect(comment).toContain("受影响质量属性：性能效率");
+    expect(comment).toContain("按审批状态筛选并导出订单");
+    expect(comment).toContain("来源：MAT-001、BR-001");
+    const comments = [{ content: comment, created_at: "2026-12-19T00:00:00Z" }];
+    expect(hasAnalysisSplitConfirmation(comments, "REQ-0241")).toBe(true);
+    expect(hasAnalysisSplitConfirmation(comments, "REQ-9999")).toBe(false);
+    expect(hasAnalysisSplitConfirmation([{ content: "普通评论", created_at: "2026-12-19T00:00:00Z" }], "REQ-0241")).toBe(false);
+  });
+
   it("writes and reads session markers and turns", () => {
     const init = analysisSessionComment("REQ-0241");
     expect(init).toContain("<!-- analysis:session requirement=REQ-0241 -->");

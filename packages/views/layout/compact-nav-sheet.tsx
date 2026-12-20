@@ -34,9 +34,14 @@ export function CompactNavSheet() {
     setOpenMobile(false);
   }, [pathname, setOpenMobile]);
 
+  // A sheet left open in the compact layout must not pop back when the
+  // viewport returns below `md`.
+  useEffect(() => {
+    if (!isCompact && openMobile) setOpenMobile(false);
+  }, [isCompact, openMobile, setOpenMobile]);
+
   if (!isCompact) return null;
   const hasPanel = !!shell?.hasPanel;
-  const coarsePointer = window.matchMedia("(pointer: coarse)").matches;
 
   return (
     <Sheet open={openMobile} onOpenChange={setOpenMobile}>
@@ -55,7 +60,7 @@ export function CompactNavSheet() {
         <AppRail />
         {hasPanel && (
           <div className="my-2 mr-2 flex w-[260px] min-w-0 flex-col overflow-hidden rounded-xl bg-page-canvas shadow-[var(--surface-shadow)] ring-1 ring-surface-border">
-            <PanelScrollFadeContext.Provider value={!coarsePointer}>
+            <PanelScrollFadeContext.Provider value={false}>
               <SpacePanelContent space={shell?.space ?? null} />
             </PanelScrollFadeContext.Provider>
           </div>

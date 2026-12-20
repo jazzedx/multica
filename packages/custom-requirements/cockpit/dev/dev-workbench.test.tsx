@@ -70,6 +70,12 @@ vi.mock("../research/use-knowledge-base", () => ({
   }),
 }));
 
+vi.mock("../p3", () => ({
+  GatePrecheckPanel: ({ gateId }: { gateId: string }) => (
+    <div data-testid="gate-precheck-panel" data-gate={gateId} />
+  ),
+}));
+
 vi.mock("../../collab", () => ({
   RequirementWorkbench: ({ issueId }: { issueId: string }) => (
     <div data-testid="legacy-collab" data-issue={issueId} />
@@ -196,6 +202,18 @@ describe("DevWorkbench collaboration workbench migration", () => {
       screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }).getAttribute("aria-selected"),
     ).toBe("true");
     expect(screen.getByRole("form", { name: DEV_COPY.directInputTitle })).toBeTruthy();
+  });
+
+  it("shows one gate badge and compresses empty delivery sections into single lines", () => {
+    renderWorkbench();
+    fireEvent.click(screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }));
+    const detail = screen.getByLabelText(DEV_COPY.selectedTitle);
+    expect(within(detail).getByText("当前门禁：G6 粒度确认")).toBeTruthy();
+    expect(within(detail).queryByText(/下一门禁/)).toBeNull();
+    expect(within(detail).getByText("已通过：无")).toBeTruthy();
+    expect(within(detail).getByText("尚未关联蓝图合同。")).toBeTruthy();
+    expect(within(detail).queryByText(DEV_COPY.blueprintHint)).toBeNull();
+    expect(within(detail).queryByText(DEV_COPY.devLoopHint)).toBeNull();
   });
 });
 

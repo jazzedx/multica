@@ -128,6 +128,17 @@ var propertySeeds = []propertySeed{
 		Icon:        "milestone",
 	},
 	{
+		Name:        RequirementLevelPropertyName,
+		Type:        "select",
+		Description: "L0 包需求拆 L1 Feature/Story，L1 拆 L2 Task（L2 非需求）",
+		Icon:        "layers",
+		Options: []propertyOption{
+			{ID: OptionLevelEpic, Name: requirementLevelLabels[LevelEpic], Color: requirementLabelColor},
+			{ID: OptionLevelFeatureStory, Name: requirementLevelLabels[LevelFeatureStory], Color: "#0ea5e9"},
+			{ID: OptionLevelTask, Name: requirementLevelLabels[LevelTask], Color: "#6b7280"},
+		},
+	},
+	{
 		Name:        RequirementTypePropertyName,
 		Type:        "select",
 		Description: "标准需求走完整调研/分析/研发流程；轻量需求从起始阶段直接进入研发",
