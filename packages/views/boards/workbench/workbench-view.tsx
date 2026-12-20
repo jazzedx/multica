@@ -61,7 +61,13 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
     setPage(1);
     navigation.replace(paths.boards() + workbenchSearch({ ...filters, ...next }));
   }
+  // Clearing the filters keeps the tab the viewer is on; only the empty
+  // state's "view all open tasks" moves them to the whole workspace.
   function clearFilters() {
+    setSearch("");
+    setFilters({ owner: "all", projectId: undefined });
+  }
+  function showAllOpen() {
     setSearch("");
     setFilters({ owner: "all", projectId: undefined, scope: "all" });
   }
@@ -302,7 +308,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               {hasFilters ? t(($) => $.workbench.no_matches) : t(($) => $.workbench.empty[scope])}
             </p>
             {scope !== "all" || hasFilters ? (
-              <Button variant="outline" size="sm" onClick={clearFilters}>
+              <Button variant="outline" size="sm" onClick={showAllOpen}>
                 {t(($) => $.workbench.all_open)}
               </Button>
             ) : null}
