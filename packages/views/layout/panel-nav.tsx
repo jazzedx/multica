@@ -8,6 +8,7 @@ import { UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 import { useScrollFade } from "@multica/ui/hooks/use-scroll-fade";
 import { AppLink } from "../navigation";
+import { useCompactNavDismiss } from "./compact-nav-dismiss";
 
 /**
  * Building blocks of the space panels. Rows share the Settings navigation
@@ -366,13 +367,14 @@ export function PanelLink({
   menu,
   className,
 }: PanelLinkProps) {
+  const handleClick = useCompactNavDismiss(onNavigate);
   return (
     <li>
       <AppLink
         href={href}
         newTabTitle={label}
         aria-current={active ? "page" : undefined}
-        onClick={onNavigate}
+        onClick={handleClick}
         onContextMenu={onContextMenu}
         {...panelRowAnchor(active)}
         className={cn(
