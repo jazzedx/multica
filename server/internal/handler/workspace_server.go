@@ -38,7 +38,14 @@ type serverListEntry struct {
 }
 
 const (
-	serverSampleTTL       = 30 * time.Second
+	// serverSamplerInterval is how often the background sampler refreshes a
+	// server. A stored sample stays servable for longer than that, so pages
+	// read the sampler's work instead of connecting to the host themselves.
+	serverSamplerInterval = 60 * time.Second
+	serverSampleTTL       = serverSamplerInterval + 30*time.Second
+	// serverSamplerBatch bounds how many servers one sampler tick claims; it
+	// leaves most of serverSlots to interactive operations.
+	serverSamplerBatch    = 16
 	maxListedSampleBytes  = 32 << 10
 	maxListedSamplesBytes = 2 << 20
 )
@@ -634,7 +641,7 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 		result.Status = "stale"
 		result.Reason = why
 	}
-	tag, e := h.DB.Exec(ctx, `UPDATE workspace_server SET sample=$3,next_sample_at=now()+interval '60 seconds' WHERE workspace_id=$1 AND id=$2 AND updated_at=$4 AND (sample IS NULL OR (sample->>'sampled_at')::timestamptz <= $5)`, s.Workspace, s.ID, result, s.UpdatedAt, result.SampledAt)
+	tag, e := h.DB.Exec(ctx, `UPDATE workspace_server SET sample=$3,next_sample_at=now()+make_interval(secs => $6) WHERE workspace_id=$1 AND id=$2 AND updated_at=$4 AND (sample IS NULL OR (sample->>'sampled_at')::timestamptz <= $5)`, s.Workspace, s.ID, result, s.UpdatedAt, result.SampledAt, serverSamplerInterval.Seconds())
 	if e != nil {
 		return result, e
 	}
@@ -693,7 +700,7 @@ func (h *Handler) RunWorkspaceServerSampler(ctx context.Context) {
 	}
 }
 func (h *Handler) refreshDueServers(ctx context.Context) error {
-	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT 4 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+interval '60 seconds' FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id,s.relay_fallback_ids`)
+	rows, e := h.DB.Query(ctx, `WITH due AS (SELECT workspace_id,id FROM workspace_server WHERE next_sample_at<=now() ORDER BY next_sample_at LIMIT $1 FOR UPDATE SKIP LOCKED) UPDATE workspace_server s SET next_sample_at=now()+make_interval(secs => $2) FROM due WHERE s.workspace_id=due.workspace_id AND s.id=due.id RETURNING s.workspace_id::text,s.id::text,s.target,s.credential,s.updated_at,s.sample,s.relay_id,s.relay_fallback_ids`, serverSamplerBatch, serverSamplerInterval.Seconds())
 	if e != nil {
 		return e
 	}

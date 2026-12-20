@@ -26,6 +26,9 @@ func TestWorkspaceServerListedSampleBoundaries(t *testing.T) {
 		{"available", 0, true}, {"partial", time.Second, true}, {"stale", serverSampleTTL - time.Nanosecond, true},
 		{"unavailable", time.Second, true}, {"available", serverSampleTTL, false}, {"available", -time.Second, false},
 		{"incompatible", time.Second, false},
+		// The sampler refreshes a server once per interval; the sample it wrote
+		// last must still be served until the next one is due, plus margin.
+		{"available", serverSamplerInterval + 10*time.Second, true},
 	} {
 		raw, err := json.Marshal(serverconn.Sample{Status: tc.status, SampledAt: now.Add(-tc.age)})
 		if err != nil {
@@ -69,7 +72,7 @@ func TestWorkspaceServerListFreshSamples(t *testing.T) {
 	now := time.Now().UTC()
 	cached := map[string]any{"sampled_at": now, "status": "available", "cpu_percent": 98, "extra": hidden}
 	add(testWorkspaceID, "A", cached)
-	add(testWorkspaceID, "B", serverconn.Sample{Status: "available", SampledAt: now.Add(-time.Minute)})
+	add(testWorkspaceID, "B", serverconn.Sample{Status: "available", SampledAt: now.Add(-serverSampleTTL - time.Second)})
 	add(testWorkspaceID, "C", map[string]any{"status": "available", "sampled_at": false})
 	add(testWorkspaceID, "D", nil)
 	add(testWorkspaceID, "E", map[string]any{"status": "available", "sampled_at": now, "reason": strings.Repeat("x", maxListedSampleBytes)})

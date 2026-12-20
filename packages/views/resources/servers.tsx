@@ -7,8 +7,8 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { useCurrentMember } from "@multica/core/permissions";
 import {
   sampleOptions,
+  serverListOptions,
   serverOptions,
-  useServers,
   useServerSample,
   type ResourcePort,
   type ResourceService,
@@ -138,16 +138,33 @@ export function ServersPage() {
   const t = useResourceText();
   const { role } = useCurrentMember(ws);
   const manage = role === "admin" || role === "owner";
-  const list = useServers(ws);
+  // The list carries each server's stored sample, kept fresh by the backend
+  // sampler, so only servers without one need a sample request of their own.
+  const list = useQuery({ ...serverListOptions(ws, true), refetchInterval: 60_000 });
   const servers = list.data ?? [];
-  const queries = useQueries({
-    queries: servers.map((s) => sampleOptions(ws, s.id)),
+  const missing = servers.filter((s) => !s.sample);
+  const fetched = useQueries({
+    queries: missing.map((s) => ({
+      ...sampleOptions(ws, s.id),
+      // The list never carries some samples (too large, or past the
+      // response budget), so keep polling a row that already has one; the
+      // server answers from its stored sample. A row whose sample failed is
+      // read again only when it remounts or the user retries.
+      refetchInterval: (query: { state: { data?: unknown } }) =>
+        query.state.data ? 60_000 : (false as const),
+    })),
   });
-  const samples = queries.flatMap((q) =>
-    q.data &&
-    (q.data.status === "available" || q.data.status === "partial") &&
-    q.data.capabilities?.system !== false
-      ? [q.data]
+  const fetchedById = new Map(missing.map((s, i) => [s.id, fetched[i]!]));
+  const rows = servers.map((s) => ({
+    server: s,
+    sample: s.sample ?? fetchedById.get(s.id)?.data,
+    query: fetchedById.get(s.id),
+  }));
+  const samples = rows.flatMap(({ sample }) =>
+    sample &&
+    (sample.status === "available" || sample.status === "partial") &&
+    sample.capabilities?.system !== false
+      ? [sample]
       : [],
   );
   const cpu = mean(samples.map((s) => s.cpu_percent));
@@ -226,8 +243,7 @@ export function ServersPage() {
           </div>
           <Section title={t("hosts")}>
             <div className={cn(panel, "divide-y overflow-hidden")}>
-              {servers.map((s, i) => {
-                const q = queries[i]!;
+              {rows.map(({ server: s, sample, query: q }) => {
                 return (
                   <div key={s.id}>
                     <AppLink className={rowClass} href={paths.serverDetail(s.id)}>
@@ -241,18 +257,18 @@ export function ServersPage() {
                           {manage && <> · <RelayRouteName wsId={ws} relayId={s.relay_id} /></>}
                         </span>
                       </div>
-                      {q.data && (
+                      {sample && (
                         <div className="text-right">
-                          <SampleStatus sample={q.data} />
+                          <SampleStatus sample={sample} />
                           <div className="text-caption text-muted-foreground">
-                            <Timestamp value={q.data.sampled_at} />
+                            <Timestamp value={sample.sampled_at} />
                           </div>
                         </div>
                       )}
-                      {q.isPending && <small>{t("loading")}</small>}
+                      {q?.isPending && <small>{t("loading")}</small>}
                       <ChevronRight className="size-4" />
                     </AppLink>
-                    {q.error && <QueryState error={q.error} retry={q.refetch} />}
+                    {q?.error && <QueryState error={q.error} retry={q.refetch} />}
                   </div>
                 );
               })}

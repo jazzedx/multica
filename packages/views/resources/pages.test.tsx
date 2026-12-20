@@ -28,6 +28,7 @@ vi.mock("@multica/core/paths", () => ({
     repositories: () => "/acme/repositories",
     repositoryDetail: () => "/acme/repositories/repo",
     servers: () => "/acme/servers",
+    serverDetail: (id: string) => `/acme/servers/${id}`,
   }),
 }));
 vi.mock("../layout/page-header", () => ({
@@ -236,6 +237,82 @@ describe("workspace resource details", () => {
     expect(screen.getByText("No listening ports found.")).toBeInTheDocument();
     expect(screen.queryByText("Retained")).not.toBeInTheDocument();
     expect(screen.queryByText("No services found.")).not.toBeInTheDocument();
+  });
+});
+describe("server inventory", () => {
+  it("reads stored samples from the list and requests only the servers without one", async () => {
+    const now = new Date().toISOString();
+    vi.mocked(api.request).mockClear();
+    const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
+      if (path.includes("/servers?")) {
+        expect(path).toContain("include_samples=true");
+        return [
+          {
+            id: "a",
+            name: "Alpha",
+            protocol: "ssh",
+            host: "alpha",
+            port: 22,
+            sample: { status: "available", sampled_at: now, cpu_percent: 20 },
+          },
+          { id: "b", name: "Beta", protocol: "ssh", host: "beta", port: 22 },
+        ];
+      }
+      if (path.endsWith("/b/sample")) {
+        return { status: "available", sampled_at: now, cpu_percent: 40 };
+      }
+      throw new Error(`unexpected ${path}`);
+    });
+    renderWithI18n(
+      <Page url="/acme/servers">
+        <ServersPage />
+      </Page>,
+    );
+    expect(await screen.findByText("30%")).toBeInTheDocument();
+    const samplePaths = request.mock.calls
+      .map(([path]) => path)
+      .filter((path) => path.endsWith("/sample"));
+    expect(samplePaths).toEqual(["/api/workspaces/ws/servers/b/sample"]);
+  });
+});
+describe("server inventory polling", () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  it("keeps refreshing a sample the list cannot carry, but not one that failed", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const now = new Date().toISOString();
+    let cpu = 40;
+    vi.mocked(api.request).mockClear();
+    const request = vi.spyOn(api, "request").mockImplementation(async (path) => {
+      if (path.includes("/servers?")) {
+        return [
+          { id: "b", name: "Beta", protocol: "ssh", host: "beta", port: 22 },
+          { id: "c", name: "Gamma", protocol: "ssh", host: "gamma", port: 22 },
+        ];
+      }
+      if (path.endsWith("/b/sample")) {
+        return { status: "available", sampled_at: now, cpu_percent: cpu };
+      }
+      if (path.endsWith("/c/sample")) throw new Error("unavailable");
+      throw new Error(`unexpected ${path}`);
+    });
+    const sampleCalls = (id: string) =>
+      request.mock.calls.filter(([path]) => path.endsWith(`/${id}/sample`)).length;
+    renderWithI18n(
+      <Page url="/acme/servers">
+        <ServersPage />
+      </Page>,
+    );
+    expect(await screen.findByText("40%")).toBeInTheDocument();
+    expect(sampleCalls("b")).toBe(1);
+    expect(sampleCalls("c")).toBe(1);
+
+    cpu = 70;
+    await vi.advanceTimersByTimeAsync(60_000);
+    expect(await screen.findByText("70%")).toBeInTheDocument();
+    expect(sampleCalls("b")).toBe(2);
+    expect(sampleCalls("c")).toBe(1);
   });
 });
 describe("first run of the resource list pages", () => {
