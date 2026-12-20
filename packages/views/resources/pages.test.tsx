@@ -284,6 +284,7 @@ describe("server inventory", () => {
       </Page>,
     );
     expect(await screen.findByText("30%")).toBeInTheDocument();
+    expect(screen.getByText("Based on 2/2 servers")).toBeInTheDocument();
     const samplePaths = request.mock.calls
       .map(([path]) => path)
       .filter((path) => path.endsWith("/sample"));

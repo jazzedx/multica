@@ -2881,6 +2881,7 @@
     "quick_setup_title": "Configuración rápida por cliente"
   },
   "resources": {
+    "averages_basis": "Based on {{used}}/{{total}} servers",
     "reason_relay_offline": "The relay this server uses is offline. Check that its computer is on.",
     "reason_auth_failed": "The server rejected the saved credentials. Update them in settings.",
     "reason_unreachable": "The server could not be reached. Check that it is online and the address is right.",

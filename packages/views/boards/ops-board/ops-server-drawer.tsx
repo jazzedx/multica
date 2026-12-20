@@ -114,6 +114,12 @@ export function OpsServerDrawer({
               </Button>
             </div>
             <SheetTitle className="text-title-sm leading-snug">{server.name}</SheetTitle>
+            <AppLink
+              className="text-caption text-brand hover:underline"
+              href={paths.serverDetail(server.id)}
+            >
+              {t(($) => $.ops.drawer_server_detail)}
+            </AppLink>
             <div className="space-y-1 text-caption text-muted-foreground">
               {conn ? (
                 <p className="break-all">

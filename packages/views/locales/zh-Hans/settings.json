@@ -2858,6 +2858,7 @@
     "quick_setup_title": "客户端快捷配置"
   },
   "resources": {
+    "averages_basis": "基于 {{used}}/{{total}} 台服务器",
     "reason_relay_offline": "这台服务器使用的中转站已离线，请确认中转站所在电脑已开机。",
     "reason_auth_failed": "服务器拒绝了保存的凭据，请在设置中更新。",
     "reason_unreachable": "无法连接到服务器，请确认它在线且地址正确。",

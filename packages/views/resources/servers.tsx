@@ -36,6 +36,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { RelayRouteName } from "../settings/components/relay-access";
 import { ServerAgentAccessLabel } from "./server-agent-access";
 import { AppLink } from "../navigation";
+import { useT } from "../i18n";
 import { TeachingEmptyState } from "../explain";
 import {
   panel,
@@ -137,6 +138,7 @@ export function ServersPage() {
   const ws = useWorkspaceId();
   const paths = useWorkspacePaths();
   const t = useResourceText();
+  const { t: settingsText } = useT("settings");
   const { role } = useCurrentMember(ws);
   const manage = role === "admin" || role === "owner";
   // The list carries each server's stored sample, kept fresh by the backend
@@ -242,6 +244,14 @@ export function ServersPage() {
               }
             />
           </div>
+          {servers.length > 0 && (
+            <p className="text-caption text-muted-foreground">
+              {settingsText(($) => $.resources.averages_basis, {
+                used: samples.length,
+                total: servers.length,
+              })}
+            </p>
+          )}
           <Section title={t("hosts")}>
             <div className={cn(panel, "divide-y overflow-hidden")}>
               {rows.map(({ server: s, sample, query: q }) => {

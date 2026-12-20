@@ -448,6 +448,7 @@
     "cicd_workspace_id_copy_failed": "复制工作区 ID 失败"
   },
   "ops": {
+    "drawer_server_detail": "服务器详情",
     "drawer_check_connection": "去设置中测试连接",
     "title": "运维看板",
     "updated_summary": "已更新 {{updated}}/{{total}}",

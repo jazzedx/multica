@@ -448,6 +448,7 @@
     "cicd_workspace_id_copy_failed": "Could not copy the workspace ID"
   },
   "ops": {
+    "drawer_server_detail": "Server details",
     "drawer_check_connection": "Test the connection in settings",
     "title": "Ops board",
     "updated_summary": "Updated {{updated}}/{{total}}",
