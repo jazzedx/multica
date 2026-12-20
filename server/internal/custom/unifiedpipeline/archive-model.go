@@ -8,39 +8,35 @@ import (
 )
 
 // Gate columns of the unified workflow, in reading order. Mirrors the seed and
-// packages/custom-requirements/pipeline/archive-model.ts.
+// packages/custom-requirements/pipeline/archive-model.ts. Biz Audit is the
+// person-handled gate between Code Review and Ready to Release; Released is the
+// batch release checkpoint that closes a Milestone.
 var archiveGateColumns = []struct{ Key, Name string }{
-	{"gate_1", "G1 材料确认"},
-	{"gate_2", "G2 范围确认"},
-	{"gate_3", "G3 PRD 确认"},
-	{"gate_4", "G4 设计确认"},
-	{"gate_5", "G5 契约确认"},
-	{"gate_6", "G6 粒度确认"},
-	{"gate_7", "G7 提测确认"},
-	{"gate_8", "G8 验收确认"},
-	{"gate_9", "G9 发布确认"},
-	{"archive_confirm", "归档确认"},
+	{"biz_audit", "业务审核"},
+	{"released", "统一上线"},
 }
 
-// Display names of the unified workflow's stage columns.
+// Display names of the unified workflow's stage columns. The previous
+// station_* keys stay mapped so archived artifacts written by older runs keep
+// their readable labels.
 var archiveStageLabels = map[string]string{
-	"station_1":       "需求调研",
-	"station_2":       "产品分析",
-	"station_3":       "PRD 定稿",
-	"station_4":       "UED 设计",
-	"station_5":       "架构与契约",
-	"station_6":       "需求拆分",
-	"station_7":       "开发",
-	"station_8":       "测试联调",
-	"station_9":       "发布复盘",
-	ArchiveSummaryKey: "产物汇总（测试截图/修改文件清单/遗留问题）",
-	"stage_1":         "需求澄清/拆分(UED按需)",
-	"stage_2":         "开发方案设计",
-	"stage_3":         "开发/单元测试",
-	"stage_4":         "业务测试",
-	"stage_6":         "人工审核",
-	"stage_7":         "合并/上线",
-	"stage_8":         "复盘(知识沉淀)",
+	"backlog":          "Backlog",
+	"design_spec":      "Design / Spec",
+	"ready":            "Ready",
+	"in_progress":      "In Progress",
+	"code_review":      "Code Review",
+	"biz_audit":        "Biz Audit",
+	"ready_to_release": "Ready to Release",
+	"released":         "Released",
+	"station_1":        "需求调研",
+	"station_2":        "产品分析",
+	"station_3":        "PRD 定稿",
+	"station_4":        "UED 设计",
+	"station_5":        "架构与契约",
+	"station_6":        "需求拆分",
+	"station_7":        "开发",
+	"station_8":        "测试联调",
+	"station_9":        "发布复盘",
 }
 
 // ArchiveIssue is the smallest projection of an issue the archive doc needs.
@@ -100,8 +96,10 @@ func ReadArchiveConfirmations(approvedGates []string) ArchiveConfirmations {
 	for _, gate := range approvedGates {
 		approved[gate] = true
 	}
-	business := approved[ArchiveBusinessConfirmGate] || approved["gate_8"] || approved["gate_9"]
-	engineering := approved[ArchiveEngineeringConfirmGate] || approved["archive_confirm"]
+	business := approved[ArchiveBusinessConfirmGate] || approved["biz_audit"] ||
+		approved["gate_8"] || approved["gate_9"]
+	engineering := approved[ArchiveEngineeringConfirmGate] || approved["released"] ||
+		approved["archive_confirm"]
 	return ArchiveConfirmations{
 		Business:    business,
 		Engineering: engineering,
