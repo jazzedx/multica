@@ -65,6 +65,7 @@ import {
 } from "./machine-cli-section";
 import { isQoderLocator, QoderDetailPage } from "./qoder-detail-page";
 import {
+  MachineConnectedByProperty,
   MachineKindBadge,
   MachineKindSelect,
   MachineKindText,
@@ -552,6 +553,7 @@ function MachineProperties({
           <span className="text-muted-foreground">—</span>
         )}
       </ObjectProperty>
+      <MachineConnectedByProperty machine={machine} members={members} />
       {machine.section !== "cloud" && (
         <>
           <ObjectProperty label={t(($) => $.machine_kind.kind_label)}>

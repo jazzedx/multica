@@ -9,7 +9,7 @@ import {
   normalizeMachineLabels,
   useUpdateWorkspaceMachine,
 } from "@multica/core/runtimes";
-import type { MachineKind } from "@multica/core/types";
+import type { MachineKind, MemberWithUser } from "@multica/core/types";
 import { isImeComposing } from "@multica/core/utils";
 import { Input } from "@multica/ui/components/ui/input";
 import {
@@ -20,7 +20,9 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { cn } from "@multica/ui/lib/utils";
+import { ActorAvatar } from "../../common/actor-avatar";
 import { useT } from "../../i18n";
+import { ObjectProperty } from "../../layout/object-page";
 import type { RuntimeMachine } from "./runtime-machines";
 
 type MachineRef = Pick<RuntimeMachine, "daemonId" | "kind" | "kindSource" | "labels">;
@@ -321,6 +323,39 @@ export function MachineLabelsEditor({
         </button>
       )}
     </div>
+  );
+}
+
+/**
+ * The member whose own login runs a self-hosted machine the service account
+ * owns. The machine stops when that member leaves or loses access, so admins
+ * see the dependency here. Nothing when the machine signs in as the account.
+ */
+export function MachineConnectedByProperty({
+  machine,
+  members,
+}: {
+  machine: Pick<RuntimeMachine, "runtimes">;
+  members: MemberWithUser[];
+}) {
+  const { t } = useT("runtimes");
+  const memberId = machine.runtimes.find((runtime) => runtime.machine?.connected_by)
+    ?.machine?.connected_by;
+  if (!memberId) return null;
+  const member = members.find((candidate) => candidate.user_id === memberId) ?? null;
+  return (
+    <ObjectProperty label={t(($) => $.machine_kind.connected_by_label)}>
+      {member ? (
+        <>
+          <ActorAvatar actorType="member" actorId={member.user_id} size="xs" enableHoverCard />
+          <span className="truncate" data-testid="machine-connected-by">
+            {t(($) => $.machine_kind.connected_by, { name: member.name })}
+          </span>
+        </>
+      ) : (
+        <span className="text-muted-foreground">—</span>
+      )}
+    </ObjectProperty>
   );
 }
 

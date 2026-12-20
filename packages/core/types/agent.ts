@@ -125,6 +125,8 @@ export interface RuntimeMachineInfo {
   kind: MachineKind;
   kind_source: MachineKindSource;
   labels: string[];
+  /** Member whose own credential runs a self-hosted machine. */
+  connected_by?: string;
 }
 
 export interface WorkspaceMachine extends RuntimeMachineInfo {

@@ -16,6 +16,10 @@ export const RuntimeMachineInfoSchema = z
       .enum(["override", "service_account", "default"])
       .catch("default"),
     labels: z.array(z.string()).catch([]),
+    // The member whose own credential runs a self-hosted machine; absent
+    // when the machine signs in as the service account, or from an older
+    // server.
+    connected_by: z.string().min(1).optional().catch(undefined),
   })
   .loose();
 

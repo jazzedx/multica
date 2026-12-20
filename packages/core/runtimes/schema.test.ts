@@ -60,6 +60,17 @@ describe("runtime machine response contract", () => {
   it.each([null, "self_hosted", 1])("falls back for a malformed machine: %j", (machine) => {
     expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w", machine }).machine.kind).toBe("personal");
   });
+  it("reads the member that connects a self-hosted machine and drops a malformed one", () => {
+    const machine = { kind: "self_hosted", kind_source: "override", labels: [], connected_by: "user-a" };
+    expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w", machine }).machine.connected_by).toBe("user-a");
+    const malformed = AgentRuntimeSchema.parse({
+      id: "r",
+      workspace_id: "w",
+      machine: { ...machine, connected_by: 7 },
+    }).machine;
+    expect(malformed.connected_by).toBeUndefined();
+    expect(malformed.kind).toBe("self_hosted");
+  });
 });
 
 describe("workspace machine update response", () => {

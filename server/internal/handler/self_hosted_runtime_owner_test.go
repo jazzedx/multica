@@ -16,6 +16,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 func TestSelfHostedTransportOwnerAllowed(t *testing.T) {
@@ -178,6 +179,19 @@ func TestMachineKindChangeMovesRuntimesAtOnce(t *testing.T) {
 	}
 	// The member's daemon keeps working after the move.
 	env.register(t, env.member, http.StatusOK)
+
+	// The runtime list names the member whose login runs the machine.
+	stored, err := testHandler.Queries.GetAgentRuntime(t.Context(), parseUUID(rt.ID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	listed := []AgentRuntimeResponse{runtimeToResponse(stored)}
+	if err := testHandler.decorateRuntimeMachines(t.Context(), parseUUID(env.workspaceID), []db.AgentRuntime{stored}, listed); err != nil {
+		t.Fatal(err)
+	}
+	if listed[0].Machine == nil || listed[0].Machine.ConnectedBy == nil || *listed[0].Machine.ConnectedBy != env.member {
+		t.Fatalf("listed machine: %+v", listed[0].Machine)
+	}
 
 	// Setting it again changes nothing and has nothing new to warn about.
 	if again := env.setKind(t, machineKindSelfHosted); again.SharedDefinitionAgents != 0 {

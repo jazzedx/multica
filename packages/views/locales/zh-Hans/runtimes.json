@@ -1,5 +1,7 @@
 {
   "machine_kind": {
+    "connected_by_label": "接入凭据",
+    "connected_by": "由 {{name}} 接入",
     "service_account_required": "已标记为自托管云端。请在\"设置 → 自托管云端\"中开启服务账号，这台机器的运行时才会归属工作区。",
     "shared_definition_agents_other": "这台机器上有 {{count}} 个共享智能体，它们只在发起人自己的电脑上运行，之后不会再在这里领取任务。",
     "settings_link": "服务账号与守护进程登录",

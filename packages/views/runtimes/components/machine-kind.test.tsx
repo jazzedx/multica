@@ -5,9 +5,9 @@ import userEvent from "@testing-library/user-event";
 import { toast } from "sonner";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
-import type { WorkspaceMachine } from "@multica/core/types";
+import type { AgentRuntime, MemberWithUser, WorkspaceMachine } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
-import { MachineKindSelect } from "./machine-kind";
+import { MachineConnectedByProperty, MachineKindSelect } from "./machine-kind";
 
 vi.mock("@multica/core/api", async (original) => ({
   ...(await original<typeof import("@multica/core/api")>()),
@@ -18,6 +18,16 @@ vi.mock("sonner", () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
+vi.mock("../../common/actor-avatar", () => ({
+  ActorAvatar: () => null,
+}));
+
+const member = { user_id: "user-a", name: "Alice" } as MemberWithUser;
+
+function runtime(machine: AgentRuntime["machine"]): AgentRuntime {
+  return { id: "rt-1", owner_id: "svc", machine } as AgentRuntime;
+}
+
 function renderWithQuery(ui: React.ReactElement) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderWithI18n(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
@@ -25,6 +35,33 @@ function renderWithQuery(ui: React.ReactElement) {
 
 beforeEach(() => {
   vi.resetAllMocks();
+});
+
+describe("MachineConnectedByProperty", () => {
+  it("names the member whose login runs the machine", () => {
+    renderWithI18n(
+      <MachineConnectedByProperty
+        machine={{
+          runtimes: [
+            runtime({ kind: "self_hosted", kind_source: "override", labels: [], connected_by: "user-a" }),
+          ],
+        }}
+        members={[member]}
+      />,
+    );
+    expect(screen.getByText("Connected with")).toBeInTheDocument();
+    expect(screen.getByTestId("machine-connected-by")).toHaveTextContent("Alice's login");
+  });
+
+  it("shows nothing when the machine signs in as the service account", () => {
+    const { container } = renderWithI18n(
+      <MachineConnectedByProperty
+        machine={{ runtimes: [runtime({ kind: "self_hosted", kind_source: "override", labels: [] })] }}
+        members={[member]}
+      />,
+    );
+    expect(container).toBeEmptyDOMElement();
+  });
 });
 
 describe("MachineKindSelect", () => {

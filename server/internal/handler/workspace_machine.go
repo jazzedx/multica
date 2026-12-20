@@ -44,6 +44,10 @@ type RuntimeMachineResponse struct {
 	Kind       string   `json:"kind"`
 	KindSource string   `json:"kind_source"`
 	Labels     []string `json:"labels"`
+	// ConnectedBy is the member whose own credential runs a self-hosted
+	// machine the service account owns; empty when the machine signs in as
+	// the account itself. Only the runtime list fills it.
+	ConnectedBy *string `json:"connected_by,omitempty"`
 }
 
 type workspaceMachineResponse struct {
@@ -134,6 +138,7 @@ func (h *Handler) decorateRuntimeMachines(ctx context.Context, workspaceID pgtyp
 		}
 		_, serviceOwned := serviceUsers[rt.OwnerID]
 		view := machineView(settings[rt.DaemonID.String], rt.OwnerID.Valid && serviceOwned)
+		view.ConnectedBy = uuidToPtr(rt.TransportOwnerID)
 		resp[i].Machine = &view
 	}
 	return nil
