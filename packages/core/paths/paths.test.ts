@@ -41,6 +41,7 @@ describe("paths.workspace(slug)", () => {
     expect(ws.cockpitResearch()).toBe("/acme/cockpit/research");
     expect(ws.cockpitDocs()).toBe("/acme/cockpit/docs");
     expect(ws.cockpitDev()).toBe("/acme/cockpit/dev");
+    expect(ws.cockpitPipeline()).toBe("/acme/cockpit/pipeline");
     expect(ws.cockpitWorkbench("docs")).toBe("/acme/cockpit/docs");
   });
 
