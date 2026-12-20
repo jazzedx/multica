@@ -46,11 +46,13 @@ import {
 } from "./phase-model";
 import {
   agentLabel,
+  buildAgentDetailRows,
   buildProjectUsage,
   filterUsageTable,
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
+  runCountsByAgent,
   runUsage,
   sortUsageTable,
   sumIssueUsage,
@@ -951,7 +953,7 @@ function UsageDetailTable({
                       {row.costCoverage === "partial" && <span className="block text-caption text-warning">{t(($) => $.usage_incomplete)}</span>}
                       {row.costCoverage === "estimated" && <span className="block text-caption text-muted-foreground">{t(($) => $.usage_estimated)}</span>}
                     </td>
-                    <td className={cell}>{formatTokenCount(row.runs)}</td>
+                    <td className={cell}>{row.runs === null ? "—" : formatTokenCount(row.runs)}</td>
                     <td className={cell}>{formatTokenCount(row.failed)}</td>
                     <td className={cell}>{formatTokenCount(row.cancelled)}</td>
                     <td className="max-w-40 px-2 py-2">
@@ -1114,6 +1116,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   const dailyRows = dailyQuery.data ?? [];
 
   const agentRows = useMemo(() => foldUsageByAgent(byAgentQuery.data ?? []), [byAgentQuery.data]);
+  const runCounts = useMemo(() => runCountsByAgent(runTimeQuery.data ?? []), [runTimeQuery.data]);
   const runCount = runTimeQuery.data
     ? runTimeQuery.data.reduce((sum, row) => sum + row.task_count, 0)
     : null;
@@ -1126,28 +1129,11 @@ export function UsageBoard({ wsId, agents, squads }: {
   const issueAvg = timeSummary.reportedRuns > 0 ? timeSummary.totalSeconds / timeSummary.reportedRuns : null;
   const detailRows = useMemo(() => {
     if (breakdown === "agent") {
-      const runtime = new Map((runTimeQuery.data ?? []).map((row) => [row.agent_id, row]));
-      return agentRows.map((row): UsageTableRow => {
-        const time = runtime.get(row.agentId);
-        const runs = time?.task_count ?? row.bucketTaskCount;
-        return {
-          key: row.agentId,
-          label: agentLabel(row.agentId, agentNames, agentLabels),
-          models: row.models,
-          providers: row.providers,
-          runs,
-          failed: time?.failed_count ?? 0,
-          cancelled: time?.cancelled_count ?? 0,
-          input: row.input,
-          output: row.output,
-          cacheRead: row.cacheRead,
-          cacheWrite: row.cacheWrite,
-          tokens: row.tokens,
-          avgSeconds: time && time.task_count > 0 ? time.total_seconds / time.task_count : null,
-          costUsd: row.costUsd,
-          costCoverage: row.costCoverage,
-        };
-      });
+      return buildAgentDetailRows(
+        agentRows,
+        runTimeQuery.data ?? [],
+        (id) => agentLabel(id, agentNames, agentLabels),
+      );
     }
     const totals = new Map<string, UsageFacts>();
     const candidates = projects.slice(0, MAX_SCOPED_ROWS);
@@ -1175,7 +1161,7 @@ export function UsageBoard({ wsId, agents, squads }: {
         label: row.project?.title ?? t(($) => $.usage_no_project),
         models: row.models,
         providers: row.providers,
-        runs: time ? time.runs : row.bucketTaskCount,
+        runs: time ? time.runs : null,
         failed: time?.failed ?? 0,
         cancelled: time?.cancelled ?? 0,
         input: row.input,
@@ -1523,7 +1509,9 @@ export function UsageBoard({ wsId, agents, squads }: {
                   rows={agentRows.map((row) => ({
                     key: row.agentId,
                     label: agentLabel(row.agentId, agentNames, agentLabels),
-                    detail: t(($) => $.usage_run_count, { count: row.bucketTaskCount }),
+                    detail: runCounts.has(row.agentId)
+                      ? t(($) => $.usage_run_count, { count: runCounts.get(row.agentId) ?? 0 })
+                      : undefined,
                     tokens: row.tokens,
                   }))}
                   noData={t(($) => $.usage_no_data)}

@@ -10,6 +10,7 @@ import type {
 import {
   RESTRICTED_AGENTS_ROW_ID,
   agentLabel,
+  buildAgentDetailRows,
   buildProjectUsage,
   dailyTrend,
   emptyFacts,
@@ -17,6 +18,7 @@ import {
   foldRunsByRole,
   foldUsageByAgent,
   formatTokenCount,
+  runCountsByAgent,
   runUsage,
   sortUsageTable,
   sumDailyUsage,
@@ -217,5 +219,32 @@ describe("agentLabel", () => {
 
   it("never shows a raw id for an agent the viewer cannot list", () => {
     expect(agentLabel("5f1e0c7a-0000-4000-8000-000000000000", names, labels)).toBe("Deleted or hidden agent");
+  });
+});
+
+describe("agent detail rows", () => {
+  const usage = foldUsageByAgent([
+    { agent_id: "a1", provider: "anthropic", model: "claude", input_tokens: 10, output_tokens: 5, cache_read_tokens: 0, cache_write_tokens: 0, task_count: 11 } as DashboardUsageByAgent,
+  ]);
+  const runtime = [
+    { agent_id: "a1", total_seconds: 30, task_count: 3, failed_count: 0, cancelled_count: 1 },
+    { agent_id: "a2", total_seconds: 20, task_count: 2, failed_count: 2, cancelled_count: 0 },
+  ];
+  const label = (id: string) => "name-" + id;
+
+  it("keeps agents whose runs reported no tokens, with their failures", () => {
+    const rows = buildAgentDetailRows(usage, runtime, label);
+    expect(rows.map((row) => row.key)).toEqual(["a1", "a2"]);
+    expect(rows[1]).toMatchObject({ label: "name-a2", runs: 2, failed: 2, tokens: 0, avgSeconds: 10 });
+    expect(filterUsageTable(rows, { search: "", model: "", usage: "without" }).map((row) => row.key)).toEqual(["a2"]);
+    expect(filterUsageTable(rows, { search: "", model: "", usage: "with" }).map((row) => row.key)).toEqual(["a1"]);
+  });
+
+  it("counts runs from the run-time rollup, never from hourly buckets", () => {
+    const [row] = buildAgentDetailRows(usage, runtime, label);
+    expect(row).toMatchObject({ runs: 3, cancelled: 1 });
+    expect(buildAgentDetailRows(usage, [], label)[0]?.runs).toBeNull();
+    expect(runCountsByAgent(runtime).get("a1")).toBe(3);
+    expect(runCountsByAgent(runtime).has("a3")).toBe(false);
   });
 });

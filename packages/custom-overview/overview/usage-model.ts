@@ -1,5 +1,6 @@
 import type {
   AgentTask,
+  DashboardAgentRunTime,
   DashboardUsageByAgent,
   DashboardUsageDaily,
   IssueUsageSummary,
@@ -326,7 +327,8 @@ export interface UsageTableRow {
   label: string;
   models: string[];
   providers: string[];
-  runs: number;
+  /** Distinct finished runs from the run-time rollup; null when it has none. */
+  runs: number | null;
   failed: number;
   cancelled: number;
   input: number;
@@ -337,6 +339,50 @@ export interface UsageTableRow {
   avgSeconds: number | null;
   costUsd: number;
   costCoverage: CostCoverage;
+}
+
+/**
+ * One detail-table row per agent that consumed tokens or finished a run in
+ * the window. Run counts come only from the run-time rollup: the hourly
+ * usage buckets count a long run once per hour and model, so they are never
+ * shown as runs. Agents whose runs all ended before reporting usage still get
+ * a row, so their failed and cancelled runs stay visible.
+ */
+export function buildAgentDetailRows(
+  usage: readonly AgentUsageRow[],
+  runtime: readonly DashboardAgentRunTime[],
+  label: (agentId: string) => string,
+): UsageTableRow[] {
+  const times = new Map(runtime.map((row) => [row.agent_id, row]));
+  const ids = [...usage.map((row) => row.agentId)];
+  const facts = new Map(usage.map((row) => [row.agentId, row as UsageFacts]));
+  for (const row of runtime) if (!facts.has(row.agent_id)) ids.push(row.agent_id);
+  return ids.map((agentId) => {
+    const row = facts.get(agentId) ?? emptyFacts();
+    const time = times.get(agentId);
+    return {
+      key: agentId,
+      label: label(agentId),
+      models: row.models,
+      providers: row.providers,
+      runs: time ? time.task_count : null,
+      failed: time?.failed_count ?? 0,
+      cancelled: time?.cancelled_count ?? 0,
+      input: row.input,
+      output: row.output,
+      cacheRead: row.cacheRead,
+      cacheWrite: row.cacheWrite,
+      tokens: row.tokens,
+      avgSeconds: time && time.task_count > 0 ? time.total_seconds / time.task_count : null,
+      costUsd: row.costUsd,
+      costCoverage: row.costCoverage,
+    };
+  });
+}
+
+/** Distinct finished runs per agent from the run-time rollup. */
+export function runCountsByAgent(runtime: readonly DashboardAgentRunTime[]): Map<string, number> {
+  return new Map(runtime.map((row) => [row.agent_id, row.task_count]));
 }
 
 export type UsageTableSortKey =
@@ -365,7 +411,9 @@ export function filterUsageTable(
   const needle = query.search.trim().toLowerCase();
   return rows.filter((row) => {
     if (query.model && !row.models.includes(query.model)) return false;
-    const active = row.tokens > 0 || row.costUsd > 0 || row.runs > 0;
+    // "With usage" means token consumption. Runs that reported no tokens
+    // (for example ones that failed before reporting) land in "without".
+    const active = row.tokens > 0 || row.costUsd > 0;
     if (query.usage === "with" && !active) return false;
     if (query.usage === "without" && active) return false;
     if (!needle) return true;
