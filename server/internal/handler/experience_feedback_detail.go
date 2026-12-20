@@ -42,7 +42,11 @@ type ExperienceFeedbackEventView struct {
 	ActorName  string `json:"actor_name,omitempty"`
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
-	CreatedAt  string `json:"created_at"`
+	// Action names what the actor did (set_handler, link_issue, updated,
+	// attachment_added, ...), so the timeline can describe events that do not
+	// change the status.
+	Action    string `json:"action,omitempty"`
+	CreatedAt string `json:"created_at"`
 }
 
 type ExperienceFeedbackCommentView struct {
@@ -227,22 +231,24 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
 	var sourceIDs []pgtype.UUID
 	for _, ev := range events {
-		if ev.ActorType == "system" && ev.Kind == "system" {
-			var audit struct {
-				Action    string        `json:"action"`
-				SourceIDs []pgtype.UUID `json:"source_issue_ids"`
-			}
-			if json.Unmarshal(ev.Payload, &audit) == nil && audit.Action == "archive_source_issues" {
-				// Keep this migration record out of the public timeline.
-				sourceIDs = append(sourceIDs, audit.SourceIDs...)
-				continue
-			}
+		var payload struct {
+			Action    string        `json:"action"`
+			SourceIDs []pgtype.UUID `json:"source_issue_ids"`
+		}
+		if len(ev.Payload) > 0 && json.Unmarshal(ev.Payload, &payload) != nil {
+			payload.Action = ""
+		}
+		if ev.ActorType == "system" && ev.Kind == "system" && payload.Action == "archive_source_issues" {
+			// Keep this migration record out of the public timeline.
+			sourceIDs = append(sourceIDs, payload.SourceIDs...)
+			continue
 		}
 		view := ExperienceFeedbackEventView{
 			ID:        uuidToString(ev.ID),
 			Kind:      ev.Kind,
 			ActorType: ev.ActorType,
 			ActorID:   uuidToString(ev.ActorID),
+			Action:    payload.Action,
 			CreatedAt: timestampToString(ev.CreatedAt),
 		}
 		view.ActorName = names[feedbackActorRef{ev.ActorType, ev.ActorID}]

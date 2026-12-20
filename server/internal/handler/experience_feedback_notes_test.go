@@ -71,3 +71,43 @@ func TestExperienceFeedbackTransitionNoteBecomesComment(t *testing.T) {
 		"note":   strings.Repeat("n", experienceFeedbackCommentMaxChars+1),
 	}).Want(http.StatusBadRequest)
 }
+
+// Timeline events that do not change the status carry the action, so the
+// client can say what happened instead of printing the raw event kind.
+func TestExperienceFeedbackDetailEventsExposeAction(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Event actions")
+	transitionFeedbackForTest(t, created.DisplayID, map[string]any{
+		"action":       "set_handler",
+		"handler_type": "member",
+		"handler_id":   testUserID,
+	}).Want(http.StatusOK)
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
+			"title": "Event actions edited", "body": "body", "scene_key": "feedback.hub",
+		}), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)).Want(http.StatusOK)
+	transitionFeedbackForTest(t, created.DisplayID, map[string]any{"action": "accept"}).Want(http.StatusOK)
+
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID,
+	)).Want(http.StatusOK).JSON(&detail)
+	got := map[string]string{}
+	for _, ev := range detail.Events {
+		got[ev.Action] = ev.Kind
+	}
+	want := map[string]string{
+		"created":     "system",
+		"set_handler": "assignment",
+		"updated":     "system",
+		"accept":      "status_change",
+	}
+	for action, kind := range want {
+		if got[action] != kind {
+			t.Fatalf("events = %+v, want action %q with kind %q", detail.Events, action, kind)
+		}
+	}
+}

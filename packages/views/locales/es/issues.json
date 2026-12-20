@@ -1,4 +1,16 @@
 {
+  "feedback_timeline": {
+    "submitted": "{{actor}} submitted the feedback",
+    "status": "{{actor}} · {{status}}",
+    "status_change": "Changed from \"{{from}}\" to \"{{to}}\"",
+    "set_handler": "{{actor}} changed the handler",
+    "link_issue": "{{actor}} changed the linked task",
+    "add_issue": "{{actor}} added a linked task",
+    "remove_issue": "{{actor}} removed a linked task",
+    "updated": "{{actor}} edited the feedback",
+    "attachment_added": "{{actor}} added an attachment",
+    "other": "{{actor}} updated the feedback"
+  },
   "feedback_board": {
     "linked_feedback": "Linked feedback",
     "not_enabled": "The feedback hub is not turned on for this server.",

@@ -1,4 +1,16 @@
 {
+  "feedback_timeline": {
+    "submitted": "{{actor}} 提交反馈",
+    "status": "{{actor}} · {{status}}",
+    "status_change": "由\"{{from}}\"更新为\"{{to}}\"",
+    "set_handler": "{{actor}} 更改了处理人",
+    "link_issue": "{{actor}} 更改了关联任务",
+    "add_issue": "{{actor}} 追加了关联任务",
+    "remove_issue": "{{actor}} 取消了一个关联任务",
+    "updated": "{{actor}} 编辑了反馈内容",
+    "attachment_added": "{{actor}} 添加了附件",
+    "other": "{{actor}} 更新了反馈"
+  },
   "feedback_board": {
     "linked_feedback": "关联反馈",
     "not_enabled": "此服务器未开启体验反馈。",

@@ -122,6 +122,8 @@ export const ExperienceFeedbackEventSchema = z.object({
   actor_name: z.string().optional().catch(undefined),
   from_status: z.string().optional().catch(undefined),
   to_status: z.string().optional().catch(undefined),
+  // What the actor did; older servers omit it.
+  action: z.string().optional().catch(undefined),
   created_at: z.string(),
 });
 
