@@ -16,7 +16,8 @@ import type { AnalysisBrief } from "./analysis-brief";
 import { COLLAB_COPY } from "./copy";
 import { handoffBlockerReason, type FixedHandler } from "./handoff";
 import type { AnalysisFinding, AnalysisPackage } from "./mika-analysis";
-import type { MikaChatItem } from "./mika-chat";
+import type { MikaAutoPrompt, MikaChatItem } from "./mika-chat";
+import { buildNextStepGuide, type NextStepActionKind, type NextStepGuide } from "./next-step";
 import type { CollabGraph } from "./contract";
 import type { WorkbenchDirectory, WorkbenchSnapshot, StepMaterial } from "./workbench-types";
 import type { ChatMessage as IssueChatMessage } from "./panels";
@@ -28,6 +29,7 @@ import { isResearchStep } from "./research-brief";
 import { isAnalysisStep } from "./analysis-brief";
 import {
   returnTargetStages,
+  STAGE_VIEW_DEFS,
   stageViewStates,
   viewOfStep,
   viewStepIds,
@@ -57,6 +59,22 @@ const BADGE_CLASS: Record<StageBadgeStatus, string> = {
   returned: "border-red-500/40 bg-red-500/10 text-red-700 dark:text-red-300",
   done: "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
 };
+
+const NEXT_STEP_TONE: Record<StageBadgeStatus, string> = {
+  not_started: "border-border bg-muted/30",
+  in_progress: "border-primary/30 bg-primary/5",
+  pending_review: "border-amber-500/40 bg-amber-500/5",
+  returned: "border-red-500/30 bg-red-500/5",
+  done: "border-emerald-500/30 bg-emerald-500/5",
+};
+
+const REVIEW_ACTIONS_ID = "collab-review-actions";
+
+function stageOrder(id: StageViewId): number {
+  return STAGE_VIEW_DEFS.find((def) => def.id === id)?.order ?? 0;
+}
+
+const REVIEW_ORDER = stageOrder("review");
 
 export interface MikaHandoffModel {
   /** The fixed squad handler of stage 2; null when it cannot be resolved. */
@@ -442,6 +460,70 @@ function FlowCards({
   );
 }
 
+function AutoPromptCard({ prompt }: { prompt: MikaAutoPrompt }) {
+  const copy = COLLAB_COPY.mika.autoPrompt;
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="flex w-full max-w-full min-w-0 flex-col gap-1.5 rounded-xl border border-border bg-muted/20 px-3 py-2.5">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+        <p className="min-w-0 break-words text-label font-medium text-foreground">{prompt.title}</p>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((value) => !value)}
+          className="shrink-0"
+        >
+          {expanded ? copy.collapse : copy.expand}
+        </Button>
+      </div>
+      <p className="break-words text-caption text-muted-foreground">{prompt.summary}</p>
+      {expanded ? (
+        <pre className="mt-1 max-h-60 w-full max-w-full overflow-y-auto whitespace-pre-wrap break-words rounded-lg border border-border bg-background px-2.5 py-2 font-sans text-caption text-foreground">
+          {prompt.fullText}
+        </pre>
+      ) : null}
+    </div>
+  );
+}
+
+function NextStepBar({ guide, onAction }: { guide: NextStepGuide; onAction: (kind: NextStepActionKind) => void }) {
+  const copy = COLLAB_COPY.nextStep;
+  return (
+    <section
+      aria-label={copy.region}
+      className={cn(
+        "flex min-w-0 shrink-0 flex-col gap-2 rounded-xl border px-3 py-2.5 shadow-sm sm:flex-row sm:items-center sm:justify-between",
+        NEXT_STEP_TONE[guide.status],
+      )}
+    >
+      <div className="flex min-w-0 flex-col gap-1">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="text-caption font-semibold text-primary">{copy.title}</span>
+          <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[guide.status])}>
+            {guide.statusLabel}
+          </span>
+        </div>
+        <p className="break-words text-label font-medium text-foreground">{guide.guidance}</p>
+        <p className="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-caption text-muted-foreground">
+          <span className="break-words">{`${copy.currentLabel}：${guide.order}. ${guide.stageTitle}`}</span>
+          <span className="break-words">{`${copy.ownerLabel}：${guide.owner}`}</span>
+        </p>
+      </div>
+      <Button
+        type="button"
+        size="sm"
+        disabled={guide.action.disabled}
+        onClick={() => onAction(guide.action.kind)}
+        className="shrink-0 self-start sm:self-auto"
+      >
+        {guide.action.label}
+      </Button>
+    </section>
+  );
+}
+
 function MikaChatPanel({
   viewStages,
   currentViewId,
@@ -554,7 +636,9 @@ function MikaChatPanel({
                       </span>
                       {item.at ? <span>{item.at}</span> : null}
                     </p>
-                    {item.text ? (
+                    {item.autoPrompt ? (
+                      <AutoPromptCard prompt={item.autoPrompt} />
+                    ) : item.text ? (
                       <p
                         className={cn(
                           "max-w-full whitespace-pre-wrap break-words rounded-xl px-3 py-2 text-label",
@@ -671,7 +755,21 @@ function ProductCard({ product, onPreview }: { product: StageProduct; onPreview:
   );
 }
 
-function ReviewActions({ stageId, review }: { stageId: "review" | "release"; review: MikaReviewModel }) {
+function ReviewActions({
+  stageId,
+  review,
+  requirement,
+  submitter,
+  reviewedCount,
+  stageCount,
+}: {
+  stageId: "review" | "release";
+  review: MikaReviewModel;
+  requirement: { title: string; identifier: string } | null;
+  submitter: string | null;
+  reviewedCount: number;
+  stageCount: number;
+}) {
   const copy = COLLAB_COPY.stage;
   const targets = returnTargetStages(stageId);
   const [target, setTarget] = useState<string>(targets[0]?.id ?? "");
@@ -691,10 +789,34 @@ function ReviewActions({ stageId, review }: { stageId: "review" | "release"; rev
   };
   return (
     <section
+      id={stageId === "review" ? REVIEW_ACTIONS_ID : undefined}
       aria-label={stageId === "review" ? copy.reviewActionsTitle : copy.releaseActionsTitle}
       className="flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card px-3 py-3 shadow-sm"
     >
       <h3 className="font-heading text-title-sm font-semibold">{stageId === "review" ? copy.reviewActionsTitle : copy.releaseActionsTitle}</h3>
+      {stageId === "review" ? (
+        <>
+          <dl className="flex min-w-0 flex-col gap-1.5 rounded-lg border border-border bg-muted/20 px-3 py-2.5 text-caption">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <dt className="shrink-0 text-muted-foreground">{copy.reviewTargetRequirement}</dt>
+              <dd className="min-w-0 break-words text-label font-medium text-foreground">
+                {requirement ? `${requirement.identifier} ${requirement.title}` : copy.reviewUnknownRequirement}
+              </dd>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <dt className="shrink-0 text-muted-foreground">{copy.reviewSubmitter}</dt>
+              <dd className="min-w-0 break-words text-label">{submitter ?? copy.reviewSubmitterFallback}</dd>
+            </div>
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+              <dt className="shrink-0 text-muted-foreground">{copy.reviewScope}</dt>
+              <dd className="min-w-0 break-words text-label">
+                {reviewedCount > 0 ? copy.reviewScopeSummary(reviewedCount, stageCount) : copy.reviewScopeEmpty}
+              </dd>
+            </div>
+          </dl>
+          <p className="text-caption text-muted-foreground">{copy.reviewContextHint}</p>
+        </>
+      ) : null}
       <div className="flex min-w-0 flex-wrap items-center gap-2">
         {stageId === "review" ? (
           <Button type="button" size="sm" disabled={review.busy} onClick={review.onApprove} className="shrink-0">
@@ -768,6 +890,8 @@ function ReviewActions({ stageId, review }: { stageId: "review" | "release"; rev
 
 function StageProductsArea({
   stage,
+  viewStages,
+  requirement,
   tasks,
   products,
   loading,
@@ -777,8 +901,14 @@ function StageProductsArea({
   onTaskFilter,
   review,
   onPreview,
+  canAnalyze,
+  analyzing,
+  onAnalyze,
+  onOpenStageDetail,
 }: {
   stage: StageViewState;
+  viewStages: readonly StageViewState[];
+  requirement: { title: string; identifier: string } | null;
   tasks: readonly StageTask[];
   products: readonly StageProduct[];
   loading: boolean;
@@ -788,13 +918,63 @@ function StageProductsArea({
   onTaskFilter: (taskId: string) => void;
   review: MikaReviewModel;
   onPreview: (product: StageProduct) => void;
+  canAnalyze: boolean;
+  analyzing: boolean;
+  onAnalyze: () => void;
+  onOpenStageDetail: (stepId: string) => void;
 }) {
   const copy = COLLAB_COPY.stage;
-  const stageProducts = useMemo(() => productsOfStage(products, stage.id, taskFilter), [products, stage.id, taskFilter]);
+  // 人工审核 is the cross-stage summary of what earlier stages produced.
+  const stageProducts = useMemo(
+    () =>
+      stage.id === "review"
+        ? products.filter(
+            (product) =>
+              stageOrder(product.stageId) < REVIEW_ORDER && (taskFilter === "all" || product.taskId === taskFilter),
+          )
+        : productsOfStage(products, stage.id, taskFilter),
+    [products, stage.id, taskFilter],
+  );
   const groups = useMemo(() => groupProductsByTask(stageProducts), [stageProducts]);
   const taskState = COLLAB_COPY.panel.taskState as Record<string, string>;
   const taskStatusLabel = (status: string | null) => (status ? (taskState[status] ?? status) : "");
   const visibleTasks = taskFilter === "all" ? tasks : tasks.filter((task) => task.id === taskFilter);
+  const reviewedProducts = products.filter((product) => stageOrder(product.stageId) < REVIEW_ORDER);
+  const reviewStageCount = viewStages.filter((candidate) => candidate.order < REVIEW_ORDER).length;
+  const reviewSubmitter = viewStages.find((candidate) => candidate.order === REVIEW_ORDER - 1)?.handler.label ?? null;
+  const actionStageId: "review" | "release" | null =
+    stage.id === "review" ? "review" : stage.id === "release" ? "release" : null;
+  const actions = actionStageId ? (
+    <ReviewActions
+      stageId={actionStageId}
+      review={review}
+      requirement={requirement}
+      submitter={reviewSubmitter}
+      reviewedCount={reviewedProducts.length}
+      stageCount={reviewStageCount}
+    />
+  ) : null;
+  const emptyActions = (
+    <div className="flex min-w-0 flex-wrap items-center gap-2">
+      {stage.id === "analysis" && canAnalyze ? (
+        <Button type="button" size="sm" disabled={analyzing} aria-busy={analyzing} onClick={onAnalyze} className="shrink-0">
+          {analyzing ? <Loader2 className="size-4 animate-spin motion-reduce:animate-none" /> : null}
+          {copy.analyzeFromStage}
+        </Button>
+      ) : null}
+      {stage.stepIds[0] ? (
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => onOpenStageDetail(stage.stepIds[0]!)}
+          className="shrink-0"
+        >
+          {copy.viewStageDetail}
+        </Button>
+      ) : null}
+    </div>
+  );
 
   return (
     <section
@@ -808,6 +988,9 @@ function StageProductsArea({
             {`${stage.order}. ${stage.title}`}
           </h2>
           <p className="mt-0.5 text-caption text-muted-foreground">{copy.productsHint}</p>
+          {stageProducts.length > 0 ? (
+            <p className="mt-0.5 text-caption text-muted-foreground">{copy.productsSummary(stageProducts.length)}</p>
+          ) : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-1.5">
           <span className={cn("rounded-md border px-1.5 py-0.5 text-caption font-medium", BADGE_CLASS[stage.status])}>
@@ -818,6 +1001,8 @@ function StageProductsArea({
           </span>
         </div>
       </header>
+
+      {actions}
 
       {tasks.length > 0 ? (
         <div role="group" aria-label={copy.taskFilterLabel} className="flex min-w-0 flex-wrap items-center gap-1.5">
@@ -896,20 +1081,29 @@ function StageProductsArea({
 
       {!loading && !error ? (
         stageProducts.length === 0 ? (
-          <div role="status" className="flex min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border px-3 py-3">
-            <p className="text-label font-semibold">{copy.producedEmpty}</p>
-            <p className="text-label text-muted-foreground">{copy.producedBy(stage.handler.label)}</p>
-            <ul className="flex list-disc flex-col gap-0.5 pl-4 text-caption text-muted-foreground">
-              {stage.expected.map((item) => (
-                <li key={item} className="break-words">
-                  {`${item}：${copy.producedEmpty}`}
-                </li>
-              ))}
-            </ul>
-            <p className="text-caption text-muted-foreground">
-              {taskFilter === "all" ? copy.noProductsForStage : copy.noProductsForTask}
-            </p>
-          </div>
+          stage.status === "done" ? (
+            <div role="status" className="flex min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border px-3 py-3">
+              <p className="text-label font-semibold">{copy.doneNoProductsTitle}</p>
+              <p className="text-label text-muted-foreground">{copy.doneNoProductsHint(stage.handler.label)}</p>
+              {emptyActions}
+            </div>
+          ) : (
+            <div role="status" className="flex min-w-0 flex-col gap-2 rounded-xl border border-dashed border-border px-3 py-3">
+              <p className="text-label font-semibold">{copy.producedEmpty}</p>
+              <p className="text-label text-muted-foreground">{copy.producedBy(stage.handler.label)}</p>
+              <ul className="flex list-disc flex-col gap-0.5 pl-4 text-caption text-muted-foreground">
+                {stage.expected.map((item) => (
+                  <li key={item} className="break-words">
+                    {`${item}：${copy.producedEmpty}`}
+                  </li>
+                ))}
+              </ul>
+              <p className="text-caption text-muted-foreground">
+                {taskFilter === "all" ? copy.noProductsForStage : copy.noProductsForTask}
+              </p>
+              {emptyActions}
+            </div>
+          )
         ) : (
           <div className="flex min-w-0 flex-col gap-3">
             {groups.map((group) => (
@@ -928,9 +1122,6 @@ function StageProductsArea({
           </div>
         )
       ) : null}
-
-      {stage.id === "review" ? <ReviewActions stageId="review" review={review} /> : null}
-      {stage.id === "release" ? <ReviewActions stageId="release" review={review} /> : null}
     </section>
   );
 }
@@ -1145,6 +1336,33 @@ export function MikaWorkbench({
   );
   const wideDrawer = drawerView === "panel" && (researchMode || analysisMode);
 
+  const analysisProduct = products.products.find((product) => product.id === "analysis:package") ?? null;
+  const reviewedProducts = products.products.filter((product) => stageOrder(product.stageId) < REVIEW_ORDER);
+  const reviewSubmitter = viewStages.find((stage) => stage.order === REVIEW_ORDER - 1)?.handler.label ?? null;
+  const handoffBlocked =
+    handoffBlockerReason({
+      analysis: chat.analysis?.pkg ?? null,
+      confirmed: analysisConfirmed,
+      target: handoff.target,
+      problem: handoff.problem,
+      busy: handoff.busy,
+    }) !== null;
+  const guide = buildNextStepGuide({
+    viewStages,
+    currentViewId,
+    hasAnalysis: chat.analysis !== null,
+    analysisConfirmed,
+    handedOff: handoff.handedOff,
+    handoffBusy: handoff.busy,
+    handoffBlocked,
+    handoffTargetLabel: handoff.target?.label ?? null,
+    requirement,
+    reviewProductCount: reviewedProducts.length,
+    reviewSubmitter,
+    reviewStageCount: viewStages.filter((stage) => stage.order < REVIEW_ORDER).length,
+    canAnalyze: chat.availability === "ready",
+  });
+
   const selectStage = (stageId: StageViewId) => {
     setPickedStage(stageId);
     setTaskFilter("all");
@@ -1158,6 +1376,31 @@ export function MikaWorkbench({
   const toggleGraph = () => {
     setPreviewProduct(null);
     setDrawerView((view) => (view === "graph" ? null : "graph"));
+  };
+  const runGuideAction = (kind: NextStepActionKind) => {
+    switch (kind) {
+      case "analyze":
+        chat.onAnalyze();
+        return;
+      case "handoff":
+        if (!handoffBlocked && !handoff.busy) handoff.onHandoff();
+        return;
+      case "view-analysis":
+        selectStage("analysis");
+        if (analysisProduct) setPreviewProduct(analysisProduct);
+        return;
+      case "start-review": {
+        selectStage("review");
+        if (typeof document !== "undefined") {
+          const target = document.getElementById(REVIEW_ACTIONS_ID);
+          if (target && typeof target.scrollIntoView === "function") target.scrollIntoView({ block: "nearest" });
+        }
+        return;
+      }
+      case "view-products":
+        selectStage(guide?.stageId ?? selectedStageId);
+        return;
+    }
   };
   const NoticeIcon = state.notice ? NOTICE_ICON[state.notice.tone] : null;
   const drawerOpen = previewProduct !== null || drawerView !== null;
@@ -1209,11 +1452,15 @@ export function MikaWorkbench({
         </div>
       ) : null}
 
+      {guide ? <NextStepBar guide={guide} onAction={runGuideAction} /> : null}
+
       <StageStrip stages={viewStages} currentId={currentViewId} selectedId={selectedStageId} onSelect={selectStage} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 lg:flex-row">
         <StageProductsArea
           stage={selectedStage}
+          viewStages={viewStages}
+          requirement={requirement}
           tasks={products.tasks}
           products={products.products}
           loading={products.loading}
@@ -1223,6 +1470,10 @@ export function MikaWorkbench({
           onTaskFilter={setTaskFilter}
           review={review}
           onPreview={setPreviewProduct}
+          canAnalyze={chat.availability === "ready"}
+          analyzing={chat.pending || chat.sending}
+          onAnalyze={chat.onAnalyze}
+          onOpenStageDetail={openStation}
         />
         <MikaChatPanel
           viewStages={viewStages}
