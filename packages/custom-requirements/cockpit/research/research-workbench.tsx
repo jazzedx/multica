@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { paths } from "@multica/core/paths";
@@ -25,6 +25,7 @@ import {
   CircleDashed,
   Clock,
   FileText,
+  Info,
   LayoutGrid,
   LoaderCircle,
   Lock,
@@ -43,6 +44,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
 import { useOptionalNavigation } from "@multica/views/navigation";
+import { useAssistantAgent } from "../assistant-picker";
 import { requirementProgress } from "../model";
 import {
   REQUIREMENT_SOURCES,
@@ -180,13 +182,13 @@ export type ResearchAgentTimeouts = Partial<Record<ResearchAgentIntent, number>>
 
 /**
  * Client-side timeout budget per assistant intent. It is intentionally longer
- * than the server's reply budget (100s) so a structured server timeout or an
- * upstream failure arrives first, while a hung connection still ends.
+ * than the server's 5-minute agent-run deadline so a structured server timeout
+ * or an upstream failure arrives first, while a hung connection still ends.
  */
 export const RESEARCH_AGENT_REQUEST_TIMEOUTS: Record<ResearchAgentIntent, number> = {
-  auto: 115_000,
-  extract_drafts: 115_000,
-  gap_questions: 115_000,
+  auto: 330_000,
+  extract_drafts: 330_000,
+  gap_questions: 330_000,
 };
 
 function entryToDraft(entry: KnowledgeBaseEntry): KnowledgeEntryDraft {
@@ -516,6 +518,11 @@ export function ResearchWorkbench({
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const catalog = knowledgeBase.catalog;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: selected?.issueId ?? selected?.id ?? project.id,
+    kind: "research_question",
+  });
   const changesState = useKnowledgeBaseChanges(wsId, project.id, Boolean(catalog?.exists));
   const changeEntries = changesState?.entries;
   const entryChanges = useMemo(() => changeEntries ?? {}, [changeEntries]);
@@ -581,6 +588,7 @@ export function ResearchWorkbench({
       const result = await extractKnowledgeDrafts({
         projectId: project.id,
         materialIds: [materialId],
+        agentId: assistant.agentId ?? undefined,
         signal: controller.signal,
       });
       if (!result.available) {
@@ -1367,7 +1375,7 @@ export function ResearchWorkbench({
         <div
           data-research-layout
           data-workbench-grid
-          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[240px_minmax(0,1fr)_360px]"
+          className="grid min-h-0 min-w-0 flex-1 grid-cols-1 gap-3 overflow-y-auto lg:grid-cols-[200px_minmax(0,1fr)_300px] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden xl:grid-cols-[272px_minmax(0,1fr)_360px]"
         >
           <NavTree
             catalog={catalog!}
@@ -1483,6 +1491,8 @@ export function ResearchWorkbench({
           <EvidencePanel
             wsId={wsId}
             projectId={project.id}
+            assistantAgentId={assistant.agentId}
+            assistantPicker={assistant.picker}
             catalog={catalog!}
             selectedRow={selectedRow}
             focusMaterial={focusMaterial}
@@ -1541,6 +1551,8 @@ export function ResearchWorkbench({
 
 const navRowClass =
   "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
+const navOutputRowClass =
+  "flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-left text-caption transition-colors duration-150 motion-reduce:transition-none hover:bg-muted/40";
 const navRowActive = "bg-primary/10 font-medium text-primary";
 
 function NavTree({
@@ -1626,7 +1638,7 @@ function NavTree({
     !focusMaterialId;
   void selectedEntryId;
   return (
-    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-3 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
+    <nav aria-label={RESEARCH_COPY.zonesLabel} data-surface="rail" className="flex min-h-0 w-full min-w-0 max-w-full flex-col gap-2 overflow-hidden rounded-xl border border-sidebar-border bg-app-shell p-3">
       <div className="flex shrink-0 items-center gap-1.5 rounded-md border bg-background px-2 py-1.5">
         <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
         <input
@@ -1648,9 +1660,18 @@ function NavTree({
         ) : null}
       </div>
 
-      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto pr-0.5">
-        <h3 data-nav-evidence-header className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
+      <section aria-label={RESEARCH_COPY.navEvidenceTitle} className="flex min-h-0 min-w-0 max-w-full flex-1 flex-col gap-1 overflow-x-hidden overflow-y-auto pr-0.5">
+        <h3 data-nav-evidence-header title={RESEARCH_COPY.navEvidenceHint} className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
           <span data-nav-evidence-title className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navEvidenceTitle}</span>
+          <span
+            data-nav-evidence-hint
+            role="img"
+            aria-label={RESEARCH_COPY.navEvidenceHint}
+            title={RESEARCH_COPY.navEvidenceHint}
+            className="flex size-4 shrink-0 cursor-help items-center justify-center text-muted-foreground"
+          >
+            <Info className="size-3.5" aria-hidden="true" />
+          </span>
           <Badge data-material-count variant="outline" className="shrink-0 tabular-nums">{stats.materials}</Badge>
           {catalog.materials.length > 0 ? (
             <button
@@ -1671,8 +1692,8 @@ function NavTree({
           ) : null}
         </h3>
         {catalog.materials.length > 0 ? (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <div className="flex items-center gap-1.5">
+          <div data-material-select-toolbar className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-0.5">
+            <div className="flex min-w-0 items-center gap-1">
               <Checkbox
                 id="research-material-select-all"
                 checked={allVisibleSelected}
@@ -1681,13 +1702,14 @@ function NavTree({
                 onCheckedChange={(checked) => onSelectMaterials(visibleMaterialIds, checked === true)}
                 aria-label={RESEARCH_COPY.materialSelectAll}
               />
-              <span className="text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
+              <span className="whitespace-nowrap text-caption text-muted-foreground">{RESEARCH_COPY.materialSelectAll}</span>
             </div>
             <Button
               type="button"
               size="xs"
               variant="outline"
               data-select-unextracted
+              className="shrink-0"
               disabled={visibleUnextractedIds.length === 0}
               title={RESEARCH_COPY.materialSelectScopeHint}
               onClick={() => onSelectMaterials(visibleUnextractedIds, true)}
@@ -1697,7 +1719,7 @@ function NavTree({
             {selectedMaterialIds.length > 0 ? (
               <span
                 data-selection-count
-                className="ml-auto text-caption tabular-nums text-muted-foreground"
+                className="ml-auto shrink-0 text-caption tabular-nums text-muted-foreground"
               >
                 {RESEARCH_COPY.materialSelectionCount(selectedMaterialIds.length)}
               </span>
@@ -1713,7 +1735,7 @@ function NavTree({
             {RESEARCH_COPY.materialEmpty}
           </p>
         ) : (
-          <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 gap-0.5">
+          <ul aria-label={RESEARCH_COPY.navEvidenceTitle} className="grid min-w-0 grid-cols-1 gap-0.5">
             {visibleMaterials.map((material) => {
               const active = focusMaterialId === material.materialId && canvasMode === "research";
               const draftPendingCount =
@@ -1732,7 +1754,7 @@ function NavTree({
                   : RESEARCH_COPY.materialUnextractedBadge;
               const selected = Boolean(material.materialId && selectedMaterialIds.includes(material.materialId));
               return (
-                          <li key={material.docId ?? material.materialId}>
+                <li key={material.docId ?? material.materialId} className="min-w-0">
                             <div className="flex min-w-0 items-start gap-1">
                               <Checkbox
                                 className="ml-1 mt-1.5"
@@ -1791,19 +1813,19 @@ function NavTree({
         )}
       </section>
 
-      <section aria-label={RESEARCH_COPY.navOutputsTitle} className="grid min-w-0 shrink-0 grid-cols-1 gap-1 border-t pt-3">
+      <section aria-label={RESEARCH_COPY.navOutputsTitle} data-nav-outputs className="grid min-w-0 shrink-0 grid-cols-1 gap-0.5 border-t pt-2">
         <h3 className="flex min-w-0 items-center gap-1.5 text-label font-semibold">
           <span className="min-w-0 flex-1 break-words">{RESEARCH_COPY.navOutputsTitle}</span>
         </h3>
         <ul className="grid min-w-0 grid-cols-1 gap-0.5">
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="all"
               aria-pressed={activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive}
               onClick={() => onSelectDomain("all")}
               className={cn(
-                navRowClass,
+                navOutputRowClass,
                 activeDomain === "all" && !focusMaterialId && canvasMode === "research" && !conflictsActive && navRowActive,
               )}
             >
@@ -1814,13 +1836,13 @@ function NavTree({
             const count = domainEntries(catalog, domain.key).length;
             const active = activeDomain === domain.key && !focusMaterialId && canvasMode === "research";
             return (
-              <li key={domain.key}>
+              <li key={domain.key} className="min-w-0">
                 <button
                   type="button"
                   data-domain={domain.key}
                   aria-pressed={active}
                   onClick={() => onSelectDomain(domain.key)}
-                  className={cn(navRowClass, active && navRowActive)}
+                  className={cn(navOutputRowClass, active && navRowActive)}
                 >
                   <span className="shrink-0 font-mono text-caption text-muted-foreground">{domain.code}</span>
                   <span className="min-w-0 flex-1 truncate">{domain.title}</span>
@@ -1829,49 +1851,49 @@ function NavTree({
               </li>
             );
           })}
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="conflict"
               aria-pressed={conflictsActive}
               onClick={onSelectConflicts}
-              className={cn(navRowClass, conflictsActive && navRowActive)}
+              className={cn(navOutputRowClass, conflictsActive && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.navConflicts}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{stats.conflicts}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="output"
               onClick={onSelectOutput}
-              className={cn(navRowClass, canvasMode === "output" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "output" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.zoneLabels.output}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{candidateCount}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="deliverable"
               aria-pressed={canvasMode === "deliverable"}
               onClick={onSelectDeliverable}
-              className={cn(navRowClass, canvasMode === "deliverable" && navRowActive)}
+              className={cn(navOutputRowClass, canvasMode === "deliverable" && navRowActive)}
             >
               <span className="min-w-0 flex-1 truncate">{RESEARCH_COPY.deliverable.navTitle}</span>
               <Badge variant="outline" className="shrink-0 tabular-nums">{deliverableCount}</Badge>
             </button>
           </li>
-          <li>
+          <li className="min-w-0">
             <button
               type="button"
               data-domain="other"
               aria-pressed={activeDomain === "other" && !focusMaterialId && canvasMode === "research"}
               onClick={() => onSelectDomain("other")}
               className={cn(
-                navRowClass,
+                navOutputRowClass,
                 activeDomain === "other" && !focusMaterialId && canvasMode === "research" && navRowActive,
               )}
             >
@@ -2791,6 +2813,8 @@ function ConstBody({ entry }: { entry: KnowledgeBaseEntry }) {
 interface EvidencePanelProps {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
   catalog: ProjectKnowledgeBase;
   selectedRow: CanvasEntry | null;
   focusMaterial: KnowledgeBaseMaterial | null;
@@ -2815,6 +2839,8 @@ interface EvidencePanelProps {
 function EvidencePanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
   catalog,
   selectedRow,
   focusMaterial,
@@ -2879,6 +2905,8 @@ function EvidencePanel({
         key={projectId}
         wsId={wsId}
         projectId={projectId}
+        assistantAgentId={assistantAgentId}
+        assistantPicker={assistantPicker}
         catalog={catalog}
         refreshKnowledgeBase={refreshKnowledgeBase}
         contextRef={contextRef}
@@ -3240,6 +3268,8 @@ type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
 function AssistantPanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
   catalog,
   refreshKnowledgeBase,
   contextRef,
@@ -3258,6 +3288,8 @@ function AssistantPanel({
 }: {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   contextRef: string;
@@ -3493,6 +3525,7 @@ function AssistantPanel({
             materialIds: chunk,
             entryId: spec.context.entryId,
           },
+          agentId: assistantAgentId ?? undefined,
           signal,
         });
         if (!reply.available) {
@@ -3541,6 +3574,7 @@ function AssistantPanel({
       intent: spec.intent,
       message: spec.message,
       context: spec.context,
+      agentId: assistantAgentId ?? undefined,
       signal,
     });
   };
@@ -5319,6 +5353,7 @@ function AssistantPanel({
             </label>
           ) : null}
         </div>
+        {assistantPicker}
         <label htmlFor="research-agent-input" className="sr-only">
           {RESEARCH_COPY.agentInputLabel}
         </label>

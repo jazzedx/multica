@@ -5,7 +5,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
-	"github.com/multica-ai/multica/server/pkg/llm"
 )
 
 // Store is the slice of the generated query set the assistant reads. Every
@@ -28,13 +27,3 @@ type Store interface {
 }
 
 var _ Store = (*db.Queries)(nil)
-
-// Model is the server-internal LLM client the endpoint calls. It is an
-// interface so tests can drive the endpoint with a fake model and no upstream
-// request; *llm.Client is the only production implementation.
-type Model interface {
-	Enabled() bool
-	GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, temperature float64, maxCompletionTokens int64) (string, error)
-}
-
-var _ Model = (*llm.Client)(nil)

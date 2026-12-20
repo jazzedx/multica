@@ -24,11 +24,27 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import {
   analysisChatComment,
   analysisSessionTurns,
+  analysisSplitComment,
+  buildAnalysisMaterialOptions,
   buildAnalysisPackage,
+  hasAnalysisSplitConfirmation,
   type AnalysisAssistantSuggestion,
 } from "./analysis-model";
+import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
-import { askAnalysisAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
+import { useAssistantAgent } from "../assistant-picker";
+import {
+  askAnalysisAssistant,
+  createSplitChildren,
+  gateProblemsFromError,
+  generatePrdDraftWithFallback,
+  generateUedDraftWithFallback,
+  submitRequirementGate,
+} from "./api";
+import {
+  type SplitChildrenCreateResult,
+  type SplitDraftChild,
+} from "./split-model";
 import { DOCS_COPY } from "./copy";
 import {
   G3ConfirmationCard,
@@ -40,6 +56,7 @@ import {
   generatePrdDraftForRequirement,
   repairPrdContent,
   revisePrdFromFeedback,
+  type PrdDraftBundle,
 } from "./prd-model";
 import { G5ConfirmationCard, type G5PendingRevision } from "./g5-confirmation";
 import {
@@ -64,6 +81,7 @@ import {
   g4Precheck,
   generateUedDraftForRequirement,
   reviseUedFromFeedback,
+  type UedDraftBundle,
 } from "./ued-model";
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
@@ -109,6 +127,7 @@ import {
   type StaleRevisionDraft,
 } from "./review-model";
 import { AnalysisReviewPanel, type WritebackSelection } from "./analysis-review";
+import { GatePrecheckPanel } from "../p3";
 import type { RequirementPrdSource } from "../requirement-context";
 
 const REVIEW_MODE_COPY = {
@@ -124,6 +143,14 @@ export interface RequirementAnalysisProps {
   wsId: string;
   project: Project;
   requirement: WorkbenchRequirement;
+  /** Parent L0 identifier when this requirement is an L1 split item. */
+  parentRequirementId?: string | null;
+  /** Explicit artifact generation request issued from the split tree. */
+  artifactRequest?: {
+    requirementId: string;
+    kind: "prd" | "ued";
+    nonce: number;
+  } | null;
   catalog: DocsCatalog;
   prd: RequirementPrdSource | null;
   onChanged: () => void;
@@ -228,6 +255,7 @@ function UedSlotsPreview({ content }: { content: string }) {
 interface CreateStageDocFormProps {
   project: Project;
   requirement: WorkbenchRequirement;
+  parentRequirementId?: string | null;
   category: StageDocCategory;
   catalog: DocsCatalog;
   onCreated: (docId: string) => void;
@@ -238,6 +266,7 @@ interface CreateStageDocFormProps {
 function CreateStageDocForm({
   project,
   requirement,
+  parentRequirementId = null,
   category,
   catalog,
   onCreated,
@@ -278,6 +307,9 @@ function CreateStageDocForm({
         title: title.trim(),
         project: catalog.projectName || project.title,
         relatedRequirements: [requirement.id],
+        ...(parentRequirementId
+          ? { parentRequirement: parentRequirementId, splitItem: requirement.id }
+          : {}),
         category,
         versionNote,
         sourceKnowledgeIds: sourceIds,
@@ -382,6 +414,7 @@ function ArtifactCard({
   wsId,
   project,
   requirement,
+  parentRequirementId = null,
   catalog,
   prd,
   markers,
@@ -393,6 +426,7 @@ function ArtifactCard({
   wsId: string;
   project: Project;
   requirement: WorkbenchRequirement;
+  parentRequirementId?: string | null;
   catalog: DocsCatalog;
   prd: RequirementPrdSource | null;
   markers: ReturnType<typeof readRootMarkers>;
@@ -543,6 +577,7 @@ function ArtifactCard({
         <CreateStageDocForm
           project={project}
           requirement={requirement}
+          parentRequirementId={parentRequirementId}
           category={config.category}
           catalog={catalog}
           onCancel={() => setCreating(false)}
@@ -884,6 +919,8 @@ export function RequirementAnalysis({
   wsId,
   project,
   requirement,
+  parentRequirementId = null,
+  artifactRequest = null,
   catalog,
   prd,
   onChanged,
@@ -895,6 +932,11 @@ export function RequirementAnalysis({
   agentPrompt,
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: issueId,
+    kind: "requirement_analysis",
+  });
   const timeline = useQuery(issueTimelineOptions(issueId));
   const refetchTimeline = timeline.refetch;
   const issueDetail = useQuery({
@@ -934,6 +976,33 @@ export function RequirementAnalysis({
     () => analysisSessionTurns(comments, requirement.id),
     [comments, requirement.id],
   );
+  const [selectedExtraMaterialIds, setSelectedExtraMaterialIds] = useState<string[]>([]);
+  const [analysisCitations, setAnalysisCitations] = useState<DocumentCitation[]>([]);
+  const [analysisMaterialUsage, setAnalysisMaterialUsage] = useState<MaterialUsage | null>(null);
+  useEffect(() => {
+    setSelectedExtraMaterialIds([]);
+    setAnalysisCitations([]);
+    setAnalysisMaterialUsage(null);
+  }, [requirement.id]);
+  const analysisMaterialOptions = useMemo(
+    () =>
+      buildAnalysisMaterialOptions(catalog).filter(
+        (option) =>
+          !analysisPackage.materials.some(
+            (material) =>
+              material.found &&
+              material.id.trim().toUpperCase() === option.id.trim().toUpperCase(),
+          ),
+      ),
+    [catalog, analysisPackage.materials],
+  );
+  const toggleExtraMaterial = (materialId: string) => {
+    setSelectedExtraMaterialIds((current) =>
+      current.includes(materialId)
+        ? current.filter((entry) => entry !== materialId)
+        : [...current, materialId],
+    );
+  };
   const artifactReport = useMemo(() => analysisArtifacts(markers.artifacts), [markers.artifacts]);
   const registeredPrd = artifactReport.current.prd;
   const stagePrd = useMemo(
@@ -1310,6 +1379,7 @@ export function RequirementAnalysis({
   const [archConflictRevision, setArchConflictRevision] = useState<number | null>(null);
   const autoArchGenRef = useRef<string | null>(null);
   const impactMarkerRef = useRef<string | null>(null);
+  const handledArtifactRequestRef = useRef<number | null>(null);
 
   const architectureChanged = architectureOverride ?? architectureAnalysis?.changed ?? false;
   const g5Registered = useMemo(
@@ -1453,15 +1523,20 @@ export function RequirementAnalysis({
     autoGenRef.current = requirement.id;
     setAutoGenBusy(true);
     setAutoGenError(null);
-    const bundle = generatePrdDraftForRequirement({
-      requirementId: requirement.id,
-      requirementTitle: requirement.title,
-      projectName: catalog.projectName || project.title,
-      catalog,
-      pkg: analysisPackage,
-    });
+    const projectName = catalog.projectName || project.title;
     void (async () => {
       try {
+        const draft = await generatePrdDraftWithFallback({
+          projectId: project.id,
+          issueId,
+          requirementId: requirement.id,
+          requirementTitle: requirement.title,
+          projectName,
+          catalog,
+          pkg: analysisPackage,
+          parentRequirement: parentRequirementId,
+        });
+        const bundle = draft.bundle;
         const created = await createDoc.mutateAsync({
           title: bundle.title,
           content: bundle.content,
@@ -1482,7 +1557,11 @@ export function RequirementAnalysis({
         await refetchTimeline();
         onRefreshCatalog();
         onChanged();
-        setPrdNotice(DOCS_COPY.prdGeneratedNotice);
+        setPrdNotice(
+          draft.source === "ai"
+            ? DOCS_COPY.prdGeneratedNoticeAi
+            : DOCS_COPY.prdGeneratedNoticeTemplate(draft.fallbackReason || "未知原因"),
+        );
       } catch (error) {
         setAutoGenError(`${DOCS_COPY.prdGenerateFailed}${errorText(error)}`);
       } finally {
@@ -1494,10 +1573,13 @@ export function RequirementAnalysis({
     catalog,
     createComment,
     createDoc,
+    issueId,
     nextGate,
     onChanged,
     onRefreshCatalog,
+    parentRequirementId,
     prdDocId,
+    project.id,
     project.title,
     refetchTimeline,
     requirement.id,
@@ -1520,11 +1602,154 @@ export function RequirementAnalysis({
     autoUedGenRef.current = requirement.id;
     setAutoUedBusy(true);
     setAutoUedError(null);
+    const projectName = catalog.projectName || project.title;
+    const prdSource = {
+      docId: prdDocId,
+      title: prdDetail.data.title ?? stagePrd?.docTitle ?? "PRD",
+      revision: prdRevision,
+      content: prdContent,
+    };
+    void (async () => {
+      try {
+        const draft = await generateUedDraftWithFallback({
+          projectId: project.id,
+          issueId,
+          requirementId: requirement.id,
+          requirementTitle: requirement.title,
+          projectName,
+          catalog,
+          prd: prdSource,
+          parentRequirement: parentRequirementId,
+        });
+        const bundle = draft.bundle;
+        const created = await createDoc.mutateAsync({
+          title: bundle.title,
+          content: bundle.content,
+          folderId,
+          message: "AI 生成 UED 草稿",
+        });
+        setAutoUedDoc({
+          docId: created.id,
+          title: created.title || bundle.title,
+          revision: created.revision ?? 1,
+        });
+        await createComment.mutateAsync({
+          content: artifactRegistrationComment("ued", {
+            id: created.id,
+            title: created.title || bundle.title,
+          }),
+        });
+        await refetchTimeline();
+        onRefreshCatalog();
+        onChanged();
+        setUedNotice(
+          draft.source === "ai"
+            ? DOCS_COPY.uedGeneratedNoticeAi
+            : DOCS_COPY.uedGeneratedNoticeTemplate(draft.fallbackReason || "未知原因"),
+        );
+      } catch (error) {
+        setAutoUedError(`${DOCS_COPY.uedGenerateFailed}${errorText(error)}`);
+      } finally {
+        setAutoUedBusy(false);
+      }
+    })();
+  }, [
+    catalog,
+    createComment,
+    createDoc,
+    issueId,
+    nextGate,
+    onChanged,
+    onRefreshCatalog,
+    parentRequirementId,
+    prdContent,
+    prdDetail.data,
+    prdDocId,
+    prdRevision,
+    project.title,
+    refetchTimeline,
+    requirement.id,
+    requirement.title,
+    stagePrd?.docTitle,
+    timeline.data,
+    uedDocId,
+  ]);
+
+  useEffect(() => {
+    const request = artifactRequest;
+    if (!request || request.requirementId !== requirement.id) return;
+    if (handledArtifactRequestRef.current === request.nonce) return;
+    if (timeline.data === undefined) return;
+    if (request.kind === "prd") {
+      if (prdDocId || autoGenBusy || autoGenRef.current === requirement.id) return;
+      handledArtifactRequestRef.current = request.nonce;
+      const folderId = catalog.tree.folders.stages.id;
+      if (!folderId) {
+        setAutoGenError(DOCS_COPY.artifactNoStagesFolder);
+        return;
+      }
+      autoGenRef.current = requirement.id;
+      setAutoGenBusy(true);
+      setAutoGenError(null);
+      const bundle = generatePrdDraftForRequirement({
+        requirementId: requirement.id,
+        requirementTitle: requirement.title,
+        projectName: catalog.projectName || project.title,
+        catalog,
+        pkg: analysisPackage,
+        parentRequirement: parentRequirementId,
+      });
+      void (async () => {
+        try {
+          const created = await createDoc.mutateAsync({
+            title: bundle.title,
+            content: bundle.content,
+            folderId,
+            message: "AI 生成 PRD 草稿",
+          });
+          setAutoPrdDoc({
+            docId: created.id,
+            title: created.title || bundle.title,
+            revision: created.revision ?? 1,
+          });
+          await createComment.mutateAsync({
+            content: artifactRegistrationComment("prd", {
+              id: created.id,
+              title: created.title || bundle.title,
+            }),
+          });
+          await refetchTimeline();
+          onRefreshCatalog();
+          onChanged();
+          setPrdNotice(DOCS_COPY.prdGeneratedNotice);
+        } catch (error) {
+          setAutoGenError(`${DOCS_COPY.prdGenerateFailed}${errorText(error)}`);
+        } finally {
+          setAutoGenBusy(false);
+        }
+      })();
+      return;
+    }
+    if (uedDocId || autoUedBusy || autoUedGenRef.current === requirement.id) return;
+    handledArtifactRequestRef.current = request.nonce;
+    if (!prdDocId || prdDetail.data === undefined || prdRevision === null) {
+      setAutoUedError(DOCS_COPY.splitTreePrdNoParentHint);
+      return;
+    }
+    const folderId = catalog.tree.folders.stages.id;
+    if (!folderId) {
+      setAutoUedError(DOCS_COPY.artifactNoStagesFolder);
+      return;
+    }
+    autoUedGenRef.current = requirement.id;
+    setAutoUedBusy(true);
+    setAutoUedError(null);
     const bundle = generateUedDraftForRequirement({
       requirementId: requirement.id,
       requirementTitle: requirement.title,
       projectName: catalog.projectName || project.title,
       catalog,
+      parentRequirement: parentRequirementId,
       prd: {
         docId: prdDocId,
         title: prdDetail.data.title ?? stagePrd?.docTitle ?? "PRD",
@@ -1562,16 +1787,21 @@ export function RequirementAnalysis({
       }
     })();
   }, [
+    analysisPackage,
+    artifactRequest,
+    autoGenBusy,
+    autoUedBusy,
     catalog,
     createComment,
     createDoc,
-    nextGate,
     onChanged,
     onRefreshCatalog,
+    parentRequirementId,
     prdContent,
     prdDetail.data,
     prdDocId,
     prdRevision,
+    project.id,
     project.title,
     refetchTimeline,
     requirement.id,
@@ -1820,15 +2050,21 @@ export function RequirementAnalysis({
         issueId,
         projectId: project.id,
         message,
+        agentId: assistant.agentId ?? undefined,
+        materialIds: selectedExtraMaterialIds,
       });
       if (!reply.available) {
         setChatUnavailable(reply.reason);
+        setAnalysisCitations([]);
+        setAnalysisMaterialUsage(null);
         return false;
       }
       await createComment.mutateAsync({
         content: analysisChatComment(requirement.id, "assistant", reply.reply),
       });
       setAssistantSuggestions(reply.suggestions);
+      setAnalysisCitations(reply.citations ?? []);
+      setAnalysisMaterialUsage(reply.materialUsage ?? null);
       await timeline.refetch();
       onChanged();
       return true;
@@ -1845,6 +2081,37 @@ export function RequirementAnalysis({
     await timeline.refetch();
     onChanged();
   };
+
+  const confirmSplitList = async (input: {
+    scope: string[];
+    exclusions: string[];
+    children: SplitDraftChild[];
+  }) => {
+    await createComment.mutateAsync({
+      content: analysisSplitComment(requirement.id, input),
+    });
+    await timeline.refetch();
+    onChanged();
+  };
+
+  const createSplitChildIssues = async (input: {
+    children: SplitDraftChild[];
+    enterGate2: boolean;
+  }): Promise<SplitChildrenCreateResult> => {
+    const result = await createSplitChildren({
+      issueId,
+      children: input.children,
+      enterGate2: input.enterGate2,
+    });
+    await timeline.refetch();
+    onChanged();
+    return result;
+  };
+
+  const splitConfirmed = useMemo(
+    () => hasAnalysisSplitConfirmation(comments, requirement.id),
+    [comments, requirement.id],
+  );
 
   const approveNextGate = async (gateId: AnalysisGateId, noteOverride?: string) => {
     if (gateBusy) return;
@@ -2133,18 +2400,23 @@ export function RequirementAnalysis({
       const latestUed = await getLatestDoc(uedDocId);
       const currentPrdRevision =
         typeof latestPrd?.revision === "number" ? latestPrd.revision : prdRevision ?? 0;
-      const bundle = generateUedDraftForRequirement({
+      const prdSource = {
+        docId: prdDocId,
+        title: latestPrd?.title ?? prdDetail.data?.title ?? "PRD",
+        revision: currentPrdRevision,
+        content: latestPrd?.content ?? prdContent,
+      };
+      const draft = await generateUedDraftWithFallback({
+        projectId: project.id,
+        issueId,
         requirementId: requirement.id,
         requirementTitle: requirement.title,
         projectName: catalog.projectName || project.title,
         catalog,
-        prd: {
-          docId: prdDocId,
-          title: latestPrd?.title ?? prdDetail.data?.title ?? "PRD",
-          revision: currentPrdRevision,
-          content: latestPrd?.content ?? prdContent,
-        },
+        parentRequirement: parentRequirementId,
+        prd: prdSource,
       });
+      const bundle = draft.bundle;
       setPendingUedRevision({
         baseRevision: latestUed.revision,
         content: bundle.content,
@@ -2152,7 +2424,11 @@ export function RequirementAnalysis({
         diff: diffUedDocuments(latestUed.content, bundle.content),
         conflict: false,
       });
-      setUedNotice(DOCS_COPY.uedRegeneratedPending);
+      setUedNotice(
+        draft.source === "ai"
+          ? DOCS_COPY.uedRegeneratedPendingAi
+          : DOCS_COPY.uedRegeneratedPendingTemplate(draft.fallbackReason || "未知原因"),
+      );
     } catch (error) {
       setUedError(`${DOCS_COPY.uedRegenerateFailed}${errorText(error)}`);
     } finally {
@@ -2330,6 +2606,43 @@ export function RequirementAnalysis({
     try {
       const latest = await getLatestSnapshot(kind);
       const docs = latest ? { ...docsSnapshots, [kind]: latest } : docsSnapshots;
+      let aiPrd: PrdDraftBundle | undefined;
+      let aiUed: UedDraftBundle | undefined;
+      let source: "ai" | "template" | null = null;
+      let fallbackReason = "";
+      if (kind === "prd") {
+        const draft = await generatePrdDraftWithFallback({
+          projectId: project.id,
+          issueId,
+          requirementId: requirement.id,
+          requirementTitle: requirement.title,
+          projectName: catalog.projectName || project.title,
+          catalog,
+          pkg: analysisPackage,
+        });
+        source = draft.source;
+        fallbackReason = draft.fallbackReason ?? "";
+        if (draft.source === "ai") aiPrd = draft.bundle;
+      } else if (kind === "ued" && docs.prd) {
+        const prd = docs.prd;
+        const draft = await generateUedDraftWithFallback({
+          projectId: project.id,
+          issueId,
+          requirementId: requirement.id,
+          requirementTitle: requirement.title,
+          projectName: catalog.projectName || project.title,
+          catalog,
+          prd: {
+            docId: prd.docId,
+            title: prd.title || "PRD",
+            revision: prd.revision ?? 0,
+            content: prd.content,
+          },
+        });
+        source = draft.source;
+        fallbackReason = draft.fallbackReason ?? "";
+        if (draft.source === "ai") aiUed = draft.bundle;
+      }
       const draft = buildStaleRevisionDraft({
         artifactKind: kind,
         requirementId: requirement.id,
@@ -2338,13 +2651,21 @@ export function RequirementAnalysis({
         catalog,
         pkg: analysisPackage,
         docs,
+        aiPrd,
+        aiUed,
       });
       if (!draft) {
         setStaleError("未找到需复核的产物文档。");
         return;
       }
       setStaleDraft(draft);
-      setStaleNotice(`已生成 ${draft.title} 的修订草稿，请审阅后应用。`);
+      setStaleNotice(
+        source === "ai"
+          ? `已由 AI 模型生成 ${draft.title} 的修订草稿，请审阅后应用（草稿来源：AI 模型生成）。`
+          : source === "template"
+            ? `AI 模型不可用（${fallbackReason || "未知原因"}），已回退生成 ${draft.title} 的模板修订草稿，请审阅后应用（草稿来源：模板拼装）。`
+            : `已生成 ${draft.title} 的修订草稿，请审阅后应用。`,
+      );
     } catch (error) {
       setStaleError(`生成修订草稿失败：${errorText(error)}`);
     } finally {
@@ -2796,6 +3117,12 @@ export function RequirementAnalysis({
         >
           {DOCS_COPY.studioContextMaterials(studioCapsules.materials)}
         </button>
+        <span
+          data-context-capsule="selectedMaterials"
+          className="inline-flex items-center rounded-md border px-2 py-0.5 text-caption text-muted-foreground"
+        >
+          {`${DOCS_COPY.analysisMaterialSelectTitle} ${selectedExtraMaterialIds.length}/${analysisMaterialOptions.length}`}
+        </span>
         <button
           type="button"
           data-context-capsule="knowledge"
@@ -2873,6 +3200,12 @@ export function RequirementAnalysis({
         onOpenStageDoc={onOpenStageDoc}
         onOpenKnowledge={onOpenKnowledge}
         agentPrompt={agentPrompt}
+        assistantPicker={assistant.picker}
+        materialOptions={analysisMaterialOptions}
+        selectedExtraMaterialIds={selectedExtraMaterialIds}
+        onToggleMaterial={toggleExtraMaterial}
+        citations={analysisCitations}
+        materialUsage={analysisMaterialUsage}
       />
 
       <section
@@ -2906,6 +3239,20 @@ export function RequirementAnalysis({
         ) : null}
 
         {nextGate ? (
+          <GatePrecheckPanel
+            issueId={issueId}
+            gateId={nextGate}
+            requirementType={requirement.requirementType}
+            requirementId={requirement.id}
+            architectureChanged={architectureChanged}
+            onApplyDescription={async (nextDescription) => {
+              await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
+              await timeline.refetch();
+            }}
+          />
+        ) : null}
+
+        {nextGate ? (
           nextGate === "gate_2" ? (
             <G2ConfirmationCard
               requirementId={requirement.id}
@@ -2913,9 +3260,12 @@ export function RequirementAnalysis({
               suggestions={assistantSuggestions}
               gateBusy={gateBusy}
               busy={chatBusy}
+              splitConfirmed={splitConfirmed}
               onSaveDecision={saveDecisionComment}
               onApproveG2={(note) => approveNextGate("gate_2", note)}
               onRequestChanges={sendAnalysisMessage}
+              onConfirmSplit={confirmSplitList}
+              onCreateSplitChildren={createSplitChildIssues}
             />
           ) : nextGate === "gate_3" ? (
             <G3ConfirmationCard
@@ -3153,6 +3503,7 @@ export function RequirementAnalysis({
               wsId={wsId}
               project={project}
               requirement={requirement}
+              parentRequirementId={parentRequirementId}
               catalog={catalog}
               prd={prd}
               markers={markers}

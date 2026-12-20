@@ -73,10 +73,12 @@ export function usePanelScrollRef() {
 }
 
 /**
- * Whether `PanelBody` masks its scroll edges. Some Android Chromium/WebView
- * builds paint the mask's opaque stop as a solid black layer inside the
- * compact nav sheet, covering its rows, so the sheet turns the fade off on
- * touch screens, where scrolling already shows the overflow.
+ * Whether `PanelBody` masks its scroll edges. Some Chromium/WebView builds
+ * composite the mask's opaque stop as a solid black layer over the panel
+ * rows, so the floating overlays (the compact nav sheet and the space panel
+ * preview) turn the fade off: their panel sits over other content, where the
+ * artifact is most visible and where touch scrolling or the preview itself
+ * already shows the overflow.
  */
 export const PanelScrollFadeContext = createContext(true);
 
