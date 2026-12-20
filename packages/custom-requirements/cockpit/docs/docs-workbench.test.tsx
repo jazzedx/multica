@@ -499,10 +499,14 @@ function openStudio() {
 
 function openStageLibrary() {
   openCategory("stage-docs");
+  const enter = document.querySelector('[data-index-open-library="stage-docs"]') as HTMLElement | null;
+  if (enter) fireEvent.click(enter);
 }
 
 function openKnowledgeLibrary() {
   openCategory("knowledge");
+  const enter = document.querySelector('[data-index-open-library="knowledge"]') as HTMLElement | null;
+  if (enter) fireEvent.click(enter);
 }
 
 function openManualStudio() {
@@ -5074,6 +5078,10 @@ describe("MULT-133 conversational workshop workspace and right rail", () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
     fireEvent.click(container.querySelector('[data-category="ued"]') as HTMLElement);
     await waitFor(() =>
+      expect(container.querySelector('[data-index-open-library="ued"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-index-open-library="ued"]') as HTMLElement);
+    await waitFor(() =>
       expect(
         container.querySelector('[data-stage-filter="UED"]')?.getAttribute("aria-pressed"),
       ).toBe("true"),
@@ -5403,6 +5411,10 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     expect(knowledgeAttempts).toBeGreaterThanOrEqual(2);
 
     fireEvent.click(container.querySelector('[data-category="prd"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-index-open-library="prd"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-index-open-library="prd"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-doc="doc-prd"]')).toBeTruthy(),
     );
@@ -5735,14 +5747,22 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
     );
     fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
     await waitFor(() =>
-      expect(container.querySelector('[data-all-artifact-doc="doc-prd"]')).toBeTruthy(),
+      expect(container.querySelector('[data-mixed-artifact="doc:doc-prd"]')).toBeTruthy(),
     );
-    expect(container.querySelector('[data-all-artifact-entry="BIZ-001"]')).toBeTruthy();
-    fireEvent.click(container.querySelector('[data-all-artifact-doc="doc-prd"]') as HTMLElement);
+    expect(container.querySelector('[data-mixed-artifact="entry:BIZ-001"]')).toBeTruthy();
+    fireEvent.click(
+      container.querySelector('[data-index-open-library="doc:doc-prd"]') as HTMLElement,
+    );
     expect(onOpenStageDoc).toHaveBeenCalledWith("doc-prd");
     expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
 
     fireEvent.click(container.querySelector('[data-category="knowledge"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-index-category="knowledge"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-index-open-library="knowledge"]') as HTMLElement,
+    );
     expect(onOpenKnowledge).toHaveBeenCalledWith(null);
     expect(
       container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
@@ -5930,7 +5950,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
 
-    openCategory("stage-docs");
+    openStageLibrary();
     fireEvent.click(container.querySelector('[data-library-tab="stageDocs"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-doc="doc-ued-l1"]')).toBeTruthy(),
@@ -7724,5 +7744,410 @@ describe("MULT-187 版本与签认账本", () => {
     );
     expect(ledger.querySelector('[data-ledger-version="4"]')).toBeNull();
     expect(ledger.querySelector('[data-ledger-version="3"]')).toBeTruthy();
+  });
+});
+
+describe("MULT-188 产物索引与全局搜索", () => {
+  function stage6CatalogRaw() {
+    const base = baseCatalogRaw();
+    return {
+      ...base,
+      knowledge: [
+        ...base.knowledge,
+        {
+          key: "metrics",
+          title: "业务指标",
+          prefix: "M",
+          documents: [],
+          entries: [
+            {
+              id: "M-04",
+              title: "超期判定口径",
+              content: "订单超期按自然日计算",
+              source: "素材：M-001",
+              related_requirements: [],
+              status: "待确认",
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  function stage6Docs() {
+    const docs = baseDocs();
+    docs["doc-prd"] = {
+      id: "doc-prd",
+      title: "REQ-0241 PRD",
+      revision: 2,
+      updatedAt: "2026-12-19T08:00:00Z",
+      content: [
+        "- 项目：项目一",
+        "- 关联需求：REQ-0241",
+        "- 文档类型：PRD",
+        "- 状态/版本说明：v2",
+        "",
+        "## 正文",
+        "",
+        "### 超期退货特批申请",
+        "- 规则：R-08 超期金额超过 5000 时禁用提交",
+        "- 验收标准：FR-02 输入 6000 元时按钮置灰",
+      ].join("\n"),
+    };
+    return docs;
+  }
+
+  it("builds conversation-thread mixed lists per category with synced counts and real chip details", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({}, { openContext: false });
+
+    await waitFor(() =>
+      expect(container.querySelector('[data-category-count="all"]')?.textContent).toBe("5"),
+    );
+    fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-mixed-list="all"]')).toBeTruthy());
+
+    const reqThread = container.querySelector('[data-mixed-thread="req:REQ-0241"]') as HTMLElement;
+    expect(reqThread.textContent).toContain("REQ-0241 跨端消息已读同步");
+    const prdChip = container.querySelector('[data-mixed-artifact="doc:doc-prd"]') as HTMLElement;
+    expect(prdChip.textContent).toContain("PRD");
+    expect(prdChip.textContent).toContain("REQ-0241 PRD");
+    expect(prdChip.textContent).toContain("状态：草稿");
+    expect(prdChip.textContent).toContain("版本：v2");
+    expect(prdChip.textContent).toContain("关联需求：REQ-0241");
+    expect(prdChip.textContent).toContain("更新时间：2026-12-19T08:00:00Z");
+    const knowledgeChip = container.querySelector(
+      '[data-mixed-artifact="entry:BIZ-001"]',
+    ) as HTMLElement;
+    expect(knowledgeChip.textContent).toContain("状态：待确认");
+    expect(knowledgeChip.textContent).toContain("更新时间：未记录");
+    const unlinkedThread = container.querySelector(
+      '[data-mixed-thread="unlinked"]',
+    ) as HTMLElement;
+    expect(unlinkedThread.textContent).toContain("未关联需求的产物");
+    expect(unlinkedThread.textContent).toContain("M-04");
+
+    for (const id of ["all", "pending", "prd", "ued", "contract", "stage-docs", "knowledge"]) {
+      expect(container.querySelector(`[data-category-count="${id}"]`)?.textContent).toBe(
+        container.querySelector(`[data-index-filter-count="${id}"]`)?.textContent,
+      );
+    }
+    expect(container.querySelector('[data-index-filter-count="all"]')?.textContent).toBe("5");
+
+    fireEvent.click(container.querySelector('[data-index-filter="knowledge"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-index-category="knowledge"]')).toBeTruthy(),
+    );
+    expect(container.querySelector('[data-mixed-artifact="doc:doc-prd"]')).toBeNull();
+    expect(container.querySelector('[data-mixed-artifact="entry:M-04"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-category="prd"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-index-category="prd"]')).toBeTruthy(),
+    );
+    expect(container.querySelectorAll("[data-mixed-artifact]")).toHaveLength(1);
+    expect(container.querySelector('[data-mixed-artifact="doc:doc-prd"]')).toBeTruthy();
+  });
+
+  it("returns to the conversation flow from an artifact chip and to its requirement from a thread", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await screen.findByRole("region", { name: "逐需求分析" });
+    fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeTruthy(),
+    );
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    const locate = container.querySelector(
+      '[data-conversation-locate="doc:doc-prd"]',
+    ) as HTMLElement;
+    expect(locate.textContent).toContain("已在对话流中定位：REQ-0241 PRD");
+    await waitFor(() =>
+      expect(container.querySelector('[data-inline-artifact="doc:doc-prd"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector("[data-conversation-locate-close]") as HTMLElement);
+    expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeNull();
+
+    mocks.onSelectRequirement.mockClear();
+    fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-mixed-thread-open="req:REQ-0241"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      container.querySelector('[data-mixed-thread-open="req:REQ-0241"]') as HTMLElement,
+    );
+    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+  });
+
+  it("opens global search with Ctrl+K / ⌘K and locates a rule id and a section with keyboard navigation", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() =>
+      expect(container.querySelector('[data-category-count="all"]')?.textContent).toBe("5"),
+    );
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const dialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(container.querySelector('[data-search-empty="empty-query"]')).toBeTruthy();
+
+    const input = dialog.querySelector("[data-global-search-input]") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "R-08" } });
+    const ruleResult = await waitFor(() => {
+      const found = dialog.querySelector('[data-search-result-type="rule"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(ruleResult.textContent).toContain("R-08");
+    fireEvent.keyDown(input, { key: "Enter" });
+
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+    await waitFor(() =>
+      expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-conversation-locate-target]")?.textContent).toContain(
+      "R-08",
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-locate-match="R-08"]')).toBeTruthy(),
+    );
+
+    fireEvent.keyDown(window, { key: "k", metaKey: true });
+    const reopened = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const reopenedInput = reopened.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    expect(reopenedInput.value).toBe("");
+    fireEvent.keyDown(reopenedInput, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const arrowDialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const arrowInput = arrowDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(arrowInput, { target: { value: "超期" } });
+    await waitFor(() =>
+      expect(arrowDialog.querySelectorAll("[data-search-result]").length).toBeGreaterThan(1),
+    );
+    const results = Array.from(arrowDialog.querySelectorAll("[data-search-result]")) as HTMLElement[];
+    const firstSelected = results.find(
+      (node) => node.getAttribute("data-search-selected") === "true",
+    );
+    expect(firstSelected).toBeTruthy();
+    fireEvent.keyDown(arrowInput, { key: "ArrowDown" });
+    const nextSelected = results.find(
+      (node) => node.getAttribute("data-search-selected") === "true",
+    );
+    expect(nextSelected).toBeTruthy();
+    expect(nextSelected?.getAttribute("data-search-result")).not.toBe(
+      firstSelected?.getAttribute("data-search-result"),
+    );
+    fireEvent.keyDown(arrowInput, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const sectionDialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const sectionInput = sectionDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(sectionInput, { target: { value: "超期退货特批申请" } });
+    await waitFor(() =>
+      expect(sectionDialog.querySelector('[data-search-result-type="section"]')).toBeTruthy(),
+    );
+    fireEvent.click(
+      sectionDialog.querySelector('[data-search-result-type="section"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(container.querySelector("[data-conversation-locate-target]")?.textContent).toContain(
+        "超期退货特批申请",
+      ),
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-artifact-locate-match="超期退货特批申请"]'),
+      ).toBeTruthy(),
+    );
+  });
+
+  it("searches knowledge rule ids, filters result types and shows honest empty / no-result states", async () => {
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() =>
+      expect(container.querySelector('[data-category-count="all"]')?.textContent).toBe("5"),
+    );
+
+    fireEvent.click(container.querySelector("[data-open-search-sidebar]") as HTMLElement);
+    const dialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const input = dialog.querySelector("[data-global-search-input]") as HTMLInputElement;
+    fireEvent.change(input, { target: { value: "M-04" } });
+    const ruleHit = await waitFor(() => {
+      const found = dialog.querySelector('[data-search-result-type="rule"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(ruleHit.textContent).toContain("M-04");
+    fireEvent.click(ruleHit);
+    await waitFor(() =>
+      expect(container.querySelector('[data-conversation-locate="entry:M-04"]')).toBeTruthy(),
+    );
+    await waitFor(() =>
+      expect(container.querySelector('[data-artifact-locate-match="M-04"]')).toBeTruthy(),
+    );
+
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    const secondDialog = await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const secondInput = secondDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(secondInput, { target: { value: "完全不存在的条目" } });
+    await waitFor(() =>
+      expect(secondDialog.querySelector('[data-search-empty="no-results"]')).toBeTruthy(),
+    );
+    fireEvent.change(secondInput, { target: { value: "" } });
+    expect(secondDialog.querySelector('[data-search-empty="empty-query"]')).toBeTruthy();
+
+    fireEvent.change(secondInput, { target: { value: "REQ-0241" } });
+    await waitFor(() =>
+      expect(secondDialog.querySelector('[data-search-result-type="artifact"]')).toBeTruthy(),
+    );
+    fireEvent.click(secondDialog.querySelector('[data-search-filter="section"]') as HTMLElement);
+    await waitFor(() =>
+      expect(secondDialog.querySelector('[data-search-empty="no-results"]')).toBeTruthy(),
+    );
+    fireEvent.click(secondDialog.querySelector('[data-search-filter="rule"]') as HTMLElement);
+    expect(secondDialog.querySelector('[data-search-result-type="artifact"]')).toBeNull();
+    fireEvent.click(secondDialog.querySelector('[data-search-filter="all"]') as HTMLElement);
+    await waitFor(() =>
+      expect(secondDialog.querySelector('[data-search-result-type="artifact"]')).toBeTruthy(),
+    );
+    expect(secondDialog.querySelectorAll("[data-search-group]").length).toBeGreaterThan(0);
+    fireEvent.keyDown(secondInput, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+  });
+
+  it("shows retryable index loading/error states and partial search index notices", async () => {
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    let knowledgeAttempts = 0;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base")) {
+          knowledgeAttempts += 1;
+          if (knowledgeAttempts === 1) throw new Error("知识库服务异常");
+        }
+        return requestImpl(path, init);
+      },
+    );
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
+    const errorState = await waitFor(() => {
+      const found = container.querySelector('[data-index-state="error"]') as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(errorState.textContent).toContain("知识库服务异常");
+    fireEvent.click(container.querySelector("[data-index-retry]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-mixed-list="all"]')).toBeTruthy());
+    cleanup();
+
+    const okImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string }) => {
+        if (path.endsWith("/knowledge-base")) throw new Error("知识库不可用");
+        return okImpl(path, init);
+      },
+    );
+    const failed = renderWorkbench({}, { openContext: false });
+    fireEvent.click(failed.container.querySelector("[data-open-search]") as HTMLElement);
+    await waitFor(() =>
+      expect(failed.container.querySelector("[data-search-state='error']")?.textContent).toContain(
+        "知识库不可用",
+      ),
+    );
+    cleanup();
+
+    mocks.request.mockImplementation(requestImpl);
+    mocks.catalogRaw = stage6CatalogRaw();
+    mocks.docs = stage6Docs();
+    const originalGetDoc = mocks.getDoc.getMockImplementation() as (id: string) => Promise<unknown>;
+    mocks.getDoc.mockImplementation(async (id: string) => {
+      if (id === "doc-prd") throw new Error("文档读取失败");
+      return originalGetDoc(id);
+    });
+    const partialRender = renderWorkbench({}, { openContext: false });
+    await waitFor(() =>
+      expect(partialRender.container.querySelector('[data-category-count="all"]')?.textContent).toBe(
+        "5",
+      ),
+    );
+    fireEvent.click(
+      partialRender.container.querySelector('[data-category="all"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(
+        partialRender.container.querySelector('[data-mixed-artifact="doc:doc-prd"]')?.textContent,
+      ).toContain("更新时间：读取失败"),
+    );
+    fireEvent.click(partialRender.container.querySelector("[data-open-search]") as HTMLElement);
+    const partialDialog = await waitFor(() => {
+      const found = partialRender.container.querySelector(
+        "[data-global-search-dialog]",
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const partialInput = partialDialog.querySelector(
+      "[data-global-search-input]",
+    ) as HTMLInputElement;
+    fireEvent.change(partialInput, { target: { value: "超期退货特批申请" } });
+    await waitFor(() => expect(partialDialog.querySelector("[data-search-partial]")).toBeTruthy());
+    mocks.getDoc.mockImplementation(originalGetDoc);
+    fireEvent.click(partialDialog.querySelector("[data-search-retry-details]") as HTMLElement);
+    await waitFor(() =>
+      expect(partialDialog.querySelector('[data-search-result-type="section"]')).toBeTruthy(),
+    );
   });
 });

@@ -11,12 +11,14 @@ import { propertyListOptions } from "@multica/core/properties/queries";
 import { projectDetailOptions } from "@multica/core/projects/queries";
 import type { IssuePriority, Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
-import { AlertCircle, FileText, LoaderCircle, Plus, Send, Sparkles } from "@multica/ui/icons";
+import { AlertCircle, FileText, LoaderCircle, Plus, Search, Send, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
+import { ArtifactIndexChip, CategoryIndexView } from "./artifact-index";
+import { GlobalSearchDialog } from "./global-search";
 import {
   REQUIREMENT_SOURCES,
   requirementPropertyValues,
@@ -76,7 +78,7 @@ import { StudioArtifactsPanel, StudioVersionsPanel } from "./spec-workspace-pane
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import {
   DOCS_CATEGORY_ENTRIES,
-  buildDocsCategoryCounts,
+  DOCS_CATEGORY_LABELS,
   classifyDocsIntent,
   continueSummary,
   routeForIntent,
@@ -87,6 +89,18 @@ import {
   type LastSession,
 } from "./shell-model";
 import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import type { InlineArtifactRef } from "./inline-artifact-model";
+import {
+  buildArtifactIndex,
+  buildDocsIndexCounts,
+  buildDocsSearchIndex,
+  buildMixedListThreads,
+  buildPendingDecisionThreads,
+  type ArtifactIndexEntry,
+  type DocsSearchResult,
+  type MixedListThread,
+  type StageDocDetailSnapshot,
+} from "./search-model";
 import { PendingDecisionList } from "./pending-cards";
 import {
   buildPendingDecisions,
@@ -112,7 +126,7 @@ import type {
 } from "./workshop-workspace-model";
 
 type DocsWorkType = "studio" | "workshop" | "library";
-type DocsShellView = "home" | "studio" | "workshop" | "library" | "pending" | "all";
+type DocsShellView = "home" | "studio" | "workshop" | "library" | "pending" | "index";
 type StudioMode = "analysis" | "manual";
 type LibraryTab = "stageDocs" | "knowledge";
 type ContextView = "artifacts" | "evidence" | "versions";
@@ -132,8 +146,6 @@ interface DocsShellTurn {
     message: string;
   };
 }
-
-const EMPTY_STAGE_DOCS: readonly DocsStageDoc[] = [];
 
 let shellTurnSeq = 0;
 function nextShellTurnId(): string {
@@ -426,11 +438,91 @@ export function DocsWorkbench({
   const [lastSession, setLastSession] = useState<LastSession | null>(() =>
     selected ? { kind: "studio", requirementId: selected.id } : null,
   );
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [locatedArtifact, setLocatedArtifact] = useState<{
+    ref: InlineArtifactRef;
+    locateId: string | null;
+    nonce: number;
+  } | null>(null);
+  const [docDetails, setDocDetails] = useState<
+    Record<string, StageDocDetailSnapshot | null>
+  >({});
+  const [docErrors, setDocErrors] = useState<string[]>([]);
+  const [docDetailsLoading, setDocDetailsLoading] = useState(false);
+  const [docDetailsReload, setDocDetailsReload] = useState(0);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
 
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
+  const stageDocIds = useMemo(
+    () =>
+      (catalog?.stageDocs ?? [])
+        .map((doc) => doc.docId)
+        .filter((docId): docId is string => Boolean(docId)),
+    [catalog],
+  );
+
+  useEffect(() => {
+    let cancelled = false;
+    if (stageDocIds.length === 0) {
+      setDocDetailsLoading(false);
+      setDocErrors([]);
+      return;
+    }
+    setDocDetailsLoading(true);
+    void Promise.all(
+      stageDocIds.map(async (docId) => {
+        try {
+          const detail = (await api.getDoc(docId)) as {
+            content?: unknown;
+            updatedAt?: unknown;
+            updated_at?: unknown;
+          };
+          return [
+            docId,
+            {
+              content: typeof detail?.content === "string" ? detail.content : "",
+              updatedAt:
+                typeof detail?.updatedAt === "string"
+                  ? detail.updatedAt
+                  : typeof detail?.updated_at === "string"
+                    ? detail.updated_at
+                    : null,
+            },
+          ] as const;
+        } catch {
+          return [docId, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setDocDetails((current) => {
+        const next = { ...current };
+        for (const [docId, detail] of entries) {
+          if (detail) next[docId] = detail;
+          else delete next[docId];
+        }
+        return next;
+      });
+      setDocErrors(entries.filter(([, detail]) => !detail).map(([docId]) => docId));
+      setDocDetailsLoading(false);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [stageDocIds, docDetailsReload]);
+
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if ((event.metaKey || event.ctrlKey) && !event.altKey && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setSearchOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, []);
 
   const analysisRows = useMemo(
     () => requirements.filter((row) => row.requirementType !== "轻量"),
@@ -473,10 +565,6 @@ export function DocsWorkbench({
   const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
   const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
   const summary = useMemo(() => docsCatalogSummary(catalog), [catalog]);
-  const categoryCounts = useMemo(
-    () => stageCategoryCounts(catalog ? catalog.stageDocs : EMPTY_STAGE_DOCS),
-    [catalog],
-  );
   const pendingDecisions = useMemo(
     () =>
       buildPendingDecisions({
@@ -493,16 +581,35 @@ export function DocsWorkbench({
     () => pendingDecisionCounts(pendingDecisions),
     [pendingDecisions],
   );
-  const categoryCountsById = useMemo(
+  const artifactIndex = useMemo(
     () =>
-      buildDocsCategoryCounts({
-        summary,
-        categoryCounts,
-        gateTodoCount: pendingCounts.gate,
-        pendingKnowledgeCount: pendingCounts.knowledge,
-        unresolvedQuestionCount: pendingCounts.oq,
+      buildArtifactIndex({
+        catalog,
+        requirements: allRequirements,
+        docDetails,
+        docErrors,
+        docLoading: docDetailsLoading,
       }),
-    [summary, categoryCounts, pendingCounts.gate, pendingCounts.knowledge, pendingCounts.oq],
+    [catalog, allRequirements, docDetails, docErrors, docDetailsLoading],
+  );
+  const categoryCountsById = useMemo(
+    () => buildDocsIndexCounts(artifactIndex, pendingCounts.total),
+    [artifactIndex, pendingCounts.total],
+  );
+  const searchIndex = useMemo(
+    () =>
+      catalog
+        ? buildDocsSearchIndex({
+            catalog,
+            requirements: allRequirements,
+            docDetails,
+          })
+        : null,
+    [catalog, allRequirements, docDetails],
+  );
+  const pendingThreads = useMemo(
+    () => buildPendingDecisionThreads(pendingDecisions, artifactIndex),
+    [pendingDecisions, artifactIndex],
   );
   const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
   const docMetas = useWorkshopDocMetas(workshopDocs);
@@ -731,38 +838,96 @@ export function DocsWorkbench({
     setSourcePickerOpen(false);
     setContextOpen(false);
     setSidebarOpen(false);
+    setLocatedArtifact(null);
+  };
+
+  const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
+    setLocatedArtifact((previous) => ({
+      ref,
+      locateId,
+      nonce: (previous?.nonce ?? 0) + 1,
+    }));
+    setSearchOpen(false);
+    setSidebarOpen(false);
+    setContextOpen(false);
   };
 
   const selectCategory = (id: DocsCategoryId) => {
-    switch (id) {
-      case "pending":
-        setView("pending");
-        setActiveCategory("pending");
-        setContextOpen(false);
-        setSidebarOpen(false);
-        break;
-      case "all":
-        setView("all");
-        setActiveCategory("all");
-        setContextOpen(false);
-        setSidebarOpen(false);
-        break;
-      case "prd":
-        openStageWork("PRD", "prd");
-        break;
-      case "ued":
-        openStageWork("UED", "ued");
-        break;
-      case "contract":
-        openStageWork("契约与决策", "contract");
-        break;
-      case "stage-docs":
-        openStageWork("全部", "stage-docs");
-        break;
-      case "knowledge":
-        openKnowledgeWork(knowledgeCategoryKey, "knowledge");
-        break;
+    if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setContextOpen(false);
+    setSidebarOpen(false);
+    setActiveCategory(id);
+    if (id === "pending") {
+      setView("pending");
+      return;
     }
+    setView("index");
+  };
+
+  const enterLibraryForCategory = (category: DocsCategoryId) => {
+    if (category === "knowledge") {
+      openKnowledgeWork(knowledgeCategoryKey, "knowledge");
+      return;
+    }
+    const stageCategoryForIndex: StageDocCategory | "全部" =
+      category === "prd"
+        ? "PRD"
+        : category === "ued"
+          ? "UED"
+          : category === "contract"
+            ? "契约与决策"
+            : "全部";
+    const activeId: DocsCategoryId =
+      category === "prd" || category === "ued" || category === "contract"
+        ? category
+        : "stage-docs";
+    openStageWork(stageCategoryForIndex, activeId);
+  };
+
+  const openIndexArtifactInLibrary = (entry: ArtifactIndexEntry) => {
+    if (entry.kind === "knowledge" && entry.ref.entryId) {
+      openKnowledgeWork(
+        categoryForEntry(catalog, entry.ref.entryId)?.key ?? null,
+        "knowledge",
+      );
+      return;
+    }
+    if (!entry.ref.docId) return;
+    const doc = catalog?.stageDocs.find((candidate) => candidate.docId === entry.ref.docId);
+    const stageCategoryForDoc: StageDocCategory | "全部" =
+      doc && (STAGE_DOC_CATEGORIES as readonly string[]).includes(doc.category)
+        ? (doc.category as StageDocCategory)
+        : "全部";
+    setStageCategory(stageCategoryForDoc);
+    openStageDoc(entry.ref.docId);
+  };
+
+  const openIndexEntry = (entry: ArtifactIndexEntry) => {
+    if (entry.requirementId) {
+      onSelectRequirement(entry.requirementId);
+      openStudioForRequirement(entry.requirementId);
+    } else {
+      setView("home");
+      setActiveCategory(null);
+    }
+    locateArtifact(entry.ref, null);
+  };
+
+  const openIndexThread = (thread: MixedListThread) => {
+    if (thread.requirementId) selectRequirementForStudio(thread.requirementId);
+    setSearchOpen(false);
+    setSidebarOpen(false);
+  };
+
+  const openSearchResult = (result: DocsSearchResult) => {
+    if (result.requirementId) {
+      onSelectRequirement(result.requirementId);
+      openStudioForRequirement(result.requirementId);
+    } else {
+      setView("home");
+      setActiveCategory(null);
+    }
+    locateArtifact(result.ref, result.locateId);
   };
 
   const selectLibraryTab = (tab: LibraryTab) => {
@@ -942,8 +1107,8 @@ export function DocsWorkbench({
       ? DOCS_COPY.shell.viewHome
       : view === "pending"
         ? DOCS_COPY.shell.viewPending
-        : view === "all"
-          ? DOCS_COPY.shell.viewAllArtifacts
+        : view === "index"
+          ? DOCS_CATEGORY_LABELS[activeCategory ?? "all"]
           : view === "studio"
             ? DOCS_COPY.shell.viewStudio
             : view === "workshop"
@@ -955,11 +1120,13 @@ export function DocsWorkbench({
       ? DOCS_COPY.shell.homeComposerPlaceholder
       : view === "pending"
         ? DOCS_COPY.shell.pendingComposerPlaceholder
-        : view === "studio"
-          ? DOCS_COPY.shell.studioComposerPlaceholder
-          : view === "workshop"
-            ? DOCS_COPY.shell.workshopComposerPlaceholder
-            : DOCS_COPY.shell.libraryComposerPlaceholder;
+        : view === "index"
+          ? DOCS_COPY.shell.indexComposerPlaceholder
+          : view === "studio"
+            ? DOCS_COPY.shell.studioComposerPlaceholder
+            : view === "workshop"
+              ? DOCS_COPY.shell.workshopComposerPlaceholder
+              : DOCS_COPY.shell.libraryComposerPlaceholder;
 
   const renderConversationTurns = () =>
     turns.length > 0 ? (
@@ -1371,21 +1538,53 @@ export function DocsWorkbench({
       ) : (
         <>
           {pendingDecisions.length > 0 ? (
-            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-2">
-              <PendingDecisionList
-                decisions={pendingDecisions}
-                wsId={wsId}
-                projectId={project.id}
-                catalog={catalog}
-                requirements={allRequirements}
-                onRefreshCatalog={knowledgeBase.refresh}
-                onChanged={onChanged}
-                onHandled={rememberHandledPending}
-                onJump={setLocatedJump}
-                onOpenRequirement={selectRequirementForStudio}
-                onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
-                onOpenEntry={openPendingEntry}
-              />
+            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-3">
+              {pendingThreads.map((thread) => (
+                <section
+                  key={thread.key}
+                  data-pending-thread={thread.key}
+                  aria-label={`${DOCS_COPY.shell.indexThreadLabel} ${thread.title}`}
+                  className="grid gap-2 rounded-xl border bg-background p-3"
+                >
+                  <div className="min-w-0">
+                    <p className="break-words text-label font-semibold text-foreground">
+                      {thread.title}
+                    </p>
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.pendingCountLabel(thread.decisions.length)}
+                    </p>
+                  </div>
+                  {thread.artifacts.length > 0 ? (
+                    <ul
+                      aria-label={DOCS_COPY.shell.indexPendingArtifactsLabel}
+                      data-mixed-thread-artifacts
+                      className="grid gap-1.5 sm:grid-cols-2"
+                    >
+                      {thread.artifacts.map((entry) => (
+                        <ArtifactIndexChip
+                          key={entry.key}
+                          entry={entry}
+                          onOpen={openIndexEntry}
+                        />
+                      ))}
+                    </ul>
+                  ) : null}
+                  <PendingDecisionList
+                    decisions={thread.decisions}
+                    wsId={wsId}
+                    projectId={project.id}
+                    catalog={catalog}
+                    requirements={allRequirements}
+                    onRefreshCatalog={knowledgeBase.refresh}
+                    onChanged={onChanged}
+                    onHandled={rememberHandledPending}
+                    onJump={setLocatedJump}
+                    onOpenRequirement={selectRequirementForStudio}
+                    onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
+                    onOpenEntry={openPendingEntry}
+                  />
+                </section>
+              ))}
             </section>
           ) : (
             <div
@@ -1428,141 +1627,28 @@ export function DocsWorkbench({
     </section>
   );
 
-  const renderAllArtifacts = () => (
-    <section
-      aria-label={DOCS_COPY.shell.allArtifactsTitle}
-      data-all-artifacts-view
-      className="mx-auto grid w-full max-w-4xl gap-4"
-    >
-      <div>
-        <h2 className="font-heading text-title-sm font-semibold">
-          {DOCS_COPY.shell.allArtifactsTitle}
-          <span className="ml-2 text-caption text-muted-foreground">
-            {DOCS_COPY.shell.allArtifactsCountLabel(categoryCountsById.all)}
-          </span>
-        </h2>
-        <p className="mt-1 text-caption text-muted-foreground">
-          {DOCS_COPY.shell.allArtifactsHint}
-        </p>
-      </div>
-      <CatalogContent {...catalogState}>
-        {(readyCatalog) => {
-          const entries = allKnowledgeEntries(readyCatalog);
-          if (readyCatalog.stageDocs.length === 0 && entries.length === 0) {
-            return (
-              <div className="grid justify-items-center gap-2 rounded-xl border border-dashed p-6 text-center">
-                <p className="text-label font-medium text-foreground">
-                  {DOCS_COPY.shell.allArtifactsEmpty}
-                </p>
-                <p className="text-caption text-muted-foreground">
-                  {DOCS_COPY.shell.allArtifactsEmptyHint}
-                </p>
-              </div>
-            );
-          }
-          return (
-            <div className="grid gap-4">
-              {readyCatalog.stageDocs.length > 0 ? (
-                <section className="grid gap-2">
-                  <h3 className="text-label font-semibold">
-                    {DOCS_COPY.shell.allArtifactsStageDocs}
-                    <span className="ml-2 text-caption text-muted-foreground">
-                      {readyCatalog.stageDocs.length}
-                    </span>
-                  </h3>
-                  <ul className="grid gap-1.5 sm:grid-cols-2">
-                    {readyCatalog.stageDocs.map((doc) => (
-                      <li key={doc.docId ?? doc.docTitle}>
-                        <button
-                          type="button"
-                          disabled={!doc.docId}
-                          data-all-artifact-doc={doc.docId ?? doc.docTitle}
-                          onClick={() => doc.docId && openStageDoc(doc.docId)}
-                          className={cn(
-                            "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
-                            "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-60",
-                            focusRing(),
-                            "motion-reduce:transition-none",
-                          )}
-                        >
-                          <span className="flex min-w-0 items-center gap-1.5">
-                            <FileText
-                              className="size-3.5 shrink-0 text-muted-foreground"
-                              aria-hidden="true"
-                            />
-                            <span className="min-w-0 break-words text-label font-medium">
-                              {doc.docTitle}
-                            </span>
-                          </span>
-                          <span className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
-                            <Badge variant="outline">{doc.category || "其他"}</Badge>
-                            <span>
-                              {doc.revision === null
-                                ? "revision 未知"
-                                : `revision ${doc.revision}`}
-                            </span>
-                          </span>
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              ) : null}
-              {entries.length > 0 ? (
-                <section className="grid gap-2">
-                  <h3 className="text-label font-semibold">
-                    {DOCS_COPY.shell.allArtifactsKnowledge}
-                    <span className="ml-2 text-caption text-muted-foreground">{entries.length}</span>
-                  </h3>
-                  <div className="grid gap-3">
-                    {readyCatalog.knowledge.map((category) => (
-                      <div key={category.key} className="grid gap-1.5">
-                        <h4 className="text-caption font-medium text-muted-foreground">
-                          {category.title}
-                          <span className="ml-1.5 font-mono">{category.prefix}</span>
-                        </h4>
-                        <ul className="grid gap-1.5 sm:grid-cols-2">
-                          {category.entries.map((entry) => (
-                            <li key={entry.id}>
-                              <button
-                                type="button"
-                                data-all-artifact-entry={entry.id}
-                                aria-label={DOCS_COPY.shell.allArtifactsOpenKnowledge(
-                                  entry.id,
-                                  entry.title,
-                                )}
-                                onClick={() => openKnowledgeWork(category.key)}
-                                className={cn(
-                                  "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
-                                  "hover:bg-muted/40",
-                                  focusRing(),
-                                  "motion-reduce:transition-none",
-                                )}
-                              >
-                                <span className="break-words text-label font-medium">
-                                  <span className="mr-1 font-mono text-caption text-muted-foreground">
-                                    {entry.id}
-                                  </span>
-                                  {entry.title}
-                                </span>
-                                <span className="text-caption text-muted-foreground">
-                                  {entry.status || "待确认"}
-                                </span>
-                              </button>
-                            </li>
-                          ))}
-                        </ul>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-              ) : null}
-            </div>
-          );
-        }}
-      </CatalogContent>
-    </section>
-  );
+  const renderIndex = () => {
+    const category =
+      activeCategory && activeCategory !== "pending" ? activeCategory : "all";
+    const threads = buildMixedListThreads(artifactIndex, category);
+    return (
+      <CategoryIndexView
+        category={category}
+        threads={threads}
+        counts={categoryCountsById}
+        loading={catalogLoading}
+        error={knowledgeBase.isError}
+        errorText={catalogErrorText}
+        onRetry={knowledgeBase.refresh}
+        onSelectFilter={selectCategory}
+        onOpenArtifact={openIndexEntry}
+        onOpenThread={openIndexThread}
+        onOpenArtifactInLibrary={openIndexArtifactInLibrary}
+        onEnterLibrary={() => enterLibraryForCategory(category)}
+        onOpenSearch={() => setSearchOpen(true)}
+      />
+    );
+  };
 
   return (
     <div
@@ -1583,6 +1669,7 @@ export function DocsWorkbench({
           counts={categoryCountsById}
           onSelectCategory={selectCategory}
           onNewConversation={startNewConversation}
+          onOpenSearch={() => setSearchOpen(true)}
           onToggleSupplement={toggleSupplement}
           supplementOpen={showCreate}
           open={sidebarOpen}
@@ -1615,6 +1702,16 @@ export function DocsWorkbench({
             <p className="min-w-0 flex-1 truncate text-label font-medium" data-shell-title>
               {viewTitle}
             </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              data-open-search
+              onClick={() => setSearchOpen(true)}
+            >
+              <Search aria-hidden="true" />
+              {DOCS_COPY.shell.quickSearch}
+            </Button>
             {view === "studio" || view === "workshop" ? (
               <Button
                 type="button"
@@ -1633,13 +1730,55 @@ export function DocsWorkbench({
             data-main-scroll
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
           >
+            {locatedArtifact && catalog ? (
+              <section
+                data-conversation-locate={locatedArtifact.ref.key}
+                aria-label={DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+                className="mx-auto mb-4 grid w-full max-w-3xl gap-2 rounded-xl border bg-background p-3"
+              >
+                <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+                  <p className="min-w-0 break-words text-label font-medium text-foreground">
+                    {DOCS_COPY.shell.searchLocatedTitle(locatedArtifact.ref.title)}
+                  </p>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-conversation-locate-close
+                    onClick={() => setLocatedArtifact(null)}
+                  >
+                    {DOCS_COPY.shell.searchLocatedClose}
+                  </Button>
+                </div>
+                {locatedArtifact.locateId ? (
+                  <p
+                    data-conversation-locate-target
+                    className="text-caption text-muted-foreground"
+                  >
+                    {DOCS_COPY.shell.searchLocateHint(locatedArtifact.locateId)}
+                  </p>
+                ) : null}
+                <InlineArtifactPreview
+                  key={`${locatedArtifact.ref.key}:${locatedArtifact.nonce}`}
+                  wsId={wsId}
+                  projectId={project.id}
+                  catalog={catalog}
+                  ref={locatedArtifact.ref}
+                  requirements={allRequirements}
+                  locateId={locatedArtifact.locateId}
+                  onChanged={onChanged}
+                  onRefreshCatalog={knowledgeBase.refresh}
+                />
+              </section>
+            ) : null}
+
             {turns.length > 0 ? (
               <div className="mb-4">{renderConversationTurns()}</div>
             ) : null}
 
             {view === "home" ? renderHome() : null}
             {view === "pending" ? renderPending() : null}
-            {view === "all" ? renderAllArtifacts() : null}
+            {view === "index" ? renderIndex() : null}
 
             {view === "studio" ? (
               <div className="grid gap-4">
@@ -1980,6 +2119,19 @@ export function DocsWorkbench({
           </form>
         </main>
       </div>
+      <GlobalSearchDialog
+        open={searchOpen}
+        index={searchIndex}
+        catalogLoading={catalogLoading}
+        catalogError={knowledgeBase.isError}
+        catalogErrorText={catalogErrorText}
+        onRetryCatalog={knowledgeBase.refresh}
+        detailsLoading={docDetailsLoading}
+        detailsFailedCount={docErrors.length}
+        onRetryDetails={() => setDocDetailsReload((value) => value + 1)}
+        onClose={() => setSearchOpen(false)}
+        onOpenResult={openSearchResult}
+      />
     </div>
   );
 }
@@ -2009,6 +2161,7 @@ interface DocsCategorySidebarProps {
   counts: Readonly<Record<DocsCategoryId, number>>;
   onSelectCategory: (id: DocsCategoryId) => void;
   onNewConversation: () => void;
+  onOpenSearch: () => void;
   onToggleSupplement: () => void;
   supplementOpen: boolean;
   open: boolean;
@@ -2026,6 +2179,7 @@ function DocsCategorySidebar({
   counts,
   onSelectCategory,
   onNewConversation,
+  onOpenSearch,
   onToggleSupplement,
   supplementOpen,
   open,
@@ -2063,6 +2217,20 @@ function DocsCategorySidebar({
       >
         <Plus aria-hidden="true" />
         {DOCS_COPY.shell.newConversation}
+      </Button>
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        data-open-search-sidebar
+        onClick={onOpenSearch}
+        className="justify-center"
+      >
+        <Search aria-hidden="true" />
+        <span className="min-w-0 flex-1 text-left">{DOCS_COPY.shell.quickSearch}</span>
+        <span className="shrink-0 font-mono text-caption text-muted-foreground">
+          {DOCS_COPY.shell.quickSearchShortcut}
+        </span>
       </Button>
       <nav aria-label={DOCS_COPY.shell.categoryNavLabel} className="grid gap-1">
         {DOCS_CATEGORY_ENTRIES.map((entry) => {
