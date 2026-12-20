@@ -253,13 +253,14 @@ export function FeedbackHubPage() {
       choice,
     }: {
       row: ExperienceFeedbackListItem;
-      choice: { to_status: string; action: string; handler_type?: string; handler_id?: string };
+      choice: { to_status: string; action: string; handler_type?: string; handler_id?: string; note?: string };
     }) =>
       api.transitionExperienceFeedback(wsId, row.display_id, {
         action: choice.action,
         to_status: choice.to_status,
         handler_type: choice.handler_type,
         handler_id: choice.handler_id,
+        ...(choice.note ? { note: choice.note } : {}),
       }),
     onSuccess: async () => {
       await invalidateFeedback();
@@ -666,11 +667,17 @@ export function FeedbackHubPage() {
         onOpenChange={(open) => {
           if (!open) setDeclineTarget(null);
         }}
-        onConfirm={() => {
+        onConfirm={(note) => {
           if (!declineTarget) return;
           const row = declineTarget;
-          setDeclineTarget(null);
-          transitionStatusMutation.mutate({ row, choice: { to_status: "declined", action: "decline" } });
+          // Stay open until the decline lands, so a failed request keeps the
+          // typed reason; the mutation's own onError reports the failure.
+          transitionStatusMutation
+            .mutateAsync({ row, choice: { to_status: "declined", action: "decline", note } })
+            .then(
+              () => setDeclineTarget((current) => (current?.display_id === row.display_id ? null : current)),
+              () => {},
+            );
         }}
         pending={transitionStatusMutation.isPending}
       />

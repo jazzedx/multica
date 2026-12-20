@@ -64,7 +64,10 @@ vi.mock("./feedback-workflow-dialog", () => ({
       </div>
     ) : null,
 }));
-vi.mock("./feedback-decline-confirm", () => ({ FeedbackDeclineConfirmDialog: () => null }));
+vi.mock("./feedback-decline-confirm", () => ({
+  FeedbackDeclineConfirmDialog: ({ open, onConfirm }: { open: boolean; onConfirm: (note: string) => void }) =>
+    open ? <button onClick={() => onConfirm("Out of scope")}>decline-with-reason</button> : null,
+}));
 vi.mock("@multica/ui/components/ui/number-flow", () => ({
   NumberFlow: ({ value }: { value: number }) => <span>{value}</span>,
 }));
@@ -96,6 +99,9 @@ vi.mock("./feedback-list", () => ({
         row-handover
       </button>
       {rows[0] ? <button onClick={() => onViewWorkflow(rows[0])}>row-view-workflow</button> : null}
+      <button onClick={() => onTransitionStatus(verifyRow, { to_status: "declined", action: "decline" })}>
+        row-decline
+      </button>
       <button onClick={() => onTransitionStatus(verifyRow, { to_status: "closed", action: "verify_pass" })}>
         row-verify-pass
       </button>
@@ -278,6 +284,52 @@ describe("Feedback hub verification from the status cell", () => {
     expect(posts).toEqual([]);
     fireEvent.click(within(dialog).getByRole("button", { name: "继续" }));
     await waitFor(() => expect(posts).toEqual(["/api/workspaces/ws/experience-feedback/VERT-BUG-9/transitions"]));
+  });
+
+  it("sends the decline reason as the transition note", async () => {
+    renderHub("admin");
+    await screen.findByText("Total 40");
+    const bodies: unknown[] = [];
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        bodies.push(JSON.parse(String(init.body)));
+        return Response.json({});
+      }
+      return inner(url, init);
+    });
+    fireEvent.click(screen.getByRole("button", { name: "row-decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "decline-with-reason" }));
+    await waitFor(() => expect(bodies).toEqual([{ action: "decline", to_status: "declined", note: "Out of scope" }]));
+  });
+
+  it("keeps the decline dialog, and its reason, open when the decline fails", async () => {
+    renderHub("admin");
+    await screen.findByText("Total 40");
+    const inner = globalThis.fetch;
+    let posts = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") {
+        posts += 1;
+        return Response.json({ error: "unavailable" }, { status: 503 });
+      }
+      return inner(url, init);
+    });
+    toasts.error.mockReset();
+    fireEvent.click(screen.getByRole("button", { name: "row-decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "decline-with-reason" }));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalled());
+    expect(posts).toBe(1);
+    expect(screen.getByRole("button", { name: "decline-with-reason" })).toBeInTheDocument();
+  });
+
+  it("closes the decline dialog once the decline lands", async () => {
+    renderHub("admin");
+    await screen.findByText("Total 40");
+    recordTransitions();
+    fireEvent.click(screen.getByRole("button", { name: "row-decline" }));
+    fireEvent.click(await screen.findByRole("button", { name: "decline-with-reason" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "decline-with-reason" })).toBeNull());
   });
 
   it("opens the detail on its verification section for verify_reject", async () => {

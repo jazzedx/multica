@@ -135,6 +135,8 @@ export function FeedbackDetailSheet({
     onSuccess: async () => {
       await invalidateAll();
       toast.success("流程状态已更新");
+      // A verify-reject note is now a comment; keep it out of the box.
+      setVerifyNote("");
       setVerifyPassConfirmOpen(false);
       setDeclineConfirmOpen(false);
     },
@@ -576,7 +578,7 @@ export function FeedbackDetailSheet({
             target={{ display_id: detail.display_id, type_key: detail.type_key }}
             open={declineConfirmOpen}
             onOpenChange={setDeclineConfirmOpen}
-            onConfirm={() => transitionMutation.mutate({ action: "decline" })}
+            onConfirm={(note) => transitionMutation.mutate({ action: "decline", ...(note ? { note } : {}) })}
             pending={transitionMutation.isPending}
           />
         </>

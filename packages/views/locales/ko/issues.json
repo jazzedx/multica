@@ -66,7 +66,9 @@
     "upload_failed": "업로드 실패",
     "attachment_uploading_hint": "첨부파일 업로드 중입니다. 잠시만 기다려 주세요…",
     "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
-    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded.",
+    "decline_reason": "Reason for declining",
+    "decline_reason_placeholder": "Optional. Shown to the reporter as a comment."
   },
   "feedback_counts": {
     "label": "피드백 통계",
