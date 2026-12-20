@@ -52,6 +52,8 @@ export interface UseAssistantAgentInput {
   requirementKey: string;
   /** Assistant kind; different assistants and windows never share a selection. */
   kind: string;
+  /** Compact trigger for the chat composer toolbar (avatar + name + chevron). */
+  compact?: boolean;
 }
 
 export interface UseAssistantAgentResult {
@@ -66,6 +68,7 @@ export interface UseAssistantAgentResult {
 
 interface AssistantPickerViewProps {
   kind: string;
+  compact?: boolean;
   config: AssistantAgentsConfig | null;
   selected: StoredAssistantSelection | null;
   choice: ResolvedAssistantChoice;
@@ -78,6 +81,7 @@ interface AssistantPickerViewProps {
 
 export function AssistantPickerView({
   kind,
+  compact = false,
   config,
   selected,
   choice,
@@ -130,8 +134,12 @@ export function AssistantPickerView({
   return (
     <div
       ref={rootRef}
-      className="relative flex min-w-0 flex-wrap items-center gap-2"
+      className={cn(
+        "relative flex min-w-0 items-center",
+        compact ? "gap-1" : "flex-wrap gap-2",
+      )}
       data-assistant-picker={kind}
+      data-assistant-compact={compact ? "true" : undefined}
     >
       <button
         type="button"
@@ -139,18 +147,32 @@ export function AssistantPickerView({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-label={ASSISTANT_PICKER_COPY.triggerLabel}
+        title={choice.name}
         onClick={() => setOpen((value) => !value)}
         className={cn(
-          "inline-flex h-7 max-w-full items-center gap-1.5 rounded-md border bg-background px-2 text-caption text-foreground",
+          "inline-flex max-w-full items-center text-caption text-foreground",
           "hover:bg-muted/50 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+          compact
+            ? "h-7 min-w-0 gap-1 rounded-md border bg-background px-1.5"
+            : "h-7 gap-1.5 rounded-md border bg-background px-2",
           !choice.available && "border-destructive/40 text-destructive",
         )}
       >
-        <span className="shrink-0 text-muted-foreground">{ASSISTANT_PICKER_COPY.label}</span>
-        <span data-assistant-current className="max-w-40 truncate font-medium">
+        {compact ? (
+          <span
+            data-assistant-avatar
+            aria-hidden="true"
+            className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary/15 text-[10px] font-semibold text-primary"
+          >
+            {choice.name.trim().charAt(0).toUpperCase() || "M"}
+          </span>
+        ) : (
+          <span className="shrink-0 text-muted-foreground">{ASSISTANT_PICKER_COPY.label}</span>
+        )}
+        <span data-assistant-current className={cn("truncate font-medium", compact ? "max-w-20" : "max-w-40")}>
           {choice.name}
         </span>
-        {choice.source === "default" ? (
+        {!compact && choice.source === "default" ? (
           <span className="shrink-0 rounded-sm bg-muted px-1 text-muted-foreground">
             {ASSISTANT_PICKER_COPY.defaultSuffix}
           </span>
@@ -203,7 +225,8 @@ export function AssistantPickerView({
       {open ? (
         <div
           className={cn(
-            "absolute bottom-full left-0 z-50 mb-1 grid w-72 max-w-[min(18rem,calc(100vw-2rem))] gap-1.5",
+            "absolute bottom-full z-50 mb-1 grid w-72 max-w-[min(18rem,calc(100vw-2rem))] gap-1.5",
+            compact ? "right-0" : "left-0",
             "rounded-lg border bg-popover p-2 text-popover-foreground shadow-md",
           )}
         >
@@ -311,6 +334,7 @@ export function useAssistantAgent({
   wsId,
   requirementKey,
   kind,
+  compact = false,
 }: UseAssistantAgentInput): UseAssistantAgentResult {
   const storageKey = useMemo(
     () => assistantStorageKey(wsId, requirementKey, kind),
@@ -373,6 +397,7 @@ export function useAssistantAgent({
   const picker = (
     <AssistantPickerView
       kind={kind}
+      compact={compact}
       config={config}
       selected={selected}
       choice={choice}
