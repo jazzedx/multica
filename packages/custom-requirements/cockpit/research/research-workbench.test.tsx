@@ -4452,8 +4452,9 @@ describe("ResearchWorkbench left rail density (MULT-145)", () => {
 
     const materialButton = row.querySelector("[data-material]") as HTMLElement;
     expect(materialButton.className).toContain("min-w-0");
-    const titleSpan = materialButton.querySelector(".truncate") as HTMLElement;
-    expect(titleSpan.className).toContain("truncate");
+    const titleSpan = materialButton.querySelector(".line-clamp-2") as HTMLElement;
+    expect(titleSpan.className).toContain("line-clamp-2");
+    expect(titleSpan.className).toContain("break-words");
     expect(titleSpan.className).toContain("min-w-0");
 
     expect(section.textContent).not.toContain(RESEARCH_COPY.navEvidenceHint);
@@ -5474,5 +5475,115 @@ describe("ResearchWorkbench composer redesign (MULT-170)", () => {
     await waitFor(() =>
       expect(composer.querySelector('[data-context-material="MAT-002"]')).toBeTruthy(),
     );
+  });
+});
+
+describe("ResearchWorkbench layout density (MULT-176)", () => {
+  it("drops the fixed table min width, moves the select hint into a card and aggregates the header", async () => {
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    clickDomain("output");
+    await waitFor(() => expect(document.querySelector('[data-requirement="MULT-101"]')).toBeTruthy());
+
+    const zone = document.querySelector("[data-output-zone]") as HTMLElement;
+    expect(zone.className).toContain("@container");
+    expect(zone.className).toContain("min-w-0");
+
+    const header = document.querySelector("[data-output-header]") as HTMLElement;
+    expect(header).toBeTruthy();
+    expect(within(header).getByRole("heading", { name: RESEARCH_COPY.outputTitle })).toBeTruthy();
+    expect(within(header).getByText(RESEARCH_COPY.outputCount(1))).toBeTruthy();
+    expect(within(header).getByRole("button", { name: RESEARCH_COPY.newCandidate })).toBeTruthy();
+    expect(within(header).getByRole("button", { name: RESEARCH_COPY.topDeliverOpen })).toBeTruthy();
+    expect(within(header).getByTitle(RESEARCH_COPY.diffToggleHint)).toBeTruthy();
+
+    const tableWrap = document.querySelector("[data-candidate-table]") as HTMLElement;
+    expect(tableWrap.className).toContain("@container");
+    expect(tableWrap.className).toContain("overflow-y-auto");
+    expect(tableWrap.className).not.toContain("overflow-auto");
+    const table = tableWrap.querySelector("table") as HTMLElement;
+    expect(table.className).not.toContain("min-w-[760px]");
+    expect(table.className).toContain("@3xl:table");
+    const row = document.querySelector('[data-requirement="MULT-101"]') as HTMLElement;
+    expect(row.className).toContain("flex-wrap");
+    expect(row.className).toContain("@3xl:table-row");
+
+    const hint = document.querySelector("[data-candidate-select-hint]") as HTMLElement;
+    expect(hint).toBeTruthy();
+    expect(hint.textContent).toBe(RESEARCH_COPY.candidateSelectHint);
+    expect(hint.className).toContain("rounded-xl");
+    expect(hint.className).toContain("border");
+    expect(hint.className).toContain("bg-card");
+    expect(hint.className).not.toContain("xl:w-[380px]");
+
+    fireEvent.click(within(header).getByRole("button", { name: RESEARCH_COPY.newCandidate }));
+    const form = screen.getByRole("form", { name: RESEARCH_COPY.newCandidate });
+    expect(form.className).toContain("min-w-0");
+  });
+
+  it("stacks the selected detail pane under narrow center columns and keeps trace actions", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    clickDomain("output");
+    const row = await waitFor(() => {
+      const node = document.querySelector('[data-requirement="MULT-101"]');
+      if (!node) throw new Error("candidate row missing");
+      return node as HTMLElement;
+    });
+    fireEvent.click(row);
+
+    const trace = screen.getByRole("region", { name: RESEARCH_COPY.candidateTraceTitle });
+    const pane = trace.parentElement as HTMLElement;
+    expect(pane.className).toContain("@4xl:w-[380px]");
+    expect(pane.className).toContain("min-w-0");
+    expect(document.querySelector("[data-candidate-select-hint]")).toBeNull();
+  });
+
+  it("caps the output nav with internal scrolling and lets material titles wrap to two lines", async () => {
+    const fixture = catalogFixture();
+    const materials = fixture.materials as Record<string, unknown>[];
+    const base = materials[0]!;
+    materials.push(
+      {
+        ...base,
+        doc_id: "doc-mat-2",
+        doc_title: "MAT-002 现场录音",
+        material_id: "MAT-002",
+        name: "现场录音",
+      },
+      {
+        ...base,
+        doc_id: "doc-mat-3",
+        doc_title: "MAT-003 访谈补充",
+        material_id: "MAT-003",
+        name: "访谈补充",
+      },
+    );
+    mocks.catalog = fixture;
+    renderWorkbench();
+    await waitForCatalog();
+
+    const outputs = document.querySelector(
+      `section[aria-label="${RESEARCH_COPY.navOutputsTitle}"]`,
+    ) as HTMLElement;
+    expect(outputs.className).toContain("shrink-0");
+    expect(outputs.className).toContain("min-h-0");
+    expect(outputs.className).toContain("max-h-[45%]");
+    const list = outputs.querySelector("ul") as HTMLElement;
+    expect(list.className).toContain("min-h-0");
+    expect(list.className).toContain("overflow-y-auto");
+
+    const materialScroll = document.querySelector(
+      `section[aria-label="${RESEARCH_COPY.navEvidenceTitle}"]`,
+    ) as HTMLElement;
+    expect(materialScroll.className).toContain("flex-1");
+    expect(materialScroll.className).toContain("overflow-y-auto");
+
+    const material = document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    expect(material.getAttribute("title")).toContain("MAT-001");
+    const titleText = material.querySelector(".line-clamp-2") as HTMLElement;
+    expect(titleText).toBeTruthy();
+    expect(titleText.className).toContain("break-words");
+    expect(titleText.className).not.toContain("truncate");
   });
 });
