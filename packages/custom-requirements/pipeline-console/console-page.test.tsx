@@ -42,6 +42,47 @@ beforeEach(() => {
   apiMock.request.mockReset();
   apiMock.request.mockImplementation(async (url: unknown) => {
     const raw = String(url);
+    if (raw.includes("/pipeline-console/workflow")) {
+      return {
+        available: true,
+        repo: "ps-harness-platform",
+        branch: "pipeline/state",
+        revision: "rev-demo",
+        active_id: "wf-linear",
+        workflows: [
+          {
+            id: "wf-linear",
+            name: "线性研发流水线",
+            project: "线性研发流水线",
+            source: "demo",
+            editable: false,
+            read_only_reason: "演示数据模式：仅预览",
+            steps: [
+              {
+                status_key: "flow_review",
+                name: "人工审核",
+                handler_type: "member",
+                handler_id: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+                evidence_required: ["review", "gate"],
+              },
+            ],
+          },
+        ],
+      };
+    }
+    if (raw.includes("/pipeline-console/config")) {
+      return {
+        available: true,
+        repo: "ps-harness-platform",
+        path: ".pipeline/config.yaml",
+        exists: false,
+        config: { max_parallel: 1, max_retries: 2, merge_strategy: "squash" },
+        yaml: "max_parallel: 1\n",
+        editable: false,
+        read_only_reason: "演示数据模式：仅预览",
+        saved_at: null,
+      };
+    }
     if (raw.includes("mode=demo") || raw.includes("mode=live")) return demoEnvelope;
     return { available: false, code: "unexpected", message: "unexpected url" };
   });
@@ -165,14 +206,19 @@ describe("PipelineConsolePage", () => {
     expect(screen.getAllByText(/重试超限/).length).toBeGreaterThan(0);
   });
 
-  it("shows placeholders for Stage 3 workflow/settings navigation", async () => {
+  it("renders Stage 3 workflow definition and settings pages", async () => {
     renderPage({ initialDemo: true });
     await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
     fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navWorkflow) }));
-    expect(screen.getByRole("heading", { name: CONSOLE_COPY.placeholderWorkflowTitle })).toBeTruthy();
-    expect(screen.getByText("flow_review")).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: CONSOLE_COPY.workflowPage.title }),
+    ).toBeTruthy();
+    expect(screen.getAllByText("flow_review").length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navSettings) }));
-    expect(screen.getByRole("heading", { name: CONSOLE_COPY.placeholderSettingsTitle })).toBeTruthy();
+    expect(
+      await screen.findByRole("heading", { name: CONSOLE_COPY.settingsPage.title }),
+    ).toBeTruthy();
+    expect(screen.getByText(/只读原因：演示数据模式/)).toBeTruthy();
   });
 
   it("shows a loading skeleton while the snapshot request is pending", () => {
