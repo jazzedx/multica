@@ -93,6 +93,36 @@ function useAgentLabels(): AgentLabels {
   return useMemo(() => ({ other, unavailable }), [other, unavailable]);
 }
 
+/**
+ * The 7/30/90-day toggle. A task's tiles, roles and runs come from all-time
+ * endpoints, so inside a task the toggle is replaced by a static "All time".
+ */
+export function UsageRangeControl({ allTime, days, onDays }: {
+  allTime: boolean;
+  days: number;
+  onDays: (days: number) => void;
+}) {
+  const { t } = useT("overview");
+  if (allTime) {
+    return (
+      <span className="flex items-center gap-2 text-caption text-muted-foreground" title={t(($) => $.usage_all_time_hint)}>
+        <span>{t(($) => $.usage_range)}</span>
+        <span className="rounded-md bg-muted px-2 py-1 font-medium text-foreground">{t(($) => $.usage_all_time)}</span>
+      </span>
+    );
+  }
+  return (
+    <SegmentedToggle
+      size="board"
+      label={t(($) => $.usage_range)}
+      aria-label={t(($) => $.usage_range)}
+      value={String(days)}
+      options={RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
+      onChange={(next) => onDays(Number(next))}
+    />
+  );
+}
+
 const STAGE_IDS: StageId[] = ["queue", "dispatch", "context", "execution"];
 
 type UsageState = {
@@ -1241,14 +1271,7 @@ export function UsageBoard({ wsId, agents, squads }: {
   );
 
   const rangePicker = (
-    <SegmentedToggle
-      size="board"
-      label={t(($) => $.usage_range)}
-      aria-label={t(($) => $.usage_range)}
-      value={String(days)}
-      options={RANGES.map((value) => [String(value), t(($) => $.usage_days, { count: value })] as const)}
-      onChange={(next) => setDays(Number(next))}
-    />
+    <UsageRangeControl allTime={!!state.issueId} days={days} onDays={setDays} />
   );
 
   return (
