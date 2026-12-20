@@ -50,7 +50,7 @@ func TestMigrateWorkspaceReKeysPreviousUnifiedColumns(t *testing.T) {
 	f.issues = []migrationIssue{
 		{ID: oldIssue, Status: "station_3", ProjectID: unifiedProject.ID, ParentIssueID: parent},
 		{ID: releasedIssue, Status: "archived", ProjectID: unifiedProject.ID},
-		{ID: currentIssue, Status: "stage_3", ProjectID: unifiedProject.ID, ParentIssueID: parent},
+		{ID: currentIssue, Status: "released", ProjectID: unifiedProject.ID, ParentIssueID: parent},
 	}
 
 	if err := migrateWorkspace(context.Background(), f, target{WorkspaceID: workspaceID, OwnerID: ownerID}); err != nil {
@@ -61,35 +61,35 @@ func TestMigrateWorkspaceReKeysPreviousUnifiedColumns(t *testing.T) {
 	}
 
 	gotOld := issueByID(t, f, oldIssue)
-	if gotOld.Status != "stage_1" {
-		t.Errorf("station_3 issue status = %q, want stage_1", gotOld.Status)
+	if gotOld.Status != "design_spec" {
+		t.Errorf("station_3 issue status = %q, want design_spec", gotOld.Status)
 	}
 	if gotOld.ParentIssueID != parent {
 		t.Errorf("parent link was overwritten: %v, want %v", gotOld.ParentIssueID, parent)
 	}
 	gotReleased := issueByID(t, f, releasedIssue)
-	if gotReleased.Status != "stage_8" {
-		t.Errorf("archived issue status = %q, want stage_8", gotReleased.Status)
+	if gotReleased.Status != "released" {
+		t.Errorf("archived issue status = %q, want released", gotReleased.Status)
 	}
 	gotCurrent := issueByID(t, f, currentIssue)
-	if gotCurrent.Status != "stage_3" {
-		t.Errorf("current issue status = %q, want stage_3", gotCurrent.Status)
+	if gotCurrent.Status != "released" {
+		t.Errorf("current issue status = %q, want released", gotCurrent.Status)
 	}
 }
 
 func TestMigrateWorkspaceIsIdempotentAndKeepsRenamedStatuses(t *testing.T) {
 	f := &fakeStore{}
 	workspaceID, ownerID := newUUID(), newUUID()
-	// A workspace that renamed an eight-stage status keeps its own column after
-	// both passes: seeding is keyed by status key, not by name.
-	f.statuses = append(f.statuses, db.IssueStatus{ID: newUUID(), WorkspaceID: workspaceID, Key: "stage_3", Name: "自定义开发"})
+	// A workspace that renamed one of the proposal statuses keeps its own
+	// column after both passes: seeding is keyed by status key, not by name.
+	f.statuses = append(f.statuses, db.IssueStatus{ID: newUUID(), WorkspaceID: workspaceID, Key: "in_progress", Name: "自定义开发"})
 	if err := Ensure(context.Background(), f, workspaceID, ownerID); err != nil {
 		t.Fatalf("Ensure: %v", err)
 	}
 	_, unifiedProject := unifiedFrom(f, t)
 	f.issues = []migrationIssue{
 		{ID: newUUID(), Status: "station_7", ProjectID: unifiedProject.ID},
-		{ID: newUUID(), Status: "stage_3", ProjectID: unifiedProject.ID},
+		{ID: newUUID(), Status: "in_progress", ProjectID: unifiedProject.ID},
 	}
 
 	tg := target{WorkspaceID: workspaceID, OwnerID: ownerID}
@@ -110,12 +110,12 @@ func TestMigrateWorkspaceIsIdempotentAndKeepsRenamedStatuses(t *testing.T) {
 	}
 	foundRenamed := false
 	for _, status := range f.statuses {
-		if status.Key == "stage_3" && status.Name == "自定义开发" {
+		if status.Key == "in_progress" && status.Name == "自定义开发" {
 			foundRenamed = true
 		}
 	}
 	if !foundRenamed {
-		t.Error("the workspace's renamed stage_3 status was overwritten")
+		t.Error("the workspace's renamed in_progress status was overwritten")
 	}
 }
 

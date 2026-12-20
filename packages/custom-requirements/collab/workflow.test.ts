@@ -443,6 +443,68 @@ describe("unified eight-stage workflow", () => {
   });
 });
 
+describe("v1.1 eight-column workflow", () => {
+  const V11_NAMES = {
+    backlog: "Backlog",
+    design_spec: "Design / Spec",
+    ready: "Ready",
+    in_progress: "In Progress",
+    code_review: "Code Review",
+    biz_audit: "Biz Audit",
+    ready_to_release: "Ready to Release",
+    released: "Released",
+  } as const;
+
+  function v11Workflow(): IssueWorkflow {
+    return workflow({
+      steps: [
+        step("backlog", { type: "none" }),
+        step("design_spec", { type: "agent", id: "agent-tech-lead" }, "输出技术方案"),
+        step("ready", { type: "agent", id: "agent-tech-lead" }, "检查前置依赖"),
+        step("in_progress", { type: "agent", id: "agent-engineer" }, "推送特性分支"),
+        step("code_review", { type: "agent", id: "agent-reviewer" }, "AI 质检"),
+        step("biz_audit", { type: "member", id: REQUESTER_USER }, "人工业务审核"),
+        step("ready_to_release", { type: "agent", id: "agent-integrator" }, "建 PR 合并集成分支"),
+        step("released", { type: "agent", id: "agent-integrator" }, "统一上线"),
+      ],
+    });
+  }
+
+  it("读成七个中间阶段卡，业务审核既是阶段卡又是门禁", () => {
+    const { config } = flowFromWorkflow(v11Workflow(), V11_NAMES);
+    expect(config.steps.map((entry) => [entry.order, entry.id, entry.title])).toEqual([
+      [1, "design_spec", "Design / Spec"],
+      [2, "ready", "Ready"],
+      [3, "in_progress", "In Progress"],
+      [4, "code_review", "Code Review"],
+      [5, "biz_audit", "Biz Audit"],
+      [6, "ready_to_release", "Ready to Release"],
+      [7, "released", "Released"],
+    ]);
+    expect(config.gates).toEqual([
+      {
+        id: "biz_audit_review",
+        title: "Biz Audit",
+        summary: "人工业务审核",
+        afterStep: "biz_audit",
+        unlocks: ["ready_to_release", "released"],
+      },
+    ]);
+  });
+
+  it("站在业务审核上时门禁尚未通过，进入待发布后门禁已在之前通过", () => {
+    const { config } = flowFromWorkflow(v11Workflow(), V11_NAMES);
+    expect(workflowPosition(config, "biz_audit")).toEqual({
+      currentStep: "biz_audit",
+      approvedGates: [],
+    });
+    expect(workflowPosition(config, "ready_to_release")).toEqual({
+      currentStep: "ready_to_release",
+      approvedGates: ["biz_audit_review"],
+    });
+  });
+});
+
 describe("linear six-stage workflow", () => {
   const LINEAR_NAMES = {
     flow_design: "方案设计",

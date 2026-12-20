@@ -220,7 +220,6 @@ export const RESEARCH_COPY = {
   materialFilterLabel: "素材归类筛选",
   materialFilterAll: "全部素材",
   materialFilterPending: "待归类",
-  materialPendingBadge: "待归类",
   navPendingMaterialsEmpty: "没有待归类素材。",
   materialExtractedBadge: "已提取",
   materialUnextractedBadge: "未提取",
