@@ -62,6 +62,10 @@ func TestClient_IdentityHeaders_PostJSON(t *testing.T) {
 			// built-in in_progress / in_review rules to [Project workflow],
 			// rules this daemon's brief no longer states (MUL-8145).
 			protocol.DaemonCapabilityWorkflowStatusRulesV1,
+			// Without it the server cannot tell this daemon renders
+			// workbench assistant tasks from workbench_assistant_prompt, so
+			// it keeps them on the server-side fallback or refuses dispatch.
+			protocol.DaemonCapabilityWorkbenchAssistantV1,
 		} {
 			if !capabilities[want] {
 				t.Errorf("X-Client-Capabilities missing %q: %v", want, capabilities)

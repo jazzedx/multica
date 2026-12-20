@@ -1,0 +1,287 @@
+"use client";
+
+import { useState } from "react";
+import { ChevronRight } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
+import { Button } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
+import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
+import { DOCS_COPY } from "./copy";
+import type { RequirementSplitNode } from "./split-tree-model";
+
+export interface SplitTreeSectionProps {
+  trees: readonly RequirementSplitNode[];
+  selectedId: string | null;
+  onSelect: (requirementId: string) => void;
+  onOpenDoc: (docId: string, category: "PRD" | "UED") => void;
+  onRequestArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
+  onOpenTrace: (requirementId: string) => void;
+}
+
+function focusRing() {
+  return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+}
+
+function NodeMeta({ node }: { node: RequirementSplitNode }) {
+  const id = node.requirement.id;
+  const gateTitle = node.nextGate ? ANALYSIS_GATE_TITLES[node.nextGate] : null;
+  return (
+    <div
+      data-split-meta={id}
+      className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground"
+    >
+      <span data-split-gate={id}>{DOCS_COPY.splitTreeGate(gateTitle)}</span>
+      <Badge
+        variant={node.prd ? "secondary" : "outline"}
+        data-split-prd={id}
+        data-split-doc-state={node.prd ? "present" : "missing"}
+      >
+        {node.prd ? DOCS_COPY.splitTreePrdPresent : DOCS_COPY.splitTreePrdMissing}
+      </Badge>
+      <Badge
+        variant={node.ued ? "secondary" : "outline"}
+        data-split-ued={id}
+        data-split-doc-state={node.ued ? "present" : "missing"}
+      >
+        {node.ued ? DOCS_COPY.splitTreeUedPresent : DOCS_COPY.splitTreeUedMissing}
+      </Badge>
+      <span data-split-pending={id}>{DOCS_COPY.splitTreePending(node.pendingCount)}</span>
+      <span data-split-status={id}>{node.requirement.status}</span>
+    </div>
+  );
+}
+
+function LevelBadge({ level }: { level: RequirementSplitNode["level"] }) {
+  return (
+    <Badge variant="outline" className="shrink-0 font-mono">
+      {DOCS_COPY.splitTreeLevelLabels[level]}
+    </Badge>
+  );
+}
+
+function SplitNodeActions({
+  node,
+  onSelect,
+  onOpenDoc,
+  onRequestArtifact,
+  onOpenTrace,
+}: {
+  node: RequirementSplitNode;
+  onSelect: (requirementId: string) => void;
+  onOpenDoc: (docId: string, category: "PRD" | "UED") => void;
+  onRequestArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
+  onOpenTrace: (requirementId: string) => void;
+}) {
+  const id = node.requirement.id;
+  const prdLabel = node.prd ? DOCS_COPY.splitTreeOpenPrd : DOCS_COPY.splitTreeGeneratePrd;
+  const uedLabel = node.ued ? DOCS_COPY.splitTreeOpenUed : DOCS_COPY.splitTreeGenerateUed;
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        data-split-action="prd"
+        data-split-action-requirement={id}
+        aria-label={`${prdLabel} ${id}`}
+        onClick={() => {
+          if (node.prd?.docId) onOpenDoc(node.prd.docId, "PRD");
+          else onRequestArtifact(node, "prd");
+        }}
+      >
+        {prdLabel}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        data-split-action="ued"
+        data-split-action-requirement={id}
+        aria-label={`${uedLabel} ${id}`}
+        onClick={() => {
+          if (node.ued?.docId) onOpenDoc(node.ued.docId, "UED");
+          else onRequestArtifact(node, "ued");
+        }}
+      >
+        {uedLabel}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        data-split-action="studio"
+        data-split-action-requirement={id}
+        aria-label={`${DOCS_COPY.splitTreeOpenStudio} ${id}`}
+        onClick={() => onSelect(id)}
+      >
+        {DOCS_COPY.splitTreeOpenStudio}
+      </Button>
+      <Button
+        type="button"
+        size="xs"
+        variant="outline"
+        data-split-action="trace"
+        data-split-action-requirement={id}
+        aria-label={`${DOCS_COPY.splitTreeOpenTrace} ${id}`}
+        onClick={() => onOpenTrace(id)}
+      >
+        {DOCS_COPY.splitTreeOpenTrace}
+      </Button>
+    </div>
+  );
+}
+
+/**
+ * MULT-160 collapsible L0→L1 split tree in the docs workbench sidebar. Each L0
+ * root expands its direct L1 children; per-L1 actions open or generate that
+ * child's own PRD/UED without touching the L0 or sibling nodes.
+ */
+export function SplitTreeSection({
+  trees,
+  selectedId,
+  onSelect,
+  onOpenDoc,
+  onRequestArtifact,
+  onOpenTrace,
+}: SplitTreeSectionProps) {
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const toggle = (id: string) => {
+    setCollapsed((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const itemClass = cn(
+    "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg border bg-background px-2.5 py-1.5 text-left transition-colors duration-150",
+    "hover:bg-muted/40",
+    focusRing(),
+    "motion-reduce:transition-none",
+  );
+
+  return (
+    <section aria-label={DOCS_COPY.splitTreeTitle} data-split-tree className="grid gap-2">
+      <div>
+        <h3 className="text-label font-semibold">{DOCS_COPY.splitTreeTitle}</h3>
+        <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.splitTreeHint}</p>
+      </div>
+      {trees.length === 0 ? (
+        <p className="text-caption text-muted-foreground">{DOCS_COPY.splitTreeEmpty}</p>
+      ) : (
+        <ul className="grid gap-2">
+          {trees.map((root) => {
+            const rootId = root.requirement.id;
+            const expanded = !collapsed.has(rootId);
+            const rootSelected = selectedId === rootId;
+            return (
+              <li
+                key={rootId}
+                data-split-root={rootId}
+                data-split-level="L0"
+                className="grid gap-1.5 rounded-xl border bg-card/60 p-2"
+              >
+                <div className="flex min-w-0 items-start gap-1.5">
+                  <button
+                    type="button"
+                    data-split-root-toggle={rootId}
+                    aria-expanded={expanded}
+                    aria-label={DOCS_COPY.splitTreeToggleLabel(root.requirement.title, expanded)}
+                    onClick={() => toggle(rootId)}
+                    className={cn(
+                      "mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border bg-background text-muted-foreground transition-colors duration-150",
+                      "hover:bg-muted/40",
+                      focusRing(),
+                      "motion-reduce:transition-none",
+                    )}
+                  >
+                    <ChevronRight
+                      className={cn(
+                        "size-3.5 transition-transform duration-150 motion-reduce:transition-none",
+                        expanded && "rotate-90",
+                      )}
+                      aria-hidden="true"
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    data-split-select={rootId}
+                    data-split-node={rootId}
+                    data-split-level="L0"
+                    aria-pressed={rootSelected}
+                    onClick={() => onSelect(rootId)}
+                    className={cn(itemClass, rootSelected && "border-primary/40 bg-primary/5")}
+                  >
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <LevelBadge level={root.level} />
+                      <span className="min-w-0 break-words text-label font-medium">
+                        <span className="mr-1 font-mono text-caption text-muted-foreground">
+                          {rootId}
+                        </span>
+                        {root.requirement.title}
+                      </span>
+                    </span>
+                    <NodeMeta node={root} />
+                  </button>
+                </div>
+                {expanded ? (
+                  <div data-split-children={rootId} className="grid gap-1.5 pl-4">
+                    {root.children.length === 0 ? (
+                      <p className="text-caption text-muted-foreground">
+                        {DOCS_COPY.splitTreeChildrenEmpty}
+                      </p>
+                    ) : (
+                      <ul className="grid gap-1.5">
+                        {root.children.map((child) => {
+                          const childId = child.requirement.id;
+                          const childSelected = selectedId === childId;
+                          return (
+                            <li
+                              key={childId}
+                              data-split-node={childId}
+                              data-split-level="L1"
+                              className="grid gap-1.5"
+                            >
+                              <button
+                                type="button"
+                                data-split-select={childId}
+                                aria-pressed={childSelected}
+                                onClick={() => onSelect(childId)}
+                                className={cn(
+                                  itemClass,
+                                  childSelected && "border-primary/40 bg-primary/5",
+                                )}
+                              >
+                                <span className="flex min-w-0 items-center gap-1.5">
+                                  <LevelBadge level={child.level} />
+                                  <span className="min-w-0 break-words text-label font-medium">
+                                    <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                      {childId}
+                                    </span>
+                                    {child.requirement.title}
+                                  </span>
+                                </span>
+                                <NodeMeta node={child} />
+                              </button>
+                              <SplitNodeActions
+                                node={child}
+                                onSelect={onSelect}
+                                onOpenDoc={onOpenDoc}
+                                onRequestArtifact={onRequestArtifact}
+                                onOpenTrace={onOpenTrace}
+                              />
+                            </li>
+                          );
+                        })}
+                      </ul>
+                    )}
+                  </div>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </section>
+  );
+}

@@ -1,0 +1,946 @@
+import { useMemo } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ChevronRight,
+  CircleDot,
+  Clock,
+  Check,
+  GitMerge,
+  Network,
+  RefreshCw,
+  X,
+} from "@multica/ui/icons";
+import { cn } from "@multica/ui/lib/utils";
+import { CONSOLE_COPY } from "./copy";
+import { layoutDag } from "./dag-layout";
+import {
+  contractRefsForNode,
+  evidenceForNode,
+  formatClock,
+  formatDuration,
+  formatRelative,
+  NODE_STATUS_LABEL,
+  NODE_STATUS_TONE,
+  RUN_STATUS_LABEL,
+  RUN_STATUS_TONE,
+  shortHash,
+  type ConsoleNode,
+  type ConsoleSnapshot,
+  type ConsoleTimelineItem,
+  type EvidenceDetail,
+  type GateCheck,
+  type GateReport,
+  type RunSummary,
+  type RunTab,
+  type Tone,
+} from "./model";
+import {
+  buttonClass,
+  cardLabelClass,
+  headingClass,
+  MonoTag,
+  Panel,
+  PanelHeader,
+  subTextClass,
+  TonePill,
+  toneDotClass,
+} from "./primitives";
+
+const STEPPER_STATE_CLASS: Record<string, string> = {
+  done: "border-[#8fd9b2] bg-[#f6fdf9]",
+  current: "border-[#818cf8] bg-[#f7f8ff]",
+  wait: "border-[#f7c77a] bg-[#fffcf5]",
+  fail: "border-[#f7c77a] bg-[#fffcf5]",
+  pending: "border-[#e2e8f0] bg-white",
+};
+
+const STEPPER_ICON_CLASS: Record<string, string> = {
+  done: "bg-[#16a34a] text-white",
+  current: "bg-[#4f46e5] text-white",
+  wait: "bg-[#d97706] text-white",
+  fail: "bg-[#dc2626] text-white",
+  pending: "bg-[#f1f5f9] text-[#64748b]",
+};
+
+function nodeCardClass(node: ConsoleNode, selected: boolean): string {
+  const base =
+    "absolute flex flex-col justify-between rounded-[10px] border px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none";
+  const status =
+    node.status === "passed"
+      ? "border-[#8fd9b2] bg-[#f6fdf9] text-[#067647]"
+      : node.status === "running"
+        ? "border-[#818cf8] bg-[#f7f8ff] text-[#3730a3]"
+        : node.status === "failed"
+          ? "border-[#fecdca] bg-[#fef3f2] text-[#b42318]"
+          : node.status === "blocked"
+            ? "border-[#f7c77a] bg-[#fffcf5] text-[#b54708]"
+            : node.status === "cancelled"
+              ? "border-[#e2e8f0] bg-[#f8fafc] text-[#94a3b8]"
+              : "border-dashed border-[#d0d5dd] bg-white text-[#667085]";
+  return cn(base, status, selected ? "ring-2 ring-[#4f46e5] ring-offset-2" : "");
+}
+
+function Chevron() {
+  return <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />;
+}
+
+function Stepper({ run }: { run: RunSummary }) {
+  return (
+    <Panel className="p-2">
+      <div
+        role="list"
+        aria-label={CONSOLE_COPY.stepperLabel}
+        className="flex items-stretch gap-1 overflow-x-auto"
+      >
+        {run.stations.map((station, index) => {
+          const stateClass = STEPPER_STATE_CLASS[station.state] ?? STEPPER_STATE_CLASS.pending;
+          const iconClass = STEPPER_ICON_CLASS[station.state] ?? STEPPER_ICON_CLASS.pending;
+          return (
+            <div
+              key={station.status_key}
+              role="listitem"
+              data-station-state={station.state}
+              className={cn(
+                "flex min-w-[128px] flex-1 items-center gap-2 rounded-lg border px-2.5 py-2",
+                stateClass,
+              )}
+            >
+              <span
+                className={cn(
+                  "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
+                  iconClass,
+                )}
+                aria-hidden="true"
+              >
+                {station.state === "done" ? (
+                  <Check className="size-3.5" />
+                ) : station.state === "fail" ? (
+                  <X className="size-3.5" />
+                ) : (
+                  String(index + 1)
+                )}
+              </span>
+              <div className="min-w-0">
+                <div className="truncate text-[12px] font-semibold text-[#0f172a]">
+                  {station.name}
+                </div>
+                <div className="truncate text-[10.5px] text-[#64748b]">
+                  {`${station.gate} ${CONSOLE_COPY.gateStateLabels[station.state] ?? station.detail}`}
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
+  );
+}
+
+function DagCanvas({
+  snapshot,
+  run,
+  selectedNodeId,
+  onSelectNode,
+}: {
+  snapshot: ConsoleSnapshot;
+  run: RunSummary;
+  selectedNodeId: string | null;
+  onSelectNode: (nodeId: string) => void;
+}) {
+  const runNodes = useMemo(
+    () => snapshot.nodes.filter((node) => run.node_ids.includes(node.id)),
+    [snapshot.nodes, run.node_ids],
+  );
+  const runEdges = useMemo(() => {
+    const ids = new Set(run.node_ids);
+    return snapshot.edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to));
+  }, [snapshot.edges, run.node_ids]);
+  const layout = useMemo(() => layoutDag(runNodes, runEdges), [runNodes, runEdges]);
+
+  return (
+    <div className="overflow-x-auto p-3">
+      <div
+        className="relative"
+        style={{ width: `${layout.width}px`, height: `${layout.height}px`, minWidth: "100%" }}
+      >
+        <svg
+          width={layout.width}
+          height={layout.height}
+          viewBox={`0 0 ${layout.width} ${layout.height}`}
+          className="absolute top-0 left-0 overflow-visible"
+          aria-hidden="true"
+        >
+          {layout.edges.map((edge) => {
+            const stroke =
+              edge.kind === "rework"
+                ? "#f59e0b"
+                : edge.state === "done"
+                  ? "#8fd9b2"
+                  : edge.state === "active"
+                    ? "#4f46e5"
+                    : "#cbd5e1";
+            return (
+              <path
+                key={edge.id}
+                d={edge.path}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={edge.kind === "rework" || edge.state === "active" ? 2 : 1.6}
+                strokeDasharray={
+                  edge.kind === "rework"
+                    ? "6 4"
+                    : edge.state === "pending"
+                      ? "4 4"
+                      : edge.state === "active"
+                        ? "6 4"
+                        : undefined
+                }
+                className={
+                  edge.state === "active" ? "animate-pulse motion-reduce:animate-none" : undefined
+                }
+              />
+            );
+          })}
+        </svg>
+        {layout.nodes.map((positioned) => {
+          const node = runNodes.find((candidate) => candidate.id === positioned.id);
+          if (!node) return null;
+          return (
+            <button
+              key={node.id}
+              type="button"
+              data-node-id={node.id}
+              aria-pressed={selectedNodeId === node.id}
+              onClick={() => onSelectNode(node.id)}
+              style={{
+                left: `${positioned.x}px`,
+                top: `${positioned.y}px`,
+                width: `${positioned.width}px`,
+                height: `${positioned.height}px`,
+              }}
+              className={nodeCardClass(node, selectedNodeId === node.id)}
+            >
+              <span className="flex items-center justify-between gap-1">
+                <span className="truncate font-mono text-[10px] opacity-80">{node.key}</span>
+                <span className="rounded-full bg-white/70 px-1.5 text-[10px] font-semibold">
+                  {node.status_label || NODE_STATUS_LABEL[node.status]}
+                </span>
+              </span>
+              <span className="line-clamp-2 text-[11.5px] leading-4 font-semibold text-[#0f172a]">
+                {node.title}
+              </span>
+              <span className="truncate text-[10px] opacity-75">
+                {node.kind === "fix"
+                  ? `${CONSOLE_COPY.nodeKindFix(node.fix_of ? shortHash(node.fix_of, 8) : "")} · ${node.station_name}`
+                  : node.station_name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function CheckIcon({ ok }: { ok: boolean | null }) {
+  if (ok === true) return <Check className="size-3.5 text-[#16a34a]" aria-hidden="true" />;
+  if (ok === false) return <X className="size-3.5 text-[#dc2626]" aria-hidden="true" />;
+  return <CircleDot className="size-3.5 text-[#94a3b8]" aria-hidden="true" />;
+}
+
+function GateReportBlock({
+  gate,
+}: {
+  gate: GateReport;
+}) {
+  const passed = gate.checks.filter((check) => check.passed).length;
+  return (
+    <div
+      className={cn(
+        "rounded-lg border p-3",
+        gate.verdict === "pass"
+          ? "border-[#abefc6] bg-[#ecfdf3]"
+          : "border-[#fecdca] bg-[#fef3f2]",
+      )}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <TonePill tone={gate.verdict === "pass" ? "green" : "red"}>
+            {gate.verdict === "pass" ? CONSOLE_COPY.gateVerdictPass : CONSOLE_COPY.gateVerdictFail}
+          </TonePill>
+          <span className="text-[11.5px] font-semibold text-[#0f172a]">
+            {CONSOLE_COPY.gatePassRatio(passed, gate.checks.length)}
+          </span>
+        </div>
+        <span className="font-mono text-[10px] text-[#64748b]">
+          {shortHash(gate.hash, 12)}
+        </span>
+      </div>
+      <div className="mt-1.5 text-[11.5px] leading-5 text-[#334155]">{gate.reason}</div>
+      <div className="mt-1 text-[10.5px] text-[#64748b]">
+        {CONSOLE_COPY.gateReportPath(gate.id)}
+      </div>
+    </div>
+  );
+}
+
+function NodeDetailPanel({
+  snapshot,
+  node,
+  onSelectNode,
+  onOpenEvidenceTab,
+}: {
+  snapshot: ConsoleSnapshot;
+  node: ConsoleNode | null;
+  onSelectNode: (nodeId: string) => void;
+  onOpenEvidenceTab: () => void;
+}) {
+  if (!node) {
+    return (
+      <Panel className="p-4 text-[12px] text-[#64748b]">{CONSOLE_COPY.nodeDetailEmpty}</Panel>
+    );
+  }
+  const refs = contractRefsForNode(snapshot, node.id);
+  const evidence = evidenceForNode(snapshot, node.id);
+  const metaRows: Array<{ label: string; value: string }> = [
+    { label: CONSOLE_COPY.nodeMetaStation, value: node.station_name || CONSOLE_COPY.uncertainty },
+    {
+      label: CONSOLE_COPY.nodeMetaAttempts,
+      value: `${node.attempts.length || node.retries} / ${node.max_retries}`,
+    },
+    { label: CONSOLE_COPY.nodeMetaAssignee, value: node.assignee || CONSOLE_COPY.nodeMetaNone },
+    { label: CONSOLE_COPY.nodeMetaIssue, value: node.identifier || node.key },
+    {
+      label: CONSOLE_COPY.nodeMetaPR,
+      value: node.merge_commit
+        ? shortHash(node.merge_commit)
+        : node.merge_pr_url || CONSOLE_COPY.nodeMetaNone,
+    },
+    { label: CONSOLE_COPY.nodeMetaUpdated, value: formatClock(node.updated_at) },
+  ];
+  return (
+    <Panel className="overflow-hidden">
+      <PanelHeader
+        title={CONSOLE_COPY.nodeDetailTitle}
+        action={
+          <TonePill tone={NODE_STATUS_TONE[node.status]}>
+            {node.status_label || NODE_STATUS_LABEL[node.status]}
+          </TonePill>
+        }
+      />
+      <div className="space-y-3.5 p-4">
+        <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <MonoTag>{node.key}</MonoTag>
+            <span className="text-[10.5px] text-[#64748b]">
+              {node.kind === "fix"
+                ? CONSOLE_COPY.nodeKindFix(node.fix_of ? shortHash(node.fix_of, 8) : "")
+                : CONSOLE_COPY.nodeKindTask}
+            </span>
+          </div>
+          <div className="mt-1 text-[13.5px] leading-5 font-bold text-[#0f172a]">{node.title}</div>
+        </div>
+
+        <dl className="grid grid-cols-2 gap-x-3 gap-y-2">
+          {metaRows.map((row) => (
+            <div key={row.label} className="min-w-0">
+              <dt className={cardLabelClass}>{row.label}</dt>
+              <dd className="truncate text-[11.5px] font-medium text-[#334155]">{row.value}</dd>
+            </div>
+          ))}
+        </dl>
+
+        <section>
+          <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.acceptanceTitle}</div>
+          {refs.length === 0 ? (
+            <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.acceptanceEmpty}</div>
+          ) : (
+            <ul className="mt-1.5 space-y-1">
+              {refs.map((ref) => (
+                <li
+                  key={ref}
+                  className="flex items-start gap-1.5 rounded-md bg-[#f8fafc] px-2 py-1 text-[11px] text-[#334155]"
+                >
+                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-[#4f46e5]" aria-hidden="true" />
+                  <span className="font-mono break-words">{ref}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section>
+          <div className="text-[11.5px] font-bold text-[#0f172a]">
+            {CONSOLE_COPY.evidenceChecksTitle}
+          </div>
+          <ul className="mt-1.5 space-y-1.5">
+            {node.checks.map((check, index) => (
+              <li key={`${check.label}-${index}`} className="flex items-start gap-2">
+                <span className="mt-0.5">
+                  <CheckIcon ok={check.ok} />
+                </span>
+                <div className="min-w-0">
+                  <div className="text-[11.5px] font-medium text-[#334155]">{check.label}</div>
+                  <div className="text-[10.5px] break-words text-[#64748b]">{check.detail}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <section>
+          <div className="mb-1.5 text-[11.5px] font-bold text-[#0f172a]">
+            {CONSOLE_COPY.gateTitle}
+          </div>
+          {node.gate ? (
+            <GateReportBlock gate={node.gate} />
+          ) : (
+            <div className="rounded-lg border border-dashed border-[#e2e8f0] px-3 py-2 text-[11px] text-[#64748b]">
+              {CONSOLE_COPY.gateNoReport}
+            </div>
+          )}
+        </section>
+
+        <section>
+          <div className="text-[11.5px] font-bold text-[#0f172a]">
+            {CONSOLE_COPY.findingsTitle}
+          </div>
+          {node.findings.length === 0 ? (
+            <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.findingsEmpty}</div>
+          ) : (
+            <ul className="mt-1.5 space-y-1.5">
+              {node.findings.map((finding, index) => (
+                <li
+                  key={`${finding.id ?? "finding"}-${index}`}
+                  className="rounded-lg border border-[#fecdca] bg-[#fef3f2] p-2"
+                >
+                  <div className="flex items-center gap-1.5">
+                    <TonePill tone="red" dot={false} className="px-1.5 text-[10px]">
+                      {finding.severity}
+                    </TonePill>
+                    {finding.file ? (
+                      <span className="truncate font-mono text-[10px] text-[#b42318]">
+                        {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="mt-1 text-[11px] leading-4 text-[#7a271a]">{finding.message}</div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+
+        <section>
+          <div className="text-[11.5px] font-bold text-[#0f172a]">
+            {CONSOLE_COPY.fixNodesTitle}
+          </div>
+          {node.fix_node_ids.length === 0 ? (
+            <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.fixNodesEmpty}</div>
+          ) : (
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {node.fix_node_ids.map((fixId) => {
+                const fix = snapshot.nodes.find((candidate) => candidate.id === fixId);
+                const label = fix ? fix.identifier || fix.key : shortHash(fixId, 8);
+                return (
+                  <button
+                    key={fixId}
+                    type="button"
+                    onClick={() => onSelectNode(fixId)}
+                    className={cn(buttonClass.base, buttonClass.default, buttonClass.small)}
+                  >
+                    {CONSOLE_COPY.openFixNode(label)}
+                    <Chevron />
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
+        <div className="flex items-center justify-between gap-2 border-t border-[#eef2f7] pt-3">
+          <span className="text-[10.5px] text-[#94a3b8]">
+            {`${evidence.length} 条证据`}
+          </span>
+          <button
+            type="button"
+            onClick={onOpenEvidenceTab}
+            className={cn(buttonClass.base, buttonClass.ghost, buttonClass.small)}
+          >
+            {CONSOLE_COPY.openEvidenceTab}
+            <Chevron />
+          </button>
+        </div>
+      </div>
+    </Panel>
+  );
+}
+
+function NodesTab({
+  snapshot,
+  run,
+  onSelectNode,
+}: {
+  snapshot: ConsoleSnapshot;
+  run: RunSummary;
+  onSelectNode: (nodeId: string) => void;
+}) {
+  const nodes = snapshot.nodes.filter((node) => run.node_ids.includes(node.id));
+  if (nodes.length === 0) {
+    return <Panel className="p-8 text-center text-[12px] text-[#64748b]">{CONSOLE_COPY.nodeListEmpty}</Panel>;
+  }
+  return (
+    <Panel className="overflow-hidden">
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[760px] border-collapse text-left">
+          <thead>
+            <tr className="border-b border-[#eef2f7] bg-[#fbfcfe] text-[10.5px] tracking-[0.6px] text-[#64748b] uppercase">
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.node}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.station}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.assignee}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.attempts}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.merge}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.status}</th>
+              <th className="px-3 py-2 font-semibold">{CONSOLE_COPY.nodeListColumns.updated}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {nodes.map((node) => (
+              <tr key={node.id} className="border-b border-[#eef2f7] last:border-b-0 hover:bg-[#f8fafc]">
+                <td className="px-3 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => onSelectNode(node.id)}
+                    className="text-left focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                  >
+                    <span className="mr-1.5 font-mono text-[10.5px] text-[#94a3b8]">{node.key}</span>
+                    <span className="text-[12px] font-semibold text-[#0f172a]">{node.title}</span>
+                  </button>
+                </td>
+                <td className="px-3 py-2.5 text-[12px] text-[#334155]">{node.station_name}</td>
+                <td className="px-3 py-2.5 text-[12px] text-[#334155]">{node.assignee || CONSOLE_COPY.nodeMetaNone}</td>
+                <td className="px-3 py-2.5 font-mono text-[11px] text-[#334155]">
+                  {`${node.attempts.length || node.retries} / ${node.max_retries}`}
+                </td>
+                <td className="px-3 py-2.5 text-[11.5px] text-[#334155]">
+                  {node.merge_commit ? shortHash(node.merge_commit) : node.merge_pr_url || CONSOLE_COPY.nodeMetaNone}
+                </td>
+                <td className="px-3 py-2.5">
+                  <TonePill tone={NODE_STATUS_TONE[node.status]}>
+                    {node.status_label || NODE_STATUS_LABEL[node.status]}
+                  </TonePill>
+                </td>
+                <td className="px-3 py-2.5 text-[11px] text-[#64748b]">{formatRelative(node.updated_at)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Panel>
+  );
+}
+
+function EvidenceRow({ item }: { item: EvidenceDetail }) {
+  return (
+    <div className="flex flex-col gap-2 border-b border-[#eef2f7] px-4 py-3 last:border-b-0 min-[1180px]:flex-row min-[1180px]:items-start">
+      <div className="flex min-w-0 flex-1 gap-2.5">
+        <span
+          aria-hidden="true"
+          className={cn("mt-1.5 size-2 shrink-0 rounded-full", toneDotClass(item.tone))}
+        />
+        <div className="min-w-0">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[12.5px] font-semibold text-[#0f172a]">
+              {item.type_label}
+            </span>
+            <TonePill tone={item.tone} className="px-1.5 text-[10px]">
+              {item.status_label}
+            </TonePill>
+            <MonoTag>{item.node_identifier || shortHash(item.node_id, 8)}</MonoTag>
+            {!item.chain_ok ? (
+              <TonePill tone="red" className="px-1.5 text-[10px]">
+                {CONSOLE_COPY.evidenceChecksBroken}
+              </TonePill>
+            ) : null}
+          </div>
+          <div className="mt-1 text-[11.5px] text-[#475569]">{item.summary}</div>
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#94a3b8]">
+            <span className="font-mono break-all text-[#64748b]">{item.path}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span className="font-mono">{`sha256:${shortHash(item.hash, 12)}`}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span>{formatClock(item.created_at)}</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function EvidenceTab({
+  snapshot,
+  run,
+}: {
+  snapshot: ConsoleSnapshot;
+  run: RunSummary;
+}) {
+  const evidence = snapshot.evidence.filter(
+    (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
+  );
+  const gateReports = snapshot.gate_reports.filter((report) =>
+    evidence.some((item) => item.id === report.id),
+  );
+  return (
+    <div className="space-y-3.5">
+      <Panel className="overflow-hidden">
+        <PanelHeader
+          title={CONSOLE_COPY.evidenceFilesTitle}
+          subtitle={CONSOLE_COPY.evidenceTabSub}
+          action={
+            <TonePill tone={snapshot.health.hash_chain_ok ? "green" : "red"} className="px-2 text-[10.5px]">
+              {CONSOLE_COPY.hashChainValue(
+                snapshot.health.hash_chain_ok,
+                snapshot.health.hash_chain_verified,
+                snapshot.health.hash_chain_total,
+              )}
+            </TonePill>
+          }
+        />
+        {evidence.length === 0 ? (
+          <div className="px-4 py-8 text-center text-[12px] text-[#64748b]">
+            {CONSOLE_COPY.evidenceEmpty}
+          </div>
+        ) : (
+          evidence.map((item) => <EvidenceRow key={item.id} item={item} />)
+        )}
+      </Panel>
+
+      <Panel className="overflow-hidden">
+        <PanelHeader
+          title={CONSOLE_COPY.gateReportsTitle}
+          action={<MonoTag>{String(gateReports.length)}</MonoTag>}
+        />
+        {gateReports.length === 0 ? (
+          <div className="px-4 py-8 text-center text-[12px] text-[#64748b]">
+            {CONSOLE_COPY.gateReportsEmpty}
+          </div>
+        ) : (
+          <div className="divide-y divide-[#eef2f7]">
+            {gateReports.map((report) => {
+              const passedChecks = report.checks.filter((check) => check.passed);
+              const failedChecks = report.checks.filter((check) => !check.passed);
+              const node = snapshot.nodes.find((candidate) => candidate.id === report.node_id);
+              return (
+                <div key={report.id} className="px-4 py-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <TonePill tone={report.verdict === "pass" ? "green" : "red"}>
+                        {report.verdict === "pass" ? CONSOLE_COPY.gateVerdictPass : CONSOLE_COPY.gateVerdictFail}
+                      </TonePill>
+                      <span className="text-[12px] font-semibold text-[#0f172a]">
+                        {node ? `${node.identifier} ${node.title}` : report.node_id}
+                      </span>
+                      <span className="text-[11px] text-[#64748b]">
+                        {CONSOLE_COPY.gatePassRatio(passedChecks.length, report.checks.length)}
+                      </span>
+                    </div>
+                    <span className="text-[10.5px] text-[#94a3b8]">{formatClock(report.timestamp)}</span>
+                  </div>
+                  <div className="mt-1 text-[11.5px] text-[#475569]">{report.reason}</div>
+                  <div className="mt-1.5 flex flex-wrap gap-1.5">
+                    {report.checks.map((check: GateCheck) => (
+                      <span
+                        key={check.id}
+                        title={check.detail}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px]",
+                          check.passed
+                            ? "bg-[#ecfdf3] text-[#067647]"
+                            : "bg-[#fef3f2] text-[#b42318]",
+                        )}
+                      >
+                        <CheckIcon ok={check.passed} />
+                        {check.id}
+                      </span>
+                    ))}
+                  </div>
+                  {failedChecks.length > 0 ? (
+                    <div className="mt-1.5 text-[10.5px] text-[#b42318]">
+                      {failedChecks.map((check) => `${check.id}: ${check.detail}`).join("；")}
+                    </div>
+                  ) : null}
+                  <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[#94a3b8]">
+                    <span className="font-mono">{report.id}</span>
+                    <span aria-hidden="true">{"·"}</span>
+                    <span className="font-mono">{`${report.evidence_hashes.length} 条证据哈希`}</span>
+                    <span aria-hidden="true">{"·"}</span>
+                    <span className="font-mono">{shortHash(report.hash, 12)}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Panel>
+    </div>
+  );
+}
+
+function TimelineTab({ items }: { items: ConsoleTimelineItem[] }) {
+  if (items.length === 0) {
+    return <Panel className="p-8 text-center text-[12px] text-[#64748b]">{CONSOLE_COPY.timelineEmpty}</Panel>;
+  }
+  return (
+    <Panel className="p-4">
+      <div className="mb-3 flex items-center gap-2 text-[12px] font-bold text-[#0f172a]">
+        <Clock className="size-3.5 text-[#64748b]" aria-hidden="true" />
+        {CONSOLE_COPY.timelineTitle}
+        <span className="font-normal text-[#94a3b8]">{CONSOLE_COPY.timelineSub}</span>
+      </div>
+      <ol className="relative ml-1.5 border-l border-[#e2e8f0] pl-4">
+        {items.map((item) => (
+          <li key={item.id} className="relative pb-4 last:pb-0">
+            <span
+              aria-hidden="true"
+              className={cn(
+                "absolute top-1 -left-[21px] size-2.5 rounded-full border-2 border-white",
+                toneDotClass(item.tone),
+              )}
+            />
+            <div className="text-[12px] leading-5 text-[#334155]">{item.title}</div>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#94a3b8]">
+              <span>{formatClock(item.at)}</span>
+              {item.detail ? (
+                <>
+                  <span aria-hidden="true">{"·"}</span>
+                  <span>{item.detail}</span>
+                </>
+              ) : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Panel>
+  );
+}
+
+export function RunDetailView({
+  snapshot,
+  run,
+  selectedNodeId,
+  tab,
+  refreshing,
+  onRefresh,
+  onBack,
+  onGoTrace,
+  onSelectNode,
+  onSelectTab,
+}: {
+  snapshot: ConsoleSnapshot;
+  run: RunSummary;
+  selectedNodeId: string | null;
+  tab: RunTab;
+  refreshing: boolean;
+  onRefresh: () => void;
+  onBack: () => void;
+  onGoTrace: () => void;
+  onSelectNode: (nodeId: string) => void;
+  onSelectTab: (tab: RunTab) => void;
+}) {
+  const runNodes = useMemo(
+    () => snapshot.nodes.filter((node) => run.node_ids.includes(node.id)),
+    [snapshot.nodes, run.node_ids],
+  );
+  const resolvedNode = useMemo(() => {
+    if (selectedNodeId) {
+      const hit = runNodes.find((node) => node.id === selectedNodeId);
+      if (hit) return hit;
+    }
+    return (
+      runNodes.find((node) => node.status === "blocked" || node.status === "failed") ??
+      runNodes.find((node) => node.status === "running") ??
+      runNodes[0] ??
+      null
+    );
+  }, [runNodes, selectedNodeId]);
+  const runEvidence = snapshot.evidence.filter(
+    (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
+  );
+  const runTimeline = snapshot.timeline.filter((item) => item.run_id === run.id);
+  const statusTone: Tone = RUN_STATUS_TONE[run.status];
+
+  const tabs: Array<{ key: RunTab; label: string; count: number }> = [
+    { key: "dag", label: CONSOLE_COPY.tabs.dag, count: runNodes.length },
+    { key: "nodes", label: CONSOLE_COPY.tabs.nodes, count: runNodes.length },
+    { key: "evidence", label: CONSOLE_COPY.tabs.evidence, count: runEvidence.length },
+    { key: "timeline", label: CONSOLE_COPY.tabs.timeline, count: runTimeline.length },
+  ];
+
+  return (
+    <div className="space-y-3.5">
+      <button
+        type="button"
+        onClick={onBack}
+        className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#4f46e5] transition-colors duration-150 hover:text-[#4338ca] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none"
+      >
+        <ArrowLeft className="size-3.5" aria-hidden="true" />
+        {CONSOLE_COPY.backOverview}
+      </button>
+
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="min-w-0">
+          <h1 className={headingClass}>{run.title}</h1>
+          <div className="mt-2 flex flex-wrap items-center gap-1.5">
+            <TonePill tone={statusTone}>{RUN_STATUS_LABEL[run.status]}</TonePill>
+            <MonoTag>{run.id}</MonoTag>
+            {run.repo ? <MonoTag>{run.repo}</MonoTag> : null}
+            <MonoTag>{run.workflow}</MonoTag>
+            <MonoTag className="border-[#c7d2fe] bg-[#eef2ff] text-[#4f46e5]">{run.branch}</MonoTag>
+          </div>
+          <div className={cn("mt-2 flex flex-wrap items-center gap-x-2 gap-y-1", subTextClass)}>
+            <span>{CONSOLE_COPY.initiatedBy(run.initiator)}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span>{CONSOLE_COPY.startedAt(formatClock(run.created_at))}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span>{CONSOLE_COPY.runningFor(formatDuration(run.duration_seconds))}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span>{CONSOLE_COPY.mergeStrategy(run.merge_strategy)}</span>
+            <span aria-hidden="true">{"·"}</span>
+            <span>{CONSOLE_COPY.acceptanceBaseline(run.acceptance.length)}</span>
+          </div>
+          {run.status_reason ? (
+            <div className="mt-1.5 inline-flex items-center gap-1.5 rounded-lg bg-[#fffaeb] px-2 py-1 text-[11px] text-[#b54708]">
+              <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+              {run.status_reason}
+            </div>
+          ) : null}
+        </div>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={onRefresh}
+            disabled={refreshing}
+            className={cn(buttonClass.base, buttonClass.default)}
+          >
+            <RefreshCw
+              className={cn("size-3.5", refreshing ? "animate-spin motion-reduce:animate-none" : "")}
+              aria-hidden="true"
+            />
+            {refreshing ? CONSOLE_COPY.refreshing : CONSOLE_COPY.refreshReconcile}
+          </button>
+          <button type="button" onClick={onGoTrace} className={cn(buttonClass.base, buttonClass.default)}>
+            <Network className="size-3.5" aria-hidden="true" />
+            {CONSOLE_COPY.viewTrace}
+          </button>
+        </div>
+      </div>
+
+      <Stepper run={run} />
+
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div
+          role="tablist"
+          aria-label={CONSOLE_COPY.overviewTitle}
+          className="flex flex-wrap gap-1 rounded-[9px] bg-[#f1f5f9] p-1"
+        >
+          {tabs.map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => onSelectTab(item.key)}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                  active
+                    ? "bg-white text-[#0f172a] shadow-sm"
+                    : "text-[#64748b] hover:text-[#0f172a]",
+                )}
+              >
+                {item.label}
+                <span className={cn("text-[10px]", active ? "text-[#4f46e5]" : "text-[#94a3b8]")}>
+                  {CONSOLE_COPY.tabCount(item.count)}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+        <div className="flex flex-wrap items-center gap-1.5">
+          <MonoTag>{CONSOLE_COPY.runCountLabel(run.metrics.done_nodes, run.metrics.total_nodes)}</MonoTag>
+          <MonoTag>{CONSOLE_COPY.reworkChip(run.rework_count)}</MonoTag>
+        </div>
+      </div>
+
+      {tab === "dag" ? (
+        <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_360px]">
+          <Panel className="overflow-hidden">
+            <PanelHeader
+              title={
+                <>
+                  {CONSOLE_COPY.dagTitle}
+                  <span className="rounded-md bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5]">
+                    {run.stations[run.station_index]?.name ?? CONSOLE_COPY.uncertainty}
+                  </span>
+                </>
+              }
+              subtitle={CONSOLE_COPY.dagSub}
+              action={
+                <div className="hidden flex-wrap items-center gap-2.5 text-[10.5px] text-[#64748b] min-[1180px]:flex">
+                  {[
+                    { label: CONSOLE_COPY.dagLegendDone, dot: "bg-[#41c98a]" },
+                    { label: CONSOLE_COPY.dagLegendRunning, dot: "bg-[#6366f1]" },
+                    { label: CONSOLE_COPY.dagLegendRework, dot: "bg-[#f59e0b]" },
+                    { label: CONSOLE_COPY.dagLegendPending, dot: "bg-[#d0d5dd]" },
+                  ].map((legend) => (
+                    <span key={legend.label} className="inline-flex items-center gap-1">
+                      <span className={cn("size-2 rounded-full", legend.dot)} aria-hidden="true" />
+                      {legend.label}
+                    </span>
+                  ))}
+                </div>
+              }
+            />
+            <DagCanvas
+              snapshot={snapshot}
+              run={run}
+              selectedNodeId={resolvedNode?.id ?? null}
+              onSelectNode={onSelectNode}
+            />
+            <div className="flex items-center gap-1.5 border-t border-[#eef2f7] px-4 py-2 text-[10.5px] text-[#94a3b8]">
+              <GitMerge className="size-3" aria-hidden="true" />
+              {CONSOLE_COPY.dagCanvasHint(snapshot.source.revision_short || CONSOLE_COPY.uncertainty)}
+            </div>
+          </Panel>
+
+          <NodeDetailPanel
+            snapshot={snapshot}
+            node={resolvedNode}
+            onSelectNode={onSelectNode}
+            onOpenEvidenceTab={() => onSelectTab("evidence")}
+          />
+        </div>
+      ) : null}
+
+      {tab === "nodes" ? (
+        <div className="space-y-2">
+          <div className="text-[11.5px] text-[#64748b]">{CONSOLE_COPY.nodesTabSub}</div>
+          <NodesTab
+            snapshot={snapshot}
+            run={run}
+            onSelectNode={(nodeId) => {
+              onSelectNode(nodeId);
+              onSelectTab("dag");
+            }}
+          />
+        </div>
+      ) : null}
+
+      {tab === "evidence" ? <EvidenceTab snapshot={snapshot} run={run} /> : null}
+
+      {tab === "timeline" ? <TimelineTab items={runTimeline} /> : null}
+    </div>
+  );
+}

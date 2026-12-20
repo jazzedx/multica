@@ -27,7 +27,6 @@ import {
   devGateProblems,
   devGateTargetStatus,
   nextDevGate,
-  DEV_GATE_TITLES,
 } from "../../lifecycle";
 import type { RequirementType } from "../../model";
 import { linkedContractsForRequirement, requirementDeliveryEvidence } from "../model";
@@ -40,6 +39,7 @@ import {
   type WorkbenchRequirement,
 } from "../workbench-model";
 import { approveRequirementGate, createDirectRequirement, gateErrorMessage, setRequirementProperty } from "./api";
+import { GatePrecheckPanel } from "../p3";
 import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
@@ -810,15 +810,14 @@ function SelectedRequirementView({
         )}
       </section>
 
-      <section aria-label={DEV_COPY.blueprintTitle} className="grid gap-1.5">
+      <section aria-label={DEV_COPY.blueprintTitle} className="grid gap-1.5" title={DEV_COPY.blueprintHint}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h4 className="text-label font-semibold">{DEV_COPY.blueprintTitle}</h4>
-          <Badge variant="outline">{DEV_COPY.linkedContracts(linked.length)}</Badge>
+          <Badge variant="outline">
+            {linked.length === 0 ? DEV_COPY.blueprintNoContract : DEV_COPY.linkedContracts(linked.length)}
+          </Badge>
         </div>
-        <p className="text-caption text-muted-foreground">{DEV_COPY.blueprintHint}</p>
-        {linked.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DEV_COPY.blueprintNoContract}</p>
-        ) : (
+        {linked.length > 0 ? (
           <ul className="grid gap-2">
             {linked.map((contract) => (
               <li key={contract.id} className="grid gap-1 rounded-lg border bg-background p-2.5">
@@ -844,7 +843,7 @@ function SelectedRequirementView({
               </li>
             ))}
           </ul>
-        )}
+        ) : null}
       </section>
 
       <GatePanel requirement={requirement} onChanged={onChanged} />
@@ -966,39 +965,40 @@ function GatePanel({
   };
 
   return (
-    <section aria-label={DEV_COPY.devLoopTitle} className="grid gap-2">
-      <h4 className="text-label font-semibold">{DEV_COPY.devLoopTitle}</h4>
-      <p className="text-caption text-muted-foreground">{DEV_COPY.devLoopHint}</p>
-      <div className="flex flex-wrap items-center gap-2" data-next-gate={nextGate ?? ""}>
-        {nextGate ? (
-          <>
+    <section
+      aria-label={DEV_COPY.devLoopTitle}
+      title={DEV_COPY.devLoopHint}
+      className="grid gap-2"
+    >
+      <div className="flex flex-wrap items-center gap-2">
+        <h4 className="text-label font-semibold">{DEV_COPY.devLoopTitle}</h4>
+        <div className="flex flex-wrap items-center gap-2" data-next-gate={nextGate ?? ""}>
+          {nextGate ? (
             <Badge variant="outline">{DEV_COPY.gateCurrent(devGateTitle(nextGate))}</Badge>
-            <Badge variant="secondary">{DEV_COPY.nextGateBadge(DEV_GATE_TITLES[nextGate])}</Badge>
-          </>
-        ) : (
-          <Badge variant="secondary">{DEV_COPY.gateNoPending}</Badge>
-        )}
-      </div>
-      <div className="grid gap-1">
-        <span className="text-caption font-medium text-muted-foreground">
-          {DEV_COPY.approvedGatesTitle}
-        </span>
-        {approvedGates.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DEV_COPY.approvedGatesEmpty}</p>
-        ) : (
-          <div className="flex flex-wrap gap-1.5">
-            {approvedGates.map((gate) => (
-              <Badge key={gate} variant="outline">
-                {gate}
-              </Badge>
-            ))}
-          </div>
-        )}
+          ) : (
+            <Badge variant="secondary">{DEV_COPY.gateNoPending}</Badge>
+          )}
+          <span className="text-caption text-muted-foreground">
+            {DEV_COPY.approvedGatesInline(approvedGates.map((gate) => devGateTitle(gate)).join("、"))}
+          </span>
+        </div>
       </div>
       {problems.length > 0 ? (
         <p role="alert" className="text-caption text-destructive">
           {`${DEV_COPY.gateBlocked}${problems.join("；")}`}
         </p>
+      ) : null}
+      {nextGate ? (
+        <GatePrecheckPanel
+          issueId={issueId}
+          gateId={nextGate}
+          requirementType={requirementType}
+          requirementId={requirement.id}
+          onApplyDescription={async (nextDescription) => {
+            await updateIssue.mutateAsync({ id: issueId, description: nextDescription });
+            await timeline.refetch();
+          }}
+        />
       ) : null}
       {nextGate ? (
         <>
@@ -1138,7 +1138,9 @@ function BlueprintZone({
       ? DEV_COPY.bridgeConnected
       : omac.connection === "loading"
         ? DEV_COPY.bridgeConnecting
-        : DEV_COPY.bridgeDisconnected;
+        : omac.connection === "reconnecting"
+          ? DEV_COPY.bridgeReconnecting
+          : DEV_COPY.bridgeDisconnected;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3">
@@ -1184,12 +1186,26 @@ function BlueprintZone({
           variant={omac.connection === "error" ? "destructive" : "outline"}
           className="shrink-0"
         >
-          {omac.connection === "loading" ? (
+          {omac.connection === "loading" || omac.connection === "reconnecting" ? (
             <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
           ) : null}
           {connectionLabel}
         </Badge>
       </div>
+
+      {omac.connection === "reconnecting" ? (
+        <div
+          role="status"
+          className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border bg-muted/40 px-4 py-2 text-label text-muted-foreground"
+        >
+          <LoaderCircle className="size-4 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+          <span className="min-w-0 flex-1 break-words">{DEV_COPY.bridgeReconnectingNotice}</span>
+          <Button type="button" variant="outline" size="sm" onClick={omac.reconnect}>
+            <RefreshCw aria-hidden="true" />
+            {DEV_COPY.reconnect}
+          </Button>
+        </div>
+      ) : null}
 
       {omac.connection === "error" ? (
         <div
@@ -1198,7 +1214,7 @@ function BlueprintZone({
         >
           <AlertCircle className="size-4 shrink-0" aria-hidden="true" />
           <span className="min-w-0 flex-1 break-words">
-            {`${DEV_COPY.bridgeError} ${omac.connectionError ?? ""}`.trim()}
+            {omac.connectionError || DEV_COPY.bridgeError}
           </span>
           <Button type="button" variant="outline" size="sm" onClick={omac.reconnect}>
             <RefreshCw aria-hidden="true" />
@@ -1213,6 +1229,7 @@ function BlueprintZone({
           bridge={bridge}
           state={omac.state}
           onState={omac.setState}
+          serverAvailable={omac.connection === "connected"}
           initialParentIssueId={linked ? (linked.issueId ?? linked.id) : undefined}
           projectId={linked?.projectId ?? project.id}
           requirementContext={linked ? requirementContext : null}

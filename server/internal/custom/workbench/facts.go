@@ -345,7 +345,7 @@ type facts struct {
 	// stage dispatched, in time order across all of those sub-issues. Each
 	// sub-issue contributes at most its own newest handoffHistoryLimit rows,
 	// so a sub-issue with a longer history is represented by its tail.
-	handoffs        []handoffFact
+	handoffs []handoffFact
 	// conversation is the workbench-chat history, oldest first.
 	conversation []chatTurn
 	// timeline is the newest ordinary requirement comments, oldest first.

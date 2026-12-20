@@ -9,6 +9,13 @@ import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { DOCS_COPY } from "./copy";
 import type { DocsCatalog } from "./model";
+import {
+  availableMaterialById,
+  citationExcerpt,
+  materialConfirmationLabel,
+  type DocumentCitation,
+  type MaterialUsage,
+} from "./material-model";
 import { parseWorkshopDocMeta } from "./workshop-model";
 import {
   buildWorkshopCitations,
@@ -205,6 +212,134 @@ function CitationList({
   );
 }
 
+export function WorkshopMaterialUsageSection({
+  citations,
+  materialUsage,
+}: {
+  citations?: readonly DocumentCitation[];
+  materialUsage?: MaterialUsage | null;
+}) {
+  const usage = materialUsage ?? null;
+  const materialCitations = (citations ?? []).filter((citation) => citation.type === "material");
+  if (materialCitations.length === 0 && !usage) return null;
+  const unusedItems = (usage?.unused ?? []).map((id) => ({
+    id,
+    item: availableMaterialById(usage, id),
+  }));
+  const hasPending =
+    usage?.available.some((item) => !item.confirmed) ?? false;
+  const truncationNotes = usage?.truncationNotes ?? [];
+  return (
+    <section
+      aria-label={DOCS_COPY.workshop.materialUsageTitle}
+      data-workshop-material-usage
+      className="grid gap-2 rounded-lg border bg-muted/20 p-2.5 text-caption"
+    >
+      <div className="grid gap-1">
+        <h4 className="text-caption font-semibold text-foreground">
+          {DOCS_COPY.workshop.materialUsageTitle}
+        </h4>
+        {materialCitations.length === 0 ? (
+          <p data-workshop-material-used-empty className="text-muted-foreground">
+            {DOCS_COPY.workshop.materialUsageEmpty}
+          </p>
+        ) : (
+          <ul className="grid gap-1">
+            {materialCitations.map((citation) => {
+              const item = availableMaterialById(usage, citation.id);
+              const confirmed = item?.confirmed ?? false;
+              const excerpt = citationExcerpt(citation, usage);
+              return (
+                <li
+                  key={`${citation.type}-${citation.id}`}
+                  data-workshop-material-used={citation.id}
+                  className="grid gap-1 rounded-md border bg-background px-2 py-1.5"
+                >
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="font-mono text-muted-foreground">{citation.id}</span>
+                    <span className="min-w-0 flex-1 break-words text-label">
+                      {citation.title || item?.title || citation.id}
+                    </span>
+                    <Badge variant={confirmed ? "outline" : "secondary"} className="shrink-0">
+                      {materialConfirmationLabel(confirmed)}
+                    </Badge>
+                  </div>
+                  {excerpt ? (
+                    <details
+                      data-workshop-material-excerpt={citation.id}
+                      className="text-caption text-muted-foreground"
+                    >
+                      <summary className="cursor-pointer select-none text-primary">
+                        {DOCS_COPY.workshop.materialUsageExpand}
+                      </summary>
+                      <p
+                        data-workshop-material-quote={citation.id}
+                        className="mt-1 whitespace-pre-wrap break-words rounded-md border bg-muted/20 px-2 py-1.5 text-foreground"
+                      >
+                        {excerpt}
+                      </p>
+                    </details>
+                  ) : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {usage ? (
+        <div className="grid gap-1" data-workshop-material-unused>
+          <h4 className="text-caption font-medium text-muted-foreground">
+            {DOCS_COPY.workshop.materialUsageUnusedTitle(unusedItems.length)}
+          </h4>
+          {unusedItems.length === 0 ? (
+            <p className="text-muted-foreground">{DOCS_COPY.workshop.materialUsageAllUsed}</p>
+          ) : (
+            <ul className="flex flex-wrap gap-1.5">
+              {unusedItems.map(({ id, item }) => (
+                <li
+                  key={id}
+                  data-workshop-material-unused-id={id}
+                  className="flex min-w-0 items-center gap-1 rounded-md border bg-background px-2 py-1"
+                >
+                  <span className="font-mono text-muted-foreground">{id}</span>
+                  <span className="min-w-0 break-words">{item?.title || id}</span>
+                  {item && !item.confirmed ? (
+                    <Badge variant="secondary" className="shrink-0">
+                      {materialConfirmationLabel(false)}
+                    </Badge>
+                  ) : null}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      ) : null}
+      {usage?.truncated || truncationNotes.length > 0 ? (
+        <div role="status" data-workshop-material-truncated className="grid gap-0.5 rounded-md border border-primary/30 bg-primary/5 px-2 py-1.5">
+          <p className="font-medium text-foreground">
+            {DOCS_COPY.workshop.materialUsageTruncatedTitle}
+          </p>
+          <ul className="grid gap-0.5 text-muted-foreground">
+            {(truncationNotes.length > 0
+              ? truncationNotes
+              : ["上下文超出上限，仅使用部分素材与片段。"]
+            ).map((note) => (
+              <li key={note} className="break-words">
+                {note}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {hasPending ? (
+        <p data-workshop-material-pending-note className="text-muted-foreground">
+          {DOCS_COPY.workshop.materialSelectPendingNote}
+        </p>
+      ) : null}
+    </section>
+  );
+}
+
 export function WorkshopCitationsPanel({
   snapshot,
   catalog,
@@ -270,6 +405,10 @@ export function WorkshopCitationsPanel({
           {DOCS_COPY.workshop.citationsHint}
         </p>
       </div>
+      <WorkshopMaterialUsageSection
+        citations={snapshot.citations}
+        materialUsage={snapshot.materialUsage}
+      />
       {empty ? (
         <p
           data-workshop-citations-empty

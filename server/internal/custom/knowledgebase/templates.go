@@ -235,10 +235,14 @@ type StageInput struct {
 	Title               string
 	Project             string
 	RelatedRequirements []string
-	Category            string
-	VersionNote         string
-	SourceKnowledgeIDs  []string
-	Body                string
+	// ParentRequirement / SplitItem record the L0→L1 backlink on an L1 doc's
+	// metadata header; both stay optional for L0 and non-split docs.
+	ParentRequirement  string
+	SplitItem          string
+	Category           string
+	VersionNote        string
+	SourceKnowledgeIDs []string
+	Body               string
 }
 
 // BuildStageDoc renders a stage document with its minimal metadata header. The
@@ -263,6 +267,12 @@ func BuildStageDoc(input StageInput) (string, string, error) {
 	var builder strings.Builder
 	builder.WriteString("- 项目：" + strings.TrimSpace(input.Project) + "\n")
 	builder.WriteString("- 关联需求：" + joinIDList(input.RelatedRequirements) + "\n")
+	if parent := strings.TrimSpace(input.ParentRequirement); parent != "" {
+		builder.WriteString("- 父需求：" + parent + "\n")
+	}
+	if split := strings.TrimSpace(input.SplitItem); split != "" {
+		builder.WriteString("- 拆分项：" + split + "\n")
+	}
 	builder.WriteString("- 文档类型：" + category + "\n")
 	builder.WriteString("- 状态/版本说明：" + version + "\n")
 	builder.WriteString("- 来源知识条目：" + joinIDList(sourceIDs) + "\n")

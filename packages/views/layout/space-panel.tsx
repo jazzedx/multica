@@ -11,6 +11,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useSidebar } from "@multica/ui/components/ui/sidebar";
 import { useAppShell } from "./app-shell-context";
 import { PanelResizeHandle } from "./panel-resize-handle";
+import { PanelScrollFadeContext } from "./panel-nav";
 import { AutopilotsPanel } from "./panels/autopilots-panel";
 import { BoardsPanel } from "./panels/boards-panel";
 import { GuestWorkPanel } from "./panels/guest-work-panel";
@@ -88,7 +89,9 @@ function SpacePanelPeek({
         isListPeek && LIST_COLUMN_WIDTH_CLASS,
       )}
     >
-      {children}
+      <PanelScrollFadeContext.Provider value={false}>
+        {children}
+      </PanelScrollFadeContext.Provider>
     </motion.aside>
   );
 }

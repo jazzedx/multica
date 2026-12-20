@@ -1,5 +1,5 @@
 import { once } from "node:events";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -556,7 +556,9 @@ describe("OMAC HTTP bridge", () => {
     });
 
     const health = await (await request(baseUrl, "/api/health")).json();
-    expect(health).toEqual({ ok: true, multica: true, executor: true });
+    expect(health).toMatchObject({ ok: true, multica: true, executor: true, runtime: process.version });
+    expect(typeof health.startedAt).toBe("number");
+    expect(health.uptimeMs).toBeGreaterThanOrEqual(0);
 
     const response = await request(baseUrl, "/api/wish/dispatch", {
       method: "POST",
@@ -653,6 +655,42 @@ describe("OMAC HTTP bridge", () => {
       expect(pushed.type).toBe("state");
       expect(pushed.state.contracts[0].id).toBe(result.contract.id);
       expect(pushed.state.contracts[0].tasks).toHaveLength(2);
+    } finally {
+      socket.terminate();
+    }
+  });
+
+  it("answers application heartbeat pings with pong", async () => {
+    const { config } = await fixture();
+    const { baseUrl } = await start(config);
+    const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws`);
+    try {
+      await once(socket, "open", { signal: AbortSignal.timeout(5_000) });
+      const [stateRaw] = await once(socket, "message", { signal: AbortSignal.timeout(5_000) });
+      expect(JSON.parse(stateRaw.toString())).toMatchObject({ type: "state" });
+      const next = once(socket, "message", { signal: AbortSignal.timeout(5_000) });
+      socket.send(JSON.stringify({ type: "ping" }));
+      const [raw] = await next;
+      expect(JSON.parse(raw.toString())).toEqual({ type: "pong" });
+    } finally {
+      socket.terminate();
+    }
+  });
+
+  it("keeps serving after state.json is unreadable", async () => {
+    const { config } = await fixture();
+    await mkdir(config.omacDir, { recursive: true });
+    await writeFile(path.join(config.omacDir, "state.json"), "{not valid json");
+    const { baseUrl } = await start(config);
+    const socket = new WebSocket(`${baseUrl.replace(/^http/, "ws")}/ws`);
+    try {
+      await once(socket, "open", { signal: AbortSignal.timeout(5_000) });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const health = await request(baseUrl, "/api/health");
+      expect(health.status).toBe(200);
+      expect(await health.json()).toMatchObject({ ok: true });
+      const state = await request(baseUrl, "/api/state");
+      expect(state.status).toBe(500);
     } finally {
       socket.terminate();
     }
