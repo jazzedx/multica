@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
-	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -117,8 +116,18 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 			return (run.Squad == "" && conn.AuthMode == "personal") || h.codeHostAPIInProject(r.WithContext(ctx), run, task, current, conn, in.APIRequest)
 		})
 		user = run.User
-	} else if member, ok := middleware.MemberFromContext(ctx); ok {
+	} else {
+		member, ok := h.workspaceMember(w, r, ws)
+		if !ok {
+			return
+		}
 		user = member.UserID.String()
+		// A shared token acts with the admin's authority. Members without admin
+		// rights may only read repositories the workspace registered.
+		if conn.AuthMode != "personal" && !roleAllowed(member.Role, "owner", "admin") && !h.memberSharedCodeHostCallAllowed(ctx, ws, conns, conn, in.APIRequest) {
+			writeError(w, 403, "this code host uses a shared token; members may only send GET requests for the workspace's repositories (GitLab projects/<url-encoded path>/…, Gitea repos/<owner>/<repo>/…) or list a GitLab group's projects")
+			return
+		}
 	}
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
@@ -148,6 +157,64 @@ func (h *Handler) CodeHostAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, 200, result)
+}
+
+func (h *Handler) memberSharedCodeHostCallAllowed(ctx context.Context, ws string, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {
+	registered, ok := h.workspaceRepoURLs(ctx, ws)
+	return ok && memberSharedCodeHostCall(conns, conn, in, registered)
+}
+
+// workspaceRegistersCodeHostRepo reports whether the workspace registered the
+// repository at path on conn.
+func (h *Handler) workspaceRegistersCodeHostRepo(ctx context.Context, ws string, conns []db.VcsConnection, conn db.VcsConnection, path string) bool {
+	registered, ok := h.workspaceRepoURLs(ctx, ws)
+	return ok && registeredCodeHostRepo(conns, conn, path, registered)
+}
+
+// workspaceRepoURLs returns the URLs of the repositories the workspace
+// registered; false when they cannot be read.
+func (h *Handler) workspaceRepoURLs(ctx context.Context, ws string) ([]string, bool) {
+	workspace, err := h.Queries.GetWorkspace(ctx, parseUUID(ws))
+	if err != nil {
+		return nil, false
+	}
+	var refs []workspaceRepoRef
+	if len(workspace.Repos) > 0 && json.Unmarshal(workspace.Repos, &refs) != nil {
+		return nil, false
+	}
+	registered := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		registered = append(registered, ref.URL)
+	}
+	return registered, true
+}
+
+// registeredCodeHostRepo reports whether one of the registered repository
+// URLs is the repository at target on conn.
+func registeredCodeHostRepo(conns []db.VcsConnection, conn db.VcsConnection, target string, registered []string) bool {
+	for _, raw := range registered {
+		c, p, ok := codeHostRepo(conns, raw)
+		if ok && c.ID == conn.ID && strings.EqualFold(p, target) {
+			return true
+		}
+	}
+	return false
+}
+
+// memberSharedCodeHostCall reports whether a member without admin rights may
+// make this call with a connection's shared token: a read of one of the
+// registered repositories, or the project listing of a GitLab group that the
+// repository import dialog pages through.
+func memberSharedCodeHostCall(conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest, registered []string) bool {
+	if in.Method != http.MethodGet {
+		return false
+	}
+	segments := in.Segments()
+	if conn.Provider == "gitlab" && len(segments) == 3 && segments[0] == "groups" && segments[2] == "projects" {
+		return true
+	}
+	target := in.Repository(conn.Provider)
+	return target != "" && registeredCodeHostRepo(conns, conn, target, registered)
 }
 
 func (h *Handler) codeHostAPIInProject(r *http.Request, run poissonRun, task db.AgentTaskQueue, conns []db.VcsConnection, conn db.VcsConnection, in pullrequest.APIRequest) bool {

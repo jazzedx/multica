@@ -20,7 +20,9 @@ var repoPRCmd = &cobra.Command{
 repository hosted on a code host configured under Settings → Code
 repositories. The repository defaults to the "origin" remote of the Git
 checkout in the current directory; pass --repo to choose another. Inside a
-task only repositories of the task's project are allowed.`,
+task only repositories of the task's project are allowed. On a code host
+that uses a shared token, members who are not workspace owners or admins
+may only use repositories registered in the workspace.`,
 }
 
 func init() {

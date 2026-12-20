@@ -39,6 +39,8 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 			w.Write(body)
 		case r.URL.Path == "/api/v1/repos/team/repo/pulls" && r.Header.Get("Authorization") == "token fixture":
 			io.WriteString(w, `[{"number":1,"title":"feature","state":"open","head":{"ref":"f"},"base":{"ref":"main"}}]`)
+		case r.URL.Path == "/api/v1/repos/team/other/pulls" && r.Header.Get("Authorization") == "token fixture":
+			io.WriteString(w, `[{"number":2,"title":"other","state":"open","head":{"ref":"o"},"base":{"ref":"main"}}]`)
 		case r.URL.Path == "/api/v1/repos/team/repo/pulls/9/merge":
 			w.WriteHeader(405)
 			io.WriteString(w, `{"message":"Please try again later"}`)
@@ -204,5 +206,65 @@ func TestCodeHostDirectGitAndPullRequests(t *testing.T) {
 	code, out, raw := api(map[string]any{"method": "POST", "path": "repos/team/repo/issues", "body": map[string]any{"title": "from task"}}, true)
 	if code != 200 || out.Status != 201 || !strings.Contains(string(out.Body), "from task") {
 		t.Fatalf("task API in project returned %d %s", code, raw)
+	}
+
+	// A member without admin rights reads the workspace's repositories with the
+	// shared token, but cannot write or reach anything else it can see.
+	member := dbfx.User(t, "Code host member", "ch-member-"+uuid.NewString()+"@example.test")
+	f.Member(t, ws, member, "member")
+	asMember := func(body map[string]any) (int, string) {
+		r := newRequestAs(member, "POST", "/api/workspaces/"+ws+"/vcs/api", body)
+		r.Header.Set("X-Workspace-ID", ws)
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", ws)
+		w := httptest.NewRecorder()
+		h.CodeHostAPI(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
+		return w.Code, w.Body.String()
+	}
+	for _, body := range []map[string]any{
+		{"method": "GET", "path": "user/repos"},
+		{"method": "GET", "path": "repos/team/other/issues"},
+		{"method": "POST", "path": "repos/team/repo/issues", "body": map[string]any{"title": "from member"}},
+		{"method": "DELETE", "path": "repos/team/repo"},
+	} {
+		if code, raw := asMember(body); code != 403 || !strings.Contains(raw, "shared token") {
+			t.Fatalf("member call %v with the shared token returned %d %s", body, code, raw)
+		}
+	}
+	if code, raw := asMember(map[string]any{"method": "GET", "path": "repos/team/repo/pulls"}); code != 200 || !strings.Contains(raw, "feature") {
+		t.Fatalf("member read of a workspace repository returned %d %s", code, raw)
+	}
+
+	// Pull requests follow the same rule: with the shared token a member works
+	// only on the workspace's repositories, where every action stays open;
+	// admins are unrestricted.
+	admin := dbfx.User(t, "Code host admin", "ch-admin-"+uuid.NewString()+"@example.test")
+	f.Member(t, ws, admin, "admin")
+	pullAs := func(userID string, body map[string]any) *httptest.ResponseRecorder {
+		r := newRequestAs(userID, "POST", "/api/workspaces/"+ws+"/vcs/pull-requests", body)
+		r.Header.Set("X-Workspace-ID", ws)
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", ws)
+		w := httptest.NewRecorder()
+		h.CodeHostPullRequest(w, r.WithContext(context.WithValue(r.Context(), chi.RouteCtxKey, route)))
+		return w
+	}
+	otherRepo := gitea.URL + "/team/other.git"
+	for _, body := range []map[string]any{
+		{"repo_url": otherRepo, "action": "list"},
+		{"repo_url": otherRepo, "action": "merge", "number": 9},
+	} {
+		if w := pullAs(member, body); w.Code != 403 || !strings.Contains(w.Body.String(), "shared token") {
+			t.Fatalf("member pull request %v on an unregistered repository returned %d %s", body, w.Code, w.Body.String())
+		}
+	}
+	if w := pullAs(member, map[string]any{"repo_url": repoURL, "action": "list"}); w.Code != 200 || !strings.Contains(w.Body.String(), "feature") {
+		t.Fatalf("member list on a workspace repository returned %d %s", w.Code, w.Body.String())
+	}
+	if w := pullAs(member, map[string]any{"repo_url": repoURL, "action": "merge", "number": 9}); w.Code != 405 || !strings.Contains(w.Body.String(), "Please try again later") {
+		t.Fatalf("member merge on a workspace repository was not forwarded: %d %s", w.Code, w.Body.String())
+	}
+	if w := pullAs(admin, map[string]any{"repo_url": otherRepo, "action": "list"}); w.Code != 200 || !strings.Contains(w.Body.String(), "other") {
+		t.Fatalf("admin list on an unregistered repository returned %d %s", w.Code, w.Body.String())
 	}
 }

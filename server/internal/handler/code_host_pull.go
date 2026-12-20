@@ -10,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
-	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/pullrequest"
 	"github.com/multica-ai/multica/server/internal/relay"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -47,8 +46,11 @@ func (h *Handler) proxiedCodeHostRepo(conns []db.VcsConnection, raw string) (db.
 
 // CodeHostPullRequest lists, views, creates and merges pull requests (Gitea,
 // Forgejo) and merge requests (GitLab) on a code host configured under
-// Settings → Code repositories. Members may act on any repository of a
-// configured host; a task acts only on the repositories of its own project.
+// Settings → Code repositories. A task acts only on the repositories of its
+// own project. Owners and admins may act on any repository of a configured
+// host, and so may members on a host that signs in with their own identity;
+// on a host with a shared token, members act only on the repositories the
+// workspace registered.
 func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 	ws, ok := h.serverAccess(w, r, false, false)
 	if !ok {
@@ -107,8 +109,17 @@ func (h *Handler) CodeHostPullRequest(w http.ResponseWriter, r *http.Request) {
 			return err == nil && live.ProjectID == project.ProjectID && inProject(live, current)
 		})
 		user = run.User
-	} else if member, ok := middleware.MemberFromContext(ctx); ok {
+	} else {
+		member, ok := h.workspaceMember(w, r, ws)
+		if !ok {
+			return
+		}
 		user = member.UserID.String()
+		// A shared token acts with the admin's authority, as on /vcs/api.
+		if conn.AuthMode != "personal" && !roleAllowed(member.Role, "owner", "admin") && !h.workspaceRegistersCodeHostRepo(ctx, ws, conns, conn, path) {
+			writeError(w, 403, "this code host uses a shared token; members may only work on pull requests of the workspace's repositories")
+			return
+		}
 	}
 	auth, err := h.relayGitAuth(ctx, conn, user)
 	if err != nil {
