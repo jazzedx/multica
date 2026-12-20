@@ -171,6 +171,13 @@ type Config struct {
 	// GPT-5.6-family models and GPT-6 Luna already get ReasoningEffortNone from
 	// GenerateJSON; this knob targets gateways that ignore that field instead.
 	DisableThinking bool
+	// ReasoningEffort overrides the reasoning effort sent on one-shot helper
+	// requests. Maps to MULTICA_LLM_REASONING_EFFORT. Empty leaves the model
+	// default (GPT-5.6-family models and GPT-6 Luna keep reasoning_effort=none
+	// in GenerateJSON). A non-empty value is sent as reasoning_effort on
+	// GenerateJSON and GenerateText requests and takes precedence over that
+	// default; some reasoning-only gateways reject "none" but accept "low".
+	ReasoningEffort string
 	// HTTPClient, when set, replaces the SDK's default transport. Primarily a
 	// test seam.
 	HTTPClient option.HTTPClient
@@ -245,6 +252,7 @@ type Client struct {
 	defaultModel    string
 	enabled         bool
 	disableThinking bool
+	reasoningEffort shared.ReasoningEffort
 	retry           RetryBudget
 }
 
@@ -299,6 +307,7 @@ func New(cfg Config) *Client {
 		// URL. A bare base URL (no key) is valid for keyless local gateways.
 		enabled:         strings.TrimSpace(cfg.APIKey) != "" || strings.TrimSpace(cfg.BaseURL) != "",
 		disableThinking: cfg.DisableThinking,
+		reasoningEffort: shared.ReasoningEffort(strings.ToLower(strings.TrimSpace(cfg.ReasoningEffort))),
 		retry:           retry,
 	}
 }
@@ -322,6 +331,16 @@ func (c *Client) Enabled() bool { return c != nil && c.enabled }
 // effective request shape from the boot log alone. Safe to log: it carries no
 // credentials or URLs.
 func (c *Client) DisableThinking() bool { return c != nil && c.disableThinking }
+
+// ReasoningEffort reports the configured reasoning_effort override, or empty
+// when the client leaves the model default in place. Safe to log: it carries
+// no credentials or URLs.
+func (c *Client) ReasoningEffort() string {
+	if c == nil {
+		return ""
+	}
+	return string(c.reasoningEffort)
+}
 
 // DefaultModel returns the effective default model (never empty).
 func (c *Client) DefaultModel() string { return c.defaultModel }
@@ -388,6 +407,9 @@ func (c *Client) GenerateText(ctx context.Context, model, systemPrompt, userProm
 		Messages: messages,
 		Model:    shared.ChatModel(strings.TrimSpace(model)),
 	}
+	if c.reasoningEffort != "" {
+		params.ReasoningEffort = c.reasoningEffort
+	}
 
 	completion, err := c.Chat(ctx, params)
 	if err != nil {
@@ -446,6 +468,12 @@ func (c *Client) GenerateJSON(ctx context.Context, model, systemPrompt, userProm
 		params.ReasoningEffort = shared.ReasoningEffortNone
 	} else if temperature > 0 {
 		params.Temperature = openai.Float(temperature)
+	}
+	if c.reasoningEffort != "" {
+		// An explicit deployment override wins over the built-in per-model
+		// default above; the compatibility loop below can still drop it when the
+		// upstream rejects the field.
+		params.ReasoningEffort = c.reasoningEffort
 	}
 	if maxCompletionTokens > 0 {
 		// max_tokens is deprecated and rejected by current reasoning models,

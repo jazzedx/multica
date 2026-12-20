@@ -56,6 +56,11 @@ type Declaration struct {
 	ReuseNamedStatuses bool
 	// Columns are the pipeline's columns in flow order.
 	Columns []Column
+	// Agents are extra roster entries seeded without handling a column, for
+	// specialists a column's instructions wake by mention (for example an
+	// optional UI designer). A column's own executor agents are seeded too;
+	// names already present in the roster are kept.
+	Agents []Agent
 }
 
 // Column is one status column of the pipeline and the handoff stored on it.
