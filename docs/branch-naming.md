@@ -92,6 +92,8 @@ Accepted:
 MULT-196 docs(branch-naming): 补充提交信息前缀规范与正反例
 MULT-195 feat(pipeline): 交付 M0 控制循环 CLI、证据 Schema/GateEngine 与工作流映射
 MULT-16 fix(api): 修正任务列表分页边界
+MULT-196 chore(ci): 更新校验脚本
+MULT-196 revert: 回退不兼容改动
 ```
 
 Rejected:
@@ -104,8 +106,16 @@ feat(pipeline): 交付 M0 控制循环 CLI
 
 - Use the bare issue key (`MULT-196`), not the branch name or a human name.
 - The prefix is part of the commit message subject, not the PR/MR title only.
+- The rule applies to every commit type (`feat`, `fix`, `docs`, `chore`,
+  `revert`, ...) and to squash merge commits landed on `origin/main`.
 - If a branch already has commits without the prefix, rewrite those commit
   messages (for example with an interactive rebase) before pushing to `origin/main`.
+- Check the subjects locally before pushing:
+
+  ```bash
+  git log --format=%s origin/main..HEAD
+  git log -1 --format=%s
+  ```
 
 ## Check a name before pushing
 
