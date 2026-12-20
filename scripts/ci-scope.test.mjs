@@ -53,6 +53,10 @@ for (const [name, files, selected] of [
   ["blue/green release switch", ["scripts/vertex-harness-switch.sh"], ["scripts"]],
   ["release deployment test", ["scripts/vertex-harness-deploy.test.sh"], ["scripts"]],
   ["build reporting", ["scripts/build-report.sh"], ["scripts"]],
+  ["Lark key persistence", ["scripts/persist-selfhost-lark-key.sh"], ["scripts"]],
+  ["self-host make recipe test", ["scripts/selfhost-make.test.sh"], ["scripts"]],
+  ["self-host upstream notice", ["scripts/selfhost-upstream-notice.sh"], ["scripts"]],
+  ["repository upstream lookup", ["scripts/repository-upstream.test.sh"], ["scripts"]],
   ["release compose override", ["docker-compose.vertex-harness.green.yml"], ["scripts"]],
   ["selfhost config", [".env.example"], ["backend", "scripts", "installer"]],
   ["selfhost compose", ["docker-compose.selfhost.yml"], ["backend", "scripts", "installer"]],
@@ -500,4 +504,14 @@ test("web checks work with mobile excluded and mobile checks follow workspace me
 test("both backend suites use the unprivileged CI entry point", () => {
   assert.match(jobs["backend-tests"], /^        run: bash scripts\/ci-test-go\.sh regular$/m);
   assert.match(jobs["backend-agent-tests"], /^        run: bash scripts\/ci-test-go\.sh agent$/m);
+});
+
+test("every shell script test runs in a workflow", () => {
+  const dir = new URL("../.github/workflows/", import.meta.url);
+  const workflows = readdirSync(dir).filter((name) => name.endsWith(".yml"))
+    .map((name) => readFileSync(new URL(name, dir), "utf8")).join("\n");
+  const tests = readdirSync(new URL(".", import.meta.url)).filter((name) => name.endsWith(".test.sh"));
+  assert.ok(tests.length > 0);
+  const unwired = tests.filter((name) => !new RegExp(`\\bbash scripts/${name.replaceAll(".", "\\.")}\\b`).test(workflows));
+  assert.deepEqual(unwired, [], "add a workflow step that runs each scripts/*.test.sh");
 });

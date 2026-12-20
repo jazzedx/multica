@@ -1027,6 +1027,21 @@ jobs:
       - name: Test build reporting
         run: bash scripts/build-report.test.sh
 
+      - name: Test Lark key persistence
+        run: bash scripts/persist-selfhost-lark-key.test.sh
+
+      - name: Test self-host make recipes
+        run: bash scripts/selfhost-make.test.sh
+
+      - name: Test release deployment
+        run: bash scripts/vertex-harness-deploy.test.sh
+
+      - name: Test repository upstream lookup
+        run: bash scripts/repository-upstream.test.sh
+
+      - name: Test self-host readiness wait
+        run: bash scripts/selfhost-wait.test.sh
+
   frontend-quality:
     needs: changes
     if: ${{ needs.changes.outputs.quality_only == 'true' }}
