@@ -1994,10 +1994,6 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)
 		r.With(handler.RequireHumanActor).Post("/api/flowpilot/issues/{id}/sync", h.FlowpilotSync)
 
-		// v1.1 pipeline guardrails (custom). Same auth-only membership pattern.
-		r.With(handler.RequireHumanActor).Get("/api/flowpilot/issues/{id}", h.FlowpilotSnapshot)
-		r.With(handler.RequireHumanActor).Post("/api/flowpilot/issues/{id}/sync", h.FlowpilotSync)
-
 		// Attachment download — user-scoped (auth-only), NOT
 		// workspace-scoped. The handler self-resolves the workspace
 		// from the attachment row and enforces membership inside, so
