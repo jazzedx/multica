@@ -358,6 +358,8 @@ export type SnapshotEnvelope =
 // Served by the web app's own route handler; kept outside `/api/*` because
 // the runtime proxy forwards every `/api/*` request to the Go backend.
 export const SNAPSHOT_ENDPOINT = "/pipeline-console/snapshot";
+export const WORKFLOW_ENDPOINT = "/pipeline-console/workflow";
+export const CONFIG_ENDPOINT = "/pipeline-console/config";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);

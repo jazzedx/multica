@@ -12,7 +12,6 @@ import {
   resolveInitialLocation,
   SNAPSHOT_ENDPOINT,
   type ConsoleLocation,
-  type ConsoleSnapshot,
   type ConsoleView,
   type RunTab,
   type SnapshotEnvelope,
@@ -20,10 +19,12 @@ import {
 import { EvidenceView } from "./evidence-view";
 import { InboxView } from "./inbox-view";
 import { OverviewView } from "./overview-view";
-import { buttonClass, headingClass, Panel, subTextClass, TonePill } from "./primitives";
+import { buttonClass, Panel, TonePill } from "./primitives";
 import { RunDetailView } from "./run-detail-view";
+import { SettingsView } from "./settings-view";
 import { ConsoleSidebar } from "./sidebar";
 import { TraceView } from "./trace-view";
+import { WorkflowView } from "./workflow-view";
 
 export interface PipelineConsolePageProps {
   initialRun?: string | null;
@@ -60,17 +61,6 @@ const VIEW_LABEL: Record<ConsoleView, string> = {
   workflow: CONSOLE_COPY.navWorkflow,
   evidence: CONSOLE_COPY.navEvidence,
   settings: CONSOLE_COPY.navSettings,
-};
-
-const PLACEHOLDER_COPY: Record<
-  Exclude<ConsoleView, "overview" | "run">,
-  { title: string; text: string }
-> = {
-  inbox: { title: CONSOLE_COPY.placeholderInboxTitle, text: CONSOLE_COPY.placeholderInboxText },
-  trace: { title: CONSOLE_COPY.placeholderTraceTitle, text: CONSOLE_COPY.placeholderTraceText },
-  workflow: { title: CONSOLE_COPY.placeholderWorkflowTitle, text: CONSOLE_COPY.placeholderWorkflowText },
-  evidence: { title: CONSOLE_COPY.placeholderEvidenceTitle, text: CONSOLE_COPY.placeholderEvidenceText },
-  settings: { title: CONSOLE_COPY.placeholderSettingsTitle, text: CONSOLE_COPY.placeholderSettingsText },
 };
 
 function LoadingState() {
@@ -161,71 +151,6 @@ function EmptyState({
           >
             {actionLabel}
           </button>
-        ) : null}
-      </Panel>
-    </div>
-  );
-}
-
-function PlaceholderView({
-  view,
-  snapshot,
-  onBack,
-}: {
-  view: Exclude<ConsoleView, "overview" | "run">;
-  snapshot: ConsoleSnapshot | null;
-  onBack: () => void;
-}) {
-  const copy = PLACEHOLDER_COPY[view];
-  return (
-    <div className="space-y-3.5">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <div className="mb-1 text-[10.5px] font-bold tracking-[1.4px] text-[#4f46e5] uppercase">
-            {CONSOLE_COPY.placeholderPlanned}
-          </div>
-          <h1 className={headingClass}>{copy.title}</h1>
-          <p className={cn("mt-1 max-w-[720px]", subTextClass)}>{copy.text}</p>
-        </div>
-        {view === "inbox" && snapshot ? (
-          <TonePill tone="amber">{CONSOLE_COPY.waitingCount(snapshot.metrics.waiting_confirmation)}</TonePill>
-        ) : null}
-      </div>
-      <Panel className="p-6">
-        <div className="flex flex-wrap items-center gap-3">
-          <button type="button" onClick={onBack} className={cn(buttonClass.base, buttonClass.default)}>
-            {CONSOLE_COPY.backToConsole}
-          </button>
-          {snapshot ? (
-            <span className="text-[11.5px] text-[#64748b]">
-              {`${snapshot.source.state_branch} · ${snapshot.source.revision_short || CONSOLE_COPY.uncertainty}`}
-            </span>
-          ) : null}
-        </div>
-        {view === "workflow" && snapshot && snapshot.workflow.stations.length > 0 ? (
-          <div className="mt-4 grid gap-2 sm:grid-cols-2 min-[1180px]:grid-cols-3">
-            {snapshot.workflow.stations.map((station, index) => (
-              <div key={station.status_key} className="rounded-lg border border-[#e2e8f0] bg-[#fbfcfe] p-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="text-[12px] font-semibold text-[#0f172a]">{station.name}</span>
-                  <span className="font-mono text-[10px] text-[#94a3b8]">{`G${index + 1}`}</span>
-                </div>
-                <div className="mt-1 font-mono text-[10.5px] text-[#64748b]">{station.status_key}</div>
-                <div className="mt-1 text-[10.5px] text-[#94a3b8]">
-                  {`${station.handler_type} · ${station.evidence_required.join(", ") || CONSOLE_COPY.uncertainty}`}
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : null}
-        {view === "evidence" && snapshot ? (
-          <div className="mt-4 text-[11.5px] text-[#64748b]">
-            {CONSOLE_COPY.hashChainValue(
-              snapshot.health.hash_chain_ok,
-              snapshot.health.hash_chain_verified,
-              snapshot.health.hash_chain_total,
-            )}
-          </div>
         ) : null}
       </Panel>
     </div>
@@ -403,14 +328,10 @@ export function PipelineConsolePage({
         onOpenTrace={() => go({ view: "trace" })}
       />
     );
+  } else if (location.view === "workflow") {
+    content = <WorkflowView demo={demoMode} />;
   } else {
-    content = (
-      <PlaceholderView
-        view={location.view}
-        snapshot={snapshot}
-        onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
-      />
-    );
+    content = <SettingsView demo={demoMode} />;
   }
 
   return (

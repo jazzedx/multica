@@ -27,3 +27,25 @@ export {
   type ExecuteDecisionOptions,
   type GitDecisionResult,
 } from "./decision";
+export { authorizeConsole, type ConsoleAccess } from "./access";
+export {
+  CONFIG_RELATIVE_PATH,
+  configAsJson,
+  readPipelineConfig,
+  validateConfigInput,
+  writePipelineConfig,
+  type ReadConfigResult,
+  type ValidateConfigResult,
+  type WriteConfigFailure,
+  type WriteConfigSuccess,
+} from "./config-store";
+export {
+  WORKFLOW_RELATIVE_PATH,
+  loadWorkflowEnvelope,
+  saveWorkflowDefinition,
+  type SaveWorkflowOptions,
+} from "./workflow-store";
+export {
+  defaultConfig,
+  serializeConfigYaml,
+} from "@multica/custom-omac/server/pipeline/config";

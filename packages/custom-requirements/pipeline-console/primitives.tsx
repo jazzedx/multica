@@ -66,13 +66,16 @@ export function Panel({
   children,
   className,
   as: Tag = "div",
+  id,
 }: {
   children?: ReactNode;
   className?: string;
   as?: "div" | "section" | "aside";
+  id?: string;
 }) {
   return (
     <Tag
+      id={id}
       className={cn(
         "rounded-[10px] border border-[#e2e8f0] bg-white shadow-[0_1px_2px_rgba(15,23,42,0.04),0_1px_3px_rgba(15,23,42,0.06)]",
         className,

@@ -128,7 +128,6 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("workflow")}
             icon={<SlidersHorizontal className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navWorkflow}
-            soon
           />
         </div>
         <div className="min-w-[140px] min-[1180px]:min-w-0">
@@ -145,7 +144,6 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("settings")}
             icon={<Settings className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navSettings}
-            soon
           />
         </div>
       </div>
