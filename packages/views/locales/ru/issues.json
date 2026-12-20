@@ -64,7 +64,9 @@
     "remove_attachment_failed": "Не удалось удалить вложение",
     "uploading": "Загрузка...",
     "upload_failed": "Ошибка загрузки",
-    "attachment_uploading_hint": "Загрузка вложений, подождите..."
+    "attachment_uploading_hint": "Загрузка вложений, подождите...",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "Количество отзывов",

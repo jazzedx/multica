@@ -64,7 +64,9 @@
     "remove_attachment_failed": "Failed to remove attachment",
     "uploading": "Uploading...",
     "upload_failed": "Upload failed",
-    "attachment_uploading_hint": "Uploading attachments, please wait..."
+    "attachment_uploading_hint": "Uploading attachments, please wait...",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "Feedback counts",

@@ -64,7 +64,9 @@
     "remove_attachment_failed": "添付ファイルの削除に失敗しました",
     "uploading": "アップロード中…",
     "upload_failed": "アップロードに失敗しました",
-    "attachment_uploading_hint": "添付ファイルをアップロード中です。しばらくお待ちください…"
+    "attachment_uploading_hint": "添付ファイルをアップロード中です。しばらくお待ちください…",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "フィードバック件数",

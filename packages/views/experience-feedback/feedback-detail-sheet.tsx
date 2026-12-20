@@ -40,6 +40,7 @@ import { FeedbackRichEditorField } from "./feedback-rich-editor-field";
 import { FeedbackRichTextField } from "./feedback-rich-text-field";
 import { FeedbackCopyButton } from "./feedback-copy-button";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
+import { feedbackWriteErrorMessage } from "./feedback-errors";
 
 const SECTION_TITLE = "mb-2 text-label font-semibold text-muted-foreground";
 
@@ -112,6 +113,16 @@ export function FeedbackDetailSheet({
     [queryClient, workspaceId],
   );
 
+  // A failed write usually means the detail is stale: refresh it so a retry
+  // starts from the current state.
+  const writeFailed = useCallback(
+    (err: unknown, fallback: string) => {
+      void invalidateAll();
+      toast.error(feedbackWriteErrorMessage(err, { fallback, conflict: t(($) => $.feedback_board.conflict) }));
+    },
+    [invalidateAll, t],
+  );
+
   const transitionMutation = useMutation({
     mutationFn: (body: {
       action: string;
@@ -127,7 +138,7 @@ export function FeedbackDetailSheet({
       setVerifyPassConfirmOpen(false);
       setDeclineConfirmOpen(false);
     },
-    onError: () => toast.error("操作失败"),
+    onError: (err) => writeFailed(err, "操作失败"),
   });
 
   const linkMutation = useMutation({
@@ -140,7 +151,7 @@ export function FeedbackDetailSheet({
       await invalidateAll();
       toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
     },
-    onError: () => toast.error("关联任务失败"),
+    onError: (err) => writeFailed(err, "关联任务失败"),
   });
 
   const saveMutation = useMutation({
@@ -155,7 +166,7 @@ export function FeedbackDetailSheet({
       setEditing(false);
       toast.success("已保存");
     },
-    onError: () => toast.error("保存失败"),
+    onError: (err) => writeFailed(err, "保存失败"),
   });
 
   const commentMutation = useMutation({

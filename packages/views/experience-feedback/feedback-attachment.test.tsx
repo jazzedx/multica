@@ -12,6 +12,8 @@ vi.mock("./feedback-scene-catalog", () => ({
 }));
 vi.mock("./feedback-scene-select", () => ({ FeedbackSceneSelect: () => null }));
 vi.mock("./feedback-type-picker", () => ({ FeedbackTypePicker: () => null }));
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
 
 afterEach(() => {
   cleanup();
@@ -346,4 +348,25 @@ it("omits editing and restricted download controls for readers", () => {
   expect(screen.queryByRole("button", { name: /移除附件|上传附件/ })).toBeNull();
   expect(screen.queryByRole("link", { name: "other.log" })).toBeNull();
   expect(screen.getByRole("link", { name: "notes.txt" })).toBeInTheDocument();
+});
+
+it("uploads no more files than a feedback may carry", async () => {
+  const uploads: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit = {}) => {
+    const u = String(url);
+    if (u.includes("/api/upload-file")) {
+      const file = (init.body as FormData).get("file") as File;
+      uploads.push(file.name);
+      return attachmentResponse(`att-${uploads.length}`, file.name);
+    }
+    return Response.json({ matches: [] });
+  });
+  renderDialog();
+  const files = Array.from({ length: 52 }, (_, i) => new File(["x"], `f${i}.log`));
+  await pickFiles(files);
+  await waitFor(() => expect(uploads).toHaveLength(50));
+  expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("最多可添加 50 个附件"));
+  await pickFiles([new File(["x"], "late.log")]);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(uploads).not.toContain("late.log");
 });

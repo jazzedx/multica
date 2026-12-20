@@ -33,6 +33,7 @@ import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import { FeedbackWorkflowDialog } from "./feedback-workflow-dialog";
 import { FeedbackDeclineConfirmDialog } from "./feedback-decline-confirm";
 import { FeedbackVerifyPassConfirmDialog } from "./feedback-verify-pass-confirm";
+import { feedbackWriteErrorMessage } from "./feedback-errors";
 import {
   EMPTY_EXPERIENCE_FEEDBACK_FILTER,
   experienceFeedbackFilterApiParams,
@@ -146,6 +147,16 @@ export function FeedbackHubPage() {
     setPage(1);
   }, [titleQuery, view, bucket, filter]);
 
+  // Rows can leave the list while a later page is open (a delete, or an
+  // accept that moves the row out of the view). Step back to the last page
+  // that still has rows instead of showing an empty page.
+  const listTotal = listQuery.data?.total;
+  useEffect(() => {
+    if (!listTotal) return;
+    const lastPage = Math.max(1, Math.ceil(listTotal / pageSize));
+    if (page > lastPage) setPage(lastPage);
+  }, [listTotal, page, pageSize]);
+
   // Keep the filter and the quick view in the URL so a copied link reopens
   // the same list. `ref` (an open detail) is preserved. The keyword is the
   // debounced one, so typing rewrites the URL once per pause. Until the
@@ -226,6 +237,16 @@ export function FeedbackHubPage() {
     await refreshExperienceFeedback(queryClient, wsId);
   }, [queryClient, wsId]);
 
+  // A failed write usually means the row is stale: refresh it so a retry
+  // starts from the current state.
+  const writeFailed = useCallback(
+    (err: unknown, fallback: string) => {
+      void invalidateFeedback();
+      toast.error(feedbackWriteErrorMessage(err, { fallback, conflict: t(($) => $.feedback_board.conflict) }));
+    },
+    [invalidateFeedback, t],
+  );
+
   const transitionStatusMutation = useMutation({
     mutationFn: ({
       row,
@@ -244,7 +265,7 @@ export function FeedbackHubPage() {
       await invalidateFeedback();
       toast.success("流程状态已更新");
     },
-    onError: () => toast.error("状态流转失败"),
+    onError: (err) => writeFailed(err, "状态流转失败"),
   });
   const { mutate: transitionStatus } = transitionStatusMutation;
 
@@ -262,7 +283,7 @@ export function FeedbackHubPage() {
       await invalidateFeedback();
       toast.success("处理人已更新");
     },
-    onError: () => toast.error("指派失败"),
+    onError: (err) => writeFailed(err, "指派失败"),
   });
   const { mutate: assignHandler } = assignMutation;
 
@@ -282,7 +303,7 @@ export function FeedbackHubPage() {
       await invalidateFeedback();
       toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
     },
-    onError: () => toast.error("关联任务失败"),
+    onError: (err) => writeFailed(err, "关联任务失败"),
   });
   const { mutate: linkIssue } = linkMutation;
 
@@ -293,7 +314,7 @@ export function FeedbackHubPage() {
       await invalidateFeedback();
       toast.success("反馈已删除");
     },
-    onError: () => toast.error("删除失败"),
+    onError: (err) => writeFailed(err, "删除失败"),
   });
   const { mutate: deleteFeedback } = deleteMutation;
 

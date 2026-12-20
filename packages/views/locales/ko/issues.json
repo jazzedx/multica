@@ -64,7 +64,9 @@
     "remove_attachment_failed": "첨부파일 제거 실패",
     "uploading": "업로드 중…",
     "upload_failed": "업로드 실패",
-    "attachment_uploading_hint": "첨부파일 업로드 중입니다. 잠시만 기다려 주세요…"
+    "attachment_uploading_hint": "첨부파일 업로드 중입니다. 잠시만 기다려 주세요…",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "피드백 통계",

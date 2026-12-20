@@ -17,6 +17,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
 import { useT } from "../i18n";
 import { formatBytes } from "../common/format-bytes";
+import { FEEDBACK_MAX_CREATE_ATTACHMENTS } from "./feedback-errors";
 
 export interface FeedbackAttachmentDraft {
   key: string;
@@ -57,6 +58,10 @@ export function FeedbackAttachmentField({
   const [removingKey, setRemovingKey] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
   const { upload } = useFileUpload(api);
+  // Files picked in quick succession arrive before the parent re-renders, so
+  // the cap counts against the latest list, not the last rendered one.
+  const countRef = useRef(0);
+  countRef.current = value.filter((item) => item.status !== "error").length;
 
   useEffect(() => {
     mountedRef.current = true;
@@ -132,9 +137,17 @@ export function FeedbackAttachmentField({
 
   const addFiles = useCallback(
     (files: File[]) => {
-      for (const file of files) void uploadOne(file);
+      // The server refuses a feedback with more attachments than this, which
+      // would only surface as a failed submit.
+      const room = Math.max(0, FEEDBACK_MAX_CREATE_ATTACHMENTS - countRef.current);
+      if (files.length > room) {
+        toast.error(t(($) => $.feedback_board.attachment_limit, { max: FEEDBACK_MAX_CREATE_ATTACHMENTS }));
+      }
+      const accepted = files.slice(0, room);
+      countRef.current += accepted.length;
+      for (const file of accepted) void uploadOne(file);
     },
-    [uploadOne],
+    [t, uploadOne],
   );
 
   const handleInputChange = (event: ChangeEvent<HTMLInputElement>) => {

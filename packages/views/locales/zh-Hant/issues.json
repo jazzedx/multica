@@ -64,7 +64,9 @@
     "remove_attachment_failed": "移除附件失敗",
     "uploading": "上傳中…",
     "upload_failed": "上傳失敗",
-    "attachment_uploading_hint": "附件上傳中，請稍候…"
+    "attachment_uploading_hint": "附件上傳中，請稍候…",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "回饋統計",

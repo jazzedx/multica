@@ -64,7 +64,9 @@
     "remove_attachment_failed": "No se pudo quitar el archivo adjunto",
     "uploading": "Subiendo...",
     "upload_failed": "Error al subir",
-    "attachment_uploading_hint": "Subiendo archivos adjuntos, espera un momento..."
+    "attachment_uploading_hint": "Subiendo archivos adjuntos, espera un momento...",
+    "conflict": "This feedback was just changed by someone else, or its current state no longer allows this action. It has been refreshed; please try again.",
+    "attachment_limit": "You can add up to {{max}} attachments. Extra files were not uploaded."
   },
   "feedback_counts": {
     "label": "Total de comentarios",

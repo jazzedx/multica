@@ -14,6 +14,8 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
   useCurrentMember: () => member,
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+const toasts = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
+vi.mock("sonner", () => ({ toast: toasts }));
 const flag = vi.hoisted(() => ({ on: true }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => flag.on }));
 const nav = vi.hoisted(() => ({
@@ -285,6 +287,40 @@ describe("Feedback hub verification from the status cell", () => {
     fireEvent.click(screen.getByRole("button", { name: "row-verify-reject" }));
     await waitFor(() => expect(detailSheet.props).toMatchObject({ refId: "VERT-BUG-9", initialTab: "comments" }));
     expect(posts).toEqual([]);
+  });
+});
+
+describe("Feedback hub stale state", () => {
+  it("steps back to the last page when rows leave a later page", async () => {
+    const { last } = renderHub("member");
+    fireEvent.click(await screen.findByText("Total 40"));
+    await waitFor(() => expect(last().page).toBe("2"));
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const response = await inner(url, init);
+      if (new URL(url).pathname.endsWith("/summary")) return response;
+      return Response.json({ items: [], total: 15 });
+    });
+    fireEvent.click(screen.getByRole("button", { name: "全部 40" }));
+    fireEvent.click(await screen.findByText("Total 15"));
+    await waitFor(() => expect(last().page).toBe("1"));
+  });
+
+  it("refreshes the list and says why when a transition hits a conflict", async () => {
+    renderHub("member");
+    await screen.findByText("Total 40");
+    let listReads = 0;
+    const inner = globalThis.fetch;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (init?.method === "POST") return Response.json({ error: "stale" }, { status: 409 });
+      if (!new URL(url).pathname.endsWith("/summary")) listReads += 1;
+      return inner(url, init);
+    });
+    toasts.error.mockReset();
+    fireEvent.click(screen.getByRole("button", { name: "row-verify-pass" }));
+    fireEvent.click(within(await screen.findByRole("alertdialog")).getByRole("button", { name: "继续" }));
+    await waitFor(() => expect(toasts.error).toHaveBeenCalledWith(expect.stringContaining("刚被他人更新")));
+    await waitFor(() => expect(listReads).toBeGreaterThan(0));
   });
 });
 
