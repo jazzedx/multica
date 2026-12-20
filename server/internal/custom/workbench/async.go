@@ -439,25 +439,11 @@ func (e Endpoint) submitGapQuestions(w http.ResponseWriter, r *http.Request, req
 }
 
 func (e Endpoint) prepareDraftPlan(ctx context.Context, request Request, actor Actor) (stepPlan, error) {
-	prep, err := prepareDrafts(ctx, e.Store, actor.WorkspaceID, request.project, request.materialIDs)
+	prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, request.project, request.materialIDs)
 	if err != nil {
 		return stepPlan{}, err
 	}
-	plan := stepPlan{
-		Step:         StepDrafts,
-		Kind:         KindKnowledgeDrafts,
-		ProjectID:    request.ProjectID,
-		StageID:      request.StageID,
-		MaterialIDs:  request.materialIDs,
-		SystemPrompt: draftSystemPrompt,
-		UserPrompt:   prep.prompt(),
-	}
-	if len(prep.usable) == 0 {
-		plan.Immediate = ImmediateDrafts
-		plan.SystemPrompt = ""
-		plan.UserPrompt = ""
-	}
-	return plan, nil
+	return draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep), nil
 }
 
 func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
@@ -465,12 +451,45 @@ func (e Endpoint) submitExtractDraftsIntent(w http.ResponseWriter, r *http.Reque
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	plan, err := e.prepareDraftPlan(r.Context(), request, actor)
+	prep, err := e.prepareDrafts(r.Context(), actor.WorkspaceID, request.project, request.materialIDs)
 	if err != nil {
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{plan}})
+	if prep.needsDirectModel() {
+		if e.Model == nil || !e.Model.Enabled() {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), e.timeout())
+		defer cancel()
+		outcome, err := e.extractDraftsFromPrep(ctx, prep)
+		if err != nil {
+			writeProjectLookupError(w, err, "failed to read the project knowledge base")
+			return
+		}
+		if !outcome.available {
+			writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
+			return
+		}
+		entries := outcome.entries
+		if entries == nil {
+			entries = []draftItem{}
+		}
+		writeJSON(w, http.StatusOK, assistantIntentAvailableReply{
+			Available: true,
+			Intent:    IntentExtractDrafts,
+			Reply:     draftResultReply(entries),
+			Entries:   entries,
+			Results: []assistantResult{{
+				Kind:      "drafts",
+				Available: true,
+				Entries:   entries,
+			}},
+		})
+		return
+	}
+	e.submitPrepared(w, r, actor, agents, submission{Mode: ModeDraftsIntent, Intent: IntentExtractDrafts, Plans: []stepPlan{draftPlanFromPrep(request.ProjectID, request.StageID, request.materialIDs, prep)}})
 }
 
 func (e Endpoint) submitAutoIntent(w http.ResponseWriter, r *http.Request, request Request, actor Actor, agents map[string]AgentRef) {
@@ -757,7 +776,7 @@ func (e Endpoint) parseStep(ctx context.Context, actor Actor, tc TaskContext, st
 		if err != nil {
 			return result, errProjectNotFound
 		}
-		prep, err := prepareDrafts(ctx, e.Store, actor.WorkspaceID, projectID, tc.MaterialIDs)
+		prep, err := e.prepareDrafts(ctx, actor.WorkspaceID, projectID, tc.MaterialIDs)
 		if err != nil {
 			return result, err
 		}

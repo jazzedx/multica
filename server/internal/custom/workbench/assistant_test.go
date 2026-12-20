@@ -132,11 +132,43 @@ type fakeModel struct {
 	// can exercise the endpoint's timeout path without a live agent run.
 	block bool
 
-	calls        int
-	model        string
-	systemPrompt string
-	userPrompt   string
-	tasks        map[string]TaskState
+	calls           int
+	attachmentCalls int
+	attachments     []ModelAttachment
+	model           string
+	systemPrompt    string
+	userPrompt      string
+	tasks           map[string]TaskState
+}
+
+func (m *fakeModel) Enabled() bool { return m.enabled }
+
+func (m *fakeModel) GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, _ float64, _ int64) (string, error) {
+	m.calls++
+	m.model, m.systemPrompt, m.userPrompt = model, systemPrompt, userPrompt
+	if m.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if m.err != nil {
+		return "", m.err
+	}
+	return m.raw, nil
+}
+
+func (m *fakeModel) GenerateJSONWithAttachments(ctx context.Context, model, systemPrompt, userPrompt string, attachments []ModelAttachment, _ float64, _ int64) (string, error) {
+	m.calls++
+	m.attachmentCalls++
+	m.model, m.systemPrompt, m.userPrompt = model, systemPrompt, userPrompt
+	m.attachments = attachments
+	if m.block {
+		<-ctx.Done()
+		return "", ctx.Err()
+	}
+	if m.err != nil {
+		return "", m.err
+	}
+	return m.raw, nil
 }
 
 func (m *fakeModel) ResolveAssistant(_ context.Context, _ Actor, _ string, _ string) (AgentRef, *Unavailable) {

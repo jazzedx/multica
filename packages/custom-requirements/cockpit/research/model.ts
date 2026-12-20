@@ -84,9 +84,22 @@ export function materialAttachmentHref(url: string): string {
   return id ? attachmentDownloadPath(id) : url;
 }
 
+const WORKSPACE_STORAGE_ATTACHMENT_RE =
+  /^(?:\/uploads)?\/workspaces\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:\.[a-z0-9]+)?$/i;
+
 /** Resolves a persisted material attachment link to its downloadable attachment id. */
 export function materialAttachmentId(url: string): string | undefined {
-  return attachmentIdFromLocalUploadURL(url) ?? attachmentIdFromDownloadURL(url);
+  const direct = attachmentIdFromLocalUploadURL(url) ?? attachmentIdFromDownloadURL(url);
+  if (direct) return direct;
+  let path = url.split(/[?#]/, 1)[0] ?? "";
+  if (/^https?:\/\//i.test(url)) {
+    try {
+      path = new URL(url).pathname;
+    } catch {
+      return undefined;
+    }
+  }
+  return WORKSPACE_STORAGE_ATTACHMENT_RE.exec(path)?.[1];
 }
 
 export interface KnowledgeBaseMaterial {
@@ -858,20 +871,43 @@ export function isPlainTextAttachment(filename: string): boolean {
   return (PLAIN_TEXT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
 }
 
-const OFFICE_DOCUMENT_ATTACHMENT_EXTENSIONS = ["docx", "xlsx", "pptx"] as const;
+const SERVER_DOCUMENT_ATTACHMENT_EXTENSIONS = ["docx", "xlsx", "pptx", "pdf"] as const;
 
-/** Whether an attachment is an Office document parsed by the server extractor. */
+/** Whether an attachment is a document parsed by the server extractor. */
 export function isOfficeDocumentAttachment(filename: string): boolean {
   const trimmed = filename.trim();
   const dot = trimmed.lastIndexOf(".");
   if (dot <= 0 || dot === trimmed.length - 1) return false;
   const ext = trimmed.slice(dot + 1).toLowerCase();
-  return (OFFICE_DOCUMENT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
+  return (SERVER_DOCUMENT_ATTACHMENT_EXTENSIONS as readonly string[]).includes(ext);
 }
 
 /** Whether an attachment's text can be filled into 可检索文本 automatically. */
 export function isAutoExtractableAttachment(filename: string): boolean {
   return isPlainTextAttachment(filename) || isOfficeDocumentAttachment(filename);
+}
+
+/** Whether at least one persisted attachment can be resolved for server-side parsing. */
+export function hasResolvableMaterialAttachment(
+  attachments: readonly MaterialAttachment[],
+): boolean {
+  return attachments.some((attachment) => Boolean(materialAttachmentId(attachment.url)));
+}
+
+/**
+ * Whether a material can go through knowledge extraction: it either has
+ * searchable text already or carries a resolvable attachment the server can
+ * parse (PDF text layer) or forward directly to an attachment-capable model.
+ */
+export function materialHasExtractionSource(
+  material: Pick<KnowledgeBaseMaterial, "searchableText"> & {
+    attachments?: readonly MaterialAttachment[];
+  },
+): boolean {
+  return (
+    material.searchableText.trim().length > 0 ||
+    hasResolvableMaterialAttachment(material.attachments ?? [])
+  );
 }
 
 /** Parses the `{ text }` reply of the attachment text extraction endpoint. */
@@ -1858,7 +1894,7 @@ export function parseKnowledgeDraftReply(raw: unknown): KnowledgeDraftReply | nu
 export type DraftMaterialInput = Pick<
   KnowledgeBaseMaterial,
   "materialId" | "searchableText" | "relatedRequirements"
->;
+> & { attachments?: readonly MaterialAttachment[] };
 
 export interface DraftKnowledgeEntry {
   categoryKey: string;

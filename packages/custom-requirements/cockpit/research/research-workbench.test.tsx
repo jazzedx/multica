@@ -5812,3 +5812,159 @@ describe("ResearchWorkbench knowledge extraction async lifecycle (MULT-174)", ()
     await waitFor(() => expect(cancelCalls).toBe(1));
   });
 });
+
+describe("ResearchWorkbench PDF and original-attachment extraction", () => {
+  const PDF_ATTACHMENT_ID = "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee";
+  const PDF_URL = `/api/attachments/${PDF_ATTACHMENT_ID}/download`;
+
+  function attachmentOnlyCatalog() {
+    const fixture = catalogFixture();
+    const material = (fixture.materials as Record<string, unknown>[])[0]!;
+    material.status = "待处理";
+    material.searchable_text = "";
+    material.attachments = [{ name: "扫描件.pdf", url: PDF_URL }];
+    mocks.catalog = fixture;
+    mocks.docs.set("doc-mat-1", {
+      id: "doc-mat-1",
+      title: "MAT-001 客户访谈",
+      revision: 1,
+      content:
+        "- 素材类型：PDF\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n\n## 可检索文本\n\n## 附件\n\n- [扫描件.pdf](" + PDF_URL + ")\n",
+    });
+  }
+
+  it("reads a PDF text layer into the material body automatically when opening it", async () => {
+    const fixture = catalogFixture({ knowledge: [] });
+    const material = (fixture.materials as Record<string, unknown>[])[0]!;
+    material.status = "待处理";
+    material.searchable_text = "";
+    material.attachments = [{ name: "访谈.pdf", url: PDF_URL }];
+    mocks.catalog = fixture;
+    mocks.docs.set("doc-mat-1", {
+      id: "doc-mat-1",
+      title: "MAT-001 客户访谈",
+      revision: 1,
+      content:
+        "- 素材类型：PDF\n- 来源：客户现场\n- 采集时间：2026-12-01\n- 关联需求：MULT-101\n- 处理状态：待处理\n\n## 可检索文本\n\n## 附件\n\n- [访谈.pdf](" + PDF_URL + ")\n",
+    });
+    mocks.attachmentTexts.set(PDF_ATTACHMENT_ID, "PDF 访谈正文：签收后 7 天内可退款。");
+
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const saved = mocks.updateDoc.mock.calls[0]![0] as { content: string; message?: string };
+    expect(saved.content).toContain("PDF 访谈正文：签收后 7 天内可退款。");
+    expect(saved.message).toContain("自动解析附件正文 访谈.pdf");
+    expect(mocks.request).toHaveBeenCalledWith(
+      `/api/attachments/${PDF_ATTACHMENT_ID}/text`,
+      expect.objectContaining({
+        headers: { "X-Workspace-Slug": "", "X-Workspace-ID": "ws-1" },
+      }),
+    );
+  });
+
+  it("auto-reads a PDF attachment on delivery and extracts drafts without manual transcription", async () => {
+    const uploadID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+    mocks.uploadFile.mockImplementation(async (file: File) => ({
+      id: uploadID,
+      filename: file.name,
+      url: `https://files/${file.name}`,
+      markdown_url: `/api/attachments/${uploadID}/download`,
+    }));
+    mocks.attachmentTexts.set(uploadID, "液压支架 PDF 正文。");
+    mocks.draftsReply = {
+      available: true,
+      entries: [{ category: "business_rule", title: "PDF 规则", content: "液压支架规则。", source: "MAT-002" }],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    pushCreatedMaterialIntoCatalog();
+    openDeliverPanel();
+
+    const dropBox = screen.getByRole("form", { name: RESEARCH_COPY.dropTitle });
+    fireEvent.change(within(dropBox).getByLabelText(RESEARCH_COPY.materialUpload), {
+      target: { files: [new File(["%PDF"], "液压支架说明.pdf", { type: "application/pdf" })] },
+    });
+    fireEvent.click(within(dropBox).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+    await waitFor(() => expect(mocks.createDoc).toHaveBeenCalledTimes(1));
+    const created = mocks.createDoc.mock.calls[0]![0] as { content: string };
+    expect(created.content).toContain("## 可检索文本\n\n液压支架 PDF 正文。");
+    expect(created.content).toContain(`- [液压支架说明.pdf](/api/attachments/${uploadID}/download)`);
+    await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
+    expect(knowledgeDraftRequestBodies()[0]).toEqual({ projectId: "p1", materialId: "MAT-002" });
+    expect(screen.queryByText(RESEARCH_COPY.dropDoneNeedsText("MAT-002"))).toBeNull();
+  });
+
+  it("lets an attachment-only scanned PDF call draft extraction instead of blocking", async () => {
+    attachmentOnlyCatalog();
+    mocks.attachmentTexts.set(PDF_ATTACHMENT_ID, "");
+    mocks.draftsReply = {
+      available: true,
+      entries: [
+        { category: "business_rule", title: "扫描件规则", content: "由模型直接解析扫描件。", source: "MAT-001" },
+      ],
+    };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    const extractButton = within(detail).getByRole("button", {
+      name: RESEARCH_COPY.materialGenerateDrafts,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(extractButton.disabled).toBe(false));
+    fireEvent.click(extractButton);
+
+    await waitFor(() => expect(knowledgeDraftRequestBodies()).toHaveLength(1));
+    expect(knowledgeDraftRequestBodies()[0]).toEqual({ projectId: "p1", materialId: "MAT-001" });
+    await waitFor(() => expect(mocks.knowledgeWrites).toHaveLength(1));
+    const written = mocks.knowledgeWrites[0]!;
+    expect(written.message).toContain("从素材 MAT-001 提炼知识");
+    const entries = written.entries as Array<{ source: string; status: string; title: string }>;
+    expect(entries).toEqual([
+      expect.objectContaining({ source: "MAT-001", status: "待确认", title: "扫描件规则" }),
+    ]);
+    expect(await screen.findByText(RESEARCH_COPY.materialExtractDone(1, "MAT-001"))).toBeTruthy();
+  });
+
+  it("shows the explicit unavailable reason when the model channel cannot parse the attachment", async () => {
+    attachmentOnlyCatalog();
+    const reason = "当前模型渠道不支持直接解析该附件，请补录正文后重试";
+    mocks.draftsReply = { available: false, reason };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const detail = await screen.findByRole("region", { name: RESEARCH_COPY.materialDetailTitle });
+    const extractButton = within(detail).getByRole("button", {
+      name: RESEARCH_COPY.materialGenerateDrafts,
+    }) as HTMLButtonElement;
+    await waitFor(() => expect(extractButton.disabled).toBe(false));
+    fireEvent.click(extractButton);
+
+    expect(
+      await screen.findByText(`${RESEARCH_COPY.materialExtractUnavailable}${reason}`),
+    ).toBeTruthy();
+    expect(mocks.knowledgeWrites).toHaveLength(0);
+  });
+
+  it("keeps the assistant draft chip available for an attachment-only material", async () => {
+    attachmentOnlyCatalog();
+    mocks.attachmentTexts.set(PDF_ATTACHMENT_ID, "");
+    mocks.draftsReply = { available: true, entries: [] };
+    renderWorkbench();
+    await waitForCatalog();
+    fireEvent.click(document.querySelector('[data-material="MAT-001"]') as HTMLElement);
+
+    const panel = screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+    const chip = panel.querySelector('[data-agent-chip="extract"]') as HTMLElement;
+    fireEvent.click(chip);
+
+    await waitFor(() => expect(extractRequestBodies()).toHaveLength(1));
+    expect(extractRequestBodies()[0]?.context?.materialIds).toEqual(["MAT-001"]);
+    expect(within(panel).queryByText(RESEARCH_COPY.assistantDraftNoSearchableText)).toBeNull();
+  });
+});

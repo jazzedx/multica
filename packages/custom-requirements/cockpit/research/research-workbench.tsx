@@ -106,6 +106,7 @@ import {
   filterResearchMaterials,
   flowStepsForEntry,
   hasKnowledgeEntry,
+  hasResolvableMaterialAttachment,
   isAutoExtractableAttachment,
   isLockedEntry,
   isMaterialExtracted,
@@ -119,6 +120,7 @@ import {
   materialAttachmentId,
   materialDisplayName,
   materialDocTitle,
+  materialHasExtractionSource,
   materialTypeForFile,
   nextKnowledgeId,
   nextMaterialId,
@@ -305,7 +307,7 @@ function clipAttachmentText(text: string, remaining: number): string {
 
 /**
  * Reads newly uploaded attachments into 可检索文本: plain-text files in the
- * browser, Office documents (.docx/.xlsx/.pptx) through the server extractor.
+ * browser, Office/PDF documents through the server extractor.
  */
 async function extractUploadedAttachmentText(
   uploads: readonly MaterialUpload[],
@@ -593,7 +595,7 @@ export function ResearchWorkbench({
     const materialId = material.materialId.trim();
     const key = materialId.toUpperCase();
     if (!materialId || extractingMaterialKeysRef.current.has(key)) return;
-    if (!material.searchableText.trim()) {
+    if (!materialHasExtractionSource(material)) {
       setNotice(RESEARCH_COPY.materialExtractNoText);
       return;
     }
@@ -3616,11 +3618,7 @@ function AssistantPanel({
   };
 
   const materialHasTextSource = (material: KnowledgeBaseMaterial) =>
-    material.searchableText.trim().length > 0 ||
-    material.attachments.some(
-      (attachment) =>
-        isAutoExtractableAttachment(attachment.name) && Boolean(materialAttachmentId(attachment.url)),
-    );
+    materialHasExtractionSource(material);
 
   const capsuleLabel =
     resolvedContext.source === "selection"
@@ -5830,6 +5828,7 @@ interface ArchivedMaterial {
   materialId: string;
   name: string;
   searchableText: string;
+  attachments: readonly MaterialAttachment[];
 }
 
 /**
@@ -5894,13 +5893,14 @@ async function archiveMaterial({
       url: upload.url,
     });
   }
+  const materialAttachments = uploads.map((upload) => ({ name: upload.name, url: upload.url }));
   await createDoc({
     title: materialDocTitle(materialId, name),
     content,
     folderId: materialsFolderId,
     message: RESEARCH_COPY.dropTitle,
   });
-  return { materialId, name, searchableText };
+  return { materialId, name, searchableText, attachments: materialAttachments };
 }
 
 function StagedFiles({
@@ -6062,11 +6062,15 @@ function DeliverDialog({
           : RESEARCH_COPY.dropDoneNeedsText(archived.materialId),
       );
       onOpenChange(false);
-      if (archived.searchableText) {
+      if (
+        archived.searchableText ||
+        hasResolvableMaterialAttachment(archived.attachments)
+      ) {
         onExtractMaterial({
           materialId: archived.materialId,
           searchableText: archived.searchableText,
           relatedRequirements: [],
+          attachments: archived.attachments,
         });
       }
     } catch (failure) {
@@ -6247,6 +6251,12 @@ function MaterialDetail({
   const refetchDoc = docQuery.refetch;
   const currentMaterialName = materialDisplayName(material);
   const displayName = nameOverride ?? currentMaterialName;
+  const extractionAttachments =
+    attachments.length > 0 ? attachments : material.attachments;
+  const canExtract =
+    Boolean(docId) &&
+    (material.searchableText.trim().length > 0 ||
+      hasResolvableMaterialAttachment(extractionAttachments));
 
   useEffect(() => {
     setRenaming(false);
@@ -6477,8 +6487,15 @@ function MaterialDetail({
               type="button"
               size="xs"
               variant="outline"
-              disabled={!docId || !material.searchableText.trim() || extracting}
-              onClick={() => onExtractMaterial(material)}
+              disabled={!canExtract || extracting}
+              onClick={() =>
+                onExtractMaterial({
+                  materialId: material.materialId,
+                  searchableText: material.searchableText,
+                  relatedRequirements: material.relatedRequirements,
+                  attachments: extractionAttachments,
+                })
+              }
             >
               {extracting ? RESEARCH_COPY.materialGeneratingDrafts : RESEARCH_COPY.materialGenerateDrafts}
             </Button>

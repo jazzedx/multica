@@ -90,7 +90,7 @@ export const RESEARCH_COPY = {
   materialGenerateDrafts: "提炼知识",
   materialGeneratingDrafts: "正在提炼…",
   materialCancelExtract: "取消提炼",
-  materialDraftHint: "从可检索文本（含自动读入的文本附件）一键提炼知识，写入 02 业务知识（待确认）。",
+  materialDraftHint: "从可检索文本或原始附件一键提炼知识（PDF 文本层自动读入，扫描件等由模型直接解析），写入 02 业务知识（待确认）。",
   materialExtractGenerating: (id: string) => `正在从 ${id} 提炼知识…`,
   materialExtractDone: (count: number, id: string) =>
     `已从 ${id} 提炼 ${count} 条知识，写入 02 业务知识（待确认）。`,
@@ -99,7 +99,7 @@ export const RESEARCH_COPY = {
   materialExtractFailed: "知识提炼失败：",
   materialExtractTimeout: "知识提炼超时，请重试",
   materialExtractCanceled: "已取消知识提炼。",
-  materialExtractNoText: "该素材还没有可检索文本，请先补录正文或上传可读取的附件。",
+  materialExtractNoText: "该素材还没有可检索文本或可读取的附件，请先上传附件、补录正文后再提炼。",
 
   knowledgeTitle: "02 业务知识",
   knowledgeHint: "整理项目 6 类业务知识与 OQ- 待确认问题；条目「已确认」由人确认。",

@@ -5,7 +5,22 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/llm"
 )
+
+// assistantModel is fixed server-side: the empty string means the deployment's
+// configured default model, chosen by the model client, never by the caller.
+const assistantModel = ""
+
+// Model is the server-side LLM surface used as a fallback when a material has
+// no locally extracted searchable text and its original attachment must be
+// forwarded to an attachment-capable model channel.
+type Model interface {
+	Enabled() bool
+	GenerateJSON(ctx context.Context, model, systemPrompt, userPrompt string, temperature float64, maxCompletionTokens int64) (string, error)
+}
+
+var _ Model = (*llm.Client)(nil)
 
 // Store is the slice of the generated query set the assistant reads. Every
 // call is scoped to the workspace the caller was authorized against, so

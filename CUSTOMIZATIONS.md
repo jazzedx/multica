@@ -336,15 +336,34 @@ confirmation still enforced server-side); a person still edits or locks them to
 `已确认`. Material detail's 「提炼知识」 button and an archived drop-box note
 call `POST /api/workbench/knowledge-drafts` directly and write the returned
 entries as `待确认` in one step; the research assistant's draft-review card
-remains available for previewing and confirming drafts into `已确认` (files
-without searchable text wait for manual transcription or auto-read
-attachments). Tests live in `server/internal/custom/workbench/drafts_test.go`.
+remains available for previewing and confirming drafts into `已确认`.
 
-Additional upstream seam for this endpoint:
+Materials without searchable text but with original attachments are prepared by
+the extraction endpoint itself: document formats handled by the local extractor
+(PDF/Word/Excel/PowerPoint) are parsed first and feed the existing text path;
+when none yields text (scanned or image-only PDF, unparsed formats) the original
+attachment is forwarded to the model as file input
+when the injected model implements `AttachmentModel` (`llm.Client` does:
+PDF via `file` content part, images via `image_url`; aliases
+`llm.FileAttachment`). `Endpoint.Attachments` loads the workspace-scoped
+attachment bytes through the handler adapter; limits are 10 MiB and 100 PDF
+pages per file, at most 4 attachments per request, and unsupported/rejected,
+too-large, or unreadable attachments return explicit `{available:false, reason}`
+texts (`reasonAttachmentUnsupported` / `reasonAttachmentTooLarge` /
+`reasonAttachmentUnreadable`) instead of an empty draft list. All source ids
+still pass through the existing requested-material allowlist and fall back to
+the first processed material. The frontend treats any material with a
+resolvable attachment as extractable, hydrates PDF text layers automatically,
+and keeps 「补录正文」 as the manual fallback. Tests live in
+`server/internal/custom/workbench/{drafts_test,attachments_test,llm_attachment_test}.go`.
+
+Additional upstream seams for this endpoint:
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `server/internal/handler/workbench_drafts.go` | thin handler resolving user/workspace and calling `workbench.Endpoint{...}.ExtractDrafts`; the route line is the second `RequireHumanActor` route in `router.go` already noted above | Low. Adapter only; no logic. |
+| `server/internal/handler/workbench_agent.go` | `workbenchEndpoint()` passes `Model: h.LLM` and `Attachments: workbenchAttachmentLoader{h: h}` so both the knowledge-drafts endpoint and the assistant `extract_drafts` intent can use the attachment fallback | Low. Two fields in the existing thin adapter; no logic. |
+| `server/internal/handler/workbench_attachments.go` | new thin adapter implementing `workbench.AttachmentLoader`: workspace-scoped `GetAttachment`, `Storage.GetReader`, `LimitReader` up to `workbench.MaxModelAttachmentBytes`, returning `workbench.ErrAttachmentTooLarge` over the cap | Low. Own file, no upstream counterpart; no extraction logic. |
+| `server/pkg/llm/client.go` | `GenerateJSONWithAttachments` (PDF `file` content part / image `image_url` data URL), `FileAttachment`, `ErrUnsupportedAttachment`, and the shared `generateJSONMessages` helper; package doc consumer list notes the optional attachment input | Low. Additive method + refactor; `GenerateJSON` behavior unchanged; attachment-rejection errors map to `ErrUnsupportedAttachment`. |
 
 ### Project-scoped knowledge retrieval (research workbench assistant)
 
@@ -364,19 +383,22 @@ ids, and marks `待确认` / `已废弃` entries as such instead of presenting t
 confirmed. Tests live in `server/internal/custom/workbench/retrieval_test.go`
 and `project_test.go`. No new table, route or upstream seam was added.
 
-### Office document attachment text extraction (research materials)
+### Office/PDF document attachment text extraction (research materials)
 
-Delivering a material with a Word, Excel or PowerPoint attachment fills its
-`可检索文本` automatically so the user does not have to transcribe it manually
-before 提炼知识. `server/internal/custom/knowledgebase/document_text.go` reads the
-XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
+Delivering a material with a Word, Excel, PowerPoint or PDF attachment fills
+its `可检索文本` automatically so the user does not have to transcribe it
+manually before 提炼知识. `server/internal/custom/knowledgebase/document_text.go`
+reads the XML text parts out of `.docx` (`word/document.xml`), `.xlsx`
 (`xl/sharedStrings.xml` + `xl/worksheets/sheetN.xml`) and `.pptx`
 (`ppt/slides/slideN.xml`) zip packages, bounded to 20000 runes and 16 MiB per
-decompressed part. Other formats (PDF, audio, images, legacy `.doc`/`.xls`/`.ppt`)
-keep the manual 「补录正文」 path.
+decompressed part. PDFs are read from their text layer through
+`github.com/ledongthuc/pdf` (first 200 pages, bounded by the same 20000-rune
+limit; a PDF without a text layer returns an empty string and is handled by the
+workbench direct-to-model fallback). Other formats (audio, images, legacy
+`.doc`/`.xls`/`.ppt`) keep the manual 「补录正文」 path or the model fallback.
 
 The frontend (`packages/custom-requirements/cockpit/research/`) reads plain-text
-attachments in the browser and calls the extraction endpoint for Office
+attachments in the browser and calls the extraction endpoint for Office and PDF
 documents during delivery, material-detail upload, draft hydration and when a
 material without searchable text is opened. Extracted text is written into the
 material doc's `## 可检索文本` section and existing auto-extraction runs as soon
@@ -388,6 +410,7 @@ as the material has text. Tests live in
 | --- | --- | --- |
 | `server/internal/handler/attachment_document_text.go` | thin handler loading the attachment with the existing `loadAttachmentForRequest` checks, streaming bytes and calling `knowledgebase.ExtractDocumentText`; no extraction logic in the handler | Low. Adapter only. |
 | `server/cmd/server/router.go` | one route line `GET /api/attachments/{id}/text` beside the existing `/content` route | Low. Registry shape; reuses workspace-membership attachment access. |
+| `server/go.mod`, `server/go.sum` | `github.com/ledongthuc/pdf` module for the custom PDF text-layer reader | Low. New dependency only used by `knowledgebase/document_text.go`. |
 
 ## server/internal/custom/stationflow retired (CUST-7, nine-station pipeline)
 
