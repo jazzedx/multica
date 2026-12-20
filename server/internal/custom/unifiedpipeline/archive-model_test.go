@@ -32,7 +32,7 @@ func TestBuildArchiveDocSummarizesACompleteRun(t *testing.T) {
 			{Step: "station_3", Title: "导出报表 PRD", DocID: "doc-2", Kind: "prd"},
 			{Step: "station_9", Title: "发布复盘纪要"},
 		},
-		ApprovedGates: []string{"gate_1", "gate_3", "archive_confirm"},
+		ApprovedGates: []string{"biz_audit", "released"},
 		PRDContent: joinLines(
 			"## 验收标准",
 			"",
@@ -64,16 +64,8 @@ func TestBuildArchiveDocSummarizesACompleteRun(t *testing.T) {
 		"",
 		"| 门禁 | 签字 |",
 		"| --- | --- |",
-		"| G1 材料确认 | 已签 |",
-		"| G2 范围确认 | 未签 |",
-		"| G3 PRD 确认 | 已签 |",
-		"| G4 设计确认 | 未签 |",
-		"| G5 契约确认 | 未签 |",
-		"| G6 粒度确认 | 未签 |",
-		"| G7 提测确认 | 未签 |",
-		"| G8 验收确认 | 未签 |",
-		"| G9 发布确认 | 未签 |",
-		"| 归档确认 | 已签 |",
+		"| 业务审核 | 已签 |",
+		"| 统一上线 | 已签 |",
 		"",
 		"## 三、需求覆盖情况",
 		"",
@@ -110,16 +102,8 @@ func TestBuildArchiveDocRendersEmptyData(t *testing.T) {
 		"",
 		"| 门禁 | 签字 |",
 		"| --- | --- |",
-		"| G1 材料确认 | 未签 |",
-		"| G2 范围确认 | 未签 |",
-		"| G3 PRD 确认 | 未签 |",
-		"| G4 设计确认 | 未签 |",
-		"| G5 契约确认 | 未签 |",
-		"| G6 粒度确认 | 未签 |",
-		"| G7 提测确认 | 未签 |",
-		"| G8 验收确认 | 未签 |",
-		"| G9 发布确认 | 未签 |",
-		"| 归档确认 | 未签 |",
+		"| 业务审核 | 未签 |",
+		"| 统一上线 | 未签 |",
 		"",
 		"## 三、需求覆盖情况",
 		"",
@@ -142,20 +126,17 @@ func TestBuildArchiveDocLeavesUnsignedGates(t *testing.T) {
 	root := archiveIssue("root-1", "MUL-100", "导出报表", "", "backlog")
 	got := BuildArchiveDoc(ArchiveDocInput{
 		Tree:          ArchiveRequirementTree{Root: root},
-		ApprovedGates: []string{"gate_1"},
+		ApprovedGates: []string{"biz_audit"},
 	}, ArchiveFolderDestination{ParentTitle: "需求池", Title: "知识沉淀"})
 
-	if !strings.Contains(got.Content, "| G1 材料确认 | 已签 |") {
-		t.Fatal("G1 should be signed")
+	if !strings.Contains(got.Content, "| 业务审核 | 已签 |") {
+		t.Fatal("biz audit should be signed")
 	}
-	if !strings.Contains(got.Content, "| G2 范围确认 | 未签 |") {
-		t.Fatal("G2 should be unsigned")
+	if !strings.Contains(got.Content, "| 统一上线 | 未签 |") {
+		t.Fatal("release should be unsigned")
 	}
-	if !strings.Contains(got.Content, "| 归档确认 | 未签 |") {
-		t.Fatal("archive confirmation should be unsigned")
-	}
-	if n := strings.Count(got.Content, "未签"); n != 9 {
-		t.Fatalf("unsigned gate count = %d, want 9", n)
+	if n := strings.Count(got.Content, "未签"); n != 1 {
+		t.Fatalf("unsigned gate count = %d, want 1", n)
 	}
 }
 

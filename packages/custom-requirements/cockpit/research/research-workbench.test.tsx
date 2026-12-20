@@ -2161,7 +2161,7 @@ describe("ResearchWorkbench empty-state deliver convergence", () => {
 });
 
 describe("ResearchWorkbench visibility guardrails", () => {
-  it("keeps every material visible by default and filters pending ones with 待归类", async () => {
+  it("keeps every material visible by default with a single extraction status icon", async () => {
     const fixture = catalogFixture();
     (fixture.materials as Record<string, unknown>[]).push({
       doc_id: "doc-mat-2",
@@ -2187,18 +2187,19 @@ describe("ResearchWorkbench visibility guardrails", () => {
     renderWorkbench();
     await waitForCatalog();
 
-    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
-    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
-    expect(document.querySelector('[data-material="MAT-002"]')?.textContent).toContain(
-      RESEARCH_COPY.materialPendingBadge,
-    );
-    expect(document.querySelector('[data-material="MAT-001"]')?.textContent).not.toContain(
-      RESEARCH_COPY.materialPendingBadge,
-    );
+    const mat1 = document.querySelector('[data-material="MAT-001"]') as HTMLElement;
+    const mat2 = document.querySelector('[data-material="MAT-002"]') as HTMLElement;
+    expect(mat1).toBeTruthy();
+    expect(mat2).toBeTruthy();
+    expect(mat1.querySelector('[data-extraction-state="extracted"]')).toBeTruthy();
+    expect(mat2.querySelector('[data-extraction-state="unextracted"]')).toBeTruthy();
+    expect(mat2.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(mat1.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
+    expect(mat2.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
+    expect(mat1.textContent).not.toContain("待归类");
+    expect(mat2.textContent).not.toContain("待归类");
 
     expect(document.querySelector("[data-material-filter]")).toBeNull();
-    expect(document.querySelector('[data-material="MAT-001"]')).toBeTruthy();
-    expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy();
   });
 
   it("answers a global research question without a selection and traces it to the index doc", async () => {
@@ -2891,7 +2892,7 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     expect(mocks.knowledgeWrites).toHaveLength(0);
   });
 
-  it("derives 待归类 from server extraction and keeps sidebar counts accurate", async () => {
+  it("derives extraction icons from server extraction without a duplicate pending badge", async () => {
     const fixture = catalogFixture();
     (fixture.materials as Record<string, unknown>[]).push(
       {
@@ -2932,9 +2933,13 @@ describe("ResearchWorkbench assistant knowledge drafts", () => {
     const mat2 = document.querySelector('[data-material="MAT-002"]') as HTMLElement;
     const mat3 = document.querySelector('[data-material="MAT-003"]') as HTMLElement;
     expect(mat2.querySelector('[data-extraction-state="extracted"]')).toBeTruthy();
-    expect(mat2.textContent).not.toContain(RESEARCH_COPY.materialPendingBadge);
+    expect(mat2.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
+    expect(mat2.textContent).toContain(RESEARCH_COPY.materialExtractedBadge);
+    expect(mat2.textContent).not.toContain("待归类");
     expect(mat3.querySelector('[data-extraction-state="unextracted"]')).toBeTruthy();
-    expect(mat3.textContent).toContain(RESEARCH_COPY.materialPendingBadge);
+    expect(mat3.querySelectorAll('[data-extraction-state]')).toHaveLength(1);
+    expect(mat3.textContent).toContain(RESEARCH_COPY.materialUnextractedBadge);
+    expect(mat3.textContent).not.toContain("待归类");
 
     expect(document.querySelector("[data-material-filter]")).toBeNull();
   });
@@ -3863,7 +3868,7 @@ describe("ResearchWorkbench topbar delivery, extraction badges and material mult
     expect(screen.getByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
   });
 
-  it("shows extracted and unextracted badges with token colors and legacy status support", async () => {
+  it("shows extracted and unextracted icons with token colors and legacy status support", async () => {
     const fixture = catalogFixture();
     (fixture.materials as Record<string, unknown>[])[0]!.status = "待处理";
     addMaterial(fixture, "MAT-002", "现场录音", "待处理");

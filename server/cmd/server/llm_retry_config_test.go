@@ -153,4 +153,79 @@ func TestParseLLMDisableThinking(t *testing.T) {
 	})
 }
 
+// TestParseLLMReasoningEffort pins the MULTICA_LLM_REASONING_EFFORT states.
+// Unset keeps the per-model default; an allowed level is normalized so the
+// startup log and the request body agree; anything else fails the boot.
+func TestParseLLMReasoningEffort(t *testing.T) {
+	t.Run("accepted", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			raw  string
+			want string
+		}{
+			{name: "unset", raw: "", want: ""},
+			{name: "whitespace is unset", raw: "   ", want: ""},
+			{name: "low", raw: "low", want: "low"},
+			{name: "case-insensitive", raw: "HIGH", want: "high"},
+			{name: "surrounding whitespace is tolerated", raw: " low ", want: "low"},
+			{name: "none", raw: "none", want: "none"},
+			{name: "medium", raw: "medium", want: "medium"},
+			{name: "minimal", raw: "minimal", want: "minimal"},
+			{name: "xhigh", raw: "xhigh", want: "xhigh"},
+			{name: "max", raw: "max", want: "max"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := parseLLMReasoningEffort(tc.raw)
+				if err != nil {
+					t.Fatalf("parseLLMReasoningEffort(%q) failed: %v", tc.raw, err)
+				}
+				if got != tc.want {
+					t.Fatalf("parseLLMReasoningEffort(%q) = %q, want %q", tc.raw, got, tc.want)
+				}
+			})
+		}
+	})
+
+	t.Run("rejected", func(t *testing.T) {
+		for _, tc := range []struct {
+			name string
+			raw  string
+		}{
+			{name: "typo", raw: "lwo"},
+			{name: "numeric", raw: "1"},
+			{name: "trailing garbage", raw: "lowx"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				got, err := parseLLMReasoningEffort(tc.raw)
+				if err == nil {
+					t.Fatalf("parseLLMReasoningEffort(%q) accepted the value (= %q), want a validation error", tc.raw, got)
+				}
+				if got != "" {
+					t.Fatalf("parseLLMReasoningEffort(%q) returned %q alongside an error; a rejected value must not be usable", tc.raw, got)
+				}
+				if !strings.Contains(err.Error(), strings.TrimSpace(tc.raw)) {
+					t.Fatalf("parseLLMReasoningEffort(%q) error = %q, want it to echo the offending value", tc.raw, err)
+				}
+			})
+		}
+	})
+
+	t.Run("reaches the client", func(t *testing.T) {
+		parsed, err := parseLLMReasoningEffort("low")
+		if err != nil {
+			t.Fatalf("parseLLMReasoningEffort failed: %v", err)
+		}
+		if got := llm.New(llm.Config{APIKey: "k", ReasoningEffort: parsed}).ReasoningEffort(); got != "low" {
+			t.Fatalf("ReasoningEffort() = %q, want low", got)
+		}
+		unset, err := parseLLMReasoningEffort("")
+		if err != nil {
+			t.Fatalf("parseLLMReasoningEffort failed: %v", err)
+		}
+		if got := llm.New(llm.Config{APIKey: "k", ReasoningEffort: unset}).ReasoningEffort(); got != "" {
+			t.Fatalf("ReasoningEffort() = %q, want empty for unset", got)
+		}
+	})
+}
+
 func ptr(n int) *int { return &n }
