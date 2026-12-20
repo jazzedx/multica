@@ -29,6 +29,7 @@ import {
   type FeatureViewer,
 } from "./registry";
 import { splitFeatureKeywords } from "./use-feature-entries";
+import { GUEST_SECTIONS, isGuestSection } from "../layout/guest-sections";
 
 const ws = paths.workspace("acme");
 
@@ -354,9 +355,19 @@ describe("visibleFeatures", () => {
     const visible = visibleFeatures(viewer("guest"));
     expect(visible.every((item) => item.guest)).toBe(true);
     expect(ids(visible)).toContain("work_my_issues");
+    expect(ids(visible)).not.toContain("work_views");
     expect(ids(visible)).toContain("settings_profile");
     expect(ids(visible)).not.toContain("boards_overview");
     expect(ids(visible)).not.toContain("settings_members");
+  });
+
+  it("shows guests exactly the sections the dashboard guard lets them open", () => {
+    const ws = paths.workspace("acme");
+    const segment = (item: (typeof FEATURE_ENTRIES)[number]) => featureHref(item, ws).split(/[/?]/)[2] ?? "";
+    const guestSegments = new Set(visibleFeatures(viewer("guest")).map(segment));
+    expect([...guestSegments].sort()).toEqual([...GUEST_SECTIONS].sort());
+    // Nothing a guest is sent away from is listed for them.
+    for (const item of visibleFeatures(viewer("guest"))) expect(isGuestSection(segment(item))).toBe(true);
   });
 
   it("tags admin entries", () => {

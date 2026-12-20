@@ -17,6 +17,7 @@ import { partitionAggregatedSearchResults } from "@multica/core/search/cancelled
 import type { SearchDocResult, SearchIssueResult, SearchProjectResult } from "@multica/core/types";
 import type { IconComponent } from "@multica/ui/icons";
 import { useComposioAvailable } from "../common/use-composio-available";
+import { isGuestSection } from "../layout/guest-sections";
 import { useT } from "../i18n";
 import { useAgentCommandGroup, useAutopilotCommandGroup, useChatCommandGroup, useInboxCommandGroup, useProjectCommandGroup } from "./commands/context-commands";
 import { useGlobalCommands } from "./commands/global-commands";
@@ -235,8 +236,14 @@ export function useRootModel(
 
   const appsAvailable = useComposioAvailable();
   const navPageKeys = useMemo(
-    () => NAV_PAGE_KEYS.filter((key) => key !== "apps" || appsAvailable),
-    [appsAvailable],
+    () =>
+      NAV_PAGE_KEYS.filter(
+        (key) =>
+          (key !== "apps" || appsAvailable) &&
+          // A guest is redirected away from every other section.
+          (!guest || isGuestSection(WORKSPACE_PAGES[key].segment)),
+      ),
+    [appsAvailable, guest],
   );
   const gotoSource = useGotoSource(navPageKeys);
   const navPages = useMemo<NavPage[]>(

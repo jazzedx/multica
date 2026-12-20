@@ -293,6 +293,19 @@ describe("palette for guests", () => {
     expect(screen.getByRole("option", { name: /^Feature map$/ })).toBeInTheDocument();
   });
 
+  it("offers only the pages a guest can open", () => {
+    state.role = "guest";
+    renderPalette();
+    type("servers");
+    expect(allRows().some((row) => row.startsWith("Servers"))).toBe(false);
+    type("docs");
+    expect(groupRows("Pages")).not.toContain("Docs");
+    type("projects");
+    expect(allRows().filter((row) => row.startsWith("Projects"))).toHaveLength(1);
+    type("inbox");
+    expect(groupRows("Pages")).toContain("Inbox");
+  });
+
   it("keeps the upstream label for a guest even with the hub on", () => {
     state.role = "guest";
     configStore.getState().setFeatureFlags({ [EXPERIENCE_FEEDBACK_V1_FLAG]: true });

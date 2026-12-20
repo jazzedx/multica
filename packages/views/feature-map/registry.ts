@@ -353,13 +353,17 @@ const ADMIN_MANAGED = { adminManaged: true } as const;
  */
 export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
   // Work
-  entry("work_inbox", "work", page((p) => p.inbox()), Inbox, label("layout", ($) => $.nav.inbox)),
+  entry("work_inbox", "work", page((p) => p.inbox()), Inbox, label("layout", ($) => $.nav.inbox), { guest: true }),
   entry("work_my_issues", "work", page((p) => p.myIssues()), CircleUser, label("layout", ($) => $.nav.my_issues), {
     guest: true,
   }),
-  entry("work_issues", "work", page((p) => p.issues(), false), ListTodo, label("layout", ($) => $.nav.issues)),
+  entry("work_issues", "work", page((p) => p.issues(), false), ListTodo, label("layout", ($) => $.nav.issues), {
+    guest: true,
+  }),
   entry("work_views", "work", page((p) => p.views()), Layers, label("layout", ($) => $.nav.views)),
-  entry("work_projects", "work", page((p) => p.projects()), FolderKanban, label("layout", ($) => $.nav.projects)),
+  entry("work_projects", "work", page((p) => p.projects()), FolderKanban, label("layout", ($) => $.nav.projects), {
+    guest: true,
+  }),
 
   // Boards
   entry("boards_overview", "boards_overview", overview(null), LayoutDashboard, label("overview", ($) => $.nav_overview), BOARDS),

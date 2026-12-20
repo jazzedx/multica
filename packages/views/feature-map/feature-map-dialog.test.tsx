@@ -211,6 +211,9 @@ describe("FeatureMapDialog", () => {
     renderDialog();
     expect(screen.queryByTestId("feature-map-first-use")).toBeNull();
     expect(rowNames()).toContain("work_my_issues");
-    expect(rowNames()).not.toContain("work_issues");
+    // The sections the dashboard guard lets a guest open, and nothing else.
+    expect(rowNames()).toContain("work_issues");
+    expect(rowNames()).not.toContain("work_views");
+    expect(rowNames()).not.toContain("boards_overview");
   });
 });
