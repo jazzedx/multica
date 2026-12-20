@@ -44,6 +44,7 @@ import {
   rowClass,
   Section,
   useResourceText,
+  type ResourceTextKey,
 } from "./shared";
 
 const rate = (used: number, total: number) =>
@@ -318,18 +319,26 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
     </ResourcePage>
   );
 }
+// Copy for each sample reason code the backend reports.
+const SAMPLE_REASON_TEXT: Partial<Record<string, ResourceTextKey>> = {
+  connection_failed: "connection_failed",
+  file_transfer_only: "file_transfer_only",
+  system_data_unavailable: "system_data_unavailable",
+  incomplete_system_data: "incomplete_system_data",
+  relay_offline: "reason_relay_offline",
+  auth_failed: "reason_auth_failed",
+  unreachable: "reason_unreachable",
+  timeout: "reason_timeout",
+  host_untrusted: "reason_host_untrusted",
+  host_key_confirmation_required: "reason_host_key_confirmation_required",
+  credential_key_unavailable: "reason_credential_key_unavailable",
+};
 function SampleDetails({ sample: s }: { sample: ServerSample }) {
   const t = useResourceText();
   const [detail, setDetail] = useState<
     { service: ResourceService } | { port: ResourcePort } | null
   >(null);
-  const reasons = [
-    "connection_failed",
-    "file_transfer_only",
-    "system_data_unavailable",
-    "incomplete_system_data",
-  ] as const;
-  const reason = reasons.find((r) => s.reason === r);
+  const reason = s.reason ? SAMPLE_REASON_TEXT[s.reason] : undefined;
   const serviceMsg = (value: string) => {
     const keys = [
       "healthy",

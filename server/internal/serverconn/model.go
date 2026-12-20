@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
 	"io"
 	"net"
 	"net/netip"
@@ -38,6 +39,11 @@ var (
 	ErrPath        = errors.New("invalid resource path")
 	ErrUnavailable = errors.New("remote resource unavailable")
 	ErrOperation   = errors.New("unsupported operation")
+	// The refinements below still match ErrUnavailable, so callers that only
+	// know "the remote side failed" keep working; samples use them to say why.
+	ErrUnreachable = fmt.Errorf("%w: host unreachable", ErrUnavailable)
+	ErrAuth        = fmt.Errorf("%w: authentication failed", ErrUnavailable)
+	ErrTimeout     = fmt.Errorf("%w: timed out", ErrUnavailable)
 	namePart       = regexp.MustCompile(`^[a-zA-Z0-9_][-a-zA-Z0-9_. ]{0,127}$`)
 	hostname       = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?$`)
 )
@@ -240,7 +246,7 @@ func DialTarget(ctx context.Context, network, addr string) (net.Conn, error) {
 	defer cancel()
 	ips, e := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 	if e != nil {
-		return nil, ErrUnavailable
+		return nil, ErrUnreachable
 	}
 	var d net.Dialer
 	return dialResolved(ctx, network, port, ips, d.DialContext)
@@ -258,7 +264,7 @@ func dialResolved(ctx context.Context, network, port string, ips []netip.Addr, d
 			return c, nil
 		}
 	}
-	return nil, ErrUnavailable
+	return nil, ErrUnreachable
 }
 func Execute(ctx context.Context, t Target, secret string, o Operation) (any, error) {
 	return execute(ctx, t, secret, o, DialTarget)
@@ -267,7 +273,14 @@ func execute(ctx context.Context, t Target, secret string, o Operation, dial dia
 	return executeWithTrust(ctx, t, secret, o, dial, nil)
 }
 
-func executeWithTrust(ctx context.Context, t Target, secret string, o Operation, dial dialFunc, trust *sshHostTrust) (any, error) {
+func executeWithTrust(ctx context.Context, t Target, secret string, o Operation, dial dialFunc, trust *sshHostTrust) (v any, err error) {
+	defer func() {
+		// A remote failure that ends at the operation deadline is a timeout,
+		// whatever step the deadline interrupted.
+		if errors.Is(err, ErrUnavailable) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
+			err = ErrTimeout
+		}
+	}()
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}

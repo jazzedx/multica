@@ -3,6 +3,7 @@
 import { ChevronRight, CircleAlert, CircleCheck, CircleDashed } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
+import { opsReasonLabel } from "./ops-reason";
 import type { OpsAlertGroup, OpsAlertRow } from "./ops-board-model";
 
 function SeverityIcon({ severity }: { severity: OpsAlertRow["severity"] | "lost" }) {
@@ -134,35 +135,16 @@ export function OpsAlertsSection({
 
 type BoardsT = ReturnType<typeof useBoardsT>["t"];
 
-function reasonLabel(t: BoardsT, code: string) {
-  switch (code) {
-    case "connection_refused":
-      return t(($) => $.ops.reason.connection_refused);
-    case "credential_key_unavailable":
-      return t(($) => $.ops.reason.credential_key_unavailable);
-    case "timeout":
-      return t(($) => $.ops.reason.timeout);
-    case "host_key_mismatch":
-      return t(($) => $.ops.reason.host_key_mismatch);
-    case "auth_failed":
-      return t(($) => $.ops.reason.auth_failed);
-    case "unreachable":
-      return t(($) => $.ops.reason.unreachable);
-    default:
-      return code.replaceAll("_", " ");
-  }
-}
-
 function thresholdHint(t: BoardsT, level: OpsAlertRow["severity"]) {
   return level === "bad" ? t(($) => $.ops.over_90) : t(($) => $.ops.over_80);
 }
 
 function formatAlertItem(item: OpsAlertRow, t: BoardsT): string {
   if (item.what === "sample_failed") {
-    return t(($) => $.ops.alert_sample_failed, { reason: reasonLabel(t, item.why) });
+    return t(($) => $.ops.alert_sample_failed, { reason: opsReasonLabel(t, item.why) });
   }
   if (item.what === "stale") {
-    return t(($) => $.ops.alert_stale, { reason: reasonLabel(t, item.why) });
+    return t(($) => $.ops.alert_stale, { reason: opsReasonLabel(t, item.why) });
   }
   if (item.what === "biz_failed") {
     return t(($) => $.ops.alert_biz_failed, { name: item.why.replace(/\.service$/i, "") });

@@ -2881,6 +2881,13 @@
     "quick_setup_title": "Client quick setup"
   },
   "resources": {
+    "reason_relay_offline": "The relay this server uses is offline. Check that its computer is on.",
+    "reason_auth_failed": "The server rejected the saved credentials. Update them in settings.",
+    "reason_unreachable": "The server could not be reached. Check that it is online and the address is right.",
+    "reason_timeout": "The server did not answer in time.",
+    "reason_host_untrusted": "The relay does not trust this server's host key.",
+    "reason_host_key_confirmation_required": "The server's host key changed and needs confirmation in settings.",
+    "reason_credential_key_unavailable": "The saved credentials cannot be read on this deployment.",
     "agent_access": "Agent access",
     "agent_access_selected": "Only selected agents",
     "agent_access_hint": "Allowed agents can run commands and read files on this server. Every agent can still see its health samples.",

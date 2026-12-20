@@ -240,6 +240,21 @@ describe("workspace resource details", () => {
   });
 });
 describe("server inventory", () => {
+  it("explains why a sample failed", async () => {
+    vi.spyOn(api, "request").mockImplementation(async (path) =>
+      path.endsWith("/sample")
+        ? { status: "unavailable", sampled_at: new Date().toISOString(), reason: "relay_offline" }
+        : { id: "s", name: "Build", protocol: "ssh", host: "host", port: 22 },
+    );
+    renderWithI18n(
+      <Page url="/acme/servers/s">
+        <ServerDetailPage connectionId="s" />
+      </Page>,
+    );
+    expect(
+      await screen.findByText(settingsEn.resources.reason_relay_offline),
+    ).toBeInTheDocument();
+  });
   it("reads stored samples from the list and requests only the servers without one", async () => {
     const now = new Date().toISOString();
     vi.mocked(api.request).mockClear();

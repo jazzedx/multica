@@ -46,6 +46,10 @@ export const SEVERITY_RANK: Record<OpsSeverity, number> = {
 };
 
 const REASONS: Record<string, string> = {
+  connection_failed: "connection_failed",
+  relay_offline: "relay_offline",
+  host_untrusted: "host_untrusted",
+  host_key_confirmation_required: "host_key_confirmation_required",
   connection_refused: "connection_refused",
   credential_key_unavailable: "credential_key_unavailable",
   timeout: "timeout",

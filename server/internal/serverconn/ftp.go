@@ -123,6 +123,10 @@ func useFTP(ctx context.Context, c net.Conn, t Target, secret string, o Operatio
 	if e == nil && n == 331 {
 		n, _, e = f.cmd("PASS " + secret)
 	}
+	// 530 is the FTP reply for a rejected login.
+	if e == nil && n == 530 {
+		return nil, ErrAuth
+	}
 	if e != nil || n != 230 {
 		return nil, ErrUnavailable
 	}

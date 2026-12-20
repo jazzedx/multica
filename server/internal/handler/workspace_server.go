@@ -618,6 +618,29 @@ func (h *Handler) serveSample(w http.ResponseWriter, r *http.Request, s savedSer
 	writeJSON(w, 200, result)
 }
 
+// sampleFailureReason turns a failed sample into a stable reason code by the
+// error's type, so an operator can tell a relay outage, a rejected credential
+// and an unreachable host apart. Unclassified failures keep the generic code.
+func sampleFailureReason(e error) string {
+	var key *serverconn.HostKey
+	switch {
+	case errors.As(e, &key):
+		return key.Error()
+	case errors.Is(e, relay.ErrOffline):
+		return "relay_offline"
+	case errors.Is(e, errRelaySSHHostUntrusted), errors.Is(e, serverconn.ErrSSHHostUntrusted):
+		return "host_untrusted"
+	case errors.Is(e, serverconn.ErrAuth):
+		return "auth_failed"
+	case errors.Is(e, serverconn.ErrTimeout):
+		return "timeout"
+	case errors.Is(e, serverconn.ErrUnreachable):
+		return "unreachable"
+	default:
+		return "connection_failed"
+	}
+}
+
 // storedSampleWhileBusy answers a sample request with the stored sample when
 // every connection slot is taken, rather than failing a page that only reads.
 // A reading older than the serving window is reported as stale.
@@ -646,13 +669,10 @@ func (h *Handler) collectServerSample(ctx context.Context, s savedServer) (serve
 			result = v.(serverconn.Sample)
 			h.fillRelayContainers(ctx, monitor, secret, &result)
 		} else {
-			var key *serverconn.HostKey
-			if errors.As(e, &key) {
-				result.Reason = key.Error()
-			}
 			if errors.Is(e, errServerBusy) {
 				return result, e
 			}
+			result.Reason = sampleFailureReason(e)
 		}
 	}
 	if result.LastSuccess == nil && s.sample != nil && s.sample.LastSuccess != nil {

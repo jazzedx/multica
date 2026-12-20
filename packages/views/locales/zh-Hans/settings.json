@@ -2858,6 +2858,13 @@
     "quick_setup_title": "客户端快捷配置"
   },
   "resources": {
+    "reason_relay_offline": "这台服务器使用的中转站已离线，请确认中转站所在电脑已开机。",
+    "reason_auth_failed": "服务器拒绝了保存的凭据，请在设置中更新。",
+    "reason_unreachable": "无法连接到服务器，请确认它在线且地址正确。",
+    "reason_timeout": "服务器未及时响应。",
+    "reason_host_untrusted": "中转站不信任这台服务器的主机指纹。",
+    "reason_host_key_confirmation_required": "服务器的主机指纹已变化，需要在设置中确认。",
+    "reason_credential_key_unavailable": "当前部署无法读取保存的凭据。",
     "agent_access": "智能体权限",
     "agent_access_selected": "仅选定的智能体",
     "agent_access_hint": "被允许的智能体可以在这台服务器上执行命令、读取文件；所有智能体仍可查看它的健康采样。",

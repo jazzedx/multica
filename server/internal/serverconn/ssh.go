@@ -141,14 +141,24 @@ func validateShellOperation(o Operation) error {
 
 func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operation, trust *sshHostTrust) (any, error) {
 	var methods []ssh.AuthMethod
+	// offered records that the server reached authentication and the
+	// credential was sent, so a failed handshake after it means a rejected
+	// credential rather than an unreachable host.
+	offered := false
 	if secret != "" && t.AuthType == "private_key" {
 		signer, e := ssh.ParsePrivateKey([]byte(secret))
 		if e != nil {
 			return nil, ErrConfig
 		}
-		methods = []ssh.AuthMethod{ssh.PublicKeys(signer)}
+		methods = []ssh.AuthMethod{ssh.PublicKeysCallback(func() ([]ssh.Signer, error) {
+			offered = true
+			return []ssh.Signer{signer}, nil
+		})}
 	} else if secret != "" {
-		methods = []ssh.AuthMethod{ssh.Password(secret)}
+		methods = []ssh.AuthMethod{ssh.PasswordCallback(func() (string, error) {
+			offered = true
+			return secret, nil
+		})}
 	}
 	var observed *HostKey
 	cfg := &ssh.ClientConfig{User: t.Username, Auth: methods, HostKeyCallback: func(_ string, _ net.Addr, key ssh.PublicKey) error {
@@ -174,6 +184,9 @@ func useSSH(ctx context.Context, c net.Conn, t Target, secret string, o Operatio
 	}
 	if observed != nil {
 		return nil, observed
+	}
+	if e != nil && offered {
+		return nil, ErrAuth
 	}
 	if e != nil {
 		return nil, ErrUnavailable

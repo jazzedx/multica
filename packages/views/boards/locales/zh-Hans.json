@@ -448,6 +448,7 @@
     "cicd_workspace_id_copy_failed": "复制工作区 ID 失败"
   },
   "ops": {
+    "drawer_check_connection": "去设置中测试连接",
     "title": "运维看板",
     "updated_summary": "已更新 {{updated}}/{{total}}",
     "read_failed": "状态未知",
@@ -518,6 +519,10 @@
     "sync_auto_hint": "约每 {{minutes}} 分钟自动刷新采样；点按可立即刷新",
     "footer": "数据来自平台采样器（约 60 秒一次），只保留最新一次，暂无历史曲线。",
     "reason": {
+      "connection_failed": "连接失败",
+      "relay_offline": "中转站离线",
+      "host_untrusted": "中转站不信任该主机",
+      "host_key_confirmation_required": "需要确认主机指纹",
       "connection_refused": "连接被拒绝",
       "credential_key_unavailable": "凭证不可用",
       "timeout": "连接超时",

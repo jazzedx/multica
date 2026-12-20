@@ -9,8 +9,10 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/compon
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { serverOptions } from "@multica/core/resources";
 import { RelayRouteName } from "../../settings/components/relay-access";
+import { AppLink } from "../../navigation";
 import { useBoardsT } from "../i18n";
 import type { AssessedOpsServer } from "./ops-board-model";
 import {
@@ -23,6 +25,7 @@ import {
   sampleReasonCode,
 } from "./ops-board-model";
 import { OpsBizServiceRow } from "./ops-biz-service-row";
+import { opsReasonLabel } from "./ops-reason";
 import { OpsDrawerMetrics } from "./ops-drawer-metrics";
 import { OpsDrawerSection } from "./ops-drawer-section";
 import { OpsDrawerTriage } from "./ops-drawer-triage";
@@ -50,6 +53,7 @@ export function OpsServerDrawer({
   const wsId = useWorkspaceId() ?? "";
   const { role } = useCurrentMember(wsId);
   const manage = role === "admin" || role === "owner";
+  const paths = useWorkspacePaths();
   const connection = useQuery({
     ...serverOptions(wsId, server?.id ?? ""),
     enabled: open && !!server?.id && !!wsId,
@@ -187,7 +191,15 @@ export function OpsServerDrawer({
 
           {(!server.usable || server.stale) && sp.reason ? (
             <OpsDrawerSection title={t(($) => $.ops.drawer_reason)}>
-              <p className="text-caption text-muted-foreground">{reasonLabel(t, sampleReasonCode(sp.reason))}</p>
+              <p className="text-caption text-muted-foreground">{opsReasonLabel(t, sampleReasonCode(sp.reason))}</p>
+              {manage ? (
+                <AppLink
+                  className="mt-1 inline-block text-caption text-brand hover:underline"
+                  href={`${paths.settings()}?tab=servers`}
+                >
+                  {t(($) => $.ops.drawer_check_connection)}
+                </AppLink>
+              ) : null}
             </OpsDrawerSection>
           ) : null}
 
@@ -345,24 +357,5 @@ function listenScopeColumnHint(
       return t(($) => $.ops.port_scope_hint_addrs, { addrs });
     default:
       return t(($) => $.ops.port_scope_hint_addrs, { addrs });
-  }
-}
-
-function reasonLabel(t: ReturnType<typeof useBoardsT>["t"], label: string) {
-  switch (label) {
-    case "connection_refused":
-      return t(($) => $.ops.reason.connection_refused);
-    case "credential_key_unavailable":
-      return t(($) => $.ops.reason.credential_key_unavailable);
-    case "timeout":
-      return t(($) => $.ops.reason.timeout);
-    case "host_key_mismatch":
-      return t(($) => $.ops.reason.host_key_mismatch);
-    case "auth_failed":
-      return t(($) => $.ops.reason.auth_failed);
-    case "unreachable":
-      return t(($) => $.ops.reason.unreachable);
-    default:
-      return label;
   }
 }

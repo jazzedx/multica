@@ -18,9 +18,10 @@ import { useRestoredScrollRef } from "../platform/scroll-restoration";
 import type { FeatureId } from "../feature-map/registry";
 import { PageIntro } from "../explain";
 
+export type ResourceTextKey = keyof typeof settings.resources;
 export function useResourceText() {
   const { t } = useT("settings");
-  return (key: keyof typeof settings.resources) => t(($) => $.resources[key]);
+  return (key: ResourceTextKey) => t(($) => $.resources[key]);
 }
 export const panel = "rounded-xl border bg-card text-card-foreground";
 export const selectClass =
