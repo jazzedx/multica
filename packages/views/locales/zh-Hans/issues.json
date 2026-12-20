@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "反馈统计",
     "all": "全部",
-    "accepted": "已接纳",
-    "closed": "已闭环",
+    "accepted": "处理中",
+    "closed": "已结束",
     "pending_admin": "待受理",
     "needs_verify": "待我验证"
   },

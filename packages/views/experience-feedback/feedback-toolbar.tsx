@@ -25,7 +25,7 @@ export const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }
   { value: "mine_submitted", label: "我提交的", group: "mine" },
   { value: "pending", label: "待我处理", group: "mine" },
   { value: "needs_verify", label: "待我验证", group: "mine" },
-  { value: "closed", label: "已闭环", group: "mine" },
+  { value: "closed", label: "已结束", group: "mine" },
   { value: "pending_admin", label: "待受理", group: "queue" },
 ];
 

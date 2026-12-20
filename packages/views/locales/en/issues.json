@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "Feedback counts",
     "all": "All",
-    "accepted": "Accepted",
-    "closed": "Closed",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "Awaiting review",
     "needs_verify": "For me to verify"
   },

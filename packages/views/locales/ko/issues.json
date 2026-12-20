@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "피드백 통계",
     "all": "전체",
-    "accepted": "수락됨",
-    "closed": "종료됨",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "접수 대기",
     "needs_verify": "내 확인 대기"
   },

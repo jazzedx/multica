@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "Nombre d’avis",
     "all": "Tous",
-    "accepted": "Acceptés",
-    "closed": "Clôturés",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "À examiner",
     "needs_verify": "À vérifier par moi"
   },

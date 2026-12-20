@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "Contagem de feedback",
     "all": "Todos",
-    "accepted": "Aceitos",
-    "closed": "Encerrados",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "Aguardando análise",
     "needs_verify": "Para eu verificar"
   },

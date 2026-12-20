@@ -149,7 +149,7 @@ describe("Feedback hub action cards", () => {
   it.each(["owner", "admin"])("separates pending status from assigned work for %s", async (role) => {
     const { last } = renderHub(role);
     const pending = await screen.findByRole("button", { name: "待受理 23" });
-    fireEvent.click(screen.getByRole("button", { name: "已闭环 7" }));
+    fireEvent.click(screen.getByRole("button", { name: "已结束 7" }));
     await userEvent.click(screen.getByRole("combobox", { name: "反馈类型" }));
     await userEvent.click(await screen.findByRole("option", { name: "问题单" }));
     fireEvent.change(screen.getByLabelText("搜索标题"), { target: { value: "old" } });
@@ -225,6 +225,22 @@ describe("Feedback hub action cards", () => {
     renderHub("member", 0, 0, false);
     await screen.findByText("Total 40");
     expect(screen.queryByRole("link", { name: "前往反馈中心" })).toBeNull();
+  });
+
+  it.each([
+    ["全部 40", {}],
+    ["处理中 10", { bucket: "accepted" }],
+    ["已结束 7", { bucket: "closed" }],
+    ["待受理 23", { view: "pending_admin" }],
+    ["待我验证 2", { view: "needs_verify" }],
+  ])("clears the filters when the %s card is clicked", async (card, want) => {
+    nav.searchParams = new URLSearchParams("type=problem&status=pending&q=crash");
+    const { last } = renderHub("admin");
+    await waitFor(() => expect(last()).toMatchObject({ type_key: "problem", q: "crash" }));
+    fireEvent.click(await screen.findByRole("button", { name: card }));
+    await waitFor(() =>
+      expect(last()).toEqual({ ...want, page: "1", page_size: "20", sort: "created_at", order: "desc" }),
+    );
   });
 
   it("keeps both empty queues selectable for an admin", async () => {
@@ -411,7 +427,7 @@ describe("Feedback hub URL state", () => {
     urls.length = 0;
     nav.searchParams = new URLSearchParams("bucket=closed");
     renderHub("member");
-    await waitFor(() => expect(screen.getByRole("button", { name: "已闭环 7" })).toHaveAttribute("aria-pressed", "true"));
+    await waitFor(() => expect(screen.getByRole("button", { name: "已结束 7" })).toHaveAttribute("aria-pressed", "true"));
     expect(urls).not.toHaveLength(0);
     expect(urls.every((url) => new URLSearchParams(url).get("bucket") === "closed")).toBe(true);
     cleanup();
@@ -420,7 +436,7 @@ describe("Feedback hub URL state", () => {
     nav.searchParams = new URLSearchParams("view=closed");
     const closed = renderHub("member");
     await waitFor(() => expect(closed.last().view).toBe("closed"));
-    expect(screen.getByLabelText("只看")).toHaveTextContent("已闭环");
+    expect(screen.getByLabelText("只看")).toHaveTextContent("已结束");
     expect(urls).not.toHaveLength(0);
     expect(urls.every((url) => new URLSearchParams(url).get("view") === "closed")).toBe(true);
   });

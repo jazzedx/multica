@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "Количество отзывов",
     "all": "Все",
-    "accepted": "Принятые",
-    "closed": "Закрытые",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "На рассмотрении",
     "needs_verify": "Мне на проверку"
   },

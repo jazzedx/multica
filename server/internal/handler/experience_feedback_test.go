@@ -693,9 +693,9 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 		t.Fatalf("handler 待我处理 should still include accepted feedback %s", created.DisplayID)
 	}
 
-	// 已闭环: only closed feedback.
+	// Finished bucket: closed and declined feedback only.
 	if listDisplayIDs(testUserID, "view=closed")[created.DisplayID] {
-		t.Fatalf("已闭环 should not include accepted feedback %s", created.DisplayID)
+		t.Fatalf("finished bucket should not include accepted feedback %s", created.DisplayID)
 	}
 	for _, to := range []string{"in_progress", "awaiting_verification", "closed"} {
 		req := withURLParams(
@@ -708,7 +708,7 @@ func TestExperienceFeedbackPendingAndClosedViews(t *testing.T) {
 		testutil.Call(t, testHandler.TransitionExperienceFeedback, req).Want(http.StatusOK)
 	}
 	if !listDisplayIDs(testUserID, "view=closed")[created.DisplayID] {
-		t.Fatalf("已闭环 should include closed feedback %s", created.DisplayID)
+		t.Fatalf("finished bucket should include closed feedback %s", created.DisplayID)
 	}
 }
 
@@ -1026,6 +1026,8 @@ func TestExperienceFeedbackListFiltersIntersectViewAndStatuses(t *testing.T) {
 		{"bucket=accepted&statuses=declined", []string{experienceFeedbackNoStatus}},
 		{"bucket=accepted&statuses=in_progress,declined", []string{"in_progress"}},
 		{"bucket=closed", []string{"closed", "declined"}},
+		{"view=closed", []string{"closed", "declined"}},
+		{"view=closed&statuses=declined", []string{"declined"}},
 		{"view=needs_verify&statuses=accepted", []string{experienceFeedbackNoStatus}},
 		{"view=open&statuses=awaiting_verification", []string{"awaiting_verification"}},
 		{"statuses=closed,declined", []string{"closed", "declined"}},

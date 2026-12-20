@@ -470,14 +470,16 @@ export function FeedbackHubPage() {
         }}
         selected={view === "all" ? bucket : view === "pending_admin" || view === "needs_verify" ? view : null}
         onSelect={(next) => {
+          // The cards count the whole hub, unfiltered, so every card opens
+          // exactly the set it counts: filters are cleared for all of them.
           if (next === "pending_admin" || next === "needs_verify") {
             setBucket("all");
             setView(next);
-            setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
           } else {
             setBucket(next);
             setView("all");
           }
+          setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
           setPage(1);
         }}
       />

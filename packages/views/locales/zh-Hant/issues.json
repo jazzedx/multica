@@ -69,8 +69,8 @@
   "feedback_counts": {
     "label": "回饋統計",
     "all": "全部",
-    "accepted": "已接納",
-    "closed": "已結案",
+    "accepted": "Active",
+    "closed": "Finished",
     "pending_admin": "待受理",
     "needs_verify": "待我驗證"
   },

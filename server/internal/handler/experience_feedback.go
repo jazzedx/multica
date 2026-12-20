@@ -359,7 +359,9 @@ func experienceFeedbackListFilters(r *http.Request, viewerUserID string, admin, 
 			f.SubmitterIDs = appendUUID(f.SubmitterIDs, viewerUserID)
 		}
 	case "closed":
-		viewStatuses = append(viewStatuses, "closed")
+		// Same set as the "Finished" KPI bucket (feedback_counts.closed): closed
+		// and declined feedback.
+		viewStatuses = append(viewStatuses, "closed", "declined")
 	case "open":
 		viewStatuses = append(viewStatuses, "accepted", "in_progress", "awaiting_verification")
 	default:
