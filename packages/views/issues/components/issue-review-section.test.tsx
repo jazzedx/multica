@@ -98,10 +98,10 @@ describe("IssueReviewSection", () => {
     expect(screen.getByRole("button", { name: "Send back" })).toBeInTheDocument();
   });
 
-  it("names the section 验收 in Chinese", async () => {
+  it("names the section 审核 in Chinese, after the 审核中 status", async () => {
     renderSection(makeIssue(), "zh-Hans");
-    expect(await screen.findByRole("heading", { name: "验收" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "验收通过" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "审核" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "审核通过" })).toBeInTheDocument();
   });
 
   it("stays hidden when the viewer is not offered a decision", async () => {

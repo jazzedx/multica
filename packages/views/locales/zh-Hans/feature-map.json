@@ -57,7 +57,7 @@
       "keywords": "项目交付, 交付, 工作量, 进度"
     },
     "boards_efficiency": {
-      "purpose": "看任务卡在哪一步、等了多久、哪些需要人来验收。",
+      "purpose": "看任务卡在哪一步、等了多久、哪些需要人来审核。",
       "keywords": "交付效率, 任务看板, 协作看板"
     },
     "boards_missions": {
