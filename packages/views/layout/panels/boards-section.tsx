@@ -36,20 +36,21 @@ export function BoardsPanelSections() {
     return `${p.overview()}?${params.toString()}`;
   };
 
-  // The default board drops `?view=` in place, keeping the task board's own
-  // filters; from the workbench it starts clean.
+  // The default board drops `?view=`, keeping the task board's own filters;
+  // from the workbench it starts clean. It pushes like every other row so
+  // Back returns to the board it came from.
   const openTaskBoard = (event: React.MouseEvent<HTMLAnchorElement>) => {
     if (!navigation.searchParams.has(BOARD_VIEW_PARAM)) return;
     event.preventDefault();
     const boardsPath = p.boards();
     const params = new URLSearchParams(navigation.searchParams);
     if (params.get(BOARD_VIEW_PARAM) === "workbench") {
-      navigation.replace(boardsPath);
+      navigation.push(boardsPath);
       return;
     }
     params.delete(BOARD_VIEW_PARAM);
     const search = params.toString();
-    navigation.replace(search ? `${boardsPath}?${search}` : boardsPath);
+    navigation.push(search ? `${boardsPath}?${search}` : boardsPath);
   };
 
   return (

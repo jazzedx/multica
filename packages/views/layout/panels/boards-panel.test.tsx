@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   pathname: "/acme/overview",
   search: "",
   replace: vi.fn(),
+  push: vi.fn(),
 }));
 
 vi.mock("@multica/core/paths", async (importOriginal) => {
@@ -38,7 +39,7 @@ vi.mock("../../navigation", () => ({
     pathname: state.pathname,
     searchParams: new URLSearchParams(state.search),
     replace: state.replace,
-    push: vi.fn(),
+    push: state.push,
   }),
 }));
 
@@ -71,6 +72,7 @@ const current = () =>
 
 beforeEach(() => {
   state.replace.mockReset();
+  state.push.mockReset();
 });
 
 afterEach(() => {
@@ -141,21 +143,24 @@ describe("BoardsPanel", () => {
     expect(row(N.pipeline)).toHaveAttribute("href", "/acme/boards?view=pipeline");
   });
 
-  it("drops ?view= in place when opening the task board from another board", () => {
+  it("drops ?view= in a new history entry when opening the task board from another board", () => {
     renderPanel("/acme/boards", "view=pipeline&filter=failed");
     fireEvent.click(row(N.efficiency));
-    expect(state.replace).toHaveBeenCalledWith("/acme/boards?filter=failed");
+    expect(state.push).toHaveBeenCalledWith("/acme/boards?filter=failed");
+    expect(state.replace).not.toHaveBeenCalled();
   });
 
   it("starts the task board clean from the workbench", () => {
     renderPanel("/acme/boards", "view=workbench&scope=mine");
     fireEvent.click(row(N.efficiency));
-    expect(state.replace).toHaveBeenCalledWith("/acme/boards");
+    expect(state.push).toHaveBeenCalledWith("/acme/boards");
+    expect(state.replace).not.toHaveBeenCalled();
   });
 
   it("follows the link normally when no board view is set", () => {
     renderPanel("/acme/overview");
     fireEvent.click(row(N.efficiency));
     expect(state.replace).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
   });
 });
