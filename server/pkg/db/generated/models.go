@@ -138,6 +138,8 @@ type AgentRuntime struct {
 	SharedWith         []pgtype.UUID      `json:"shared_with"`
 	MaxConcurrentTasks pgtype.Int4        `json:"max_concurrent_tasks"`
 	TransportOwnerID   pgtype.UUID        `json:"transport_owner_id"`
+	PriorVisibility    pgtype.Text        `json:"prior_visibility"`
+	PriorSharedWith    []pgtype.UUID      `json:"prior_shared_with"`
 }
 
 type AgentSkill struct {

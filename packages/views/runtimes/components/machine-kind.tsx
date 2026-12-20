@@ -163,7 +163,20 @@ export function MachineKindSelect({
         daemonId: machine.daemonId,
         patch: { kind: next === AUTOMATIC ? null : next },
       })
-      .then(undefined, () => toast.error(t(($) => $.machine_kind.update_failed)));
+      .then(
+        (result) => {
+          if (result.service_account_required) {
+            toast.warning(t(($) => $.machine_kind.service_account_required));
+          }
+          const sharedAgents = result.shared_definition_agents ?? 0;
+          if (sharedAgents > 0) {
+            toast.warning(
+              t(($) => $.machine_kind.shared_definition_agents, { count: sharedAgents }),
+            );
+          }
+        },
+        () => toast.error(t(($) => $.machine_kind.update_failed)),
+      );
   };
 
   const choices: KindChoice[] = [AUTOMATIC, "personal", "self_hosted"];

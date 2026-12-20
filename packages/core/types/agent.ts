@@ -129,6 +129,10 @@ export interface RuntimeMachineInfo {
 
 export interface WorkspaceMachine extends RuntimeMachineInfo {
   daemon_id: string;
+  /** Marked self-hosted, but the workspace has no service account yet. */
+  service_account_required?: boolean;
+  /** Shared squad-definition agents that stop running on this machine. */
+  shared_definition_agents?: number;
 }
 
 export type AgentRuntime = RuntimeDevice;

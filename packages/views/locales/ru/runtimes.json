@@ -1,5 +1,10 @@
 {
   "machine_kind": {
+    "service_account_required": "Marked as self-hosted cloud. Turn on the service account in Settings → Self-hosted cloud to move this machine's runtimes to the workspace.",
+    "shared_definition_agents_one": "{{count}} shared agent on this machine only runs on its requester's own computer and stops claiming tasks here.",
+    "shared_definition_agents_few": "{{count}} shared agents on this machine only run on their requester's own computer and stop claiming tasks here.",
+    "shared_definition_agents_many": "{{count}} shared agents on this machine only run on their requester's own computer and stop claiming tasks here.",
+    "shared_definition_agents_other": "{{count}} shared agents on this machine only run on their requester's own computer and stop claiming tasks here.",
     "settings_link": "Service account & daemon login",
     "settings_link_hint": "Managed in Settings → Self-hosted cloud",
     "kind_label": "Kind",

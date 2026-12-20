@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -91,19 +92,20 @@ func (e selfHostedMachineEnv) setKind(t *testing.T, kind any) workspaceMachineRe
 }
 
 type machineRuntimeState struct {
-	ID         string
-	Owner      pgtype.UUID
-	Transport  pgtype.UUID
-	Visibility string
-	SharedWith []pgtype.UUID
+	ID              string
+	Owner           pgtype.UUID
+	Transport       pgtype.UUID
+	Visibility      string
+	SharedWith      []pgtype.UUID
+	PriorVisibility pgtype.Text
 }
 
 func (e selfHostedMachineEnv) runtime(t *testing.T) machineRuntimeState {
 	t.Helper()
 	var s machineRuntimeState
-	dbfx.QueryRow(t, `SELECT id::text, owner_id, transport_owner_id, visibility, shared_with
+	dbfx.QueryRow(t, `SELECT id::text, owner_id, transport_owner_id, visibility, shared_with, prior_visibility
 		FROM agent_runtime WHERE workspace_id = $1 AND daemon_id = $2`, e.workspaceID, e.daemonID).
-		Scan(&s.ID, &s.Owner, &s.Transport, &s.Visibility, &s.SharedWith)
+		Scan(&s.ID, &s.Owner, &s.Transport, &s.Visibility, &s.SharedWith, &s.PriorVisibility)
 	return s
 }
 
@@ -134,4 +136,55 @@ func TestSelfHostedRegisterRefusesAnotherMembersMachine(t *testing.T) {
 		t.Fatalf("service account registration kept transport owner %s", uuidToString(after.Transport))
 	}
 	env.register(t, env.member, http.StatusForbidden)
+}
+
+// Marking a machine self-hosted moves it to the service account at once, and
+// switching it back restores the member's ownership and access policy.
+func TestMachineKindChangeMovesRuntimesAtOnce(t *testing.T) {
+	env := newSelfHostedMachineEnv(t)
+	env.register(t, env.member, http.StatusOK)
+	rt := env.runtime(t)
+	sharedWith := []pgtype.UUID{parseUUID(env.otherMember)}
+	if _, err := testPool.Exec(t.Context(), `UPDATE agent_runtime SET visibility = 'private', shared_with = $2 WHERE id = $1`, rt.ID, sharedWith); err != nil {
+		t.Fatal(err)
+	}
+
+	// Without a service account the machine stays with its member, and the
+	// response says what is missing.
+	got := env.setKind(t, machineKindSelfHosted)
+	if !got.ServiceAccountRequired || got.Kind != machineKindSelfHosted {
+		t.Fatalf("kind change without service account: %+v", got)
+	}
+	if s := env.runtime(t); uuidToString(s.Owner) != env.member || s.Transport.Valid {
+		t.Fatalf("runtime moved without a service account: %+v", s)
+	}
+
+	svc := env.enable(t)
+	dbfx.Agent(t, "Shared copy on the machine", rt.ID, testutil.Cols{
+		"workspace_id": env.workspaceID, "owner_id": env.member, "runtime_mode": "local",
+		"definition_source_id": uuid.NewString(),
+	})
+	got = env.setKind(t, machineKindSelfHosted)
+	if got.ServiceAccountRequired || got.SharedDefinitionAgents != 1 {
+		t.Fatalf("kind change with service account: %+v", got)
+	}
+	s := env.runtime(t)
+	if uuidToString(s.Owner) != svc.Account.UserID || uuidToString(s.Transport) != env.member ||
+		s.Visibility != "public" || len(s.SharedWith) != 0 || s.PriorVisibility.String != "private" {
+		t.Fatalf("adopted runtime: %+v", s)
+	}
+	// The member's daemon keeps working after the move.
+	env.register(t, env.member, http.StatusOK)
+
+	// Setting it again changes nothing and has nothing new to warn about.
+	if again := env.setKind(t, machineKindSelfHosted); again.SharedDefinitionAgents != 0 {
+		t.Fatalf("repeated kind change: %+v", again)
+	}
+
+	env.setKind(t, machineKindPersonal)
+	s = env.runtime(t)
+	if uuidToString(s.Owner) != env.member || s.Transport.Valid || s.Visibility != "private" ||
+		!reflect.DeepEqual(s.SharedWith, sharedWith) || s.PriorVisibility.Valid {
+		t.Fatalf("reclaimed runtime: %+v", s)
+	}
 }

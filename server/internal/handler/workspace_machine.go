@@ -49,6 +49,14 @@ type RuntimeMachineResponse struct {
 type workspaceMachineResponse struct {
 	DaemonID string `json:"daemon_id"`
 	RuntimeMachineResponse
+	// ServiceAccountRequired: the machine was marked self-hosted while the
+	// workspace has no service account, so its runtimes stay with the
+	// member who runs them until the account is turned on.
+	ServiceAccountRequired bool `json:"service_account_required,omitempty"`
+	// SharedDefinitionAgents counts active agents on the machine that run a
+	// shared squad definition; they stop claiming tasks once the machine
+	// becomes a workspace asset.
+	SharedDefinitionAgents int64 `json:"shared_definition_agents,omitempty"`
 }
 
 // effectiveMachineKind resolves a machine's kind on the server. The daemon
@@ -253,7 +261,7 @@ func (h *Handler) UpdateWorkspaceMachine(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	row, err := h.Queries.UpsertWorkspaceMachine(r.Context(), params)
+	row, change, err := h.updateWorkspaceMachineTx(r.Context(), params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeError(w, http.StatusNotFound, "workspace not found")
 		return
@@ -261,15 +269,6 @@ func (h *Handler) UpdateWorkspaceMachine(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update machine")
 		return
-	}
-	if params.SetKind && params.Kind.Valid && params.Kind.String == machineKindPersonal {
-		if err := h.Queries.ReclaimPersonalMachineRuntimes(r.Context(), db.ReclaimPersonalMachineRuntimesParams{
-			WorkspaceID: workspaceID,
-			DaemonID:    strToText(daemonID),
-		}); err != nil {
-			writeError(w, http.StatusInternalServerError, "failed to update machine")
-			return
-		}
 	}
 
 	serviceUsers, err := h.workspaceServiceAccountUserIDs(r.Context(), workspaceID)
@@ -288,7 +287,82 @@ func (h *Handler) UpdateWorkspaceMachine(w http.ResponseWriter, r *http.Request)
 
 	userID := uuidToString(member.UserID)
 	h.PublishRuntimeRefresh(uuidToString(workspaceID), "member", userID, "machine")
-	writeJSON(w, http.StatusOK, workspaceMachineResponse{DaemonID: row.DaemonID, RuntimeMachineResponse: view})
+	writeJSON(w, http.StatusOK, workspaceMachineResponse{
+		DaemonID:               row.DaemonID,
+		RuntimeMachineResponse: view,
+		ServiceAccountRequired: change.serviceAccountRequired,
+		SharedDefinitionAgents: change.sharedDefinitionAgents,
+	})
+}
+
+type machineKindChange struct {
+	serviceAccountRequired bool
+	sharedDefinitionAgents int64
+}
+
+// updateWorkspaceMachineTx writes the machine row and moves its runtimes'
+// ownership in one transaction, so a kind change takes effect at once in
+// both directions: self-hosted hands the runtimes to the workspace service
+// account (the member who runs the daemon stays its credential owner), and
+// personal gives them back with the access policy they had before.
+func (h *Handler) updateWorkspaceMachineTx(ctx context.Context, params db.UpsertWorkspaceMachineParams) (db.UpsertWorkspaceMachineRow, machineKindChange, error) {
+	var change machineKindChange
+	tx, err := h.TxStarter.Begin(ctx)
+	if err != nil {
+		return db.UpsertWorkspaceMachineRow{}, change, err
+	}
+	defer tx.Rollback(context.Background())
+	qtx := h.Queries.WithTx(tx)
+
+	row, err := qtx.UpsertWorkspaceMachine(ctx, params)
+	if err != nil {
+		return db.UpsertWorkspaceMachineRow{}, change, err
+	}
+	daemonID := strToText(params.DaemonID)
+	if params.SetKind && params.Kind.Valid {
+		switch params.Kind.String {
+		case machineKindPersonal:
+			if err := qtx.ReclaimPersonalMachineRuntimes(ctx, db.ReclaimPersonalMachineRuntimesParams{
+				WorkspaceID: params.WorkspaceID,
+				DaemonID:    daemonID,
+			}); err != nil {
+				return db.UpsertWorkspaceMachineRow{}, change, err
+			}
+		case machineKindSelfHosted:
+			serviceUserID, err := qtx.GetWorkspaceServiceAccountUserID(ctx, params.WorkspaceID)
+			if errors.Is(err, pgx.ErrNoRows) {
+				change.serviceAccountRequired = true
+				break
+			}
+			if err != nil {
+				return db.UpsertWorkspaceMachineRow{}, change, err
+			}
+			shared, err := qtx.CountSharedDefinitionAgentsOnMachine(ctx, db.CountSharedDefinitionAgentsOnMachineParams{
+				WorkspaceID: params.WorkspaceID,
+				DaemonID:    daemonID,
+			})
+			if err != nil {
+				return db.UpsertWorkspaceMachineRow{}, change, err
+			}
+			adopted, err := qtx.AdoptSelfHostedMachineRuntimesByAdmin(ctx, db.AdoptSelfHostedMachineRuntimesByAdminParams{
+				ServiceAccountID: serviceUserID,
+				WorkspaceID:      params.WorkspaceID,
+				DaemonID:         daemonID,
+			})
+			if err != nil {
+				return db.UpsertWorkspaceMachineRow{}, change, err
+			}
+			// Only this change breaks those agents; a machine that was
+			// already the workspace's has nothing new to warn about.
+			if len(adopted) > 0 {
+				change.sharedDefinitionAgents = shared
+			}
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return db.UpsertWorkspaceMachineRow{}, change, err
+	}
+	return row, change, nil
 }
 
 // requestOwnsMachine mirrors canEditRuntime's owner branch across every

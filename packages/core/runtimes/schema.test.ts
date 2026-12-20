@@ -1,6 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import { parseWithFallback } from "../api/schema";
+import { WorkspaceMachineSchema } from "./machine-schema";
 import { AgentRuntimeSchema, EMPTY_RUNTIME } from "./schema";
 
 describe("runtime sharing response contract", () => {
@@ -58,5 +59,34 @@ describe("runtime machine response contract", () => {
   });
   it.each([null, "self_hosted", 1])("falls back for a malformed machine: %j", (machine) => {
     expect(AgentRuntimeSchema.parse({ id: "r", workspace_id: "w", machine }).machine.kind).toBe("personal");
+  });
+});
+
+describe("workspace machine update response", () => {
+  it("reads the kind-change hints", () => {
+    const parsed = WorkspaceMachineSchema.parse({
+      daemon_id: "d",
+      kind: "self_hosted",
+      kind_source: "override",
+      labels: [],
+      service_account_required: true,
+      shared_definition_agents: 2,
+    });
+    expect(parsed.service_account_required).toBe(true);
+    expect(parsed.shared_definition_agents).toBe(2);
+  });
+  it("keeps the update when an older server omits the hints or sends malformed ones", () => {
+    const base = { daemon_id: "d", kind: "self_hosted", kind_source: "override", labels: [] };
+    const older = WorkspaceMachineSchema.parse(base);
+    expect(older.service_account_required ?? false).toBe(false);
+    expect(older.shared_definition_agents ?? 0).toBe(0);
+    const malformed = WorkspaceMachineSchema.parse({
+      ...base,
+      service_account_required: "yes",
+      shared_definition_agents: -1,
+    });
+    expect(malformed.service_account_required).toBe(false);
+    expect(malformed.shared_definition_agents).toBe(0);
+    expect(malformed.kind).toBe("self_hosted");
   });
 });

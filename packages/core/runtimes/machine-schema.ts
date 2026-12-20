@@ -21,4 +21,10 @@ export const RuntimeMachineInfoSchema = z
 
 export const WorkspaceMachineSchema = RuntimeMachineInfoSchema.extend({
   daemon_id: z.string().catch(""),
+  // Set when a machine was marked self-hosted while the workspace has no
+  // service account: its runtimes stay with their member until it is on.
+  service_account_required: z.boolean().catch(false).optional(),
+  // Active agents running a shared squad definition on a machine that just
+  // became a workspace asset; they no longer claim tasks there.
+  shared_definition_agents: z.number().int().nonnegative().catch(0).optional(),
 });

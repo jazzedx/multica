@@ -776,6 +776,8 @@ WHERE workspace_id = @workspace_id AND daemon_id = @daemon_id;
 UPDATE agent_runtime r
 SET transport_owner_id = COALESCE(r.transport_owner_id, @transport_owner_id),
     owner_id = @service_account_id,
+    prior_visibility = COALESCE(r.prior_visibility, r.visibility),
+    prior_shared_with = COALESCE(r.prior_shared_with, r.shared_with),
     visibility = 'public',
     shared_with = '{}',
     updated_at = now()
@@ -827,10 +829,19 @@ WHERE r.workspace_id = @workspace_id
 
 -- name: ReclaimPersonalMachineRuntimes :exec
 -- Switching a machine back to personal restores the credential owner captured
--- during the self-hosted transition.
+-- during the self-hosted transition, and the access policy recorded then.
+-- Rows adopted before that policy was recorded keep their current one.
 UPDATE agent_runtime r
 SET owner_id = r.transport_owner_id,
     transport_owner_id = NULL,
+    visibility = COALESCE(r.prior_visibility, r.visibility),
+    shared_with = CASE WHEN r.prior_shared_with IS NULL THEN r.shared_with
+        ELSE ARRAY(
+            SELECT u FROM unnest(r.prior_shared_with) AS u
+            WHERE EXISTS (SELECT 1 FROM member m WHERE m.workspace_id = r.workspace_id AND m.user_id = u)
+        ) END,
+    prior_visibility = NULL,
+    prior_shared_with = NULL,
     updated_at = now()
 WHERE r.workspace_id = @workspace_id
   AND r.daemon_id = @daemon_id

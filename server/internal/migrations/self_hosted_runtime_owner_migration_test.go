@@ -63,15 +63,17 @@ func TestSelfHostedRuntimeOwnerDownRestoresCredentialOwner(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("create fixture: %v", err)
 	}
+	applyMigrationFile(t, ctx, conn.Conn(), "938_self_hosted_runtime_prior_access.up.sql")
 	if _, err := conn.Exec(ctx, `
-		INSERT INTO agent_runtime (id, owner_id, transport_owner_id) VALUES
-			($1, $3, $4),
-			($2, $3, NULL),
-			($5, $4, NULL);
+		INSERT INTO agent_runtime (id, owner_id, transport_owner_id, prior_visibility) VALUES
+			($1, $3, $4, 'private'),
+			($2, $3, NULL, NULL),
+			($5, $4, NULL, NULL);
 	`, adopted, svcOwned, service, member, untouched); err != nil {
 		t.Fatalf("insert fixture: %v", err)
 	}
 
+	applyMigrationFile(t, ctx, conn.Conn(), "938_self_hosted_runtime_prior_access.down.sql")
 	applyMigrationFile(t, ctx, conn.Conn(), "937_self_hosted_runtime_service_owner.down.sql")
 
 	owners := map[string]string{}
@@ -96,10 +98,10 @@ func TestSelfHostedRuntimeOwnerDownRestoresCredentialOwner(t *testing.T) {
 	var leftover int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
 		WHERE table_schema = $1 AND table_name = 'agent_runtime'
-		  AND column_name = 'transport_owner_id'`, schema).Scan(&leftover); err != nil {
+		  AND column_name IN ('transport_owner_id', 'prior_visibility', 'prior_shared_with')`, schema).Scan(&leftover); err != nil {
 		t.Fatalf("read columns: %v", err)
 	}
 	if leftover != 0 {
-		t.Fatal("transport_owner_id left after rollback")
+		t.Fatalf("%d self-hosted columns left after rollback", leftover)
 	}
 }
