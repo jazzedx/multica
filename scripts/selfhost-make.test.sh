@@ -14,7 +14,7 @@ fail() {
 
 mkdir -p "$fixture/repo/scripts" "$fixture/bin" "$fixture/home"
 repo="$fixture/repo"
-cp "$ROOT_DIR/scripts/persist-selfhost-lark-key.sh" "$repo/scripts/"
+cp "$ROOT_DIR/scripts/persist-selfhost-lark-key.sh" "$ROOT_DIR/scripts/selfhost-upstream-notice.sh" "$repo/scripts/"
 printf '#!/usr/bin/env bash\nexit 0\n' >"$repo/scripts/selfhost-wait.sh"
 
 # The docker stub records its arguments and the environment Compose would use.
@@ -66,6 +66,18 @@ run_make selfhost-build-start
 if grep -qi '^usage: git' "$fixture/make.out"; then
   fail "build without git: git printed to the build output: $(cat "$fixture/make.out")"
 fi
+
+# `make selfhost` warns that it installs the upstream images, unless .env
+# points both images somewhere else; the build path never warns.
+printf '%s\n' 'JWT_SECRET=fixture' >"$repo/.env"
+run_make selfhost-start
+grep -q 'make selfhost-build' "$fixture/make.out" || fail "selfhost-start: no notice about the upstream images"
+run_make selfhost-build-start
+if grep -q 'upstream' "$fixture/make.out"; then fail "selfhost-build-start: warned about upstream images"; fi
+printf '%s\n' 'MULTICA_BACKEND_IMAGE=registry.example.com/backend' \
+  'MULTICA_WEB_IMAGE=registry.example.com/web' >>"$repo/.env"
+run_make selfhost-start
+if grep -q 'upstream' "$fixture/make.out"; then fail "selfhost-start: warned about custom images"; fi
 
 # The build is stamped with the full commit, plus a hash of the changes when
 # the tree is dirty, so machines that follow the server's CLI by commit pick

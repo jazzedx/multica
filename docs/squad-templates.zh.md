@@ -20,7 +20,8 @@ MULTICA_SQUAD_TEMPLATES_PATH=/srv/multica-squad-templates
 
 - `MULTICA_SQUAD_TEMPLATES_PATH` 是模板目录在宿主机上的绝对路径。
 - `MULTICA_ADDONS` 已经有别的值时，用逗号隔开追加，例如 `proxy,squad-templates`。
-- 改完后执行 `make selfhost` 或 `make selfhost-build`。附加件把这个目录以只读方式挂进后端容器。
+- 改完后执行 `make selfhost-build`。附加件把这个目录以只读方式挂进后端容器。`make selfhost` 拉取的是上游发布的镜像，
+  不带小队模板功能。
 
 不经过 `make` 时，把 `docker-compose.squad-templates.yml` 加进 compose 的文件列表即可。
 

@@ -125,6 +125,7 @@ selfhost: ## Create .env if needed, then pull and start the official self-hosted
 # held before the persistence step rewrote it, and it would win over .env.
 selfhost-start:
 	@scripts/persist-selfhost-lark-key.sh
+	@bash scripts/selfhost-upstream-notice.sh
 	@echo "==> Pulling official Multica images..."
 	@if ! env -u MULTICA_LARK_SECRET_KEY $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) pull; then \
 		echo ""; \
