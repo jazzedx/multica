@@ -1341,10 +1341,13 @@ export function DocsWorkbench({
           </div>
           <InlineArtifactPreview
             wsId={wsId}
+            projectId={project.id}
             catalog={catalog}
             ref={locatedJump.ref}
             requirements={allRequirements}
             locateId={locatedJump.locateId}
+            onChanged={onChanged}
+            onRefreshCatalog={knowledgeBase.refresh}
           />
         </section>
       ) : null}

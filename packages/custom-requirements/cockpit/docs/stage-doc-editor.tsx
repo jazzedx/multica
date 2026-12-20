@@ -20,6 +20,8 @@ export interface StageDocEditorProps {
   onSaved?: () => void;
   /** Renders a preview derived from the unsaved draft (for example the REQ matrix). */
   renderPreview?: (content: string) => ReactNode;
+  /** Optionally transforms the edited content before the optimistic-lock save. */
+  transformContent?: (content: string, baseRevision: number) => string;
   className?: string;
 }
 
@@ -40,6 +42,7 @@ export function StageDocEditor({
   docId,
   onSaved,
   renderPreview,
+  transformContent,
   className,
 }: StageDocEditorProps) {
   const detail = useQuery({
@@ -78,10 +81,13 @@ export function StageDocEditor({
     setError(null);
     setNotice(null);
     try {
+      const content = transformContent
+        ? transformContent(draft, detail.data.revision)
+        : draft;
       const updated = await updateDoc.mutateAsync({
         id: detail.data.id,
         baseRevision: detail.data.revision,
-        content: draft,
+        content,
         message: "docs workbench edit",
       });
       setDraft(updated.content);

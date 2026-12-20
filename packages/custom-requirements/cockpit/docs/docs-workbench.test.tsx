@@ -7085,3 +7085,228 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 });
+
+describe("MULT-186 产物写路径：让 AI 改与手动编辑", () => {
+  const WRITE_PRD = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v2",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 列表导出",
+    "- 优先级：P1",
+    "- 关联规则：R-08",
+    "- 业务规则：R-08 导出最多 1 万行",
+    "- 验收标准：Given 已选择范围 When 点击导出 Then 生成文件",
+    "",
+    "### REQ-002 超期申请",
+    "- 优先级：P2",
+    "- 业务规则：超期超过 30 天禁止申请",
+    "",
+  ].join("\n");
+  const REVISED_SECTION = [
+    "### REQ-001 列表导出",
+    "- 优先级：P1",
+    "- 关联规则：R-08",
+    "- 业务规则：R-08 导出最多 5000 行",
+    "- 验收标准：Given 已选择范围 When 点击导出 Then 生成文件",
+  ].join("\n");
+
+  function setupWriteWorkbench() {
+    mocks.catalogRaw = baseCatalogRaw();
+    mocks.docs = {
+      ...baseDocs(),
+      "doc-prd": {
+        id: "doc-prd",
+        title: "REQ-0241 PRD",
+        revision: 2,
+        content: WRITE_PRD,
+      },
+    };
+  }
+
+  async function openPrdCard(container: HTMLElement): Promise<HTMLElement> {
+    mocks.assistantReply = { available: true, reply: "已展示 REQ-0241 的产物" };
+    const input = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "查看 REQ-0241 的产物" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    return waitFor(() => {
+      const card = container.querySelector('[data-inline-artifact="doc:doc-prd"]') as HTMLElement | null;
+      expect(card?.querySelector("[data-artifact-body]")?.textContent).toContain("导出最多 1 万行");
+      return card as HTMLElement;
+    });
+  }
+
+  function fillRevision(prd: HTMLElement, target: string, instruction: string) {
+    fireEvent.click(prd.querySelector("[data-artifact-ai-edit]") as HTMLElement);
+    const panel = prd.querySelector("[data-artifact-ai-revision]") as HTMLElement;
+    expect(panel).toBeTruthy();
+    fireEvent.change(panel.querySelector("[data-revision-target]") as HTMLInputElement, {
+      target: { value: target },
+    });
+    fireEvent.change(panel.querySelector("[data-revision-instruction]") as HTMLTextAreaElement, {
+      target: { value: instruction },
+    });
+    fireEvent.click(panel.querySelector("[data-revision-submit]") as HTMLElement);
+    return panel;
+  }
+
+  it("generates an AI revision draft with real diff, sources and risks without writing, and cancel keeps the current version", async () => {
+    setupWriteWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const prd = await openPrdCard(container);
+
+    mocks.assistantReply = {
+      available: true,
+      reply: REVISED_SECTION,
+      citations: [{ type: "knowledge", id: "BR-001", title: "导出限额规则" }],
+      grounded: true,
+    };
+    const panel = fillRevision(prd, "R-08", "改为最多 5000 行");
+
+    const draft = await waitFor(() => {
+      const found = prd.querySelector("[data-revision-draft]") as HTMLElement | null;
+      expect(found?.querySelector("[data-revision-summary]")?.textContent).toContain(
+        "定向修订 R-08",
+      );
+      return found as HTMLElement;
+    });
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(draft.querySelector("[data-revision-summary]")?.textContent).toContain("行新增");
+    const diffText = draft.querySelector("[data-revision-diff]")?.textContent ?? "";
+    expect(diffText).toContain("R-08 导出最多 1 万行");
+    expect(diffText).toContain("R-08 导出最多 5000 行");
+    expect(draft.querySelector("[data-revision-sources]")?.textContent).toContain("BR-001");
+    expect(draft.querySelector("[data-revision-risks]")?.textContent).toContain("OQ-001");
+    expect(panel.textContent).toContain("待你确认");
+    expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("导出最多 1 万行");
+    expect(prd.querySelector("[data-artifact-version]")?.textContent).toContain("v2");
+
+    const request = mocks.assistantRequests.at(-1) as { stageId?: string; message?: string };
+    expect(request.stageId).toBe("docs.workshop");
+    expect(request.message).toContain("改为最多 5000 行");
+    expect(request.message).toContain("REQ-001 列表导出");
+    expect(request.message).not.toContain("超期超过 30 天禁止申请");
+
+    fireEvent.click(draft.querySelector("[data-revision-cancel]") as HTMLElement);
+    expect(prd.querySelector("[data-revision-draft]")).toBeNull();
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("导出最多 1 万行");
+    expect(prd.querySelector("[data-artifact-version]")?.textContent).toContain("v2");
+  });
+
+  it("confirms an AI revision only on human click, writes via the doc API and shows the new version and pending status", async () => {
+    setupWriteWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const prd = await openPrdCard(container);
+
+    mocks.assistantReply = {
+      available: true,
+      reply: REVISED_SECTION,
+      citations: [{ type: "knowledge", id: "BR-001", title: "导出限额规则" }],
+    };
+    fillRevision(prd, "R-08", "改为最多 5000 行");
+    await waitFor(() => expect(prd.querySelector("[data-revision-draft]")).toBeTruthy());
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+
+    fireEvent.click(prd.querySelector("[data-revision-confirm]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const written = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(written.id).toBe("doc-prd");
+    expect(written.baseRevision).toBe(2);
+    expect(written.content).toContain("R-08 导出最多 5000 行");
+    expect(written.content).toContain("- 状态/版本说明：待确认 · v3");
+    expect(written.content).toContain("超期超过 30 天禁止申请");
+    expect(written.message).toContain("AI 修订");
+
+    await waitFor(() =>
+      expect(prd.querySelector("[data-artifact-version]")?.textContent).toContain("v3"),
+    );
+    expect(prd.getAttribute("data-artifact-status")).toBe("待确认");
+    expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("导出最多 5000 行");
+    expect(prd.querySelector("[data-revision-draft]")).toBeNull();
+    expect(mocks.onChanged).toHaveBeenCalled();
+  });
+
+  it("shows explicit unavailable and failure states with retry and never fabricates a change", async () => {
+    setupWriteWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const prd = await openPrdCard(container);
+
+    mocks.assistantReply = {
+      available: false,
+      reason: "助手智能体未配置，助手不可用",
+    };
+    const panel = fillRevision(prd, "R-08", "改为最多 5000 行");
+    await waitFor(() =>
+      expect(prd.querySelector("[data-revision-error]")?.textContent).toContain(
+        "助手智能体未配置，助手不可用",
+      ),
+    );
+    expect(prd.querySelector("[data-revision-draft]")).toBeNull();
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+
+    mocks.assistantError = new Error("网络超时");
+    fireEvent.click(prd.querySelector("[data-revision-retry]") as HTMLElement);
+    await waitFor(() =>
+      expect(prd.querySelector("[data-revision-error]")?.textContent).toContain("AI 修订失败"),
+    );
+    expect(prd.querySelector("[data-revision-error]")?.textContent).toContain("网络超时");
+    expect(prd.querySelector("[data-revision-draft]")).toBeNull();
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+    expect(panel.querySelector("[data-revision-instruction]")).toBeTruthy();
+
+    mocks.assistantError = null;
+    mocks.assistantReply = { available: true, reply: REVISED_SECTION };
+    fireEvent.click(prd.querySelector("[data-revision-retry]") as HTMLElement);
+    await waitFor(() => expect(prd.querySelector("[data-revision-draft]")).toBeTruthy());
+    expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("导出最多 1 万行");
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+  });
+
+  it("switches to manual editing in the conversation and saves through the existing editor API as a traceable version", async () => {
+    setupWriteWorkbench();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    const prd = await openPrdCard(container);
+
+    fireEvent.click(prd.querySelector("[data-artifact-manual-edit]") as HTMLElement);
+    const editorSection = await waitFor(() => {
+      const found = prd.querySelector("[data-artifact-manual-editor]") as HTMLElement | null;
+      expect(found?.querySelector("textarea")).toBeTruthy();
+      return found as HTMLElement;
+    });
+    const editor = editorSection.querySelector("textarea") as HTMLTextAreaElement;
+    fireEvent.change(editor, { target: { value: `${editor.value}- 说明：人工补充要求\n` } });
+    fireEvent.click(
+      within(editorSection).getByRole("button", { name: "保存文档" }) as HTMLElement,
+    );
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalledTimes(1));
+    const written = mocks.updateDoc.mock.calls[0]?.[0] as {
+      id: string;
+      baseRevision: number;
+      content: string;
+      message: string;
+    };
+    expect(written.id).toBe("doc-prd");
+    expect(written.baseRevision).toBe(2);
+    expect(written.content).toContain("人工补充要求");
+    expect(written.content).toContain("- 状态/版本说明：待确认 · v3");
+    expect(written.message).toBe("docs workbench edit");
+
+    await waitFor(() => expect(mocks.onChanged).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(prd.querySelector("[data-artifact-version]")?.textContent).toContain("v3"),
+    );
+    expect(prd.getAttribute("data-artifact-status")).toBe("待确认");
+    expect(prd.querySelector("[data-artifact-body]")?.textContent).toContain("人工补充要求");
+  });
+});

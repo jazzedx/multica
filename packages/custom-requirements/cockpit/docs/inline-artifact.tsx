@@ -2,12 +2,18 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { docCommentsOptions, docDetailOptions, docVersionOptions } from "@multica/core/docs";
+import {
+  docCommentsOptions,
+  docDetailOptions,
+  docVersionOptions,
+  useUpdateDoc,
+} from "@multica/core/docs";
 import { issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus } from "@multica/core/types";
 import { AlertCircle, Check, FileText, LoaderCircle, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import {
   ANALYSIS_GATE_SEQUENCE,
@@ -16,7 +22,7 @@ import {
   type AnalysisGateId,
 } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
-import { gateProblemsFromError, submitRequirementGate } from "./api";
+import { askWorkshopAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
 import {
   buildG3SoftRisks,
@@ -31,6 +37,7 @@ import {
   parseGateComments,
   selectInlineArtifacts,
   type InlineArtifactRef,
+  type InlineArtifactStatus,
   type InlineGateRecord,
   type InlineSourceRef,
 } from "./inline-artifact-model";
@@ -41,7 +48,14 @@ import {
   suggestGateNextStep,
 } from "./pending-model";
 import { formatG3RiskNote } from "./spec-workspace-model";
+import { StageDocEditor, inputClass } from "./stage-doc-editor";
 import type { DocsIntent } from "./shell-model";
+import {
+  buildArtifactRevisionDraft,
+  buildArtifactRevisionRequest,
+  withPendingRevisionStatus,
+  type ArtifactRevisionDraft,
+} from "./write-model";
 
 function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -270,18 +284,65 @@ function gateStateFor(
 
 interface InlineArtifactCardProps {
   wsId: string;
+  projectId?: string;
   catalog: NonNullable<InlineArtifactStreamProps["catalog"]>;
   ref: InlineArtifactRef;
   requirements: readonly WorkbenchRequirement[];
   gate?: InlineGateContext;
+  onChanged?: () => void;
+  onRefreshCatalog?: () => void;
 }
 
-function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineArtifactCardProps) {
+function revisionSourcesText(draft: ArtifactRevisionDraft): string {
+  if (draft.sources.length === 0) return DOCS_COPY.inlineArtifact.revisionSourcesEmpty;
+  if (draft.sources.every((source) => source.fromCurrent)) {
+    return DOCS_COPY.inlineArtifact.revisionSourcesCurrent(
+      draft.sources.map((source) => source.id).join("、"),
+    );
+  }
+  return DOCS_COPY.inlineArtifact.revisionSourcesCited(
+    draft.sources
+      .map((source) =>
+        source.title && source.title !== source.id ? `${source.id}《${source.title}》` : source.id,
+      )
+      .join("、"),
+  );
+}
+
+function InlineArtifactCard({
+  wsId,
+  projectId,
+  catalog,
+  ref,
+  requirements,
+  gate,
+  onChanged,
+  onRefreshCatalog,
+}: InlineArtifactCardProps) {
   const [activeTab, setActiveTab] = useState<"body" | "diff" | "sources" | "comments">("body");
   const [expanded, setExpanded] = useState(false);
   const [wireframeOpen, setWireframeOpen] = useState(false);
   const [compareOn, setCompareOn] = useState(true);
   const [locatedId, setLocatedId] = useState<string | null>(null);
+  const [written, setWritten] = useState<{ revision: number; content: string } | null>(null);
+  const [statusOverride, setStatusOverride] = useState<InlineArtifactStatus | null>(null);
+  const [manualOpen, setManualOpen] = useState(false);
+  const [manualNotice, setManualNotice] = useState<string | null>(null);
+  const [revisionOpen, setRevisionOpen] = useState(false);
+  const [revisionTarget, setRevisionTarget] = useState("");
+  const [revisionInstruction, setRevisionInstruction] = useState("");
+  const [revisionBusy, setRevisionBusy] = useState(false);
+  const [revisionDraft, setRevisionDraft] = useState<ArtifactRevisionDraft | null>(null);
+  const [revisionError, setRevisionError] = useState<string | null>(null);
+  const [revisionErrorKind, setRevisionErrorKind] = useState<
+    "validation" | "unavailable" | "error" | "conflict" | null
+  >(null);
+  const [lastAttempt, setLastAttempt] = useState<{ target: string; instruction: string } | null>(
+    null,
+  );
+  const [applyingRevision, setApplyingRevision] = useState(false);
+  const [applyError, setApplyError] = useState<string | null>(null);
+  const updateDoc = useUpdateDoc();
 
   const docId = ref.docId ?? "";
   const hasDoc = Boolean(docId);
@@ -294,8 +355,10 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
     enabled: Boolean(wsId && hasDoc),
   });
   const detailData = detail.data as { content?: string; revision?: number } | undefined;
-  const currentRevision =
+  const serverRevision =
     typeof detailData?.revision === "number" ? detailData.revision : (ref.revision ?? 0);
+  const currentRevision =
+    written && written.revision > serverRevision ? written.revision : serverRevision;
   const previousNumber = currentRevision > 1 ? currentRevision - 1 : 0;
   const showCompare = activeTab === "diff" && compareOn && previousNumber > 0 && hasDoc;
   const previousVersion = useQuery({
@@ -308,8 +371,9 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
 
   const content = useMemo(() => {
     if (ref.kind === "knowledge") return ref.entry ? composeKnowledgeFullText(ref.entry) : "";
+    if (written && written.revision >= serverRevision) return written.content;
     return detailData?.content ?? "";
-  }, [ref.kind, ref.entry, detailData?.content]);
+  }, [ref.kind, ref.entry, written, serverRevision, detailData?.content]);
   const view = useMemo(() => buildInlineDocumentView(ref.kind, content), [ref.kind, content]);
   const sources = useMemo(
     () => buildInlineSources({ ref, catalog, content }),
@@ -324,7 +388,7 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
   );
 
   const approvedGates = gate?.approvedGates ?? [];
-  const status = deriveArtifactStatus(ref, approvedGates);
+  const status = statusOverride ?? deriveArtifactStatus(ref, approvedGates);
   const versionText =
     ref.kind === "knowledge"
       ? ref.entry?.status || "—"
@@ -347,6 +411,118 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
 
   const mappedGate = gateForArtifactKind(ref.kind);
   const comments = commentsQuery.data ?? [];
+
+  const runRevision = async (attempt: { target: string; instruction: string }) => {
+    if (!projectId || !hasDoc || revisionBusy) return;
+    const request = buildArtifactRevisionRequest({
+      kindLabel: ref.kindLabel,
+      title: ref.title,
+      content,
+      instruction: attempt.instruction,
+      target: attempt.target,
+    });
+    if (!request.ok) {
+      setRevisionDraft(null);
+      setRevisionError(request.error);
+      setRevisionErrorKind("validation");
+      return;
+    }
+    setRevisionBusy(true);
+    setRevisionError(null);
+    setRevisionErrorKind(null);
+    setApplyError(null);
+    setRevisionDraft(null);
+    try {
+      const reply = await askWorkshopAssistant({ projectId, message: request.message });
+      if (!reply.available) {
+        setRevisionError(DOCS_COPY.inlineArtifact.revisionUnavailable(reply.reason));
+        setRevisionErrorKind("unavailable");
+        return;
+      }
+      const built = buildArtifactRevisionDraft({
+        ref,
+        catalog,
+        content,
+        baseRevision: currentRevision,
+        target: attempt.target,
+        instruction: attempt.instruction,
+        revised: reply.reply,
+        citations: reply.citations ?? [],
+      });
+      if (!built.ok) {
+        setRevisionError(DOCS_COPY.inlineArtifact.revisionFailed(built.error));
+        setRevisionErrorKind("error");
+        return;
+      }
+      setRevisionDraft(built.draft);
+    } catch (error) {
+      setRevisionError(DOCS_COPY.inlineArtifact.revisionFailed(errorText(error)));
+      setRevisionErrorKind("error");
+    } finally {
+      setRevisionBusy(false);
+    }
+  };
+
+  const submitRevision = () => {
+    const attempt = { target: revisionTarget, instruction: revisionInstruction };
+    if (!attempt.instruction.trim()) {
+      setRevisionDraft(null);
+      setRevisionError(DOCS_COPY.inlineArtifact.revisionErrorEmpty);
+      setRevisionErrorKind("validation");
+      return;
+    }
+    setLastAttempt(attempt);
+    void runRevision(attempt);
+  };
+
+  const retryRevision = () => {
+    if (!lastAttempt || revisionBusy) return;
+    void runRevision(lastAttempt);
+  };
+
+  const confirmRevision = async () => {
+    if (!revisionDraft || !hasDoc || applyingRevision) return;
+    setApplyingRevision(true);
+    setApplyError(null);
+    try {
+      const updated = (await updateDoc.mutateAsync({
+        id: docId,
+        baseRevision: revisionDraft.baseRevision,
+        content: revisionDraft.content,
+        message: `AI 修订：${revisionDraft.whatChanged}`,
+      })) as { revision?: unknown; content?: unknown } | undefined;
+      const updatedRevision =
+        typeof updated?.revision === "number" ? updated.revision : revisionDraft.nextRevision;
+      const updatedContent =
+        typeof updated?.content === "string" && updated.content.trim()
+          ? updated.content
+          : revisionDraft.content;
+      setWritten({ revision: updatedRevision, content: updatedContent });
+      setStatusOverride("待确认");
+      setRevisionDraft(null);
+      setRevisionError(null);
+      setRevisionErrorKind(null);
+      setLastAttempt(null);
+      setRevisionOpen(false);
+      setRevisionInstruction("");
+      setRevisionTarget("");
+      setManualNotice(DOCS_COPY.inlineArtifact.revisionSaved(updatedRevision));
+      await detail.refetch();
+      onRefreshCatalog?.();
+      onChanged?.();
+    } catch (error) {
+      if (errorStatus(error) === 409) {
+        setRevisionDraft(null);
+        setRevisionError(DOCS_COPY.inlineArtifact.revisionConflict);
+        setRevisionErrorKind("conflict");
+        await detail.refetch();
+      } else {
+        setApplyError(DOCS_COPY.inlineArtifact.revisionApplyFailed(errorText(error)));
+      }
+    } finally {
+      setApplyingRevision(false);
+    }
+  };
 
   const renderDetailError = () => {
     const forbidden = errorStatus(detail.error) === 403 || errorStatus(detail.error) === 401;
@@ -800,6 +976,286 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
         </div>
       </header>
 
+      {hasDoc ? (
+        <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+          {projectId ? (
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-artifact-ai-edit
+              aria-expanded={revisionOpen}
+              onClick={() => {
+                setRevisionOpen((value) => !value);
+                setRevisionError(null);
+                setRevisionErrorKind(null);
+                setApplyError(null);
+              }}
+            >
+              {revisionOpen
+                ? DOCS_COPY.inlineArtifact.aiEditClose
+                : DOCS_COPY.inlineArtifact.aiEdit}
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            size="xs"
+            variant="outline"
+            data-artifact-manual-edit
+            aria-expanded={manualOpen}
+            onClick={() => setManualOpen((value) => !value)}
+          >
+            {manualOpen
+              ? DOCS_COPY.inlineArtifact.manualEditClose
+              : DOCS_COPY.inlineArtifact.manualEdit}
+          </Button>
+        </div>
+      ) : null}
+
+      {manualNotice ? (
+        <p role="status" data-artifact-write-notice className="text-caption text-muted-foreground">
+          {manualNotice}
+        </p>
+      ) : null}
+
+      {revisionOpen && hasDoc && projectId ? (
+        <section
+          aria-label={DOCS_COPY.inlineArtifact.revisionTitle}
+          data-artifact-ai-revision
+          className="grid gap-2 rounded-lg border bg-background p-2.5"
+        >
+          <p className="text-caption font-medium text-foreground">
+            {DOCS_COPY.inlineArtifact.revisionTitle}
+          </p>
+          <label className="grid gap-1">
+            <span className="text-caption text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.revisionTargetLabel}
+            </span>
+            <input
+              type="text"
+              data-revision-target
+              value={revisionTarget}
+              onChange={(event) => setRevisionTarget(event.target.value)}
+              placeholder={DOCS_COPY.inlineArtifact.revisionTargetPlaceholder}
+              className={inputClass}
+            />
+          </label>
+          <label className="grid gap-1">
+            <span className="text-caption text-muted-foreground">
+              {DOCS_COPY.inlineArtifact.revisionInstructionLabel}
+            </span>
+            <Textarea
+              data-revision-instruction
+              aria-label={DOCS_COPY.inlineArtifact.revisionInstructionLabel}
+              value={revisionInstruction}
+              onChange={(event) => setRevisionInstruction(event.target.value)}
+              placeholder={DOCS_COPY.inlineArtifact.revisionInstructionPlaceholder}
+              rows={2}
+              className="text-caption"
+            />
+          </label>
+          <div>
+            <Button
+              type="button"
+              size="xs"
+              data-revision-submit
+              disabled={revisionBusy}
+              onClick={() => submitRevision()}
+            >
+              {revisionBusy ? (
+                <LoaderCircle
+                  className="animate-spin motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : null}
+              {revisionBusy
+                ? DOCS_COPY.inlineArtifact.revisionSubmitting
+                : DOCS_COPY.inlineArtifact.revisionSubmit}
+            </Button>
+          </div>
+
+          {revisionError ? (
+            <div
+              role="alert"
+              data-revision-error
+              data-revision-error-kind={revisionErrorKind ?? "error"}
+              className="grid gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-2 text-caption text-destructive"
+            >
+              <p className="flex items-start gap-1.5">
+                <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                <span className="min-w-0 break-words">{revisionError}</span>
+              </p>
+              {lastAttempt && revisionErrorKind !== "conflict" ? (
+                <div>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-revision-retry
+                    disabled={revisionBusy}
+                    onClick={() => retryRevision()}
+                  >
+                    {DOCS_COPY.inlineArtifact.revisionRetry}
+                  </Button>
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+
+          {revisionDraft ? (
+            <div
+              data-revision-draft
+              className="grid gap-2 rounded-lg border border-primary/30 bg-primary/5 p-2.5 text-caption"
+            >
+              <p className="font-medium text-foreground">
+                {DOCS_COPY.inlineArtifact.revisionDraftTitle}
+              </p>
+              <section className="grid gap-0.5">
+                <p className="font-medium text-foreground">
+                  {DOCS_COPY.inlineArtifact.revisionWhatChanged}
+                </p>
+                <p data-revision-summary className="break-words text-muted-foreground">
+                  {revisionDraft.changeSummary}
+                </p>
+                {revisionDraft.changeItems.length > 0 ? (
+                  <ul className="list-disc pl-4 font-mono text-muted-foreground">
+                    {revisionDraft.changeItems.map((item, index) => (
+                      <li key={`${index}-${item}`} className="break-words">
+                        {item}
+                      </li>
+                    ))}
+                  </ul>
+                ) : null}
+              </section>
+              <section className="grid gap-0.5">
+                <p className="font-medium text-foreground">
+                  {DOCS_COPY.inlineArtifact.revisionSources}
+                </p>
+                <p data-revision-sources className="break-words text-muted-foreground">
+                  {revisionSourcesText(revisionDraft)}
+                </p>
+              </section>
+              <section data-revision-risks className="grid gap-0.5">
+                <p className="font-medium text-foreground">
+                  {DOCS_COPY.inlineArtifact.revisionRisks}
+                </p>
+                {revisionDraft.risks.length === 0 ? (
+                  <p className="text-muted-foreground">
+                    {DOCS_COPY.inlineArtifact.revisionRisksEmpty}
+                  </p>
+                ) : (
+                  <ul className="list-disc pl-4 text-muted-foreground">
+                    {revisionDraft.risks.map((risk) => (
+                      <li key={risk} className="break-words">
+                        {risk}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              <section className="grid gap-1">
+                <p className="font-medium text-foreground">
+                  {DOCS_COPY.inlineArtifact.revisionDiffTitle}
+                </p>
+                <div
+                  data-revision-diff
+                  className="max-h-72 overflow-auto rounded-lg border bg-background font-mono text-caption"
+                >
+                  {revisionDraft.diff.lines.map((line, index) => (
+                    <div
+                      key={`${line.type}-${index}-${line.text}`}
+                      data-revision-diff-line={line.type}
+                      className={cn(
+                        "whitespace-pre-wrap break-words px-2 py-0.5",
+                        line.type === "added" && "bg-primary/10 text-foreground",
+                        line.type === "removed" && "bg-destructive/10 text-destructive",
+                        line.type === "same" && "text-muted-foreground",
+                      )}
+                    >
+                      {`${line.type === "added" ? "+ " : line.type === "removed" ? "- " : "  "}${line.text}`}
+                    </div>
+                  ))}
+                </div>
+              </section>
+              <p className="text-muted-foreground">
+                {DOCS_COPY.inlineArtifact.revisionVersionNote(
+                  revisionDraft.baseRevision,
+                  revisionDraft.nextRevision,
+                )}
+              </p>
+              {applyError ? (
+                <p
+                  role="alert"
+                  data-revision-apply-error
+                  className="flex items-start gap-1.5 text-destructive"
+                >
+                  <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words">{applyError}</span>
+                </p>
+              ) : null}
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  type="button"
+                  size="xs"
+                  data-revision-confirm
+                  disabled={applyingRevision}
+                  onClick={() => void confirmRevision()}
+                >
+                  {applyingRevision ? (
+                    <LoaderCircle
+                      className="animate-spin motion-reduce:animate-none"
+                      aria-hidden="true"
+                    />
+                  ) : null}
+                  {applyingRevision
+                    ? DOCS_COPY.inlineArtifact.revisionConfirming
+                    : DOCS_COPY.inlineArtifact.revisionConfirm}
+                </Button>
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-revision-cancel
+                  disabled={applyingRevision}
+                  onClick={() => {
+                    setRevisionDraft(null);
+                    setApplyError(null);
+                  }}
+                >
+                  {DOCS_COPY.inlineArtifact.revisionCancel}
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </section>
+      ) : null}
+
+      {manualOpen && hasDoc ? (
+        <section
+          aria-label={DOCS_COPY.inlineArtifact.manualEdit}
+          data-artifact-manual-editor
+          className="grid gap-2 rounded-lg border bg-background p-2.5"
+        >
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.inlineArtifact.manualEditHint}
+          </p>
+          <StageDocEditor
+            wsId={wsId}
+            docId={docId}
+            transformContent={(draftContent, baseRevision) =>
+              withPendingRevisionStatus(draftContent, baseRevision + 1)
+            }
+            onSaved={() => {
+              setStatusOverride("待确认");
+              setManualNotice(DOCS_COPY.inlineArtifact.manualSaved);
+              void detail.refetch();
+              onRefreshCatalog?.();
+              onChanged?.();
+            }}
+          />
+        </section>
+      ) : null}
+
       <div role="group" aria-label="产物标签页" className="flex flex-wrap gap-1.5">
         {(
           [
@@ -847,19 +1303,25 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
 
 export interface InlineArtifactPreviewProps {
   wsId: string;
+  projectId?: string;
   catalog: NonNullable<InlineArtifactStreamProps["catalog"]>;
   ref: InlineArtifactRef;
   requirements: readonly WorkbenchRequirement[];
   locateId?: string | null;
+  onChanged?: () => void;
+  onRefreshCatalog?: () => void;
 }
 
 /** Standalone inline artifact card used by pending-card jump targets. */
 export function InlineArtifactPreview({
   wsId,
+  projectId,
   catalog,
   ref,
   requirements,
   locateId,
+  onChanged,
+  onRefreshCatalog,
 }: InlineArtifactPreviewProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -880,7 +1342,15 @@ export function InlineArtifactPreview({
           {DOCS_COPY.pending.locateTarget(locateId)}
         </p>
       ) : null}
-      <InlineArtifactCard wsId={wsId} catalog={catalog} ref={ref} requirements={requirements} />
+      <InlineArtifactCard
+        wsId={wsId}
+        projectId={projectId}
+        catalog={catalog}
+        ref={ref}
+        requirements={requirements}
+        onChanged={onChanged}
+        onRefreshCatalog={onRefreshCatalog}
+      />
     </div>
   );
 }
@@ -1319,10 +1789,13 @@ export function InlineArtifactStream({
           <InlineArtifactCard
             key={ref.key}
             wsId={wsId}
+            projectId={projectId}
             catalog={catalog}
             ref={ref}
             requirements={requirements}
             gate={gateContext}
+            onChanged={onChanged}
+            onRefreshCatalog={onRetryCatalog}
           />
         ))
       )}
