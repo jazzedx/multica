@@ -281,6 +281,58 @@ func TestDisableThinkingInjectsChatTemplateKwargs(t *testing.T) {
 	}
 }
 
+func TestReasoningEffortOverride(t *testing.T) {
+	var bodies []map[string]any
+	srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {
+		bodies = append(bodies, body)
+		w.Header().Set("Content-Type", "application/json")
+		if len(bodies) == 1 {
+			_, _ = io.WriteString(w, `{"id":"cmpl-1","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"a title"},"finish_reason":"stop"}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"id":"cmpl-2","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"{\"actions\":[]}"},"finish_reason":"stop"}]}`)
+	})
+
+	c := New(Config{APIKey: "k", BaseURL: srv.URL, DefaultModel: "gateway-model", ReasoningEffort: " LOW "})
+	if c.ReasoningEffort() != "low" {
+		t.Fatalf("ReasoningEffort() = %q, want low", c.ReasoningEffort())
+	}
+	if _, err := c.GenerateText(context.Background(), "", "you are helpful", "make a title"); err != nil {
+		t.Fatalf("GenerateText failed: %v", err)
+	}
+	if _, err := c.GenerateJSON(context.Background(), "", "Return JSON.", "Generate actions.", 0.3, 2048); err != nil {
+		t.Fatalf("GenerateJSON failed: %v", err)
+	}
+	if len(bodies) != 2 {
+		t.Fatalf("expected two requests, got %d", len(bodies))
+	}
+	for i, body := range bodies {
+		if body["reasoning_effort"] != "low" {
+			t.Fatalf("request %d must carry reasoning_effort=low, got %#v", i+1, body)
+		}
+	}
+	if bodies[1]["temperature"] != 0.3 {
+		t.Fatalf("GenerateJSON must preserve temperature on gateway models, got %#v", bodies[1])
+	}
+
+	var gptBody map[string]any
+	gptSrv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {
+		gptBody = body
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"id":"cmpl-3","object":"chat.completion","choices":[{"index":0,"message":{"role":"assistant","content":"{\"actions\":[]}"},"finish_reason":"stop"}]}`)
+	})
+	gpt := New(Config{APIKey: "k", BaseURL: gptSrv.URL, ReasoningEffort: "low"})
+	if _, err := gpt.GenerateJSON(context.Background(), "", "Return JSON.", "Generate actions.", 0.3, 2048); err != nil {
+		t.Fatalf("GenerateJSON failed: %v", err)
+	}
+	if gptBody["reasoning_effort"] != "low" {
+		t.Fatalf("explicit reasoning_effort must override the GPT default, got %#v", gptBody)
+	}
+	if _, ok := gptBody["temperature"]; ok {
+		t.Fatalf("temperature must stay omitted for GPT reasoning models, got %#v", gptBody)
+	}
+}
+
 func TestGenerateJSONFallsBackToLegacyMaxTokens(t *testing.T) {
 	var bodies []map[string]any
 	srv := stubUpstream(t, func(w http.ResponseWriter, body map[string]any) {

@@ -22,10 +22,20 @@ export const FIVE_STAGES: readonly FiveStageDefinition[] = [
 ];
 
 /**
- * Workflow column keys mapped onto the five stages. The unified workflow is
- * the source; these are its previous 22-column keys.
+ * Workflow column keys mapped onto the five stages: the unified v1.1
+ * eight-column keys plus the legacy 22-column keys kept for existing issues.
  */
 export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
+  // Unified v1.1 eight-column pipeline.
+  backlog: "research",
+  design_spec: "analysis",
+  ready: "analysis",
+  in_progress: "development",
+  code_review: "development",
+  biz_audit: "release",
+  ready_to_release: "release",
+  released: "release",
+
   station_1: "research",
   gate_1: "research",
 
@@ -47,7 +57,6 @@ export const FIVE_STAGE_BY_STATUS: Readonly<Record<string, FiveStageKey>> = {
 
   station_9: "release",
   gate_9: "release",
-  released: "release",
 
   archive_summary: "retro",
   archive_confirm: "retro",
