@@ -20,6 +20,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/chattitle"
+	"github.com/multica-ai/multica/server/internal/custom/workbench"
 	"github.com/multica-ai/multica/server/internal/dbreader"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/featureflags"
@@ -8333,6 +8334,12 @@ func (s *TaskService) ResolveTaskScopeChecked(ctx context.Context, task db.Agent
 			note(apErr)
 		}
 		note(err)
+	}
+	// Workbench assistant runs have no issue / chat / autopilot link — the
+	// workspace lives in the task context JSONB written by the workbench
+	// customization package.
+	if wb, ok := workbench.ParseTaskContext(task.Context); ok {
+		return TaskScope{WorkspaceID: wb.WorkspaceID}, nil
 	}
 	// Quick-create tasks have no issue / chat / autopilot link — workspace
 	// lives in the context JSONB. Returning "" here is what blocked

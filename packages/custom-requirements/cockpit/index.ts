@@ -1,4 +1,30 @@
 export { CockpitPage, type CockpitPageProps } from "./cockpit-page";
+export {
+  ASSISTANT_PICKER_COPY,
+  AssistantPickerView,
+  useAssistantAgent,
+  type UseAssistantAgentInput,
+  type UseAssistantAgentResult,
+} from "./assistant-picker";
+export {
+  ASSISTANT_AGENTS_ENDPOINT,
+  ASSISTANT_PICKER_REASON_LOAD_FAILED,
+  ASSISTANT_PICKER_REASON_UNKNOWN,
+  DEFAULT_AGENT_NAME,
+  agentOptionStatusLabel,
+  assistantStorageKey,
+  filterAssistantAgents,
+  findMikaAgent,
+  parseAssistantAgentsConfig,
+  readStoredAssistantSelection,
+  resolveAssistantChoice,
+  writeStoredAssistantSelection,
+  type AssistantAgentOption,
+  type AssistantAgentsConfig,
+  type AssistantKindBinding,
+  type ResolvedAssistantChoice,
+  type StoredAssistantSelection,
+} from "./assistant-picker-model";
 export { COCKPIT_COPY } from "./copy";
 export { DevWorkbench, type DevWorkbenchProps } from "./dev/dev-workbench";
 export {
@@ -39,6 +65,7 @@ export {
 } from "./model";
 export { RequirementDetail } from "./requirement-detail";
 export { RetroArchivePanel } from "./retro-archive";
+export * from "./p3";
 export {
   buildRequirementContext,
   type RequirementPrdSource,
@@ -81,3 +108,10 @@ export {
   type WorkbenchRequirement,
   type WorkbenchUrlParams,
 } from "./workbench-model";
+export {
+  WORKBENCH_STAGES,
+  WORKBENCH_STAGE_BY_STATUS_KEY,
+  stageOfStatusKey,
+  workbenchStageDef,
+} from "../workflow-stages";
+export type { WorkbenchStageDef, WorkbenchStageId } from "../workflow-stages";

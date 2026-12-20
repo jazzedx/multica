@@ -161,6 +161,40 @@ describe("PRD deterministic generation", () => {
     expect(precheck.risks.some((risk) => risk.includes("BR-003"))).toBe(true);
     expect(precheck.risks.some((risk) => risk.includes("OQ-001"))).toBe(true);
   });
+
+  it("writes parent L0 and split item backlinks for an L1 PRD without widening related requirements", () => {
+    const pkg = buildPackage();
+    const bundle = generatePrdDraftForRequirement({
+      requirementId: "REQ-0242",
+      requirementTitle: "子需求",
+      projectName: "项目一",
+      catalog: CATALOG,
+      pkg: {
+        ...pkg,
+        requirementId: "REQ-0242",
+        requirementTitle: "子需求",
+      },
+      parentRequirement: "REQ-0241",
+    });
+    expect(bundle.title).toBe("PRD - REQ-0242 子需求");
+    expect(bundle.content).toContain("- 关联需求：REQ-0242");
+    expect(bundle.content).toContain("- 父需求：REQ-0241");
+    expect(bundle.content).toContain("- 拆分项：REQ-0242");
+    expect(bundle.content).not.toContain("- 关联需求：REQ-0241");
+    expect(bundle.requirementId).toBe("REQ-0242");
+  });
+
+  it("omits backlinks for an L0 PRD", () => {
+    const bundle = generatePrdDraftForRequirement({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      projectName: "项目一",
+      catalog: CATALOG,
+      pkg: buildPackage(),
+    });
+    expect(bundle.content).not.toContain("- 父需求：");
+    expect(bundle.content).not.toContain("- 拆分项：");
+  });
 });
 
 describe("G3 precheck", () => {

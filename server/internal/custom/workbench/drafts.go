@@ -63,6 +63,7 @@ type draftRequest struct {
 	ProjectID   string   `json:"projectId"`
 	MaterialID  string   `json:"materialId"`
 	MaterialIDs []string `json:"materialIds"`
+	AgentID     string   `json:"agentId"`
 
 	project     pgtype.UUID
 	materialIDs []string
@@ -94,20 +95,13 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 
-	if _, err := e.Store.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
-		UserID:      actor.UserID,
-		WorkspaceID: actor.WorkspaceID,
-	}); err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusInternalServerError, "failed to verify workspace membership")
-			return
-		}
-		writeError(w, http.StatusForbidden, "not a member of this workspace")
+	if _, ok := e.verifyMember(w, r, actor); !ok {
 		return
 	}
 
-	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts}, request.AgentID)
+	if unavailable != nil {
+		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
 	}
 
@@ -119,117 +113,138 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
 		return
 	}
-	result, err := e.extractDraftsForProject(r.Context(), request, actor)
+	prep, err := prepareDrafts(ctx, e.Store, actor.WorkspaceID, request.project, request.materialIDs)
 	if err != nil {
 		writeProjectLookupError(w, err, "failed to read the project knowledge base")
 		return
 	}
-	if !result.available {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(result.reason))
-		return
+	e.submitPrepared(w, r, actor, agents, submission{
+		Mode: ModeDraftsEndpoint,
+		Plans: []stepPlan{{
+			Step:         StepDrafts,
+			Kind:         KindKnowledgeDrafts,
+			ProjectID:    util.UUIDToString(request.project),
+			MaterialIDs:  request.materialIDs,
+			SystemPrompt: draftSystemPrompt,
+			UserPrompt:   prep.prompt(),
+			Immediate:    immediateForDrafts(prep),
+		}},
+	})
+}
+
+// draftPrep is the read-only knowledge-base projection one draft extraction
+// sees, kept so the same material scope also validates the agent's output.
+type draftPrep struct {
+	projectTitle   string
+	usable         []knowledgebase.MaterialDoc
+	existing       []knowledgebase.KnowledgeEntry
+	existingByID   map[string]string
+	allowed        map[string]string
+	fallbackSource string
+}
+
+func immediateForDrafts(prep draftPrep) string {
+	if len(prep.usable) == 0 {
+		return ImmediateDrafts
 	}
-	writeJSON(w, http.StatusOK, draftsAvailableReply{Available: true, Entries: result.entries})
+	return ""
 }
 
-type draftExtractionOutcome struct {
-	available bool
-	reason    string
-	entries   []draftItem
-}
-
-// extractDraftsForProject runs the fixed draft extraction for a validated
-// request. Membership and visibility are checked by the caller. An empty
-// material scope selects all materials with searchable text (up to the cap),
-// which lets auto-routed global requests extract from the whole project.
-func (e Endpoint) extractDraftsForProject(rctx context.Context, request draftRequest, actor Actor) (draftExtractionOutcome, error) {
-	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
-		ID:          request.project,
-		WorkspaceID: actor.WorkspaceID,
+// prepareDrafts resolves the effective material scope and the existing
+// knowledge entries for one extraction request. An empty material scope
+// selects all materials with searchable text (up to the cap), which lets
+// auto-routed global requests extract from the whole project.
+func prepareDrafts(rctx context.Context, store Store, workspaceID pgtype.UUID, projectID pgtype.UUID, materialIDs []string) (draftPrep, error) {
+	project, err := store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
+		ID:          projectID,
+		WorkspaceID: workspaceID,
 	})
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return draftExtractionOutcome{}, errProjectNotFound
+			return draftPrep{}, errProjectNotFound
 		}
-		return draftExtractionOutcome{}, err
+		return draftPrep{}, err
 	}
 
-	knowledgeStore, ok := e.Store.(knowledgebase.Store)
+	knowledgeStore, ok := store.(knowledgebase.Store)
 	if !ok {
-		return draftExtractionOutcome{}, errKnowledgeBaseUnavail
+		return draftPrep{}, errKnowledgeBaseUnavail
 	}
-	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, actor.WorkspaceID, util.UUIDToString(request.project), project.Title)
+	catalog, err := knowledgebase.LoadCatalog(rctx, knowledgeStore, workspaceID, util.UUIDToString(projectID), project.Title)
 	if err != nil {
-		return draftExtractionOutcome{}, err
+		return draftPrep{}, err
 	}
 
-	materialIDs := request.materialIDs
-	if len(materialIDs) == 0 {
+	ids := materialIDs
+	if len(ids) == 0 {
 		for _, material := range catalog.Materials {
 			if strings.TrimSpace(material.SearchableText) == "" {
 				continue
 			}
-			materialIDs = append(materialIDs, material.MaterialID)
-			if len(materialIDs) >= maxDraftMaterials {
+			ids = append(ids, material.MaterialID)
+			if len(ids) >= maxDraftMaterials {
 				break
 			}
 		}
 	}
-	materials := make([]knowledgebase.MaterialDoc, 0, len(materialIDs))
-	for _, materialID := range materialIDs {
+	materials := make([]knowledgebase.MaterialDoc, 0, len(ids))
+	for _, materialID := range ids {
 		material := findMaterial(catalog, materialID)
 		if material == nil {
-			return draftExtractionOutcome{}, errMaterialNotFound
+			return draftPrep{}, errMaterialNotFound
 		}
 		materials = append(materials, *material)
 	}
-	usable := make([]knowledgebase.MaterialDoc, 0, len(materials))
+	prep := draftPrep{
+		projectTitle: project.Title,
+		allowed:      make(map[string]string, len(materials)),
+		existingByID: map[string]string{},
+	}
 	for _, material := range materials {
 		if strings.TrimSpace(material.SearchableText) != "" {
-			usable = append(usable, material)
+			prep.usable = append(prep.usable, material)
 		}
 	}
-	if len(usable) == 0 {
-		return draftExtractionOutcome{available: true, entries: []draftItem{}}, nil
+	for _, material := range prep.usable {
+		prep.allowed[strings.ToUpper(material.MaterialID)] = material.MaterialID
 	}
-
-	existing := make([]knowledgebase.KnowledgeEntry, 0)
 	for _, category := range catalog.Knowledge {
-		existing = append(existing, category.Entries...)
+		prep.existing = append(prep.existing, category.Entries...)
 	}
-
-	ctx, cancel := context.WithTimeout(rctx, e.timeout())
-	defer cancel()
-
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, draftSystemPrompt, draftPrompt(project.Title, usable, existing), 0, maxDraftCompletionTokens)
-	if err != nil {
-		return draftExtractionOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
-	}
-	drafts, ok := parseDraftReply(raw)
-	if !ok {
-		return draftExtractionOutcome{available: false, reason: reasonBadModelOutput}, nil
-	}
-	allowed := make(map[string]string, len(usable))
-	for _, material := range usable {
-		allowed[strings.ToUpper(material.MaterialID)] = material.MaterialID
-	}
-	fallbackSource := usable[0].MaterialID
-	for i := range drafts {
-		if canonical, ok := allowed[strings.ToUpper(strings.TrimSpace(drafts[i].Source))]; ok {
-			drafts[i].Source = canonical
-		} else {
-			drafts[i].Source = fallbackSource
-		}
-	}
-	existingByID := make(map[string]string, len(existing))
-	for _, entry := range existing {
+	for _, entry := range prep.existing {
 		id := strings.TrimSpace(entry.ID)
 		if id == "" || strings.TrimSpace(entry.Status) == knowledgebase.EntryStatusDeprecated {
 			continue
 		}
-		existingByID[strings.ToUpper(id)] = id
+		prep.existingByID[strings.ToUpper(id)] = id
+	}
+	if len(prep.usable) > 0 {
+		prep.fallbackSource = prep.usable[0].MaterialID
+	}
+	return prep, nil
+}
+
+func (p draftPrep) prompt() string {
+	if len(p.usable) == 0 {
+		return draftPrompt(p.projectTitle, nil, p.existing)
+	}
+	return draftPrompt(p.projectTitle, p.usable, p.existing)
+}
+
+func (p draftPrep) parse(raw string) ([]draftItem, bool) {
+	drafts, ok := parseDraftReply(raw)
+	if !ok {
+		return nil, false
 	}
 	for i := range drafts {
-		canonical, ok := existingByID[strings.ToUpper(strings.TrimSpace(drafts[i].ConflictWith))]
+		if canonical, ok := p.allowed[strings.ToUpper(strings.TrimSpace(drafts[i].Source))]; ok {
+			drafts[i].Source = canonical
+		} else {
+			drafts[i].Source = p.fallbackSource
+		}
+	}
+	for i := range drafts {
+		canonical, ok := p.existingByID[strings.ToUpper(strings.TrimSpace(drafts[i].ConflictWith))]
 		if !ok {
 			drafts[i].ConflictWith = ""
 			drafts[i].ConflictReason = ""
@@ -242,7 +257,7 @@ func (e Endpoint) extractDraftsForProject(rctx context.Context, request draftReq
 		}
 		drafts[i].ConflictReason = reason
 	}
-	return draftExtractionOutcome{available: true, entries: drafts}, nil
+	return drafts, true
 }
 
 func (e Endpoint) timeout() time.Duration {
@@ -259,6 +274,13 @@ func decodeDraftRequest(w http.ResponseWriter, r *http.Request) (draftRequest, b
 		return draftRequest{}, false
 	}
 	request.ProjectID = strings.TrimSpace(request.ProjectID)
+	request.AgentID = strings.TrimSpace(request.AgentID)
+	if request.AgentID != "" {
+		if _, err := util.ParseUUID(request.AgentID); err != nil {
+			writeError(w, http.StatusBadRequest, "agentId must be a UUID")
+			return draftRequest{}, false
+		}
+	}
 	if request.ProjectID == "" {
 		writeError(w, http.StatusBadRequest, "projectId is required")
 		return draftRequest{}, false

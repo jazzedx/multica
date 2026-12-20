@@ -721,4 +721,11 @@ describe("CockpitPage workbench shell", () => {
     expect(docs.className).toContain("overflow-y-auto");
     expect(docs.className).not.toContain("overflow-hidden");
   });
+
+  it("does not render a separate assistant config entry in the cockpit header", async () => {
+    renderPage();
+    await screen.findByRole("region", { name: "调研工作台" });
+    expect(screen.queryByRole("button", { name: "助手配置" })).toBeNull();
+    expect(mocks.push).not.toHaveBeenCalledWith("/acme/cockpit/assistants");
+  });
 });
