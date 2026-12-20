@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
@@ -4835,6 +4835,24 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(
       await screen.findByText(RESEARCH_COPY.materialExtractGenerating("MAT-002")),
     ).toBeTruthy();
+
+    const statusBars = document.querySelectorAll("[data-workbench-status]");
+    expect(statusBars).toHaveLength(1);
+    const statusBar = statusBars[0] as HTMLElement;
+    expect(statusBar.getAttribute("role")).toBe("status");
+    expect(statusBar.className).toContain("whitespace-nowrap");
+    expect(statusBar.className).not.toContain("flex-wrap");
+    expect(statusBar.querySelector("[data-deliver-status]")?.textContent).toContain(
+      RESEARCH_COPY.dropDone("MAT-002"),
+    );
+    expect(statusBar.querySelector("[data-extract-status]")).toBeNull();
+
+    const extractStatus = document.querySelector("[data-extract-status]");
+    expect(extractStatus?.textContent).toContain(RESEARCH_COPY.materialExtractGenerating("MAT-002"));
+    expect(
+      document.querySelector('[data-material-detail="MAT-002"]')?.contains(extractStatus ?? null),
+    ).toBe(true);
+
     await waitFor(() => expect(document.querySelector('[data-material="MAT-002"]')).toBeTruthy());
     expect(document.querySelector('[data-material="MAT-002"]')?.getAttribute("aria-pressed")).toBe("true");
 
@@ -4842,6 +4860,35 @@ describe("ResearchWorkbench delivery overlay", () => {
     expect(await screen.findByText(RESEARCH_COPY.materialExtractEmpty)).toBeTruthy();
     expect(screen.getByText(RESEARCH_COPY.dropDone("MAT-002"))).toBeTruthy();
     expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(document.querySelector("[data-deliver-status-dismiss]") as HTMLButtonElement);
+    await waitFor(() => expect(document.querySelector("[data-deliver-status]")).toBeNull());
+    expect(screen.getByText(RESEARCH_COPY.materialExtractEmpty)).toBeTruthy();
+  });
+
+  it("auto-dismisses the archive status after a few seconds", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderWorkbench();
+      await waitForCatalog();
+      pushCreatedMaterialOnCreate();
+
+      fireEvent.click(document.querySelector("[data-top-deliver]")!);
+      const form = await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle });
+      fireEvent.change(within(form).getByLabelText(RESEARCH_COPY.dropNoteLabel), { target: { value: "门店每周一补货。" } });
+      fireEvent.click(within(form).getByRole("button", { name: RESEARCH_COPY.dropSend }));
+
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(await screen.findByText(RESEARCH_COPY.dropDone("MAT-002"))).toBeTruthy();
+      expect(document.querySelector("[data-deliver-status]")).toBeTruthy();
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(5000);
+      });
+      await waitFor(() => expect(document.querySelector("[data-deliver-status]")).toBeNull());
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

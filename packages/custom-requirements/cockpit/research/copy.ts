@@ -469,6 +469,7 @@ export const RESEARCH_COPY = {
   dropQuestionRequired: "请输入随手记或添加文件。",
   dropFailed: "投递素材失败：",
   dropDone: (id: string) => `已归档 ${id}，画布已刷新。`,
+  deliverStatusDismiss: "关闭提示",
   dropDoneNeedsText: (id: string) =>
     `已归档 ${id}。该附件暂不支持自动解析，请在「素材详情」点「补录正文」保存后再提炼知识；Word / Excel / PPT 与 .md / .txt 等附件会自动读入正文。`,
   uploadFileTooLarge: (name: string) => `文件超过 100 MB 上限（${name}）`,
