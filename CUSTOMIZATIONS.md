@@ -310,8 +310,11 @@ Seams in upstream files:
 | `server/pkg/llm/client.go` | package doc consumer list adds the workbench assistant | None. Comment only. |
 | `server/pkg/llm/outbound_contract_test.go` | comment wording covers private workbench context | None. Test only. |
 | `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | LLM consumer list adds the workbench assistant and the unconfigured fallback | Low. Docs only. |
+| `server/pkg/llm/client.go` | `Config.ReasoningEffort` / `MULTICA_LLM_REASONING_EFFORT` override applied to `GenerateText` and `GenerateJSON` (also lets `GenerateJSON` replace the GPT default), plus `ReasoningEffort()` accessor | Low. Additive optional field; empty keeps every existing per-model default, and the unsupported-parameter compatibility retry still drops `reasoning_effort` |
+| `server/cmd/server/main.go`, `server/cmd/server/router.go`, `server/internal/handler/handler.go` | validate `MULTICA_LLM_REASONING_EFFORT` at boot (`parseLLMReasoningEffort`), pass it through `RouterOptions`/`Config` into `llm.New` and the startup retry-policy log | **Medium.** Startup wiring; re-apply around merges touching `main.go` LLM config or `RouterOptions` |
+| `.env.example`, `apps/docs/content/docs/environment-variables*.mdx` (7 locales) | document `MULTICA_LLM_REASONING_EFFORT` (set `low` on reasoning-only gateways whose default effort outlasts the workbench reply budget) | Low. Docs only. |
 
-No other upstream seam was added; everything else lives in
+Beyond these seams, the workbench feature lives in
 `packages/custom-requirements/collab` and `server/internal/custom/workbench`.
 
 ### Material -> knowledge draft extraction (MULT-93 follow-up, same workbench package)
@@ -1331,3 +1334,53 @@ move when the issue's project is bound to `线性研发流水线`.
 | `packages/core/issue-workflows/queries.ts`、`packages/core/issue-workflows/index.ts` | 新增导出 `workflowStartStatus(workflow)`（首列，未知/空回落 `todo`） | Low. Pure helper, additive export. |
 | `packages/views/modals/create-issue.tsx` | 状态兜底、工作流切换重置与状态字段默认隐藏判断改用 `workflowStartStatus(createWorkflow)` | Low. Only changes the fallback when a workflow rejects the current status; ordinary workflows starting at `todo` keep behavior. |
 | `packages/core/issue-workflows/queries.test.ts`、`packages/views/modals/create-issue.test.tsx` | 覆盖无 `todo` 工作流的起始状态与创建提交 | Low. Tests only. |
+
+## 统一研发流水线 v1.1 八列升级（CUST-11 续）
+
+`server/internal/custom/unifiedpipeline` 与 `packages/custom-requirements` 同步升级到提案 v1.1：
+
+- 流水线种子改为八列：`backlog → design_spec → ready → in_progress → code_review → biz_audit → ready_to_release → released`；
+  列处理者为 TechLead / Engineer / CodeReviewer / Integrator，`biz_audit` 由人工处理；额外种下 QA、UED 两个专项 Agent
+  （`pipeline.Declaration.Agents` 新增字段，`pipeline/seed.go` 一并落库）。
+- `mapping.go` 将旧 22 列（`station_*` / `gate_*` / `released` / `archive_*`）与 `stage_*` 键映射到 v1.1 键；
+  `Upgrade` 原地改写已有统一流水线工作流，回填命令 `go run ./cmd/backfill_unified_pipeline` 负责迁移已有工作区。
+- 归档标记与前端归档模型同步：`archive-model.go` 与 `pipeline/archive-model.ts` 的 gate 表改为
+  `{biz_audit, 业务审核}`、`{released, 统一上线}`。
+- 前端模型同步到 v1.1 键：`collab/workflow.ts`、`cockpit/workbench-model.ts`、`cockpit/five-stage.ts`、
+  `lifecycle.ts`、`cockpit/dev/model.ts` 及对应测试；旧键分支保留用于历史 Issue 展示。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/pipeline/{declaration,seed}.go` | `Declaration.Agents` 增加工作区级专项 Agent 落库 | Low. Own custom package; additive declaration field. |
+| `server/internal/custom/unifiedpipeline/{seed,mapping,archive-model}.go` | v1.1 八列种子、旧键映射、归档门禁表 | Low. Own custom package; `Upgrade` 幂等改写已有工作流。 |
+| `packages/custom-requirements/{collab/workflow,cockpit/workbench-model,cockpit/five-stage,lifecycle,pipeline/archive-model,cockpit/dev/model}.ts` | v1.1 状态键识别、阶段映射、生命周期与归档模型，附单测更新 | Low. Own custom package; 旧键回退逻辑保留。 |
+
+## server/internal/custom/flowpilot + packages/custom-requirements/flowpilot (CUST-18, v1.1 流水线护栏)
+
+v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowpilot`：
+
+- Milestone 批次判定（`EvaluateBatch` / `loadMilestoneBatch`）：按 `milestone:<name>` 标签汇总同批次 Issue，
+  返回 `waiting` / `ready` / `released` 与未就绪列表。
+- Code Review → In Progress 退回计数与熔断（`TransitionsFromActivities` / `CountReturns` / `EvaluateTransition`）：
+  从 `activity_log` 的 `status_changed` 统计退回次数，第 3 次退回挂 `need-human-help`；
+  `server/cmd/server/flowpilot_listeners.go` 在 `issue:updated` 状态变更后触发 `HandleStatusChange`，
+  已挂标签或非 v1.1 工作流不再处理，挂载后广播 `issue:labels_changed`。
+- 业务验收包解析（`ParseAcceptancePack`）：从最新评论模板解析关联需求、测试分支、预览地址、变更摘要、验证证据与操作指引。
+- 唤醒规则维护（`DesiredWakeups` / `PlanWakeups`）：期望 QA 规则（`status = code_review`）、UED 规则
+  （`needs-ui` 标签）、Integrator 规则（`biz-approved` 标签）；`POST sync` 通过 `service.IssueWakeupService`
+  只补建缺失的 continuous 规则，并在熔断触发时补挂 `need-human-help` 标签。
+- HTTP 薄适配：`GET /api/flowpilot/issues/{id}`（快照）、`POST /api/flowpilot/issues/{id}/sync`（补齐护栏），
+  鉴权仅要求登录成员并由 handler 自行校验工作区成员与项目可见性。
+- 前端 `packages/custom-requirements/flowpilot`：`FlowpilotPanel` 展示标签标记、熔断状态、验收包、Milestone 批次与
+  唤醒规则状态，并提供「补齐护栏」按钮；仅在 v1.1 工作流下渲染，挂载在 Issue 详情页。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `server/internal/custom/flowpilot/{model,store,endpoint}.go` | 新增定制包：护栏纯模型、查询加载、同步决策与 HTTP endpoint | Low. Own custom package; imports only `pkg/db`、`internal/util`。 |
+| `server/internal/handler/flowpilot.go` | 新建薄适配器：成员/项目校验、调用 custom endpoint、桥接 `IssueWakeupService` 与标签变更广播 | Low. Own file, mirrors `requirement_flow.go`. |
+| `server/cmd/server/flowpilot_listeners.go` | 新建事件监听：状态变更后调用 `h.ApplyFlowpilotStatusChange` | Low. Own file; registered after activity listeners so the current transition is recorded first. |
+| `server/cmd/server/router.go` | 认证组新增两行路由（`RequireHumanActor`，成员校验在 handler 内） | Low. Registry shape. |
+| `server/cmd/server/main.go` | `registerFlowpilotListeners(bus, h)` 一行注册调用 | **Medium.** Inside startup wiring after router creation; re-apply on merges touching listener registration. |
+| `packages/custom-requirements/flowpilot/*` | 新增前端护栏面板、模型、文案与测试 | Low. Own custom package. |
+| `packages/custom-requirements/package.json` | 导出 `./flowpilot` | Low. Registry line. |
+| `apps/web/app/[workspaceSlug]/(dashboard)/issues/[id]/page.tsx` | 挂载 `<FlowpilotPanel issueId={id} />` | Low. Thin mount point; panel renders nothing outside v1.1. |
