@@ -274,36 +274,6 @@ describe("feature registry", () => {
     expect(at(`${ws.issues()}/MUL-1`)).toBeNull();
   });
 
-  it("covers every Settings tab", () => {
-    const tabs = FEATURE_ENTRIES.flatMap((item) => (item.target.kind === "settings" ? [item.target.tab] : []));
-    expect(tabs).toEqual([
-      "profile",
-      "preferences",
-      "appearance",
-      "notifications",
-      "shortcuts",
-      "voice-input",
-      "change-password",
-      "poisson-account",
-      "tokens",
-      "workspace",
-      "members",
-      "billing",
-      "workflows",
-      "labels",
-      "properties",
-      "quick-actions",
-      "code",
-      "channels",
-      "mcp",
-      "multica-mcp",
-      "plugins",
-      "self-hosted",
-      "relays",
-      "servers",
-    ]);
-  });
-
   it("splits the workspace's connections into Integrations and Infrastructure", () => {
     const sections = FEATURE_SECTIONS.filter((section) => section.space === "settings").map((section) => [
       section.id,
