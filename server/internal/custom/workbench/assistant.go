@@ -31,28 +31,16 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/custom/requirementmgmt"
 	"github.com/multica-ai/multica/server/internal/util"
-	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// assistantModel is fixed server-side: the empty string means the deployment's
-// configured assist model, which llm.Client resolves on its own. A request
-// cannot name a model, a system prompt, a temperature or a token budget.
-const assistantModel = ""
-
-// maxCompletionTokens bounds one reply. The answer is a short JSON object, not
-// an essay, and the caller's own timeout bounds the wait.
-const maxCompletionTokens int64 = 2000
-
-// defaultReplyTimeout bounds one reply end to end. Reasoning-capable models
-// (e.g. glm-5.3-flash) can take 30–100s for a workbench answer or extraction,
-// so the budget leaves room for them. The Web entry's rewrite proxy timeout
-// (apps/web/next.config.ts experimental.proxyTimeout) and the client request
-// timeouts in the research workbench must stay above this value so a slow
-// model gets a structured timeout reply instead of a bare 500 or an abort.
-const defaultReplyTimeout = 100 * time.Second
+// defaultReplyTimeout bounds one assistant agent run end to end. Workspace
+// agent runs routinely take minutes, so the polling side applies this deadline
+// and cancels a run that outlives it. The client request timeout must stay
+// above it so the poller receives the structured timeout reply first.
+const defaultReplyTimeout = 5 * time.Minute
 
 // maxMessageRunes caps the question a caller may ask. The endpoint is a
 // workbench assistant, not a document ingestion path.
@@ -70,10 +58,32 @@ const markerCommentLimit = 500
 // Reasons the page shows when the assistant cannot answer. They are product
 // copy, not diagnostics: the page falls back to the comment thread and says why.
 const (
-	reasonModelUnconfigured = "服务端未配置模型，助手不可用"
-	reasonModelTimeout      = "模型响应超时"
-	reasonUpstreamFailed    = "助手暂时不可用"
-	reasonBadModelOutput    = "助手返回的内容无法解析"
+	ReasonAssistantUnconfigured    = "助手智能体未配置，助手不可用"
+	ReasonAssistantMissing         = "助手智能体不存在或已删除"
+	ReasonAssistantDisabled        = "助手智能体未启用或已停用"
+	ReasonAssistantNotInvokable    = "当前成员无权调用助手智能体"
+	ReasonAssistantRuntimeDown     = "助手智能体运行时离线"
+	ReasonAssistantRuntimeOutdated = "助手智能体运行时版本过旧，不支持工作台助手，请升级 Multica CLI 后重试"
+	ReasonModelTimeout             = "助手智能体响应超时"
+	ReasonAgentCancelled           = "助手调用已取消"
+	ReasonUpstreamFailed           = "助手暂时不可用"
+	ReasonBadModelOutput           = "助手返回的内容无法解析"
+
+	reasonAssistantUnconfigured    = ReasonAssistantUnconfigured
+	reasonAssistantMissing         = ReasonAssistantMissing
+	reasonAssistantDisabled        = ReasonAssistantDisabled
+	reasonAssistantNotInvokable    = ReasonAssistantNotInvokable
+	reasonAssistantRuntimeDown     = ReasonAssistantRuntimeDown
+	reasonAssistantRuntimeOutdated = ReasonAssistantRuntimeOutdated
+	reasonModelTimeout             = ReasonModelTimeout
+	reasonAgentCancelled           = ReasonAgentCancelled
+	reasonUpstreamFailed           = ReasonUpstreamFailed
+	reasonBadModelOutput           = ReasonBadModelOutput
+
+	reasonModelUnconfigured     = "服务端未配置模型，助手不可用"
+	reasonAttachmentUnsupported = "当前模型渠道不支持直接解析该附件，请补录正文后重试"
+	reasonAttachmentTooLarge    = "附件超出直接解析上限（单份不超过 10 MB、PDF 不超过 100 页或附件过多），请拆分或补录正文后重试"
+	reasonAttachmentUnreadable  = "素材附件无法读取或解析失败，请重新上传或补录正文后重试"
 )
 
 // HandlerRef names a handler a workflow column or squad roster points at:
@@ -91,13 +101,21 @@ type Actor struct {
 	WorkspaceID pgtype.UUID
 }
 
-// Endpoint answers workbench questions. Store and Model are injected so the
-// upstream handler can build one from its own query handle and LLM client
-// without this package importing the packages it is called from.
+// Endpoint answers workbench questions. Store and Runner are injected so the
+// upstream handler can build one from its own query handle and agent task
+// channel without this package importing the packages it is called from.
 type Endpoint struct {
 	Store Store
+	// Runner submits, polls and cancels the workspace assistant agent's runs.
+	// Nil leaves the assistant unavailable rather than panicking.
+	Runner AgentRunner
+	// Model optionally serves the attachment fallback for materials without
+	// locally extracted text; nil keeps those materials unavailable.
 	Model Model
-	// Timeout bounds one reply; zero uses defaultReplyTimeout.
+	// Attachments reads original attachment bytes for materials that have no
+	// locally extracted searchable text. Nil keeps the text-only path.
+	Attachments AttachmentLoader
+	// Timeout bounds one assistant run; zero uses defaultReplyTimeout.
 	Timeout time.Duration
 	// ProjectGuard optionally checks the project's visibility for
 	// project-scoped questions; nil skips the check.
@@ -109,13 +127,19 @@ type Endpoint struct {
 // has selected, and the question. Intent selects the project-only gap
 // questions mode; it does not allow a caller to supply a prompt or model.
 type Request struct {
-	IssueID     string          `json:"issueId"`
-	ProjectID   string          `json:"projectId"`
-	StageID     string          `json:"stageId"`
-	Message     string          `json:"message"`
-	Intent      string          `json:"intent"`
-	MaterialIDs []string        `json:"materialIds"`
-	Context     *RequestContext `json:"context"`
+	IssueID       string          `json:"issueId"`
+	ProjectID     string          `json:"projectId"`
+	StageID       string          `json:"stageId"`
+	Message       string          `json:"message"`
+	Intent        string          `json:"intent"`
+	DraftKind     string          `json:"draftKind"`
+	RequirementID string          `json:"requirementId"`
+	MaterialIDs   []string        `json:"materialIds"`
+	Context       *RequestContext `json:"context"`
+	// AgentID is the optional chat-picker selection. The server validates it
+	// against the workspace and member before using it; prompt/model stay
+	// server-owned and are never accepted from the caller.
+	AgentID string `json:"agentId"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
@@ -135,12 +159,18 @@ type ProjectGuard func(w http.ResponseWriter, r *http.Request, workspaceID strin
 // available one always carries its reply. The optional analysis draft fields
 // are only present for requirement-analysis replies.
 type availableReply struct {
-	Available            bool                  `json:"available"`
-	Reply                string                `json:"reply"`
-	ScopeDraft           []string              `json:"scopeDraft,omitempty"`
-	ExclusionDraft       []string              `json:"exclusionDraft,omitempty"`
-	OQSuggestions        []oqSuggestion        `json:"oqSuggestions,omitempty"`
-	KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions,omitempty"`
+	Available            bool                                 `json:"available"`
+	Reply                string                               `json:"reply"`
+	ScopeDraft           []string                             `json:"scopeDraft,omitempty"`
+	ExclusionDraft       []string                             `json:"exclusionDraft,omitempty"`
+	OQSuggestions        []oqSuggestion                       `json:"oqSuggestions,omitempty"`
+	KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions,omitempty"`
+	SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions,omitempty"`
+	SplitProblems        []string                             `json:"splitProblems,omitempty"`
+	// Citations and MaterialUsage are only present for requirement-analysis
+	// replies: which materials were cited and which stayed unused.
+	Citations     []projectCitation `json:"citations,omitempty"`
+	MaterialUsage *materialUsage    `json:"materialUsage,omitempty"`
 }
 
 type knowledgeSuggestion struct {
@@ -156,6 +186,7 @@ type knowledgeSuggestion struct {
 }
 
 const maxKnowledgeSuggestions = 10
+const maxSplitSuggestions = 12
 
 type oqSuggestion struct {
 	ID       string `json:"id"`
@@ -173,7 +204,7 @@ type unavailableReply struct {
 }
 
 func retryableReason(reason string) bool {
-	return reason == reasonModelTimeout || reason == reasonUpstreamFailed
+	return reason == reasonModelTimeout || reason == reasonUpstreamFailed || reason == reasonAssistantRuntimeDown
 }
 
 func unavailableReplyFor(reason string) unavailableReply {
@@ -183,7 +214,7 @@ func unavailableReplyFor(reason string) unavailableReply {
 	}
 }
 
-// modelFailureReason maps a model call error to the product reason. A context
+// modelFailureReason maps a submission error to the product reason. A context
 // deadline means this endpoint's own budget ran out; anything else is an
 // upstream failure. Both stay HTTP 200 so the Web proxy never turns them into
 // a bare 500.
@@ -194,32 +225,31 @@ func modelFailureReason(err error, ctx context.Context) string {
 	return reasonUpstreamFailed
 }
 
-// Reply answers one workbench question.
+// Reply submits one workbench question to the workspace assistant agent.
 //
 // Order matters: identity and membership are settled before anything is read,
-// and an unconfigured model short-circuits before the context is loaded, so a
-// self-hosted deployment without MULTICA_LLM_* spends nothing on the request.
+// and an unavailable bound agent short-circuits before the context is loaded,
+// so a deployment whose assistant agent is missing or offline spends nothing
+// on the request. The response carries the existing available/unavailable
+// shape; a queued agent run answers with `pending: true` and a requestId the
+// client polls.
 func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	request, ok := decodeRequest(w, r)
 	if !ok {
 		return
 	}
 
-	if _, err := e.Store.GetMemberByUserAndWorkspace(r.Context(), db.GetMemberByUserAndWorkspaceParams{
-		UserID:      actor.UserID,
-		WorkspaceID: actor.WorkspaceID,
-	}); err != nil {
-		if !errors.Is(err, pgx.ErrNoRows) {
-			slog.Warn("workbench assistant membership lookup failed", "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to verify workspace membership")
-			return
-		}
-		writeError(w, http.StatusForbidden, "not a member of this workspace")
+	if _, ok := e.verifyMember(w, r, actor); !ok {
 		return
 	}
 
-	if e.Model == nil || !e.Model.Enabled() {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonModelUnconfigured))
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request), request.AgentID)
+	if unavailable != nil {
+		if unavailable.Reason == ReasonAssistantRuntimeOutdated {
+			e.replyOutdatedAssistant(w, r, request, actor)
+			return
+		}
+		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
 	}
 
@@ -227,174 +257,45 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 	defer cancel()
 	r = r.WithContext(ctx)
 
-	if request.Intent == IntentGapQuestions {
-		e.answerGapQuestions(w, r, request, actor)
+	if request.Intent == IntentSpecDraft {
+		e.replySpecDraft(w, r, request, actor, agents)
 		return
 	}
-	if request.Intent == IntentExtractDrafts {
-		e.replyExtractDraftsIntent(w, r, request, actor)
+	switch request.Intent {
+	case IntentGapQuestions:
+		e.submitGapQuestions(w, r, request, actor, agents, ModeGapExplicit)
 		return
-	}
-	if request.Intent == IntentAuto {
-		e.replyAutoIntent(w, r, request, actor)
+	case IntentExtractDrafts:
+		e.submitExtractDraftsIntent(w, r, request, actor, agents)
+		return
+	case IntentAuto:
+		e.submitAutoIntent(w, r, request, actor, agents)
 		return
 	}
 	if !request.issue.Valid {
-		e.replyProject(w, r, request, actor)
+		e.submitProjectQuestion(w, r, request, actor, agents)
 		return
 	}
-
-	facts, err := loadFacts(r.Context(), e.Store, actor.WorkspaceID, request.issue, request.StageID)
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			writeError(w, http.StatusNotFound, "issue not found")
-			return
-		}
-		slog.Warn("workbench assistant context failed", "issue_id", request.IssueID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
-		return
-	}
-	if e.ProjectGuard != nil && facts.projectID.Valid {
-		if !e.ProjectGuard(w, r, util.UUIDToString(actor.WorkspaceID), facts.projectID) {
-			return
-		}
-	}
-	if request.project.Valid && facts.projectID.Valid && request.project != facts.projectID {
-		writeError(w, http.StatusNotFound, "issue not found")
-		return
-	}
-
-	isAnalysis := request.StageID == analysisStageID
-	promptText := facts.prompt(request.Message)
-	system := systemPrompt
-	if isAnalysis {
-		analysis, err := loadAnalysisFacts(r.Context(), e.Store, actor.WorkspaceID, facts, facts.commentContents)
-		if err != nil {
-			slog.Warn("workbench assistant analysis context failed", "issue_id", request.IssueID, "error", err)
-			writeError(w, http.StatusInternalServerError, "failed to read the workbench context")
-			return
-		}
-		promptText = analysis.prompt(request.Message)
-		system = analysisSystemPrompt
-	}
-
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, system, promptText, 0, maxCompletionTokens)
-	if err != nil {
-		slog.Warn("workbench assistant model call failed", "issue_id", request.IssueID, "error", err)
-		writeJSON(w, http.StatusOK, unavailableReplyFor(modelFailureReason(err, ctx)))
-		return
-	}
-
-	reply, ok := parseModelReply(raw)
-	if !ok {
-		slog.Warn("workbench assistant model output was unusable", "issue_id", request.IssueID)
-		writeJSON(w, http.StatusOK, unavailableReplyFor(reasonBadModelOutput))
-		return
-	}
-	answer := availableReply{Available: true, Reply: reply}
-	if isAnalysis {
-		extras := parseAnalysisExtras(raw)
-		answer.ScopeDraft = extras.ScopeDraft
-		answer.ExclusionDraft = extras.ExclusionDraft
-		answer.OQSuggestions = extras.OQSuggestions
-		answer.KnowledgeSuggestions = extras.KnowledgeSuggestions
-	}
-	writeJSON(w, http.StatusOK, answer)
+	e.submitIssueQuestion(w, r, request, actor, agents)
 }
 
-// replyProject answers a question scoped to a project's knowledge base: the
-// project's parsed materials and six-category knowledge entries are the only
-// facts the model sees.
-func (e Endpoint) replyProject(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	workspaceID := util.UUIDToString(actor.WorkspaceID)
-	if e.ProjectGuard != nil && !e.ProjectGuard(w, r, workspaceID, request.project) {
-		return
-	}
-	e.writeProjectQuestionReply(w, r, request, actor)
-}
-
-type projectAnswerOutcome struct {
-	available bool
-	reason    string
-	answer    projectAvailableReply
-}
-
-func (e Endpoint) writeProjectQuestionReply(w http.ResponseWriter, r *http.Request, request Request, actor Actor) {
-	outcome, err := e.answerProjectQuestion(r.Context(), request, actor)
-	if err != nil {
-		writeProjectLookupError(w, err, "failed to read the workbench context")
-		return
-	}
-	if !outcome.available {
-		writeJSON(w, http.StatusOK, unavailableReplyFor(outcome.reason))
-		return
-	}
-	writeJSON(w, http.StatusOK, outcome.answer)
-}
-
-// answerProjectQuestion runs one project-scoped answer with optional material
-// scope filtering. It assumes membership and visibility were already checked.
-func (e Endpoint) answerProjectQuestion(rctx context.Context, request Request, actor Actor) (projectAnswerOutcome, error) {
-	project, err := e.Store.GetProjectInWorkspace(rctx, db.GetProjectInWorkspaceParams{
-		ID:          request.project,
-		WorkspaceID: actor.WorkspaceID,
-	})
-	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return projectAnswerOutcome{}, errProjectNotFound
-		}
-		slog.Warn("workbench assistant project lookup failed", "project_id", request.ProjectID, "error", err)
-		return projectAnswerOutcome{}, err
-	}
-
-	facts, err := loadProjectFacts(rctx, e.Store, actor.WorkspaceID, request.project, project.Title, request.StageID, request.materialIDs)
-	if err != nil {
-		if errors.Is(err, errMaterialNotFound) {
-			return projectAnswerOutcome{}, errMaterialNotFound
-		}
-		slog.Warn("workbench assistant project context failed", "project_id", request.ProjectID, "error", err)
-		return projectAnswerOutcome{}, err
-	}
-
-	timeout := e.Timeout
-	if timeout <= 0 {
-		timeout = defaultReplyTimeout
-	}
-	ctx, cancel := context.WithTimeout(rctx, timeout)
-	defer cancel()
-
-	raw, err := e.Model.GenerateJSON(ctx, assistantModel, projectSystemPromptForStage(request.StageID), facts.prompt(request.Message), 0, maxCompletionTokens)
-	if err != nil {
-		slog.Warn("workbench assistant model call failed", "project_id", request.ProjectID, "error", err)
-		return projectAnswerOutcome{available: false, reason: modelFailureReason(err, ctx)}, nil
-	}
-
-	parsed, ok := parseProjectReply(raw, facts)
-	if !ok {
-		slog.Warn("workbench assistant model output was unusable", "project_id", request.ProjectID)
-		return projectAnswerOutcome{available: false, reason: reasonBadModelOutput}, nil
-	}
-	return projectAnswerOutcome{
-		available: true,
-		answer: projectAvailableReply{
-			Available:          true,
-			Reply:              parsed.Reply,
-			Grounded:           parsed.Grounded,
-			Citations:          parsed.Citations,
-			SuggestedQuestions: parsed.SuggestedQuestions,
-		},
-	}, nil
-}
-
-// parseAnalysisExtras reads the optional G2 draft fields from an analysis
-// model reply. Missing or malformed extras are ignored; the reply itself
-// still stands.
-func parseAnalysisExtras(raw string) availableReply {
+// parseAnalysisExtras reads the optional G2 draft fields, validated citations
+// and material usage from an analysis model reply. Missing or malformed extras
+// are ignored; the reply itself still stands.
+func parseAnalysisExtras(
+	raw string,
+	facts analysisFacts,
+	question string,
+	truncation promptTruncation,
+) availableReply {
 	var parsed struct {
-		ScopeDraft           []string              `json:"scopeDraft"`
-		ExclusionDraft       []string              `json:"exclusionDraft"`
-		OQSuggestions        []oqSuggestion        `json:"oqSuggestions"`
-		KnowledgeSuggestions []knowledgeSuggestion `json:"knowledgeSuggestions"`
+		Reply                string                               `json:"reply"`
+		ScopeDraft           []string                             `json:"scopeDraft"`
+		ExclusionDraft       []string                             `json:"exclusionDraft"`
+		OQSuggestions        []oqSuggestion                       `json:"oqSuggestions"`
+		KnowledgeSuggestions []knowledgeSuggestion                `json:"knowledgeSuggestions"`
+		SplitSuggestions     []requirementmgmt.SplitChildProposal `json:"splitSuggestions"`
+		Citations            json.RawMessage                      `json:"citations"`
 	}
 	if err := json.Unmarshal([]byte(raw), &parsed); err != nil {
 		return availableReply{}
@@ -450,6 +351,45 @@ func parseAnalysisExtras(raw string) availableReply {
 			ConflictReason:      strings.TrimSpace(suggestion.ConflictReason),
 		})
 	}
+	for _, suggestion := range parsed.SplitSuggestions {
+		if len(extras.SplitSuggestions) >= maxSplitSuggestions {
+			break
+		}
+		extras.SplitSuggestions = append(extras.SplitSuggestions, suggestion)
+	}
+
+	catalog := facts.citationCatalog()
+	var citationItems []json.RawMessage
+	if len(parsed.Citations) > 0 {
+		_ = json.Unmarshal(parsed.Citations, &citationItems)
+	}
+	citations := parseCitations(citationItems, catalog)
+	texts := []string{parsed.Reply}
+	texts = append(texts, extras.ScopeDraft...)
+	texts = append(texts, extras.ExclusionDraft...)
+	for _, suggestion := range extras.KnowledgeSuggestions {
+		texts = append(texts, suggestion.Title, suggestion.Content, suggestion.Source)
+	}
+	availableItems := facts.materialContextItems(question)
+	usedIDs := materialCitationIDs(citations)
+	usedIDs = append(usedIDs, materialIDsReferencedInText(texts, availableItems)...)
+	seenCitations := make(map[string]bool, len(citations))
+	for _, citation := range citations {
+		seenCitations[strings.ToUpper(citation.ID)] = true
+	}
+	for _, id := range normalizeMaterialUsageIDs(usedIDs, availableItems) {
+		key := strings.ToUpper(id)
+		if seenCitations[key] || len(citations) >= maxProjectCitations {
+			continue
+		}
+		if canonical, ok := catalog.index[key]; ok {
+			citations = append(citations, canonical)
+			seenCitations[key] = true
+		}
+	}
+	usage := buildMaterialUsage(availableItems, usedIDs, truncation.truncated, truncation.notes)
+	extras.Citations = citations
+	extras.MaterialUsage = &usage
 	return extras
 }
 
@@ -482,13 +422,23 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.StageID = strings.TrimSpace(request.StageID)
 	request.Message = strings.TrimSpace(request.Message)
 	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
+	request.AgentID = strings.TrimSpace(request.AgentID)
+	if request.AgentID != "" {
+		if _, err := util.ParseUUID(request.AgentID); err != nil {
+			writeError(w, http.StatusBadRequest, "agentId must be a UUID")
+			return Request{}, false
+		}
+	}
 	switch request.Intent {
 	case "", "question":
 		request.Intent = IntentQuestion
-	case IntentGapQuestions, IntentExtractDrafts, IntentAuto:
+	case IntentGapQuestions, IntentExtractDrafts, IntentAuto, IntentSpecDraft:
 	default:
 		writeError(w, http.StatusBadRequest, "unknown intent")
 		return Request{}, false
+	}
+	if request.Intent == IntentSpecDraft {
+		return decodeSpecRequest(w, request)
 	}
 	if request.Context != nil {
 		request.Context.Scope = strings.TrimSpace(request.Context.Scope)
@@ -545,7 +495,14 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 			writeError(w, http.StatusBadRequest, "materialIds must not be empty")
 			return Request{}, false
 		}
-		return normalizeRequestContext(w, request)
+		return normalizeRequestContextLimit(w, request, maxQuestionMaterials)
+	}
+	if request.MaterialIDs != nil && len(request.MaterialIDs) == 0 {
+		writeError(w, http.StatusBadRequest, "materialIds must not be empty")
+		return Request{}, false
+	}
+	if request.issue.Valid {
+		return normalizeRequestContextLimit(w, request, maxQuestionMaterials)
 	}
 	return request, true
 }
@@ -580,6 +537,7 @@ func decodeGapRequest(w http.ResponseWriter, request Request) (Request, bool) {
 
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		slog.Warn("workbench assistant response write failed", "error", err)

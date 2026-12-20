@@ -8,10 +8,12 @@ import {
   mikaSessionTitle,
   mikaUnavailableReason,
   readStoredValue,
+  summarizeAutoPrompt,
   toMikaChatItem,
   writeStoredValue,
   type CollabStorage,
 } from "./mika-chat";
+import { buildAnalysisRequest } from "./mika-analysis";
 
 function message(patch: Partial<ChatMessage> & { role: "user" | "assistant"; content: string }): ChatMessage {
   return {
@@ -93,6 +95,35 @@ describe("mika-chat helpers", () => {
     expect(assistant?.text).not.toContain("analysis-package");
     expect(assistant?.text).not.toContain("scope");
     expect(assistant?.at).toBe("05:21");
+  });
+
+  it("自动生成的超长分析请求折叠为标题与摘要，普通消息不折叠", () => {
+    const prompt = buildAnalysisRequest({
+      identifier: "MULT-167",
+      title: "文档工作台太抽象",
+      description: "文档工作台不易用，太抽象\n第二行细节\n## 来源追溯\n- 来源：内部",
+      stages: [{ title: "需求分析/拆分" }, { title: "人工审核" }],
+    });
+    const summary = summarizeAutoPrompt(prompt);
+    expect(summary).not.toBeNull();
+    expect(summary?.title).toContain("MULT-167");
+    expect(summary?.title).toContain("文档工作台太抽象");
+    expect(summary?.summary).toContain("需求正文：");
+    expect(summary?.summary).toContain("文档工作台不易用，太抽象");
+    expect(summary?.summary).not.toContain("## 需求正文");
+    expect(summary?.summary).not.toContain("来源追溯");
+    expect(summary?.fullText).toBe(prompt);
+
+    const item = toMikaChatItem(message({ id: "u2", role: "user", content: prompt }));
+    expect(item?.role).toBe("user");
+    expect(item?.autoPrompt?.title).toBe(summary?.title);
+    expect(item?.autoPrompt?.fullText).toBe(prompt);
+
+    const plain = toMikaChatItem(message({ id: "u3", role: "user", content: "补充：价格策略待确认" }));
+    expect(plain).toEqual({ id: "u3", role: "user", text: "补充：价格策略待确认", at: "05:21" });
+    expect(plain?.autoPrompt).toBeUndefined();
+    expect(summarizeAutoPrompt("请分析需求 MULT-167「文档工作台太抽象」")).toBeNull();
+    expect(summarizeAutoPrompt("普通消息\n## 需求正文\n正文")).toBeNull();
   });
 
   it("隐藏开场/唤醒等非对话消息，空助手占位保留服务端明确的无回复", () => {

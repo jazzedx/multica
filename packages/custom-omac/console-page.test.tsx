@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import type { OmacBridge } from "./bridge-client";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import type { BridgeSocketStatus, OmacBridge } from "./bridge-client";
 import {
   applyLocalBlueprintFeedback,
   createDraftBlueprint,
@@ -11,6 +11,7 @@ import {
   type WishPlanRequest,
   type WishPlanResult,
 } from "./model";
+import { OMAC_COPY } from "./copy";
 import { OmacConsolePage } from "./console-page";
 
 function localPlan(request: WishPlanRequest): WishPlanResult {
@@ -212,5 +213,28 @@ describe("OmacConsolePage", () => {
     expect(screen.getAllByText("Bridge 已断开").length).toBeGreaterThan(0);
     expect(screen.getByRole("button", { name: "生成任务蓝图" })).toBeTruthy();
     expect(bridge.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("shows a weak reconnecting notice and disables server actions while keeping the draft editable", async () => {
+    let pushStatus: ((status: BridgeSocketStatus) => void) | undefined;
+    const bridge = makeBridge({
+      subscribe: vi.fn((_onState, _onError, onStatus) => {
+        pushStatus = onStatus;
+        return vi.fn();
+      }) as unknown as OmacBridge["subscribe"],
+    });
+    render(<OmacConsolePage bridge={bridge} />);
+    await waitFor(() => expect(bridge.getState).toHaveBeenCalled());
+
+    act(() => {
+      pushStatus?.({ phase: "reconnecting", attempt: 1, retryInMs: 1000, error: new Error("socket closed") });
+    });
+
+    expect(screen.getByText(OMAC_COPY.reconnectingNotice)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getAllByText(OMAC_COPY.reconnecting).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("需求描述")).toHaveProperty("disabled", false);
+    expect(screen.getByRole("button", { name: "生成任务蓝图" })).toHaveProperty("disabled", true);
+    expect(screen.getAllByText(OMAC_COPY.waitingReconnect).length).toBeGreaterThan(0);
   });
 });

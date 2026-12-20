@@ -39,6 +39,8 @@ export interface OmacWorkspaceProps {
   /** Requirement issue/PRD context passed through to Wish Studio planning. */
   requirementContext?: OmacRequirementContext | null;
   linkedRequirement?: OmacLinkedRequirement | null;
+  /** False while the bridge is reconnecting; local editing stays enabled. */
+  serverAvailable?: boolean;
 }
 
 function upsertContract(state: BridgeState, contract: ContractRecord): BridgeState {
@@ -63,6 +65,7 @@ export function OmacWorkspace({
   projectId,
   requirementContext = null,
   linkedRequirement = null,
+  serverAvailable = true,
 }: OmacWorkspaceProps) {
   const [view, setView] = useState<OmacWorkspaceView>("studio");
   const [selectedTask, setSelectedTask] = useState<{ contractId: string; taskId: string } | null>(null);
@@ -135,6 +138,7 @@ export function OmacWorkspace({
               initialParentIssueId={initialParentIssueId}
               projectId={projectId}
               requirementContext={requirementContext}
+              serverAvailable={serverAvailable}
             />
           </div>
         ) : (
@@ -156,6 +160,7 @@ export function OmacWorkspace({
                   state.contracts.length > 1 ? rounds.get(selected.contract.id) : undefined,
                 )}
                 changeState={requirementChanges[selected.contract.id] ?? null}
+                serverAvailable={serverAvailable}
                 onState={onState}
                 onContractUpdated={(contract) => onState(upsertContract(state, contract))}
                 onClose={() => setSelectedTask(null)}

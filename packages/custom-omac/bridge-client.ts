@@ -26,10 +26,115 @@ export const OMAC_HTTP_TIMEOUT_MS = 8_000;
 export const OMAC_PLAN_TIMEOUT_MS = 120_000;
 export const OMAC_BRIDGE_TOKEN_HEADER = "x-omac-bridge-token";
 
-const socketMessageSchema = z.object({
-  type: z.literal("state"),
-  state: bridgeStateSchema,
-});
+export const OMAC_RECONNECT_BASE_MS = 1_000;
+export const OMAC_RECONNECT_MAX_MS = 10_000;
+export const OMAC_HEARTBEAT_INTERVAL_MS = 20_000;
+export const OMAC_HEARTBEAT_TIMEOUT_MS = 10_000;
+
+export type OmacBridgeErrorKind =
+  | "unreachable"
+  | "timeout"
+  | "unauthorized"
+  | "forbidden"
+  | "server"
+  | "invalid-response"
+  | "request";
+
+export interface OmacBridgeErrorInfo {
+  kind: OmacBridgeErrorKind;
+  phase: "http" | "websocket";
+  target: string;
+  status?: number;
+  detail?: string;
+}
+
+function fallbackUrlHint(target: string): string | undefined {
+  if (target !== DEFAULT_OMAC_BRIDGE_URL) return undefined;
+  const env = typeof process === "undefined" ? undefined : process.env.NODE_ENV;
+  if (typeof window !== "undefined") {
+    try {
+      const host = new URL(window.location.origin).hostname;
+      const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
+      if (!loopback) return OMAC_COPY.fallbackUrlHint;
+      return undefined;
+    } catch {
+      // Fall through to the production check below.
+    }
+  }
+  return env === "production" ? OMAC_COPY.fallbackUrlHint : undefined;
+}
+
+function bridgeErrorMessage(info: OmacBridgeErrorInfo): string {
+  const target = info.target;
+  switch (info.kind) {
+    case "unreachable": {
+      if (info.phase === "websocket") {
+        return `${OMAC_COPY.websocketFailed}${OMAC_COPY.phaseSuffix("WS", target)}`;
+      }
+      const hint = fallbackUrlHint(target);
+      return `${OMAC_COPY.connectionFailed}${OMAC_COPY.phaseSuffix("HTTP", target)}${info.detail ? `：${info.detail}` : ""}${hint ? ` ${hint}` : ""}`;
+    }
+    case "timeout": {
+      const hint = fallbackUrlHint(target);
+      return `${info.detail ?? OMAC_COPY.requestTimeout}${OMAC_COPY.phaseSuffix("HTTP", target)}${hint ? ` ${hint}` : ""}`;
+    }
+    case "unauthorized":
+      return `${OMAC_COPY.unauthorized}${OMAC_COPY.phaseSuffix("HTTP", target)}`;
+    case "forbidden":
+      return `${OMAC_COPY.forbidden}${OMAC_COPY.phaseSuffix("HTTP", target)}`;
+    case "server":
+      return `${OMAC_COPY.serverFailed(info.status ?? 500)}${OMAC_COPY.phaseSuffix("HTTP", target)}${info.detail ? `：${info.detail}` : ""}`;
+    case "invalid-response":
+      return info.detail ?? OMAC_COPY.invalidResponse;
+    case "request":
+      return info.detail ?? OMAC_COPY.requestFailed(info.status ?? 400);
+  }
+}
+
+export class OmacBridgeError extends Error {
+  readonly kind: OmacBridgeErrorKind;
+  readonly phase: "http" | "websocket";
+  readonly target: string;
+  readonly status?: number;
+
+  constructor(info: OmacBridgeErrorInfo) {
+    super(bridgeErrorMessage(info));
+    this.name = "OmacBridgeError";
+    this.kind = info.kind;
+    this.phase = info.phase;
+    this.target = info.target;
+    this.status = info.status;
+  }
+}
+
+export type BridgeSocketPhase = "connecting" | "open" | "reconnecting";
+
+export interface BridgeSocketStatus {
+  phase: BridgeSocketPhase;
+  /** Consecutive reconnect attempts since the last successful state message. */
+  attempt: number;
+  /** Delay before the next reconnect attempt, set while reconnecting. */
+  retryInMs?: number;
+  error?: Error;
+}
+
+export type BridgeSocketStatusListener = (status: BridgeSocketStatus) => void;
+
+/** Exponential backoff (1s, 2s, 4s, 8s, capped at 10s) with +/-20% jitter. */
+export function reconnectDelayMs(attempt: number, random: () => number = Math.random): number {
+  const exponent = Math.max(0, Math.min(30, attempt - 1));
+  const base = Math.min(OMAC_RECONNECT_MAX_MS, OMAC_RECONNECT_BASE_MS * 2 ** exponent);
+  const jittered = base * (0.8 + random() * 0.4);
+  return Math.min(OMAC_RECONNECT_MAX_MS, Math.max(1, Math.round(jittered)));
+}
+
+const socketMessageSchema = z.union([
+  z.object({
+    type: z.literal("state"),
+    state: bridgeStateSchema,
+  }),
+  z.object({ type: z.literal("pong") }),
+]);
 const errorResponseSchema = z.object({
   error: z.string().optional(),
   message: z.string().optional(),
@@ -54,6 +159,7 @@ export interface OmacBridge {
   subscribe(
     onState: (state: BridgeState) => void,
     onError: (error: Error) => void,
+    onStatus?: BridgeSocketStatusListener,
   ): () => void;
 }
 
@@ -183,38 +289,163 @@ export class OmacBridgeClient implements OmacBridge {
   subscribe(
     onState: (state: BridgeState) => void,
     onError: (error: Error) => void,
+    onStatus?: BridgeSocketStatusListener,
   ): () => void {
-    const socket = new WebSocket(webSocketUrl(this.baseUrl, this.token));
-    let closed = false;
+    let stopped = false;
+    let socket: WebSocket | null = null;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let heartbeatTimer: ReturnType<typeof setInterval> | null = null;
+    let pongTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
     let errorReported = false;
 
+    const clearHeartbeat = () => {
+      if (heartbeatTimer !== null) {
+        clearInterval(heartbeatTimer);
+        heartbeatTimer = null;
+      }
+      if (pongTimer !== null) {
+        clearTimeout(pongTimer);
+        pongTimer = null;
+      }
+    };
+
+    const clearRetry = () => {
+      if (retryTimer !== null) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+    };
+
     const reportError = (error: Error) => {
-      if (closed || errorReported) return;
+      if (stopped || errorReported) return;
       errorReported = true;
       onError(error);
     };
 
-    socket.addEventListener("message", (event) => {
-      if (closed) return;
+    const teardownSocket = () => {
+      clearHeartbeat();
+      const current = socket;
+      socket = null;
+      if (current) {
+        try {
+          current.close();
+        } catch {
+          // Already closed.
+        }
+      }
+    };
+
+    const startHeartbeat = (ws: WebSocket) => {
+      if (stopped || heartbeatTimer !== null) return;
+      heartbeatTimer = setInterval(() => {
+        if (stopped || socket !== ws) return;
+        try {
+          ws.send(JSON.stringify({ type: "ping" }));
+        } catch {
+          // A send failure is handled by the watchdog timeout below.
+        }
+        if (pongTimer !== null) clearTimeout(pongTimer);
+        pongTimer = setTimeout(() => {
+          pongTimer = null;
+          if (stopped || socket !== ws) return;
+          scheduleReconnect("unreachable");
+        }, OMAC_HEARTBEAT_TIMEOUT_MS);
+      }, OMAC_HEARTBEAT_INTERVAL_MS);
+    };
+
+    const scheduleReconnect = (kind: "unreachable" | "timeout") => {
+      if (stopped) return;
+      teardownSocket();
+      attempt += 1;
+      const delay = reconnectDelayMs(attempt);
+      const error = new OmacBridgeError({
+        kind,
+        phase: "websocket",
+        target: this.baseUrl,
+      });
+      onStatus?.({ phase: "reconnecting", attempt, retryInMs: delay, error });
+      clearRetry();
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        connect();
+      }, delay);
+    };
+
+    const handleMessage = (ws: WebSocket, event: MessageEvent) => {
+      if (stopped || socket !== ws) return;
+      if (pongTimer !== null) {
+        clearTimeout(pongTimer);
+        pongTimer = null;
+      }
+      let state: BridgeState;
       try {
         const payload: unknown = JSON.parse(String(event.data));
         const message = socketMessageSchema.parse(payload);
-        errorReported = false;
-        onState(message.state);
+        if (message.type === "pong") return;
+        state = message.state;
       } catch {
         reportError(new Error(OMAC_COPY.invalidResponse));
+        return;
       }
-    });
-    socket.addEventListener("error", () => {
-      reportError(new Error(OMAC_COPY.websocketFailed));
-    });
-    socket.addEventListener("close", () => {
-      reportError(new Error(OMAC_COPY.websocketFailed));
-    });
+      errorReported = false;
+      startHeartbeat(ws);
+      const wasReconnect = attempt > 0;
+      attempt = 0;
+      onStatus?.({ phase: "open", attempt: 0 });
+      onState(state);
+      if (wasReconnect) {
+        // A reconnected socket may have missed broadcasts; reconcile with the
+        // full server snapshot before declaring the view current.
+        void this.getState()
+          .then((fresh) => {
+            if (!stopped && socket === ws) onState(fresh);
+          })
+          .catch(() => undefined);
+      }
+    };
+
+    const connect = () => {
+      if (stopped) return;
+      let ws: WebSocket;
+      try {
+        ws = new WebSocket(webSocketUrl(this.baseUrl, this.token));
+      } catch {
+        scheduleReconnect("unreachable");
+        return;
+      }
+      socket = ws;
+      if (attempt === 0) {
+        onStatus?.({ phase: "connecting", attempt: 0 });
+      } else {
+        onStatus?.({ phase: "reconnecting", attempt, error: new OmacBridgeError({
+          kind: "unreachable",
+          phase: "websocket",
+          target: this.baseUrl,
+        }) });
+      }
+
+      ws.addEventListener("open", () => {
+        if (stopped || socket !== ws) return;
+        startHeartbeat(ws);
+      });
+      ws.addEventListener("message", (event) => handleMessage(ws, event as MessageEvent));
+      ws.addEventListener("error", () => {
+        if (stopped || socket !== ws) return;
+        scheduleReconnect("unreachable");
+      });
+      ws.addEventListener("close", () => {
+        if (stopped || socket !== ws) return;
+        scheduleReconnect("unreachable");
+      });
+    };
+
+    connect();
 
     return () => {
-      closed = true;
-      socket.close();
+      stopped = true;
+      clearRetry();
+      teardownSocket();
     };
   }
 
@@ -244,22 +475,82 @@ export class OmacBridgeClient implements OmacBridge {
       try {
         payload = await response.json();
       } catch {
-        if (!response.ok) throw new Error(OMAC_COPY.requestFailed(response.status));
-        throw new Error(OMAC_COPY.invalidResponse);
+        if (!response.ok) {
+          throw new OmacBridgeError({
+            kind: response.status === 401
+              ? "unauthorized"
+              : response.status === 403
+                ? "forbidden"
+                : response.status >= 500
+                  ? "server"
+                  : "request",
+            phase: "http",
+            target: this.baseUrl,
+            status: response.status,
+            detail: response.status >= 500
+              ? OMAC_COPY.requestFailed(response.status)
+              : undefined,
+          });
+        }
+        throw new OmacBridgeError({
+          kind: "invalid-response",
+          phase: "http",
+          target: this.baseUrl,
+          detail: OMAC_COPY.invalidResponse,
+        });
       }
       if (!response.ok) {
         const serverError = errorResponseSchema.safeParse(payload);
         const detail = serverError.success
           ? serverError.data.error ?? serverError.data.message
           : undefined;
-        throw new Error(detail || OMAC_COPY.requestFailed(response.status));
+        if (response.status === 401 || response.status === 403 || response.status >= 500) {
+          throw new OmacBridgeError({
+            kind: response.status === 401
+              ? "unauthorized"
+              : response.status === 403
+                ? "forbidden"
+                : "server",
+            phase: "http",
+            target: this.baseUrl,
+            status: response.status,
+            detail: response.status >= 500 ? detail : undefined,
+          });
+        }
+        throw new OmacBridgeError({
+          kind: "request",
+          phase: "http",
+          target: this.baseUrl,
+          status: response.status,
+          detail: detail || OMAC_COPY.requestFailed(response.status),
+        });
       }
       return schema.parse(payload);
     } catch (error) {
+      if (error instanceof OmacBridgeError) throw error;
       if (error instanceof Error && error.name === "AbortError") {
-        throw new Error(timeoutMessage);
+        throw new OmacBridgeError({
+          kind: "timeout",
+          phase: "http",
+          target: this.baseUrl,
+          detail: timeoutMessage,
+        });
       }
-      throw error;
+      if (error instanceof z.ZodError) {
+        const detail = error.issues.map((issue) => issue.message).filter(Boolean).join("；");
+        throw new OmacBridgeError({
+          kind: "invalid-response",
+          phase: "http",
+          target: this.baseUrl,
+          detail: detail ? `${OMAC_COPY.invalidResponse} ${detail}` : OMAC_COPY.invalidResponse,
+        });
+      }
+      throw new OmacBridgeError({
+        kind: "unreachable",
+        phase: "http",
+        target: this.baseUrl,
+        detail: error instanceof Error ? error.message : undefined,
+      });
     } finally {
       clearTimeout(timeout);
     }

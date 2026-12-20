@@ -350,6 +350,17 @@ func TestEnsureSeedsTheUnifiedFullChainWorkflow(t *testing.T) {
 			if step.Handler.Type != handlerTypeNone {
 				t.Fatalf("step %d (%s) is not a parking column", index, step.StatusKey)
 			}
+			for _, term := range []string{"L0", "L1"} {
+				if !strings.Contains(step.Instructions, term) {
+					t.Fatalf("backlog instructions must describe %s split: %q", term, step.Instructions)
+				}
+			}
+		case "design_spec":
+			for _, term := range []string{"L1", "PRD", "UED"} {
+				if !strings.Contains(step.Instructions, term) {
+					t.Fatalf("design/spec instructions must describe per-L1 PRD/UED: %q", step.Instructions)
+				}
+			}
 		case "biz_audit":
 			if step.Handler.Type != handlerTypeMember {
 				t.Fatalf("step %d (%s) is not a person gate", index, step.StatusKey)

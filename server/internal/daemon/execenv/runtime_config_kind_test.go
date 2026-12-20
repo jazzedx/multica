@@ -17,10 +17,14 @@ func TestClassifyTask(t *testing.T) {
 		{"chat", TaskContextForEnv{ChatSessionID: "c"}, kindChat},
 		{"quick-create", TaskContextForEnv{QuickCreatePrompt: "p"}, kindQuickCreate},
 		{"autopilot", TaskContextForEnv{AutopilotRunID: "r"}, kindAutopilotRunOnly},
+		{"workbench", TaskContextForEnv{WorkbenchAssistantPrompt: "p"}, kindWorkbench},
 		{"issue-comment-triggered", TaskContextForEnv{IssueID: "i", TriggerCommentID: "c"}, kindIssue},
 		{"issue-assignment-triggered", TaskContextForEnv{IssueID: "i"}, kindIssue},
 		{"issue-bare", TaskContextForEnv{}, kindIssue},
 		{"tiebreak-chat-vs-quick", TaskContextForEnv{ChatSessionID: "c", QuickCreatePrompt: "p"}, kindChat},
+		{"tiebreak-chat-vs-workbench", TaskContextForEnv{ChatSessionID: "c", WorkbenchAssistantPrompt: "p"}, kindChat},
+		{"tiebreak-doc-vs-workbench", TaskContextForEnv{DocID: "d", WorkbenchAssistantPrompt: "p"}, kindDocComment},
+		{"tiebreak-workbench-vs-quick", TaskContextForEnv{WorkbenchAssistantPrompt: "p", QuickCreatePrompt: "p"}, kindWorkbench},
 		{"tiebreak-quick-vs-autopilot", TaskContextForEnv{QuickCreatePrompt: "p", AutopilotRunID: "r"}, kindQuickCreate},
 		{"tiebreak-autopilot-vs-comment", TaskContextForEnv{AutopilotRunID: "r", IssueID: "i", TriggerCommentID: "c"}, kindAutopilotRunOnly},
 	}
@@ -47,6 +51,8 @@ func TestTaskKindHasIssueContext(t *testing.T) {
 		{kindAutopilotRunOnly, false},
 		{kindQuickCreate, false},
 		{kindChat, false},
+		{kindDocComment, false},
+		{kindWorkbench, false},
 	}
 	for _, tc := range cases {
 		if got := tc.kind.hasIssueContext(); got != tc.want {
@@ -167,15 +173,19 @@ func TestBuildMetaSkillContentSlimKindMatrix(t *testing.T) {
 	}
 	allKinds := map[taskKind]bool{
 		kindIssue: true, kindAutopilotRunOnly: true,
-		kindQuickCreate: true, kindChat: true,
+		kindQuickCreate: true, kindChat: true, kindWorkbench: true,
 	}
 	issueKinds := map[taskKind]bool{kindIssue: true}
+	issueBodyKinds := map[taskKind]bool{
+		kindIssue: true, kindAutopilotRunOnly: true,
+		kindQuickCreate: true, kindChat: true,
+	}
 	checks := []sectionCheck{
 		{"# Multica Agent Runtime", allKinds},
 		{"## Background Task Safety", allKinds},
 		{"## Agent Identity", allKinds},
 		{"## Available Commands", allKinds},
-		{"## Issue Body Formatting", allKinds},
+		{"## Issue Body Formatting", issueBodyKinds},
 		{"### Workflow", allKinds},
 		{"## Important: Always Use the `multica` CLI", allKinds},
 		{"## Output", allKinds},
@@ -198,6 +208,8 @@ func TestBuildMetaSkillContentSlimKindMatrix(t *testing.T) {
 		kindQuickCreate: {QuickCreatePrompt: "p", AgentName: "Eve", AgentID: "eve-1",
 			Repos: baseRepo, AgentSkills: baseSkill},
 		kindAutopilotRunOnly: {AutopilotRunID: "r-1", AgentName: "Eve", AgentID: "eve-1",
+			Repos: baseRepo, AgentSkills: baseSkill},
+		kindWorkbench: {WorkbenchAssistantPrompt: "p", AgentName: "Eve", AgentID: "eve-1",
 			Repos: baseRepo, AgentSkills: baseSkill},
 		kindIssue: {IssueID: "i-1", AgentName: "Eve", AgentID: "eve-1",
 			Repos: baseRepo, AgentSkills: baseSkill},

@@ -7,7 +7,7 @@ func TestParseAnalysisExtrasKnowledgeSuggestions(t *testing.T) {
 		`{"id":"BR-003","categoryKey":"business_rule","title":"超期 30 天禁用","content":"超期超过 30 天禁止申请","source":"素材：MAT-001","relatedRequirements":["REQ-0241"],"kind":"new","conflict":true,"conflictReason":"与已确认规则矛盾"},` +
 		`{"id":"","title":"","content":""},` +
 		`{"id":"OQ-002","categoryKey":"pending_questions","title":"退款时限？","content":"待确认","kind":"oq"}]}`
-	extras := parseAnalysisExtras(raw)
+	extras := parseAnalysisExtras(raw, analysisFacts{}, "", promptTruncation{})
 	if len(extras.KnowledgeSuggestions) != 2 {
 		t.Fatalf("knowledge suggestions = %+v, want 2", extras.KnowledgeSuggestions)
 	}
