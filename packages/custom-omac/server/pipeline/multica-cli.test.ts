@@ -155,6 +155,64 @@ describe("MulticaCli", () => {
     ]);
   });
 
+  it("creates issues and rewires blocked_by dependencies", async () => {
+    const { runner, invocations } = mockRunner((args) =>
+      args[1] === "create"
+        ? ok({ id: "fix-1", identifier: "MULT-300", status: "todo", blocked_by: ["dep-1"] })
+        : ok({ ok: true }),
+    );
+    const cli = new MulticaCli({ runner, workspaceId: "ws-1" });
+    const created = await cli.issueCreate({
+      title: "fix node",
+      description: "返工实现",
+      parent: "root",
+      project: "proj-1",
+      blockedBy: ["dep-1"],
+      status: "todo",
+    });
+    expect(created.id).toBe("fix-1");
+    expect(invocations[0]?.args).toEqual([
+      "issue",
+      "create",
+      "--title",
+      "fix node",
+      "--description-stdin",
+      "--parent",
+      "root",
+      "--blocked-by",
+      "dep-1",
+      "--project",
+      "proj-1",
+      "--status",
+      "todo",
+      "--output",
+      "json",
+      "--workspace-id",
+      "ws-1",
+    ]);
+    expect(invocations[0]?.input).toBe("返工实现");
+
+    await cli.issueUpdate("downstream-1", {
+      addBlockedBy: ["fix-1"],
+      removeBlockedBy: ["failed-1"],
+      noStart: true,
+    });
+    expect(invocations[1]?.args).toEqual([
+      "issue",
+      "update",
+      "downstream-1",
+      "--blocked-by",
+      "fix-1",
+      "--remove-blocked-by",
+      "failed-1",
+      "--no-start",
+      "--output",
+      "json",
+      "--workspace-id",
+      "ws-1",
+    ]);
+  });
+
   it("throws MulticaCliError on non-zero exit and invalid JSON", async () => {
     const failing = mockRunner(() => ({ stdout: "", stderr: "boom", exitCode: 2 }));
     const cli = new MulticaCli({ runner: failing.runner });

@@ -266,11 +266,83 @@ describe("pipeline engine: gate and advance", () => {
     expect(third.exitCode).toBe(20);
     expect(third.state.nodes.root?.retries).toBe(3);
     expect(third.state.nodes.root?.status).toBe("escalated");
+    expect(third.state.nodes.root?.attempts).toHaveLength(3);
+    expect(third.state.nodes.root?.attempts.every((attempt) => attempt.verdict === "fail")).toBe(true);
     expect(third.state.escalations).toHaveLength(1);
     expect(third.actions.some((action) => action.type === "escalation")).toBe(true);
     const escalationComment = multica.comments.find((comment) => comment.content.includes("升级人工"));
     expect(escalationComment).toBeDefined();
+    expect(escalationComment?.content).toContain("尝试记录");
+    expect(escalationComment?.content).toContain("attempt 1");
+    expect(escalationComment?.content).toContain("attempt 3");
+    expect(escalationComment?.content).toContain("建议选项");
     expect(escalationComment?.options?.idempotencyKey).toContain(":escalation:");
+  });
+
+  it("creates a fix node on a failed gate and rewires downstream dependencies", async () => {
+    const { deps, multica, store } = makeDeps({
+      config: { max_retries: 2, agents: { default: "agent-dev" } },
+    });
+    multica.addIssue(makeIssue("root", { identifier: "MULT-1" }));
+    multica.addIssue(
+      makeIssue("impl", {
+        identifier: "MULT-2",
+        parent_issue_id: "root",
+        assignee_id: "agent-dev",
+        assignee_type: "agent",
+      }),
+      "root",
+    );
+    multica.addIssue(
+      makeIssue("review", {
+        identifier: "MULT-3",
+        parent_issue_id: "root",
+        blocked_by: ["impl"],
+      }),
+      "root",
+    );
+    await syncState(deps);
+    await seedNodeEvidence(store, "impl", { review: { verdict: "reject" } });
+    await gateNode(deps, { node: "impl" });
+
+    const result = await advanceState(deps);
+    expect(result.exitCode).toBe(0);
+    expect(result.state.nodes.impl?.status).toBe("failed");
+    expect(result.state.nodes.impl?.retries).toBe(1);
+
+    const fixNode = Object.values(result.state.nodes).find((node) => node.kind === "fix");
+    expect(fixNode).toBeDefined();
+    expect(fixNode?.fix_of).toBe("impl");
+    expect(fixNode?.deps).toEqual([]);
+    expect(multica.createCalls).toHaveLength(1);
+    expect(multica.createCalls[0]).toMatchObject({ parent: "root", blockedBy: [] });
+
+    expect(result.state.nodes.review?.deps).toEqual([fixNode!.node_id]);
+    expect(multica.updateCalls).toHaveLength(1);
+    expect(multica.updateCalls[0]).toMatchObject({
+      id: "review",
+      options: {
+        addBlockedBy: [fixNode!.node_id],
+        removeBlockedBy: ["impl"],
+      },
+    });
+    expect(result.actions.some((action) => action.type === "fix_created")).toBe(true);
+    expect(result.actions.some((action) => action.type === "dependency_rewired")).toBe(true);
+    expect(
+      multica.comments.some(
+        (comment) => comment.content.includes("需返工") && comment.content.includes(fixNode!.node_id),
+      ),
+    ).toBe(true);
+
+    const repeat = await advanceState(deps);
+    expect(multica.createCalls).toHaveLength(1);
+    expect(repeat.state.nodes.impl?.retries).toBe(1);
+
+    await seedNodeEvidence(store, fixNode!.node_id);
+    await gateNode(deps, { node: fixNode!.node_id, ci: { status: "success" } });
+    const afterFix = await advanceState(deps, { ci: { status: "success" } });
+    expect(afterFix.exitCode).toBe(0);
+    expect(afterFix.state.nodes[fixNode!.node_id]?.status).toBe("passed");
   });
 
   it("resume syncs facts first and never dispatches a node twice", async () => {

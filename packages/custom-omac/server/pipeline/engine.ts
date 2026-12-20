@@ -17,10 +17,13 @@ import {
   evidenceRecordSchema,
   evidencePayloadSchema,
   exportJsonSchemas,
+  sha256HexSchema,
   type EvidencePayload,
   type GateEvidence,
   type GateRecord,
+  type MergeRecord,
 } from "./schemas.ts";
+import { spawnRunner } from "./runner.ts";
 import { GitStateBranch, type StateStore, type WriteResult } from "./state-branch.ts";
 import { nextStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
 
@@ -57,19 +60,35 @@ export const pipelineIssueStateSchema = z.object({
 });
 export type PipelineIssueState = z.infer<typeof pipelineIssueStateSchema>;
 
+export const nodeAttemptSchema = z.object({
+  attempt: z.number().int().positive(),
+  gate_hash: sha256HexSchema,
+  verdict: z.enum(["pass", "fail"]),
+  reason: z.string().default(""),
+  evidence_path: z.string().nullable().default(null),
+  fix_node_id: z.string().nullable().default(null),
+  at: z.string(),
+});
+export type NodeAttempt = z.infer<typeof nodeAttemptSchema>;
+
 export const pipelineNodeSchema = z.object({
   node_id: z.string().min(1),
   issue_id: z.string().min(1),
   identifier: z.string().optional(),
   title: z.string().default(""),
+  kind: z.enum(["task", "fix"]).default("task"),
+  fix_of: z.string().nullable().default(null),
   deps: z.array(z.string()).default([]),
   status: nodeStatusSchema.default("pending"),
   retries: z.number().int().nonnegative().default(0),
+  attempts: z.array(nodeAttemptSchema).default([]),
   evidence_seq: z.number().int().nonnegative().default(0),
   last_gate_hash: z.string().nullable().default(null),
   last_gate_verdict: z.enum(["pass", "fail"]).nullable().default(null),
   handled_gate_hash: z.string().nullable().default(null),
   dispatched_at: z.string().nullable().default(null),
+  merge_commit: z.string().nullable().default(null),
+  merge_pr_url: z.string().nullable().default(null),
   updated_at: z.string().nullable().default(null),
 });
 export type PipelineNode = z.infer<typeof pipelineNodeSchema>;
@@ -291,7 +310,11 @@ export async function syncState(deps: PipelineDeps, rootIssueArg?: string): Prom
     }
   }
 
-  const targetIssues = children.length > 0 ? children : [root];
+  const targetIssues = [...children];
+  const seenTargets = new Set(targetIssues.map((issue) => issue.id));
+  if (children.length === 0 || state.nodes[root.id]) {
+    if (!seenTargets.has(root.id)) targetIssues.push(root);
+  }
   const targetIds = new Set(targetIssues.map((issue) => issue.id));
   const nextNodes: Record<string, PipelineNode> = {};
   for (const issue of targetIssues) {
@@ -552,6 +575,8 @@ export interface AdvanceAction {
     | "dispatch"
     | "escalation"
     | "rework"
+    | "fix_created"
+    | "dependency_rewired"
     | "already_handled";
   node_id: string;
   issue_id?: string;
@@ -666,19 +691,39 @@ async function handleGateVerdict(
     return { state, exitCode: 0, changed: true };
   }
 
-  const retries = node.retries + 1;
+  const lineage = lineageRoot(state, node);
+  const retries = lineage.retries + 1;
   const escalated = retries > config.max_retries;
   const reason = gate.checks
     .filter((item) => !item.passed)
     .map((item) => `${item.id}: ${item.detail}`)
     .join("; ");
   if (escalated) {
+    const attempts = [
+      ...lineage.attempts,
+      {
+        attempt: retries,
+        gate_hash: gate.hash,
+        verdict: "fail" as const,
+        reason,
+        evidence_path: evidencePath,
+        fix_node_id: null,
+        at: now,
+      },
+    ];
+    const historyLines = attempts.map(
+      (item, index) =>
+        `${index + 1}. attempt ${item.attempt}: gate ${item.gate_hash.slice(0, 12)} ${item.verdict} - ${item.reason || "见门禁报告"}（证据: ${item.evidence_path ?? "未记录"}${item.fix_node_id ? `；fix 节点: ${item.fix_node_id}` : ""}）`,
+    );
     const comment = [
       formatGateComment("门禁未通过：重试超限，升级人工决策", node, gate, evidencePath),
       "",
       `- Retries: ${retries}/${config.max_retries}`,
       `- Reason: ${reason}`,
       "- 建议选项：修复后重新提交证据 / 调整范围 / 人工豁免并记录理由",
+      "",
+      "### 尝试记录",
+      ...historyLines,
     ].join("\n");
     const key = `pipeline:${state.run}:${node.node_id}:escalation:${gate.hash}`;
     await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: key });
@@ -688,32 +733,88 @@ async function handleGateVerdict(
       issue_id: node.issue_id,
       detail: `retries ${retries} > max_retries ${config.max_retries}: ${reason}`,
     });
-    const updatedNode: PipelineNode = {
-      ...node,
+    const updatedLineage: PipelineNode = {
+      ...lineage,
       status: "escalated",
       retries,
+      attempts,
       last_gate_hash: gate.hash,
       last_gate_verdict: "fail",
       handled_gate_hash: gate.hash,
       updated_at: now,
     };
+    const updatedCurrent: PipelineNode =
+      node.node_id === lineage.node_id
+        ? updatedLineage
+        : {
+            ...node,
+            status: "escalated",
+            last_gate_hash: gate.hash,
+            last_gate_verdict: "fail",
+            handled_gate_hash: gate.hash,
+            updated_at: now,
+          };
     state = pipelineStateSchema.parse({
       ...state,
       updated_at: now,
-      nodes: { ...state.nodes, [node.node_id]: updatedNode },
+      nodes: {
+        ...state.nodes,
+        [lineage.node_id]: updatedLineage,
+        [node.node_id]: updatedCurrent,
+      },
       escalations: [
         ...state.escalations,
-        { node_id: node.node_id, reason, at: now },
+        { node_id: lineage.node_id, reason, at: now },
       ],
     });
     return { state, exitCode: config.escalation_exit_code, changed: true };
   }
+
+  const rootIssueId = state.root_issue ?? issue?.parent_issue_id ?? undefined;
+  const fixTitle = `修复 ${node.identifier ?? node.node_id} 门禁失败 #${retries}`;
+  const fixDescription = [
+    `## 返工节点 / Fix node`,
+    `- Failed node: ${node.identifier ?? node.node_id} (${node.node_id})`,
+    `- Attempt: ${retries}/${config.max_retries}`,
+    `- Failed gate: ${gate.hash}`,
+    `- Reason: ${reason}`,
+    `- Evidence: ${evidencePath}`,
+    "- 请修复失败项并产出新的 implementation + 独立 review 证据，写入 pipeline/state 分支证据链。",
+  ].join("\n");
+  const fixIssue = await multica.issueCreate({
+    title: fixTitle,
+    description: fixDescription,
+    ...(rootIssueId ? { parent: rootIssueId } : {}),
+    blockedBy: node.deps,
+    status: "todo",
+  });
+  const fixNode = pipelineNodeSchema.parse({
+    node_id: fixIssue.id,
+    issue_id: fixIssue.id,
+    ...(fixIssue.identifier ? { identifier: fixIssue.identifier } : {}),
+    title: fixIssue.title ?? fixTitle,
+    kind: "fix",
+    fix_of: lineage.node_id,
+    deps: normalizeDeps(fixIssue.blocked_by, fixIssue.id),
+    status: "pending",
+    updated_at: now,
+  });
+  const attempt = {
+    attempt: retries,
+    gate_hash: gate.hash,
+    verdict: "fail" as const,
+    reason,
+    evidence_path: evidencePath,
+    fix_node_id: fixNode.node_id,
+    at: now,
+  };
 
   const comment = [
     formatGateComment("门禁未通过：需返工", node, gate, evidencePath),
     "",
     `- Retries: ${retries}/${config.max_retries}`,
     `- Reason: ${reason}`,
+    `- Fix node: ${fixNode.identifier ?? fixNode.node_id} (${fixNode.node_id})`,
   ].join("\n");
   const key = `pipeline:${state.run}:${node.node_id}:rework:${gate.hash}`;
   await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: key });
@@ -723,21 +824,101 @@ async function handleGateVerdict(
     issue_id: node.issue_id,
     detail: `retry ${retries}/${config.max_retries}: ${reason}`,
   });
-  const updatedNode: PipelineNode = {
-    ...node,
-    status: "failed",
+  actions.push({
+    type: "fix_created",
+    node_id: fixNode.node_id,
+    issue_id: fixNode.node_id,
+    detail: `fix node for ${node.node_id} (attempt ${retries})`,
+  });
+
+  const updatedLineage: PipelineNode = {
+    ...lineage,
     retries,
-    last_gate_hash: gate.hash,
-    last_gate_verdict: "fail",
-    handled_gate_hash: gate.hash,
+    attempts: [...lineage.attempts, attempt],
     updated_at: now,
   };
+  const updatedFailed: PipelineNode =
+    node.node_id === lineage.node_id
+      ? {
+          ...updatedLineage,
+          status: "failed",
+          last_gate_hash: gate.hash,
+          last_gate_verdict: "fail",
+          handled_gate_hash: gate.hash,
+        }
+      : {
+          ...node,
+          status: "failed",
+          last_gate_hash: gate.hash,
+          last_gate_verdict: "fail",
+          handled_gate_hash: gate.hash,
+          updated_at: now,
+        };
+
+  let nextNodes: Record<string, PipelineNode> = {
+    ...state.nodes,
+    [lineage.node_id]: updatedLineage,
+    [node.node_id]: updatedFailed,
+    [fixNode.node_id]: fixNode,
+  };
+  let nextIssues: Record<string, PipelineIssueState> = {
+    ...state.issues,
+    [fixIssue.id]: issueStateFromIssue(fixIssue),
+  };
+  for (const downstream of Object.values(state.nodes)) {
+    if (downstream.node_id === node.node_id || downstream.node_id === fixNode.node_id) continue;
+    if (!downstream.deps.includes(node.node_id)) continue;
+    const rewiredDeps = [
+      ...new Set(
+        downstream.deps.map((dep) => (dep === node.node_id ? fixNode.node_id : dep)),
+      ),
+    ].sort();
+    nextNodes = {
+      ...nextNodes,
+      [downstream.node_id]: { ...downstream, deps: rewiredDeps, updated_at: now },
+    };
+    const downstreamIssue = state.issues[downstream.issue_id];
+    if (downstreamIssue) {
+      nextIssues = {
+        ...nextIssues,
+        [downstream.issue_id]: {
+          ...downstreamIssue,
+          blocked_by: rewiredDeps,
+        },
+      };
+    }
+    await multica.issueUpdate(downstream.issue_id, {
+      addBlockedBy: [fixNode.node_id],
+      removeBlockedBy: [node.node_id],
+      noStart: true,
+    });
+    actions.push({
+      type: "dependency_rewired",
+      node_id: downstream.node_id,
+      issue_id: downstream.issue_id,
+      detail: `${node.node_id} -> ${fixNode.node_id}`,
+    });
+  }
+
   state = pipelineStateSchema.parse({
     ...state,
     updated_at: now,
-    nodes: { ...state.nodes, [node.node_id]: updatedNode },
+    issues: nextIssues,
+    nodes: nextNodes,
   });
   return { state, exitCode: 0, changed: true };
+}
+
+function lineageRoot(state: PipelineState, node: PipelineNode): PipelineNode {
+  let current = node;
+  const seen = new Set<string>();
+  while (current.fix_of && !seen.has(current.node_id)) {
+    seen.add(current.node_id);
+    const parent = state.nodes[current.fix_of];
+    if (!parent) break;
+    current = parent;
+  }
+  return current;
 }
 
 export interface AdvanceOptions {
@@ -833,11 +1014,12 @@ export async function advanceState(deps: PipelineDeps, options: AdvanceOptions =
     }
     const agentId =
       config.agents[node.node_id] ??
+      (node.fix_of ? config.agents[node.fix_of] : undefined) ??
       (node.identifier ? config.agents[node.identifier] : undefined) ??
       config.agents.default;
     if (!agentId) continue;
     const key = `pipeline:${state.run}:${node.node_id}:dispatch`;
-    await multica.issueAssign(node.issue_id, agentId, { noStart: false });
+    await multica.issueAssign(node.issue_id, agentId, { noStart: options.noStart ?? false });
     const comment = [
       "## 流水线派发 / Pipeline dispatch",
       `- Node: ${node.identifier ?? node.node_id}`,
@@ -889,6 +1071,144 @@ export async function advanceState(deps: PipelineDeps, options: AdvanceOptions =
 /** Resumes after interruption: sync facts first, then act without re-dispatching. */
 export async function resumeState(deps: PipelineDeps, options: AdvanceOptions = {}): Promise<AdvanceResult> {
   return advanceState(deps, options);
+}
+
+export interface MergeOptions {
+  node: string;
+  sourceBranch: string;
+  targetBranch: string;
+  prUrl: string;
+  mergedBy?: string;
+  commitMessage?: string;
+}
+
+export interface MergeResult {
+  nodeId: string;
+  commit: string;
+  changedFiles: string[];
+  evidencePath: string;
+  evidenceHash: string;
+  record: MergeRecord;
+  appended: boolean;
+  state: PipelineState;
+}
+
+/**
+ * Squash-merges the source branch into the target branch using git plumbing
+ * (merge-tree + commit-tree + update-ref, never touching a checked-out branch)
+ * and appends a `merge` evidence record linked into the node's hash chain.
+ */
+export async function mergeNode(deps: PipelineDeps, options: MergeOptions): Promise<MergeResult> {
+  const now = (deps.now ?? defaultNow)();
+  const { store, config } = deps;
+  const state = await loadState(store, config);
+  if (!state) throw new PipelineError("No pipeline state yet; run init and sync first");
+  const node = resolveNode(state, options.node);
+  if (!node) throw new PipelineError(`Unknown node: ${options.node}`);
+  const nodeId = node.node_id;
+  const evidence = await readNodeEvidence(store, config, state.run, nodeId);
+  const verification = verifyEvidenceChain(evidence.raw);
+  if (!verification.valid) {
+    throw new PipelineError(`Evidence chain invalid for ${state.run}/${nodeId}: ${verification.errors.join("; ")}`);
+  }
+  const existingIndex = verification.records.findIndex(
+    (record) =>
+      record.type === "merge" &&
+      record.source_branch === options.sourceBranch &&
+      record.target_branch === options.targetBranch &&
+      record.pr_url === options.prUrl,
+  );
+  if (existingIndex >= 0) {
+    const existing = verification.records[existingIndex] as MergeRecord;
+    return {
+      nodeId,
+      commit: existing.commit,
+      changedFiles: [...existing.changed_files],
+      evidencePath: evidence.files[existingIndex] ?? `${evidence.prefix}/1.json`,
+      evidenceHash: existing.hash,
+      record: existing,
+      appended: false,
+      state,
+    };
+  }
+  const gate = lastGateRecord(evidence.raw);
+  if (!gate || gate.verdict !== "pass") {
+    throw new PipelineError(`Cannot merge node ${nodeId}: no passing gate evidence`);
+  }
+  if (config.merge_strategy !== "squash") {
+    throw new PipelineError(
+      `Unsupported merge_strategy "${config.merge_strategy}": only "squash" is implemented`,
+    );
+  }
+  const cwd = deps.cwd ?? process.cwd();
+  const runGit = async (args: string[]): Promise<string> => {
+    const result = await spawnRunner("git", args, { cwd });
+    if (result.exitCode !== 0) {
+      throw new PipelineError(
+        `git ${args.join(" ")} failed (${result.exitCode}): ${(result.stderr || result.stdout).trim()}`,
+      );
+    }
+    return result.stdout.trim();
+  };
+  const targetRef = `refs/heads/${options.targetBranch}`;
+  const targetSha = await runGit(["rev-parse", "--verify", targetRef]);
+  const sourceSha = await runGit(["rev-parse", "--verify", `${options.sourceBranch}^{commit}`]);
+  const merge = await spawnRunner(
+    "git",
+    ["merge-tree", "--write-tree", "--messages", targetSha, sourceSha],
+    { cwd },
+  );
+  if (merge.exitCode !== 0) {
+    throw new PipelineError(
+      `git merge-tree failed (${merge.exitCode}): ${(merge.stderr || merge.stdout).trim().slice(0, 2000)}`,
+    );
+  }
+  const tree = merge.stdout.split(/\r?\n/)[0]?.trim();
+  if (!tree) throw new PipelineError("git merge-tree produced no tree");
+  const prefix = node.identifier ?? state.root_issue ?? "MULT-196";
+  const message =
+    options.commitMessage ??
+    `${prefix} merge(pipeline): squash ${options.sourceBranch} into ${options.targetBranch}`;
+  const commit = await runGit(["commit-tree", tree, "-p", targetSha, "-m", message]);
+  await runGit(["update-ref", targetRef, commit, targetSha]);
+  const diff = await runGit(["diff", "--name-only", targetSha, commit]);
+  const changedFiles = diff
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean);
+  const appended = await appendNodeEvidence(deps, state.run, nodeId, {
+    type: "merge",
+    node_id: nodeId,
+    merged_by: options.mergedBy ?? "pipeline",
+    strategy: "squash",
+    commit,
+    source_branch: options.sourceBranch,
+    target_branch: options.targetBranch,
+    pr_url: options.prUrl,
+    changed_files: changedFiles,
+  });
+  const updatedNode: PipelineNode = {
+    ...node,
+    merge_commit: commit,
+    merge_pr_url: options.prUrl,
+    updated_at: now,
+  };
+  const nextState = pipelineStateSchema.parse({
+    ...state,
+    updated_at: now,
+    nodes: { ...state.nodes, [nodeId]: updatedNode },
+  });
+  await saveState(store, config, nextState, `pipeline: merge ${node.identifier ?? nodeId}`);
+  return {
+    nodeId,
+    commit,
+    changedFiles,
+    evidencePath: appended.path,
+    evidenceHash: appended.record.hash,
+    record: appended.record as MergeRecord,
+    appended: true,
+    state: nextState,
+  };
 }
 
 export interface InitResult {
@@ -1033,7 +1353,7 @@ export async function doctorPipeline(
   // schema availability: zod export + sample fixtures
   try {
     const schemas = exportJsonSchemas();
-    const keys = ["implementation", "review", "gate", "evidence_record"];
+    const keys = ["implementation", "review", "gate", "merge", "evidence_record"];
     const missingKeys = keys.filter((key) => !(key in schemas));
     const fixturesDir = path.resolve(cwd, config.evidence_schema_dir);
     const fixtureErrors: string[] = [];

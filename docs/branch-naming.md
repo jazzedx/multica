@@ -78,6 +78,35 @@ the pushing account's name rather than `git config user.name` — the remote nam
 `gl.poissonsoft.com/yf26003/...` — but that is unverified and contradicts the spec as
 given, so it has not been tried.
 
+## Commit message prefix (`MULT-<number>`)
+
+The remote `pre-receive` hook also checks commit messages when a branch is
+merged into `origin/main`. Every commit on the merged branch must start with
+the issue identifier as a prefix, followed by the commit summary (`MULT-<number> <type>(<scope>): <subject>`
+or `MULT-<number> <type>: <subject>`). A commit without the prefix is rejected
+by the hook, so fix the message before pushing.
+
+Accepted:
+
+```text
+MULT-196 docs(branch-naming): 补充提交信息前缀规范与正反例
+MULT-195 feat(pipeline): 交付 M0 控制循环 CLI、证据 Schema/GateEngine 与工作流映射
+MULT-16 fix(api): 修正任务列表分页边界
+```
+
+Rejected:
+
+```text
+docs(branch-naming): 补充提交信息前缀规范
+feat(pipeline): 交付 M0 控制循环 CLI
+[MULT-196] docs(branch-naming): 补充提交信息前缀规范
+```
+
+- Use the bare issue key (`MULT-196`), not the branch name or a human name.
+- The prefix is part of the commit message subject, not the PR/MR title only.
+- If a branch already has commits without the prefix, rewrite those commit
+  messages (for example with an interactive rebase) before pushing to `origin/main`.
+
 ## Check a name before pushing
 
 ```bash

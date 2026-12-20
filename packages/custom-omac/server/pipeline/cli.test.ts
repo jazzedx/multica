@@ -56,6 +56,7 @@ describe("pipeline CLI", () => {
       "evidence_record",
       "gate",
       "implementation",
+      "merge",
       "review",
     ]);
   });
