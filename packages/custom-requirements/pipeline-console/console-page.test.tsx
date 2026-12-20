@@ -13,6 +13,7 @@ import {
   parseConsoleHash,
   parseSnapshotEnvelope,
   runCounts,
+  SNAPSHOT_ENDPOINT,
   type SnapshotEnvelope,
 } from "./model";
 
@@ -54,11 +55,19 @@ afterEach(() => {
 
 describe("pipeline console model helpers", () => {
   it("parses and builds hash locations", () => {
+    // Kept off `/api/*`: the web runtime proxy forwards that prefix to the Go backend.
+    expect(SNAPSHOT_ENDPOINT.startsWith("/api/")).toBe(false);
     expect(parseConsoleHash("#view=run&run=run-m1-196&node=abc&tab=evidence")).toEqual({
       view: "run",
       run: "run-m1-196",
       node: "abc",
       tab: "evidence",
+    });
+    expect(parseConsoleHash("#run=run-m1-196&node=n1")).toEqual({
+      view: "run",
+      run: "run-m1-196",
+      node: "n1",
+      tab: "dag",
     });
     expect(parseConsoleHash("")).toEqual({
       view: "overview",

@@ -20,6 +20,7 @@ describe("pipeline console normalization", () => {
     if (!envelope.available) return;
     const snapshot = envelope.snapshot;
     expect(snapshot.source.mode).toBe("demo");
+    expect(snapshot.source.revision_short).toBe("run-m1-196");
     expect(snapshot.evidence).toHaveLength(14);
     expect(snapshot.evidence.every((item) => item.chain_ok)).toBe(true);
     expect(snapshot.health.hash_chain_ok).toBe(true);

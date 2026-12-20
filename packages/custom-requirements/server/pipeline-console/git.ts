@@ -209,6 +209,8 @@ export function loadDemoEnvelope(now: number = Date.now()): SnapshotEnvelope {
     },
     now,
   });
+  // Keep the demo revision readable at its full length instead of the hash prefix.
+  snapshot.source.revision_short = "run-m1-196";
   return { available: true, snapshot };
 }
 

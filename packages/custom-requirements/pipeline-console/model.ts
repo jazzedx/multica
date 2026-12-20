@@ -271,7 +271,9 @@ export type SnapshotEnvelope =
   | { available: true; snapshot: ConsoleSnapshot }
   | { available: false; code: string; message: string };
 
-export const SNAPSHOT_ENDPOINT = "/api/pipeline-console/snapshot";
+// Served by the web app's own route handler; kept outside `/api/*` because
+// the runtime proxy forwards every `/api/*` request to the Go backend.
+export const SNAPSHOT_ENDPOINT = "/pipeline-console/snapshot";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -806,11 +808,16 @@ export function parseConsoleHash(hash: string): ConsoleLocation {
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;
   const params = new URLSearchParams(raw);
   const viewParam = params.get("view");
+  const run = params.get("run") || null;
   const tabParam = params.get("tab");
-  const view = VIEWS.includes(viewParam as ConsoleView) ? (viewParam as ConsoleView) : "overview";
+  const view = VIEWS.includes(viewParam as ConsoleView)
+    ? (viewParam as ConsoleView)
+    : !viewParam && run
+      ? "run"
+      : "overview";
   return {
     view,
-    run: params.get("run") || null,
+    run,
     node: params.get("node") || null,
     tab: TABS.includes(tabParam as RunTab) ? (tabParam as RunTab) : "dag",
   };
