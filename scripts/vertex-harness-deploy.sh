@@ -11,6 +11,7 @@ fi
 
 # Keep the Lark/Feishu encryption key outside replaceable checkout config and
 # refuse a deployment that would make existing bindings unreadable.
+export MULTICA_PRIVATE_CONFIG_DIR=${MULTICA_PRIVATE_CONFIG_DIR:-/data/workspace/multica-private-config}
 scripts/persist-selfhost-lark-key.sh
 
 base=$(sed -n 's/^ARG CLI_VERSION=//p' Dockerfile)
