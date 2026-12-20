@@ -121,10 +121,12 @@ selfhost: ## Create .env if needed, then pull and start the official self-hosted
 # Internal: runs in a second make so that a .env the recipe above just created
 # is included before Compose reads POSTGRES_PASSWORD from the environment.
 # ENV_FILE is pinned because Compose reads .env even when .env.worktree exists.
+# Compose runs without MULTICA_LARK_SECRET_KEY: Make exported the value .env
+# held before the persistence step rewrote it, and it would win over .env.
 selfhost-start:
 	@scripts/persist-selfhost-lark-key.sh
 	@echo "==> Pulling official Multica images..."
-	@if ! $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) pull; then \
+	@if ! env -u MULTICA_LARK_SECRET_KEY $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) pull; then \
 		echo ""; \
 		echo "Official images for tag '$${MULTICA_IMAGE_TAG:-latest}' are not published yet."; \
 		echo "If this is before the first GHCR release, build from the current checkout:"; \
@@ -132,7 +134,7 @@ selfhost-start:
 		exit 1; \
 	fi
 	@echo "==> Starting Multica via Docker Compose..."
-	$(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) up -d
+	env -u MULTICA_LARK_SECRET_KEY $(COMPOSE) -f docker-compose.selfhost.yml $(SELFHOST_ADDON_ARGS) up -d
 	@bash scripts/selfhost-wait.sh official
 
 selfhost-build: ## Build backend/web from the current checkout and start the self-hosted stack
@@ -170,7 +172,7 @@ selfhost-build-start:
 	@scripts/persist-selfhost-lark-key.sh
 	@echo "==> Building Multica $(SELFHOST_BUILD_VERSION) from the current checkout..."
 	VERSION="$(SELFHOST_BUILD_VERSION)" CLI_VERSION="$(SELFHOST_BUILD_VERSION)" NEXT_PUBLIC_APP_VERSION="$(SELFHOST_BUILD_VERSION)" \
-		$(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
+		env -u MULTICA_LARK_SECRET_KEY $(COMPOSE) $(SELFHOST_BUILD_COMPOSE_FILES) $(SELFHOST_ADDON_ARGS) up -d --build
 	@bash scripts/selfhost-wait.sh build
 
 .PHONY: selfhost-build-mirror
