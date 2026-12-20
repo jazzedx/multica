@@ -273,9 +273,13 @@ export type {
   StageViewState,
 } from "./stage-view";
 export {
+  PRODUCT_SUMMARY_LIMIT,
   buildStageProducts,
+  chatProductFeed,
   groupProductsByTask,
   kindOfAttachment,
+  productCardHasFullText,
+  productCardSummary,
   productCommentText,
   productsOfStage,
   pullRequestStateLabel,
