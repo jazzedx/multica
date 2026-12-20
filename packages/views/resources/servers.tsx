@@ -34,6 +34,7 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
 import { RelayRouteName } from "../settings/components/relay-access";
+import { ServerAgentAccessLabel } from "./server-agent-access";
 import { AppLink } from "../navigation";
 import { TeachingEmptyState } from "../explain";
 import {
@@ -285,7 +286,8 @@ export function ServerDetailPage({ connectionId }: { connectionId: string }) {
         {server.data && (
           <p className="break-all text-body text-muted-foreground">
             {server.data.host} · {server.data.protocol.toUpperCase()} /{" "}
-            {server.data.port} · {t("all_agents")}
+            {server.data.port} ·{" "}
+            <ServerAgentAccessLabel ws={ws} server={server.data} />
             {(role === "admin" || role === "owner") && <> · <RelayRouteName wsId={ws} relayId={server.data.relay_id} /></>}
           </p>
         )}

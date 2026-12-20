@@ -9,6 +9,16 @@ import {
 } from "./schemas";
 
 describe("workspace resources", () => {
+  it("reads per-server agent access and falls back for older or unknown values", () => {
+    const base = { id: "s", name: "n", protocol: "ssh", host: "h", port: 22 };
+    expect(serverSchema.parse(base)).toMatchObject({ agent_access: "all", allowed_agent_ids: [] });
+    expect(
+      serverSchema.parse({ ...base, agent_access: "selected", allowed_agent_ids: ["a"] }),
+    ).toMatchObject({ agent_access: "selected", allowed_agent_ids: ["a"] });
+    expect(
+      serverSchema.parse({ ...base, agent_access: "future", allowed_agent_ids: "bad" }),
+    ).toMatchObject({ agent_access: "selected", allowed_agent_ids: [] });
+  });
   it("keeps unknown metrics distinct from zero and preserves stale samples", () => {
     const sample = sampleSchema.parse({
       status: "stale",

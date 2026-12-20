@@ -2907,6 +2907,8 @@ type WorkspaceServer struct {
 	RelayID          pgtype.UUID        `json:"relay_id"`
 	RelayFallbackIds []pgtype.UUID      `json:"relay_fallback_ids"`
 	PreferredRelayID pgtype.UUID        `json:"preferred_relay_id"`
+	AgentAccess      string             `json:"agent_access"`
+	AllowedAgentIds  []pgtype.UUID      `json:"allowed_agent_ids"`
 }
 
 type WorkspaceServiceAccount struct {

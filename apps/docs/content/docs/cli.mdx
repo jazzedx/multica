@@ -103,6 +103,8 @@ Workspace owners and admins can approve backup stations for each service under *
 
 In **Settings → Server connections**, admins can select a primary relay for SSH, SFTP, FTP and Telnet. Adding a backup for SSH or SFTP requires re-entering the credential and verifying the saved host key through the new station. After editing the connection, review the backups again.
 
+Each server connection also sets which agents may use it. **Only selected agents** (the default for new connections) lets the checked agents run commands and read files on the server; **All workspace agents** lets every agent do so. Connections created before this setting existed keep **All workspace agents** until an admin changes them. Every agent can still read a server's health sample.
+
 When using the separate SSH known_hosts mode, the relay operator can set `"trust_ssh_known_hosts": true` at the top level of `relay/resources.json`. When no explicit server resource matches, the relay accepts only an ordinary host public key recorded for the exact host and port in the relay service account’s `~/.ssh/known_hosts`. Verify the key independently before recording it. For a nondefault port, use `[host]:port`.
 
 Adding or removing a trusted key takes effect on the next connection without restarting the relay. Workspace admins can also create or revoke connections to a trusted host without restarting the relay. When the web form asks for the fingerprint, verify and confirm it to pin the key for that connection.

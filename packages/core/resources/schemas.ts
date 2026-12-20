@@ -17,7 +17,10 @@ export type ConnectionInput = {
   secret?: string;
   host_fingerprint?: string;
   root_path?: string;
+  agent_access?: ServerAgentAccess;
+  allowed_agent_ids?: string[];
 };
+export type ServerAgentAccess = "all" | "selected";
 
 export const serverSchema = z.object({
   id: z.string(),
@@ -32,6 +35,10 @@ export const serverSchema = z.object({
   root_path: optionalText,
   has_secret: z.boolean().default(false),
   updated_at: optionalText,
+  // Servers from backends without per-server access admit every agent; an
+  // unknown mode is shown as the restrictive one.
+  agent_access: z.enum(["all", "selected"]).default("all").catch("selected"),
+  allowed_agent_ids: z.array(z.string()).default([]).catch([]),
 });
 export const portSchema = z.object({
   port: count,

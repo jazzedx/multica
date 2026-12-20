@@ -15,8 +15,11 @@ const state = vi.hoisted(() => ({
   editing: false,
   protocol: "ssh",
   relayId: null as string | null,
+  access: { agent_access: "all", allowed_agent_ids: [] as string[] },
 }));
-vi.mock("@multica/core/api", () => ({ api: { listWorkspaceRelays: vi.fn() } }));
+vi.mock("@multica/core/api", () => ({
+  api: { listWorkspaceRelays: vi.fn(), listAgents: vi.fn() },
+}));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({ serverDetail: () => "/ws/servers/s" }),
@@ -52,6 +55,7 @@ vi.mock("@multica/core/resources", async (importOriginal) => ({
             auth_type: "password",
             has_secret: true,
             host_fingerprint: "SHA256:old",
+            ...state.access,
           },
         ]
       : [],
@@ -85,12 +89,56 @@ beforeEach(() => {
   state.editing = false;
   state.relayId = null;
   state.protocol = "ssh";
+  state.access = { agent_access: "all", allowed_agent_ids: [] };
   vi.mocked(api.listWorkspaceRelays).mockResolvedValue({
     relays: [site],
     can_manage: true,
   });
+  vi.mocked(api.listAgents).mockResolvedValue([
+    { id: "agent-ops", name: "Ops agent", archived_at: null },
+    { id: "agent-old", name: "Retired agent", archived_at: "2026-01-01T00:00:00Z" },
+  ] as Awaited<ReturnType<typeof api.listAgents>>);
 });
 describe("server connection settings", () => {
+  it("saves a new connection for the selected agents only, never all agents by default", async () => {
+    const user = setup();
+    await user.click(screen.getByRole("button", { name: "Add server connection" }));
+    expect(screen.getByRole("combobox", { name: "Agent access" })).toHaveValue("selected");
+    const group = await screen.findByRole("group", { name: "Agent access" });
+    expect(group).not.toHaveTextContent("Retired agent");
+    await user.click(await screen.findByRole("checkbox", { name: "Ops agent" }));
+    fireEvent.change(screen.getByLabelText("Connection name"), { target: { value: "Build" } });
+    fireEvent.change(screen.getByLabelText("Host"), { target: { value: "host" } });
+    fireEvent.change(screen.getByLabelText("Username"), { target: { value: "agent" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "pw" } });
+    await user.click(
+      screen.getByRole("checkbox", {
+        name: "Authorize the agents chosen above to use this connection",
+      }),
+    );
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await waitFor(() =>
+      expect(state.save).toHaveBeenCalledWith(
+        expect.objectContaining({
+          agent_access: "selected",
+          allowed_agent_ids: ["agent-ops"],
+        }),
+        undefined,
+      ),
+    );
+  });
+  it("shows which agents may use each connection", async () => {
+    state.editing = true;
+    state.access = { agent_access: "selected", allowed_agent_ids: ["agent-ops"] };
+    setup();
+    expect(await screen.findByText("Agents: Ops agent")).toBeInTheDocument();
+  });
+  it("marks connections open to every agent", () => {
+    state.editing = true;
+    state.access = { agent_access: "all", allowed_agent_ids: [] };
+    setup();
+    expect(screen.getByText("All workspace agents")).toHaveClass("text-warning");
+  });
   it("limits connection management to workspace admins", () => {
     state.role = "member";
     setup();
@@ -182,7 +230,7 @@ describe("server connection settings", () => {
       expect(state.test).toHaveBeenCalledWith(payload, undefined);
       await user.click(
         screen.getByRole("checkbox", {
-          name: "Authorize all workspace agents",
+          name: "Authorize the agents chosen above to use this connection",
         }),
       );
       await user.click(screen.getByRole("button", { name: "Save connection" }));
@@ -202,7 +250,7 @@ describe("server connection settings", () => {
     expect(screen.queryByLabelText("Password")).not.toBeInTheDocument();
     await user.click(replace);
     expect(screen.getByLabelText("Password")).toHaveValue("");
-    const grant = screen.getByRole("checkbox", { name: "Authorize all workspace agents" });
+    const grant = screen.getByRole("checkbox", { name: "Authorize the agents chosen above to use this connection" });
     await user.click(grant);
     expect(screen.getByRole("button", { name: "Save connection" })).toBeDisabled();
     await user.keyboard("[Space]");
@@ -411,7 +459,7 @@ describe("server connection settings", () => {
     });
     const save = screen.getByRole("button", { name: "Save connection" });
     expect(save).toBeDisabled();
-    fireEvent.click(screen.getByRole("checkbox", { name: "Authorize all workspace agents" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "Authorize the agents chosen above to use this connection" }));
     fireEvent.click(save);
     await waitFor(() =>
       expect(state.save).toHaveBeenCalledWith(

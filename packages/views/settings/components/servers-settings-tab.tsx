@@ -13,6 +13,7 @@ import {
   type AuthType,
   type ConnectionInput,
   type Protocol,
+  type ServerAgentAccess,
   type ServerConnection,
 } from "@multica/core/resources";
 import { Plus, Server, ShieldCheck, SquareTerminal } from "@multica/ui/icons";
@@ -38,6 +39,10 @@ import {
 } from "../../resources/shared";
 import { useT } from "../../i18n";
 import { CollectionPageState } from "../../layout/collection-page";
+import {
+  ServerAgentAccessField,
+  ServerAgentAccessLabel,
+} from "../../resources/server-agent-access";
 import {
   RelayRouteField,
   RelayRouteName,
@@ -222,7 +227,7 @@ function ConnectionList({ ws }: { ws: string }) {
                 <h3 className="break-words text-body font-medium">{s.name}</h3>
                 <p className="break-all text-caption text-muted-foreground">
                   {s.protocol.toUpperCase()} · {s.host}:{s.port} ·{" "}
-                  {t("all_agents")} ·{" "}
+                  <ServerAgentAccessLabel ws={ws} server={s} /> ·{" "}
                   <RelayRouteName wsId={ws} relayId={s.relay_id} />
                 </p>
                 {result && (
@@ -345,6 +350,12 @@ function ConnectionForm({
   const validateRelay = useValidateRelay(ws);
   const { t: settingsText } = useT("settings");
   const [relayId, setRelayId] = useState(server?.relay_id ?? null);
+  const [agentAccess, setAgentAccess] = useState<ServerAgentAccess>(
+    server?.agent_access ?? "selected",
+  );
+  const [allowedAgents, setAllowedAgents] = useState<string[]>(
+    server?.allowed_agent_ids ?? [],
+  );
   const form = useRef<HTMLFormElement>(null);
   const [protocol, setProtocol] = useState<Protocol>(
     server?.protocol && server.protocol !== "unknown" ? server.protocol : "ssh",
@@ -442,6 +453,8 @@ function ConnectionForm({
         ? { host_fingerprint: confirmed || fingerprint }
         : {}),
       ...(transfer && root.trim() ? { root_path: root.trim() } : {}),
+      agent_access: agentAccess,
+      allowed_agent_ids: agentAccess === "selected" ? allowedAgents : [],
     };
     pending.current = true;
     setBusy(true);
@@ -501,7 +514,7 @@ function ConnectionForm({
           <DialogTitle>
             {t(server ? "edit_connection" : "new_connection")}
           </DialogTitle>
-          <DialogDescription>{t("authorization")}</DialogDescription>
+          <DialogDescription>{t("agent_access_authorization")}</DialogDescription>
         </DialogHeader>
         <form
           ref={form}
@@ -665,6 +678,22 @@ function ConnectionForm({
                 {t("plaintext")}
               </p>
             )}
+            <div className="sm:col-span-2">
+              <ServerAgentAccessField
+                ws={ws}
+                access={agentAccess}
+                allowed={allowedAgents}
+                disabled={busy}
+                onAccessChange={(next) => {
+                  setAgentAccess(next);
+                  clear();
+                }}
+                onAllowedChange={(next) => {
+                  setAllowedAgents(next);
+                  clear();
+                }}
+              />
+            </div>
             <label className="flex items-center gap-2 rounded-md border p-3 text-body sm:col-span-2">
               <Checkbox
                 disabled={busy}
@@ -672,7 +701,7 @@ function ConnectionForm({
                 onCheckedChange={setGranted}
               />
               <ShieldCheck className="size-4 shrink-0" />
-              {t("grant")}
+              {t("agent_access_grant")}
             </label>
           </fieldset>
           {challenge && (

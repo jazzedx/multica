@@ -103,6 +103,8 @@ Proprietários e administradores do espaço de trabalho podem aprovar relés de 
 
 Em **Configurações → Server connections**, administradores escolhem o relé principal para SSH, SFTP, FTP e Telnet. Para adicionar um relé de reserva para SSH ou SFTP, informe novamente a credencial e verifique a chave de host salva pelo novo relé. Revise os relés de reserva após editar a conexão.
 
+Cada conexão de servidor também define quais agentes podem usá-la. **Only selected agents** (padrão das novas conexões) permite apenas aos agentes marcados executar comandos e ler arquivos no servidor; **All workspace agents** permite isso a todos os agentes. Conexões criadas antes dessa configuração continuam em **All workspace agents** até um administrador alterá-las. Todos os agentes continuam podendo ler a amostra de saúde de um servidor.
+
 No modo SSH known_hosts independente, o operador pode definir `"trust_ssh_known_hosts": true` no nível superior de `relay/resources.json`. Quando nenhum recurso de servidor explícito corresponde à conexão, o relé aceita apenas uma chave pública comum de host registrada para o host e a porta exatos no arquivo `~/.ssh/known_hosts` da conta que executa o relé. Verifique a chave por um canal independente antes de registrá-la. Para portas diferentes da padrão, use `[host]:port`.
 
 A inclusão ou remoção de uma chave confiável vale a partir da próxima conexão, sem reiniciar o relé. Os administradores do espaço de trabalho também podem criar ou revogar conexões com esse host confiável sem reiniciar o relé. Quando o formulário web exibir a impressão digital, verifique e confirme o valor para fixá-lo nessa conexão.

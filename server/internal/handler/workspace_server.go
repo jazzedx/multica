@@ -27,6 +27,10 @@ type serverSummary struct {
 	RelayID   pgtype.UUID `json:"relay_id"`
 	HasSecret bool        `json:"has_secret"`
 	UpdatedAt time.Time   `json:"updated_at"`
+	// AgentAccess is "all" or "selected"; with "selected" only the agents in
+	// AllowedAgentIDs may run commands or read files on the server.
+	AgentAccess     string   `json:"agent_access"`
+	AllowedAgentIDs []string `json:"allowed_agent_ids"`
 }
 type serverListEntry struct {
 	serverSummary
@@ -70,8 +74,79 @@ type savedServer struct {
 }
 type serverInput struct {
 	serverconn.Target
-	RelayID json.RawMessage `json:"relay_id"`
-	Secret  *string         `json:"secret"`
+	RelayID         json.RawMessage `json:"relay_id"`
+	Secret          *string         `json:"secret"`
+	AgentAccess     *string         `json:"agent_access"`
+	AllowedAgentIDs *[]string       `json:"allowed_agent_ids"`
+}
+
+const (
+	serverAgentAccessAll      = "all"
+	serverAgentAccessSelected = "selected"
+	maxServerAllowedAgents    = 256
+)
+
+// serverAgentAllowed reports whether an agent may use a server for operations
+// that run commands or expose host files. Unknown access modes deny.
+func serverAgentAllowed(access string, allowed []string, agentID string) bool {
+	if access == serverAgentAccessAll {
+		return true
+	}
+	if access != serverAgentAccessSelected {
+		return false
+	}
+	id, err := uuid.Parse(agentID)
+	if err != nil {
+		return false
+	}
+	for _, candidate := range allowed {
+		if c, err := uuid.Parse(candidate); err == nil && c == id {
+			return true
+		}
+	}
+	return false
+}
+
+// applyServerAgentAccess merges the requested access settings into s. Omitted
+// fields keep the stored values, so older clients cannot widen or clear them.
+func applyServerAgentAccess(w http.ResponseWriter, s *savedServer, in serverInput, editing bool) bool {
+	if !editing {
+		s.AgentAccess = serverAgentAccessSelected
+		s.AllowedAgentIDs = []string{}
+	}
+	if in.AgentAccess != nil {
+		switch *in.AgentAccess {
+		case serverAgentAccessAll, serverAgentAccessSelected:
+			s.AgentAccess = *in.AgentAccess
+		default:
+			writeError(w, 400, "invalid agent_access")
+			return false
+		}
+	}
+	if in.AllowedAgentIDs != nil {
+		if len(*in.AllowedAgentIDs) > maxServerAllowedAgents {
+			writeError(w, 400, "too many allowed agents")
+			return false
+		}
+		seen := map[uuid.UUID]bool{}
+		ids := []string{}
+		for _, raw := range *in.AllowedAgentIDs {
+			id, err := uuid.Parse(raw)
+			if err != nil {
+				writeError(w, 400, "invalid allowed_agent_ids")
+				return false
+			}
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id.String())
+			}
+		}
+		s.AllowedAgentIDs = ids
+	}
+	if s.AllowedAgentIDs == nil {
+		s.AllowedAgentIDs = []string{}
+	}
+	return true
 }
 
 func decodeServer(w http.ResponseWriter, r *http.Request, dest any) bool {
@@ -135,7 +210,7 @@ func (h *Handler) loadServer(w http.ResponseWriter, r *http.Request, ws string) 
 	}
 	s.ID = uuidToString(id)
 	s.Workspace = ws
-	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id,relay_fallback_ids FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks)
+	e := h.DB.QueryRow(r.Context(), `SELECT target,credential,updated_at,sample,relay_id,relay_fallback_ids,agent_access,allowed_agent_ids::text[] FROM workspace_server WHERE workspace_id=$1 AND id=$2`, ws, s.ID).Scan(&s.Target, &s.cipher, &s.UpdatedAt, &s.sample, &s.RelayID, &s.fallbacks, &s.AgentAccess, &s.AllowedAgentIDs)
 	if e != nil {
 		if errors.Is(e, pgx.ErrNoRows) {
 			writeError(w, 404, "server not found")
@@ -170,7 +245,7 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	}
 	includeSamples := r.URL.Query().Get("include_samples") == "true"
 	rows, e := h.DB.Query(r.Context(), `
-    SELECT id::text, target, updated_at, relay_id,
+    SELECT id::text, target, updated_at, relay_id, agent_access, allowed_agent_ids::text[],
            CASE WHEN $4::boolean AND octet_length(sample::text) <= $5 THEN sample END
       FROM workspace_server
      WHERE workspace_id = $1
@@ -186,7 +261,7 @@ func (h *Handler) ListWorkspaceServers(w http.ResponseWriter, r *http.Request) {
 	for rows.Next() {
 		s := serverListEntry{serverSummary: serverSummary{Workspace: ws, HasSecret: true}}
 		var raw []byte
-		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID, &raw) != nil {
+		if rows.Scan(&s.ID, &s.Target, &s.UpdatedAt, &s.RelayID, &s.AgentAccess, &s.AllowedAgentIDs, &raw) != nil {
 			writeError(w, 500, "failed to list servers")
 			return
 		}
@@ -277,6 +352,9 @@ func (h *Handler) serverDraft(w http.ResponseWriter, r *http.Request, ws string,
 	}
 	if e := in.Target.Validate(); e != nil {
 		writeError(w, 400, e.Error())
+		return s, "", false
+	}
+	if !applyServerAgentAccess(w, &s, in, editing) {
 		return s, "", false
 	}
 	route, ok := resourceRelayID(w, in.RelayID, s.RelayID)
@@ -396,18 +474,23 @@ func (h *Handler) SaveWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 		SELECT 1 FROM workspace_relay WHERE workspace_id=$1 AND id=$5
 			AND revoked_at IS NULL AND session_id IS NOT NULL AND last_seen_at > now() - interval '90 seconds'
 		FOR SHARE))`
+	// Only agents of this workspace are stored; deleted or foreign ids drop out.
+	const allowedAgents = `ARRAY(SELECT a.id FROM agent a WHERE a.workspace_id=$1 AND a.id = ANY($7::uuid[]) ORDER BY a.id)`
 	status := 200
 	if chi.URLParam(r, "serverId") == "" {
 		status = 201
 		// Serialize resource creation with workspace teardown; workspace-owned rows
 		// use explicit deletion rather than foreign keys in this schema.
 		e = h.DB.QueryRow(r.Context(), `WITH live AS (SELECT id FROM workspace WHERE id=$1 FOR KEY SHARE)
-			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id)
-			SELECT live.id,$2,$3,$4,$5 FROM live WHERE `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID).Scan(&s.UpdatedAt)
+			INSERT INTO workspace_server(workspace_id,id,target,credential,relay_id,agent_access,allowed_agent_ids)
+			SELECT live.id,$2,$3,$4,$5,$6,`+allowedAgents+` FROM live WHERE `+bindingAvailable+`
+			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, s.AgentAccess, s.AllowedAgentIDs).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
 	} else {
 		e = h.DB.QueryRow(r.Context(), `UPDATE workspace_server
-			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',preferred_relay_id=NULL,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now()
-			WHERE workspace_id=$1 AND id=$2 AND updated_at=$6 AND `+bindingAvailable+` RETURNING updated_at`, ws, s.ID, s.Target, cipher, s.RelayID, s.UpdatedAt).Scan(&s.UpdatedAt)
+			SET target=$3,credential=$4,relay_id=$5,relay_fallback_ids='{}',preferred_relay_id=NULL,updated_at=clock_timestamp(),sample=NULL,next_sample_at=now(),
+				agent_access=$6,allowed_agent_ids=`+allowedAgents+`
+			WHERE workspace_id=$1 AND id=$2 AND updated_at=$8 AND `+bindingAvailable+`
+			RETURNING updated_at,allowed_agent_ids::text[]`, ws, s.ID, s.Target, cipher, s.RelayID, s.AgentAccess, s.AllowedAgentIDs, s.UpdatedAt).Scan(&s.UpdatedAt, &s.AllowedAgentIDs)
 	}
 	if errors.Is(e, pgx.ErrNoRows) {
 		writeError(w, 409, "workspace or server changed")
@@ -479,6 +562,13 @@ func (h *Handler) UseWorkspaceServer(w http.ResponseWriter, r *http.Request) {
 	}
 	if o.Operation == "sample" {
 		h.serveSample(w, r, s)
+		return
+	}
+	// Anything beyond a sample runs commands or exposes host files, which only
+	// the agents an administrator selected for this server may do.
+	if !serverAgentAllowed(s.AgentAccess, s.AllowedAgentIDs, r.Header.Get("X-Agent-ID")) {
+		serverAudit(r, s, o.Operation, "denied")
+		writeError(w, http.StatusForbidden, "agent not allowed on this server")
 		return
 	}
 	secret, ok := h.openServer(w, s)
