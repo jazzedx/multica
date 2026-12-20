@@ -1459,3 +1459,13 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `server/cmd/server/router.go` | 认证组新增一行路由 `POST /api/requirements/split-children`（`RequireHumanActor`，handler 自校验成员） | Low. Registry shape. |
 | `server/internal/custom/workbench/{analysis.go,analysis_split.go,assistant.go}`、`server/internal/custom/requirementmgmt/{p2_level_split.go,p2_split_create.go}` | 拆分建议提示词、服务端校验、拆分确认文案与创建契约 | Low. Own custom packages; additive. |
 | `packages/custom-requirements/cockpit/docs/{split-model,analysis-model,analysis-session,requirement-analysis,api,copy}.ts*` | 前端拆分清单模型、G2 确认卡交互、批量创建调用与文案 | Low. Own custom package. |
+
+## 流水线控制台远程部署接缝（FlowPilot console，MULT-210）
+
+远程前端容器通过挂载 `./.pipeline-state`（部署目录内、仅含 `pipeline/state` 分支的裸仓库）到 `/pipeline-state` 读取当前工作区真实流水线数据并承接人工决策/工作流/配置写回；环境变量由 compose 默认值注入，不修改远端 `.env`。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `Dockerfile.web` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
+| `docker-compose.selfhost.yml` | frontend 服务增加 `PIPELINE_CONSOLE_REPO_PATH` / `PIPELINE_CONSOLE_STATE_BRANCH` 默认环境变量与 `./.pipeline-state:/pipeline-state` 挂载 | Low. Additive frontend env/volume; other services untouched; existing `.env` preserved. |
+| `.dockerignore` | 排除 `/.pipeline-state/`，避免状态分支仓库进入前端构建上下文 | Low. Build context exclusion only. |
