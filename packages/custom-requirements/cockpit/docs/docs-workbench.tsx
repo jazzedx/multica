@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { useCreateIssue } from "@multica/core/issues";
+import { issueTimelineOptions, useCreateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
@@ -17,7 +17,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
-import { ArtifactIndexChip, CategoryIndexView } from "./artifact-index";
+import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import {
   REQUIREMENT_SOURCES,
@@ -95,15 +95,15 @@ import {
   buildDocsIndexCounts,
   buildDocsSearchIndex,
   buildMixedListThreads,
-  buildPendingDecisionThreads,
   type ArtifactIndexEntry,
   type DocsSearchResult,
   type MixedListThread,
   type StageDocDetailSnapshot,
 } from "./search-model";
-import { PendingDecisionList } from "./pending-cards";
+import { PendingDecisionBoard } from "./pending-cards";
 import {
   buildPendingDecisions,
+  deriveGateWaitingSince,
   pendingDecisionCounts,
   type PendingDecisionJump,
 } from "./pending-model";
@@ -434,6 +434,12 @@ export function DocsWorkbench({
   const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [pendingPrecheckFailures, setPendingPrecheckFailures] = useState<
+    Readonly<Record<string, readonly string[]>>
+  >({});
+  const [knowledgeDocUpdatedAt, setKnowledgeDocUpdatedAt] = useState<
+    Record<string, string | null>
+  >({});
   const [locatedJump, setLocatedJump] = useState<PendingDecisionJump | null>(null);
   const [lastSession, setLastSession] = useState<LastSession | null>(() =>
     selected ? { kind: "studio", requirementId: selected.id } : null,
@@ -565,6 +571,127 @@ export function DocsWorkbench({
   const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
   const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
   const summary = useMemo(() => docsCatalogSummary(catalog), [catalog]);
+
+  const knowledgeDocIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (catalog?.knowledge ?? []).flatMap((category) =>
+            category.documents.map((doc) => doc.id),
+          ),
+        ),
+      ),
+    [catalog],
+  );
+  useEffect(() => {
+    if (view !== "pending") return;
+    if (knowledgeDocIds.length === 0) {
+      setKnowledgeDocUpdatedAt((current) =>
+        Object.keys(current).length === 0 ? current : {},
+      );
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      knowledgeDocIds.map(async (docId) => {
+        try {
+          const detail = (await api.getDoc(docId)) as {
+            updatedAt?: unknown;
+            updated_at?: unknown;
+          };
+          const updatedAt =
+            typeof detail?.updatedAt === "string"
+              ? detail.updatedAt
+              : typeof detail?.updated_at === "string"
+                ? detail.updated_at
+                : null;
+          return [docId, updatedAt] as const;
+        } catch {
+          return [docId, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setKnowledgeDocUpdatedAt((current) => {
+        let changed = Object.keys(current).length !== entries.length;
+        for (const [docId, updatedAt] of entries) {
+          if (current[docId] !== updatedAt) changed = true;
+        }
+        if (!changed) return current;
+        return Object.fromEntries(entries);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [knowledgeDocIds, view]);
+
+  const knowledgeWaitingSince = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    if (!catalog) return map;
+    for (const category of catalog.knowledge) {
+      let latest: string | null = null;
+      for (const doc of category.documents) {
+        const value = knowledgeDocUpdatedAt[doc.id];
+        if (
+          typeof value === "string" &&
+          Number.isFinite(Date.parse(value)) &&
+          (!latest || Date.parse(value) > Date.parse(latest))
+        ) {
+          latest = value;
+        }
+      }
+      for (const entry of category.entries) map[entry.id] = latest;
+    }
+    return map;
+  }, [catalog, knowledgeDocUpdatedAt]);
+
+  const gateTimelineTargets = useMemo(
+    () =>
+      gateTodos.map((todo) => {
+        const requirement = allRequirements.find(
+          (row) => row.id.toUpperCase() === todo.id.toUpperCase(),
+        );
+        return { todo, issueId: requirement?.issueId ?? null };
+      }),
+    [gateTodos, allRequirements],
+  );
+  const gateTimelineIssueIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const target of gateTimelineTargets) {
+      if (target.issueId) ids.add(target.issueId);
+    }
+    return Array.from(ids);
+  }, [gateTimelineTargets]);
+  const gateTimelineQueries = useQueries({
+    queries:
+      view === "pending"
+        ? gateTimelineIssueIds.map((issueId) => ({
+            ...issueTimelineOptions(issueId),
+            enabled: true,
+          }))
+        : [],
+  });
+  const gateTimelineData = gateTimelineQueries.map((query) => query.data);
+  const gateWaitingSince = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    const commentsByIssue = new Map<string, readonly { content?: string | null; created_at?: string | null }[]>();
+    gateTimelineIssueIds.forEach((issueId, index) => {
+      commentsByIssue.set(
+        issueId,
+        (gateTimelineData[index] ?? []) as {
+          content?: string | null;
+          created_at?: string | null;
+        }[],
+      );
+    });
+    gateTimelineTargets.forEach(({ todo, issueId }) => {
+      const comments = issueId ? (commentsByIssue.get(issueId) ?? []) : [];
+      map[todo.id] = deriveGateWaitingSince(todo.gate, comments);
+    });
+    return map;
+  }, [gateTimelineIssueIds, gateTimelineTargets, gateTimelineData]);
+
   const pendingDecisions = useMemo(
     () =>
       buildPendingDecisions({
@@ -574,8 +701,21 @@ export function DocsWorkbench({
         pendingKnowledge,
         unresolvedOq,
         dismissed: handledPendingKeys,
+        gateWaitingSince,
+        knowledgeWaitingSince,
+        precheckProblems: pendingPrecheckFailures,
       }),
-    [catalog, allRequirements, gateTodos, pendingKnowledge, unresolvedOq, handledPendingKeys],
+    [
+      catalog,
+      allRequirements,
+      gateTodos,
+      pendingKnowledge,
+      unresolvedOq,
+      handledPendingKeys,
+      gateWaitingSince,
+      knowledgeWaitingSince,
+      pendingPrecheckFailures,
+    ],
   );
   const pendingCounts = useMemo(
     () => pendingDecisionCounts(pendingDecisions),
@@ -606,10 +746,6 @@ export function DocsWorkbench({
           })
         : null,
     [catalog, allRequirements, docDetails],
-  );
-  const pendingThreads = useMemo(
-    () => buildPendingDecisionThreads(pendingDecisions, artifactIndex),
-    [pendingDecisions, artifactIndex],
   );
   const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
   const docMetas = useWorkshopDocMetas(workshopDocs);
@@ -1449,6 +1585,20 @@ export function DocsWorkbench({
     });
   };
 
+  const rememberPendingPrecheckBlocked = (key: string, problems: readonly string[]) => {
+    setPendingPrecheckFailures((current) => {
+      const existing = current[key];
+      if (
+        existing &&
+        existing.length === problems.length &&
+        existing.every((value, index) => value === problems[index])
+      ) {
+        return current;
+      }
+      return { ...current, [key]: [...problems] };
+    });
+  };
+
   const renderPending = () => (
     <section
       aria-label={DOCS_COPY.shell.pendingTitle}
@@ -1459,7 +1609,7 @@ export function DocsWorkbench({
         <h2 className="font-heading text-title-sm font-semibold">
           {DOCS_COPY.pending.headerTitle}
           <span
-            data-pending-count
+            data-pending-total
             className="ml-2 text-caption text-muted-foreground"
           >
             {DOCS_COPY.shell.pendingCountLabel(pendingCounts.total)}
@@ -1538,54 +1688,23 @@ export function DocsWorkbench({
       ) : (
         <>
           {pendingDecisions.length > 0 ? (
-            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-3">
-              {pendingThreads.map((thread) => (
-                <section
-                  key={thread.key}
-                  data-pending-thread={thread.key}
-                  aria-label={`${DOCS_COPY.shell.indexThreadLabel} ${thread.title}`}
-                  className="grid gap-2 rounded-xl border bg-background p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="break-words text-label font-semibold text-foreground">
-                      {thread.title}
-                    </p>
-                    <p className="text-caption text-muted-foreground">
-                      {DOCS_COPY.shell.pendingCountLabel(thread.decisions.length)}
-                    </p>
-                  </div>
-                  {thread.artifacts.length > 0 ? (
-                    <ul
-                      aria-label={DOCS_COPY.shell.indexPendingArtifactsLabel}
-                      data-mixed-thread-artifacts
-                      className="grid gap-1.5 sm:grid-cols-2"
-                    >
-                      {thread.artifacts.map((entry) => (
-                        <ArtifactIndexChip
-                          key={entry.key}
-                          entry={entry}
-                          onOpen={openIndexEntry}
-                        />
-                      ))}
-                    </ul>
-                  ) : null}
-                  <PendingDecisionList
-                    decisions={thread.decisions}
-                    wsId={wsId}
-                    projectId={project.id}
-                    catalog={catalog}
-                    requirements={allRequirements}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onHandled={rememberHandledPending}
-                    onJump={setLocatedJump}
-                    onOpenRequirement={selectRequirementForStudio}
-                    onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
-                    onOpenEntry={openPendingEntry}
-                  />
-                </section>
-              ))}
-            </section>
+            <PendingDecisionBoard
+              decisions={pendingDecisions}
+              artifactIndex={artifactIndex}
+              onOpenArtifact={openIndexEntry}
+              wsId={wsId}
+              projectId={project.id}
+              catalog={catalog}
+              requirements={allRequirements}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onHandled={rememberHandledPending}
+              onJump={setLocatedJump}
+              onOpenRequirement={selectRequirementForStudio}
+              onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
+              onOpenEntry={openPendingEntry}
+              onPrecheckBlocked={rememberPendingPrecheckBlocked}
+            />
           ) : (
             <div
               data-pending-empty

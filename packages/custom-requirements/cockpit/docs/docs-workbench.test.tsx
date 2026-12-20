@@ -796,16 +796,21 @@ describe("DocsWorkbench four zones", () => {
     ) as HTMLElement;
     expect(gateTodo.textContent).toContain("G2");
     expect(gateTodo.textContent).toContain("REQ-0241");
+    expect(gateTodo.textContent).not.toContain("需求调研");
+    fireEvent.click(gateTodo.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(gateTodo.textContent).toContain("需求调研");
-    expect(
-      container.querySelector('[data-pending-knowledge="BIZ-001"]')?.textContent,
-    ).toContain("素材：M-001");
+    const bizPendingCard = container.querySelector(
+      '[data-pending-knowledge="BIZ-001"]',
+    ) as HTMLElement;
+    expect(bizPendingCard.textContent).not.toContain("素材：M-001");
+    fireEvent.click(bizPendingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    expect(bizPendingCard.textContent).toContain("素材：M-001");
     expect(container.querySelectorAll("[data-unresolved-oq]")).toHaveLength(1);
     expect(
       container.querySelector('[data-unresolved-oq="OQ-001"]')?.textContent,
     ).toContain("支付方式？");
 
-    fireEvent.click(container.querySelector('[data-gate-todo="gate_2"]')!);
+    fireEvent.click(gateTodo.querySelector('[data-pending-open="gate"]') as HTMLElement);
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(
@@ -816,7 +821,11 @@ describe("DocsWorkbench four zones", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BIZ-001"]') as HTMLElement);
+    const bizCardAgain = container.querySelector(
+      '[data-pending-knowledge="BIZ-001"]',
+    ) as HTMLElement;
+    fireEvent.click(bizCardAgain.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(bizCardAgain.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
     await waitFor(() =>
       expect(
@@ -831,7 +840,11 @@ describe("DocsWorkbench four zones", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement);
+    const oqCardAgain = container.querySelector(
+      '[data-unresolved-oq="OQ-001"]',
+    ) as HTMLElement;
+    fireEvent.click(oqCardAgain.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(oqCardAgain.querySelector('[data-pending-open="oq"]') as HTMLElement);
     await waitFor(() =>
       expect(
         container.querySelector('[data-knowledge-category="oq"]')?.getAttribute("aria-pressed"),
@@ -4373,7 +4386,9 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-005"]') as HTMLElement);
+    const brCard = container.querySelector('[data-pending-knowledge="BR-005"]') as HTMLElement;
+    fireEvent.click(brCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(brCard.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy(),
     );
@@ -4388,7 +4403,9 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement);
+    const oqPendingCard = container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement;
+    fireEvent.click(oqPendingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(oqPendingCard.querySelector('[data-pending-open="oq"]') as HTMLElement);
     await waitFor(() =>
       expect(
         container.querySelector('[data-evidence-oq="OQ-001"][data-evidence-located="true"]'),
@@ -4419,7 +4436,11 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       expect(container.querySelector('[data-pending-knowledge="BR-007"]')).toBeTruthy(),
     );
 
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-007"]') as HTMLElement);
+    const missingCard = container.querySelector(
+      '[data-pending-knowledge="BR-007"]',
+    ) as HTMLElement;
+    fireEvent.click(missingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(missingCard.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-locate-missing="BR-007"]')).toBeTruthy(),
     );
@@ -6851,6 +6872,8 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     );
 
     const gate = container.querySelector('[data-pending-key="gate:REQ-0239:gate_3"]') as HTMLElement;
+    expect(gate.querySelector("[data-pending-suggestion]")).toBeNull();
+    fireEvent.click(gate.querySelector("[data-pending-toggle]") as HTMLElement);
     const gateSuggestion = gate.querySelector("[data-pending-suggestion]")?.textContent ?? "";
     expect(gateSuggestion).toContain("AI 建议的下一步");
     expect(gateSuggestion).toContain("G3");
@@ -6859,6 +6882,8 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       '[data-pending-key="knowledge:BR-005"]',
     ) as HTMLElement;
     expect(knowledge.textContent).toContain("业务知识");
+    expect(knowledge.textContent).not.toContain("来源：素材：M-001");
+    fireEvent.click(knowledge.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(knowledge.textContent).toContain("来源：素材：M-001");
     expect(knowledge.querySelector("[data-pending-suggestion]")?.textContent).toContain(
       "素材：M-001",
@@ -6869,6 +6894,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
 
     const oq = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
     expect(oq.textContent).toContain("未决 OQ");
+    fireEvent.click(oq.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(oq.querySelector("[data-pending-suggestion]")?.textContent).toContain("REQ-0241");
     expect(oq.querySelector('[data-pending-action="answer-oq"]')).toBeTruthy();
     expect(oq.querySelector('[data-pending-action="defer-oq"]')).toBeTruthy();
@@ -6927,6 +6953,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       return found as HTMLElement;
     });
 
+    fireEvent.click(card.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(
       card.querySelector('[data-pending-action="revise-knowledge"]') as HTMLElement,
     );
@@ -7003,8 +7030,10 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy(),
     );
 
+    const oqCard = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    fireEvent.click(oqCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(
-      container.querySelector('[data-pending-action="defer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
+      oqCard.querySelector('[data-pending-action="defer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
     );
     await waitFor(() =>
       expect(
@@ -7084,6 +7113,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     const knowledgeCard = container.querySelector(
       '[data-pending-key="knowledge:BR-005"]',
     ) as HTMLElement;
+    fireEvent.click(knowledgeCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(knowledgeCard.querySelector("[data-pending-jump]") as HTMLElement);
     const preview = await waitFor(() => {
       const found = container.querySelector(
@@ -7097,6 +7127,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(container.querySelector("[data-pending-locate]")).toBeNull();
 
     const oqCard = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    fireEvent.click(oqCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(oqCard.querySelector("[data-pending-jump]") as HTMLElement);
     await waitFor(() =>
       expect(
@@ -7167,6 +7198,227 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(container.querySelector("[data-pending-empty-ai]")?.textContent).toBe("让 AI 生成");
     fireEvent.click(container.querySelector("[data-pending-empty-ai]") as HTMLElement);
     expect(container.querySelector("[data-home-view]")).toBeTruthy();
+  });
+});
+
+describe("MULT-189 待我拍板紧凑模式、筛选、键盘与批量保护", () => {
+  function pendingCard(container: HTMLElement, key: string): HTMLElement {
+    return container.querySelector(`[data-pending-key="${key}"]`) as HTMLElement;
+  }
+
+  function expandCard(container: HTMLElement, key: string) {
+    const card = pendingCard(container, key);
+    fireEvent.click(card.querySelector("[data-pending-toggle]") as HTMLElement);
+  }
+
+  function seedWaitingTimestamps() {
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+      },
+    ];
+    mocks.docs["doc-br"] = {
+      ...mocks.docs["doc-br"]!,
+      updatedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+    };
+    delete mocks.docs["doc-oq"]!.updatedAt;
+  }
+
+  it("defaults to compact rows, expands to source/risk details and shows only real waiting durations", async () => {
+    setupEvidence();
+    seedWaitingTimestamps();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
+    );
+
+    const gateCard = pendingCard(container, "gate:REQ-0239:gate_3");
+    expect(gateCard.getAttribute("data-pending-expanded")).toBe("false");
+    expect(gateCard.querySelector("[data-pending-details]")).toBeNull();
+    expect(gateCard.querySelector("[data-pending-suggestion]")).toBeNull();
+    expect(gateCard.querySelector("[data-pending-action='sign-gate']")).toBeTruthy();
+    expect(gateCard.querySelector("[data-pending-wait='over24h']")?.textContent).toContain(
+      "等待 3 天",
+    );
+    expect(gateCard.getAttribute("data-pending-high-risk")).toBe("true");
+
+    const gate2Card = pendingCard(container, "gate:REQ-0241:gate_2");
+    expect(gate2Card.querySelector("[data-pending-wait]")).toBeNull();
+
+    const knowledgeCard = pendingCard(container, "knowledge:BR-005");
+    expect(knowledgeCard.getAttribute("data-pending-expanded")).toBe("false");
+    expect(knowledgeCard.textContent).not.toContain("来源：素材：M-001");
+    expect(knowledgeCard.querySelector("[data-pending-wait='under1h']")?.textContent).toMatch(
+      /等待 \d+ 分钟/,
+    );
+    expect(knowledgeCard.querySelector("[data-pending-action='confirm-knowledge']")).toBeTruthy();
+    expect(knowledgeCard.querySelector("[data-pending-action='revise-knowledge']")).toBeNull();
+
+    const oqCard = pendingCard(container, "oq:OQ-001");
+    expect(oqCard.querySelector("[data-pending-wait]")).toBeNull();
+
+    expandCard(container, "knowledge:BR-005");
+    expect(pendingCard(container, "knowledge:BR-005").getAttribute("data-pending-expanded")).toBe(
+      "true",
+    );
+    expect(
+      pendingCard(container, "knowledge:BR-005").querySelector("[data-pending-details]")?.textContent,
+    ).toContain("来源：素材：M-001");
+    expect(
+      pendingCard(container, "knowledge:BR-005").querySelector("[data-pending-action='revise-knowledge']"),
+    ).toBeTruthy();
+
+    expandCard(container, "gate:REQ-0239:gate_3");
+    const gateDetails = pendingCard(container, "gate:REQ-0239:gate_3").querySelector(
+      "[data-pending-details]",
+    );
+    expect(gateDetails?.textContent).toContain("AI 建议的下一步");
+    expect(gateDetails?.querySelector("[data-pending-high-risk-reason]")?.textContent).toContain(
+      "禁止批量通过",
+    );
+
+    expandCard(container, "gate:REQ-0241:gate_2");
+    const gate2Details = pendingCard(container, "gate:REQ-0241:gate_2").querySelector(
+      "[data-pending-details]",
+    );
+    expect(gate2Details?.textContent).toContain("关联产物：");
+  });
+
+  it("filters by kind and wait duration with matching counts and a reset empty state", async () => {
+    setupEvidence();
+    seedWaitingTimestamps();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
+    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+
+    fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
+    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(0);
+    expect(container.querySelector("[data-pending-filter-empty]")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("0 项");
+    fireEvent.click(container.querySelector("[data-pending-filter-reset]") as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(4);
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='gate:REQ-0239:gate_3']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
+    expect(
+      container.querySelector('[data-pending-wait-filter="over24h"] [data-pending-filter-count]')
+        ?.textContent,
+    ).toBe("1");
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="under1h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
+  });
+
+  it("moves selection with J/K, expands then runs the primary action on Enter, and ignores focused inputs", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
+    fireEvent.keyDown(window, { key: "j" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe("knowledge:BR-005");
+    expect(container.querySelector("[data-pending-selected='true']")?.className).toMatch(
+      /focus-visible:(outline|ring)/,
+    );
+
+    const composerInput = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    composerInput.focus();
+    fireEvent.keyDown(composerInput, { key: "k" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe("knowledge:BR-005");
+    composerInput.blur();
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(pendingCard(container, "knowledge:BR-005").getAttribute("data-pending-expanded")).toBe(
+      "true",
+    );
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+
+    fireEvent.click(container.querySelector("[data-pending-filter-reset]") as HTMLElement);
+    fireEvent.keyDown(window, { key: "j" });
+    const firstSelected = container
+      .querySelector("[data-pending-selected='true']")
+      ?.getAttribute("data-pending-key");
+    fireEvent.keyDown(window, { key: "j" });
+    const secondSelected = container
+      .querySelector("[data-pending-selected='true']")
+      ?.getAttribute("data-pending-key");
+    expect(secondSelected).not.toBe(firstSelected);
+    fireEvent.keyDown(window, { key: "k" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe(firstSelected);
+  });
+
+  it("disables batch gate approval with a high-risk reason and batches only selected knowledge with an explicit scope", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy(),
+    );
+
+    const batchGate = container.querySelector("[data-pending-batch-gate]") as HTMLButtonElement;
+    expect(batchGate.disabled).toBe(true);
+    expect(container.querySelector("[data-pending-batch-gate-reason]")?.textContent).toContain(
+      "高风险门禁禁止批量通过",
+    );
+    expect(
+      pendingCard(container, "gate:REQ-0239:gate_3").querySelector("[data-pending-batch-select]"),
+    ).toBeNull();
+
+    const knowledgeCard = pendingCard(container, "knowledge:BR-005");
+    const checkbox = knowledgeCard.querySelector(
+      "[data-pending-batch-select='BR-005']",
+    ) as HTMLInputElement;
+    expect(checkbox).toBeTruthy();
+    expect(container.querySelector("[data-pending-batch-scope]")).toBeNull();
+
+    fireEvent.click(checkbox);
+    const scope = container.querySelector("[data-pending-batch-scope]");
+    expect(scope?.textContent).toContain("BR-005");
+    expect(scope?.textContent).toContain("仅确认");
+    expect(
+      (container.querySelector("[data-pending-batch-knowledge]") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    fireEvent.click(container.querySelector("[data-pending-batch-knowledge]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeNull(),
+    );
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("3 项");
+    expect(container.querySelector("[data-pending-key='oq:OQ-001']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-key='gate:REQ-0239:gate_3']")).toBeTruthy();
   });
 });
 

@@ -6,7 +6,12 @@ import type { DocsCatalog, DocsKnowledgeEntry } from "./model";
 import {
   buildInlinePendingDecisions,
   buildPendingDecisions,
+  deriveGateWaitingSince,
+  filterPendingDecisions,
+  pendingBatchPolicy,
   pendingDecisionCounts,
+  pendingFilterCounts,
+  pendingWaitInfo,
   suggestGateNextStep,
 } from "./pending-model";
 import type { GateQueueItem } from "./queue-model";
@@ -270,5 +275,185 @@ describe("MULT-185 pending decision model", () => {
         relatedDoc: null,
       }),
     ).toContain("2 项软风险");
+  });
+});
+
+describe("MULT-189 pending compact model, filters and batch protection", () => {
+  const NOW = Date.parse("2026-12-20T12:00:00Z");
+
+  it("derives wait duration buckets from real timestamps and returns null without one", () => {
+    expect(pendingWaitInfo(null, NOW)).toBeNull();
+    expect(pendingWaitInfo("not-a-date", NOW)).toBeNull();
+    expect(pendingWaitInfo("2026-12-20T11:40:00Z", NOW)).toEqual({
+      bucket: "under1h",
+      minutes: 20,
+    });
+    expect(pendingWaitInfo("2026-12-20T10:30:00Z", NOW)).toEqual({
+      bucket: "1to24h",
+      minutes: 90,
+    });
+    expect(pendingWaitInfo("2026-12-18T12:00:00Z", NOW)).toEqual({
+      bucket: "over24h",
+      minutes: 2880,
+    });
+  });
+
+  it("derives gate waiting start from the previous real gate approval comment", () => {
+    const comments = [
+      {
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-18T00:00:00Z",
+      },
+      {
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: "2026-12-17T00:00:00Z",
+      },
+      { content: "普通评论", created_at: "2026-12-19T00:00:00Z" },
+    ];
+    expect(deriveGateWaitingSince("gate_3", comments)).toBe("2026-12-18T00:00:00Z");
+    expect(deriveGateWaitingSince("gate_2", comments)).toBeNull();
+    expect(deriveGateWaitingSince("gate_4", comments)).toBeNull();
+    expect(deriveGateWaitingSince("gate_3", [])).toBeNull();
+  });
+
+  it("filters by kind and wait bucket with counts derived from the same decisions", () => {
+    const cat = catalog();
+    const decisions = buildPendingDecisions({
+      catalog: cat,
+      requirements: [requirement({ id: "REQ-0241" })],
+      gateTodos: [
+        {
+          id: "REQ-0241",
+          title: "跨端消息已读同步",
+          status: "需求调研",
+          gate: "gate_3",
+          gateShortLabel: "G3",
+          gateTitle: "G3 PRD 确认",
+        },
+      ],
+      pendingKnowledge: [cat.knowledge[0]!.entries[0]!],
+      unresolvedOq: [cat.knowledge[1]!.entries[0]!],
+      now: NOW,
+      gateWaitingSince: { "REQ-0241": "2026-12-18T12:00:00Z" },
+      knowledgeWaitingSince: { "BR-005": "2026-12-20T11:40:00Z" },
+    });
+
+    expect(decisions.map((item) => item.wait?.bucket ?? null)).toEqual([
+      "over24h",
+      "under1h",
+      null,
+    ]);
+    expect(decisions[0]?.wait?.minutes).toBe(2880);
+    expect(decisions[2]?.wait).toBeNull();
+    expect(decisions[2]?.waitingSince).toBeNull();
+
+    const allCounts = pendingFilterCounts(decisions, { kind: "all", wait: "all" });
+    expect(allCounts.kinds).toEqual({ all: 3, gate: 1, knowledge: 1, oq: 1 });
+    expect(allCounts.waits).toEqual({ all: 3, under1h: 1, "1to24h": 0, over24h: 1 });
+
+    const knowledgeOnly = filterPendingDecisions(decisions, {
+      kind: "knowledge",
+      wait: "all",
+    });
+    expect(knowledgeOnly.map((item) => item.key)).toEqual(["knowledge:BR-005"]);
+
+    const over24 = filterPendingDecisions(decisions, { kind: "all", wait: "over24h" });
+    expect(over24.map((item) => item.key)).toEqual(["gate:REQ-0241:gate_3"]);
+
+    const over24Counts = pendingFilterCounts(decisions, { kind: "all", wait: "over24h" });
+    expect(over24Counts.kinds).toEqual({ all: 1, gate: 1, knowledge: 0, oq: 0 });
+    expect(over24Counts.waits.over24h).toBe(1);
+
+    const knowledgeOver24 = filterPendingDecisions(decisions, {
+      kind: "knowledge",
+      wait: "over24h",
+    });
+    expect(knowledgeOver24).toEqual([]);
+    expect(
+      filterPendingDecisions(decisions, { kind: "oq", wait: "under1h" }),
+    ).toEqual([]);
+  });
+
+  it("marks high-risk gates as non-batchable while knowledge confirmation stays batchable", () => {
+    const cat = catalog();
+    const decisions = buildPendingDecisions({
+      catalog: cat,
+      requirements: [requirement({ id: "REQ-0241" })],
+      gateTodos: [
+        {
+          id: "REQ-0241",
+          title: "跨端消息已读同步",
+          status: "需求调研",
+          gate: "gate_3",
+          gateShortLabel: "G3",
+          gateTitle: "G3 PRD 确认",
+        },
+      ],
+      pendingKnowledge: [cat.knowledge[0]!.entries[0]!],
+      unresolvedOq: [cat.knowledge[1]!.entries[0]!],
+      now: NOW,
+      precheckProblems: { "gate:REQ-0241:gate_3": ["PRD 缺少验收标准"] },
+    });
+    const [gate, knowledge, oq] = decisions;
+    expect(gate?.kind).toBe("gate");
+    if (gate?.kind === "gate") {
+      expect(gate.highRisk).toBe(true);
+      expect(gate.highRiskReason).toContain("预检未通过");
+    }
+    expect(pendingBatchPolicy(gate!)).toMatchObject({ batchable: false, highRisk: true });
+    expect(pendingBatchPolicy(gate!).reason).toContain("高风险门禁禁止批量通过");
+    expect(pendingBatchPolicy(knowledge!)).toMatchObject({ batchable: true, highRisk: false });
+    expect(pendingBatchPolicy(oq!)).toMatchObject({ batchable: false, highRisk: false });
+    expect(pendingBatchPolicy(oq!).reason).toContain("逐条");
+
+    const normalGate = buildPendingDecisions({
+      catalog: cat,
+      requirements: [requirement({ id: "REQ-0241", statusKey: "station_1" })],
+      gateTodos: [
+        {
+          id: "REQ-0241",
+          title: "跨端消息已读同步",
+          status: "需求调研",
+          gate: "gate_2",
+          gateShortLabel: "G2",
+          gateTitle: "G2 范围确认",
+        },
+      ],
+      pendingKnowledge: [],
+      unresolvedOq: [],
+      now: NOW,
+    })[0]!;
+    expect(normalGate.kind).toBe("gate");
+    if (normalGate.kind === "gate") {
+      expect(normalGate.highRisk).toBe(false);
+    }
+    expect(pendingBatchPolicy(normalGate)).toMatchObject({ batchable: false, highRisk: false });
+  });
+
+  it("marks full-review gates high risk even without precheck failures or soft risks", () => {
+    const cat = catalog({ stageDocs: [] });
+    const gate = buildPendingDecisions({
+      catalog: cat,
+      requirements: [requirement({ id: "REQ-0241" })],
+      gateTodos: [
+        {
+          id: "REQ-0241",
+          title: "跨端消息已读同步",
+          status: "需求调研",
+          gate: "gate_4",
+          gateShortLabel: "G4",
+          gateTitle: "G4 设计确认",
+        },
+      ],
+      pendingKnowledge: [],
+      unresolvedOq: [],
+      now: NOW,
+    })[0]!;
+    expect(gate.kind).toBe("gate");
+    if (gate.kind === "gate") {
+      expect(gate.risks).toEqual([]);
+      expect(gate.highRisk).toBe(true);
+      expect(gate.highRiskReason).toContain("完整审阅");
+    }
   });
 });

@@ -203,6 +203,46 @@ export const DOCS_COPY = {
     locateTitle: (label: string) => `已定位到 ${label}`,
     locateTarget: (id: string) => `定位目标：${id}`,
     locateClose: "收起产物",
+    waitLabel: (minutes: number) => {
+      const safe = Math.max(0, Math.floor(minutes));
+      if (safe < 1) return "等待不到 1 分钟";
+      if (safe < 60) return `等待 ${safe} 分钟`;
+      if (safe < 24 * 60) return `等待 ${Math.floor(safe / 60)} 小时`;
+      return `等待 ${Math.floor(safe / (24 * 60))} 天`;
+    },
+    expandDetails: "展开详情",
+    collapseDetails: "收起详情",
+    filterKindLabel: "按类型筛选",
+    filterWaitLabel: "按等待时长筛选",
+    filterAll: "全部",
+    kindFilters: {
+      gate: "门禁签认",
+      knowledge: "待确认知识",
+      oq: "未决 OQ",
+    },
+    waitFilters: {
+      under1h: "1 小时内",
+      "1to24h": "1–24 小时",
+      over24h: "超过 24 小时",
+    },
+    filterEmpty: "当前筛选条件下没有待我拍板事项",
+    filterReset: "清除筛选",
+    keyboardHint: "J / K 切换事项，回车展开或执行主操作",
+    batchLabel: "批量操作",
+    batchGateDisabled: "批量通过门禁（不可用）",
+    batchGateReasonHighRisk: (count: number) =>
+      `${count} 个高风险门禁禁止批量通过：需逐项审阅并通过预检`,
+    batchGateReasonManual: "门禁签认需逐条人工点击并通过预检",
+    batchKnowledgeAction: (count: number) => `批量确认所选知识（${count} 项）`,
+    batchKnowledgeRunning: "正在批量确认…",
+    batchKnowledgeHint: "勾选待确认知识后可批量确认；门禁签认与未决 OQ 不参与批量",
+    batchKnowledgeScope: (ids: readonly string[]) =>
+      `影响范围：仅确认以下待确认知识写入 02 业务知识：${ids.join("、")}`,
+    batchSelectKnowledge: (id: string) => `选择待确认知识 ${id} 参与批量确认`,
+    openKnowledgeEntry: "打开知识条目",
+    openOqEntry: "打开未决 OQ",
+    highRiskBadge: "高风险",
+    highRiskDisableReason: (reason: string) => `禁止批量通过：${reason}`,
   },
   inlineArtifact: {
     streamLabel: "内联产物卡片",
