@@ -71,6 +71,22 @@ func isReworkMove(order []string, from, to string) bool {
 	return fromAt >= 0 && toAt >= 0 && toAt < fromAt
 }
 
+// tallyDeliverySubIssues counts sub-issues by the platform behavior of their
+// status, resolving every status against the shared request-scoped catalog.
+func tallyDeliverySubIssues(ctx context.Context, q issuestatus.Querier, statuses *issuestatus.Resolver, subStatuses []string) IssueDeliverySubIssues {
+	var out IssueDeliverySubIssues
+	for _, status := range subStatuses {
+		out.Total++
+		switch statuses.Effective(ctx, q, status) {
+		case issuestatus.Done:
+			out.Done++
+		case issuestatus.Cancelled:
+			out.Cancelled++
+		}
+	}
+	return out
+}
+
 // GetIssueDeliveryOverview — GET /api/issues/{id}/delivery-overview
 func (h *Handler) GetIssueDeliveryOverview(w http.ResponseWriter, r *http.Request) {
 	root, ok := h.loadIssueForUser(w, r, chi.URLParam(r, "id"))
@@ -93,8 +109,12 @@ func (h *Handler) GetIssueDeliveryOverview(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	resp := IssueDeliveryOverviewResponse{StartedAt: root.CreatedAt.Time.UTC().Format(time.RFC3339)}
+	// One catalog read for the whole request: a large plan on custom statuses
+	// would otherwise cost a lookup per sub-issue.
+	statuses := issuestatus.NewResolver(root.WorkspaceID)
 	ids := make([]pgtype.UUID, 0, len(tree))
 	projectOf := map[pgtype.UUID]pgtype.UUID{}
+	subStatuses := make([]string, 0, len(tree))
 	for _, node := range tree {
 		// Work in a project the caller cannot see is not theirs to count.
 		if !hidden.CanSeeProject(node.ProjectID) {
@@ -105,14 +125,9 @@ func (h *Handler) GetIssueDeliveryOverview(w http.ResponseWriter, r *http.Reques
 		if node.Depth == 0 {
 			continue
 		}
-		resp.SubIssues.Total++
-		switch issuestatus.Effective(ctx, h.Queries, root.WorkspaceID, node.Status) {
-		case "done":
-			resp.SubIssues.Done++
-		case "cancelled":
-			resp.SubIssues.Cancelled++
-		}
+		subStatuses = append(subStatuses, node.Status)
 	}
+	resp.SubIssues = tallyDeliverySubIssues(ctx, h.Queries, statuses, subStatuses)
 
 	runs, err := h.Queries.CountRunsByIssues(ctx, ids)
 	if err != nil {
@@ -132,7 +147,7 @@ func (h *Handler) GetIssueDeliveryOverview(w http.ResponseWriter, r *http.Reques
 	// and where it came out: review, blocked, then back to todo is rework all
 	// the same.
 	lastPlace := map[pgtype.UUID]string{}
-	rootDone := issuestatus.Effective(ctx, h.Queries, root.WorkspaceID, root.Status) == "done"
+	rootDone := statuses.Effective(ctx, h.Queries, root.Status) == "done"
 	for _, move := range moves {
 		projectID := projectOf[move.IssueID]
 		order, known := orders[projectID]
@@ -154,7 +169,7 @@ func (h *Handler) GetIssueDeliveryOverview(w http.ResponseWriter, r *http.Reques
 		if !deliverySideStatuses[move.ToStatus] {
 			lastPlace[move.IssueID] = move.ToStatus
 		}
-		if rootDone && move.IssueID == root.ID && issuestatus.Effective(ctx, h.Queries, root.WorkspaceID, move.ToStatus) == "done" {
+		if rootDone && move.IssueID == root.ID && statuses.Effective(ctx, h.Queries, move.ToStatus) == "done" {
 			finished := move.CreatedAt.Time.UTC().Format(time.RFC3339)
 			resp.FinishedAt = &finished
 		}
