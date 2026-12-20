@@ -1,20 +1,30 @@
 export { CockpitPage, type CockpitPageProps } from "./cockpit-page";
 export {
-  CockpitAssistantConfigPage,
-  ASSISTANT_CONFIG_ENDPOINT,
-  ASSISTANT_CONFIG_COPY,
-} from "./assistant-config";
+  ASSISTANT_PICKER_COPY,
+  AssistantPickerView,
+  useAssistantAgent,
+  type UseAssistantAgentInput,
+  type UseAssistantAgentResult,
+} from "./assistant-picker";
 export {
-  DEFAULT_AGENT_LABEL,
-  agentOptionLabel,
-  bindingLabel,
-  groupAssistantConfig,
-  parseAssistantConfig,
-  type AssistantConfig,
-  type AssistantGroup,
-  type AssistantKindConfig,
-  type SelectableAssistantAgent,
-} from "./assistant-config-model";
+  ASSISTANT_AGENTS_ENDPOINT,
+  ASSISTANT_PICKER_REASON_LOAD_FAILED,
+  ASSISTANT_PICKER_REASON_UNKNOWN,
+  DEFAULT_AGENT_NAME,
+  agentOptionStatusLabel,
+  assistantStorageKey,
+  filterAssistantAgents,
+  findMikaAgent,
+  parseAssistantAgentsConfig,
+  readStoredAssistantSelection,
+  resolveAssistantChoice,
+  writeStoredAssistantSelection,
+  type AssistantAgentOption,
+  type AssistantAgentsConfig,
+  type AssistantKindBinding,
+  type ResolvedAssistantChoice,
+  type StoredAssistantSelection,
+} from "./assistant-picker-model";
 export { COCKPIT_COPY } from "./copy";
 export { DevWorkbench, type DevWorkbenchProps } from "./dev/dev-workbench";
 export {

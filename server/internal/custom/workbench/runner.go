@@ -82,10 +82,12 @@ type TaskState struct {
 // owns validation, prompt assembly and parsing; the adapter only resolves the
 // bound agent, enqueues/reads/cancels platform tasks.
 type AgentRunner interface {
-	// ResolveAssistant returns the workspace's agent bound to one assistant
-	// kind after checking it exists, is enabled and has an online runtime, and
-	// that the acting member may invoke it.
-	ResolveAssistant(ctx context.Context, actor Actor, kind string) (AgentRef, *Unavailable)
+	// ResolveAssistant returns the agent for one assistant kind. When agentID
+	// is non-empty it is the chat picker's explicit selection and must resolve
+	// to a visible, enabled, online agent in the workspace; otherwise the
+	// workspace's bound agent for the kind (falling back to built-in Mika) is
+	// used. Either path also checks that the acting member may invoke it.
+	ResolveAssistant(ctx context.Context, actor Actor, kind string, agentID string) (AgentRef, *Unavailable)
 	// EnqueueTask inserts a queued agent task for a server-built prompt.
 	EnqueueTask(ctx context.Context, req TaskEnqueue) (string, error)
 	// LoadTask reads one task row by id.

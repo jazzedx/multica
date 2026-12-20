@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { paths } from "@multica/core/paths";
@@ -44,6 +44,7 @@ import { Switch } from "@multica/ui/components/ui/switch";
 import { cn } from "@multica/ui/lib/utils";
 import type { ContractRecord, OmacRequirementContext } from "@multica/custom-omac/model";
 import { useOptionalNavigation } from "@multica/views/navigation";
+import { useAssistantAgent } from "../assistant-picker";
 import { requirementProgress } from "../model";
 import {
   REQUIREMENT_SOURCES,
@@ -517,6 +518,11 @@ export function ResearchWorkbench({
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const catalog = knowledgeBase.catalog;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: selected?.issueId ?? selected?.id ?? project.id,
+    kind: "research_question",
+  });
   const changesState = useKnowledgeBaseChanges(wsId, project.id, Boolean(catalog?.exists));
   const changeEntries = changesState?.entries;
   const entryChanges = useMemo(() => changeEntries ?? {}, [changeEntries]);
@@ -582,6 +588,7 @@ export function ResearchWorkbench({
       const result = await extractKnowledgeDrafts({
         projectId: project.id,
         materialIds: [materialId],
+        agentId: assistant.agentId ?? undefined,
         signal: controller.signal,
       });
       if (!result.available) {
@@ -1484,6 +1491,8 @@ export function ResearchWorkbench({
           <EvidencePanel
             wsId={wsId}
             projectId={project.id}
+            assistantAgentId={assistant.agentId}
+            assistantPicker={assistant.picker}
             catalog={catalog!}
             selectedRow={selectedRow}
             focusMaterial={focusMaterial}
@@ -2804,6 +2813,8 @@ function ConstBody({ entry }: { entry: KnowledgeBaseEntry }) {
 interface EvidencePanelProps {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
   catalog: ProjectKnowledgeBase;
   selectedRow: CanvasEntry | null;
   focusMaterial: KnowledgeBaseMaterial | null;
@@ -2828,6 +2839,8 @@ interface EvidencePanelProps {
 function EvidencePanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
   catalog,
   selectedRow,
   focusMaterial,
@@ -2892,6 +2905,8 @@ function EvidencePanel({
         key={projectId}
         wsId={wsId}
         projectId={projectId}
+        assistantAgentId={assistantAgentId}
+        assistantPicker={assistantPicker}
         catalog={catalog}
         refreshKnowledgeBase={refreshKnowledgeBase}
         contextRef={contextRef}
@@ -3253,6 +3268,8 @@ type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
 function AssistantPanel({
   wsId,
   projectId,
+  assistantAgentId,
+  assistantPicker,
   catalog,
   refreshKnowledgeBase,
   contextRef,
@@ -3271,6 +3288,8 @@ function AssistantPanel({
 }: {
   wsId: string;
   projectId: string;
+  assistantAgentId?: string | null;
+  assistantPicker?: ReactNode;
   catalog: ProjectKnowledgeBase;
   refreshKnowledgeBase: () => void;
   contextRef: string;
@@ -3506,6 +3525,7 @@ function AssistantPanel({
             materialIds: chunk,
             entryId: spec.context.entryId,
           },
+          agentId: assistantAgentId ?? undefined,
           signal,
         });
         if (!reply.available) {
@@ -3554,6 +3574,7 @@ function AssistantPanel({
       intent: spec.intent,
       message: spec.message,
       context: spec.context,
+      agentId: assistantAgentId ?? undefined,
       signal,
     });
   };
@@ -5332,6 +5353,7 @@ function AssistantPanel({
             </label>
           ) : null}
         </div>
+        {assistantPicker}
         <label htmlFor="research-agent-input" className="sr-only">
           {RESEARCH_COPY.agentInputLabel}
         </label>

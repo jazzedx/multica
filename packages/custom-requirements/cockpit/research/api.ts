@@ -121,6 +121,7 @@ export async function askResearchAssistant(input: {
   projectId: string;
   zone: ResearchAssistantZone;
   message: string;
+  agentId?: string;
   signal?: AbortSignal;
 }): Promise<ResearchAssistantReply> {
   const raw = await requestWorkbenchEndpoint(
@@ -131,6 +132,7 @@ export async function askResearchAssistant(input: {
         projectId: input.projectId,
         stageId: input.zone,
         message: input.message,
+        ...(input.agentId ? { agentId: input.agentId } : {}),
       }),
     },
     { signal: input.signal },
@@ -144,6 +146,7 @@ export async function askResearchDeliverableAssistant(input: {
   stageId: string;
   message: string;
   materialIds?: readonly string[];
+  agentId?: string;
 }): Promise<ResearchAssistantReply> {
   const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
   const raw = await requestWorkbenchEndpoint(RESEARCH_ASSISTANT_ENDPOINT, {
@@ -152,6 +155,7 @@ export async function askResearchDeliverableAssistant(input: {
       projectId: input.projectId,
       stageId: input.stageId,
       message: input.message.trim(),
+      ...(input.agentId ? { agentId: input.agentId } : {}),
       context:
         materialIds.length > 0
           ? { scope: "selection", materialIds }
@@ -166,6 +170,7 @@ export async function askWorkbenchAssistant(input: {
   intent?: WorkbenchAssistantIntent | "auto";
   message?: string;
   context?: WorkbenchAssistantRequestContext;
+  agentId?: string;
   signal?: AbortSignal;
 }): Promise<WorkbenchAssistantReply> {
   const body: Record<string, unknown> = {
@@ -173,6 +178,7 @@ export async function askWorkbenchAssistant(input: {
     intent: input.intent ?? "auto",
   };
   if (input.message !== undefined) body.message = input.message;
+  if (input.agentId) body.agentId = input.agentId;
   if (input.context) {
     const context: Record<string, unknown> = { scope: input.context.scope };
     if (input.context.materialIds && input.context.materialIds.length > 0) {
@@ -193,16 +199,18 @@ export async function askWorkbenchAssistant(input: {
 export async function extractKnowledgeDrafts(input: {
   projectId: string;
   materialIds: readonly string[];
+  agentId?: string;
   signal?: AbortSignal;
 }): Promise<KnowledgeDraftReply> {
   const materialIds = input.materialIds
     .map((id) => id.trim())
     .filter((id) => id.length > 0);
   if (materialIds.length === 0) throw new Error("至少选择一份可整理的素材");
-  const body =
+  const body: Record<string, unknown> =
     materialIds.length === 1
       ? { projectId: input.projectId, materialId: materialIds[0] }
       : { projectId: input.projectId, materialIds };
+  if (input.agentId) body.agentId = input.agentId;
   const raw = await requestWorkbenchEndpoint(
     KNOWLEDGE_DRAFTS_ENDPOINT,
     { method: "POST", body: JSON.stringify(body) },
@@ -216,12 +224,14 @@ export async function extractKnowledgeDrafts(input: {
 export async function generateGapQuestions(input: {
   projectId: string;
   materialIds?: readonly string[];
+  agentId?: string;
   signal?: AbortSignal;
 }): Promise<GapQuestionsReply> {
   const body: Record<string, unknown> = {
     projectId: input.projectId,
     intent: "gap_questions",
   };
+  if (input.agentId) body.agentId = input.agentId;
   const materialIds = (input.materialIds ?? []).map((id) => id.trim()).filter(Boolean);
   if (materialIds.length > 0) body.materialIds = materialIds;
   const raw = await requestWorkbenchEndpoint(

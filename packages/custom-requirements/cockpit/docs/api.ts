@@ -80,6 +80,7 @@ export async function askDocsAssistant(input: {
   projectId: string;
   message: string;
   contextRefs?: readonly string[];
+  agentId?: string;
 }): Promise<AssistantReply> {
   const contextLine = input.contextRefs?.length
     ? `\n已挂载上下文：${input.contextRefs.join("、")}`
@@ -90,6 +91,7 @@ export async function askDocsAssistant(input: {
       projectId: input.projectId,
       stageId: DOCS_ASSISTANT_STAGE,
       message: `${input.message.trim()}${contextLine}`,
+      ...(input.agentId ? { agentId: input.agentId } : {}),
     }),
   });
   return parseAssistantReply(raw);
@@ -101,6 +103,7 @@ export async function requestSpecDraft(input: {
   issueId: string;
   requirementId: string;
   kind: "prd" | "ued";
+  agentId?: string;
 }): Promise<SpecDraftReply> {
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
@@ -111,6 +114,7 @@ export async function requestSpecDraft(input: {
       intent: "spec_draft",
       draftKind: input.kind,
       stageId: DOCS_ASSISTANT_STAGE,
+      ...(input.agentId ? { agentId: input.agentId } : {}),
     }),
   });
   return parseSpecDraftReply(raw, input.kind);
@@ -282,6 +286,7 @@ export async function askWorkshopAssistant(input: {
   projectId: string;
   message: string;
   materialIds?: readonly string[];
+  agentId?: string;
 }): Promise<WorkshopAssistantReply> {
   const materialIds = normalizeMaterialIdList(input.materialIds);
   const body: Record<string, unknown> = {
@@ -290,6 +295,7 @@ export async function askWorkshopAssistant(input: {
     message: input.message.trim(),
   };
   if (materialIds.length > 0) body.materialIds = materialIds;
+  if (input.agentId) body.agentId = input.agentId;
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify(body),
@@ -301,6 +307,7 @@ export async function askWorkshopAssistant(input: {
 export async function askArchitectureAssistant(input: {
   projectId: string;
   message: string;
+  agentId?: string;
 }): Promise<AssistantReply> {
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
@@ -308,6 +315,7 @@ export async function askArchitectureAssistant(input: {
       projectId: input.projectId,
       stageId: ARCHITECTURE_STAGE_ID,
       message: input.message.trim(),
+      ...(input.agentId ? { agentId: input.agentId } : {}),
     }),
   });
   return parseAssistantReply(raw);
@@ -319,6 +327,7 @@ export async function askAnalysisAssistant(input: {
   projectId: string;
   message: string;
   materialIds?: readonly string[];
+  agentId?: string;
 }): Promise<AnalysisAssistantReply> {
   const materialIds = normalizeMaterialIdList(input.materialIds);
   const body: Record<string, unknown> = {
@@ -328,6 +337,7 @@ export async function askAnalysisAssistant(input: {
     message: input.message.trim(),
   };
   if (materialIds.length > 0) body.materialIds = materialIds;
+  if (input.agentId) body.agentId = input.agentId;
   const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
     method: "POST",
     body: JSON.stringify(body),

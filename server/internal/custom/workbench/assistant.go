@@ -123,6 +123,10 @@ type Request struct {
 	RequirementID string          `json:"requirementId"`
 	MaterialIDs   []string        `json:"materialIds"`
 	Context       *RequestContext `json:"context"`
+	// AgentID is the optional chat-picker selection. The server validates it
+	// against the workspace and member before using it; prompt/model stay
+	// server-owned and are never accepted from the caller.
+	AgentID string `json:"agentId"`
 
 	// issue and project are the ids parsed once at the edge, so nothing
 	// downstream handles a raw string that might not be a UUID.
@@ -226,7 +230,7 @@ func (e Endpoint) Reply(w http.ResponseWriter, r *http.Request, actor Actor) {
 		return
 	}
 
-	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request))
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, requestAssistantKinds(request), request.AgentID)
 	if unavailable != nil {
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
@@ -401,6 +405,13 @@ func decodeRequest(w http.ResponseWriter, r *http.Request) (Request, bool) {
 	request.StageID = strings.TrimSpace(request.StageID)
 	request.Message = strings.TrimSpace(request.Message)
 	request.Intent = strings.ToLower(strings.TrimSpace(request.Intent))
+	request.AgentID = strings.TrimSpace(request.AgentID)
+	if request.AgentID != "" {
+		if _, err := util.ParseUUID(request.AgentID); err != nil {
+			writeError(w, http.StatusBadRequest, "agentId must be a UUID")
+			return Request{}, false
+		}
+	}
 	switch request.Intent {
 	case "", "question":
 		request.Intent = IntentQuestion

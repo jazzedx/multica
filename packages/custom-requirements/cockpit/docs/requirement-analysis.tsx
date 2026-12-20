@@ -32,6 +32,7 @@ import {
 } from "./analysis-model";
 import type { DocumentCitation, MaterialUsage } from "./material-model";
 import { AnalysisSessionPanel, G2ConfirmationCard } from "./analysis-session";
+import { useAssistantAgent } from "../assistant-picker";
 import {
   askAnalysisAssistant,
   createSplitChildren,
@@ -931,6 +932,11 @@ export function RequirementAnalysis({
   agentPrompt,
 }: RequirementAnalysisProps) {
   const issueId = requirement.issueId ?? requirement.id;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: issueId,
+    kind: "requirement_analysis",
+  });
   const timeline = useQuery(issueTimelineOptions(issueId));
   const refetchTimeline = timeline.refetch;
   const issueDetail = useQuery({
@@ -2044,6 +2050,7 @@ export function RequirementAnalysis({
         issueId,
         projectId: project.id,
         message,
+        agentId: assistant.agentId ?? undefined,
         materialIds: selectedExtraMaterialIds,
       });
       if (!reply.available) {
@@ -3193,6 +3200,7 @@ export function RequirementAnalysis({
         onOpenStageDoc={onOpenStageDoc}
         onOpenKnowledge={onOpenKnowledge}
         agentPrompt={agentPrompt}
+        assistantPicker={assistant.picker}
         materialOptions={analysisMaterialOptions}
         selectedExtraMaterialIds={selectedExtraMaterialIds}
         onToggleMaterial={toggleExtraMaterial}

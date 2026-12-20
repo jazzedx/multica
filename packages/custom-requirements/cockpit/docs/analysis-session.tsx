@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useCreateComment } from "@multica/core/issues";
 import { paths, useWorkspaceSlug } from "@multica/core/paths";
 import { AlertCircle, Check, FileText, LoaderCircle } from "@multica/ui/icons";
@@ -62,6 +62,7 @@ export interface AnalysisSessionPanelProps {
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
   agentPrompt?: { text: string; nonce: number } | null;
+  assistantPicker?: ReactNode;
   materialOptions?: readonly AnalysisMaterialOption[];
   selectedExtraMaterialIds?: readonly string[];
   onToggleMaterial?: (materialId: string) => void;
@@ -219,6 +220,7 @@ export function AnalysisSessionPanel({
   onOpenStageDoc,
   onOpenKnowledge,
   agentPrompt,
+  assistantPicker,
   materialOptions,
   selectedExtraMaterialIds,
   onToggleMaterial,
@@ -656,6 +658,7 @@ export function AnalysisSessionPanel({
         ) : null}
 
         <form onSubmit={submit} className="grid gap-2">
+          {assistantPicker}
           <label htmlFor="analysis-session-input" className="text-caption font-medium text-foreground">
             {DOCS_COPY.analysisSessionInputLabel}
           </label>

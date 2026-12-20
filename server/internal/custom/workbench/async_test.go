@@ -19,10 +19,12 @@ type pendingRunner struct {
 	tasks         map[string]TaskState
 	cancelled     []string
 	resolvedKinds []string
+	resolvedIDs   []string
 }
 
-func (r *pendingRunner) ResolveAssistant(_ context.Context, _ Actor, kind string) (AgentRef, *Unavailable) {
+func (r *pendingRunner) ResolveAssistant(_ context.Context, _ Actor, kind string, agentID string) (AgentRef, *Unavailable) {
 	r.resolvedKinds = append(r.resolvedKinds, kind)
+	r.resolvedIDs = append(r.resolvedIDs, agentID)
 	if r.unavailable != nil {
 		return AgentRef{}, r.unavailable
 	}

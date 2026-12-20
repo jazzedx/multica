@@ -65,13 +65,19 @@ func (h *Handler) workbenchEndpoint() workbench.Endpoint {
 	}
 }
 
-func (r *workbenchAgentRunner) ResolveAssistant(ctx context.Context, actor workbench.Actor, kind string) (workbench.AgentRef, *workbench.Unavailable) {
+func (r *workbenchAgentRunner) ResolveAssistant(ctx context.Context, actor workbench.Actor, kind string, agentID string) (workbench.AgentRef, *workbench.Unavailable) {
 	h := r.h
-	ws, err := h.Queries.GetWorkspace(ctx, actor.WorkspaceID)
-	if err != nil {
-		return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonUpstreamFailed, Retryable: true}
+	var agent db.Agent
+	var unavailable *workbench.Unavailable
+	if agentID != "" {
+		agent, unavailable = workbench.ResolveRequestedAssistant(ctx, h.Queries, actor.WorkspaceID, agentID)
+	} else {
+		ws, err := h.Queries.GetWorkspace(ctx, actor.WorkspaceID)
+		if err != nil {
+			return workbench.AgentRef{}, &workbench.Unavailable{Reason: workbench.ReasonUpstreamFailed, Retryable: true}
+		}
+		agent, _, unavailable = workbench.ResolveBoundAssistant(ctx, h.Queries, actor.WorkspaceID, ws.Settings, kind)
 	}
-	agent, _, unavailable := workbench.ResolveBoundAssistant(ctx, h.Queries, actor.WorkspaceID, ws.Settings, kind)
 	if unavailable != nil {
 		return workbench.AgentRef{}, unavailable
 	}

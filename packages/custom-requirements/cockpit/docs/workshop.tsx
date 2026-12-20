@@ -12,6 +12,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { useAssistantAgent } from "../assistant-picker";
 import { askWorkshopAssistant } from "./api";
 import { ArchitectureBaselinePanel } from "./architecture-baseline";
 import { DOCS_COPY } from "./copy";
@@ -421,6 +422,11 @@ export function WorkshopZone({
 }: WorkshopZoneProps) {
   const createDoc = useCreateDoc();
   const projectName = catalog.projectName || project.title;
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: project.id,
+    kind: "workshop_assistant",
+  });
   const requirementOptions =
     projectRequirements && projectRequirements.length > 0 ? projectRequirements : requirements;
   const contractList = contracts ?? EMPTY_CONTRACTS;
@@ -665,6 +671,7 @@ export function WorkshopZone({
       const reply = await askWorkshopAssistant({
         projectId: project.id,
         message: buildWorkshopAssistantMessage({ mode: "outline", context: targetContext }),
+        agentId: assistant.agentId ?? undefined,
         materialIds: assistantMaterialIds,
       });
       if (!reply.available) {
@@ -699,6 +706,7 @@ export function WorkshopZone({
       const reply = await askWorkshopAssistant({
         projectId: project.id,
         message: buildWorkshopAssistantMessage({ mode: "body", context: targetContext, outline }),
+        agentId: assistant.agentId ?? undefined,
         materialIds: assistantMaterialIds,
       });
       if (!reply.available) {
@@ -915,6 +923,7 @@ export function WorkshopZone({
               {headerTitle}
             </h2>
             <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.workshop.hint}</p>
+            <div className="mt-2">{assistant.picker}</div>
             {seedCategory ? (
               <p data-workshop-seed-category className="mt-1 text-caption text-muted-foreground">
                 {DOCS_COPY.workshop.seedCategory(seedCategory)}
@@ -1462,6 +1471,11 @@ function ReviewPanel({
     enabled: Boolean(docId),
   });
   const updateDoc = useUpdateDoc();
+  const assistant = useAssistantAgent({
+    wsId,
+    requirementKey: projectId,
+    kind: "workshop_assistant",
+  });
   const [statusBusy, setStatusBusy] = useState(false);
   const [redactionBusy, setRedactionBusy] = useState(false);
   const [revisionInput, setRevisionInput] = useState("");
@@ -1621,6 +1635,7 @@ function ReviewPanel({
           body: latestMeta.body,
           instruction: revisionInput.trim(),
         }),
+        agentId: assistant.agentId ?? undefined,
         materialIds,
       });
       if (!reply.available) {
@@ -1897,6 +1912,7 @@ function ReviewPanel({
             {assistantNotice}
           </p>
         ) : null}
+        {assistant.picker}
         <WorkshopMaterialUsageSection citations={citations} materialUsage={materialUsage} />
         <Field id={`workshop-revision-${docId}`} label={DOCS_COPY.workshop.revisionLabel}>
           <Textarea

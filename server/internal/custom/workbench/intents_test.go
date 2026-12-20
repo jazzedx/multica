@@ -21,7 +21,7 @@ type sequenceModel struct {
 	tasks     map[string]TaskState
 }
 
-func (m *sequenceModel) ResolveAssistant(_ context.Context, _ Actor, _ string) (AgentRef, *Unavailable) {
+func (m *sequenceModel) ResolveAssistant(_ context.Context, _ Actor, _ string, _ string) (AgentRef, *Unavailable) {
 	if !m.enabled {
 		return AgentRef{}, &Unavailable{Reason: ReasonAssistantUnconfigured}
 	}

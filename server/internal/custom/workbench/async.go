@@ -69,7 +69,7 @@ func (e Endpoint) verifyMember(w http.ResponseWriter, r *http.Request, actor Act
 	return member, true
 }
 
-func (e Endpoint) resolveAssistants(ctx context.Context, actor Actor, kinds []string) (map[string]AgentRef, *Unavailable) {
+func (e Endpoint) resolveAssistants(ctx context.Context, actor Actor, kinds []string, agentID string) (map[string]AgentRef, *Unavailable) {
 	if len(kinds) == 0 {
 		kinds = []string{KindResearchQuestion}
 	}
@@ -81,7 +81,7 @@ func (e Endpoint) resolveAssistants(ctx context.Context, actor Actor, kinds []st
 		if e.Runner == nil {
 			return nil, &Unavailable{Reason: reasonAssistantUnconfigured}
 		}
-		ref, unavailable := e.Runner.ResolveAssistant(ctx, actor, kind)
+		ref, unavailable := e.Runner.ResolveAssistant(ctx, actor, kind, agentID)
 		if unavailable != nil {
 			return nil, unavailable
 		}

@@ -63,6 +63,7 @@ type draftRequest struct {
 	ProjectID   string   `json:"projectId"`
 	MaterialID  string   `json:"materialId"`
 	MaterialIDs []string `json:"materialIds"`
+	AgentID     string   `json:"agentId"`
 
 	project     pgtype.UUID
 	materialIDs []string
@@ -98,7 +99,7 @@ func (e Endpoint) ExtractDrafts(w http.ResponseWriter, r *http.Request, actor Ac
 		return
 	}
 
-	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts})
+	agents, unavailable := e.resolveAssistants(r.Context(), actor, []string{KindKnowledgeDrafts}, request.AgentID)
 	if unavailable != nil {
 		writeJSON(w, http.StatusOK, unavailableReplyForReason(*unavailable))
 		return
@@ -273,6 +274,13 @@ func decodeDraftRequest(w http.ResponseWriter, r *http.Request) (draftRequest, b
 		return draftRequest{}, false
 	}
 	request.ProjectID = strings.TrimSpace(request.ProjectID)
+	request.AgentID = strings.TrimSpace(request.AgentID)
+	if request.AgentID != "" {
+		if _, err := util.ParseUUID(request.AgentID); err != nil {
+			writeError(w, http.StatusBadRequest, "agentId must be a UUID")
+			return draftRequest{}, false
+		}
+	}
 	if request.ProjectID == "" {
 		writeError(w, http.StatusBadRequest, "projectId is required")
 		return draftRequest{}, false

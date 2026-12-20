@@ -175,16 +175,6 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
       <PageHeader className="bg-background">
         <h1 className="sr-only">{COCKPIT_COPY.title}</h1>
-        {navigation ? (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => navigation.push(`/${slug}/cockpit/assistants`)}
-          >
-            {COCKPIT_COPY.assistantConfigEntry}
-          </Button>
-        ) : null}
         <div
           role="group"
           aria-label={COCKPIT_COPY.workbenchSwitcherLabel}

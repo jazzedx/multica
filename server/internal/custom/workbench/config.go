@@ -70,10 +70,15 @@ type selectableAgent struct {
 }
 
 type assistantConfigResponse struct {
-	DefaultAgentKey string                   `json:"defaultAgentKey"`
-	CanEdit         bool                     `json:"canEdit"`
-	Assistants      []assistantBindingStatus `json:"assistants"`
-	Agents          []selectableAgent        `json:"agents"`
+	DefaultAgentKey  string                   `json:"defaultAgentKey"`
+	DefaultAgentID   string                   `json:"defaultAgentId,omitempty"`
+	DefaultAgentName string                   `json:"defaultAgentName,omitempty"`
+	DefaultAvailable bool                     `json:"defaultAvailable"`
+	DefaultReason    string                   `json:"defaultReason,omitempty"`
+	DefaultRetryable bool                     `json:"defaultRetryable,omitempty"`
+	CanEdit          bool                     `json:"canEdit"`
+	Assistants       []assistantBindingStatus `json:"assistants"`
+	Agents           []selectableAgent        `json:"agents"`
 }
 
 // configuredAgentBindings decodes the per-kind binding map from workspace
@@ -180,6 +185,43 @@ func ResolveBoundAssistant(
 		return db.Agent{}, source, &Unavailable{Reason: reasonAssistantRuntimeDown, Retryable: true}
 	}
 	return agent, source, nil
+}
+
+// ResolveRequestedAssistant resolves an explicit agentId chosen in a chat
+// picker. It only accepts an agent that belongs to the workspace, is not
+// archived, and has an online runtime; the caller still verifies that the
+// acting member may invoke it.
+func ResolveRequestedAssistant(
+	ctx context.Context,
+	store ConfigStore,
+	workspaceID pgtype.UUID,
+	agentID string,
+) (db.Agent, *Unavailable) {
+	agentUUID, err := util.ParseUUID(strings.TrimSpace(agentID))
+	if err != nil {
+		return db.Agent{}, &Unavailable{Reason: reasonAssistantMissing}
+	}
+	agent, err := store.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{
+		ID: agentUUID, WorkspaceID: workspaceID,
+	})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return db.Agent{}, &Unavailable{Reason: reasonAssistantMissing}
+		}
+		slog.Warn("workbench assistant agent lookup failed", "workspace_id", util.UUIDToString(workspaceID), "error", err)
+		return db.Agent{}, &Unavailable{Reason: reasonUpstreamFailed, Retryable: true}
+	}
+	if agent.ArchivedAt.Valid {
+		return db.Agent{}, &Unavailable{Reason: reasonAssistantDisabled}
+	}
+	if !agent.RuntimeID.Valid {
+		return db.Agent{}, &Unavailable{Reason: reasonAssistantRuntimeDown, Retryable: true}
+	}
+	runtime, err := store.GetAgentRuntime(ctx, agent.RuntimeID)
+	if err != nil || runtime.Status != "online" {
+		return db.Agent{}, &Unavailable{Reason: reasonAssistantRuntimeDown, Retryable: true}
+	}
+	return agent, nil
 }
 
 func configCanEdit(role string) bool {
@@ -325,6 +367,23 @@ func (e ConfigEndpoint) load(ctx context.Context, actor Actor, member db.Member)
 	ws, err := e.Store.GetWorkspace(ctx, actor.WorkspaceID)
 	if err != nil {
 		return response, err
+	}
+	defaultAgent, _, defaultUnavailable := ResolveBoundAssistant(ctx, e.Store, actor.WorkspaceID, nil, "")
+	if defaultUnavailable != nil {
+		response.DefaultReason = defaultUnavailable.Reason
+		response.DefaultRetryable = defaultUnavailable.Retryable
+		if defaultAgent.ID.Valid {
+			response.DefaultAgentID = util.UUIDToString(defaultAgent.ID)
+			response.DefaultAgentName = defaultAgent.Name
+		}
+	} else if e.CanInvoke != nil && !e.CanInvoke(ctx, defaultAgent, actor) {
+		response.DefaultReason = reasonAssistantNotInvokable
+		response.DefaultAgentID = util.UUIDToString(defaultAgent.ID)
+		response.DefaultAgentName = defaultAgent.Name
+	} else {
+		response.DefaultAvailable = true
+		response.DefaultAgentID = util.UUIDToString(defaultAgent.ID)
+		response.DefaultAgentName = defaultAgent.Name
 	}
 	for _, kind := range AssistantKinds {
 		status := assistantBindingStatus{AssistantKind: kind, Source: "default"}
