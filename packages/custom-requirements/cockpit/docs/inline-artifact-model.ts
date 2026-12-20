@@ -99,6 +99,17 @@ function knowledgeRef(entry: DocsKnowledgeEntry, category = ""): InlineArtifactR
   };
 }
 
+export function inlineArtifactRefForStageDoc(doc: DocsStageDoc): InlineArtifactRef {
+  return stageDocRef(doc);
+}
+
+export function inlineArtifactRefForKnowledge(
+  entry: DocsKnowledgeEntry,
+  category = "",
+): InlineArtifactRef {
+  return knowledgeRef(entry, category);
+}
+
 function messageMentions(text: string, needle: string): boolean {
   const value = needle.trim().toLowerCase();
   return value.length > 0 && text.includes(value);

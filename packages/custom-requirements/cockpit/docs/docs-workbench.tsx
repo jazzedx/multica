@@ -86,7 +86,13 @@ import {
   type DocsIntentRoute,
   type LastSession,
 } from "./shell-model";
-import { InlineArtifactStream } from "./inline-artifact";
+import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import { PendingDecisionList } from "./pending-cards";
+import {
+  buildPendingDecisions,
+  pendingDecisionCounts,
+  type PendingDecisionJump,
+} from "./pending-model";
 import { useProjectKnowledgeBase } from "./use-knowledge-base";
 import { WorkshopZone } from "./workshop";
 import {
@@ -148,6 +154,14 @@ function categoryIdForStage(category: StageDocCategory | "全部"): DocsCategory
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function errorStatus(error: unknown): number | null {
+  if (typeof error !== "object" || error === null) return null;
+  const record = error as { status?: unknown; response?: { status?: unknown } };
+  if (typeof record.status === "number") return record.status;
+  if (typeof record.response?.status === "number") return record.response.status;
+  return null;
 }
 
 function focusRing() {
@@ -405,6 +419,10 @@ export function DocsWorkbench({
   const [references, setReferences] = useState<string[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
   const [dragActive, setDragActive] = useState(false);
+  const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const [locatedJump, setLocatedJump] = useState<PendingDecisionJump | null>(null);
   const [lastSession, setLastSession] = useState<LastSession | null>(() =>
     selected ? { kind: "studio", requirementId: selected.id } : null,
   );
@@ -459,16 +477,32 @@ export function DocsWorkbench({
     () => stageCategoryCounts(catalog ? catalog.stageDocs : EMPTY_STAGE_DOCS),
     [catalog],
   );
+  const pendingDecisions = useMemo(
+    () =>
+      buildPendingDecisions({
+        catalog,
+        requirements: allRequirements,
+        gateTodos,
+        pendingKnowledge,
+        unresolvedOq,
+        dismissed: handledPendingKeys,
+      }),
+    [catalog, allRequirements, gateTodos, pendingKnowledge, unresolvedOq, handledPendingKeys],
+  );
+  const pendingCounts = useMemo(
+    () => pendingDecisionCounts(pendingDecisions),
+    [pendingDecisions],
+  );
   const categoryCountsById = useMemo(
     () =>
       buildDocsCategoryCounts({
         summary,
         categoryCounts,
-        gateTodoCount: gateTodos.length,
-        pendingKnowledgeCount: pendingKnowledge.length,
-        unresolvedQuestionCount: unresolvedOq.length,
+        gateTodoCount: pendingCounts.gate,
+        pendingKnowledgeCount: pendingCounts.knowledge,
+        unresolvedQuestionCount: pendingCounts.oq,
       }),
-    [summary, categoryCounts, gateTodos.length, pendingKnowledge.length, unresolvedOq.length],
+    [summary, categoryCounts, pendingCounts.gate, pendingCounts.knowledge, pendingCounts.oq],
   );
   const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
   const docMetas = useWorkshopDocMetas(workshopDocs);
@@ -600,9 +634,9 @@ export function DocsWorkbench({
     onOpenKnowledge?.(categoryKey ?? null);
   };
 
-  const openQueueEntry = (kind: "knowledge" | "oq", entry: DocsKnowledgeEntry) => {
+  const openPendingEntry = (kind: "knowledge" | "oq", entryId: string) => {
     if (!selectedRow) {
-      openKnowledgeWork(categoryForEntry(catalog, entry.id)?.key ?? null);
+      openKnowledgeWork(categoryForEntry(catalog, entryId)?.key ?? null);
       return;
     }
     setStudioMode("analysis");
@@ -613,7 +647,7 @@ export function DocsWorkbench({
     setSidebarOpen(false);
     setLocateRequest((previous) => ({
       kind,
-      id: entry.id,
+      id: entryId,
       nonce: (previous?.nonce ?? 0) + 1,
     }));
   };
@@ -1008,6 +1042,7 @@ export function DocsWorkbench({
               {turn.artifactQuery && !turn.unavailable && turn.text ? (
                 <InlineArtifactStream
                   wsId={wsId}
+                  projectId={project.id}
                   catalog={catalog}
                   catalogLoading={catalogLoading}
                   catalogError={knowledgeBase.isError}
@@ -1233,6 +1268,20 @@ export function DocsWorkbench({
     </section>
   );
 
+  const catalogForbidden = knowledgeBase.isError && (() => {
+    const status = errorStatus(knowledgeBase.error);
+    return status === 401 || status === 403;
+  })();
+
+  const rememberHandledPending = (key: string) => {
+    setHandledPendingKeys((current) => {
+      if (current.has(key)) return current;
+      const next = new Set(current);
+      next.add(key);
+      return next;
+    });
+  };
+
   const renderPending = () => (
     <section
       aria-label={DOCS_COPY.shell.pendingTitle}
@@ -1241,9 +1290,12 @@ export function DocsWorkbench({
     >
       <div className="min-w-0">
         <h2 className="font-heading text-title-sm font-semibold">
-          {DOCS_COPY.shell.pendingTitle}
-          <span className="ml-2 text-caption text-muted-foreground">
-            {DOCS_COPY.shell.pendingCountLabel(categoryCountsById.pending)}
+          {DOCS_COPY.pending.headerTitle}
+          <span
+            data-pending-count
+            className="ml-2 text-caption text-muted-foreground"
+          >
+            {DOCS_COPY.shell.pendingCountLabel(pendingCounts.total)}
           </span>
         </h2>
         <p className="mt-1 text-caption text-muted-foreground">
@@ -1251,123 +1303,88 @@ export function DocsWorkbench({
         </p>
       </div>
 
-      {gateTodos.length > 0 ? (
-        <section aria-label={DOCS_COPY.shell.pendingGateGroup} className="grid gap-2">
-          <h3 className="text-label font-semibold">{DOCS_COPY.shell.pendingGateGroup}</h3>
-          <ul className="grid gap-1.5">
-            {gateTodos.map((todo) => (
-              <li key={`${todo.id}-${todo.gate}`}>
-                <button
-                  type="button"
-                  data-gate-todo={todo.gate}
-                  data-gate-todo-requirement={todo.id}
-                  onClick={() => selectRequirementForStudio(todo.id)}
-                  className={cn(
-                    "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
-                    "hover:bg-muted/40",
-                    focusRing(),
-                    "motion-reduce:transition-none",
-                  )}
-                >
-                  <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                    <Badge variant="outline" className="shrink-0">
-                      {todo.gateShortLabel}
-                    </Badge>
-                    <span className="min-w-0 break-words text-label font-medium">
-                      {todo.id} {todo.title}
-                    </span>
-                  </span>
-                  <span className="break-words text-caption text-muted-foreground">
-                    {DOCS_COPY.pendingGateMeta(todo.status, todo.gateTitle)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
+      {pendingDecisions.length > 0 ? (
+        <p
+          data-pending-summary
+          className="flex min-w-0 items-start gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-caption text-foreground"
+        >
+          <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
+          <span className="min-w-0 break-words">
+            {DOCS_COPY.pending.summary(
+              pendingCounts.gate,
+              pendingCounts.knowledge,
+              pendingCounts.oq,
+            )}
+          </span>
+        </p>
+      ) : null}
+
+      {locatedJump && catalog ? (
+        <section
+          data-pending-locate={locatedJump.ref.key}
+          aria-label={DOCS_COPY.pending.locateTitle(locatedJump.label)}
+          className="grid gap-2 rounded-xl border bg-background p-3"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 break-words text-label font-medium">
+              {DOCS_COPY.pending.locateTitle(locatedJump.label)}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-pending-locate-close
+              onClick={() => setLocatedJump(null)}
+            >
+              {DOCS_COPY.pending.locateClose}
+            </Button>
+          </div>
+          <InlineArtifactPreview
+            wsId={wsId}
+            catalog={catalog}
+            ref={locatedJump.ref}
+            requirements={allRequirements}
+            locateId={locatedJump.locateId}
+          />
         </section>
       ) : null}
 
       {catalogLoading ? (
-        <QueueState loading text={DOCS_COPY.shell.pendingCatalogLoading} />
+        <div data-pending-state="loading">
+          <QueueState loading text={DOCS_COPY.shell.pendingCatalogLoading} />
+        </div>
+      ) : catalogForbidden ? (
+        <div data-pending-state="forbidden">
+          <QueueState destructive text={DOCS_COPY.pending.forbidden} />
+        </div>
       ) : knowledgeBase.isError ? (
-        <QueueState
-          destructive
-          text={`${DOCS_COPY.shell.pendingCatalogFailed}${catalogErrorText}`}
-          onRetry={knowledgeBase.refresh}
-        />
+        <div data-pending-state="error">
+          <QueueState
+            destructive
+            text={`${DOCS_COPY.shell.pendingCatalogFailed}${catalogErrorText}`}
+            onRetry={knowledgeBase.refresh}
+          />
+        </div>
       ) : (
         <>
-          {pendingKnowledge.length > 0 ? (
-            <section aria-label={DOCS_COPY.shell.pendingKnowledgeGroup} className="grid gap-2">
-              <h3 className="text-label font-semibold">
-                {DOCS_COPY.shell.pendingKnowledgeGroup}
-              </h3>
-              <ul className="grid gap-1.5">
-                {pendingKnowledge.map((entry) => (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      data-pending-knowledge={entry.id}
-                      onClick={() => openQueueEntry("knowledge", entry)}
-                      className={cn(
-                        "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
-                        "hover:bg-muted/40",
-                        focusRing(),
-                        "motion-reduce:transition-none",
-                      )}
-                    >
-                      <span className="break-words text-label font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
-                          {entry.id}
-                        </span>
-                        {entry.title}
-                      </span>
-                      <span className="break-words text-caption text-muted-foreground">
-                        {DOCS_COPY.pendingKnowledgeSource(entry.source)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
+          {pendingDecisions.length > 0 ? (
+            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-2">
+              <PendingDecisionList
+                decisions={pendingDecisions}
+                wsId={wsId}
+                projectId={project.id}
+                catalog={catalog}
+                requirements={allRequirements}
+                onRefreshCatalog={knowledgeBase.refresh}
+                onChanged={onChanged}
+                onHandled={rememberHandledPending}
+                onJump={setLocatedJump}
+                onOpenRequirement={selectRequirementForStudio}
+                onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
+                onOpenEntry={openPendingEntry}
+              />
             </section>
-          ) : null}
-
-          {unresolvedOq.length > 0 ? (
-            <section aria-label={DOCS_COPY.shell.pendingOqGroup} className="grid gap-2">
-              <h3 className="text-label font-semibold">{DOCS_COPY.shell.pendingOqGroup}</h3>
-              <ul className="grid gap-1.5">
-                {unresolvedOq.map((entry) => (
-                  <li key={entry.id}>
-                    <button
-                      type="button"
-                      data-unresolved-oq={entry.id}
-                      onClick={() => openQueueEntry("oq", entry)}
-                      className={cn(
-                        "flex w-full min-w-0 flex-col gap-1 rounded-xl border bg-card px-3 py-2 text-left transition-colors duration-150",
-                        "hover:bg-muted/40",
-                        focusRing(),
-                        "motion-reduce:transition-none",
-                      )}
-                    >
-                      <span className="break-words text-label font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
-                          {entry.id}
-                        </span>
-                        {entry.title}
-                      </span>
-                      <span className="break-words text-caption text-muted-foreground">
-                        {entry.status || "待确认"} · {DOCS_COPY.pendingKnowledgeSource(entry.source)}
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-
-          {gateTodos.length === 0 &&
-          pendingKnowledge.length === 0 &&
-          unresolvedOq.length === 0 ? (
+          ) : (
             <div
               data-pending-empty
               className="grid justify-items-center gap-2 rounded-xl border border-dashed p-6 text-center"
@@ -1391,9 +1408,18 @@ export function DocsWorkbench({
                 <Button type="button" size="sm" variant="outline" onClick={openWorkshopWork}>
                   {DOCS_COPY.shell.quickWorkshop}
                 </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  data-pending-empty-ai
+                  onClick={startNewConversation}
+                >
+                  {DOCS_COPY.pending.emptyAi}
+                </Button>
               </div>
             </div>
-          ) : null}
+          )}
         </>
       )}
     </section>

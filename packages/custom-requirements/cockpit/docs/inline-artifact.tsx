@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { docCommentsOptions, docDetailOptions, docVersionOptions } from "@multica/core/docs";
 import { issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
@@ -34,6 +34,12 @@ import {
   type InlineGateRecord,
   type InlineSourceRef,
 } from "./inline-artifact-model";
+import { InlinePendingDecisions } from "./pending-cards";
+import {
+  buildInlinePendingDecisions,
+  gateRelatedDoc,
+  suggestGateNextStep,
+} from "./pending-model";
 import { formatG3RiskNote } from "./spec-workspace-model";
 import type { DocsIntent } from "./shell-model";
 
@@ -839,8 +845,49 @@ function InlineArtifactCard({ wsId, catalog, ref, requirements, gate }: InlineAr
   );
 }
 
+export interface InlineArtifactPreviewProps {
+  wsId: string;
+  catalog: NonNullable<InlineArtifactStreamProps["catalog"]>;
+  ref: InlineArtifactRef;
+  requirements: readonly WorkbenchRequirement[];
+  locateId?: string | null;
+}
+
+/** Standalone inline artifact card used by pending-card jump targets. */
+export function InlineArtifactPreview({
+  wsId,
+  catalog,
+  ref,
+  requirements,
+  locateId,
+}: InlineArtifactPreviewProps) {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    const node = rootRef.current;
+    if (node && typeof node.scrollIntoView === "function") {
+      node.scrollIntoView({ block: "nearest" });
+    }
+  }, [ref.key, locateId]);
+  return (
+    <div
+      ref={rootRef}
+      data-inline-artifact-preview={ref.key}
+      data-inline-artifact-locate={locateId ?? undefined}
+      className="grid gap-1.5"
+    >
+      {locateId ? (
+        <p className="text-caption text-muted-foreground">
+          {DOCS_COPY.pending.locateTarget(locateId)}
+        </p>
+      ) : null}
+      <InlineArtifactCard wsId={wsId} catalog={catalog} ref={ref} requirements={requirements} />
+    </div>
+  );
+}
+
 export interface InlineArtifactStreamProps {
   wsId: string;
+  projectId: string;
   catalog: import("./model").DocsCatalog | null;
   catalogLoading: boolean;
   catalogError: boolean;
@@ -855,6 +902,7 @@ export interface InlineArtifactStreamProps {
 
 export function InlineArtifactStream({
   wsId,
+  projectId,
   catalog,
   catalogLoading,
   catalogError,
@@ -873,6 +921,9 @@ export function InlineArtifactStream({
   }>({ approvedGates: [], records: {} });
   const [busyGate, setBusyGate] = useState<AnalysisGateId | null>(null);
   const [gateErrors, setGateErrors] = useState<Record<string, GateSignError>>({});
+  const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
 
   const requirement =
     requirementId === null
@@ -1030,6 +1081,30 @@ export function InlineArtifactStream({
       }),
     [catalog, effectiveRequirement?.id, requirementId, message, intent],
   );
+  const inlinePendingDecisions = useMemo(
+    () =>
+      buildInlinePendingDecisions({
+        catalog,
+        requirements,
+        requirementId: effectiveRequirement?.id ?? requirementId,
+        sourceKnowledgeIds: refs.flatMap((ref) => [...ref.sourceKnowledgeIds]),
+        dismissed: handledPendingKeys,
+      }),
+    [catalog, requirements, effectiveRequirement?.id, requirementId, refs, handledPendingKeys],
+  );
+  const nextGateSuggestion = useMemo(() => {
+    if (!nextGate || !effectiveRequirement) return null;
+    const risks =
+      nextGate === "gate_3"
+        ? buildG3SoftRisks({ catalog, requirementId: effectiveRequirement.id })
+        : [];
+    return suggestGateNextStep({
+      gateId: nextGate,
+      requirementTitle: effectiveRequirement.title,
+      risks,
+      relatedDoc: gateRelatedDoc(catalog, effectiveRequirement.id, nextGate),
+    });
+  }, [nextGate, effectiveRequirement, catalog]);
 
   if (catalogLoading && !catalog) {
     return (
@@ -1096,6 +1171,16 @@ export function InlineArtifactStream({
       <p className="text-caption text-muted-foreground">
         {DOCS_COPY.inlineArtifact.sessionGateHint}
       </p>
+      {nextGateSuggestion ? (
+        <p
+          data-inline-gate-suggestion={nextGate}
+          className="rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-caption text-foreground"
+        >
+          <Sparkles className="mr-1 inline size-3.5 text-primary" aria-hidden="true" />
+          {DOCS_COPY.pending.aiSuggestionLabel}
+          {nextGateSuggestion}
+        </p>
+      ) : null}
 
       <ol data-inline-gate-progress className="flex flex-wrap gap-1.5">
         {ANALYSIS_GATE_SEQUENCE.map((gateId) => {
@@ -1203,6 +1288,25 @@ export function InlineArtifactStream({
       className="ml-9 grid gap-2"
     >
       {requirementGateCard}
+      {inlinePendingDecisions.length > 0 ? (
+        <InlinePendingDecisions
+          decisions={inlinePendingDecisions}
+          wsId={wsId}
+          projectId={projectId}
+          catalog={catalog}
+          requirements={requirements}
+          onRefreshCatalog={onRetryCatalog}
+          onChanged={onChanged}
+          onHandled={(key) =>
+            setHandledPendingKeys((current) => {
+              if (current.has(key)) return current;
+              const next = new Set(current);
+              next.add(key);
+              return next;
+            })
+          }
+        />
+      ) : null}
       {refs.length === 0 ? (
         <p
           data-inline-artifacts-empty

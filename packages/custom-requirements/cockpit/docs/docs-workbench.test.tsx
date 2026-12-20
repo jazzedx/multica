@@ -6748,3 +6748,340 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
     );
   });
 });
+
+describe("MULT-185 待我拍板 unified decision cards", () => {
+  it("renders gate, pending knowledge and unresolved OQ as unified cards with real AI suggestions and counts", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+
+    await waitFor(() => {
+      expect(container.querySelectorAll('[data-pending-decision="gate"]')).toHaveLength(2);
+      expect(container.querySelectorAll('[data-pending-decision="knowledge"]')).toHaveLength(1);
+      expect(container.querySelectorAll('[data-pending-decision="oq"]')).toHaveLength(1);
+    });
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
+    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+    expect(container.querySelector("[data-pending-summary]")?.textContent).toContain(
+      "4 件事卡在你这儿",
+    );
+
+    const gate = container.querySelector('[data-pending-key="gate:REQ-0239:gate_3"]') as HTMLElement;
+    const gateSuggestion = gate.querySelector("[data-pending-suggestion]")?.textContent ?? "";
+    expect(gateSuggestion).toContain("AI 建议的下一步");
+    expect(gateSuggestion).toContain("G3");
+
+    const knowledge = container.querySelector(
+      '[data-pending-key="knowledge:BR-005"]',
+    ) as HTMLElement;
+    expect(knowledge.textContent).toContain("业务知识");
+    expect(knowledge.textContent).toContain("来源：素材：M-001");
+    expect(knowledge.querySelector("[data-pending-suggestion]")?.textContent).toContain(
+      "素材：M-001",
+    );
+    expect(knowledge.querySelector('[data-pending-action="confirm-knowledge"]')).toBeTruthy();
+    expect(knowledge.querySelector('[data-pending-action="revise-knowledge"]')).toBeTruthy();
+    expect(knowledge.querySelector('[data-pending-action="reject-knowledge"]')).toBeTruthy();
+
+    const oq = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    expect(oq.textContent).toContain("未决 OQ");
+    expect(oq.querySelector("[data-pending-suggestion]")?.textContent).toContain("REQ-0241");
+    expect(oq.querySelector('[data-pending-action="answer-oq"]')).toBeTruthy();
+    expect(oq.querySelector('[data-pending-action="defer-oq"]')).toBeTruthy();
+  });
+
+  it("confirms pending knowledge from the card, updates counts immediately and restores after refresh", async () => {
+    setupEvidence();
+    const first = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      first.container.querySelector(
+        '[data-pending-action="confirm-knowledge"][data-pending-id="BR-005"]',
+      ) as HTMLElement,
+    );
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+    expect(mocks.docs["doc-br"]!.content).toContain("- 来源：素材：M-001；需求：REQ-0241");
+    expect(
+      mocks.timelineComments.some(
+        (comment) =>
+          comment.content.includes("analysis:writeback") && comment.content.includes("entry=BR-005"),
+      ),
+    ).toBe(true);
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull(),
+    );
+    expect(first.container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
+    expect(first.container.querySelector('[data-category-count="pending"]')?.textContent).toBe("3");
+    expect(mocks.onChanged).toHaveBeenCalled();
+
+    first.unmount();
+    const second = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(second.container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy(),
+    );
+    expect(second.container.querySelector('[data-pending-decision="knowledge"]')).toBeNull();
+    expect(second.container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull();
+    expect(second.container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
+  });
+
+  it("revises and rejects pending knowledge through the card actions", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    const card = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-pending-key="knowledge:BR-005"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+
+    fireEvent.click(
+      card.querySelector('[data-pending-action="revise-knowledge"]') as HTMLElement,
+    );
+    const form = container.querySelector('[data-pending-revise-form="BR-005"]') as HTMLElement;
+    expect(form).toBeTruthy();
+    fireEvent.change(container.querySelector("#pending-revise-content-BR-005") as HTMLElement, {
+      target: { value: "超期超过 45 天禁止申请" },
+    });
+    fireEvent.click(form.querySelector('[data-pending-submit-revise="BR-005"]') as HTMLElement);
+
+    await waitFor(() =>
+      expect(mocks.docs["doc-br"]!.content).toContain("- 内容：超期超过 45 天禁止申请"),
+    );
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：待确认");
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-notice="knowledge:BR-005"]')?.textContent).toContain(
+        "已修订并写回 02 业务知识：BR-005",
+      ),
+    );
+    expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy();
+    expect(container.querySelector('[data-pending-count]')?.textContent).toBe("4 项");
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-pending-action="reject-knowledge"][data-pending-id="BR-005"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已废弃"));
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeNull(),
+    );
+    expect(container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
+  });
+
+  it("answers an open question from the card, writes back and removes it from counts", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-pending-action="answer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
+    );
+    const form = container.querySelector('[data-pending-answer-form="OQ-001"]') as HTMLElement;
+    expect(form).toBeTruthy();
+    fireEvent.change(container.querySelector("#pending-answer-OQ-001") as HTMLElement, {
+      target: { value: "支持微信与银行卡" },
+    });
+    fireEvent.click(form.querySelector('[data-pending-submit-answer="OQ-001"]') as HTMLElement);
+
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-oq"]!.content).toContain("回答：支持微信与银行卡");
+    expect(mocks.docs["doc-oq"]!.content).toContain("- 状态：已确认");
+    expect(
+      mocks.timelineComments.some(
+        (comment) =>
+          comment.content.includes("OQ-001：关闭") &&
+          comment.content.includes("已回答：支持微信与银行卡"),
+      ),
+    ).toBe(true);
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeNull(),
+    );
+    expect(container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
+  });
+
+  it("defers an open question from the card with a persisted disposition comment", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-pending-action="defer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-pending-notice="oq:OQ-001"]')?.textContent,
+      ).toContain("已延期未决 OQ：OQ-001"),
+    );
+    const decision = mocks.timelineComments.find((comment) =>
+      comment.content.includes("OQ-001：延后"),
+    );
+    expect(decision?.content).toContain("说明：已延期，待后续确认");
+    expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy();
+  });
+
+  it("signs a gate from the pending card, syncs counts, and surfaces 409/forbidden problems", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="gate:REQ-0241:gate_2"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(
+      container.querySelector(
+        '[data-pending-action="sign-gate"][data-pending-id="REQ-0241"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() => expect(mocks.gateRequest).not.toBeNull());
+    expect(mocks.gateRequest).toMatchObject({
+      issueId: "issue-REQ-0241",
+      gateId: "gate_2",
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="gate:REQ-0241:gate_2"]')).toBeNull(),
+    );
+    expect(container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
+
+    mocks.gateError = { status: 409, body: { problems: ["必须先通过 G2 范围确认"] } };
+    fireEvent.click(
+      container.querySelector(
+        '[data-pending-action="sign-gate"][data-pending-id="REQ-0239"]',
+      ) as HTMLElement,
+    );
+    const error = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-pending-error="gate:REQ-0239:gate_3"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(error.textContent).toContain("门禁签认失败");
+    expect(error.querySelector("[data-pending-problems]")?.textContent).toContain(
+      "必须先通过 G2 范围确认",
+    );
+    expect(container.querySelector('[data-pending-key="gate:REQ-0239:gate_3"]')).toBeTruthy();
+
+    mocks.gateError = { status: 403, message: "forbidden" };
+    fireEvent.click(
+      container.querySelector(
+        '[data-pending-action="sign-gate"][data-pending-id="REQ-0239"]',
+      ) as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-pending-error="gate:REQ-0239:gate_3"]')?.textContent,
+      ).toContain("无权限签认该门禁"),
+    );
+  });
+
+  it("jumps from cards to real linked artifact previews in the flow and hides jumps without a link", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy(),
+    );
+
+    const knowledgeCard = container.querySelector(
+      '[data-pending-key="knowledge:BR-005"]',
+    ) as HTMLElement;
+    fireEvent.click(knowledgeCard.querySelector("[data-pending-jump]") as HTMLElement);
+    const preview = await waitFor(() => {
+      const found = container.querySelector(
+        "[data-pending-locate] [data-inline-artifact-preview]",
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    expect(preview.getAttribute("data-inline-artifact-preview")).toBe("doc:doc-prd");
+    fireEvent.click(container.querySelector("[data-pending-locate-close]") as HTMLElement);
+    expect(container.querySelector("[data-pending-locate]")).toBeNull();
+
+    const oqCard = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    fireEvent.click(oqCard.querySelector("[data-pending-jump]") as HTMLElement);
+    await waitFor(() =>
+      expect(
+        container.querySelector(
+          '[data-pending-locate] [data-inline-artifact-preview="doc:doc-ued"][data-inline-artifact-locate="OQ-001"]',
+        ),
+      ).toBeTruthy(),
+    );
+
+    const unlinkedGate = container.querySelector(
+      '[data-pending-key="gate:REQ-0239:gate_3"]',
+    ) as HTMLElement;
+    expect(unlinkedGate.querySelector("[data-pending-jump]")).toBeNull();
+  });
+
+  it("places related pending knowledge/OQ cards inline beside conversation artifacts with AI suggestions", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const input = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "查看 REQ-0241 的产物" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-inline-pending-decisions]")).toBeTruthy(),
+    );
+    const inline = container.querySelector("[data-inline-pending-decisions]") as HTMLElement;
+    expect(inline.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy();
+    expect(inline.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy();
+    expect(inline.textContent).toContain("AI 建议的下一步");
+    expect(
+      container.querySelector('[data-inline-gate-suggestion]')?.textContent,
+    ).toContain("AI 建议的下一步");
+  });
+
+  it("shows an explicit forbidden state for 待我拍板 when the catalog denies access", async () => {
+    const requestImpl = mocks.request.getMockImplementation() as (
+      path: string,
+      init?: { method?: string; body?: string },
+    ) => Promise<unknown>;
+    mocks.request.mockImplementation(async (path: string, init?: { method?: string; body?: string }) => {
+      if (path.endsWith("/knowledge-base")) {
+        throw { status: 403, message: "无权限" };
+      }
+      return requestImpl(path, init);
+    });
+    const { container } = renderWorkbench({ requirements: [] }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-state="forbidden"]')?.textContent).toContain(
+        "无权限查看待我拍板事项",
+      ),
+    );
+    expect(container.querySelector("[data-pending-decision]")).toBeNull();
+  });
+
+  it("offers an AI entry from the pending empty state and keeps the flat list ready for compact density", async () => {
+    mocks.catalogRaw = {
+      ...baseCatalogRaw(),
+      knowledge: [],
+      stage_docs: [],
+      materials: [],
+    };
+    const { container } = renderWorkbench({ requirements: [] }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector("[data-pending-empty]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-pending-empty-ai]")?.textContent).toBe("让 AI 生成");
+    fireEvent.click(container.querySelector("[data-pending-empty-ai]") as HTMLElement);
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+  });
+});
