@@ -320,7 +320,7 @@ describe("DeliveryTable", () => {
     const cell = screen.getByRole("button", { name: "View risks & blockers for 交付包 (2)" });
     expect(cell).toHaveTextContent("Blocked1");
     expect(cell).toHaveTextContent("Overdue1");
-    expect(cell).toHaveTextContent("Due soon1");
+    expect(cell).toHaveTextContent("Due in 3 days1");
     await userEvent.click(cell);
     expect(screen.getAllByText("Risks & blockers").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("交付包 · 2 risk or blocker tasks")).toBeInTheDocument();

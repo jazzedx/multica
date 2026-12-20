@@ -153,7 +153,7 @@
       "work_pct": "Work %",
       "avg": "Avg elapsed",
       "done7": "Done (snapshot)",
-      "stale": "Over 2 days",
+      "stale": "No activity for 2+ days",
       "wip_tip": "Open top-level tasks involving agents or squads in this workflow, excluding the backlog.",
       "work_pct_tip": "Share of active collaboration time spent on agent work",
       "avg_tip": "Average elapsed time on active collaboration tasks",
@@ -177,7 +177,7 @@
       "col_wip": "Active",
       "col_avg": "Avg dwell",
       "col_max": "Longest",
-      "col_stale": "Over 2 days",
+      "col_stale": "Idle 2+ days",
       "done_window": "Done {{count}}",
       "category": {
         "unstarted": "Unstarted",
@@ -187,7 +187,7 @@
     },
     "stale": {
       "title": "Stalled tasks",
-      "cap": "No progress for 2+ days; longest waits first",
+      "cap": "No activity for 2+ days; longest waits first",
       "empty": "No stalled tasks in this scope.",
       "pager_label": "Stalled task pages"
     },
@@ -636,7 +636,7 @@
     "kpi": {
       "rows": "All projects",
       "mine": "My reviews",
-      "overdue": "Overdue",
+      "overdue": "Project past due",
       "blocked": "Blocked",
       "group": "Filter projects",
       "scope_hint": "{{total}} projects · Risks first"
@@ -736,7 +736,7 @@
       "hint": "Blocked, overdue and due-soon tasks, shown first",
       "blocked": "Blocked",
       "overdue": "Overdue",
-      "due_soon": "Due soon",
+      "due_soon": "Due in 3 days",
       "empty": "No blocked, overdue or due-soon tasks",
       "loading": "Loading risk tasks…",
       "error": "Risk tasks failed to load",

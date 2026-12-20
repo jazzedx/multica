@@ -8,6 +8,7 @@ import {
   deliveryGroupRisksOptions,
   deliveryKeys,
   deliveryIssueKeys,
+  deliveryRisksOptions,
   noProjectDeliveryProgressOptions,
   projectDeliveryIssuesOptions,
 } from "./queries";
@@ -132,6 +133,9 @@ it("reads one project's risks, or the tasks without a project, under the risk ke
   expect(listDeliveryRisks).toHaveBeenNthCalledWith(2, "ws", {
     today: "2026-12-18", due_soon_days: 3, tz: "UTC", no_project: true,
   });
+  // The board labels the due-soon badge as a three-day window.
+  await client.fetchQuery(deliveryRisksOptions("ws", "2026-12-18", "UTC"));
+  expect(listDeliveryRisks).toHaveBeenLastCalledWith("ws", { today: "2026-12-18", due_soon_days: 3, tz: "UTC" });
   // The board's refresh refetches the delivery prefix, so a group list stays
   // in step with the counts it completes.
   const key = deliveryGroupRisksOptions("ws", "2026-12-18", "p-1").queryKey;
