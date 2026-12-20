@@ -16,7 +16,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
+import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import {
@@ -89,6 +89,14 @@ import {
   type LastSession,
 } from "./shell-model";
 import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import {
+  DEFAULT_AUTO_ADVANCE_PREFERENCE,
+  autoAdvanceStorageKey,
+  deriveAutoAdvanceState,
+  readAutoAdvancePreference,
+  writeAutoAdvancePreference,
+  type AutoAdvancePreference,
+} from "./auto-advance-model";
 import { summarizeTurnForTimeline } from "./reading-model";
 import type { InlineArtifactRef } from "./inline-artifact-model";
 import {
@@ -167,6 +175,14 @@ function categoryIdForStage(category: StageDocCategory | "全部"): DocsCategory
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
 }
 
 function errorStatus(error: unknown): number | null {
@@ -458,8 +474,34 @@ export function DocsWorkbench({
   const [docErrors, setDocErrors] = useState<string[]>([]);
   const [docDetailsLoading, setDocDetailsLoading] = useState(false);
   const [docDetailsReload, setDocDetailsReload] = useState(0);
+  const autoAdvanceKey = autoAdvanceStorageKey(wsId, project.id);
+  const [autoAdvancePreference, setAutoAdvancePreference] = useState<AutoAdvancePreference>(
+    () =>
+      typeof window !== "undefined"
+        ? readAutoAdvancePreference(window.localStorage, autoAdvanceKey)
+        : { ...DEFAULT_AUTO_ADVANCE_PREFERENCE },
+  );
+  const [autoAdvanceLocalApprovals, setAutoAdvanceLocalApprovals] = useState<
+    readonly AnalysisGateId[]
+  >([]);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const requestAbortRef = useRef<AbortController | null>(null);
   const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
+
+  useEffect(() => {
+    setAutoAdvancePreference(
+      typeof window !== "undefined"
+        ? readAutoAdvancePreference(window.localStorage, autoAdvanceKey)
+        : { ...DEFAULT_AUTO_ADVANCE_PREFERENCE },
+    );
+  }, [autoAdvanceKey]);
+
+  const updateAutoAdvancePreference = (next: AutoAdvancePreference) => {
+    setAutoAdvancePreference(next);
+    if (typeof window !== "undefined") {
+      writeAutoAdvancePreference(window.localStorage, autoAdvanceKey, next);
+    }
+  };
 
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
@@ -543,6 +585,46 @@ export function DocsWorkbench({
         null)
       : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const autoAdvanceRequirement = useMemo(() => {
+    if (selectedRow) return selectedRow;
+    for (let index = turns.length - 1; index >= 0; index -= 1) {
+      const wanted = turns[index]?.artifactQuery?.requirementId;
+      if (!wanted) continue;
+      const found = allRequirements.find(
+        (row) => row.id.toUpperCase() === wanted.toUpperCase(),
+      );
+      if (found) return found;
+    }
+    return null;
+  }, [selectedRow, turns, allRequirements]);
+  const autoAdvanceIssueId = autoAdvanceRequirement?.issueId ?? null;
+  const autoAdvanceBaseApprovedGates = useMemo<readonly string[]>(() => {
+    if (!autoAdvanceRequirement) return [];
+    const nextGate = nextGateForStatus(autoAdvanceRequirement.statusKey);
+    if (!nextGate) return [...ANALYSIS_GATE_SEQUENCE];
+    const index = ANALYSIS_GATE_SEQUENCE.indexOf(nextGate);
+    return index > 0 ? [...ANALYSIS_GATE_SEQUENCE.slice(0, index)] : [];
+  }, [autoAdvanceRequirement]);
+  const autoAdvanceApprovedGates = useMemo(
+    () =>
+      Array.from(
+        new Set<string>([...autoAdvanceBaseApprovedGates, ...autoAdvanceLocalApprovals]),
+      ),
+    [autoAdvanceBaseApprovedGates, autoAdvanceLocalApprovals],
+  );
+  const autoAdvanceState = useMemo(
+    () =>
+      deriveAutoAdvanceState({
+        preference: autoAdvancePreference,
+        hasRequirement: Boolean(autoAdvanceRequirement),
+        timelineStatus: "ready",
+        approvedGates: autoAdvanceApprovedGates,
+      }),
+    [autoAdvancePreference, autoAdvanceRequirement, autoAdvanceApprovedGates],
+  );
+  useEffect(() => {
+    setAutoAdvanceLocalApprovals([]);
+  }, [selectedRowId, autoAdvanceIssueId]);
   const splitTrees = useMemo(
     () => buildSplitTrees(allRequirements, catalog),
     [allRequirements, catalog],
@@ -1121,17 +1203,45 @@ export function DocsWorkbench({
     intent: DocsIntent,
     route: DocsIntentRoute,
   ) => {
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
     setSending(true);
     const artifactQuery = {
       requirementId: requirementIdForMessage(message),
       intent,
       message,
     };
+    const appendInterrupted = () => {
+      setTurns((previous) => [
+        ...previous,
+        {
+          id: nextShellTurnId(),
+          role: "assistant",
+          text: "",
+          unavailable: DOCS_COPY.autoAdvance.interruptedNotice,
+          route,
+          intent,
+          retryText: message,
+        },
+      ]);
+    };
     try {
       const reply =
         intent === "workshop"
-          ? await askWorkshopAssistant({ projectId: project.id, message })
-          : await askDocsAssistant({ projectId: project.id, message });
+          ? await askWorkshopAssistant({
+              projectId: project.id,
+              message,
+              signal: controller.signal,
+            })
+          : await askDocsAssistant({
+              projectId: project.id,
+              message,
+              signal: controller.signal,
+            });
+      if (controller.signal.aborted) {
+        appendInterrupted();
+        return;
+      }
       if (reply.available) {
         setTurns((previous) => [
           ...previous,
@@ -1152,6 +1262,10 @@ export function DocsWorkbench({
         ]);
       }
     } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) {
+        appendInterrupted();
+        return;
+      }
       setTurns((previous) => [
         ...previous,
         {
@@ -1165,6 +1279,7 @@ export function DocsWorkbench({
         },
       ]);
     } finally {
+      if (requestAbortRef.current === controller) requestAbortRef.current = null;
       setSending(false);
     }
   };
@@ -1231,6 +1346,204 @@ export function DocsWorkbench({
     } else {
       openStageWork(stageCategory, categoryIdForStage(stageCategory));
     }
+  };
+
+  const pauseAutoAdvance = () => {
+    updateAutoAdvancePreference({ ...autoAdvancePreference, paused: true });
+    const controller = requestAbortRef.current;
+    if (controller) {
+      requestAbortRef.current = null;
+      controller.abort();
+    }
+  };
+
+  const resumeAutoAdvance = () => {
+    updateAutoAdvancePreference({ ...autoAdvancePreference, paused: false });
+  };
+
+  const toggleAutoAdvance = () => {
+    updateAutoAdvancePreference({
+      ...autoAdvancePreference,
+      enabled: !autoAdvancePreference.enabled,
+    });
+  };
+
+  const openPendingFromAutoAdvance = () => {
+    setView("pending");
+    setActiveCategory("pending");
+    setContextOpen(false);
+    setSidebarOpen(false);
+  };
+
+  const renderAutoAdvanceBar = () => {
+    const { phase, stopGate, gateTitle } = autoAdvanceState;
+    const stateTitle =
+      phase === "paused"
+        ? DOCS_COPY.autoAdvance.pausedTitle
+        : phase === "disabled"
+          ? DOCS_COPY.autoAdvance.disabledTitle
+          : phase === "completed"
+            ? DOCS_COPY.autoAdvance.completedTitle
+            : phase === "waiting_human" && gateTitle
+              ? DOCS_COPY.autoAdvance.waitingTitle(gateTitle)
+              : DOCS_COPY.autoAdvance.heading;
+    const detail =
+      phase === "idle"
+        ? DOCS_COPY.autoAdvance.idleDetail
+        : phase === "loading"
+          ? DOCS_COPY.autoAdvance.loadingDetail
+          : phase === "unavailable"
+            ? DOCS_COPY.autoAdvance.unavailableFallback
+            : phase === "completed"
+              ? DOCS_COPY.autoAdvance.completedDetail
+              : phase === "paused"
+                ? gateTitle
+                  ? DOCS_COPY.autoAdvance.pausedDetail(gateTitle)
+                  : DOCS_COPY.autoAdvance.pausedNoGate
+                : phase === "disabled"
+                  ? gateTitle
+                    ? DOCS_COPY.autoAdvance.disabledDetail(gateTitle)
+                    : DOCS_COPY.autoAdvance.disabledNoGate
+                  : gateTitle
+                    ? DOCS_COPY.autoAdvance.preparingDetail(gateTitle)
+                    : DOCS_COPY.autoAdvance.idleDetail;
+    return (
+      <section
+        aria-label={DOCS_COPY.autoAdvance.barLabel}
+        data-auto-advance-bar
+        data-auto-advance-phase={phase}
+        data-auto-advance-stop-gate={stopGate ?? undefined}
+        data-auto-advance-enabled={autoAdvancePreference.enabled ? "true" : "false"}
+        data-auto-advance-paused={autoAdvancePreference.paused ? "true" : "false"}
+        className="shrink-0 border-t bg-muted/20 px-4 py-2 sm:px-6"
+      >
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {phase === "loading" ? (
+                <LoaderCircle
+                  className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : phase === "unavailable" ? (
+                <AlertCircle
+                  className="size-3.5 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              )}
+              <p
+                data-auto-advance-title
+                className="min-w-0 break-words text-caption font-medium text-foreground"
+              >
+                {DOCS_COPY.autoAdvance.heading}
+              </p>
+              <Badge
+                variant="outline"
+                data-auto-advance-status
+                className="shrink-0 text-caption"
+              >
+                {autoAdvancePreference.enabled
+                  ? DOCS_COPY.autoAdvance.statusOn
+                  : DOCS_COPY.autoAdvance.statusOff}
+              </Badge>
+            </div>
+            <p
+              data-auto-advance-state
+              className={cn(
+                "break-words text-caption font-medium",
+                phase === "unavailable" ? "text-destructive" : "text-foreground",
+              )}
+            >
+              {stateTitle}
+            </p>
+            <p
+              data-auto-advance-detail
+              role={phase === "unavailable" ? "alert" : undefined}
+              className={cn(
+                "break-words text-caption",
+                phase === "unavailable" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {detail}
+            </p>
+            {autoAdvanceState.stopGate ? (
+              <p
+                data-auto-advance-human-gate
+                className="break-words text-caption text-muted-foreground"
+              >
+                {DOCS_COPY.autoAdvance.humanGateNotice}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {stopGate ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-auto-advance-pending-entry
+                aria-label={DOCS_COPY.autoAdvance.pendingEntryAria}
+                onClick={openPendingFromAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.pendingEntry}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="xs"
+              variant={autoAdvancePreference.enabled ? "brand" : "outline"}
+              role="switch"
+              aria-checked={autoAdvancePreference.enabled}
+              aria-label={DOCS_COPY.autoAdvance.toggleAria}
+              data-auto-advance-toggle
+              onClick={toggleAutoAdvance}
+              className={focusRing()}
+            >
+              {autoAdvancePreference.enabled
+                ? DOCS_COPY.autoAdvance.statusOn
+                : DOCS_COPY.autoAdvance.statusOff}
+            </Button>
+            {sending ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="destructive"
+                data-auto-advance-interrupt
+                onClick={pauseAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.interruptAction}
+              </Button>
+            ) : autoAdvancePreference.paused ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="brand"
+                data-auto-advance-resume
+                onClick={resumeAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.resumeAction}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="xs"
+                variant="brand"
+                data-auto-advance-pause
+                onClick={pauseAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.pauseAction}
+              </Button>
+            )}
+          </div>
+        </div>
+      </section>
+    );
   };
 
   const catalogState = {
@@ -1457,6 +1770,11 @@ export function DocsWorkbench({
                   intent={turn.artifactQuery.intent}
                   message={turn.artifactQuery.message}
                   onChanged={onChanged}
+                  onGateApproved={(gateId) =>
+                    setAutoAdvanceLocalApprovals((current) =>
+                      current.includes(gateId) ? current : [...current, gateId],
+                    )
+                  }
                 />
               ) : null}
             </div>
@@ -2191,6 +2509,8 @@ export function DocsWorkbench({
               />
             ) : null}
           </div>
+
+          {renderAutoAdvanceBar()}
 
           <form
             aria-label={DOCS_COPY.shell.composerLabel}

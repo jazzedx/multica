@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { autoAdvanceStorageKey } from "./auto-advance-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
 
 interface DocRecord {
@@ -8627,5 +8628,293 @@ describe("MULT-190 长文档阅读优化：吸顶目录、仅看产物与摘要/
     expect(container.querySelector('[data-turn="user"]')?.textContent).toContain(
       "查看 REQ-0241 的产物",
     );
+  });
+});
+
+describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", () => {
+  const STORAGE_KEY = autoAdvanceStorageKey("ws-1", "p1");
+  const ROW_AFTER_GATE2: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_2",
+    status: "G2 已通过",
+  };
+  const ROW_AFTER_GATE4: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_4",
+    status: "G4 已通过",
+  };
+  const ROW_ALL_GATES_PASSED: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_5",
+    status: "已定稿",
+  };
+
+  function renderWithRow(row: WorkbenchRequirement) {
+    return renderWorkbench(
+      { selected: row, requirements: [row, ...ROWS.slice(1)] },
+      { openContext: false },
+    );
+  }
+
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  function autoBar(container: HTMLElement): HTMLElement {
+    const found = container.querySelector("[data-auto-advance-bar]") as HTMLElement | null;
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  }
+
+  async function waitForPhase(
+    container: HTMLElement,
+    phase: string,
+    stopGate?: string | null,
+  ): Promise<HTMLElement> {
+    return waitFor(() => {
+      const bar = autoBar(container);
+      expect(bar.getAttribute("data-auto-advance-phase")).toBe(phase);
+      if (stopGate !== undefined) {
+        expect(bar.getAttribute("data-auto-advance-stop-gate")).toBe(stopGate);
+      }
+      return bar;
+    });
+  }
+
+  beforeEach(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+  });
+
+  it("shows auto-advance above the composer, default on, stops at the next real human gate and opens 待我拍板", async () => {
+    const { container } = renderWithRow(ROW_AFTER_GATE2);
+    const bar = await waitForPhase(container, "waiting_human", "gate_3");
+    const composer = container.querySelector("[data-ai-composer]") as HTMLElement;
+    expect(bar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.querySelector("[data-auto-advance-title]")?.textContent).toBe(
+      "自动推进到下一门禁前停下",
+    );
+    const toggle = bar.querySelector("[data-auto-advance-toggle]") as HTMLElement;
+    expect(toggle.getAttribute("role")).toBe("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.textContent).toContain("已开启");
+    expect(toggle.className).toMatch(/focus-visible:(outline|ring)/);
+    const detail = bar.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
+    expect(detail).toContain("G3 PRD 确认");
+    expect(detail).toContain("不会自动签认");
+    expect(detail).toContain("等待你拍板");
+    expect(bar.querySelector("[data-auto-advance-human-gate]")?.textContent).toContain(
+      "AI 不能代签",
+    );
+    expect(mocks.gateRequest).toBeNull();
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+
+    fireEvent.click(bar.querySelector("[data-auto-advance-pending-entry]") as HTMLElement);
+    expect(container.querySelector("[data-pending-view]")).toBeTruthy();
+
+    cleanup();
+    const home = renderWorkbench({ selected: null }, { openContext: false });
+    const homeBar = await waitForPhase(home.container, "idle", null);
+    expect(homeBar.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(homeBar.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "等待你描述要推进的文档",
+    );
+    expect(homeBar.querySelector("[data-auto-advance-pending-entry]")).toBeNull();
+  });
+
+  it("stops before each human gate, advances only after human sign-off, and restores real gate state after refresh", async () => {
+    mocks.timelineComments = [];
+    mocks.persistGateComment = true;
+    const first = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPhase(first.container, "waiting_human", "gate_2");
+
+    fireEvent.change(composerInput(first.container), {
+      target: { value: "查看 REQ-0241 的产物" },
+    });
+    fireEvent.click(first.container.querySelector("[data-composer-send]") as HTMLElement);
+    const gate2 = await waitFor(() => {
+      const button = first.container.querySelector('[data-gate-sign="gate_2"]') as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(mocks.gateRequest).toBeNull();
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+
+    fireEvent.click(gate2);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_2"));
+    const advanced = await waitForPhase(first.container, "waiting_human", "gate_3");
+    expect(advanced.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G3 PRD 确认前停下",
+    );
+    expect(advanced.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "AI 当前准备：G3 PRD 确认",
+    );
+    expect(mocks.gateRequest?.gateId).toBe("gate_2");
+    expect(
+      first.container.querySelector('[data-inline-gate="gate_3"][data-gate-state="pending"]'),
+    ).toBeTruthy();
+    expect(mocks.updateIssue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: "gate_3" }),
+    );
+
+    first.unmount();
+    const second = renderWithRow(ROW_AFTER_GATE2);
+    const refreshed = await waitForPhase(second.container, "waiting_human", "gate_3");
+    expect(refreshed.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "G3 PRD 确认",
+    );
+  });
+
+  it("pauses, persists across refresh, resumes and toggles the default-on switch", async () => {
+    const first = renderWithRow(ROW_AFTER_GATE2);
+    const bar = await waitForPhase(first.container, "waiting_human", "gate_3");
+    fireEvent.click(bar.querySelector("[data-auto-advance-pause]") as HTMLElement);
+
+    const paused = await waitForPhase(first.container, "paused", "gate_3");
+    expect(paused.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已暂停自动推进",
+    );
+    const pausedDetail = paused.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
+    expect(pausedDetail).toContain("已停在 G3 PRD 确认前");
+    expect(pausedDetail).toContain("可手动恢复");
+    expect(paused.querySelector("[data-auto-advance-pause]")).toBeNull();
+    expect(paused.querySelector("[data-auto-advance-resume]")).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: true,
+      paused: true,
+    });
+    expect(mocks.gateRequest).toBeNull();
+
+    first.unmount();
+    const second = renderWithRow(ROW_AFTER_GATE2);
+    const restored = await waitForPhase(second.container, "paused", "gate_3");
+    expect(restored.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "G3 PRD 确认",
+    );
+    fireEvent.click(restored.querySelector("[data-auto-advance-resume]") as HTMLElement);
+    const resumed = await waitForPhase(second.container, "waiting_human", "gate_3");
+    expect(resumed.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G3 PRD 确认前停下",
+    );
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: true,
+      paused: false,
+    });
+
+    const toggle = resumed.querySelector("[data-auto-advance-toggle]") as HTMLElement;
+    fireEvent.click(toggle);
+    const disabled = await waitForPhase(second.container, "disabled", "gate_3");
+    expect(
+      disabled.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(disabled.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已关闭自动推进",
+    );
+    expect(disabled.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "不会自动继续",
+    );
+    expect(disabled.querySelector("[data-auto-advance-toggle]")?.textContent).toContain("已关闭");
+    expect(disabled.querySelector("[data-auto-advance-pending-entry]")).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: false,
+      paused: false,
+    });
+  });
+
+  it("derives the real stop gate from requirement status, shows completed after G5 and never fabricates a gate", async () => {
+    const beforeLast = renderWithRow(ROW_AFTER_GATE4);
+    const gate5 = await waitForPhase(beforeLast.container, "waiting_human", "gate_5");
+    expect(gate5.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G5 契约确认前停下",
+    );
+    expect(
+      gate5.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(gate5.querySelector("[data-auto-advance-pending-entry]")).toBeTruthy();
+
+    cleanup();
+    const completed = renderWithRow(ROW_ALL_GATES_PASSED);
+    const done = await waitForPhase(completed.container, "completed", null);
+    expect(done.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "G2–G5 已全部通过",
+    );
+    expect(done.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "自动推进已按边界完成",
+    );
+    expect(done.querySelector("[data-auto-advance-pending-entry]")).toBeNull();
+    expect(done.querySelector("[data-auto-advance-pause]")).toBeTruthy();
+  });
+
+  it("interrupts an in-flight generation via real AbortSignal, shows no fake reply, and allows resuming", async () => {
+    const originalImpl = mocks.request.getMockImplementation();
+    expect(originalImpl).toBeTruthy();
+    const { container } = renderWithRow(ROW_AFTER_GATE2);
+    await waitForPhase(container, "waiting_human", "gate_3");
+
+    let capturedSignal: AbortSignal | undefined;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
+        if (path === "/api/workbench/assistant") {
+          capturedSignal = init?.signal;
+          return new Promise((_resolve, reject) => {
+            const abort = () => {
+              const error = new Error("Aborted");
+              error.name = "AbortError";
+              reject(error);
+            };
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener("abort", abort, { once: true });
+          });
+        }
+        return originalImpl!(path, init);
+      },
+    );
+
+    fireEvent.change(composerInput(container), {
+      target: { value: "继续推进当前需求" },
+    });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    const interrupt = await waitFor(() => {
+      const button = container.querySelector("[data-auto-advance-interrupt]") as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(interrupt.textContent).toContain("中断生成");
+    expect(container.querySelector("[data-assistant-sending]")).toBeTruthy();
+    await waitFor(() => expect(capturedSignal).toBeInstanceOf(AbortSignal));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    fireEvent.click(interrupt);
+    await waitFor(() => expect(capturedSignal?.aborted).toBe(true));
+    const interrupted = await waitFor(() => {
+      const alert = container.querySelector(
+        '[data-turn="assistant"] [role="alert"]',
+      ) as HTMLElement | null;
+      expect(alert?.textContent).toContain("已中断当前生成，未产生回复。");
+      return alert as HTMLElement;
+    });
+    expect(container.textContent).not.toContain("建议补充超期 >30 天禁用逻辑");
+    expect(container.querySelector("[data-assistant-sending]")).toBeNull();
+    expect(interrupted.querySelector("[data-retry-assistant]")).toBeTruthy();
+    const paused = await waitForPhase(container, "paused", "gate_3");
+    expect(paused.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已暂停自动推进",
+    );
+    expect(paused.querySelector("[data-auto-advance-resume]")).toBeTruthy();
+
+    mocks.request.mockImplementation(originalImpl!);
+    fireEvent.click(paused.querySelector("[data-auto-advance-resume]") as HTMLElement);
+    await waitForPhase(container, "waiting_human", "gate_3");
+    fireEvent.change(composerInput(container), {
+      target: { value: "重新推进当前需求" },
+    });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    expect(await screen.findByText("建议补充超期 >30 天禁用逻辑")).toBeTruthy();
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
   });
 });

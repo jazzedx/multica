@@ -1862,6 +1862,7 @@ export interface InlineArtifactStreamProps {
   intent: DocsIntent;
   message: string;
   onChanged: () => void;
+  onGateApproved?: (gateId: AnalysisGateId) => void;
 }
 
 export function InlineArtifactStream({
@@ -1877,6 +1878,7 @@ export function InlineArtifactStream({
   intent,
   message,
   onChanged,
+  onGateApproved,
 }: InlineArtifactStreamProps) {
   const updateIssue = useUpdateIssue();
   const [localApprovals, setLocalApprovals] = useState<{
@@ -2044,6 +2046,7 @@ export function InlineArtifactStream({
         // comment itself is still recorded and drives the lifecycle.
       }
       await timeline.refetch();
+      onGateApproved?.(gateId);
       onChanged();
     } catch (error) {
       const forbidden = errorStatus(error) === 403 || errorStatus(error) === 401;
