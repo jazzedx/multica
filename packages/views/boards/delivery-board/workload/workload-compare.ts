@@ -182,17 +182,15 @@ export interface CompareTask {
   owner: string;
 }
 
-export type TaskChangeKind = "added" | "changed" | "removed";
-export type TaskChangeField = "status" | "priority" | "owner";
+/** Which range created the task; overlapping custom ranges can share one. */
+export type CreatedTaskSide = "left" | "right" | "both";
 
-export interface TaskChange {
+export interface CreatedTask {
   id: string;
   identifier: string;
   title: string;
-  kind: TaskChangeKind;
-  left?: CompareTask;
-  right?: CompareTask;
-  fields: TaskChangeField[];
+  side: CreatedTaskSide;
+  task: CompareTask;
 }
 
 function collectTasks(rows: readonly WorkloadRow[]): Map<string, CompareTask> {
@@ -214,45 +212,26 @@ function collectTasks(rows: readonly WorkloadRow[]): Map<string, CompareTask> {
   return map;
 }
 
-const KIND_ORDER: Record<TaskChangeKind, number> = { added: 0, changed: 1, removed: 2 };
+const SIDE_ORDER: Record<CreatedTaskSide, number> = { left: 0, right: 1, both: 2 };
 
 /**
- * Compares the two ranges' task lists by task id: a task only on the right is
- * added, only on the left is removed, and a task on both sides is listed when
- * its status, priority or driver moved.
+ * The tasks each range created, from each side's recent task list. Both sides
+ * carry the task's current status and owner, and the preset ranges never
+ * overlap, so this cannot tell what changed between the ranges; it only says
+ * which range a task was created in.
  */
-export function diffTasks(left: readonly WorkloadRow[], right: readonly WorkloadRow[]): TaskChange[] {
+export function tasksCreatedInRanges(left: readonly WorkloadRow[], right: readonly WorkloadRow[]): CreatedTask[] {
   const leftTasks = collectTasks(left);
   const rightTasks = collectTasks(right);
-  const changes: TaskChange[] = [];
+  const tasks: CreatedTask[] = [];
   for (const [id, task] of leftTasks) {
-    const other = rightTasks.get(id);
-    if (!other) {
-      changes.push({ id, identifier: task.identifier, title: task.title, kind: "removed", left: task, fields: [] });
-      continue;
-    }
-    const fields: TaskChangeField[] = [];
-    if (task.status !== other.status || task.statusCategory !== other.statusCategory) fields.push("status");
-    if (task.priority !== other.priority) fields.push("priority");
-    if (task.owner !== other.owner) fields.push("owner");
-    if (fields.length > 0) {
-      changes.push({
-        id,
-        identifier: other.identifier,
-        title: other.title,
-        kind: "changed",
-        left: task,
-        right: other,
-        fields,
-      });
-    }
+    const side = rightTasks.has(id) ? "both" : "left";
+    tasks.push({ id, identifier: task.identifier, title: task.title, side, task: rightTasks.get(id) ?? task });
   }
   for (const [id, task] of rightTasks) {
-    if (!leftTasks.has(id)) {
-      changes.push({ id, identifier: task.identifier, title: task.title, kind: "added", right: task, fields: [] });
-    }
+    if (!leftTasks.has(id)) tasks.push({ id, identifier: task.identifier, title: task.title, side: "right", task });
   }
-  return changes.sort(
-    (a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.identifier.localeCompare(b.identifier),
+  return tasks.sort(
+    (a, b) => SIDE_ORDER[a.side] - SIDE_ORDER[b.side] || a.identifier.localeCompare(b.identifier),
   );
 }

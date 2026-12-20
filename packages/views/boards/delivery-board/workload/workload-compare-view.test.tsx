@@ -135,11 +135,13 @@ describe("WorkloadCompareView", () => {
 
     // Summary metric diff: created went from 2 to 5 on the right pane.
     expect(screen.getAllByText("本期新建").length).toBeGreaterThan(0);
-    // Task change details: task 1 changed, task 2 was added.
-    expect(screen.getByText("任务变化详情")).toBeInTheDocument();
+    // Tasks created in each range: task 1 shows up in both mocked ranges, task 2
+    // only in the compared one. Nothing claims a change between the ranges.
+    expect(screen.getByText("各区间新建的任务")).toBeInTheDocument();
     expect(screen.getByText("VTX-2")).toBeInTheDocument();
-    expect(screen.getByText("新增")).toBeInTheDocument();
-    expect(screen.getByText("变化")).toBeInTheDocument();
+    expect(screen.getByText("两个区间都有")).toBeInTheDocument();
+    expect(screen.getAllByText("仅对比").length).toBeGreaterThan(0);
+    expect(screen.queryByText("变化")).not.toBeInTheDocument();
   });
 
   it("switches both ranges when a quick preset is chosen", async () => {

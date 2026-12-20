@@ -23,15 +23,14 @@ import {
 import {
   compareMembers,
   comparePresetRanges,
-  diffTasks,
   summaryDiffs,
+  tasksCreatedInRanges,
   type ComparePreset,
-  type CompareTask,
+  type CreatedTask,
   type MemberDiff,
   type MemberDiffMetric,
   type MetricDiff,
   type SummaryDiffMetric,
-  type TaskChange,
 } from "./workload-compare";
 import { useCutoff } from "./workload-details";
 
@@ -99,12 +98,6 @@ function statusLabelKey(category: string) {
     case "unstarted": return "todo" as const;
     default: return null;
   }
-}
-
-function priorityLabelKey(priority: string | undefined) {
-  return priority === "urgent" || priority === "high" || priority === "medium" || priority === "low"
-    ? (`wl_priority_${priority}` as const)
-    : ("wl_priority_none" as const);
 }
 
 function formatMetric(key: string, value: number | null | undefined, locale: string): string {
@@ -281,63 +274,29 @@ function ComparePane({
   );
 }
 
-function TaskChangeRow({ change }: { change: TaskChange }) {
+function CreatedTaskRow({ entry }: { entry: CreatedTask }) {
   const { t } = useT("overview");
-  const statusText = (task: CompareTask) => {
-    const key = statusLabelKey(task.statusCategory);
-    return key ? t(($) => $[key]) : task.status;
-  };
-  const kindClass =
-    change.kind === "added"
-      ? "bg-success/15 text-success"
-      : change.kind === "removed"
-        ? "bg-destructive/15 text-destructive"
+  const key = statusLabelKey(entry.task.statusCategory);
+  const status = key ? t(($) => $[key]) : entry.task.status;
+  const sideClass =
+    entry.side === "left"
+      ? "bg-surface-hover text-muted-foreground"
+      : entry.side === "right"
+        ? "bg-brand/15 text-brand"
         : "bg-warning/15 text-warning";
-  const kindLabel =
-    change.kind === "added"
-      ? t(($) => $.wl_compare_task_added)
-      : change.kind === "removed"
-        ? t(($) => $.wl_compare_task_removed)
-        : t(($) => $.wl_compare_task_changed);
-  const task = change.right ?? change.left;
-  const before = change.left;
-  const after = change.right;
+  const sideLabel =
+    entry.side === "left"
+      ? t(($) => $.wl_compare_only_left)
+      : entry.side === "right"
+        ? t(($) => $.wl_compare_only_right)
+        : t(($) => $.wl_compare_task_both);
   return (
     <li className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg border border-border/60 px-3 py-2 text-caption">
-      <span className={cn("shrink-0 rounded-full px-2 py-0.5", kindClass)}>{kindLabel}</span>
-      <span className="shrink-0 font-mono tabular-nums text-muted-foreground">{change.identifier}</span>
-      <span className="min-w-0 flex-1 truncate font-medium" title={change.title}>{change.title}</span>
-      <span className="shrink-0 text-muted-foreground">{task?.owner}</span>
-      {change.kind === "changed" && before && after ? (
-        <span className="flex shrink-0 flex-wrap items-center gap-2">
-          {change.fields.includes("status") ? (
-            <span>
-              <span className="text-muted-foreground">{t(($) => $.wl_compare_field_status)} </span>
-              <span className="text-muted-foreground">{statusText(before)}</span>
-              {" → "}
-              <span className="font-medium">{statusText(after)}</span>
-            </span>
-          ) : null}
-          {change.fields.includes("priority") ? (
-            <span>
-              <span className="text-muted-foreground">{t(($) => $.wl_compare_field_priority)} </span>
-              <span className="text-muted-foreground">{t(($) => $[priorityLabelKey(before.priority)])}</span>
-              {" → "}
-              <span className="font-medium">{t(($) => $[priorityLabelKey(after.priority)])}</span>
-            </span>
-          ) : null}
-          {change.fields.includes("owner") ? (
-            <span>
-              <span className="text-muted-foreground">{t(($) => $.wl_compare_field_owner)} </span>
-              <span className="text-muted-foreground">{before.owner}</span>
-              {" → "}
-              <span className="font-medium">{after.owner}</span>
-            </span>
-          ) : null}
-        </span>
-      ) : task ? (
-        <span className="shrink-0 text-muted-foreground">{statusText(task)}</span>
-      ) : null}
+      <span className={cn("shrink-0 rounded-full px-2 py-0.5", sideClass)}>{sideLabel}</span>
+      <span className="shrink-0 font-mono tabular-nums text-muted-foreground">{entry.identifier}</span>
+      <span className="min-w-0 flex-1 truncate font-medium" title={entry.title}>{entry.title}</span>
+      <span className="shrink-0 text-muted-foreground">{entry.task.owner}</span>
+      <span className="shrink-0 text-muted-foreground">{status}</span>
     </li>
   );
 }
@@ -456,8 +415,8 @@ export function WorkloadCompareView({
     () => (leftSnap && rightSnap ? compareMembers(leftSnap.rows, rightSnap.rows) : []),
     [leftSnap, rightSnap],
   );
-  const taskChanges = useMemo(
-    () => (leftSnap && rightSnap ? diffTasks(leftSnap.rows, rightSnap.rows) : []),
+  const createdTasks = useMemo(
+    () => (leftSnap && rightSnap ? tasksCreatedInRanges(leftSnap.rows, rightSnap.rows) : []),
     [leftSnap, rightSnap],
   );
   const bothReady = Boolean(leftSnap && rightSnap);
@@ -555,12 +514,12 @@ export function WorkloadCompareView({
             <section className="space-y-2">
               <h3 className="text-label font-medium">{t(($) => $.wl_compare_tasks_title)}</h3>
               <p className="text-caption text-muted-foreground">{t(($) => $.wl_compare_tasks_note)}</p>
-              {taskChanges.length === 0 ? (
+              {createdTasks.length === 0 ? (
                 <p className="text-caption text-muted-foreground">{t(($) => $.wl_compare_tasks_empty)}</p>
               ) : (
                 <ul className="space-y-1.5">
-                  {taskChanges.map((change) => (
-                    <TaskChangeRow key={`${change.kind}-${change.id}`} change={change} />
+                  {createdTasks.map((entry) => (
+                    <CreatedTaskRow key={`${entry.side}-${entry.id}`} entry={entry} />
                   ))}
                 </ul>
               )}

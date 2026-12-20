@@ -1,14 +1,14 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { DashboardWorkloadPerson } from "@multica/core/types";
-import { summarizeWorkload, toWorkloadRow, workloadRows, reportMonth } from "./workload-model";
+import { summarizeWorkload, workloadRows, reportMonth } from "./workload-model";
 import {
   compareMembers,
   comparePresetRanges,
   defaultComparePreset,
-  diffTasks,
   metricDiff,
   summaryDiffs,
+  tasksCreatedInRanges,
 } from "./workload-compare";
 
 function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadPerson {
@@ -159,17 +159,16 @@ describe("compareMembers", () => {
   });
 });
 
-describe("diffTasks", () => {
-  it("reports added, removed and changed tasks", () => {
+describe("tasksCreatedInRanges", () => {
+  it("says which range created each task and never claims a change between them", () => {
     const left = workloadRows([
       person({
         member_id: "a",
         name: "Ada",
         issues_created: 2,
         recent_issues: [
-          issue("1", { status: "todo", status_category: "unstarted", priority: "low" }),
-          issue("2", { status: "todo", status_category: "unstarted" }),
-          issue("3", { status: "todo", status_category: "unstarted", priority: "low" }),
+          issue("1", { status: "todo", status_category: "unstarted" }),
+          issue("3", { status: "done", status_category: "done" }),
         ] as never,
       }),
     ]);
@@ -177,32 +176,22 @@ describe("diffTasks", () => {
       person({
         member_id: "a",
         name: "Ada",
-        issues_created: 2,
-        recent_issues: [
-          issue("1", { status: "done", status_category: "done", priority: "high" }),
-          issue("2", { status: "todo", status_category: "unstarted" }),
-          issue("4", { status: "in_progress", status_category: "started" }),
-        ] as never,
+        issues_created: 1,
+        recent_issues: [issue("4", { status: "in_progress", status_category: "started" })] as never,
       }),
     ]);
-    const changes = diffTasks(left, right);
-    const byId = new Map(changes.map((change) => [change.id, change]));
-    expect(byId.get("4")?.kind).toBe("added");
-    expect(byId.get("3")?.kind).toBe("removed");
-    expect(byId.get("1")?.kind).toBe("changed");
-    expect(byId.get("1")?.fields).toEqual(["status", "priority"]);
-    expect(byId.has("2")).toBe(false);
+    // Preset ranges never overlap: every task belongs to exactly one side.
+    expect(tasksCreatedInRanges(left, right).map(({ id, side }) => [id, side])).toEqual([
+      ["1", "left"],
+      ["3", "left"],
+      ["4", "right"],
+    ]);
   });
 
-  it("flags a driver change and tolerates missing recent tasks", () => {
+  it("marks a task inside two overlapping custom ranges once, and tolerates missing lists", () => {
     const left = workloadRows([person({ member_id: "a", name: "Ada", issues_created: 1, recent_issues: [issue("9")] as never })]);
     const right = workloadRows([person({ member_id: "b", name: "Bo", issues_created: 1, recent_issues: [issue("9")] as never })]);
-    expect(diffTasks(left, right)[0]).toMatchObject({ id: "9", kind: "changed", fields: ["owner"] });
-    expect(diffTasks(workloadRows([person({ member_id: "a", issues_created: 1 })]), [])).toEqual([]);
-  });
-
-  it("keeps toWorkloadRow rows usable from one snapshot", () => {
-    const row = toWorkloadRow(person({ issues_created: 1, recent_issues: [issue("x")] as never }));
-    expect(diffTasks([row], [row])).toEqual([]);
+    expect(tasksCreatedInRanges(left, right)).toMatchObject([{ id: "9", side: "both" }]);
+    expect(tasksCreatedInRanges(workloadRows([person({ member_id: "a", issues_created: 1 })]), [])).toEqual([]);
   });
 });
