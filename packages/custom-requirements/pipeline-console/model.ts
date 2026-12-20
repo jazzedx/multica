@@ -253,6 +253,88 @@ export interface ConsoleHealth {
   drift_count: number;
 }
 
+export type DecisionKind = "signoff" | "escalation";
+
+export interface DecisionCondition {
+  label: string;
+  checked: boolean;
+}
+
+export interface DecisionRecord {
+  id: string;
+  run_id: string;
+  kind: DecisionKind;
+  node_id: string;
+  node_identifier: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  choice: string;
+  choice_label: string;
+  actor: string;
+  comment: string;
+  auto_advance: boolean;
+  status_from: string;
+  status_to: string | null;
+  conditions: DecisionCondition[];
+  at: string;
+  path: string;
+}
+
+export interface InboxCondition {
+  id: string;
+  label: string;
+  detail: string;
+  checked: boolean;
+}
+
+export interface InboxChangedFile {
+  path: string;
+  note: string;
+}
+
+export interface InboxSignoff {
+  id: string;
+  node_id: string;
+  node_identifier: string;
+  node_title: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  station_key: string;
+  status_key: string;
+  status_name: string;
+  next_status_key: string | null;
+  back_status_key: string | null;
+  waiting_since: string;
+  conditions: InboxCondition[];
+  changed_files: InboxChangedFile[];
+  evidence_path: string | null;
+  gate_hash: string | null;
+}
+
+export interface InboxEscalation {
+  id: string;
+  node_id: string;
+  node_identifier: string;
+  node_title: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  station_key: string;
+  reason: string;
+  waiting_since: string;
+  max_retries: number;
+  attempts: AttemptSummary[];
+  evidence_path: string | null;
+  gate_hash: string | null;
+}
+
+export interface InboxSnapshot {
+  waiting_signoffs: InboxSignoff[];
+  escalations: InboxEscalation[];
+}
+
 export interface ConsoleSnapshot {
   version: number;
   source: ConsoleSource;
@@ -265,6 +347,8 @@ export interface ConsoleSnapshot {
   timeline: ConsoleTimelineItem[];
   metrics: ConsoleMetrics;
   health: ConsoleHealth;
+  decisions: DecisionRecord[];
+  inbox: InboxSnapshot;
 }
 
 export type SnapshotEnvelope =
@@ -550,6 +634,87 @@ function parseTimeline(raw: unknown): ConsoleTimelineItem {
   };
 }
 
+function parseInboxCondition(raw: unknown): InboxCondition {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    label: asString(record.label),
+    detail: asString(record.detail),
+    checked: record.checked === true,
+  };
+}
+
+function parseInboxSignoff(raw: unknown): InboxSignoff {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    node_title: asString(record.node_title),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    station_key: asString(record.station_key),
+    status_key: asString(record.status_key),
+    status_name: asString(record.status_name),
+    next_status_key: asNullableString(record.next_status_key),
+    back_status_key: asNullableString(record.back_status_key),
+    waiting_since: asString(record.waiting_since),
+    conditions: asArray(record.conditions).map(parseInboxCondition),
+    changed_files: asArray(record.changed_files)
+      .filter(isRecord)
+      .map((file) => ({ path: asString(file.path), note: asString(file.note) })),
+    evidence_path: asNullableString(record.evidence_path),
+    gate_hash: asNullableString(record.gate_hash),
+  };
+}
+
+function parseInboxEscalation(raw: unknown): InboxEscalation {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    node_title: asString(record.node_title),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    station_key: asString(record.station_key),
+    reason: asString(record.reason),
+    waiting_since: asString(record.waiting_since),
+    max_retries: asNumber(record.max_retries, 2),
+    attempts: asArray(record.attempts).map(parseAttempt),
+    evidence_path: asNullableString(record.evidence_path),
+    gate_hash: asNullableString(record.gate_hash),
+  };
+}
+
+function parseDecision(raw: unknown): DecisionRecord {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    run_id: asString(record.run_id),
+    kind: record.kind === "escalation" ? "escalation" : "signoff",
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    choice: asString(record.choice),
+    choice_label: asString(record.choice_label),
+    actor: asString(record.actor),
+    comment: asString(record.comment),
+    auto_advance: record.auto_advance === true,
+    status_from: asString(record.status_from),
+    status_to: asNullableString(record.status_to),
+    conditions: asArray(record.conditions)
+      .filter(isRecord)
+      .map((condition) => ({ label: asString(condition.label), checked: condition.checked === true })),
+    at: asString(record.at),
+    path: asString(record.path),
+  };
+}
+
 export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
   if (!isRecord(raw)) return null;
   if (raw.available === false) {
@@ -594,6 +759,14 @@ export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
       evidence: asArray(snapshot.evidence).map(parseEvidence),
       gate_reports: asArray(snapshot.gate_reports).map(parseGateReport),
       timeline: asArray(snapshot.timeline).map(parseTimeline),
+      decisions: asArray(snapshot.decisions).map(parseDecision),
+      inbox: (() => {
+        const inbox = isRecord(snapshot.inbox) ? snapshot.inbox : {};
+        return {
+          waiting_signoffs: asArray(inbox.waiting_signoffs).map(parseInboxSignoff),
+          escalations: asArray(inbox.escalations).map(parseInboxEscalation),
+        };
+      })(),
       metrics: {
         active_runs: asNumber(metrics.active_runs),
         waiting_confirmation: asNumber(metrics.waiting_confirmation),

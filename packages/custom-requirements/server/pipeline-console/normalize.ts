@@ -5,9 +5,14 @@ import type {
   ConsoleSnapshot,
   ConsoleStation,
   ConsoleTimelineItem,
+  DecisionCondition,
+  DecisionRecord,
   EvidenceDetail,
   GateFinding,
   GateReport,
+  InboxEscalation,
+  InboxSignoff,
+  InboxSnapshot,
   IssueRef,
   NodeCheck,
   RunSummary,
@@ -85,6 +90,7 @@ export interface PipelineState {
   drift?: Array<{ at?: string; issue_id?: string; field?: string; before?: unknown; after?: unknown }>;
   nodes?: Dict<StateNode>;
   dispatch?: Dict<{ at?: string; agent_id?: string }>;
+  wakeups?: Dict<{ at?: string; issue_id?: string; status_key?: string }>;
   escalations?: Array<{ node_id?: string; reason?: string; at?: string }>;
 }
 
@@ -102,6 +108,7 @@ export interface SnapshotInput {
     generated_at: string;
     workflow_file: string;
   };
+  decisions?: Record<string, unknown>;
   facts?: {
     initiator?: string;
     acceptance?: string[];
@@ -545,22 +552,24 @@ function nodeStatusLabel(status: ConsoleNode["status"], escalated: boolean): str
   return "待开始";
 }
 
+const GATE_CHECK_LABELS: Record<string, string> = {
+  schema: "证据 Schema",
+  evidence_chain: "证据哈希链",
+  required_evidence: "必需证据",
+  independent_review: "独立评审",
+  commands: "自测命令",
+  ci: "CI 状态",
+  changed_files: "路径白名单",
+  dependency: "依赖状态",
+};
+
 function buildNodeChecks(
   status: ConsoleNode["status"],
   gate: GateReport | null,
   evidence: EvidenceDetail[],
 ): NodeCheck[] {
   if (gate) {
-    const labels: Record<string, string> = {
-      schema: "证据 Schema",
-      evidence_chain: "证据哈希链",
-      required_evidence: "必需证据",
-      independent_review: "独立评审",
-      commands: "自测命令",
-      ci: "CI 状态",
-      changed_files: "路径白名单",
-      dependency: "依赖状态",
-    };
+    const labels = GATE_CHECK_LABELS;
     const checks = gate.checks.map((check) => ({
       label: labels[check.id] ?? check.id,
       ok: check.passed,
@@ -971,6 +980,178 @@ function computeMetrics(
   };
 }
 
+function parseDecisionRecord(raw: unknown, path: string, runId: string): DecisionRecord | null {
+  if (!isRecord(raw)) return null;
+  const kind = raw.kind === "escalation" ? "escalation" : raw.kind === "signoff" ? "signoff" : null;
+  if (!kind) return null;
+  const recordRun = str(raw.run_id, runId);
+  if (recordRun && recordRun !== runId) return null;
+  const conditions: DecisionCondition[] = arr(raw.conditions)
+    .filter(isRecord)
+    .map((item) => ({ label: str(item.label), checked: item.checked === true }));
+  return {
+    id: str(raw.id, path.split("/").pop()?.replace(/\.json$/, "") ?? path),
+    run_id: recordRun || runId,
+    kind,
+    node_id: str(raw.node_id),
+    node_identifier: str(raw.node_identifier),
+    issue_id: str(raw.issue_id),
+    issue_identifier: str(raw.issue_identifier),
+    gate_name: str(raw.gate_name),
+    choice: str(raw.choice),
+    choice_label: str(raw.choice_label),
+    actor: str(raw.actor),
+    comment: str(raw.comment),
+    auto_advance: raw.auto_advance === true,
+    status_from: str(raw.status_from),
+    status_to: typeof raw.status_to === "string" && raw.status_to ? raw.status_to : null,
+    conditions,
+    at: str(raw.at),
+    path,
+  };
+}
+
+function collectDecisions(decisions: Record<string, unknown> | undefined, runId: string): DecisionRecord[] {
+  if (!decisions) return [];
+  const list: DecisionRecord[] = [];
+  for (const [path, raw] of Object.entries(decisions)) {
+    if (!path.startsWith("decisions/") || !path.endsWith(".json")) continue;
+    const parsed = parseDecisionRecord(raw, path, runId);
+    if (parsed) list.push(parsed);
+  }
+  return list.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
+}
+
+function stationGateName(workflow: WorkflowInfo, statusKey: string): string {
+  const active = workflow.stations.filter((station) => station.status_key !== "cancelled");
+  const index = active.findIndex((station) => station.status_key === statusKey);
+  const station = index >= 0 ? active[index] : undefined;
+  if (!station) return statusKey || "门禁";
+  return `G${index + 1} ${station.name}`;
+}
+
+function changedFilesForEvidence(evidence: EvidenceDetail[]): InboxSignoff["changed_files"] {
+  const latestImplementation = [...evidence]
+    .filter((item) => item.type === "implementation")
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  if (!latestImplementation) return [];
+  return strArr(latestImplementation.payload.changed_files).map((file) => ({
+    path: file,
+    note: "变更文件",
+  }));
+}
+
+function buildInbox(input: {
+  workflow: WorkflowInfo;
+  state: PipelineState;
+  nodes: ConsoleNode[];
+  evidence: EvidenceDetail[];
+  escalations: StatePipelineEscalation[];
+}): InboxSnapshot {
+  const { workflow, state, nodes, evidence, escalations } = input;
+  const wakeups = state.wakeups ?? {};
+  const wakeupByIssue = new Map<string, { at: string; issue_id: string; status_key: string }>();
+  for (const wakeup of Object.values(wakeups)) {
+    if (!wakeup || typeof wakeup !== "object") continue;
+    const record = wakeup as { at?: string; issue_id?: string; status_key?: string };
+    if (record.issue_id) {
+      wakeupByIssue.set(record.issue_id, {
+        at: str(record.at),
+        issue_id: record.issue_id,
+        status_key: str(record.status_key),
+      });
+    }
+  }
+  const manualStations = new Map(
+    workflow.stations.filter((station) => station.manual_gate).map((station) => [station.status_key, station]),
+  );
+  const waitingSignoffs: InboxSignoff[] = [];
+  const seen = new Set<string>();
+  for (const node of nodes) {
+    if (node.status === "passed" || node.status === "cancelled") continue;
+    const nodeState = state.nodes?.[node.id];
+    const issue = (nodeState ? state.issues?.[str(nodeState.issue_id)] : undefined) ?? state.issues?.[node.id];
+    const wakeup = wakeupByIssue.get(node.id) ?? (issue ? wakeupByIssue.get(str(issue.id)) : undefined);
+    const statusKey = wakeup?.status_key || node.issue_status;
+    const station = manualStations.get(statusKey);
+    if (!station) continue;
+    if (seen.has(node.id)) continue;
+    seen.add(node.id);
+    const nodeEvidence = evidence.filter((item) => item.node_id === node.id);
+    const gate = node.gate;
+    const conditions: InboxSignoff["conditions"] = gate
+      ? gate.checks.map((check) => ({
+          id: check.id,
+          label: GATE_CHECK_LABELS[check.id] ?? check.id,
+          detail: check.detail,
+          checked: check.passed,
+        }))
+      : station.evidence_required.map((required) => ({
+          id: required,
+          label: `必需证据 · ${required}`,
+          detail: "等待提交证据",
+          checked: false,
+        }));
+    if (nodeEvidence.length > 0) {
+      const ok = nodeEvidence.filter((item) => item.chain_ok).length;
+      conditions.push({
+        id: "evidence_chain",
+        label: "证据哈希链",
+        detail: `${ok} / ${nodeEvidence.length} 条校验一致`,
+        checked: ok === nodeEvidence.length,
+      });
+    }
+    waitingSignoffs.push({
+      id: `signoff:${node.id}:${statusKey}`,
+      node_id: node.id,
+      node_identifier: node.identifier || shortHash(node.id, 8),
+      node_title: node.title,
+      issue_id: str(issue?.id, node.id),
+      issue_identifier: str(issue?.identifier, node.identifier),
+      gate_name: stationGateName(workflow, station.status_key),
+      station_key: station.status_key,
+      status_key: statusKey,
+      status_name: station.name,
+      next_status_key: station.next_status_key ?? null,
+      back_status_key: station.back_status_key ?? null,
+      waiting_since: wakeup?.at || node.updated_at || node.dispatched_at || "",
+      conditions,
+      changed_files: changedFilesForEvidence(nodeEvidence),
+      evidence_path: gate?.id ?? nodeEvidence[nodeEvidence.length - 1]?.path ?? null,
+      gate_hash: gate?.hash ?? null,
+    });
+  }
+
+  const inboxEscalations: InboxEscalation[] = [];
+  for (const escalation of escalations) {
+    const nodeId = str(escalation.node_id);
+    const node = nodes.find((item) => item.id === nodeId);
+    if (!node) continue;
+    const issue = state.issues?.[nodeId];
+    const lastAttempt = node.attempts[node.attempts.length - 1];
+    const reason = str(escalation.reason) || node.gate?.reason || "超过最大重试次数";
+    inboxEscalations.push({
+      id: `escalation:${nodeId}`,
+      node_id: nodeId,
+      node_identifier: node.identifier || node.key || shortHash(nodeId, 8),
+      node_title: node.title,
+      issue_id: str(issue?.id, nodeId),
+      issue_identifier: str(issue?.identifier, node.identifier),
+      gate_name: `${stationGateName(workflow, node.station_key)} · 重试超限`,
+      station_key: node.station_key,
+      reason,
+      waiting_since: str(escalation.at) || node.updated_at,
+      max_retries: node.max_retries,
+      attempts: node.attempts,
+      evidence_path: lastAttempt?.evidence_path || node.gate?.id || null,
+      gate_hash: node.gate?.hash ?? null,
+    });
+  }
+  inboxEscalations.sort((a, b) => a.waiting_since.localeCompare(b.waiting_since));
+
+  return { waiting_signoffs: waitingSignoffs, escalations: inboxEscalations };
+}
+
 export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   const { state, workflowYaml, evidence, fileTimes = {}, source, facts } = input;
   const fallbackWorkflow = parseWorkflowYaml(workflowYaml);
@@ -1049,6 +1230,8 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   };
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);
+  const decisions = collectDecisions(input.decisions, runId);
+  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations });
   const now = input.now ?? Date.now();
   const metrics = computeMetrics(run, analysis.list, gateReports, escalations, now);
   const loopStatus: ConsoleSnapshot["health"]["control_loop"] =
@@ -1083,6 +1266,8 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     timeline,
     metrics,
     health,
+    decisions,
+    inbox,
   };
 }
 
@@ -1128,5 +1313,7 @@ export function emptySnapshot(): ConsoleSnapshot {
       unresolved_escalations: 0,
       drift_count: 0,
     },
+    decisions: [],
+    inbox: { waiting_signoffs: [], escalations: [] },
   };
 }

@@ -120,6 +120,112 @@ describe("pipeline console normalization", () => {
     expect(parseWorkflowYaml("not: [valid")).toBeNull();
   });
 
+  it("derives inbox escalations and manual sign-off waits from state facts", () => {
+    const envelope = loadDemoEnvelope();
+    if (!envelope.available) throw new Error("demo unavailable");
+    expect(envelope.snapshot.inbox.escalations).toHaveLength(1);
+    const escalation = envelope.snapshot.inbox.escalations[0];
+    expect(escalation?.node_identifier).toBe("MULT-201");
+    expect(escalation?.issue_identifier).toBe("MULT-201");
+    expect(escalation?.attempts).toHaveLength(3);
+    expect(escalation?.max_retries).toBe(2);
+    expect(escalation?.reason).toContain("independent_review");
+    expect(escalation?.waiting_since).toBe("2026-12-20T10:59:25.457Z");
+    expect(envelope.snapshot.inbox.waiting_signoffs).toHaveLength(0);
+
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";
+    state.issues = state.issues ?? {};
+    state.issues[nodeId] = { ...state.issues[nodeId], status: "flow_review" };
+    state.wakeups = {
+      [`${nodeId}:flow_review`]: {
+        at: "2026-12-20T11:30:00.000Z",
+        issue_id: nodeId,
+        status_key: "flow_review",
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-20T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(snapshot.inbox.waiting_signoffs).toHaveLength(1);
+    const signoff = snapshot.inbox.waiting_signoffs[0];
+    expect(signoff?.node_identifier).toBe("MULT-201");
+    expect(signoff?.gate_name).toBe("G5 人工审核");
+    expect(signoff?.status_key).toBe("flow_review");
+    expect(signoff?.next_status_key).toBe("flow_merge");
+    expect(signoff?.back_status_key).toBe("stage_4");
+    expect(signoff?.waiting_since).toBe("2026-12-20T11:30:00.000Z");
+    expect(signoff?.conditions.length).toBeGreaterThan(0);
+    expect(signoff?.conditions.some((condition) => condition.label.includes("独立评审"))).toBe(true);
+    expect(signoff?.changed_files.map((file) => file.path)).toContain("packages/custom-omac/server/pipeline/schemas.ts");
+  });
+
+  it("normalizes only valid decision records belonging to the run", () => {
+    const envelope = loadDemoEnvelope();
+    if (!envelope.available) throw new Error("demo unavailable");
+    const base = envelope.snapshot;
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      decisions: {
+        "decisions/dec-1.json": {
+          id: "dec-1",
+          run_id: "run-m1-196",
+          kind: "signoff",
+          node_id: "n1",
+          node_identifier: "MULT-199",
+          issue_id: "i1",
+          issue_identifier: "MULT-199",
+          gate_name: "G5 人工审核",
+          choice: "approve",
+          choice_label: "确认（通过并签认）",
+          actor: "XHB",
+          comment: "ok",
+          auto_advance: true,
+          status_from: "flow_review",
+          status_to: "flow_merge",
+          conditions: [{ label: "独立评审", checked: true }],
+          at: "2026-12-20T12:00:00.000Z",
+        },
+        "decisions/dec-other.json": {
+          id: "dec-other",
+          run_id: "run-other",
+          kind: "signoff",
+          choice: "approve",
+        },
+        "decisions/broken.json": { kind: "unknown" },
+      },
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-20T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(base.decisions).toHaveLength(0);
+    expect(snapshot.decisions).toHaveLength(1);
+    expect(snapshot.decisions[0]?.id).toBe("dec-1");
+    expect(snapshot.decisions[0]?.path).toBe("decisions/dec-1.json");
+    expect(snapshot.decisions[0]?.status_to).toBe("flow_merge");
+    expect(snapshot.decisions[0]?.conditions[0]?.checked).toBe(true);
+  });
+
   it("reports a missing state branch instead of fabricating a snapshot", async () => {
     const envelope = await loadLiveEnvelope({
       repoPath: process.cwd(),

@@ -54,3 +54,48 @@ export {
   type Tone,
   type WorkflowInfo,
 } from "./model";
+export {
+  buildTrace,
+  traceExportPayload,
+  type TraceStep,
+  type TraceSummary,
+} from "./trace-model";
+export {
+  evidenceChainFingerprint,
+  evidenceChainLinks,
+  evidenceCounts,
+  evidencePayloadExcerpt,
+  evidenceRunIds,
+  evidenceVerdict,
+  evidenceVerdictLabel,
+  evidenceVerdictTone,
+  evidenceVerificationItems,
+  filterEvidence,
+  type EvidenceChainLinks,
+  type EvidenceFilters,
+  type EvidenceVerdict,
+  type EvidenceVerificationItem,
+  type EvidenceWindow,
+} from "./evidence-model";
+export {
+  composeDecision,
+  createDecisionId,
+  validateDecisionRequest,
+  verifyDecisionRecordMatchesRequest,
+  type ComposedDecision,
+  type DecisionChoice,
+  type DecisionRequest,
+  type DecisionValidation,
+  type EscalationChoice,
+  type SignoffChoice,
+} from "./decision-model";
+export type {
+  DecisionCondition,
+  DecisionKind,
+  DecisionRecord,
+  InboxChangedFile,
+  InboxCondition,
+  InboxEscalation,
+  InboxSignoff,
+  InboxSnapshot,
+} from "./model";
