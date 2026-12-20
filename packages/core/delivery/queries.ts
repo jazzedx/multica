@@ -11,6 +11,8 @@ export const deliveryKeys = {
   all: (wsId: string) => [...projectKeys.all(wsId), "delivery"] as const,
   list: (wsId: string) => [...deliveryKeys.all(wsId), "list"] as const,
   risks: (wsId: string, today: string) => [...deliveryKeys.all(wsId), "risks", today] as const,
+  groupRisks: (wsId: string, today: string, projectId: string | null) =>
+    [...deliveryKeys.risks(wsId, today), "group", projectId ?? "__no_project__"] as const,
 };
 
 /** The risk and blocker task list, scoped to the board's "today". */
@@ -18,6 +20,31 @@ export function deliveryRisksOptions(wsId: string, today: string, timeZone?: str
   return queryOptions({
     queryKey: deliveryKeys.risks(wsId, today),
     queryFn: () => api.listDeliveryRisks(wsId, { today, due_soon_days: dueSoonDays, tz: timeZone }),
+    enabled: !!wsId && !!today,
+  });
+}
+
+/**
+ * The risk tasks of one project, or of the tasks without one (null). The
+ * workspace-wide list is capped, so a drawer whose counts promise more tasks
+ * than that list carries reads its own group.
+ */
+export function deliveryGroupRisksOptions(
+  wsId: string,
+  today: string,
+  projectId: string | null,
+  timeZone?: string,
+  dueSoonDays = 3,
+) {
+  return queryOptions({
+    queryKey: deliveryKeys.groupRisks(wsId, today, projectId),
+    queryFn: () =>
+      api.listDeliveryRisks(wsId, {
+        today,
+        due_soon_days: dueSoonDays,
+        tz: timeZone,
+        ...(projectId ? { project_id: projectId } : { no_project: true }),
+      }),
     enabled: !!wsId && !!today,
   });
 }

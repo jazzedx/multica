@@ -137,3 +137,65 @@ func TestDeliveryRisksReportsTruncation(t *testing.T) {
 	}
 	t.Fatalf("project_counts has no entry for the capped project: %+v", resp.ProjectCounts)
 }
+
+// TestDeliveryRisksFiltersOneGroup lets a project drawer list every task its
+// counts promise, even when that project sorts after the workspace-wide cap.
+func TestDeliveryRisksFiltersOneGroup(t *testing.T) {
+	previous := deliveryRiskItemLimit
+	t.Cleanup(func() { deliveryRiskItemLimit = previous })
+
+	first := newDeliveryProject(t, "Delivery risk first project", nil, "workspace")
+	later := newDeliveryProject(t, "Delivery risk later project", nil, "workspace")
+	dbfx.Issue(t, "First project blocked", testutil.Cols{"project_id": first, "status": "blocked"})
+	laterIDs := map[string]bool{}
+	for _, title := range []string{"Later due one", "Later due two"} {
+		laterIDs[dbfx.Issue(t, title, testutil.Cols{"project_id": later, "due_date": "2026-12-19"})] = true
+	}
+	loose := dbfx.Issue(t, "Loose due task", testutil.Cols{"due_date": "2026-12-20"})
+
+	type riskList struct {
+		Items         []DeliveryRiskItem         `json:"items"`
+		Total         int                        `json:"total"`
+		Truncated     bool                       `json:"truncated"`
+		ProjectCounts []DeliveryRiskProjectCount `json:"project_counts"`
+	}
+	load := func(query string, status int) riskList {
+		t.Helper()
+		req := withURLParams(
+			asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/delivery-risks?today=2026-12-18&"+query, nil), testUserID),
+			"id", testWorkspaceID,
+		)
+		if status != http.StatusOK {
+			testutil.Call(t, testHandler.ListDeliveryRisks, req).Want(status)
+			return riskList{}
+		}
+		return testutil.Decode[riskList](t, testHandler.ListDeliveryRisks, req, http.StatusOK)
+	}
+
+	// Blocked tasks sort first workspace-wide, so with a cap of two the
+	// later project's due-soon tasks are only reachable through the filter.
+	deliveryRiskItemLimit = 2
+	got := load("project_id="+later, http.StatusOK)
+	if got.Total != 2 || got.Truncated || len(got.Items) != 2 || len(got.ProjectCounts) != 1 {
+		t.Fatalf("project filter: %+v", got)
+	}
+	for _, item := range got.Items {
+		if !laterIDs[item.ID] {
+			t.Fatalf("project filter returned another project's task: %+v", item)
+		}
+	}
+	deliveryRiskItemLimit = previous
+	found := false
+	for _, item := range load("no_project=true", http.StatusOK).Items {
+		if item.ProjectID != nil {
+			t.Fatalf("no_project returned a project task: %+v", item)
+		}
+		found = found || item.ID == loose
+	}
+	if !found {
+		t.Fatal("no_project filter misses the loose task")
+	}
+	for _, query := range []string{"project_id=bad", "no_project=maybe", "no_project=true&project_id=" + later} {
+		load(query, http.StatusBadRequest)
+	}
+}

@@ -51,7 +51,8 @@ type DeliveryRiskItem struct {
 // left out of the delivery row list.
 //
 // $1 workspace, $2 today (viewer zone), $3 due-soon days, $4 terminal status
-// keys, $5 hidden project ids.
+// keys, $5 hidden project ids, $6 optional project filter, $7 only tasks
+// without a project.
 var deliveryRiskSQL = `
 WITH st AS (
     SELECT key, category FROM issue_status WHERE workspace_id = $1::uuid
@@ -69,6 +70,8 @@ WITH st AS (
       AND ip.archived_at IS NULL
       AND ($5::uuid[] IS NULL OR
            NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($5::uuid[])))
+      AND ($6::uuid IS NULL OR i.project_id = $6::uuid)
+      AND (NOT $7::bool OR i.project_id IS NULL)
 ), blocked AS MATERIALIZED (
     SELECT b.issue_id
     FROM effective_issue_blocker b
@@ -125,7 +128,9 @@ type DeliveryRiskProjectCount struct {
 
 // ListDeliveryRisks serves GET /api/workspaces/{id}/delivery-risks: the tasks
 // behind the delivery board's risk and blocker section, across every project
-// the caller can see.
+// the caller can see. The workspace-wide list is capped, so the optional
+// project_id or no_project=true narrows it to one group: a project drawer can
+// then list every task its counts promise.
 func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
 	workspaceID := chi.URLParam(r, "id")
 	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceID, "workspace_id")
@@ -160,9 +165,27 @@ func (h *Handler) ListDeliveryRisks(w http.ResponseWriter, r *http.Request) {
 		dueSoonDays = value
 	}
 
+	project, ok := parseProjectIDParam(w, r)
+	if !ok {
+		return
+	}
+	noProject := false
+	if raw := strings.TrimSpace(r.URL.Query().Get("no_project")); raw != "" {
+		value, err := strconv.ParseBool(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid no_project: expected a boolean")
+			return
+		}
+		noProject = value
+	}
+	if noProject && project.Valid {
+		writeError(w, http.StatusBadRequest, "project_id and no_project are mutually exclusive")
+		return
+	}
+
 	keys := h.projectStatusKeySets(r.Context(), wsUUID)
 	rows, err := h.DB.Query(r.Context(), deliveryRiskSQL,
-		wsUUID, today, dueSoonDays, keys.terminal, hidden.Param())
+		wsUUID, today, dueSoonDays, keys.terminal, hidden.Param(), project, noProject)
 	if err != nil {
 		slog.Warn("list delivery risks failed", "workspace_id", workspaceID, "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to list delivery risks")

@@ -1,6 +1,8 @@
 "use client";
 
 import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { deliveryGroupRisksOptions } from "@multica/core/delivery";
 import type { DeliveryRiskItem, DeliveryRiskProjectCount, DeliveryRow, ProjectProgress } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { useBoardsT } from "../i18n";
@@ -18,6 +20,7 @@ export function DeliveryTable({
   risksByProject,
   riskCounts,
   riskState,
+  riskScope,
   noProject,
   onToggle,
   onEdit,
@@ -35,6 +38,8 @@ export function DeliveryTable({
   riskCounts?: Map<string, DeliveryRiskProjectCount> | null;
   /** Loading / failed state of the risk list, so neither reads as "no risks". */
   riskState?: DeliveryRiskState;
+  /** Where to read one group's full risk list when the shared list was capped. */
+  riskScope?: { wsId: string; today: string; timeZone?: string };
   /** The 无项目 group: tasks outside every project, shown as a row beside the projects. */
   noProject?: {
     total: number;
@@ -67,6 +72,20 @@ export function DeliveryTable({
       : riskTarget
         ? riskCounts?.get(riskTarget)
         : undefined;
+  // The shared list is capped workspace-wide, so a group can promise more
+  // tasks than it carries; the drawer then reads that group on its own.
+  const needsGroupRisks =
+    riskTarget != null && !!riskScope && (drawerCounts?.total ?? 0) > drawerItems.length;
+  const groupRisks = useQuery({
+    ...deliveryGroupRisksOptions(
+      riskScope?.wsId ?? "",
+      riskScope?.today ?? "",
+      riskTarget === NO_PROJECT_GROUP_ID ? null : riskTarget,
+      riskScope?.timeZone,
+    ),
+    enabled: needsGroupRisks,
+  });
+  const groupItems = needsGroupRisks ? groupRisks.data?.items : undefined;
   return (
     <section className="overflow-hidden rounded-xl border bg-card" aria-label={t(($) => $.delivery.title)}>
       <div
@@ -118,8 +137,17 @@ export function DeliveryTable({
       <DeliveryRiskDrawer
         open={riskTarget != null}
         title={drawerTitle}
-        items={drawerItems}
+        items={groupItems ?? drawerItems}
         counts={drawerCounts}
+        state={
+          needsGroupRisks && !groupItems
+            ? {
+                isLoading: groupRisks.isPending && !groupRisks.isError,
+                isError: groupRisks.isError,
+                onRetry: () => void groupRisks.refetch(),
+              }
+            : undefined
+        }
         onOpenChange={(open) => {
           if (!open) setRiskTarget(null);
         }}

@@ -96,6 +96,10 @@ export function DeliveryBoardView({
     () => ({ isLoading: risksLoading, isError: risksFailed, onRetry: () => void refetchRisks() }),
     [refetchRisks, risksFailed, risksLoading],
   );
+  const riskScope = useMemo(
+    () => ({ wsId, today, timeZone: calendar.timeZone }),
+    [wsId, today, calendar.timeZone],
+  );
   const noProjectProgress = useQuery(noProjectDeliveryProgressOptions(wsId));
   const [focus, setFocus] = useState<DeliveryFocus>("rows");
   const [filters, setFilters] = useState<DeliveryFilters>(EMPTY_DELIVERY_FILTERS);
@@ -339,6 +343,7 @@ export function DeliveryBoardView({
           risksByProject={risksByProject}
           riskCounts={riskCounts}
           riskState={riskState}
+          riskScope={riskScope}
           noProject={
             showNoProject
               ? {

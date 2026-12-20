@@ -6252,12 +6252,14 @@ export class ApiClient {
   // are blocked, past due, or due within `due_soon_days`.
   async listDeliveryRisks(
     workspaceId: string,
-    params?: { today?: string; due_soon_days?: number; tz?: string },
+    params?: { today?: string; due_soon_days?: number; tz?: string; project_id?: string; no_project?: boolean },
   ): Promise<DeliveryRisksResponse> {
     const search = new URLSearchParams();
     if (params?.today) search.set("today", params.today);
     if (params?.due_soon_days !== undefined) search.set("due_soon_days", String(params.due_soon_days));
     if (params?.tz) search.set("tz", params.tz);
+    if (params?.project_id) search.set("project_id", params.project_id);
+    if (params?.no_project) search.set("no_project", "true");
     const query = search.toString();
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/delivery-risks${query ? `?${query}` : ""}`,

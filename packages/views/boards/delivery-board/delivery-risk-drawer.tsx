@@ -42,6 +42,7 @@ export function DeliveryRiskDrawer({
   title,
   items,
   counts: serverCounts,
+  state,
   onOpenChange,
   onOpenIssue,
 }: {
@@ -50,6 +51,8 @@ export function DeliveryRiskDrawer({
   items: DeliveryRiskItem[];
   /** The server's exact counts for this group, when it sends them. */
   counts?: DeliveryRiskProjectCount;
+  /** The group's own list while it loads or after it failed. */
+  state?: DeliveryRiskState;
   onOpenChange: (open: boolean) => void;
   onOpenIssue: (id: string) => void;
 }) {
@@ -97,10 +100,25 @@ export function DeliveryRiskDrawer({
               ))}
             </span>
           </SheetHeader>
-          {items.length === 0 ? (
-            <p role="status" className="mt-6 text-caption text-muted-foreground">
-              {t(($) => $.delivery.risk_section.empty)}
+          {items.length === 0 && state?.isError ? (
+            <p role="alert" className="mt-6 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+              {t(($) => $.delivery.risk_section.error)}
+              <Button variant="outline" size="xs" onClick={state.onRetry}>
+                {t(($) => $.delivery.risk_section.retry)}
+              </Button>
             </p>
+          ) : items.length === 0 && state?.isLoading ? (
+            <p role="status" className="mt-6 text-caption text-muted-foreground">
+              {t(($) => $.delivery.risk_section.loading)}
+            </p>
+          ) : items.length === 0 ? (
+            // Counts that promise tasks never read as "no risks"; the partial
+            // notice above already says how many could not be listed.
+            counts.total === 0 ? (
+              <p role="status" className="mt-6 text-caption text-muted-foreground">
+                {t(($) => $.delivery.risk_section.empty)}
+              </p>
+            ) : null
           ) : (
             <ul className="mt-4 shrink-0 overflow-hidden rounded-lg border bg-card">
               {items.map((item) => {

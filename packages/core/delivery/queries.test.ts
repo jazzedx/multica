@@ -5,6 +5,7 @@ import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import { invalidateProjectProgress } from "../issues/ws-updaters";
 import {
+  deliveryGroupRisksOptions,
   deliveryKeys,
   deliveryIssueKeys,
   noProjectDeliveryProgressOptions,
@@ -115,5 +116,25 @@ it("keeps the no-project progress at zero when every task is cancelled", async (
   expect(data.progress.scope).toBe(0);
   expect(data.progress.cancelled).toBe(7);
   expect(data.progress.percent).toBe(0);
+  client.clear();
+});
+
+it("reads one project's risks, or the tasks without a project, under the risk key", async () => {
+  const empty = { items: [], total: 0, truncated: false, today: "2026-12-18", due_soon_days: 3 };
+  const listDeliveryRisks = vi.fn(async () => empty);
+  setApiInstance({ listDeliveryRisks } as unknown as ApiClient);
+  const client = new QueryClient();
+  await client.fetchQuery(deliveryGroupRisksOptions("ws", "2026-12-18", "p-1", "UTC"));
+  await client.fetchQuery(deliveryGroupRisksOptions("ws", "2026-12-18", null, "UTC"));
+  expect(listDeliveryRisks).toHaveBeenNthCalledWith(1, "ws", {
+    today: "2026-12-18", due_soon_days: 3, tz: "UTC", project_id: "p-1",
+  });
+  expect(listDeliveryRisks).toHaveBeenNthCalledWith(2, "ws", {
+    today: "2026-12-18", due_soon_days: 3, tz: "UTC", no_project: true,
+  });
+  // The board's refresh refetches the delivery prefix, so a group list stays
+  // in step with the counts it completes.
+  const key = deliveryGroupRisksOptions("ws", "2026-12-18", "p-1").queryKey;
+  expect(key.slice(0, deliveryKeys.all("ws").length)).toEqual([...deliveryKeys.all("ws")]);
   client.clear();
 });

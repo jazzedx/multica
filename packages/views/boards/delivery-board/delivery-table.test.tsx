@@ -41,6 +41,8 @@ vi.mock("./delivery-drilldown", () => ({
   ),
 }));
 
+import { setApiInstance } from "@multica/core/api";
+import type { ApiClient } from "@multica/core/api/client";
 import { DeliveryTable } from "./delivery-table";
 
 afterEach(cleanup);
@@ -355,6 +357,52 @@ describe("DeliveryTable", () => {
     expect(cell).toHaveTextContent("Showing 1 of 4 tasks");
     await userEvent.click(cell);
     expect(screen.getByText("交付包 · 4 risk or blocker tasks")).toBeInTheDocument();
+  });
+
+  it("reads a capped project's own risk list instead of saying it has none", async () => {
+    const listed = (id: string) => ({
+      id,
+      identifier: id.toUpperCase(),
+      title: `Hidden behind the cap ${id}`,
+      status: "blocked",
+      status_category: "started",
+      project_id: "p-1",
+      project_title: "交付包",
+      assignee_type: null,
+      assignee_id: null,
+      due_date: null,
+      kinds: ["blocked"],
+      days_overdue: 0,
+      days_left: 0,
+      priority: "high",
+      priority_weight: 4,
+    });
+    const listDeliveryRisks = vi.fn(async () => ({
+      items: [listed("t-1"), listed("t-2")],
+      total: 2,
+      truncated: false,
+      today: "2026-12-15",
+      due_soon_days: 3,
+    }));
+    setApiInstance({ listDeliveryRisks } as unknown as ApiClient);
+    renderTable({
+      riskScope: { wsId: "ws", today: "2026-12-15", timeZone: "UTC" },
+      riskCounts: new Map([["p-1", { project_id: "p-1", blocked: 2, overdue: 0, due_soon: 0, total: 2 }]]),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "View risks & blockers for 交付包 (2)" }));
+    expect(screen.queryByText("No blocked, overdue or due-soon tasks")).not.toBeInTheDocument();
+    expect(await screen.findByText("Hidden behind the cap t-2")).toBeInTheDocument();
+    expect(listDeliveryRisks).toHaveBeenCalledWith("ws", expect.objectContaining({ project_id: "p-1" }));
+    expect(screen.queryByText("No blocked, overdue or due-soon tasks")).not.toBeInTheDocument();
+  });
+
+  it("never calls a group with counted risks empty, even without its own list", async () => {
+    renderTable({
+      riskCounts: new Map([["p-1", { project_id: "p-1", blocked: 3, overdue: 0, due_soon: 0, total: 3 }]]),
+    });
+    await userEvent.click(screen.getByRole("button", { name: "View risks & blockers for 交付包 (3)" }));
+    expect(screen.getAllByText("Showing 0 of 3 tasks").length).toBeGreaterThanOrEqual(1);
+    expect(screen.queryByText("No blocked, overdue or due-soon tasks")).not.toBeInTheDocument();
   });
 
   it("shows a dash in the risk column when a project has no risks", () => {
