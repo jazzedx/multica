@@ -20,6 +20,7 @@ export type {
   WorkspacePage,
 } from "./route-icons";
 export { RAIL_SPACES, spaceForPath } from "./spaces";
+export { standalonePageIcon } from "./standalone-pages";
 export type { AppSpaceId, RailSpaceId } from "./spaces";
 export {
   parseTabSubject,

@@ -41,6 +41,7 @@ import { ActorAvatar } from "../common/actor-avatar";
 import { getInboxDisplayTitle } from "../inbox/components/inbox-display";
 import { useT } from "../i18n";
 import { ROUTE_ICON_COMPONENTS } from "./route-icon-components";
+import { useFeatureTab, withFeatureTab } from "./feature-tab-title";
 
 /**
  * Desktop tab presentation: turn a tab URL into a leading visual and a title,
@@ -314,6 +315,7 @@ export function useTabPresentation(
     (subject.kind === "inbox" && !!subject.selectedKey && !data.inboxSelection) ||
     (subject.kind === "chat" && !!subject.sessionId && !data.chatSessionTitle);
   const title = useTabTitle(titleSpec, fallbackTitle, selectionPending);
+  const featureTab = useFeatureTab(url);
 
   // The actor avatar resolves through workspace directory queries and throws
   // if rendered before the workspace exists. Until it does, show a type icon.
@@ -330,7 +332,7 @@ export function useTabPresentation(
         }
       : visual;
 
-  return {
+  return withFeatureTab(featureTab, {
     visual: safeVisual.kind === "issue-status" && safeVisual.status && catalog.entryOf(safeVisual.status)?.is_system === false
       ? {
           ...safeVisual,
@@ -345,7 +347,7 @@ export function useTabPresentation(
     issueIdentity: data.issue
       ? { id: data.issue.id, identifier: data.issue.identifier }
       : undefined,
-  };
+  });
 }
 
 /**

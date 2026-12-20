@@ -30,11 +30,17 @@ vi.mock("@multica/core/paths", async (importOriginal) => ({
 vi.mock("../i18n", async () => {
   const layout = (await import("../locales/en/layout.json")).default;
   const chat = (await import("../locales/en/chat.json")).default;
-  const bundles: Record<string, unknown> = { layout, chat };
+  const overview = (await import("../locales/en/overview.json")).default;
+  const issues = (await import("../locales/en/issues.json")).default;
+  const boards = (await import("../boards/locales/en.json")).default;
+  const bundles: Record<string, unknown> = { layout, chat, overview, issues, boards };
   return {
     useT: (ns: string) => ({
       t: (select: (b: Record<string, unknown>) => string) =>
         select(bundles[ns] as Record<string, unknown>),
+      // No i18next instance: the boards bundle above stands in for its
+      // lazy registration.
+      i18n: {},
     }),
   };
 });
@@ -543,5 +549,30 @@ describe("useTabPresentation — restored issue tabs", () => {
     await act(() => qc.invalidateQueries({ queryKey: ["issues", "ws1"] }));
     await waitFor(() => expect(result.current.title).toBe("MUL-7: Changed while offline"));
     expect(result.current.visual).toMatchObject({ status: "done", category: "done" });
+  });
+});
+
+describe("registry-named surfaces", () => {
+  it.each([
+    ["/acme/boards", "Delivery efficiency"],
+    ["/acme/boards?view=delivery", "Project delivery"],
+    ["/acme/boards?view=ops", "Ops board"],
+    ["/acme/overview", "Overview"],
+    ["/acme/overview?board=agents", "Agent collaboration"],
+    ["/acme/overview?board=usage&scope=global", "Usage & cost"],
+  ])("titles %s after its board", (url, title) => {
+    expect(presentationOf(url).title).toBe(title);
+  });
+
+  it("names and draws the feedback hub instead of an unknown page", () => {
+    expect(presentationOf("/acme/feedback")).toEqual({
+      title: "Feedback hub",
+      visual: { kind: "icon", icon: "Megaphone" },
+    });
+  });
+
+  it("leaves other pages to the generic presentation", () => {
+    expect(presentationOf("/acme/issues").title).toBe("Issues");
+    expect(presentationOf("/acme/not-a-route").title).toBe("Unknown page");
   });
 });

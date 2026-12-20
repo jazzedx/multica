@@ -135,6 +135,15 @@ describe("WorkspaceDocumentTitle", () => {
     expect(document.title).toBe(SITE_TITLE);
   });
 
+  it("names a standalone page the tab parser does not list", () => {
+    open("/acme/feedback");
+    presentation.title = "Feedback hub";
+
+    render(<WorkspaceDocumentTitle />);
+
+    expect(document.title).toBe("Feedback hub | Multica");
+  });
+
   it("restores the site title when the dashboard unmounts", () => {
     open("/acme/projects/p1");
     presentation.title = "Website redesign";

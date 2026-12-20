@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { parseTabSubject } from "@multica/core/paths";
+import { parseTabSubject, standalonePageIcon } from "@multica/core/paths";
 import { useTabPresentation } from "@multica/views/layout";
 import { SITE_TITLE, formatDocumentTitle } from "./document-title";
 
@@ -37,7 +37,7 @@ export function WorkspaceDocumentTitle() {
   // An unrecognized URL gets the site title, never the "Unknown page" label a
   // tab strip needs: a browser tab has no other place to show the product name.
   const documentTitle =
-    subject.kind === "unknown" ? SITE_TITLE : formatDocumentTitle(title);
+    subject.kind === "unknown" && !standalonePageIcon(url) ? SITE_TITLE : formatDocumentTitle(title);
   const documentTitleRef = useRef(documentTitle);
   documentTitleRef.current = documentTitle;
 
