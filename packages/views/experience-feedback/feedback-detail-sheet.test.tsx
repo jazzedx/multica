@@ -118,3 +118,30 @@ it("says a linked task drives the feedback only once it is accepted", async () =
   );
   expect(await screen.findByText("处理人随主任务同步")).toBeInTheDocument();
 });
+
+it("renders the hub copy in English for an English viewer", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    new URL(url).pathname.endsWith("/comments")
+      ? Response.json([])
+      : Response.json({
+          id: "F-1", display_id: "F-1", type_key: "problem", title: "English",
+          scene_key: "boards.task", status: "pending", updated_at: "2026-01-01",
+          reporter: { type: "member", id: "u1" }, body: "",
+        }),
+  );
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(
+    <QueryClientProvider client={client}>
+      <FeedbackDetailSheet workspaceId="ws" refId="F-1" onClose={vi.fn()} />
+    </QueryClientProvider>,
+    { locale: "en" },
+  );
+  await screen.findByText("English");
+  for (const tab of ["Details", "Workflow", "Comments", "Activity"]) {
+    expect(screen.getByRole("button", { name: tab })).toBeInTheDocument();
+  }
+  expect(screen.getByText("Pending")).toBeInTheDocument();
+  expect(screen.getByText("Bug")).toBeInTheDocument();
+  expect(document.body.textContent ?? "").not.toMatch(/[\u4e00-\u9fff]/);
+});

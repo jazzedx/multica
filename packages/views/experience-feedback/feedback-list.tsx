@@ -28,6 +28,7 @@ import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
 import { FeedbackCopyButton } from "./feedback-copy-button";
 import { FeedbackColumnFilter } from "./feedback-filter-controls";
+import type { FeedbackT } from "./feedback-labels";
 
 export interface FeedbackColumnFilterConfig {
   wsId: string;
@@ -64,7 +65,9 @@ function buildFeedbackColumns({
   submitterFilter,
   assigneeFilter,
   linkedStatusFilter,
+  t,
 }: {
+  t: FeedbackT;
   submitterFilter?: FeedbackColumnFilterConfig;
   assigneeFilter?: FeedbackColumnFilterConfig;
   linkedStatusFilter?: FeedbackColumnFilterConfig;
@@ -86,7 +89,7 @@ function buildFeedbackColumns({
   return [
     {
       key: "display_id",
-      header: "反馈单号",
+      header: t(($) => $.feedback_ui.list.display_id),
       width: "w-[12rem]",
       sortKey: "display_id",
       cell: (row) => (
@@ -104,7 +107,7 @@ function buildFeedbackColumns({
     },
     {
       key: "type",
-      header: "类型",
+      header: t(($) => $.feedback_ui.list.type),
       width: "w-20",
       sortKey: "type_key",
       // The tag carries the type hue; the row reads kind-first because the
@@ -113,7 +116,7 @@ function buildFeedbackColumns({
     },
     {
       key: "title",
-      header: "标题",
+      header: t(($) => $.feedback_ui.list.title),
       width: "w-auto",
       sortKey: "title",
       cell: (row) => (
@@ -125,7 +128,7 @@ function buildFeedbackColumns({
     },
     {
       key: "status",
-      header: "流程状态",
+      header: t(($) => $.feedback_board.status),
       width: "w-[7.5rem]",
       sortKey: "status",
       cell: (row) => (
@@ -139,7 +142,7 @@ function buildFeedbackColumns({
     },
     {
       key: "created_at",
-      header: "创建时间",
+      header: t(($) => $.feedback_ui.list.created_at),
       width: "w-24",
       sortKey: "created_at",
       cell: (row) => (
@@ -148,7 +151,7 @@ function buildFeedbackColumns({
     },
     {
       key: "updated",
-      header: "更新",
+      header: t(($) => $.feedback_ui.list.updated_at),
       width: "w-24",
       sortKey: "updated_at",
       // Below `2xl` the row already reads in workflow order, so the timestamp
@@ -164,14 +167,14 @@ function buildFeedbackColumns({
         <FeedbackColumnFilter
           wsId={submitterFilter.wsId}
           kind="submitter"
-          label="提交人"
-          ariaLabel="筛选提交人"
+          label={t(($) => $.feedback_board.reporter)}
+          ariaLabel={t(($) => $.feedback_ui.list.filter_reporter)}
           selected={submitterFilter.selected}
           onChange={submitterFilter.onChange}
-          searchPlaceholder="搜索提交人"
+          searchPlaceholder={t(($) => $.feedback_board.search_reporter)}
         />
       ) : (
-        "提交人"
+        t(($) => $.feedback_board.reporter)
       ),
       width: "w-[7.5rem]",
       cell: (row) =>
@@ -189,14 +192,14 @@ function buildFeedbackColumns({
         <FeedbackColumnFilter
           wsId={assigneeFilter.wsId}
           kind="assignee"
-          label="当前处理人"
-          ariaLabel="筛选处理人"
+          label={t(($) => $.feedback_ui.list.current_handler)}
+          ariaLabel={t(($) => $.feedback_ui.list.filter_handler)}
           selected={assigneeFilter.selected}
           onChange={assigneeFilter.onChange}
-          searchPlaceholder="搜索处理人"
+          searchPlaceholder={t(($) => $.feedback_board.search_handler)}
         />
       ) : (
-        "当前处理人"
+        t(($) => $.feedback_ui.list.current_handler)
       ),
       width: "w-[7.5rem]",
       cellClassName: "relative p-0",
@@ -218,13 +221,13 @@ function buildFeedbackColumns({
         <FeedbackColumnFilter
           wsId={linkedStatusFilter.wsId}
           kind="linked-status"
-          label="关联任务号"
-          ariaLabel="筛选关联任务状态"
+          label={t(($) => $.feedback_ui.list.linked_issue)}
+          ariaLabel={t(($) => $.feedback_ui.list.filter_linked)}
           selected={linkedStatusFilter.selected}
           onChange={linkedStatusFilter.onChange}
         />
       ) : (
-        "关联任务号"
+        t(($) => $.feedback_ui.list.linked_issue)
       ),
       width: "w-[12rem]",
       cellClassName: "relative p-0",
@@ -239,7 +242,7 @@ function buildFeedbackColumns({
     },
     {
       key: "actions",
-      header: "操作",
+      header: t(($) => $.feedback_ui.list.actions),
       width: "w-[9rem]",
       align: "left",
       cell: (row) => (
@@ -266,7 +269,11 @@ function buildEmptyState({
   emptyIcon,
   emptyTitle,
   emptyDescription,
+  noMatchTitle,
+  noMatchDescription,
 }: {
+  noMatchTitle: string;
+  noMatchDescription: string;
   totalInWorkspace: number;
   createLabel: string;
   /** Any view / type / bucket / search filter is narrowing the list. */
@@ -283,8 +290,8 @@ function buildEmptyState({
   if (filtered && totalInWorkspace > 0) {
     return (
       <CollectionNoMatches
-        title="没有符合当前条件的反馈"
-        description="换个关键词或清除筛选后再看。"
+        title={noMatchTitle}
+        description={noMatchDescription}
         onReset={onClearFilters}
         hasFilters
         hasSearch={hasSearch}
@@ -386,8 +393,10 @@ export function ExperienceFeedbackList({
         submitterFilter,
         assigneeFilter,
         linkedStatusFilter,
+        t,
       }),
     [
+      t,
       onTransitionStatus,
       onViewWorkflow,
       onEditRow,
@@ -414,9 +423,10 @@ export function ExperienceFeedbackList({
         onClearFilters,
         onCreate,
         emptyIcon: MessageSquare,
-        emptyTitle: "暂无反馈",
-        emptyDescription:
-          "成员提交的问题、优化与需求会集中出现在这里；管理员接纳后会关联任务并推进验证。",
+        emptyTitle: t(($) => $.feedback_ui.list.empty_title),
+        emptyDescription: t(($) => $.feedback_ui.list.empty_description),
+        noMatchTitle: t(($) => $.feedback_ui.list.no_match_title),
+        noMatchDescription: t(($) => $.feedback_ui.list.no_match_description),
       }),
     [totalInWorkspace, filtered, hasSearch, onClearFilters, onCreate, t],
   );
@@ -430,7 +440,7 @@ export function ExperienceFeedbackList({
     <>
     {narrow !== true ? (
       <CollectionDataTable
-        label="体验反馈列表"
+        label={t(($) => $.feedback_ui.list.label)}
         columns={columns}
         rows={rows}
         loading={loading}
@@ -503,8 +513,13 @@ function FeedbackCardList({
   handoverPending?: boolean;
   deletePending?: boolean;
 }) {
+  const { t } = useT("issues");
   return (
-    <div className="flex min-h-0 flex-1 flex-col sm:hidden" role="region" aria-label="体验反馈列表">
+    <div
+      className="flex min-h-0 flex-1 flex-col sm:hidden"
+      role="region"
+      aria-label={t(($) => $.feedback_ui.list.label)}
+    >
       <ul className="min-h-0 flex-1 overflow-y-auto">
         {loading ? (
           Array.from({ length: 4 }).map((_, i) => (

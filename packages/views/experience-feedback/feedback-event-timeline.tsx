@@ -45,13 +45,13 @@ function eventTitle(
     return { title: t(($) => $.feedback_timeline.submitted, { actor }) };
   }
   if (ev.to_status) {
-    const label = experienceFeedbackStatusLabel(ev.to_status, typeKey);
+    const label = experienceFeedbackStatusLabel(t, ev.to_status, typeKey);
     return {
       title: t(($) => $.feedback_timeline.status, { actor, status: label }),
       body:
         ev.from_status && ev.from_status !== ev.to_status
           ? t(($) => $.feedback_timeline.status_change, {
-              from: experienceFeedbackStatusLabel(ev.from_status, typeKey),
+              from: experienceFeedbackStatusLabel(t, ev.from_status, typeKey),
               to: label,
             })
           : undefined,

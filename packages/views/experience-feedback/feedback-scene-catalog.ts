@@ -127,7 +127,7 @@ export function useFeedbackSceneCatalog(): {
       },
       {
         id: "other",
-        label: "体验反馈与其它",
+        label: tIssues(($) => $.feedback_ui.scene_misc_group),
         items: [
           { key: "docs.hub", label: t(($) => $.nav.docs) },
           { key: "chat.hub", label: t(($) => $.nav.chat) },

@@ -6,6 +6,7 @@ import { useFileUpload } from "@multica/core/hooks/use-file-upload";
 import { ContentEditor } from "../editor";
 import { cn } from "@multica/ui/lib/utils";
 import { toast } from "sonner";
+import { useT } from "../i18n";
 
 /**
  * Rich-text (Tiptap) input for a feedback body, shared by the create form and
@@ -33,8 +34,13 @@ export function FeedbackRichEditorField({
   ariaLabel?: string;
   className?: string;
 }) {
+  const { t } = useT("issues");
   const { uploadWithToast, uploading } = useFileUpload(api, (err, file) => {
-    toast.error(`「${file.name}」上传失败${err.message ? `：${err.message}` : ""}`);
+    toast.error(
+      err.message
+        ? t(($) => $.feedback_ui.toast.upload_failed_reason, { name: file.name, reason: err.message })
+        : t(($) => $.feedback_ui.toast.upload_failed, { name: file.name }),
+    );
   });
   const [editorUploading, setEditorUploading] = useState(false);
 
@@ -70,8 +76,8 @@ export function FeedbackRichEditorField({
       </div>
       <p className="border-t border-border px-3 py-1.5 text-micro text-muted-foreground">
         {uploading || editorUploading
-          ? "图片上传中，请稍候…"
-          : "支持加粗、列表、代码块等格式；可直接粘贴或拖入图片。"}
+          ? t(($) => $.feedback_ui.editor.image_uploading)
+          : t(($) => $.feedback_ui.editor.hint)}
       </p>
     </div>
   );

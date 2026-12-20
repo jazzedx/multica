@@ -1,4 +1,177 @@
 {
+  "feedback_ui": {
+    "status": {
+      "pending": "Pending",
+      "accepted": "Accepted",
+      "accepted_requirement": "In design",
+      "declined": "Declined",
+      "in_progress": "In development",
+      "awaiting_verification": "Awaiting verification",
+      "closed": "Closed"
+    },
+    "type": {
+      "problem": "Bug",
+      "optimization": "Improvement",
+      "requirement": "Request"
+    },
+    "type_document": {
+      "problem": "Bug report",
+      "optimization": "Improvement request",
+      "requirement": "Feature request"
+    },
+    "type_hint": {
+      "problem": "Errors, broken screens and other things that need fixing",
+      "optimization": "Something that exists but could work better",
+      "requirement": "Something new you would like to have"
+    },
+    "transition_confirm": "{{id}} will move from {{from}} to {{to}}. Continue?",
+    "view": {
+      "label": "Show",
+      "all": "All",
+      "mine_submitted": "Submitted by me",
+      "pending": "Assigned to me",
+      "needs_verify": "For me to verify",
+      "closed": "Finished",
+      "pending_admin": "Awaiting review"
+    },
+    "search_title": "Search titles",
+    "toast": {
+      "status_updated": "Status updated",
+      "status_failed": "Couldn't change the status",
+      "handler_updated": "Handler updated",
+      "assign_failed": "Couldn't assign the handler",
+      "linked": "Task linked",
+      "unlinked": "Task unlinked",
+      "link_failed": "Couldn't link the task",
+      "deleted": "Feedback deleted",
+      "delete_failed": "Couldn't delete the feedback",
+      "handover_failed": "Couldn't open task creation",
+      "action_failed": "Couldn't complete the action",
+      "saved": "Saved",
+      "save_failed": "Couldn't save",
+      "comment_sent": "Comment sent",
+      "comment_failed": "Couldn't send the comment",
+      "submitted": "Feedback submitted",
+      "submit_failed": "Couldn't submit",
+      "upload_failed": "Couldn't upload \"{{name}}\"",
+      "upload_failed_reason": "Couldn't upload \"{{name}}\": {{reason}}",
+      "handover_linked": "Task created and linked to the feedback",
+      "handover_link_failed": "Task created, but the feedback couldn't be updated. Try linking it again from the detail."
+    },
+    "detail": {
+      "tab_detail": "Details",
+      "tab_workflow": "Workflow",
+      "tab_comments": "Comments",
+      "tab_comments_count": "Comments {{n}}",
+      "tab_activity": "Activity",
+      "tabs_label": "Detail sections",
+      "close": "Close",
+      "edit": "Edit",
+      "not_found": "This feedback doesn't exist or was deleted.",
+      "no_data": "No data for this feedback yet.",
+      "title_label": "Feedback title",
+      "description": "Description",
+      "body_placeholder": "Describe the steps and the expected behavior...",
+      "body_label": "Feedback description",
+      "save": "Save",
+      "saving": "Saving...",
+      "verify_pass": "Verified",
+      "verify_reject": "Still unresolved",
+      "rollback_to": "Back to {{status}}",
+      "workflow_section": "Status and transitions",
+      "verify_note_placeholder": "Required to send it back: a description and/or screenshots...",
+      "verify_note_label": "Why it is still unresolved"
+    },
+    "create": {
+      "title_placeholder": "Sum up the problem or wish in one sentence, e.g. \"The buttons at the bottom of the handover dialog are too tall\"",
+      "body_placeholder": "Steps and expected behavior, e.g. open a page → click a button → expect...",
+      "missing": "Still needed: {{fields}}",
+      "missing_scene": "Scene",
+      "list_separator": ", ",
+      "footer_hint": "After submitting, follow the progress in the feedback list.",
+      "submit": "Submit",
+      "submitting": "Submitting..."
+    },
+    "list": {
+      "display_id": "Feedback ID",
+      "type": "Type",
+      "title": "Title",
+      "created_at": "Created",
+      "updated_at": "Updated",
+      "filter_reporter": "Filter by reporter",
+      "current_handler": "Current handler",
+      "filter_handler": "Filter by handler",
+      "linked_issue": "Linked task",
+      "filter_linked": "Filter by linked task status",
+      "actions": "Actions",
+      "no_match_title": "No feedback matches these filters",
+      "no_match_description": "Try another keyword or clear the filters.",
+      "empty_title": "No feedback yet",
+      "empty_description": "Bugs, improvements and requests from members collect here. Once accepted, they are linked to tasks and taken through verification.",
+      "label": "Feedback list"
+    },
+    "row": {
+      "handover": "Hand over as task",
+      "edit": "Edit",
+      "delete": "Delete",
+      "more": "More actions"
+    },
+    "filter": {
+      "search_members": "Search members",
+      "advanced": "Advanced filters",
+      "advanced_count": "Advanced filters ({{n}} selected)",
+      "created_from": "Created from",
+      "created_to": "Created until",
+      "chip_keyword": "Keyword: {{value}}",
+      "chip_reporter": "Reporter: {{value}}",
+      "chip_handler": "Handler: {{value}}",
+      "chip_status": "Status: {{n}} selected",
+      "chip_type": "Type: {{n}} selected",
+      "chip_linked": "Linked task status: {{n}} selected",
+      "chip_created": "Created: {{from}} to {{to}}",
+      "unbounded": "any",
+      "chips_label": "Active filters",
+      "remove_chip": "Remove filter: {{label}}",
+      "me": "Me",
+      "unassigned": "Unassigned",
+      "names_more": "{{first}} and others ({{n}})",
+      "group_members": "Members"
+    },
+    "handler": {
+      "assign_hint": "Click to assign a handler",
+      "reassign": "Reassign handler: {{name}}",
+      "assign": "Assign a handler"
+    },
+    "editor": {
+      "comment_placeholder": "Add details; paste images with Ctrl+V...",
+      "comment_label": "Comment",
+      "image_uploading": "Uploading the image...",
+      "hint": "Bold, lists, code blocks and more are supported; paste or drop images directly.",
+      "rich_placeholder": "Steps and expected behavior; paste images with Ctrl+V.",
+      "pasted_images": "Pasted images",
+      "image": "Image",
+      "remove_image": "Remove image"
+    },
+    "scene_misc_group": "Feedback and more",
+    "workflow": {
+      "accept": "Accept",
+      "decline": "Decline",
+      "start": "Start work",
+      "request_verification": "Request verification",
+      "verify_pass": "Verified",
+      "verify_reject": "Still unresolved",
+      "reopen": "Back to pending",
+      "diagram_label": "Feedback status workflow",
+      "move_to": "Move to {{status}}"
+    },
+    "handover": {
+      "type": "[Feedback type] {{value}}",
+      "scene": "[Feedback scene] {{value}}",
+      "title": "[Feedback title] {{value}}",
+      "body": "[Feedback description]",
+      "empty_body": "(none)"
+    }
+  },
   "feedback_timeline": {
     "submitted": "{{actor}} submitted the feedback",
     "status": "{{actor}} · {{status}}",

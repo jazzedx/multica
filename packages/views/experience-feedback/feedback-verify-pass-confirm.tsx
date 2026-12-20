@@ -32,7 +32,7 @@ export function FeedbackVerifyPassConfirmDialog({
   const { t } = useT("issues");
   const description =
     target != null
-      ? experienceFeedbackVerifyPassConfirmMessage(target.display_id, target.type_key)
+      ? experienceFeedbackVerifyPassConfirmMessage(t, target.display_id, target.type_key)
       : "";
 
   return (

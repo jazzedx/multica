@@ -1,36 +1,49 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
+import { createI18n } from "@multica/core/i18n/react";
+import enIssues from "../locales/en/issues.json";
+import zhIssues from "../locales/zh-Hans/issues.json";
 import {
   EXPERIENCE_FEEDBACK_STATUS_ORDER,
-  EXPERIENCE_FEEDBACK_TYPE_OPTIONS,
   experienceFeedbackStatusOptions,
   experienceFeedbackDeclineConfirmMessage,
   experienceFeedbackStatusDotVariant,
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeDocumentLabel,
   experienceFeedbackTypeLabel,
+  experienceFeedbackTypeOptions,
   experienceFeedbackTypeTone,
   experienceFeedbackVerifyPassConfirmMessage,
+  type FeedbackT,
 } from "./feedback-labels";
+
+const zh = createI18n("zh-Hans", { "zh-Hans": { issues: zhIssues } }).getFixedT("zh-Hans", "issues") as FeedbackT;
+const en = createI18n("en", { en: { issues: enIssues } }).getFixedT("en", "issues") as FeedbackT;
 
 describe("experienceFeedbackStatusLabel", () => {
   it("names every workflow state", () => {
-    expect(experienceFeedbackStatusLabel("pending")).toBe("待处理");
-    expect(experienceFeedbackStatusLabel("accepted")).toBe("已接纳");
-    expect(experienceFeedbackStatusLabel("in_progress")).toBe("开发中");
-    expect(experienceFeedbackStatusLabel("awaiting_verification")).toBe("待验证");
-    expect(experienceFeedbackStatusLabel("closed")).toBe("已闭环");
-    expect(experienceFeedbackStatusLabel("declined")).toBe("未接纳");
+    expect(experienceFeedbackStatusLabel(zh, "pending")).toBe("待处理");
+    expect(experienceFeedbackStatusLabel(zh, "accepted")).toBe("已接纳");
+    expect(experienceFeedbackStatusLabel(zh, "in_progress")).toBe("开发中");
+    expect(experienceFeedbackStatusLabel(zh, "awaiting_verification")).toBe("待验证");
+    expect(experienceFeedbackStatusLabel(zh, "closed")).toBe("已闭环");
+    expect(experienceFeedbackStatusLabel(zh, "declined")).toBe("未接纳");
+  });
+
+  it("speaks the viewer's language", () => {
+    expect(experienceFeedbackStatusLabel(en, "pending")).toBe("Pending");
+    expect(experienceFeedbackStatusLabel(en, "closed")).toBe("Closed");
+    expect(experienceFeedbackTypeDocumentLabel(en, "problem")).toBe("Bug report");
   });
 
   it("calls an accepted requirement 设计中 and nothing else", () => {
-    expect(experienceFeedbackStatusLabel("accepted", "requirement")).toBe("设计中");
-    expect(experienceFeedbackStatusLabel("accepted", "problem")).toBe("已接纳");
-    expect(experienceFeedbackStatusLabel("accepted", "optimization")).toBe("已接纳");
+    expect(experienceFeedbackStatusLabel(zh, "accepted", "requirement")).toBe("设计中");
+    expect(experienceFeedbackStatusLabel(zh, "accepted", "problem")).toBe("已接纳");
+    expect(experienceFeedbackStatusLabel(zh, "accepted", "optimization")).toBe("已接纳");
   });
 
   it("falls back to the raw key for an unknown state", () => {
-    expect(experienceFeedbackStatusLabel("archived")).toBe("archived");
+    expect(experienceFeedbackStatusLabel(zh, "archived")).toBe("archived");
   });
 });
 
@@ -43,9 +56,10 @@ describe("experienceFeedbackTypeTone", () => {
   });
 
   it("still names types and their document forms", () => {
-    expect(experienceFeedbackTypeLabel("problem")).toBe("问题");
-    expect(experienceFeedbackTypeDocumentLabel("problem")).toBe("问题单");
-    expect(experienceFeedbackTypeDocumentLabel("requirement")).toBe("需求单");
+    expect(experienceFeedbackTypeLabel(zh, "problem")).toBe("问题");
+    expect(experienceFeedbackTypeDocumentLabel(zh, "problem")).toBe("问题单");
+    expect(experienceFeedbackTypeDocumentLabel(zh, "requirement")).toBe("需求单");
+    expect(experienceFeedbackTypeLabel(zh, "mystery")).toBe("mystery");
   });
 });
 
@@ -64,13 +78,13 @@ describe("workflow order", () => {
 
 describe("filter options", () => {
   it("label statuses and types like the rows they select", () => {
-    expect(experienceFeedbackStatusOptions()).toEqual(
+    expect(experienceFeedbackStatusOptions(zh)).toEqual(
       EXPERIENCE_FEEDBACK_STATUS_ORDER.map((value) => ({
         value,
-        label: experienceFeedbackStatusLabel(value),
+        label: experienceFeedbackStatusLabel(zh, value),
       })),
     );
-    expect(EXPERIENCE_FEEDBACK_TYPE_OPTIONS).toEqual([
+    expect(experienceFeedbackTypeOptions(zh)).toEqual([
       { value: "problem", label: "问题单" },
       { value: "optimization", label: "优化单" },
       { value: "requirement", label: "需求单" },
@@ -91,15 +105,18 @@ describe("status dots", () => {
 
 describe("decline confirm copy", () => {
   it("names the exact status change it confirms", () => {
-    expect(experienceFeedbackDeclineConfirmMessage("VERT-BUG-3", "problem")).toBe(
+    expect(experienceFeedbackDeclineConfirmMessage(zh, "VERT-BUG-3", "problem")).toBe(
       "VERT-BUG-3流程状态将由待处理流转到未接纳，是否继续？",
+    );
+    expect(experienceFeedbackDeclineConfirmMessage(en, "VERT-BUG-3", "problem")).toBe(
+      "VERT-BUG-3 will move from Pending to Declined. Continue?",
     );
   });
 });
 
 describe("verify-pass copy", () => {
   it("names the exact status change it confirms", () => {
-    expect(experienceFeedbackVerifyPassConfirmMessage("VERT-BUG-3", "problem")).toBe(
+    expect(experienceFeedbackVerifyPassConfirmMessage(zh, "VERT-BUG-3", "problem")).toBe(
       "VERT-BUG-3流程状态将由待验证流转到已闭环，是否继续？",
     );
   });

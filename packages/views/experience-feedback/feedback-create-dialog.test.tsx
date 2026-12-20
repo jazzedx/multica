@@ -97,7 +97,7 @@ it("keeps the attachments when Esc is pressed while the submit is in flight", as
   fireEvent.change(await screen.findByLabelText(/^标题/), { target: { value: "First" } });
   fireEvent.click(screen.getByRole("button", { name: "attach-done" }));
   fireEvent.click(screen.getByRole("button", { name: "提交" }));
-  await screen.findByRole("button", { name: "提交中…" });
+  await screen.findByRole("button", { name: "提交中..." });
   await waitFor(() => expect(release).toBeDefined());
 
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });

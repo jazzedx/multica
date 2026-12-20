@@ -48,12 +48,7 @@ import {
   FeedbackFilterChips,
 } from "./feedback-filter-controls";
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
-import {
-  EXPERIENCE_FEEDBACK_TYPE_OPTIONS,
-  experienceFeedbackStatusOptions,
-} from "./feedback-labels";
-
-const STATUS_OPTIONS = experienceFeedbackStatusOptions();
+import { experienceFeedbackStatusOptions, experienceFeedbackTypeOptions } from "./feedback-labels";
 
 // Quick views and KPI buckets a copied link may carry (?view=, ?bucket=).
 const URL_VIEWS: readonly FeedbackView[] = VIEW_OPTIONS.map((option) => option.value).filter((view) => view !== "all");
@@ -264,9 +259,9 @@ export function FeedbackHubPage() {
       }),
     onSuccess: async () => {
       await invalidateFeedback();
-      toast.success("流程状态已更新");
+      toast.success(t(($) => $.feedback_ui.toast.status_updated));
     },
-    onError: (err) => writeFailed(err, "状态流转失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.status_failed)),
   });
   const { mutate: transitionStatus } = transitionStatusMutation;
 
@@ -282,9 +277,9 @@ export function FeedbackHubPage() {
       }),
     onSuccess: async () => {
       await invalidateFeedback();
-      toast.success("处理人已更新");
+      toast.success(t(($) => $.feedback_ui.toast.handler_updated));
     },
-    onError: (err) => writeFailed(err, "指派失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.assign_failed)),
   });
   const { mutate: assignHandler } = assignMutation;
 
@@ -302,9 +297,13 @@ export function FeedbackHubPage() {
       }),
     onSuccess: async (_data, { issue }) => {
       await invalidateFeedback();
-      toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
+      toast.success(
+        issue && issue.action !== "remove_issue"
+          ? t(($) => $.feedback_ui.toast.linked)
+          : t(($) => $.feedback_ui.toast.unlinked),
+      );
     },
-    onError: (err) => writeFailed(err, "关联任务失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.link_failed)),
   });
   const { mutate: linkIssue } = linkMutation;
 
@@ -313,9 +312,9 @@ export function FeedbackHubPage() {
     onSuccess: async (_data, row) => {
       if (detailRef === row.display_id) setDetailRef(null);
       await invalidateFeedback();
-      toast.success("反馈已删除");
+      toast.success(t(($) => $.feedback_ui.toast.deleted));
     },
-    onError: (err) => writeFailed(err, "删除失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.delete_failed)),
   });
   const { mutate: deleteFeedback } = deleteMutation;
 
@@ -335,15 +334,16 @@ export function FeedbackHubPage() {
           row,
           sceneLine: sceneLineFor(row.scene_key),
           onLinked: invalidateFeedback,
+          t,
         });
       } catch {
-        toast.error("无法打开创建任务");
+        toast.error(t(($) => $.feedback_ui.toast.handover_failed));
       } finally {
         handoverInFlight.current = false;
         setHandoverPending(false);
       }
     },
-    [queryClient, wsId, sceneLineFor, invalidateFeedback],
+    [queryClient, wsId, sceneLineFor, invalidateFeedback, t],
   );
 
   const handleTransitionStatus = useCallback(
@@ -534,8 +534,8 @@ export function FeedbackHubPage() {
             wsId={wsId}
             filter={filter}
             total={list?.total ?? 0}
-            statusOptions={STATUS_OPTIONS}
-            typeOptions={EXPERIENCE_FEEDBACK_TYPE_OPTIONS}
+            statusOptions={experienceFeedbackStatusOptions(t)}
+            typeOptions={experienceFeedbackTypeOptions(t)}
             sourceOptions={showSourceFilter ? sourceOptions : []}
             activeFilterCount={experienceFeedbackFilterCount(filter)}
             onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}

@@ -8,9 +8,7 @@ import { X } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { toast } from "sonner";
-
-const DEFAULT_PLACEHOLDER =
-  "操作路径、期望行为；可 Ctrl+V 粘贴图片。";
+import { useT } from "../i18n";
 
 const IMAGE_MD_RE = /!\[([^\]]*)\]\(([^)]+)\)/g;
 
@@ -38,7 +36,7 @@ export function FeedbackRichTextField({
   id,
   value,
   onChange,
-  placeholder = DEFAULT_PLACEHOLDER,
+  placeholder,
   rows = 4,
   disabled,
   variant = "default",
@@ -60,9 +58,14 @@ export function FeedbackRichTextField({
   "aria-label"?: string;
   onKeyDown?: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
 }) {
+  const { t } = useT("issues");
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const { uploadWithToast, uploading } = useFileUpload(api, (err, file) => {
-    toast.error(`「${file.name}」上传失败${err.message ? `：${err.message}` : ""}`);
+    toast.error(
+      err.message
+        ? t(($) => $.feedback_ui.toast.upload_failed_reason, { name: file.name, reason: err.message })
+        : t(($) => $.feedback_ui.toast.upload_failed, { name: file.name }),
+    );
   });
 
   const images = useMemo(() => listMarkdownImages(value), [value]);
@@ -138,7 +141,7 @@ export function FeedbackRichTextField({
         onPaste={onPaste}
         onKeyDown={onKeyDown}
         rows={rows}
-        placeholder={placeholder}
+        placeholder={placeholder ?? t(($) => $.feedback_ui.editor.rich_placeholder)}
         aria-label={ariaLabel}
         disabled={disabled || uploading}
         className={cn(
@@ -153,18 +156,18 @@ export function FeedbackRichTextField({
             "flex flex-wrap gap-2",
             variant === "default" ? "border-t border-border px-2.5 py-2" : "px-1 pb-0.5",
           )}
-          aria-label="已粘贴的图片"
+          aria-label={t(($) => $.feedback_ui.editor.pasted_images)}
         >
           {images.map((img) => (
             <figure
               key={img.full}
               className="group/thumb relative size-14 shrink-0 overflow-hidden rounded-md border border-border bg-muted/30"
             >
-              <img src={img.url} alt={img.alt || "图片"} className="size-full object-cover" />
+              <img src={img.url} alt={img.alt || t(($) => $.feedback_ui.editor.image)} className="size-full object-cover" />
               <IconButton
                 type="button"
                 size="icon-xs"
-                label="移除图片"
+                label={t(($) => $.feedback_ui.editor.remove_image)}
                 className="absolute right-0.5 top-0.5 bg-background/90 opacity-0 shadow-surface transition-opacity group-hover/thumb:opacity-100 group-focus-within/thumb:opacity-100"
                 disabled={disabled || uploading}
                 onClick={() => onChange(removeImageMarkdown(value, img.full))}

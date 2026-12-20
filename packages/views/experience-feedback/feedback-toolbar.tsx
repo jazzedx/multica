@@ -10,7 +10,7 @@ import {
   InputGroupInput,
 } from "@multica/ui/components/ui/input-group";
 import { BoardSelect } from "../common/board-select";
-import { EXPERIENCE_FEEDBACK_TYPE_OPTIONS } from "./feedback-labels";
+import { experienceFeedbackTypeOptions } from "./feedback-labels";
 import type { ExperienceFeedbackViewFilter } from "@multica/core/experience-feedback/types";
 import { isEditableShortcutTarget } from "@multica/core/shortcuts";
 
@@ -20,16 +20,17 @@ export type FeedbackView = ExperienceFeedbackViewFilter | "pending_admin";
 // the viewer (全部 / 我提交的 / 待我处理 = 当前处理人是我 / 待我验证), the last
 // is the admins' intake queue — every feedback still awaiting acceptance,
 // whoever handles it.
-export const VIEW_OPTIONS: { value: FeedbackView; label: string; group: string }[] = [
-  { value: "all", label: "全部", group: "mine" },
-  { value: "mine_submitted", label: "我提交的", group: "mine" },
-  { value: "pending", label: "待我处理", group: "mine" },
-  { value: "needs_verify", label: "待我验证", group: "mine" },
-  { value: "closed", label: "已结束", group: "mine" },
-  { value: "pending_admin", label: "待受理", group: "queue" },
-];
+// "open" is a server view the toolbar does not offer.
+type ToolbarView = Exclude<FeedbackView, "open">;
 
-const TYPE_OPTIONS = [{ value: "all", label: "全部" }, ...EXPERIENCE_FEEDBACK_TYPE_OPTIONS];
+export const VIEW_OPTIONS: { value: ToolbarView; group: string }[] = [
+  { value: "all", group: "mine" },
+  { value: "mine_submitted", group: "mine" },
+  { value: "pending", group: "mine" },
+  { value: "needs_verify", group: "mine" },
+  { value: "closed", group: "mine" },
+  { value: "pending_admin", group: "queue" },
+];
 
 export function FeedbackToolbar({
   view,
@@ -63,6 +64,13 @@ export function FeedbackToolbar({
 }) {
   const { t } = useT("issues");
   const searchRef = useRef<HTMLInputElement>(null);
+  const viewOptions = VIEW_OPTIONS.filter((option) => isAdmin || option.value !== "pending_admin").map(
+    (option) => ({ ...option, label: t(($) => $.feedback_ui.view[option.value]) }),
+  );
+  const typeOptions = [{ value: "all", label: t(($) => $.feedback_ui.view.all) }, ...experienceFeedbackTypeOptions(t)];
+  const viewLabel = t(($) => $.feedback_ui.view.label);
+  const typeLabel = t(($) => $.feedback_board.type);
+  const searchLabel = t(($) => $.feedback_ui.search_title);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -85,17 +93,17 @@ export function FeedbackToolbar({
       <span className="hidden h-5 w-px bg-border sm:block" aria-hidden />
       <div className="flex flex-wrap items-center gap-2">
         <BoardSelect
-          label="只看"
-          ariaLabel="只看"
+          label={viewLabel}
+          ariaLabel={viewLabel}
           value={view}
-          options={isAdmin ? VIEW_OPTIONS : VIEW_OPTIONS.filter((option) => option.value !== "pending_admin")}
+          options={viewOptions}
           onChange={(v) => onViewChange(v as FeedbackView)}
         />
         <BoardSelect
-          label="反馈类型"
-          ariaLabel="反馈类型"
+          label={typeLabel}
+          ariaLabel={typeLabel}
           value={typeKey}
-          options={TYPE_OPTIONS}
+          options={typeOptions}
           onChange={onTypeChange}
         />
         {sourceOptions.length > 0 && onSourceChange ? (
@@ -119,9 +127,9 @@ export function FeedbackToolbar({
               ref={searchRef}
               value={titleSearch}
               onChange={(event) => onTitleSearchChange(event.target.value)}
-              aria-label="搜索标题"
+              aria-label={searchLabel}
               aria-keyshortcuts="/"
-              placeholder="搜索标题"
+              placeholder={searchLabel}
               autoComplete="off"
               spellCheck={false}
               className="h-full"

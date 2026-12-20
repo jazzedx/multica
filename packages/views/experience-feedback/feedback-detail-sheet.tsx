@@ -134,13 +134,13 @@ export function FeedbackDetailSheet({
     }) => api.transitionExperienceFeedback(workspaceId, refId!, body),
     onSuccess: async () => {
       await invalidateAll();
-      toast.success("流程状态已更新");
+      toast.success(t(($) => $.feedback_ui.toast.status_updated));
       // A verify-reject note is now a comment; keep it out of the box.
       setVerifyNote("");
       setVerifyPassConfirmOpen(false);
       setDeclineConfirmOpen(false);
     },
-    onError: (err) => writeFailed(err, "操作失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.action_failed)),
   });
 
   const linkMutation = useMutation({
@@ -151,9 +151,13 @@ export function FeedbackDetailSheet({
       }),
     onSuccess: async (_data, issue) => {
       await invalidateAll();
-      toast.success(issue && issue.action !== "remove_issue" ? "已关联任务" : "已取消关联");
+      toast.success(
+        issue && issue.action !== "remove_issue"
+          ? t(($) => $.feedback_ui.toast.linked)
+          : t(($) => $.feedback_ui.toast.unlinked),
+      );
     },
-    onError: (err) => writeFailed(err, "关联任务失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.link_failed)),
   });
 
   const saveMutation = useMutation({
@@ -166,9 +170,9 @@ export function FeedbackDetailSheet({
     onSuccess: async () => {
       await invalidateAll();
       setEditing(false);
-      toast.success("已保存");
+      toast.success(t(($) => $.feedback_ui.toast.saved));
     },
-    onError: (err) => writeFailed(err, "保存失败"),
+    onError: (err) => writeFailed(err, t(($) => $.feedback_ui.toast.save_failed)),
   });
 
   const commentMutation = useMutation({
@@ -176,9 +180,9 @@ export function FeedbackDetailSheet({
     onSuccess: async () => {
       setComment("");
       await commentsQuery.refetch();
-      toast.success("评论已发送");
+      toast.success(t(($) => $.feedback_ui.toast.comment_sent));
     },
-    onError: () => toast.error("评论失败"),
+    onError: () => toast.error(t(($) => $.feedback_ui.toast.comment_failed)),
   });
 
   const { labelFor: sceneLabel, sceneLineFor } = useFeedbackSceneCatalog();
@@ -207,16 +211,20 @@ export function FeedbackDetailSheet({
 
   const tabs = useMemo(() => {
     if (!detail) return [] as { key: DetailTab; label: string }[];
+    const commentCount = commentsQuery.data?.length ?? 0;
     return [
-      { key: "detail", label: "详情" },
-      { key: "workflow", label: "流程" },
+      { key: "detail", label: t(($) => $.feedback_ui.detail.tab_detail) },
+      { key: "workflow", label: t(($) => $.feedback_ui.detail.tab_workflow) },
       {
         key: "comments",
-        label: `评论${commentsQuery.data?.length ? ` ${commentsQuery.data.length}` : ""}`,
+        label: commentCount
+          ? t(($) => $.feedback_ui.detail.tab_comments_count, { n: commentCount })
+          : t(($) => $.feedback_ui.detail.tab_comments),
       },
-      { key: "activity", label: "动态" },
+      { key: "activity", label: t(($) => $.feedback_ui.detail.tab_activity) },
     ] as { key: DetailTab; label: string }[];
-  }, [detail, commentsQuery.data]);
+  }, [detail, commentsQuery.data, t]);
+  const closeLabel = t(($) => $.feedback_ui.detail.close);
 
   return (
     <Dialog
@@ -233,16 +241,18 @@ export function FeedbackDetailSheet({
         {detailQuery.isLoading ? (
           <div className="flex items-center justify-between gap-3 p-6">
             <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.loading)}</p>
-            <IconButton label="关闭" onClick={onClose}>
+            <IconButton label={closeLabel} onClick={onClose}>
               <X className="size-4" />
             </IconButton>
           </div>
         ) : !detail ? (
           <div className="flex items-center justify-between gap-3 p-6">
             <p className="text-caption text-muted-foreground">
-              {detailQuery.isError ? "反馈不存在或已被删除。" : "反馈暂无数据。"}
+              {detailQuery.isError
+                ? t(($) => $.feedback_ui.detail.not_found)
+                : t(($) => $.feedback_ui.detail.no_data)}
             </p>
-            <IconButton label="关闭" onClick={onClose}>
+            <IconButton label={closeLabel} onClick={onClose}>
               <X className="size-4" />
             </IconButton>
           </div>
@@ -274,7 +284,7 @@ export function FeedbackDetailSheet({
                       onChange={(e) => setDraftTitle(e.target.value)}
                       maxLength={500}
                       className="h-9 text-title-sm font-semibold"
-                      aria-label="反馈标题"
+                      aria-label={t(($) => $.feedback_ui.detail.title_label)}
                     />
                   ) : (
                     <DialogTitle className="text-title-sm font-semibold tracking-tight">
@@ -327,16 +337,16 @@ export function FeedbackDetailSheet({
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
                   {canEdit && !editing ? (
-                    <IconButton label="编辑" onClick={startEditing}>
+                    <IconButton label={t(($) => $.feedback_ui.detail.edit)} onClick={startEditing}>
                       <Pencil className="size-4" />
                     </IconButton>
                   ) : null}
-                  <IconButton label="关闭" onClick={onClose}>
+                  <IconButton label={closeLabel} onClick={onClose}>
                     <X className="size-4" />
                   </IconButton>
                 </div>
               </div>
-              <nav className="mt-3 flex items-center gap-1" aria-label="详情分组">
+              <nav className="mt-3 flex items-center gap-1" aria-label={t(($) => $.feedback_ui.detail.tabs_label)}>
                 {tabs.map((entry) => (
                   <button
                     key={entry.key}
@@ -358,15 +368,15 @@ export function FeedbackDetailSheet({
             <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
               <div className="min-h-0 min-w-0 flex-1 overflow-y-auto px-5 py-4">
                 {tab === "detail" ? (
-                  <section aria-label="描述">
+                  <section aria-label={t(($) => $.feedback_ui.detail.description)}>
                     {editing ? (
                       <div className="flex min-w-0 flex-col gap-2">
                         <FeedbackRichEditorField
                           key={editorKeyRef.current}
                           value={draftBody}
                           onChange={setDraftBody}
-                          placeholder="描述操作路径与期望行为…"
-                          ariaLabel="反馈说明"
+                          placeholder={t(($) => $.feedback_ui.detail.body_placeholder)}
+                          ariaLabel={t(($) => $.feedback_ui.detail.body_label)}
                           className="min-h-56"
                         />
                         <div className="flex items-center justify-end gap-2">
@@ -385,7 +395,9 @@ export function FeedbackDetailSheet({
                             onClick={() => saveMutation.mutate()}
                             disabled={saveMutation.isPending || !draftTitle.trim()}
                           >
-                            {saveMutation.isPending ? "保存中…" : "保存"}
+                            {saveMutation.isPending
+                              ? t(($) => $.feedback_ui.detail.saving)
+                              : t(($) => $.feedback_ui.detail.save)}
                           </Button>
                         </div>
                       </div>
@@ -459,12 +471,14 @@ export function FeedbackDetailSheet({
                                 }}
                               >
                                 {tr.action === "verify_pass"
-                                  ? "验证通过"
+                                  ? t(($) => $.feedback_ui.detail.verify_pass)
                                   : tr.action === "verify_reject"
-                                    ? "仍未解决"
+                                    ? t(($) => $.feedback_ui.detail.verify_reject)
                                     : tr.action === "rollback"
-                                      ? `回退至${experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}`
-                                      : experienceFeedbackStatusLabel(tr.to_status, detail.type_key)}
+                                      ? t(($) => $.feedback_ui.detail.rollback_to, {
+                                          status: experienceFeedbackStatusLabel(t, tr.to_status, detail.type_key),
+                                        })
+                                      : experienceFeedbackStatusLabel(t, tr.to_status, detail.type_key)}
                               </Button>
                             ))}
                         </div>
@@ -474,7 +488,7 @@ export function FeedbackDetailSheet({
                 ) : null}
 
                 {tab === "workflow" ? (
-                  <section aria-label="流程状态与流转">
+                  <section aria-label={t(($) => $.feedback_ui.detail.workflow_section)}>
                     <h3 className={SECTION_TITLE}>{t(($) => $.feedback_board.diagram)}</h3>
                     <FeedbackWorkflowDiagram
                       row={detail}
@@ -506,7 +520,7 @@ export function FeedbackDetailSheet({
                 ) : null}
 
                 {tab === "comments" ? (
-                  <section aria-label="评论">
+                  <section aria-label={t(($) => $.feedback_ui.detail.tab_comments)}>
                     {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
                       <div className="mb-4 rounded-lg border border-border bg-surface p-3.5">
                         <h4 className="mb-2 text-body-sm font-semibold">{t(($) => $.feedback_board.verify)}</h4>
@@ -539,9 +553,9 @@ export function FeedbackDetailSheet({
                           id="feedback-verify-note"
                           value={verifyNote}
                           onChange={setVerifyNote}
-                          placeholder="打回时必填：文字说明和/或图片…"
+                          placeholder={t(($) => $.feedback_ui.detail.verify_note_placeholder)}
                           rows={3}
-                          aria-label="验证打回说明"
+                          aria-label={t(($) => $.feedback_ui.detail.verify_note_label)}
                         />
                       </div>
                     ) : null}
@@ -553,7 +567,7 @@ export function FeedbackDetailSheet({
                 ) : null}
 
                 {tab === "activity" ? (
-                  <section aria-label="动态">
+                  <section aria-label={t(($) => $.feedback_ui.detail.tab_activity)}>
                     <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
                   </section>
                 ) : null}

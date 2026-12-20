@@ -1,8 +1,9 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
+import { renderWithI18n } from "../test/i18n";
 import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
 
 afterEach(cleanup);
@@ -17,7 +18,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
     status: "pending",
     created_at: "2026-12-16T09:00:00Z",
     updated_at: "2026-12-16T10:00:00Z",
-    reporter: { type: "member", id: "u-1", name: "yangrongfeng" },
+    reporter: { type: "member", id: "u-1", name: "Reporter" },
     handler: null,
     linked_issue: null,
     permissions: {
@@ -39,7 +40,7 @@ function buildRow(overrides: Partial<ExperienceFeedbackListItem> = {}): Experien
 
 describe("FeedbackWorkflowDiagram", () => {
   it("draws every workflow state, with the current one marked and the edges labelled", () => {
-    render(<FeedbackWorkflowDiagram row={buildRow()} />);
+    renderWithI18n(<FeedbackWorkflowDiagram row={buildRow()} />, { locale: "zh-Hans" });
 
     for (const label of ["待处理", "已接纳", "开发中", "待验证", "已闭环", "未接纳"]) {
       // 未接纳 is drawn twice on purpose: once as the state, once as the edge
@@ -54,8 +55,9 @@ describe("FeedbackWorkflowDiagram", () => {
 
   it("only makes the reachable states clickable, and reports the picked transition", () => {
     const onTransitionStatus = vi.fn();
-    render(
+    renderWithI18n(
       <FeedbackWorkflowDiagram row={buildRow()} onTransitionStatus={onTransitionStatus} />,
+      { locale: "zh-Hans" },
     );
 
     const accepted = screen.getByRole("button", { name: "流转到已接纳" });
@@ -67,7 +69,7 @@ describe("FeedbackWorkflowDiagram", () => {
   });
 
   it("renders no footer copy under the diagram when the viewer has nothing to move", () => {
-    render(<FeedbackWorkflowDiagram row={buildRow({ transitions: [] })} />);
+    renderWithI18n(<FeedbackWorkflowDiagram row={buildRow({ transitions: [] })} />, { locale: "zh-Hans" });
     expect(screen.queryByText(/你当前没有可流转的状态/)).toBeNull();
     expect(screen.queryByText(/点击可流转的状态节点/)).toBeNull();
     expect(screen.queryByRole("button", { name: /流转到/ })).toBeNull();
@@ -75,7 +77,7 @@ describe("FeedbackWorkflowDiagram", () => {
 
   it("lets an admin roll a closed feedback back from the diagram", () => {
     const onTransitionStatus = vi.fn();
-    render(
+    renderWithI18n(
       <FeedbackWorkflowDiagram
         row={buildRow({
           status: "closed",
@@ -83,6 +85,7 @@ describe("FeedbackWorkflowDiagram", () => {
         })}
         onTransitionStatus={onTransitionStatus}
       />,
+      { locale: "zh-Hans" },
     );
     fireEvent.click(screen.getByRole("button", { name: "流转到待处理" }));
     expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "pending", action: "rollback" });
@@ -90,7 +93,7 @@ describe("FeedbackWorkflowDiagram", () => {
 
   it("lets an admin move a declined feedback back to pending from the diagram", () => {
     const onTransitionStatus = vi.fn();
-    render(
+    renderWithI18n(
       <FeedbackWorkflowDiagram
         row={buildRow({
           status: "declined",
@@ -98,16 +101,18 @@ describe("FeedbackWorkflowDiagram", () => {
         })}
         onTransitionStatus={onTransitionStatus}
       />,
+      { locale: "zh-Hans" },
     );
     fireEvent.click(screen.getByRole("button", { name: "流转到待处理" }));
     expect(onTransitionStatus).toHaveBeenCalledWith({ to_status: "pending", action: "rollback" });
   });
 
   it("renders no footer copy under the diagram for a closed feedback", () => {
-    render(
+    renderWithI18n(
       <FeedbackWorkflowDiagram
         row={buildRow({ status: "closed", transitions: [] })}
       />,
+      { locale: "zh-Hans" },
     );
     expect(screen.queryByText("该反馈已结束流转。")).toBeNull();
   });

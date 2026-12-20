@@ -117,7 +117,9 @@ export function FeedbackAttachmentField({
         if (!mountedRef.current || removedKeysRef.current.has(key)) return;
         const message = err instanceof Error ? err.message : "";
         toast.error(
-          `「${file.name}」上传失败${message ? `：${message}` : ""}`,
+          message
+            ? t(($) => $.feedback_ui.toast.upload_failed_reason, { name: file.name, reason: message })
+            : t(($) => $.feedback_ui.toast.upload_failed, { name: file.name }),
         );
         onChange((prev) =>
           prev.map((item) =>

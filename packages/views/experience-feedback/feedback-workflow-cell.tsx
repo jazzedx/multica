@@ -53,7 +53,7 @@ export function FeedbackWorkflowCell({
   pending?: boolean;
 }) {
   const { t } = useT("issues");
-  const label = experienceFeedbackStatusLabel(row.status, row.type_key);
+  const label = experienceFeedbackStatusLabel(t, row.status, row.type_key);
   const dot = experienceFeedbackStatusDotVariant(row.status, row.type_key);
   // The server authors the options the viewer may pick; a row without any
   // transition still renders a static pill.
@@ -102,7 +102,7 @@ export function FeedbackWorkflowCell({
               onClick={() => onTransitionStatus?.(row, choice)}
             >
               <StatusDot variant={experienceFeedbackStatusDotVariant(choice.to_status, row.type_key)} />
-              {experienceFeedbackStatusLabel(choice.to_status, row.type_key)}
+              {experienceFeedbackStatusLabel(t, choice.to_status, row.type_key)}
             </DropdownMenuItem>
           ))}
           {choices.length === 0 ? (

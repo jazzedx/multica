@@ -173,21 +173,21 @@ export function FeedbackCreateDialog({
       submittedRef.current = true;
       setAttachments([]);
       await refreshExperienceFeedback(queryClient, workspaceId);
-      toast.success("反馈已提交");
+      toast.success(t(($) => $.feedback_ui.toast.submitted));
       handleOpenChange(false);
       setTitle("");
       setBody("");
       setTypeKey("problem");
       setSceneKey(defaultSceneKey);
     },
-    onError: () => toast.error("提交失败"),
+    onError: () => toast.error(t(($) => $.feedback_ui.toast.submit_failed)),
   });
 
   pendingRef.current = createMutation.isPending;
 
   const missing = [
-    !title.trim() ? "标题" : null,
-    !sceneKey ? "场景" : null,
+    !title.trim() ? t(($) => $.feedback_board.title) : null,
+    !sceneKey ? t(($) => $.feedback_ui.create.missing_scene) : null,
   ].filter(Boolean) as string[];
 
   const submit = () => {
@@ -265,7 +265,7 @@ export function FeedbackCreateDialog({
               onChange={(e) => setTitle(e.target.value)}
               onKeyDown={onKeyDown}
               maxLength={500}
-              placeholder="一句话说明问题或期望，例如「交接确认弹框底部按钮过高」"
+              placeholder={t(($) => $.feedback_ui.create.title_placeholder)}
               autoComplete="off"
               className="h-9"
             />
@@ -322,8 +322,8 @@ export function FeedbackCreateDialog({
               id="feedback-body"
               value={body}
               onChange={setBody}
-              placeholder="操作路径、期望行为；例如：进入某页面 → 点击某按钮 → 期望…"
-              ariaLabel="详细说明"
+              placeholder={t(($) => $.feedback_ui.create.body_placeholder)}
+              ariaLabel={t(($) => $.feedback_board.body)}
               className="min-h-40"
             />
           </div>
@@ -342,8 +342,10 @@ export function FeedbackCreateDialog({
             {uploadingAttachments
               ? t(($) => $.feedback_board.attachment_uploading_hint)
               : submitAttempted && missing.length > 0
-                ? `还需填写：${missing.join("、")}`
-                : "提交后可在反馈列表查看进度。"}
+                ? t(($) => $.feedback_ui.create.missing, {
+                    fields: missing.join(t(($) => $.feedback_ui.create.list_separator)),
+                  })
+                : t(($) => $.feedback_ui.create.footer_hint)}
           </p>
           <div className="flex items-center gap-2">
             <Button
@@ -359,7 +361,11 @@ export function FeedbackCreateDialog({
               disabled={createMutation.isPending || uploadingAttachments}
               onClick={submit}
             >
-              {createMutation.isPending ? "提交中…" : matches.length ? t(($) => $.feedback_matches.submit) : "提交"}
+              {createMutation.isPending
+                ? t(($) => $.feedback_ui.create.submitting)
+                : matches.length
+                  ? t(($) => $.feedback_matches.submit)
+                  : t(($) => $.feedback_ui.create.submit)}
             </Button>
           </div>
         </div>

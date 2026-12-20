@@ -10,7 +10,7 @@ import {
   useFeedbackHandoverStore,
 } from "@multica/core/experience-feedback/handover-store";
 import { toast } from "sonner";
-import { experienceFeedbackTypeDocumentLabel } from "./feedback-labels";
+import { experienceFeedbackTypeDocumentLabel, type FeedbackT } from "./feedback-labels";
 
 type HandoverProject = Pick<Project, "id">;
 
@@ -28,28 +28,31 @@ export function feedbackHandoverProject<P extends HandoverProject>(
 }
 
 /** Same field order as「新建反馈」: 类型 → 场景 → 标题 → 说明 */
-export function buildFeedbackHandoverDescription({
-  typeKey,
-  sceneLine,
-  title,
-  body,
-}: {
-  typeKey: string;
-  sceneLine: string;
-  title: string;
-  body: string;
-}): string {
-  const typeLabel = experienceFeedbackTypeDocumentLabel(typeKey);
-  const bodyBlock = body.trim() || "（无）";
+export function buildFeedbackHandoverDescription(
+  t: FeedbackT,
+  {
+    typeKey,
+    sceneLine,
+    title,
+    body,
+  }: {
+    typeKey: string;
+    sceneLine: string;
+    title: string;
+    body: string;
+  },
+): string {
+  const typeLabel = experienceFeedbackTypeDocumentLabel(t, typeKey);
+  const bodyBlock = body.trim() || t(($) => $.feedback_ui.handover.empty_body);
 
   return [
-    `【反馈类型】${typeLabel}`,
+    t(($) => $.feedback_ui.handover.type, { value: typeLabel }),
     "",
-    `【反馈场景】${sceneLine}`,
+    t(($) => $.feedback_ui.handover.scene, { value: sceneLine }),
     "",
-    `【反馈标题】${title.trim()}`,
+    t(($) => $.feedback_ui.handover.title, { value: title.trim() }),
     "",
-    "【反馈说明】",
+    t(($) => $.feedback_ui.handover.body),
     bodyBlock,
   ].join("\n");
 }
@@ -60,8 +63,9 @@ export async function openExperienceFeedbackHandover(opts: {
   row: ExperienceFeedbackListItem;
   sceneLine: string;
   onLinked?: () => void | Promise<void>;
+  t: FeedbackT;
 }): Promise<void> {
-  const { queryClient, workspaceId, row, sceneLine, onLinked } = opts;
+  const { queryClient, workspaceId, row, sceneLine, onLinked, t } = opts;
   // Both reads go through the query cache, which realtime events keep
   // fresh, so a handover usually needs no request at all.
   const [detail, projectList] = await Promise.all([
@@ -79,7 +83,7 @@ export async function openExperienceFeedbackHandover(opts: {
   useModalStore.getState().open("create-issue", {
     isolated_draft: true,
     initial_title: detail.title,
-    initial_description: buildFeedbackHandoverDescription({
+    initial_description: buildFeedbackHandoverDescription(t, {
       typeKey: detail.type_key,
       sceneLine,
       title: detail.title,
@@ -96,9 +100,9 @@ export async function openExperienceFeedbackHandover(opts: {
           issue_id: issue.id,
         });
         await onLinked?.();
-        toast.success("任务已创建并关联反馈");
+        toast.success(t(($) => $.feedback_ui.toast.handover_linked));
       } catch {
-        toast.error("任务已创建，但未能更新反馈流程，请稍后在详情中重试");
+        toast.error(t(($) => $.feedback_ui.toast.handover_link_failed));
       }
     },
   });

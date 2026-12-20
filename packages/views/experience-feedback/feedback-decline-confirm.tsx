@@ -41,7 +41,7 @@ export function FeedbackDeclineConfirmDialog({
   }, [open, target?.display_id]);
   const description =
     target != null
-      ? experienceFeedbackDeclineConfirmMessage(target.display_id, target.type_key)
+      ? experienceFeedbackDeclineConfirmMessage(t, target.display_id, target.type_key)
       : "";
 
   return (

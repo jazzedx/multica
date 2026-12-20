@@ -7,7 +7,12 @@ import { createQueryClient } from "@multica/core/query-client";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
 import { useFeedbackHandoverStore } from "@multica/core/experience-feedback/handover-store";
 import type { Issue } from "@multica/core/types";
-import { feedbackHandoverProject, openExperienceFeedbackHandover } from "./feedback-handover";
+import { createI18n } from "@multica/core/i18n/react";
+import enIssues from "../locales/en/issues.json";
+import { buildFeedbackHandoverDescription, feedbackHandoverProject, openExperienceFeedbackHandover } from "./feedback-handover";
+import type { FeedbackT } from "./feedback-labels";
+
+const t = createI18n("en", { en: { issues: enIssues } }).getFixedT("en", "issues") as FeedbackT;
 
 const modal = vi.hoisted(() => ({ open: vi.fn() }));
 vi.mock("@multica/core/modals", () => ({ useModalStore: { getState: () => modal } }));
@@ -47,6 +52,7 @@ it("reads the detail and projects from the query cache, skipping archived projec
     workspaceId: "ws",
     row: { display_id: "VERT-BUG-1" } as ExperienceFeedbackListItem,
     sceneLine: "scene",
+    t,
   });
 
   expect(fetch).not.toHaveBeenCalled();
@@ -64,8 +70,15 @@ it("reads the detail and projects from the query cache, skipping archived projec
     workspaceId: "ws",
     row: { display_id: "VERT-BUG-1" } as ExperienceFeedbackListItem,
     sceneLine: "scene",
+    t,
   });
   expect(modal.open).toHaveBeenCalledWith("create-issue", expect.objectContaining({ project_id: "live" }));
   expect(useFeedbackHandoverStore.getState().lastProject).toEqual({ "ws:requirement": "live" });
   vi.unstubAllGlobals();
+});
+
+it("writes the handover description in the viewer's language", () => {
+  expect(
+    buildFeedbackHandoverDescription(t, { typeKey: "problem", sceneLine: "Boards", title: " Crash ", body: "" }),
+  ).toBe("[Feedback type] Bug report\n\n[Feedback scene] Boards\n\n[Feedback title] Crash\n\n[Feedback description]\n(none)");
 });

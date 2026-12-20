@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
 
 const STATUS_TONE: Record<string, string> = {
@@ -19,7 +20,8 @@ export function FeedbackStatusBadge({
   status: string;
   typeKey?: string;
 }) {
-  const label = experienceFeedbackStatusLabel(status, typeKey);
+  const { t } = useT("issues");
+  const label = experienceFeedbackStatusLabel(t, status, typeKey);
   return (
     <span
       className={cn(

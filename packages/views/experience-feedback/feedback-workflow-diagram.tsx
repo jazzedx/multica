@@ -12,7 +12,8 @@
  */
 
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
-import { experienceFeedbackStatusLabel } from "./feedback-labels";
+import { useT } from "../i18n";
+import { experienceFeedbackStatusLabel, type FeedbackT } from "./feedback-labels";
 
 const COLUMN_WIDTH = 176;
 const NODE_WIDTH = 112;
@@ -25,15 +26,26 @@ const HEIGHT = 190;
 
 const MAIN_LINE = ["pending", "accepted", "in_progress", "awaiting_verification", "closed"] as const;
 
-const EDGE_LABEL: Record<string, string> = {
-  "pending>accepted": "接纳",
-  "pending>declined": "未接纳",
-  "accepted>in_progress": "开始处理",
-  "in_progress>awaiting_verification": "提请验证",
-  "awaiting_verification>closed": "验证通过",
-  "awaiting_verification>in_progress": "仍未解决",
-  "declined>pending": "回到待处理",
-};
+function edgeLabel(t: FeedbackT, edge: string): string | undefined {
+  switch (edge) {
+    case "pending>accepted":
+      return t(($) => $.feedback_ui.workflow.accept);
+    case "pending>declined":
+      return t(($) => $.feedback_ui.workflow.decline);
+    case "accepted>in_progress":
+      return t(($) => $.feedback_ui.workflow.start);
+    case "in_progress>awaiting_verification":
+      return t(($) => $.feedback_ui.workflow.request_verification);
+    case "awaiting_verification>closed":
+      return t(($) => $.feedback_ui.workflow.verify_pass);
+    case "awaiting_verification>in_progress":
+      return t(($) => $.feedback_ui.workflow.verify_reject);
+    case "declined>pending":
+      return t(($) => $.feedback_ui.workflow.reopen);
+    default:
+      return undefined;
+  }
+}
 
 type Edge = { from: string; to: string };
 
@@ -103,6 +115,7 @@ export function FeedbackWorkflowDiagram({
   onTransitionStatus?: (choice: { to_status: string; action: string }) => void;
   pending?: boolean;
 }) {
+  const { t } = useT("issues");
   const reachable = new Map(row.transitions.map((tr) => [tr.to_status, tr]));
   const width = LEFT_PAD * 2 + COLUMN_WIDTH * (MAIN_LINE.length - 1) + NODE_WIDTH;
 
@@ -110,7 +123,7 @@ export function FeedbackWorkflowDiagram({
     <div className="flex flex-col gap-1">
       <svg
         role="img"
-        aria-label="反馈状态流程图"
+        aria-label={t(($) => $.feedback_ui.workflow.diagram_label)}
         viewBox={`0 0 ${width} ${HEIGHT}`}
         className="w-full select-none overflow-visible"
       >
@@ -136,7 +149,7 @@ export function FeedbackWorkflowDiagram({
           // vertical line up into pending's bottom edge. The forward
           // pending→declined edge keeps its downward branch path.
           const verticalEdge = a.x === b.x && b.y < a.y;
-          const label = EDGE_LABEL[`${from}>${to}`];
+          const label = edgeLabel(t, `${from}>${to}`);
 
           // A return edge (verify-reject) dips under the main line instead of
           // overlapping the forward edges it would otherwise cross.
@@ -204,7 +217,7 @@ export function FeedbackWorkflowDiagram({
                 dominantBaseline="middle"
                 className={`text-[11px] font-semibold ${nodeText(status, row.type_key)}`}
               >
-                {experienceFeedbackStatusLabel(status, row.type_key)}
+                {experienceFeedbackStatusLabel(t, status, row.type_key)}
               </text>
               {current ? (
                 <circle
@@ -223,7 +236,9 @@ export function FeedbackWorkflowDiagram({
                   rx={6}
                   role="button"
                   tabIndex={0}
-                  aria-label={`流转到${experienceFeedbackStatusLabel(status, row.type_key)}`}
+                  aria-label={t(($) => $.feedback_ui.workflow.move_to, {
+                    status: experienceFeedbackStatusLabel(t, status, row.type_key),
+                  })}
                   className="cursor-pointer fill-transparent transition-colors hover:fill-foreground/5 focus-visible:fill-foreground/5"
                   onClick={() => onTransitionStatus?.(choice!)}
                   onKeyDown={(event) => {

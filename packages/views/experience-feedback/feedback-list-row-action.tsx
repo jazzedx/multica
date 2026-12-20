@@ -78,7 +78,7 @@ export function FeedbackListRowAction({
   const actions: RowAction[] = [
     {
       key: "handover",
-      label: "交接任务",
+      label: t(($) => $.feedback_ui.row.handover),
       icon: ArrowLeftRight,
       onClick: () => onHandover?.(row),
       hidden: !canHandover || !onHandover,
@@ -87,7 +87,7 @@ export function FeedbackListRowAction({
     },
     {
       key: "edit",
-      label: "编辑",
+      label: t(($) => $.feedback_ui.row.edit),
       icon: Pencil,
       onClick: () => onEdit?.(row),
       hidden: !row.permissions.can_edit || !onEdit,
@@ -96,7 +96,7 @@ export function FeedbackListRowAction({
     },
     {
       key: "delete",
-      label: "删除",
+      label: t(($) => $.feedback_ui.row.delete),
       icon: Trash2,
       onClick: () => setConfirmOpen(true),
       hidden: !row.permissions.can_delete || !onDelete,
@@ -156,7 +156,7 @@ export function FeedbackListRowAction({
               render={
                 <button
                   type="button"
-                  aria-label="更多操作"
+                  aria-label={t(($) => $.feedback_ui.row.more)}
                   className={cn(
                     "inline-flex h-7 shrink-0 items-center gap-0.5 rounded-md px-1.5 text-caption text-muted-foreground transition-colors",
                     "hover:bg-surface-hover hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",

@@ -1,6 +1,7 @@
 "use client";
 
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { experienceFeedbackTypeLabel, experienceFeedbackTypeTone } from "./feedback-labels";
 
 /**
@@ -41,7 +42,8 @@ function toneFor(typeKey: string) {
 }
 
 export function FeedbackTypeTag({ typeKey, className }: { typeKey: string; className?: string }) {
-  const label = experienceFeedbackTypeLabel(typeKey);
+  const { t } = useT("issues");
+  const label = experienceFeedbackTypeLabel(t, typeKey);
   return (
     <span
       className={cn(

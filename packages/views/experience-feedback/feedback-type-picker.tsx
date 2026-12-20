@@ -1,18 +1,13 @@
 "use client";
 
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import {
   experienceFeedbackTypeDocumentLabel,
   experienceFeedbackTypeLabel,
   experienceFeedbackTypeTone,
 } from "./feedback-labels";
 import { FeedbackTypeDot } from "./feedback-type-tag";
-
-const TYPE_HINTS: Record<string, string> = {
-  problem: "功能报错、界面异常等需要修复的问题",
-  optimization: "已有功能用起来不顺手，希望更好用",
-  requirement: "还没有的能力，希望新增",
-};
 
 const TYPE_KEYS = ["problem", "optimization", "requirement"] as const;
 
@@ -32,11 +27,12 @@ export function FeedbackTypePicker({
   onValueChange: (typeKey: string) => void;
   className?: string;
 }) {
+  const { t } = useT("issues");
   return (
     <div
       id={id}
       role="radiogroup"
-      aria-label="反馈类型"
+      aria-label={t(($) => $.feedback_board.type)}
       className={cn("grid gap-1.5 sm:grid-cols-3", className)}
     >
       {TYPE_KEYS.map((typeKey) => {
@@ -57,12 +53,12 @@ export function FeedbackTypePicker({
           >
             <span className="flex items-center gap-1.5 text-body-sm font-semibold">
               <FeedbackTypeDot typeKey={typeKey} />
-              {experienceFeedbackTypeLabel(typeKey)}
+              {experienceFeedbackTypeLabel(t, typeKey)}
             </span>
             <span className="line-clamp-2 text-micro leading-4 text-muted-foreground">
-              {TYPE_HINTS[experienceFeedbackTypeTone(typeKey)] ?? ""}
+              {t(($) => $.feedback_ui.type_hint[typeKey])}
             </span>
-            <span className="sr-only">{experienceFeedbackTypeDocumentLabel(typeKey)}</span>
+            <span className="sr-only">{experienceFeedbackTypeDocumentLabel(t, typeKey)}</span>
           </button>
         );
       })}

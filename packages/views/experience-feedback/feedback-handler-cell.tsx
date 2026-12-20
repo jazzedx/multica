@@ -80,8 +80,10 @@ export function FeedbackHandlerCell({
       triggerRender={
         <button
           type="button"
-          title="点击指派处理人"
-          aria-label={name ? `改派处理人：${name}` : "指派处理人"}
+          title={t(($) => $.feedback_ui.handler.assign_hint)}
+          aria-label={
+            name ? t(($) => $.feedback_ui.handler.reassign, { name }) : t(($) => $.feedback_ui.handler.assign)
+          }
           className={cn(
             fullCell
               ? "absolute inset-0 flex w-full items-center gap-1 px-3.5 text-left transition-colors hover:bg-surface-hover hover:text-foreground"

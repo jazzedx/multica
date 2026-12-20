@@ -1,4 +1,177 @@
 {
+  "feedback_ui": {
+    "status": {
+      "pending": "待处理",
+      "accepted": "已接纳",
+      "accepted_requirement": "设计中",
+      "declined": "未接纳",
+      "in_progress": "开发中",
+      "awaiting_verification": "待验证",
+      "closed": "已闭环"
+    },
+    "type": {
+      "problem": "问题",
+      "optimization": "优化",
+      "requirement": "需求"
+    },
+    "type_document": {
+      "problem": "问题单",
+      "optimization": "优化单",
+      "requirement": "需求单"
+    },
+    "type_hint": {
+      "problem": "功能报错、界面异常等需要修复的问题",
+      "optimization": "已有功能用起来不顺手，希望更好用",
+      "requirement": "还没有的能力，希望新增"
+    },
+    "transition_confirm": "{{id}}流程状态将由{{from}}流转到{{to}}，是否继续？",
+    "view": {
+      "label": "只看",
+      "all": "全部",
+      "mine_submitted": "我提交的",
+      "pending": "待我处理",
+      "needs_verify": "待我验证",
+      "closed": "已结束",
+      "pending_admin": "待受理"
+    },
+    "search_title": "搜索标题",
+    "toast": {
+      "status_updated": "流程状态已更新",
+      "status_failed": "状态流转失败",
+      "handler_updated": "处理人已更新",
+      "assign_failed": "指派失败",
+      "linked": "已关联任务",
+      "unlinked": "已取消关联",
+      "link_failed": "关联任务失败",
+      "deleted": "反馈已删除",
+      "delete_failed": "删除失败",
+      "handover_failed": "无法打开创建任务",
+      "action_failed": "操作失败",
+      "saved": "已保存",
+      "save_failed": "保存失败",
+      "comment_sent": "评论已发送",
+      "comment_failed": "评论失败",
+      "submitted": "反馈已提交",
+      "submit_failed": "提交失败",
+      "upload_failed": "\"{{name}}\" 上传失败",
+      "upload_failed_reason": "\"{{name}}\" 上传失败：{{reason}}",
+      "handover_linked": "任务已创建并关联反馈",
+      "handover_link_failed": "任务已创建，但未能更新反馈流程，请稍后在详情中重试"
+    },
+    "detail": {
+      "tab_detail": "详情",
+      "tab_workflow": "流程",
+      "tab_comments": "评论",
+      "tab_comments_count": "评论 {{n}}",
+      "tab_activity": "动态",
+      "tabs_label": "详情分组",
+      "close": "关闭",
+      "edit": "编辑",
+      "not_found": "反馈不存在或已被删除。",
+      "no_data": "反馈暂无数据。",
+      "title_label": "反馈标题",
+      "description": "描述",
+      "body_placeholder": "描述操作路径与期望行为...",
+      "body_label": "反馈说明",
+      "save": "保存",
+      "saving": "保存中...",
+      "verify_pass": "验证通过",
+      "verify_reject": "仍未解决",
+      "rollback_to": "回退至{{status}}",
+      "workflow_section": "流程状态与流转",
+      "verify_note_placeholder": "打回时必填：文字说明和/或图片...",
+      "verify_note_label": "验证打回说明"
+    },
+    "create": {
+      "title_placeholder": "一句话说明问题或期望，例如\"交接确认弹框底部按钮过高\"",
+      "body_placeholder": "操作路径、期望行为；例如：进入某页面 → 点击某按钮 → 期望...",
+      "missing": "还需填写：{{fields}}",
+      "missing_scene": "场景",
+      "list_separator": "、",
+      "footer_hint": "提交后可在反馈列表查看进度。",
+      "submit": "提交",
+      "submitting": "提交中..."
+    },
+    "list": {
+      "display_id": "反馈单号",
+      "type": "类型",
+      "title": "标题",
+      "created_at": "创建时间",
+      "updated_at": "更新",
+      "filter_reporter": "筛选提交人",
+      "current_handler": "当前处理人",
+      "filter_handler": "筛选处理人",
+      "linked_issue": "关联任务号",
+      "filter_linked": "筛选关联任务状态",
+      "actions": "操作",
+      "no_match_title": "没有符合当前条件的反馈",
+      "no_match_description": "换个关键词或清除筛选后再看。",
+      "empty_title": "暂无反馈",
+      "empty_description": "成员提交的问题、优化与需求会集中出现在这里；管理员接纳后会关联任务并推进验证。",
+      "label": "体验反馈列表"
+    },
+    "row": {
+      "handover": "交接任务",
+      "edit": "编辑",
+      "delete": "删除",
+      "more": "更多操作"
+    },
+    "filter": {
+      "search_members": "搜索成员",
+      "advanced": "高级筛选",
+      "advanced_count": "高级筛选（已选 {{n}} 项）",
+      "created_from": "创建时间起",
+      "created_to": "创建时间止",
+      "chip_keyword": "关键词：{{value}}",
+      "chip_reporter": "提交人：{{value}}",
+      "chip_handler": "处理人：{{value}}",
+      "chip_status": "状态：{{n}} 项",
+      "chip_type": "类型：{{n}} 项",
+      "chip_linked": "关联任务状态：{{n}} 项",
+      "chip_created": "创建时间：{{from}} 至 {{to}}",
+      "unbounded": "不限",
+      "chips_label": "当前筛选条件",
+      "remove_chip": "移除筛选：{{label}}",
+      "me": "我",
+      "unassigned": "未分配",
+      "names_more": "{{first}} 等 {{n}} 人",
+      "group_members": "成员"
+    },
+    "handler": {
+      "assign_hint": "点击指派处理人",
+      "reassign": "改派处理人：{{name}}",
+      "assign": "指派处理人"
+    },
+    "editor": {
+      "comment_placeholder": "补充说明，可 Ctrl+V 粘贴图片...",
+      "comment_label": "评论正文",
+      "image_uploading": "图片上传中，请稍候...",
+      "hint": "支持加粗、列表、代码块等格式；可直接粘贴或拖入图片。",
+      "rich_placeholder": "操作路径、期望行为；可 Ctrl+V 粘贴图片。",
+      "pasted_images": "已粘贴的图片",
+      "image": "图片",
+      "remove_image": "移除图片"
+    },
+    "scene_misc_group": "体验反馈与其它",
+    "workflow": {
+      "accept": "接纳",
+      "decline": "未接纳",
+      "start": "开始处理",
+      "request_verification": "提请验证",
+      "verify_pass": "验证通过",
+      "verify_reject": "仍未解决",
+      "reopen": "回到待处理",
+      "diagram_label": "反馈状态流程图",
+      "move_to": "流转到{{status}}"
+    },
+    "handover": {
+      "type": "【反馈类型】{{value}}",
+      "scene": "【反馈场景】{{value}}",
+      "title": "【反馈标题】{{value}}",
+      "body": "【反馈说明】",
+      "empty_body": "（无）"
+    }
+  },
   "feedback_timeline": {
     "submitted": "{{actor}} 提交反馈",
     "status": "{{actor}} · {{status}}",

@@ -13,6 +13,7 @@ import { toggleFilterValue, type ExperienceFeedbackFilter } from "@multica/core/
 import { useT } from "../i18n";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import { useFeedbackFilterOptions } from "./feedback-filter-options";
+import type { FeedbackT } from "./feedback-labels";
 
 export interface FeedbackFilterOption {
   value: string;
@@ -114,7 +115,7 @@ export function FeedbackColumnFilter({
   selected,
   onChange,
   ariaLabel,
-  searchPlaceholder = "搜索成员",
+  searchPlaceholder,
 }: {
   wsId: string;
   /** Member-backed choices, or the workspace's issue statuses for 关联任务号. */
@@ -180,7 +181,7 @@ export function FeedbackColumnFilter({
               options={options}
               selected={selected}
               onToggle={(value) => onChange(toggleFilterValue(selected, value))}
-              searchPlaceholder={searchPlaceholder}
+              searchPlaceholder={searchPlaceholder ?? t(($) => $.feedback_ui.filter.search_members)}
             />
           )}
           {active ? (
@@ -257,7 +258,9 @@ export function FeedbackAdvancedFilterPopover({
             variant="outline"
             size="sm"
             aria-label={
-              activeFilterCount > 0 ? `高级筛选（已选 ${activeFilterCount} 项）` : "高级筛选"
+              activeFilterCount > 0
+                ? t(($) => $.feedback_ui.filter.advanced_count, { n: activeFilterCount })
+                : t(($) => $.feedback_ui.filter.advanced)
             }
             aria-expanded={open}
           />
@@ -358,7 +361,7 @@ export function FeedbackAdvancedFilterPopover({
             <div className="flex items-center gap-2">
               <input
                 type="date"
-                aria-label="创建时间起"
+                aria-label={t(($) => $.feedback_ui.filter.created_from)}
                 value={draft.createdFrom}
                 onChange={(event) => update("createdFrom", event.target.value)}
                 className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-body"
@@ -366,7 +369,7 @@ export function FeedbackAdvancedFilterPopover({
               <span className="text-muted-foreground">{t(($) => $.feedback_board.date_to)}</span>
               <input
                 type="date"
-                aria-label="创建时间止"
+                aria-label={t(($) => $.feedback_ui.filter.created_to)}
                 value={draft.createdTo}
                 onChange={(event) => update("createdTo", event.target.value)}
                 className="h-8 min-w-0 flex-1 rounded-md border border-input bg-transparent px-2 text-body"
@@ -431,46 +434,47 @@ export function FeedbackFilterChips({
   onClearAll: () => void;
 }) {
   const { t } = useT("issues");
+  const names = (ids: readonly string[]) => summarizeNames(t, ids, memberName);
   const chips: { key: string; label: string; onRemove: () => void }[] = [];
   if (filter.keyword.trim()) {
     chips.push({
       key: "keyword",
-      label: `关键词：${filter.keyword.trim()}`,
+      label: t(($) => $.feedback_ui.filter.chip_keyword, { value: filter.keyword.trim() }),
       onRemove: () => onChange({ ...filter, keyword: "" }),
     });
   }
   if (filter.submitterIds.length) {
     chips.push({
       key: "submitter",
-      label: `提交人：${summarizeNames(filter.submitterIds, memberName)}`,
+      label: t(($) => $.feedback_ui.filter.chip_reporter, { value: names(filter.submitterIds) }),
       onRemove: () => onChange({ ...filter, submitterIds: [] }),
     });
   }
   if (filter.assigneeIds.length) {
     chips.push({
       key: "assignee",
-      label: `处理人：${summarizeNames(filter.assigneeIds, memberName)}`,
+      label: t(($) => $.feedback_ui.filter.chip_handler, { value: names(filter.assigneeIds) }),
       onRemove: () => onChange({ ...filter, assigneeIds: [] }),
     });
   }
   if (filter.statuses.length) {
     chips.push({
       key: "statuses",
-      label: `状态：${filter.statuses.length} 项`,
+      label: t(($) => $.feedback_ui.filter.chip_status, { n: filter.statuses.length }),
       onRemove: () => onChange({ ...filter, statuses: [] }),
     });
   }
   if (filter.types.length) {
     chips.push({
       key: "types",
-      label: `类型：${filter.types.length} 项`,
+      label: t(($) => $.feedback_ui.filter.chip_type, { n: filter.types.length }),
       onRemove: () => onChange({ ...filter, types: [] }),
     });
   }
   if (filter.linkedIssueStatuses.length) {
     chips.push({
       key: "linkedStatuses",
-      label: `关联任务状态：${filter.linkedIssueStatuses.length} 项`,
+      label: t(($) => $.feedback_ui.filter.chip_linked, { n: filter.linkedIssueStatuses.length }),
       onRemove: () => onChange({ ...filter, linkedIssueStatuses: [] }),
     });
   }
@@ -485,21 +489,24 @@ export function FeedbackFilterChips({
   if (filter.createdFrom || filter.createdTo) {
     chips.push({
       key: "created",
-      label: `创建时间：${filter.createdFrom || "不限"} 至 ${filter.createdTo || "不限"}`,
+      label: t(($) => $.feedback_ui.filter.chip_created, {
+        from: filter.createdFrom || t(($) => $.feedback_ui.filter.unbounded),
+        to: filter.createdTo || t(($) => $.feedback_ui.filter.unbounded),
+      }),
       onRemove: () => onChange({ ...filter, createdFrom: "", createdTo: "" }),
     });
   }
   if (chips.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5" aria-label="当前筛选条件">
+    <div className="flex flex-wrap items-center gap-1.5" aria-label={t(($) => $.feedback_ui.filter.chips_label)}>
       {chips.map((chip) => (
         <button
           key={chip.key}
           type="button"
           onClick={chip.onRemove}
           className="inline-flex max-w-full items-center gap-1 rounded-md border border-border bg-surface px-2.5 py-0.5 text-caption text-foreground transition-colors hover:bg-surface-hover"
-          aria-label={`移除筛选：${chip.label}`}
+          aria-label={t(($) => $.feedback_ui.filter.remove_chip, { label: chip.label })}
         >
           <span className="truncate">{chip.label}</span>
           <span aria-hidden className="text-muted-foreground">×</span>
@@ -516,12 +523,12 @@ export function FeedbackFilterChips({
   );
 }
 
-function summarizeNames(ids: readonly string[], memberName: (id: string) => string): string {
+function summarizeNames(t: FeedbackT, ids: readonly string[], memberName: (id: string) => string): string {
   const names = ids.map((id) => {
-    if (id === "me") return "我";
-    if (id === "unassigned") return "未分配";
+    if (id === "me") return t(($) => $.feedback_ui.filter.me);
+    if (id === "unassigned") return t(($) => $.feedback_ui.filter.unassigned);
     return memberName(id);
   });
-  if (names.length <= 2) return names.join("、");
-  return `${names[0]} 等 ${names.length} 人`;
+  if (names.length <= 2) return names.join(t(($) => $.feedback_ui.create.list_separator));
+  return t(($) => $.feedback_ui.filter.names_more, { first: names[0], n: names.length });
 }

@@ -20,6 +20,10 @@ import type { FeedbackFilterOption } from "./feedback-filter-controls";
 export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
   const { t } = useT("issues");
   const archived = t(($) => $.source_context.author_archived);
+  const me = t(($) => $.feedback_ui.filter.me);
+  const unassigned = t(($) => $.feedback_ui.filter.unassigned);
+  const membersGroup = t(($) => $.feedback_ui.filter.group_members);
+  const agentsGroup = t(($) => $.feedback_board.agent_label);
   const { data: members } = useQuery({
     ...memberListOptions(wsId),
     enabled: enabled && !!wsId,
@@ -43,7 +47,7 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     const outsideReporters = (Array.isArray(reporters) ? reporters : []).filter(
       (r) => !memberIds.has(r.id),
     );
-    const meOption: FeedbackFilterOption = { value: ME_FILTER, label: "我" };
+    const meOption: FeedbackFilterOption = { value: ME_FILTER, label: me };
     const submitterOptions: FeedbackFilterOption[] = [
       meOption,
       ...humans.map((m) => ({ value: m.user_id, label: m.name || m.email || m.user_id })),
@@ -51,15 +55,15 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     ];
     const assigneeOptions: FeedbackFilterOption[] = [
       meOption,
-      { value: UNASSIGNED_FILTER, label: "未分配" },
+      { value: UNASSIGNED_FILTER, label: unassigned },
       ...humans.map((m) => ({
         value: m.user_id,
         label: m.name || m.email || m.user_id,
-        group: "成员",
+        group: membersGroup,
       })),
       ...agentRows
         .filter((a) => !a.archived_at)
-        .map((a) => ({ value: a.id, label: a.name, group: "智能体" })),
+        .map((a) => ({ value: a.id, label: a.name, group: agentsGroup })),
       // Historical feedback remains searchable after its handler is archived.
       ...agentRows
         .filter((a) => a.archived_at)
@@ -71,5 +75,5 @@ export function useFeedbackFilterOptions(wsId: string, enabled: boolean) {
     for (const r of outsideReporters) if (r.name) names.set(r.id, r.name);
     const nameOf = (id: string) => names.get(id) ?? id;
     return { submitterOptions, assigneeOptions, nameOf };
-  }, [members, agents, reporters, archived]);
+  }, [members, agents, reporters, archived, me, unassigned, membersGroup, agentsGroup]);
 }

@@ -2,9 +2,8 @@
 
 import type { KeyboardEvent, ReactNode } from "react";
 import { cn } from "@multica/ui/lib/utils";
+import { useT } from "../i18n";
 import { FeedbackRichTextField } from "./feedback-rich-text-field";
-
-const COMPOSER_PLACEHOLDER = "补充说明，可 Ctrl+V 粘贴图片…";
 
 /** Rounded composer shell: drawer comments attach footer actions via `footerEnd`. */
 export function FeedbackMarkdownComposer({
@@ -26,6 +25,7 @@ export function FeedbackMarkdownComposer({
   footerEnd?: ReactNode;
   className?: string;
 }) {
+  const { t } = useT("issues");
   const onKeyDown = onSubmit
     ? (e: KeyboardEvent<HTMLTextAreaElement>) => {
         if (e.key === "Enter" && (e.metaKey || e.ctrlKey) && value.trim()) {
@@ -44,8 +44,8 @@ export function FeedbackMarkdownComposer({
           value={value}
           onChange={onChange}
           rows={3}
-          placeholder={COMPOSER_PLACEHOLDER}
-          aria-label="评论正文"
+          placeholder={t(($) => $.feedback_ui.editor.comment_placeholder)}
+          aria-label={t(($) => $.feedback_ui.editor.comment_label)}
           disabled={disabled || pending}
           textareaClassName="max-h-32 min-h-11 w-full resize-none border-0 bg-transparent px-1 py-2 text-body-sm shadow-none focus-visible:ring-0"
           onKeyDown={onKeyDown}
