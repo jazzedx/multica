@@ -5,10 +5,10 @@ import { useBoardClock } from "./use-board-clock";
 import { useEffect, useRef, useState } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { cn } from "@multica/ui/lib/utils";
+import { SyncHourglass } from "./sync-hourglass";
 import {
   BOARD_AUTO_REFRESH_MS,
   autoRefreshDue,
-  autoRefreshProgress,
 } from "./board-auto-refresh";
 import type { BoardView } from "./board-views";
 import { useBoardsT } from "./i18n";
@@ -71,10 +71,6 @@ export function BoardLiveSync({
     onRefresh();
   }, [autoRefresh, now, onRefresh, syncing, updatedAt, variant]);
 
-  const progress =
-    updatedAt > 0 ? autoRefreshProgress(updatedAt, now, BOARD_AUTO_REFRESH_MS) : 0;
-  const showProgressBar = updatedAt > 0;
-
   // Every board's copy lives under its own key, so a new board names itself in
   // the bundle instead of borrowing another board's wording.
   const syncKey = variant;
@@ -133,26 +129,8 @@ export function BoardLiveSync({
         aria-hidden="true"
       />
       <span className={cn(titleLayout && "hidden sm:inline")}>{label}</span>
-      {showProgressBar ? (
-        <span
-          className={cn(
-            "relative block h-0.5 shrink-0 overflow-hidden rounded-full bg-border",
-            titleLayout ? "w-8" : "w-10",
-          )}
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={100}
-          aria-valuenow={Math.round(progress * 100)}
-          aria-label={hint}
-        >
-          <span
-            className={cn(
-              "absolute inset-y-0 left-0 min-w-px rounded-full bg-muted-foreground",
-              syncing && !reduceMotion && "animate-pulse motion-reduce:animate-none",
-            )}
-            style={{ width: `${Math.max(syncing ? 100 : progress * 100, 0)}%` }}
-          />
-        </span>
+      {updatedAt > 0 ? (
+        <SyncHourglass durationMs={BOARD_AUTO_REFRESH_MS} syncing={syncing} updatedAt={updatedAt} />
       ) : null}
     </button>
   );
