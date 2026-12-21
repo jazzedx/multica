@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/projectorder"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -36,6 +37,18 @@ type resolvedIssueTableSort struct {
 	castType   string
 	nullsLast  bool
 	idOnlyTie  bool
+	// projectOrder selects the project-scoped order (see internal/projectorder),
+	// which needs the order table joined into the page query.
+	projectOrder bool
+}
+
+// outerOrderBy orders the materialized page. The project order key is read
+// back from table_sort_key because the order table is not joined there.
+func (sort resolvedIssueTableSort) outerOrderBy() string {
+	if sort.projectOrder {
+		return "i.table_sort_key ASC, i.created_at DESC, i.id DESC"
+	}
+	return sort.orderBy()
 }
 
 func (sort resolvedIssueTableSort) orderBy() string {
@@ -156,6 +169,11 @@ func (h *Handler) issueTableOrderBy(
 		resolved.castType = "timestamptz"
 		resolved.nullsLast = true
 		resolved.idOnlyTie = true
+	case "project_order":
+		resolved.expression = projectorder.SortKeySQL()
+		resolved.castType = "text"
+		resolved.projectOrder = true
+		resolved.direction = "asc"
 	case "start_date", "due_date":
 		resolved.expression = "i." + sortField
 		resolved.castType = "date"
@@ -312,6 +330,14 @@ func (h *Handler) queryIssueTableRows(w http.ResponseWriter, r *http.Request, re
 	if !ok {
 		return issueTableRowsResponse{}, false
 	}
+	// The project order joins the order table into the unordered issue page,
+	// which only the flat ungrouped branch builds. It is defined inside one
+	// project, so a workspace-scoped query cannot ask for it.
+	if resolvedSort.projectOrder &&
+		(request.Query.Scope.Kind != "project" || request.Hierarchy.Enabled || group.kind != "none") {
+		writeError(w, http.StatusBadRequest, "invalid query.sort.field")
+		return issueTableRowsResponse{}, false
+	}
 	predicateKey := ""
 	if groupKey != nil {
 		predicateKey = *groupKey
@@ -387,27 +413,37 @@ func (h *Handler) queryIssueTableRows(w http.ResponseWriter, r *http.Request, re
   EXISTS (SELECT 1 FROM promoted_parents p WHERE p.id = i.id)
 )`, groupPredicate)
 	}
+	pageSelect := fmt.Sprintf("i.*, (%s)::text AS table_sort_key", resolvedSort.expression)
+	pageJoin := ""
+	if resolvedSort.projectOrder {
+		pageSelect += ", pio.pinned_rank AS order_pinned_rank, pio.manual_rank AS order_manual_rank"
+		pageJoin = "\n" + projectorder.JoinSQL
+	}
 	cte := fmt.Sprintf(`%spage AS MATERIALIZED (
-  SELECT i.*, (%s)::text AS table_sort_key
-  FROM %s i
+  SELECT %s
+  FROM %s i%s
   WHERE (%s) AND %s
   ORDER BY %s
   LIMIT %s
-)`, ctePrefix, resolvedSort.expression, pageSource, pagePredicate, cursorPredicate, resolvedSort.orderBy(), limitRef)
+)`, ctePrefix, pageSelect, pageSource, pageJoin, pagePredicate, cursorPredicate, resolvedSort.orderBy(), limitRef)
 	childCountExpr := "0::bigint"
 	if request.Hierarchy.Enabled {
 		childCountExpr = "(SELECT COUNT(*)::bigint FROM membership child WHERE child.parent_issue_id = i.id)"
 	}
 
+	orderColumns := ""
+	if resolvedSort.projectOrder {
+		orderColumns = ", i.order_pinned_rank, i.order_manual_rank"
+	}
 	query := fmt.Sprintf(`%s
 SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
        i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.requester_user_id,
        i.parent_issue_id, i.position, i.start_date, i.due_date, i.created_at,
 	       i.updated_at, i.last_activity_at, i.number, i.project_id, i.metadata, i.stage, i.properties,
 	       i.revision, i.duplicate_of_issue_id,
-	       %s AS direct_child_count, i.table_sort_key
+	       %s AS direct_child_count, i.table_sort_key%s
 	FROM page i
-	ORDER BY %s`, cte, childCountExpr, resolvedSort.orderBy())
+	ORDER BY %s`, cte, childCountExpr, orderColumns, resolvedSort.outerOrderBy())
 
 	rows, err := h.DB.Query(r.Context(), query, args...)
 	if err != nil {
@@ -421,11 +457,13 @@ SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 		issue      db.ListIssuesRow
 		childCount int64
 		sortKey    pgtype.Text
+		pinnedRank pgtype.Int4
+		manualRank pgtype.Int8
 	}
 	scanned := make([]scannedRow, 0, limit+1)
 	for rows.Next() {
 		var row scannedRow
-		if err := rows.Scan(
+		targets := []any{
 			&row.issue.ID,
 			&row.issue.WorkspaceID,
 			&row.issue.Title,
@@ -453,7 +491,11 @@ SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 			&row.issue.DuplicateOfIssueID,
 			&row.childCount,
 			&row.sortKey,
-		); err != nil {
+		}
+		if resolvedSort.projectOrder {
+			targets = append(targets, &row.pinnedRank, &row.manualRank)
+		}
+		if err := rows.Scan(targets...); err != nil {
 			writeIssueTableQueryFailure(w, r, "failed to list table rows")
 			return issueTableRowsResponse{}, false
 		}
@@ -527,6 +569,10 @@ SELECT i.id, i.workspace_id, i.title, i.description, i.status, i.priority,
 	responseRows := make([]issueTableRowResponse, len(scanned))
 	for index, row := range scanned {
 		issue := issueListRowToResponse(row.issue, prefix)
+		if resolvedSort.projectOrder {
+			issue.PinnedRank = int4ToPtr(row.pinnedRank)
+			issue.ManualRank = int8ToPtr(row.manualRank)
+		}
 		fillTableRow(&issue)
 		labels := labelsByIssue[issue.ID]
 		if labels == nil {

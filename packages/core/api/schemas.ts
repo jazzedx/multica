@@ -1903,6 +1903,9 @@ export const IssueSchema = z.object({
   // Optional for compatibility with older self-hosted backends; a current
   // backend emits null until its historical backfill reaches the issue.
   last_activity_at: z.string().nullable().optional(),
+  // Project-scoped order ranks; only a project_order sort carries them.
+  pinned_rank: z.number().nullable().optional().catch(undefined),
+  manual_rank: z.number().nullable().optional().catch(undefined),
   // Detail-only and potentially large. A malformed additive field must not
   // erase an otherwise usable issue returned by a mixed-version server.
   source_context: IssueSourceContextSchema.optional().catch(undefined),
@@ -1913,6 +1916,14 @@ export const IssueSchema = z.object({
 export const ListIssuesResponseSchema = z.object({
   issues: z.array(IssueSchema).default([]),
   total: z.number().default(0),
+}).loose();
+
+export const PinProjectIssueResponseSchema = z.object({
+  pinned_rank: z.number().nullable().default(null),
+}).loose();
+
+export const MoveProjectIssueResponseSchema = z.object({
+  manual_rank: z.number().nullable().default(null),
 }).loose();
 
 // Response schema for POST /api/issues. Two tightenings over IssueSchema:

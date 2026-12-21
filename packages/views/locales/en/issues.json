@@ -1577,6 +1577,8 @@
     "unassigned": "Unassigned",
     "open_in_new_tab": "Open in new tab",
     "pin_to_sidebar": "Pin to sidebar",
+    "pin_in_project": "Pin in project",
+    "unpin_in_project": "Unpin in project",
     "locate_in_sidebar": "Show in sidebar",
     "unpin_from_sidebar": "Unpin from sidebar",
     "restore_to_inbox": "Restore to inbox",

@@ -29,13 +29,20 @@ const STATUSES = [
 ] as const;
 
 describe("projectSidebarRequest", () => {
-  it("leaves out finished statuses and sorts by update time by default", () => {
+  it("leaves out finished statuses and always reads the project order", () => {
+    // The project's rows use the shared project order (pinned, manual, then
+    // recently updated), not the sidebar's per-view sort setting.
     expect(projectSidebarRequest("p1", DEFAULT_SIDEBAR_ISSUE_SETTINGS, STATUSES, "u1")).toEqual({
       table: {
         scope: { kind: "project", project_id: "p1" },
         filters: { statuses: ["backlog", "todo", "in_progress", "merged"], include_sub_issues: true },
-        sort: { field: "updated_at", direction: "desc" },
+        sort: { field: "project_order", direction: "asc" },
       },
+    });
+    const byDue = { ...DEFAULT_SIDEBAR_ISSUE_SETTINGS, sortBy: "due_date" as const, sortDirection: "desc" as const };
+    expect(projectSidebarRequest("p1", byDue, STATUSES, "u1")?.table.sort).toEqual({
+      field: "project_order",
+      direction: "asc",
     });
   });
 

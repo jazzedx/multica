@@ -984,6 +984,12 @@ func (h *Handler) DeleteProject(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to delete delivery packages")
 		return
 	}
+	// Project-scoped task order has no foreign key either; drop it in the same
+	// transaction so no order row outlives its project.
+	if err := qtx.DeleteProjectIssueOrdersByProject(r.Context(), project.ID); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to delete project issue order")
+		return
+	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to commit project delete")
 		return

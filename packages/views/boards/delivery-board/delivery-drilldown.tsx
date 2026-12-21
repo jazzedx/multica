@@ -14,6 +14,7 @@ import { useBoardsT } from "../i18n";
 import { BoardStatusIcon } from "../board-issue-link";
 import type { CollaborationIndex } from "../boards-model";
 import { useStatusLabel } from "../../issues/utils/status-label";
+import { ProjectPinBadge } from "../../issues/components/project-pin-badge";
 import { BoardCompactProgress } from "./board-compact-progress";
 import { loadedIssues, taskStepPercent } from "./delivery-model";
 import { RiskKindBadges } from "./delivery-risk-section";
@@ -112,6 +113,11 @@ export function DeliveryDrilldown({
                       <RiskKindBadges kinds={riskKinds.get(issue.id) ?? []} />{" "}
                       <span className="mr-2 tabular-nums text-muted-foreground">{issue.identifier}</span>{" "}
                       <span>{issue.title}</span>
+                      {issue.pinned_rank != null && (
+                        <span className="ml-1 inline-flex align-middle">
+                          <ProjectPinBadge />
+                        </span>
+                      )}
                     </span>
                     <span className="col-start-2 truncate text-muted-foreground @2xl:col-auto">
                       {assignee}

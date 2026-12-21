@@ -2,7 +2,7 @@
 
 import { forwardRef, memo, useCallback, useLayoutEffect, useRef, useState } from "react";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
-import { useDraggable } from "@dnd-kit/core";
+import { useDraggable, useDroppable } from "@dnd-kit/core";
 import { Bell, ChevronDown, ChevronRight, ChevronUp, Clock3, Lock } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
@@ -24,6 +24,7 @@ import { AppLink, useWarmRoute } from "../../navigation";
 import { AgentAvatarStack } from "../../agents/components/agent-avatar-stack";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { StatusPicker } from "../../issues/components/pickers/status-picker";
+import { ProjectPinBadge } from "../../issues/components/project-pin-badge";
 import { IssueActionsContextMenu } from "../../issues/actions";
 import { useIssueActions } from "../../issues/actions/use-issue-actions";
 import { type IssueAgentState, useIssueAgentState, useIssueWaitingWakeup } from "../../issues/surface/use-issue-agent-state";
@@ -324,6 +325,7 @@ export function SidebarIssueList({
   ownsOpen,
   onCollapse,
   draggable = false,
+  reorderable = false,
 }: {
   id: string;
   wsId: string;
@@ -337,6 +339,8 @@ export function SidebarIssueList({
   onCollapse: () => void;
   /** Rows can be picked up and dropped on a project row. Only the project tree makes them draggable. */
   draggable?: boolean;
+  /** Rows are drop targets for reordering inside the same project. */
+  reorderable?: boolean;
 }) {
   const { t } = useT("layout");
   const p = useWorkspacePaths();
@@ -428,6 +432,7 @@ export function SidebarIssueList({
                 statusLabel={statusLabel(issue.status)}
                 onKeyDown={onKeyDown}
                 draggable={draggable}
+                reorderable={reorderable}
               />
             </li>
           ))}
@@ -634,6 +639,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   statusLabel,
   onKeyDown,
   draggable = false,
+  reorderable = false,
 }: {
   wsId: string;
   issue: Issue;
@@ -647,6 +653,8 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   onKeyDown: (event: React.KeyboardEvent) => void;
   /** The row is a drag source for moving the issue to another project. */
   draggable?: boolean;
+  /** The row is a drop target for reordering inside its project. Pinned rows never are. */
+  reorderable?: boolean;
 }) {
   const agents = useIssueAgentState(wsId, issue.id);
   const waitingWakeup = useIssueWaitingWakeup(wsId, agents ? "" : issue.id);
@@ -658,12 +666,19 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
     data: { issue },
     disabled: !draggable,
   });
+  const pinned = issue.pinned_rank != null;
+  const { setNodeRef: setDropNodeRef, isOver } = useDroppable({
+    id: issueDragId(issue.id),
+    data: { projectId: issue.project_id ?? null },
+    disabled: !reorderable || pinned,
+  });
   const setRowRef = useCallback(
     (node: HTMLDivElement | null) => {
       rowRef.current = node;
       setDraggableNodeRef(node);
+      setDropNodeRef(node);
     },
-    [setDraggableNodeRef],
+    [setDraggableNodeRef, setDropNodeRef],
   );
   useLayoutEffect(() => {
     if (!locating) return;
@@ -683,6 +698,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
           issueRowMenuOpenClass(active),
           "relative",
           isDragging && "opacity-30",
+          isOver && !isDragging && "bg-nav-item-hover ring-1 ring-brand",
         )}
       >
         <SidebarIssueStatus
@@ -715,6 +731,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
             unread && <IssueUnreadDot unread={unread} />
           )}
         </AppLink>
+        {pinned && <ProjectPinBadge />}
       </div>
     </IssueActionsContextMenu>
   );

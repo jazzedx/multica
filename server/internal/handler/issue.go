@@ -33,6 +33,7 @@ import (
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/projectorder"
 	"github.com/multica-ai/multica/server/internal/qoderruntime"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
@@ -133,6 +134,11 @@ type IssueResponse struct {
 	// request (MUL-11318). Omitted when not asked for or when loading failed;
 	// an issue without pins gets [].
 	PinnedComments *[]CommentResponse `json:"pinned_comments,omitempty"`
+	// PinnedRank and ManualRank carry the project-scoped order (see
+	// internal/projectorder). They are set only by a project_order sort; every
+	// other endpoint omits them.
+	PinnedRank *int32 `json:"pinned_rank,omitempty"`
+	ManualRank *int64 `json:"manual_rank,omitempty"`
 	// duplicateOfIssueID is the raw mark, kept off the wire; see DuplicateOf.
 	duplicateOfIssueID pgtype.UUID
 }
@@ -313,10 +319,26 @@ func (h *Handler) updateIssueWithStatusGuard(ctx context.Context, workspaceID pg
 			return innerErr
 		}
 		issue, cancelledWakeups, innerErr = updateIssueStoppingWakeups(ctx, q, params)
-		if innerErr == nil && review != nil {
+		if innerErr != nil {
+			return innerErr
+		}
+		// An issue that changed project leaves its old project's order behind.
+		if current.ProjectID != issue.ProjectID {
+			if issue.ProjectID.Valid {
+				if err := q.DeleteProjectIssueOrdersByIssueExceptProject(ctx, db.DeleteProjectIssueOrdersByIssueExceptProjectParams{
+					IssueID:   issue.ID,
+					ProjectID: issue.ProjectID,
+				}); err != nil {
+					return err
+				}
+			} else if err := q.DeleteProjectIssueOrdersByIssue(ctx, issue.ID); err != nil {
+				return err
+			}
+		}
+		if review != nil {
 			return review.record(ctx, q)
 		}
-		return innerErr
+		return nil
 	})
 	if err != nil {
 		return issue, current, err
@@ -1776,12 +1798,23 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 	sortIsExpr := false
 	sortIsProperty := false
 	sortByStatus := false
+	sortByProjectOrder := false
 	if s := r.URL.Query().Get("sort"); s != "" {
 		switch s {
 		case "position", "title", "created_at", "updated_at", "start_date", "due_date":
 			sortCol = s
 		case "last_activity":
 			sortCol = "last_activity_at"
+		case "project_order":
+			// Project-scoped order (pinned, then manual, then recently updated).
+			// Only meaningful inside one project.
+			if !projectFilter.Valid {
+				writeError(w, http.StatusBadRequest, "invalid sort value")
+				return
+			}
+			sortCol = "project_order"
+			sortIsExpr = true
+			sortByProjectOrder = true
 		case "status":
 			sortCol = "status"
 			sortIsExpr = true
@@ -2003,19 +2036,23 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 	if !sortIsExpr {
 		orderBy = "i." + sortCol
 	}
-	orderBy += " " + sortDir
-	if sortCol == "start_date" || sortCol == "due_date" || sortCol == "last_activity_at" || sortIsProperty {
-		// Property values are sparse: issues without one sort last in both
-		// directions (mirrors the client comparator).
-		orderBy += " NULLS LAST"
-	}
-	// created_at alone is not unique (bulk imports share timestamps); without
-	// a unique final key the database may reorder ties between two
-	// LIMIT/OFFSET requests, duplicating or dropping rows at page boundaries.
-	if sortCol == "last_activity_at" {
-		orderBy += ", i.id DESC"
+	if sortByProjectOrder {
+		orderBy = projectorder.OrderBySQL
 	} else {
-		orderBy += ", i.created_at DESC, i.id DESC"
+		orderBy += " " + sortDir
+		if sortCol == "start_date" || sortCol == "due_date" || sortCol == "last_activity_at" || sortIsProperty {
+			// Property values are sparse: issues without one sort last in both
+			// directions (mirrors the client comparator).
+			orderBy += " NULLS LAST"
+		}
+		// created_at alone is not unique (bulk imports share timestamps); without
+		// a unique final key the database may reorder ties between two
+		// LIMIT/OFFSET requests, duplicating or dropping rows at page boundaries.
+		if sortCol == "last_activity_at" {
+			orderBy += ", i.id DESC"
+		} else {
+			orderBy += ", i.created_at DESC, i.id DESC"
+		}
 	}
 
 	offsetRef := addArg(int64(offset))
@@ -2026,14 +2063,20 @@ func (h *Handler) ListIssues(w http.ResponseWriter, r *http.Request) {
 		// The caller projected description out: skip reading the large column.
 		descriptionColumn = "NULL::text AS description"
 	}
+	projectOrderJoin := ""
+	projectOrderColumns := ""
+	if sortByProjectOrder {
+		projectOrderJoin = "\n" + projectorder.JoinSQL
+		projectOrderColumns = ", pio.pinned_rank, pio.manual_rank"
+	}
 	query := fmt.Sprintf(`SELECT i.id, i.workspace_id, i.title, %s, i.status, i.priority,
        i.assignee_type, i.assignee_id, i.creator_type, i.creator_id, i.requester_user_id,
        i.parent_issue_id, i.position, i.start_date, i.due_date, i.created_at, i.updated_at, i.last_activity_at, i.number, i.project_id, i.metadata, i.stage, i.properties,
-	   i.revision, i.duplicate_of_issue_id
-FROM issue i
+	   i.revision, i.duplicate_of_issue_id%s
+FROM issue i%s
 WHERE %s
 ORDER BY %s
-LIMIT %s OFFSET %s`, descriptionColumn, whereSql, orderBy, limitRef, offsetRef)
+LIMIT %s OFFSET %s`, descriptionColumn, projectOrderColumns, projectOrderJoin, whereSql, orderBy, limitRef, offsetRef)
 
 	// Get the true total count for pagination awareness.
 	countQuery := fmt.Sprintf(`SELECT COUNT(*) FROM issue i WHERE %s`, whereSql)
@@ -2043,7 +2086,7 @@ LIMIT %s OFFSET %s`, descriptionColumn, whereSql, orderBy, limitRef, offsetRef)
 	// primary above and is bound into the WHERE clause.
 	page, err := dbreader.ReadRaw(ctx, h.ReadSelector, dbreader.BusinessIssueList, dbreader.EventualConsistency, h.DB,
 		func(ctx context.Context, q db.DBTX) (issueListPage, error) {
-			return readIssueListPage(ctx, q, query, args, countQuery, countArgs)
+			return readIssueListPage(ctx, q, query, args, countQuery, countArgs, sortByProjectOrder)
 		})
 	if err != nil {
 		slog.Warn("ListIssues failed", "error", err)
@@ -2065,6 +2108,10 @@ LIMIT %s OFFSET %s`, descriptionColumn, whereSql, orderBy, limitRef, offsetRef)
 	resp := make([]IssueResponse, len(issues))
 	for i, issue := range issues {
 		resp[i] = issueListRowToResponse(issue, prefix)
+		if entry, ok := page.order[uuidToString(issue.ID)]; ok {
+			resp[i].PinnedRank = int4ToPtr(entry.PinnedRank)
+			resp[i].ManualRank = int8ToPtr(entry.ManualRank)
+		}
 		labels := labelsMap[resp[i].ID]
 		if labels == nil {
 			labels = []LabelResponse{}
@@ -2086,12 +2133,20 @@ LIMIT %s OFFSET %s`, descriptionColumn, whereSql, orderBy, limitRef, offsetRef)
 
 type issueListPage struct {
 	issues []db.ListIssuesRow
-	total  int64
+	// order carries the project-scoped order columns of a project_order sort,
+	// keyed by issue id. Empty for every other sort.
+	order map[string]issueListOrderEntry
+	total int64
+}
+
+type issueListOrderEntry struct {
+	PinnedRank pgtype.Int4
+	ManualRank pgtype.Int8
 }
 
 var errIssueListCount = errors.New("count issues")
 
-func readIssueListPage(ctx context.Context, q db.DBTX, query string, args []any, countQuery string, countArgs []any) (issueListPage, error) {
+func readIssueListPage(ctx context.Context, q db.DBTX, query string, args []any, countQuery string, countArgs []any, projectOrder bool) (issueListPage, error) {
 	var page issueListPage
 	rows, err := q.Query(ctx, query, args...)
 	if err != nil {
@@ -2100,7 +2155,7 @@ func readIssueListPage(ctx context.Context, q db.DBTX, query string, args []any,
 	defer rows.Close()
 	for rows.Next() {
 		var row db.ListIssuesRow
-		if err := rows.Scan(
+		targets := []any{
 			&row.ID,
 			&row.WorkspaceID,
 			&row.Title,
@@ -2126,8 +2181,19 @@ func readIssueListPage(ctx context.Context, q db.DBTX, query string, args []any,
 			&row.Properties,
 			&row.Revision,
 			&row.DuplicateOfIssueID,
-		); err != nil {
+		}
+		var entry issueListOrderEntry
+		if projectOrder {
+			targets = append(targets, &entry.PinnedRank, &entry.ManualRank)
+		}
+		if err := rows.Scan(targets...); err != nil {
 			return page, fmt.Errorf("scan: %w", err)
+		}
+		if projectOrder {
+			if page.order == nil {
+				page.order = map[string]issueListOrderEntry{}
+			}
+			page.order[uuidToString(row.ID)] = entry
 		}
 		page.issues = append(page.issues, row)
 	}
@@ -5289,6 +5355,9 @@ func (h *Handler) deleteIssuesAndCollectAttachmentURLs(ctx context.Context, issu
 			}
 		} else if !errors.Is(contextErr, pgx.ErrNoRows) {
 			return issueDeleteResult{}, fmt.Errorf("load issue source context for delete: %w", contextErr)
+		}
+		if err := qtx.DeleteProjectIssueOrdersByIssue(ctx, issue.ID); err != nil {
+			return issueDeleteResult{}, fmt.Errorf("delete issue project order: %w", err)
 		}
 		if err := qtx.DeleteIssue(ctx, db.DeleteIssueParams{ID: issue.ID, WorkspaceID: issue.WorkspaceID}); err != nil {
 			return issueDeleteResult{}, fmt.Errorf("delete issue: %w", err)

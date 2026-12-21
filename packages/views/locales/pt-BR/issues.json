@@ -1577,6 +1577,8 @@
     "unassigned": "Sem responsável",
     "open_in_new_tab": "Abrir em nova aba",
     "pin_to_sidebar": "Fixar na barra lateral",
+    "pin_in_project": "Fixar no projeto",
+    "unpin_in_project": "Desafixar do projeto",
     "locate_in_sidebar": "Mostrar na barra lateral",
     "unpin_from_sidebar": "Desafixar da barra lateral",
     "restore_to_inbox": "Restaurar para a caixa de entrada",

@@ -67,7 +67,8 @@ export const deliveryIssueKeys = {
 };
 
 /**
- * A project's tasks, newest activity first. Fetched when a row is expanded and
+ * A project's tasks in project order (pinned, then manual, then recently
+ * updated). Fetched when a row is expanded and
  * never before: the total table is one request, and prefetching tasks for every
  * row would turn it into one request per project.
  */
@@ -82,8 +83,9 @@ export function projectDeliveryIssuesOptions(wsId: string, projectId: string, se
         q: search.trim() || undefined,
         offset: pageParam,
         limit: DELIVERY_DRILLDOWN_LIMIT,
-        sort_by: "updated_at",
-        sort_direction: "desc",
+        // The same project-scoped order the workspace project tree reads.
+        sort_by: "project_order",
+        sort_direction: "asc",
       }),
     getNextPageParam: ({ issues, total }, _pages, offset) => {
       const next = offset + issues.length;

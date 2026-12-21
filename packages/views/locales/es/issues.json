@@ -1487,6 +1487,8 @@
     "unassigned": "Sin asignar",
     "open_in_new_tab": "Abrir en una pestaña nueva",
     "pin_to_sidebar": "Fijar en la barra lateral",
+    "pin_in_project": "Fijar en el proyecto",
+    "unpin_in_project": "Desfijar del proyecto",
     "locate_in_sidebar": "Mostrar en la barra lateral",
     "unpin_from_sidebar": "Dejar de fijar de la barra lateral",
     "copy_link": "Copiar enlace",
