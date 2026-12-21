@@ -157,7 +157,7 @@ func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger servi
 	if reason == ReasonInvocationNotAllowed && !suppressRun {
 		h.noteTriggerFailure(r.Context(), issue, issueRunInvocationDeniedNotice, pgtype.UUID{})
 	}
-	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID) {
+	if !h.callerCanInvokeIssueAssignee(r, issue, actorType, actorID, workspaceID, trigger) {
 		status, reason = DispatchBlocked, ReasonInvocationNotAllowed
 	}
 	return &IssueRunOutcome{
@@ -188,9 +188,11 @@ func declinedRunStatus(reason DispatchReasonCode) DispatchStatus {
 // callerCanInvokeIssueAssignee applies the preview probe's gate to the agent
 // that runs: the assignee, or a squad's leader. A target that no longer
 // resolves has no readiness to expose.
-func (h *Handler) callerCanInvokeIssueAssignee(r *http.Request, issue db.Issue, actorType, actorID, workspaceID string) bool {
+func (h *Handler) callerCanInvokeIssueAssignee(r *http.Request, issue db.Issue, actorType, actorID, workspaceID string, trigger service.IssueRunTrigger) bool {
 	agentID := issue.AssigneeID
-	if issue.AssigneeType.String == "squad" {
+	if trigger.WorkflowHandoff && trigger.AssigneeType == "squad" {
+		agentID = trigger.AgentID
+	} else if issue.AssigneeType.String == "squad" {
 		squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil {
 			return true
@@ -226,7 +228,7 @@ func (h *Handler) dispatchIssueRun(ctx context.Context, issue db.Issue, trigger 
 		}
 		return issueEnqueueFailure(issue, issue.AssigneeID, err)
 	case "squad":
-		return h.enqueueSquadLeaderTask(ctx, issue, actorType, actorID, handoffNote, trigger.WorkflowHandoff)
+		return h.enqueueSquadLeaderTask(ctx, issue, actorType, actorID, handoffNote, trigger)
 	}
 	return DispatchBlocked, ReasonTargetUnavailable
 }
@@ -441,11 +443,16 @@ func (h *Handler) PreviewIssueTrigger(w http.ResponseWriter, r *http.Request) {
 					AssigneeType: loaded.AssigneeType,
 					AssigneeID:   loaded.AssigneeID,
 				}
-				if hand, err := h.applyIssueWorkflow(r.Context(), loaded, &params, true, false, false, nil); err == nil && hand != nil {
+				hand, err := h.applyIssueWorkflow(r, loaded, &params, true, false, false, h.agentRunOnIssue(r, actorType, loaded))
+				if err != nil {
+					continue
+				}
+				if hand != nil {
 					post.AssigneeType = params.AssigneeType
 					post.AssigneeID = params.AssigneeID
 					in.AssigneeChanged = true
 					in.EnteredHandoffStep = true
+					in.WorkflowSquadExecutor = hand.leaderCopy()
 				}
 			}
 		}

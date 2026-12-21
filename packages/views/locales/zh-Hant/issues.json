@@ -2221,6 +2221,9 @@
     },
     "confirm": {
       "title": "將 {{issue}} 移到「{{status}}」？",
+      "squad_forbidden": "你無權向這個小隊派工。請讓任務發起人確認，或聯絡小隊管理員檢查隊長的使用權限。",
+      "squad_setup": "請在 AI 代理清單中開啟共享隊長，只保留一個可用的個人副本並綁定自己的電腦。",
+      "squad_offline": "隊長個人副本綁定的電腦已離線。請重新連線後再試。",
       "reassign_run": "負責人將從 {{from}} 改為 {{to}}，它會立即開始執行。",
       "reassign": "負責人將從 {{from}} 改為 {{to}}。",
       "same_handler_run": "負責人仍是 {{to}}，它會開始處理這一步。",

@@ -1535,7 +1535,8 @@ func (h *Handler) PreviewWorkflowHandoff(w http.ResponseWriter, r *http.Request)
 		params.ProjectID = projectID
 		enterOnMove = true
 	}
-	hand, err := h.applyIssueWorkflow(r.Context(), issue, &params, status != "", false, enterOnMove, nil)
+	callerType, _ := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
+	hand, err := h.applyIssueWorkflow(r, issue, &params, status != "", false, enterOnMove, h.agentRunOnIssue(r, callerType, issue))
 	if err != nil {
 		if writeIssueWorkflowError(w, err) {
 			return
@@ -1558,6 +1559,16 @@ func (h *Handler) PreviewWorkflowHandoff(w http.ResponseWriter, r *http.Request)
 	if hand == nil {
 		writeJSON(w, http.StatusOK, resp)
 		return
+	}
+	if params.AssigneeType.String == "squad" {
+		kind, id := hand.executionTarget(params)
+		if status, msg := h.validateAssigneePair(r.Context(), r, uuidToString(issue.WorkspaceID), kind, id); status != 0 {
+			writeErrorCode(w, status, "workflow_squad_forbidden", msg)
+			return
+		}
+		if !h.requireAssigneeCanAccessProject(w, r, issue.WorkspaceID, kind, id, params.ProjectID) {
+			return
+		}
 	}
 	resp.WorkflowName = hand.def.Name
 	resp.Handoff = true

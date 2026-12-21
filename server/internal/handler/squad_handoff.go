@@ -94,13 +94,13 @@ func (h *Handler) directSquadHandoffAuthor(ctx context.Context, issue db.Issue, 
 	if err != nil || !task.AgentID.Valid || uuidToString(task.AgentID) != actorID || task.IssueID != issue.ID {
 		return nil
 	}
-	if task.AgentID == squad.LeaderID {
-		if !task.IsLeaderTask || task.SquadID != squad.ID {
+	if task.IsLeaderTask {
+		if !h.currentSquadLeaderTask(ctx, task, squad) {
 			return nil
 		}
 		return &squadHandoffAuthor{squad: squad, agentID: task.AgentID, isLeader: true}
 	}
-	if task.IsLeaderTask || !h.isSquadAgentMember(ctx, squad, task.AgentID) {
+	if !h.isSquadAgentMember(ctx, squad, task.AgentID) {
 		return nil
 	}
 	return &squadHandoffAuthor{squad: squad, agentID: task.AgentID}

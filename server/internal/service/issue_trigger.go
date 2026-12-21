@@ -62,6 +62,8 @@ type IssueTriggerInput struct {
 	// when its handler is the agent whose run made the move, so the
 	// self-assignment suppression does not apply.
 	EnteredHandoffStep bool
+	// WorkflowSquadExecutor is the personal copy checked before a squad handoff.
+	WorkflowSquadExecutor pgtype.UUID
 }
 
 // IssueRunTrigger is the resolved decision shared by preview and the write
@@ -230,6 +232,17 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if err != nil {
 			return declineRun(dispatch.ReasonTargetUnavailable)
 		}
+		if in.EnteredHandoffStep && in.WorkflowSquadExecutor.Valid {
+			if !leader.ShareDefinition || leader.ArchivedAt.Valid || squad.ArchivedAt.Valid {
+				return declineRun(dispatch.ReasonTargetUnavailable)
+			}
+			leader, err = s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{
+				ID: in.WorkflowSquadExecutor, WorkspaceID: issue.WorkspaceID,
+			})
+			if err != nil || leader.DefinitionSourceID != squad.LeaderID {
+				return declineRun(dispatch.ReasonTargetUnavailable)
+			}
+		}
 		if !canAccess(leader) {
 			return declineRun(dispatch.ReasonInvocationNotAllowed)
 		}
@@ -240,15 +253,15 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if !verdict.Ready() {
 			return declineRun(verdict.Reason)
 		}
-		if source == RunSourceStatus && probe.IsSelfLoop != nil && probe.IsSelfLoop(squad.LeaderID) {
+		if source == RunSourceStatus && probe.IsSelfLoop != nil && probe.IsSelfLoop(leader.ID) {
 			return declineRun(dispatch.ReasonAlreadyActive)
 		}
-		if source == RunSourceStatus && s.hasUnstartedRun(ctx, issue.ID, squad.LeaderID) {
+		if source == RunSourceStatus && s.hasUnstartedRun(ctx, issue.ID, leader.ID) {
 			return declineRun(dispatch.ReasonCoalesced)
 		}
 		return IssueRunTrigger{
 			IssueID:         issue.ID,
-			AgentID:         squad.LeaderID,
+			AgentID:         leader.ID,
 			AssigneeType:    "squad",
 			Source:          source,
 			WorkflowHandoff: in.EnteredHandoffStep,

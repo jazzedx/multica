@@ -3282,7 +3282,7 @@ func (h *Handler) squadLeaderRoleOfAuthoringTask(ctx context.Context, issue db.I
 		ID:          task.SquadID,
 		WorkspaceID: issue.WorkspaceID,
 	})
-	if err != nil || squad.ArchivedAt.Valid || uuidToString(squad.LeaderID) != uuidToString(agent.ID) {
+	if err != nil || task.IssueID != issue.ID || task.AgentID != agent.ID || !h.currentSquadLeaderTask(ctx, task, squad) {
 		return nil, false
 	}
 	return &squad, true

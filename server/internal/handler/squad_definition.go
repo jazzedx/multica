@@ -113,9 +113,16 @@ func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.Agent
 	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == agent.ID {
 		return db.Agent{}, false
 	}
-	shared, err := h.Queries.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: agent.WorkspaceID, MemberID: source.ID})
-	if err != nil || !shared {
-		return db.Agent{}, false
+	if task.IsLeaderTask {
+		// Leadership comes only from the current squad leader, never a worker slot.
+		if !agent.DefinitionSourceID.Valid || source.ID != squad.LeaderID || task.AgentID != agent.ID {
+			return db.Agent{}, false
+		}
+	} else {
+		shared, err := h.Queries.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squad.ID, WorkspaceID: agent.WorkspaceID, MemberID: source.ID})
+		if err != nil || !shared {
+			return db.Agent{}, false
+		}
 	}
 	// personalSquadAgent without its runtime lookup: the runtime is the
 	// caller's, already known to belong to user. The owner's own definition
@@ -127,6 +134,32 @@ func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.Agent
 		}
 	}
 	return source, true
+}
+
+// A personal leader must still have the same source, grant, copy and machine.
+// An ordinary leader task continues to match only the squad's own leader ID.
+func (h *Handler) currentSquadLeaderTask(ctx context.Context, task db.AgentTaskQueue, squad db.Squad) bool {
+	if !task.IsLeaderTask || task.SquadID != squad.ID || squad.ArchivedAt.Valid {
+		return false
+	}
+	source := service.SquadDefinitionSource(task)
+	if !source.Valid {
+		return task.AgentID == squad.LeaderID
+	}
+	return source == squad.LeaderID && h.currentSquadDefinition(ctx, task, squad.WorkspaceID)
+}
+
+func (h *Handler) currentSquadDefinition(ctx context.Context, task db.AgentTaskQueue, ws pgtype.UUID) bool {
+	agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: task.AgentID, WorkspaceID: ws})
+	if err != nil {
+		return false
+	}
+	runtime, err := h.Queries.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: task.RuntimeID, WorkspaceID: ws})
+	if err != nil {
+		return false
+	}
+	_, ok := h.squadDefinitionClaimAllowed(ctx, task, agent, runtime.OwnerID)
+	return ok
 }
 
 type definitionSetup struct {
