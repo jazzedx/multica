@@ -592,6 +592,21 @@ func (s *TaskService) RunInitiator(ctx context.Context, workspaceID, actorUserID
 	return comment.AuthorID
 }
 
+// enqueueInitiator is RunInitiator for an enqueue plan that may be a workflow
+// handoff. When the previous step's agent moved the issue, the handoff has
+// neither an acting member nor a trigger comment, so RunInitiator is empty
+// while the direct_human originator still names the member the run is
+// attributed to. Claim-time personal Git/MCP authorization requires the
+// initiator to be that member (it must equal the originator), so the handoff
+// names the originator; without it every repository is dropped from the claim.
+func (s *TaskService) enqueueInitiator(ctx context.Context, issue db.Issue, actorUserID, triggerCommentID pgtype.UUID, attr attribution.Result, workflowHandoff bool) pgtype.UUID {
+	initiator := s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID)
+	if workflowHandoff && !initiator.Valid && attr.Source == attribution.SourceDirectHuman {
+		return attr.UserID
+	}
+	return initiator
+}
+
 func (s *TaskService) attributionForIssueTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, agentAuthoredSource attribution.Source, actorUserID pgtype.UUID) attribution.Result {
 	// A direct member action is the accountable human AND originator, ahead of any
 	// trigger comment, origin, or rule (MUL-4302 §4/§5). This covers assign/promote,
@@ -1545,7 +1560,7 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 		ForceFreshSession:    pgtype.Bool{Bool: forceFreshSession, Valid: forceFreshSession},
 		HandoffNote:          pgtype.Text{String: handoffNote, Valid: handoffNote != ""},
 		UsageSquadID:         inheritedSquadID,
-		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
+		InitiatorUserID:      s.enqueueInitiator(ctx, issue, actorUserID, triggerCommentID, attr, workflowHandoff),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,
@@ -1828,7 +1843,7 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		SquadID:              squadID,
 		UsageSquadID:         resolvedSquadID,
 		SquadDefinitionID:    definitionID,
-		InitiatorUserID:      s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID),
+		InitiatorUserID:      s.enqueueInitiator(ctx, issue, actorUserID, triggerCommentID, attr, workflowHandoff),
 		OriginatorUserID:     originatorUserID,
 		AccountableUserID:    attr.AccountableUserID,
 		RuleVersionID:        attr.RuleVersionID,

@@ -122,6 +122,38 @@ func TestEnqueueTaskForIssueStampsDirectHumanAttribution(t *testing.T) {
 	}
 }
 
+// TestEnqueueTaskForWorkflowHandoffInitiatesAsOriginator pins that a workflow
+// handoff with no acting member names the direct_human originator as its
+// initiator. Claim-time personal Git/MCP authorization requires the initiator
+// to equal the originator; an implicit assignment keeps no initiator.
+func TestEnqueueTaskForWorkflowHandoffInitiatesAsOriginator(t *testing.T) {
+	pool := newResolveOriginatorPool(t)
+	ctx := context.Background()
+	_, userID, _, issueID := seedAttributionFixture(t, pool)
+	svc := &TaskService{Queries: db.New(pool), TxStarter: pool, Bus: events.New()}
+	// A handoff carries the issue row as its status write left it; the enqueue
+	// refuses one that a newer write overtook.
+	issue, err := svc.Queries.GetIssue(ctx, util.MustParseUUID(issueID))
+	if err != nil {
+		t.Fatalf("load seeded issue: %v", err)
+	}
+
+	task, err := svc.EnqueueTaskForWorkflowHandoff(ctx, issue, "next step", pgtype.UUID{})
+	if err != nil {
+		t.Fatalf("EnqueueTaskForWorkflowHandoff: %v", err)
+	}
+	var initiator, originator pgtype.UUID
+	if err := pool.QueryRow(ctx, `SELECT initiator_user_id, originator_user_id FROM agent_task_queue WHERE id = $1`, task.ID).Scan(&initiator, &originator); err != nil {
+		t.Fatalf("read stored initiator: %v", err)
+	}
+	if !initiator.Valid || initiator.Bytes != util.MustParseUUID(userID).Bytes {
+		t.Errorf("initiator_user_id = %s, want the issue creator %s", util.UUIDToString(initiator), userID)
+	}
+	if !originator.Valid || originator.Bytes != initiator.Bytes {
+		t.Errorf("originator_user_id = %s, want == initiator %s", util.UUIDToString(originator), util.UUIDToString(initiator))
+	}
+}
+
 // TestEnqueueTaskForIssueByActorAttributesToActor is the acceptance test for
 // the assign/promote actor fix (MUL-4302 §4): when a member assigns an issue that
 // a DIFFERENT member created, the run's accountable human — and, honoring the
