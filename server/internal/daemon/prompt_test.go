@@ -106,6 +106,73 @@ func TestBuildQuickCreatePromptSeparatesInstructionFromCapturedContext(t *testin
 	}
 }
 
+// A multi-paragraph user input with screenshots must stay inside the block
+// quote for every line. Quoting only the first line let the remaining
+// paragraphs and image Markdown escape into the prompt's own structure, where
+// quick-create assistants read them as instructions rather than user content
+// and dropped the lower part of a long request.
+func TestBuildQuickCreatePromptQuotesEveryLine(t *testing.T) {
+	prompt := "First paragraph.\n\nSecond paragraph with detail.\n![image.png](https://example.test/a/download)\n![image.png](https://example.test/b/download)"
+	out := buildQuickCreatePrompt(Task{QuickCreatePrompt: prompt})
+
+	header := "User input:\n"
+	start := strings.Index(out, header)
+	if start < 0 {
+		t.Fatalf("quick-create prompt missing %q\n%s", header, out)
+	}
+	block := out[start+len(header):]
+	end := strings.Index(block, "\n\nField rules:")
+	if end < 0 {
+		t.Fatalf("quick-create prompt missing Field rules after quoted input\n%s", out)
+	}
+	quoted := block[:end]
+	for _, line := range strings.Split(prompt, "\n") {
+		want := "> " + line
+		found := false
+		for _, got := range strings.Split(quoted, "\n") {
+			if got == want || (line == "" && strings.TrimSpace(got) == ">") {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("quoted user input missing line %q\n--- quoted ---\n%s", want, quoted)
+		}
+	}
+	if strings.Contains(out, "\n\nSecond paragraph") || strings.Contains(out, "\n![image.png]") {
+		t.Errorf("unquoted user content leaked outside the quote\n%s", out)
+	}
+}
+
+func TestBuildQuickCreatePromptQuotesEveryLineOfSourceContextInstruction(t *testing.T) {
+	prompt := "Follow up on the earlier task.\n\nKeep this second paragraph."
+	out := buildQuickCreatePrompt(Task{
+		QuickCreatePrompt:        prompt,
+		QuickCreateSourceContext: []byte(`{"text":"history"}`),
+	})
+	for _, want := range []string{
+		"> Follow up on the earlier task.\n> \n> Keep this second paragraph.\n",
+		"Captured source context (read-only historical background):",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("source-context quick-create prompt missing %q\n%s", want, out)
+		}
+	}
+}
+
+func TestBuildCommentPromptQuotesEveryLineOfTriggerComment(t *testing.T) {
+	comment := "Line one.\n\nLine two.\n![image.png](https://example.test/a/download)"
+	out := buildCommentPrompt(Task{
+		IssueID:               "issue-1",
+		TriggerCommentID:      "comment-1",
+		TriggerCommentContent: comment,
+	}, "claude")
+	want := "> Line one.\n> \n> Line two.\n> ![image.png](https://example.test/a/download)\n"
+	if !strings.Contains(out, want) {
+		t.Errorf("trigger comment is not quoted line by line; want %q\n%s", want, out)
+	}
+}
+
 func TestBuildQuickCreatePromptLargestAcceptedSourceContextFitsBudget(t *testing.T) {
 	const emptyObject = `{"text":""}`
 	snapshot := []byte(`{"text":"` + strings.Repeat("x", service.SourceContextMaxAgentSnapshotBytes-len(emptyObject)) + `"}`)
