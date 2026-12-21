@@ -43,6 +43,32 @@
 | `PIPELINE_CONSOLE_SKIP_AUTH=1` | 本地调试跳过会话校验（同时放开写权限） |
 | `PIPELINE_CONSOLE_READONLY=1` | 配合 `SKIP_AUTH=1`，强制配置页与服务端写接口只读 |
 
+## 远程部署与状态分支刷新
+
+远程 `docker-compose.selfhost.yml` 把部署目录内的 `./.pipeline-state` 挂到 frontend 容器的 `/pipeline-state`，并通过 `PIPELINE_CONSOLE_REPO_PATH=/pipeline-state`、`PIPELINE_CONSOLE_STATE_BRANCH=pipeline/state` 指向该仓库；`Dockerfile.web` 的 runner 镜像已安装 `git` 以支持 `git show` / `git commit-tree` / `git update-ref`。
+
+首次部署或更新状态分支（在拥有最新 `pipeline/state` 分支的仓库执行）：
+
+```bash
+# 1) 远程准备状态分支仓库（仅首次，裸仓库，由容器内 nextjs 用户写入）
+ssh dev-server 'git init --bare /data/ps_harness/ps-harness-platform/.pipeline-state'
+
+# 2) 推送当前本地状态分支（快进；远程已有决策提交时先 fetch 合入再推送）
+git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state \
+  pipeline/state:refs/heads/pipeline/state
+
+# 3) 修正挂载目录属主为容器运行用户（uid/gid 1001）
+ssh dev-server 'chown -R 1001:1001 /data/ps_harness/ps-harness-platform/.pipeline-state'
+```
+
+`rsync --delete` 同步部署目录时必须排除 `.pipeline-state`（否则会清空状态仓库）；`/.pipeline-state/` 已加入 `.dockerignore`，不会进入前端构建上下文。
+
+写回边界：
+
+- 工作流定义写回 `pipeline/state` 分支的 `pipeline/workflow.yaml`（`git commit-tree` + `update-ref`），待我确认写回 `decisions/<id>.json` 与 Issue 评论/状态；两者都要求 `/pipeline-state` 对容器内 uid 1001 可写，且写入成功后新的 commit 立即生效（不依赖工作树检出）。
+- 设置页读写 `/pipeline-state/.pipeline/config.yaml`（宿主机 `./.pipeline-state/.pipeline/config.yaml`），与状态分支 refs 相互独立；该文件位于挂载目录内，容器重建后仍保留。
+- 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state` 后，用上面的 `git push` 命令刷新远程即可；若远程产生过人工决策提交，先 `git fetch` 远程状态分支并合并/变基后再推送，避免强推覆盖决策记录。
+
 ## 验证命令
 
 ```bash

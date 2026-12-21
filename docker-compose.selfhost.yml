@@ -313,6 +313,11 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-}
       NEXT_PUBLIC_WS_URL: ${NEXT_PUBLIC_WS_URL:-}
       GOOGLE_ANALYTICS_ID: ${GOOGLE_ANALYTICS_ID:-}
+      PIPELINE_CONSOLE_REPO_PATH: ${PIPELINE_CONSOLE_REPO_PATH:-/pipeline-state}
+      PIPELINE_CONSOLE_STATE_BRANCH: ${PIPELINE_CONSOLE_STATE_BRANCH:-pipeline/state}
+    volumes:
+      # Pipeline console state repo (pipeline/state branch), provisioned on the host.
+      - ./.pipeline-state:/pipeline-state
     restart: unless-stopped
 
 volumes:
