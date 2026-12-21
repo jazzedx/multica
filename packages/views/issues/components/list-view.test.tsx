@@ -215,6 +215,7 @@ function renderListView(
   statuses: IssueStatusEntry[] = [],
   scrollAdapter: ScrollRestorationAdapter = { get: () => undefined },
   onCreateIssue?: (defaults: IssueCreateDefaults) => void,
+  pagination: IssueStatusPagination = PAGINATION,
 ) {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -228,7 +229,7 @@ function renderListView(
             <ListView
               issues={issues}
               visibleStatuses={visibleStatuses}
-              statusPagination={PAGINATION}
+              statusPagination={pagination}
               onMoveIssue={onMoveIssue}
               onCreateIssue={onCreateIssue}
             />
@@ -367,6 +368,57 @@ describe("ListView status header collapse", () => {
     const scroller = container.querySelector<HTMLElement>('[data-tab-scroll-root="list"]');
     expect(scroller).toHaveClass("overflow-y-auto", "scrollbar-gutter-panel");
     expect(scroller).not.toHaveClass("overflow-x-hidden");
+  });
+
+  it("renders per-section row skeletons instead of an empty state while an expanded non-empty branch is loading (MUL-11745)", () => {
+    const loadingPagination = {
+      ...PAGINATION,
+      done: { ...emptyPage, total: 6, isLoading: true, isFetching: true },
+    } as unknown as IssueStatusPagination;
+
+    const { container } = renderListView(
+      [],
+      ["done"],
+      vi.fn(),
+      [],
+      { get: () => undefined },
+      undefined,
+      loadingPagination,
+    );
+
+    const loading = container.querySelector('[data-slot="issue-group-loading"]');
+    expect(loading).not.toBeNull();
+    expect(loading?.children).toHaveLength(6);
+    expect(screen.queryByText(enIssues.list.empty_status)).not.toBeInTheDocument();
+  });
+
+  it("caps per-section loading skeletons for very large status groups", () => {
+    const loadingPagination = {
+      ...PAGINATION,
+      done: { ...emptyPage, total: 120, isLoading: true, isFetching: true },
+    } as unknown as IssueStatusPagination;
+
+    const { container } = renderListView(
+      [],
+      ["done"],
+      vi.fn(),
+      [],
+      { get: () => undefined },
+      undefined,
+      loadingPagination,
+    );
+
+    const loading = container.querySelector('[data-slot="issue-group-loading"]');
+    expect(loading).not.toBeNull();
+    expect(loading?.children).toHaveLength(10);
+  });
+
+  it("renders small groups directly without Virtuoso to avoid first-frame paddingBottom overshoot", () => {
+    renderListView(ISSUES, ["todo"]);
+
+    expect(screen.queryByTestId("virtuoso-mock")).not.toBeInTheDocument();
+    expect(screen.getByText("First todo issue")).toBeInTheDocument();
+    expect(screen.getByText("Second todo issue")).toBeInTheDocument();
   });
 });
 
