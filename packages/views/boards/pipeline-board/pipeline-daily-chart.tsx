@@ -178,7 +178,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
             {/* Nodes are round HTML dots: a circle inside the stretched SVG
                 would be drawn as a wide ellipse. */}
             <div
-              className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[96px]"
+              className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]"
               aria-hidden
             >
               {commitLine.map((point, index) =>
@@ -217,7 +217,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
                           title={t(($) => $.pipeline.daily_tip_commits, { count: bucket.commits })}
                           className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
                         >
-                          <span className="relative z-[2] mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">
+                          <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">
                             {bucket.commits}
                           </span>
                           <div
@@ -233,7 +233,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
                           title={t(($) => $.pipeline.daily_tip_merges, { count: bucket.merges })}
                           className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
                         >
-                          <span className="relative z-[2] mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-pr-merged">
+                          <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-[10px] leading-none tabular-nums text-pr-merged">
                             {bucket.merges}
                           </span>
                           <div
