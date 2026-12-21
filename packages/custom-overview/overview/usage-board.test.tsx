@@ -101,7 +101,10 @@ describe("usage board task level", () => {
     expect(await screen.findByText("ACME-21")).toBeTruthy();
     const link = await screen.findByRole("link", { name: /Open task/ });
     expect(link.getAttribute("href")).toBe("/acme/issues/ACME-21");
-    expect(apiMock.getIssue).toHaveBeenCalledWith(ISSUE_ON_PAGE_TWO);
+    // The issue read is pinned to the workspace it was asked from.
+    expect(apiMock.getIssue).toHaveBeenCalledWith(ISSUE_ON_PAGE_TWO, {
+      workspace: { workspaceId: "ws-1" },
+    });
     expect(screen.queryByText(ISSUE_ON_PAGE_TWO.slice(0, 8))).toBeNull();
   });
 
