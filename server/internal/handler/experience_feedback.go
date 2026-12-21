@@ -537,13 +537,8 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 	ids := db.ListFeedbackActorNamesParams{WorkspaceID: wsID}
 	for _, row := range rows {
 		ids.UserIds = append(ids.UserIds, row.ReporterUserID)
-		if row.HandlerID.Valid {
-			switch row.HandlerType.String {
-			case "member":
-				ids.UserIds = append(ids.UserIds, row.HandlerID)
-			case "agent":
-				ids.AgentIds = append(ids.AgentIds, row.HandlerID)
-			}
+		if row.HandlerID.Valid && row.HandlerType.String == "member" {
+			ids.UserIds = append(ids.UserIds, row.HandlerID)
 		}
 	}
 	type actorKey struct {
@@ -625,7 +620,7 @@ func experienceFeedbackItem(
 		}
 	}
 	_, primaryVisible := links[row.LinkedIssueID]
-	if row.HandlerType.Valid && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
+	if row.HandlerType.String == "member" && row.HandlerID.Valid && (!row.LinkedIssueID.Valid || primaryVisible) {
 		item.Handler = &ExperienceFeedbackHandlerView{
 			Type: row.HandlerType.String,
 			ID:   uuidToString(row.HandlerID),

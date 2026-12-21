@@ -71,6 +71,9 @@ interface AssigneePickerProps {
    * dialog turns this off and records only the assignee it submits.
    */
   recordPicks?: boolean;
+  /** Offer only workspace members (e.g. the feedback handler is always a
+   *  person, never an agent or squad). */
+  membersOnly?: boolean;
 }
 
 /**
@@ -118,13 +121,14 @@ function AssigneePickerImpl({
   align,
   side,
   recordPicks = true,
+  membersOnly = false,
 }: AssigneePickerProps) {
   const { t } = useT("issues");
   const [internalOpen, setInternalOpen] = useState(false);
   const open = controlledOpen ?? internalOpen;
   const setOpen = controlledOnOpenChange ?? setInternalOpen;
   const [filter, setFilter] = useState("");
-  const choices = useAssigneeChoices(filter);
+  const choices = useAssigneeChoices(filter, membersOnly);
   const { getActorName } = useActorName();
 
   const triggerLabel =
@@ -229,7 +233,7 @@ export function useRecordAssigneePick() {
   };
 }
 
-function useAssigneeChoices(filter: string) {
+function useAssigneeChoices(filter: string, membersOnly = false) {
   const user = useAuthStore((s) => s.user);
   const wsId = useWorkspaceId();
   const { data: members = [] } = useQuery(memberListOptions(wsId));
@@ -254,16 +258,18 @@ function useAssigneeChoices(filter: string) {
   // checks the leader's invoke permission). Anything else would be a row
   // that can't be clicked, or a pick the server rejects.
   const role = toMemberRole(memberRole);
-  const assignableAgents = agents.filter(
-    (a) =>
-      !a.archived_at &&
-      isAgentRuntimeBound(a) &&
-      canAssignAgentToIssue(a, { userId: user?.id ?? null, role }).allowed,
-  );
+  const assignableAgents = membersOnly
+    ? []
+    : agents.filter(
+        (a) =>
+          !a.archived_at &&
+          isAgentRuntimeBound(a) &&
+          canAssignAgentToIssue(a, { userId: user?.id ?? null, role }).allowed,
+      );
   const assignableAgentIds = new Set(assignableAgents.map((a) => a.id));
-  const assignableSquads = squads.filter(
-    (s) => !s.archived_at && assignableAgentIds.has(s.leader_id),
-  );
+  const assignableSquads = membersOnly
+    ? []
+    : squads.filter((s) => !s.archived_at && assignableAgentIds.has(s.leader_id));
 
   const query = filter.trim().toLowerCase();
   const filteredMembers = humanMembers(members)
