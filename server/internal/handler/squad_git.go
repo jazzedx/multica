@@ -84,9 +84,16 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			bound.User, bound.Issue, bound.Squad = uuidToString(user), uuidToString(issue), uuidToString(squad)
 			return h.acceptRelayIssueRun(ctx, bound)
 		}
-		if task.OriginatorSource.String == "direct_human" && task.InitiatorUserID == user && !task.DelegatedFromTaskID.Valid {
+		if task.OriginatorSource.String == "direct_human" && !task.DelegatedFromTaskID.Valid {
 			assigned := task.IsLeaderTask && task.TriggerEvidenceKind.String == "issue_assignment" && !task.TriggerCommentID.Valid && task.TriggerEvidenceRefID == issue
-			if !assigned && !(comment.AuthorType == "member" && comment.AuthorID == user && !comment.SourceTaskID.Valid) {
+			if assigned {
+				// A direct issue assignment is authoritative even when the
+				// dispatcher did not populate initiator_user_id. If it is
+				// populated, it must still identify the same member.
+				if task.InitiatorUserID.Valid && task.InitiatorUserID != user {
+					return poissonRun{}, false
+				}
+			} else if task.InitiatorUserID != user || !(comment.AuthorType == "member" && comment.AuthorID == user && !comment.SourceTaskID.Valid) {
 				return poissonRun{}, false
 			}
 			bound.User, bound.Issue, bound.Squad = uuidToString(user), uuidToString(issue), uuidToString(squad)

@@ -88,6 +88,8 @@ func TestSquadGitRequiresLiveMemberEvidence(t *testing.T) {
 	}
 	dbfx.Exec(t, "UPDATE agent_task_queue SET trigger_comment_id=NULL,trigger_evidence_ref_id=issue_id,trigger_evidence_kind='issue_assignment' WHERE id=$1", id)
 	check(id, true)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET initiator_user_id=NULL WHERE id=$1", id)
+	check(id, true)
 	dbfx.Exec(t, "UPDATE issue SET assignee_id=NULL,assignee_type=NULL WHERE id=$1", issue)
 	check(id, false)
 	check(delegated, false)
