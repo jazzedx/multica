@@ -19,6 +19,16 @@ SELECT *
 FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2;
 
+-- name: ListExperienceFeedbackByLegacyAttachment :many
+SELECT *
+FROM experience_feedback
+WHERE workspace_id = $1
+  AND source_workspace_id = $2
+  AND reporter_user_id = $3
+  AND body LIKE '%' || sqlc.arg(attachment_path) || '%'
+ORDER BY created_at DESC
+LIMIT 2;
+
 -- name: GetExperienceFeedbackByTypeNumber :one
 SELECT *
 FROM experience_feedback

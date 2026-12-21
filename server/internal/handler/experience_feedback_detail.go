@@ -281,6 +281,29 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
 		return ExperienceFeedbackDetailResponse{}, false
 	}
+	// Older feedback could persist an attachment URL in the body before the
+	// attachment row gained feedback_id. Recover only those exact source files
+	// so the legacy image remains visible without exposing unrelated uploads.
+	knownAttachments := make(map[pgtype.UUID]struct{}, len(attachments))
+	for _, a := range attachments {
+		knownAttachments[a.ID] = struct{}{}
+	}
+	for _, raw := range feedbackAttachmentURLPattern.FindAllString(row.Body, -1) {
+		id, ok := util.AttachmentIDFromDownloadURL(raw)
+		if !ok {
+			continue
+		}
+		attachmentID := parseUUID(id)
+		if _, known := knownAttachments[attachmentID]; known {
+			continue
+		}
+		a, err := h.Queries.GetAttachmentByIDOnly(r.Context(), attachmentID)
+		if err != nil || !feedbackAttachmentBelongsToRow(row, a) {
+			continue
+		}
+		knownAttachments[a.ID] = struct{}{}
+		attachments = append(attachments, a)
+	}
 	// Files stay in the workspace that accepted the upload. Viewing the
 	// feedback in the hub does not grant access to another workspace's files.
 	visible := map[pgtype.UUID]bool{acc.requestWS: true}

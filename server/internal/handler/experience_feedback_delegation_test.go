@@ -13,6 +13,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/middleware"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -616,6 +617,51 @@ func TestExperienceFeedbackFollowUpUploadFromSource(t *testing.T) {
 	remove(testUserID, http.StatusNoContent)
 	if got := detail(testWorkspaceID, testUserID); len(got) != 0 {
 		t.Fatalf("still attached: %+v", got)
+	}
+}
+
+func TestExperienceFeedbackLegacyBodyAttachmentVisibleFromHub(t *testing.T) {
+	hub := setupExperienceFeedbackHub(t)
+	reviewer := seedMemberInWorkspace(t, hub, "member")
+	attachmentID := uuid.NewString()
+	body := "![image.png](https://vertex-harness.poissonsoft.com" + util.AttachmentDownloadPath(attachmentID) + ")"
+	created := createHubFeedbackFrom(t, testWorkspaceID, testUserID, "Legacy feedback image")
+	if _, err := testPool.Exec(t.Context(), `UPDATE experience_feedback SET body = $1 WHERE id = $2`, body, created.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, err := testHandler.Queries.CreateAttachment(t.Context(), db.CreateAttachmentParams{
+		ID: parseUUID(attachmentID), WorkspaceID: parseUUID(testWorkspaceID), UploaderType: "member", UploaderID: parseUUID(testUserID),
+		Filename: "image.png", Url: util.AttachmentDownloadPath(attachmentID), ContentType: "image/png", SizeBytes: 12,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = testPool.Exec(context.Background(), "DELETE FROM attachment WHERE id=$1", attachmentID) })
+
+	req := withURLParams(asUser(newRequest(http.MethodGet, "/api/workspaces/"+hub+"/experience-feedback/"+created.DisplayID, nil), reviewer), "id", hub, "ref", created.DisplayID)
+	var detail ExperienceFeedbackDetailResponse
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, req).Want(http.StatusOK).JSON(&detail)
+	if len(detail.Attachments) != 1 || detail.Attachments[0].ID != attachmentID || detail.Attachments[0].URL == "" {
+		t.Fatalf("legacy hub attachment = %+v, want one visible attachment", detail.Attachments)
+	}
+
+	store := &mockStorage{}
+	origStorage, origCfg, origSigner := testHandler.Storage, testHandler.cfg, testHandler.CFSigner
+	testHandler.Storage = store
+	testHandler.cfg.AttachmentDownloadMode = "proxy"
+	testHandler.CFSigner = nil
+	t.Cleanup(func() {
+		testHandler.Storage = origStorage
+		testHandler.cfg = origCfg
+		testHandler.CFSigner = origSigner
+	})
+	store.put(util.AttachmentDownloadPath(attachmentID), []byte("legacy feedback image"))
+	downloadReq := httptest.NewRequest(http.MethodGet, util.AttachmentDownloadPath(attachmentID), nil)
+	downloadReq.Header.Set("X-User-ID", reviewer)
+	downloadResp := httptest.NewRecorder()
+	newDownloadRouter().ServeHTTP(downloadResp, downloadReq)
+	if downloadResp.Code != http.StatusOK || downloadResp.Body.String() != "legacy feedback image" {
+		t.Fatalf("legacy hub attachment download = %d %q, want 200 and image", downloadResp.Code, downloadResp.Body.String())
 	}
 }
 

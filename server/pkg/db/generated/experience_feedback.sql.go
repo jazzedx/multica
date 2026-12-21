@@ -789,6 +789,68 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 	return items, nil
 }
 
+const listExperienceFeedbackByLegacyAttachment = `-- name: ListExperienceFeedbackByLegacyAttachment :many
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+FROM experience_feedback
+WHERE workspace_id = $1
+  AND source_workspace_id = $2
+  AND reporter_user_id = $3
+  AND body LIKE '%' || $4 || '%'
+ORDER BY created_at DESC
+LIMIT 2
+`
+
+type ListExperienceFeedbackByLegacyAttachmentParams struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	SourceWorkspaceID pgtype.UUID `json:"source_workspace_id"`
+	ReporterUserID    pgtype.UUID `json:"reporter_user_id"`
+	AttachmentPath    pgtype.Text `json:"attachment_path"`
+}
+
+func (q *Queries) ListExperienceFeedbackByLegacyAttachment(ctx context.Context, arg ListExperienceFeedbackByLegacyAttachmentParams) ([]ExperienceFeedback, error) {
+	rows, err := q.db.Query(ctx, listExperienceFeedbackByLegacyAttachment,
+		arg.WorkspaceID,
+		arg.SourceWorkspaceID,
+		arg.ReporterUserID,
+		arg.AttachmentPath,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ExperienceFeedback{}
+	for rows.Next() {
+		var i ExperienceFeedback
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.TypeKey,
+			&i.Number,
+			&i.Title,
+			&i.Body,
+			&i.SceneKey,
+			&i.Status,
+			&i.ReporterUserID,
+			&i.HandlerType,
+			&i.HandlerID,
+			&i.LinkedIssueID,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.SubmittedByType,
+			&i.SubmittedByID,
+			&i.AdditionalIssueIds,
+			&i.SourceWorkspaceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listExperienceFeedbackComments = `-- name: ListExperienceFeedbackComments :many
 SELECT id, workspace_id, feedback_id, parent_id, author_type, author_id, content, created_at, updated_at
 FROM experience_feedback_comment

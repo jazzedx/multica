@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
+	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -28,6 +30,8 @@ const defaultExperienceFeedbackHubSlug = "vertex-ai"
 // workspace that is created, renamed or deleted while the server runs takes
 // effect within this window instead of waiting for a restart.
 const feedbackHubCacheTTL = 30 * time.Second
+
+var feedbackAttachmentURLPattern = regexp.MustCompile(`(?i)(?:https?://[^)\s]+)?/api/attachments/[0-9a-f-]{36}/download(?:[?#][^)\s]*)?`)
 
 // feedbackHubCache remembers which workspace the configured hub slug resolved
 // to, so a request does not look the hub up again. The answer expires after
@@ -180,7 +184,7 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 // apply to machine or workspace-bound credentials.
 func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attachment, userID string) bool {
 	if !featureflags.ExperienceFeedbackV1Enabled(r.Context(), h.FeatureFlags) ||
-		!att.FeedbackID.Valid || userID == "" || isMachineCredentialActor(r) ||
+		userID == "" || isMachineCredentialActor(r) ||
 		patBoundToOtherWorkspace(r, uuidToString(att.WorkspaceID)) {
 		return false
 	}
@@ -191,20 +195,72 @@ func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attac
 	if err != nil || !ok {
 		return false
 	}
-	row, err := h.Queries.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
-		WorkspaceID: hub.ID,
-		ID:          att.FeedbackID,
-	})
-	if err != nil {
-		return false
+	rows := make([]db.ExperienceFeedback, 0, 1)
+	if att.FeedbackID.Valid {
+		row, err := h.Queries.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
+			WorkspaceID: hub.ID,
+			ID:          att.FeedbackID,
+		})
+		if err != nil {
+			return false
+		}
+		rows = append(rows, row)
+	} else if att.UploaderType == "member" && att.UploaderID.Valid {
+		legacyRows, err := h.Queries.ListExperienceFeedbackByLegacyAttachment(r.Context(), db.ListExperienceFeedbackByLegacyAttachmentParams{
+			WorkspaceID:       hub.ID,
+			SourceWorkspaceID: att.WorkspaceID,
+			ReporterUserID:    att.UploaderID,
+			AttachmentPath:    pgtype.Text{String: util.AttachmentDownloadPath(uuidToString(att.ID)), Valid: true},
+		})
+		if err != nil {
+			return false
+		}
+		rows = append(rows, legacyRows...)
 	}
 	acc, err := h.experienceFeedbackAccessFor(r, att.WorkspaceID, userID)
-	return err == nil && acc.hubEnabled && acc.isHubMember && acc.canSee(row)
+	if err != nil || !acc.hubEnabled || !acc.isHubMember {
+		return false
+	}
+	for _, row := range rows {
+		if feedbackAttachmentBelongsToRow(row, att) && acc.canSee(row) {
+			return true
+		}
+	}
+	return false
 }
 
 func feedbackAttachmentVisibleFromHubAccess(acc experienceFeedbackAccess, row db.ExperienceFeedback, att db.Attachment) bool {
-	return acc.hubEnabled && acc.isHubMember && acc.canSee(row) &&
-		att.FeedbackID.Valid && att.FeedbackID == row.ID
+	return acc.hubEnabled && acc.isHubMember && acc.canSee(row) && feedbackAttachmentBelongsToRow(row, att)
+}
+
+// feedbackAttachmentBelongsToRow accepts current bindings and a narrow legacy
+// shape from before feedback_id was populated. Legacy rows are accepted only
+// when the body names the exact stable attachment URL, the file lives in the
+// source workspace, and the reporter uploaded it. This does not turn every
+// unbound upload into a feedback attachment.
+func feedbackAttachmentBelongsToRow(row db.ExperienceFeedback, att db.Attachment) bool {
+	if att.FeedbackID.Valid {
+		return att.FeedbackID == row.ID
+	}
+	if !row.SourceWorkspaceID.Valid || att.WorkspaceID != row.SourceWorkspaceID ||
+		att.UploaderType != "member" || !att.UploaderID.Valid ||
+		att.UploaderID != row.ReporterUserID {
+		return false
+	}
+	return feedbackBodyReferencesAttachment(row.Body, att.ID)
+}
+
+func feedbackBodyReferencesAttachment(body string, attachmentID pgtype.UUID) bool {
+	want := uuidToString(attachmentID)
+	if want == "" {
+		return false
+	}
+	for _, raw := range feedbackAttachmentURLPattern.FindAllString(body, -1) {
+		if got, ok := util.AttachmentIDFromDownloadURL(raw); ok && strings.EqualFold(got, want) {
+			return true
+		}
+	}
+	return false
 }
 
 // canManage reports whether the viewer may accept, assign, move, link or hand
