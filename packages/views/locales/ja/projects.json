@@ -19,7 +19,11 @@
     "no_archived": "アーカイブ済みのプロジェクトはありません",
     "search": "プロジェクトを検索",
     "group_none": "グループ化なし",
-    "board_column_empty": "プロジェクトなし"
+    "board_column_empty": "プロジェクトなし",
+    "scope_tabs_label": "プロジェクトの範囲",
+    "tab_active": "アクティブ",
+    "tab_archived": "アーカイブ済み",
+    "no_archived_hint": "アーカイブしたプロジェクトはここに表示され、いつでも復元できます。"
   },
   "table": {
     "name": "名前",
@@ -333,10 +337,10 @@
     "badge": "アーカイブ済み",
     "dialog_title": "「{{name}}」をアーカイブしますか？",
     "dialog_title_count_other": "{{count}} 件のプロジェクトをアーカイブしますか？",
-    "dialog_description": "アーカイブしたプロジェクトはプロジェクト一覧や選択肢に表示されず、新しいタスクも作成できなくなります。何も削除されません。",
+    "dialog_description": "アーカイブしたプロジェクトは既定のプロジェクト一覧や選択肢に表示されず、新しいタスクも作成できなくなります。何も削除されません。",
     "dialog_open_issues_other": "未完了のタスク {{count}} 件はそのまま残り、引き続き閲覧・編集できます。",
     "dialog_autopilots_other": "このプロジェクトにタスクを作成する有効な自動化 {{count}} 件が一時停止されます。",
-    "dialog_restore_hint": "「アーカイブ済みのプロジェクト」からいつでも復元できます。",
+    "dialog_restore_hint": "「プロジェクト → アーカイブ済み」からいつでも確認・復元できます。",
     "cancel": "キャンセル",
     "confirm": "アーカイブ",
     "toast_archived": "「{{name}}」をアーカイブしました",
@@ -345,7 +349,11 @@
     "undo": "元に戻す",
     "toast_restored": "「{{name}}」を復元しました",
     "toast_completed": "「{{name}}」を完了にしました",
-    "notice": "このプロジェクトはアーカイブ済みです。一覧や選択肢に表示されず、新しいタスクは作成できません。既存のタスクは閲覧・編集できます。",
-    "prop_label": "アーカイブ"
+    "notice": "このプロジェクトはアーカイブ済みです。既定の一覧や選択肢に表示されず、新しいタスクは作成できません。既存のタスクは閲覧・編集できます。",
+    "prop_label": "アーカイブ",
+    "toast_archived_hint": "「プロジェクト → アーカイブ済み」で確認・復元できます。",
+    "toast_separator": " · ",
+    "toast_completed_hint": "アーカイブするまでプロジェクト一覧には残ります。",
+    "back_to_list": "プロジェクト一覧へ戻る"
   }
 }

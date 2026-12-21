@@ -2411,7 +2411,9 @@
       "row_actions": "{{name}} 작업",
       "empty_title": "아직 저장된 뷰가 없습니다",
       "empty_description": "태스크 목록에서 필터와 표시 방식을 맞춘 뒤 뷰로 저장하세요."
-    }
+    },
+    "my_work_scope_note": "나에게 할당되었거나 내가 소유한 에이전트에 할당된 태스크만 표시합니다.",
+    "view_all_issues": "전체 태스크 보기"
   },
   "app_calls": {
     "section_title": "앱",

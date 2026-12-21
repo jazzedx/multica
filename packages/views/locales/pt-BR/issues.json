@@ -2496,7 +2496,9 @@
       "row_actions": "Ações para {{name}}",
       "empty_title": "Nenhuma visualização salva ainda",
       "empty_description": "Configure filtros e opções de exibição em uma lista de tarefas e salve-os como uma visualização."
-    }
+    },
+    "my_work_scope_note": "Mostra apenas as tarefas atribuídas a você ou aos agentes que você possui.",
+    "view_all_issues": "Ver todas as tarefas"
   },
   "app_calls": {
     "section_title": "Apps",

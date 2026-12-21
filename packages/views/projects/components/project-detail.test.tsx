@@ -542,6 +542,15 @@ describe("ProjectDetail for a guest", () => {
     expect(screen.queryByRole("button", { name: "Restore project" })).not.toBeInTheDocument();
   });
 
+  it("offers a member the way back to the project list from an archived project", async () => {
+    mocks.role = "member";
+    qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), { ...PROJECT, archived_at: "2026-11-01T00:00:00Z" });
+    renderProjectDetail();
+    expect(await screen.findByRole("button", { name: "Restore" })).toBeInTheDocument();
+    const back = screen.getByRole("link", { name: "Back to projects" });
+    expect(back).toHaveAttribute("href", "/test-workspace/projects");
+  });
+
   it("does not offer deletion to a creator who is now a guest", () => {
     qc.setQueryData(projectKeys.detail("workspace-1", PROJECT.id), {
       ...PROJECT,

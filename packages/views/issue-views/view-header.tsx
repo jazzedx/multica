@@ -76,6 +76,7 @@ import {
 } from "@multica/core/issues/stores/filter-tree";
 import type { Project } from "@multica/core/types";
 import { PageHeader } from "../layout/page-header";
+import { AppLink } from "../navigation";
 import { RefreshablePageIcon } from "../layout/refreshable-page-icon";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { ProjectIcon } from "../projects/components/project-icon";
@@ -587,6 +588,20 @@ export function IssueViewHeader({
           onConfirm={actions.remove}
         />
       </PageHeader>
+      {activeBuiltin === "my_work" && (
+        <div
+          data-testid="my-work-scope-note"
+          className="mx-4 mt-2 flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-lg bg-muted/50 px-2 py-1.5 text-caption text-muted-foreground"
+        >
+          <span className="min-w-0 flex-1">{t(($) => $.views.my_work_scope_note)}</span>
+          <AppLink
+            href={paths.issues()}
+            className="shrink-0 font-medium text-brand hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            {t(($) => $.views.view_all_issues)}
+          </AppLink>
+        </div>
+      )}
       <AnimatePresence initial={false}>
         {needsSetup && (
           <motion.div

@@ -46,6 +46,16 @@ function Leaving({ archive }: { archive: boolean }) {
   return archive ? <Archiver leave={() => setHere(false)} /> : <Restorer leave={() => setHere(false)} />;
 }
 
+function RequestArchive() {
+  const { requestArchive, dialog } = useArchiveProjects();
+  return (
+    <>
+      <button onClick={() => requestArchive([{ ...project, archived_at: null }])}>Request archive</button>
+      {dialog}
+    </>
+  );
+}
+
 function renderFlow(archive = false) {
   const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
   client.setQueryData(projectKeys.list("ws"), { projects: [project], total: 1 });
@@ -53,6 +63,30 @@ function renderFlow(archive = false) {
   renderWithI18n(<QueryClientProvider client={client}><Leaving archive={archive} /></QueryClientProvider>);
   return client;
 }
+
+describe("project archive confirmation", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("confirms even a project with no open issues and says where to find it", async () => {
+    vi.mocked(api.archiveProject).mockResolvedValue({ ...project, archived_at: null, paused_autopilot_ids: [] });
+    const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } });
+    client.setQueryData(projectKeys.list("ws"), { projects: [project], total: 1 });
+    renderWithI18n(<QueryClientProvider client={client}><RequestArchive /></QueryClientProvider>);
+
+    fireEvent.click(screen.getByText("Request archive"));
+    expect(api.archiveProject).not.toHaveBeenCalled();
+    expect(
+      await screen.findByText("You can find and restore it any time in Projects → Archived."),
+    ).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    await waitFor(() => expect(api.archiveProject).toHaveBeenCalledWith(project.id));
+    expect(toast.success).toHaveBeenCalledWith(
+      "Archived “Release”",
+      expect.objectContaining({ description: "Find or restore it in Projects → Archived." }),
+    );
+  });
+});
 
 describe("project restore feedback", () => {
   beforeEach(() => vi.clearAllMocks());

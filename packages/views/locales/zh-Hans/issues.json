@@ -2411,7 +2411,9 @@
       "row_actions": "{{name}} 的操作",
       "empty_title": "还没有保存的视图",
       "empty_description": "在任务列表里调好筛选和显示方式，然后另存为视图。"
-    }
+    },
+    "my_work_scope_note": "只显示分配给你，或分配给你拥有的智能体的任务。",
+    "view_all_issues": "查看全部任务"
   },
   "app_calls": {
     "section_title": "应用",

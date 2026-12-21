@@ -19,7 +19,11 @@
     "no_archived": "Nenhum projeto arquivado",
     "search": "Buscar projetos",
     "group_none": "Sem agrupamento",
-    "board_column_empty": "Nenhum projeto"
+    "board_column_empty": "Nenhum projeto",
+    "scope_tabs_label": "Escopo dos projetos",
+    "tab_active": "Ativos",
+    "tab_archived": "Arquivados",
+    "no_archived_hint": "Os projetos que você arquivar aparecem aqui e podem ser restaurados a qualquer momento."
   },
   "table": {
     "name": "Nome",
@@ -338,12 +342,12 @@
     "dialog_title": "Arquivar \"{{name}}\"?",
     "dialog_title_count_one": "Arquivar {{count}} projeto?",
     "dialog_title_count_other": "Arquivar {{count}} projetos?",
-    "dialog_description": "Projetos arquivados ficam ocultos nas listas e seletores de projetos e deixam de aceitar novas tarefas. Nada é excluído.",
+    "dialog_description": "Projetos arquivados ficam ocultos na lista de projetos padrão e nos seletores e deixam de aceitar novas tarefas. Nada é excluído.",
     "dialog_open_issues_one": "{{count}} tarefa aberta permanece como está, ainda visível e editável.",
     "dialog_open_issues_other": "{{count}} tarefas abertas permanecem como estão, ainda visíveis e editáveis.",
     "dialog_autopilots_one": "{{count}} automação ativa que cria tarefas neste projeto será pausada.",
     "dialog_autopilots_other": "{{count}} automações ativas que criam tarefas neste projeto serão pausadas.",
-    "dialog_restore_hint": "Você pode restaurá-lo a qualquer momento em Projetos arquivados.",
+    "dialog_restore_hint": "Você pode encontrá-lo e restaurá-lo a qualquer momento em Projetos → Arquivados.",
     "cancel": "Cancelar",
     "confirm": "Arquivar",
     "toast_archived": "\"{{name}}\" arquivado",
@@ -354,7 +358,11 @@
     "undo": "Desfazer",
     "toast_restored": "\"{{name}}\" restaurado",
     "toast_completed": "\"{{name}}\" foi concluído",
-    "notice": "Este projeto está arquivado. Ele fica oculto nas listas e seletores de projetos e não aceita novas tarefas; suas tarefas continuam visíveis e editáveis.",
-    "prop_label": "Arquivado"
+    "notice": "Este projeto está arquivado. Ele fica oculto na lista de projetos padrão e nos seletores e não aceita novas tarefas; suas tarefas continuam visíveis e editáveis.",
+    "prop_label": "Arquivado",
+    "toast_archived_hint": "Encontre-o ou restaure-o em Projetos → Arquivados.",
+    "toast_separator": " · ",
+    "toast_completed_hint": "Ele continua na lista de projetos até você arquivá-lo.",
+    "back_to_list": "Voltar aos projetos"
   }
 }

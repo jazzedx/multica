@@ -2496,7 +2496,9 @@
       "row_actions": "Actions pour {{name}}",
       "empty_title": "Aucune vue enregistrée pour l'instant",
       "empty_description": "Réglez les filtres et l'affichage d'une liste de tâches, puis enregistrez-les comme vue."
-    }
+    },
+    "my_work_scope_note": "Affiche uniquement les tâches qui vous sont assignées ou assignées aux agents que vous possédez.",
+    "view_all_issues": "Voir toutes les tâches"
   },
   "app_calls": {
     "section_title": "Apps",

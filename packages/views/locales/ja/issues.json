@@ -2411,7 +2411,9 @@
       "row_actions": "{{name}} の操作",
       "empty_title": "保存したビューはまだありません",
       "empty_description": "タスク一覧でフィルターと表示方法を調整し、ビューとして保存します。"
-    }
+    },
+    "my_work_scope_note": "自分に割り当てられたタスク、または自分が所有するエージェントに割り当てられたタスクのみを表示します。",
+    "view_all_issues": "すべてのタスクを表示"
   },
   "app_calls": {
     "section_title": "アプリ",

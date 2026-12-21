@@ -19,7 +19,11 @@
     "no_archived": "No archived projects",
     "search": "Search projects",
     "group_none": "No grouping",
-    "board_column_empty": "No projects"
+    "board_column_empty": "No projects",
+    "scope_tabs_label": "Project scope",
+    "tab_active": "Active",
+    "tab_archived": "Archived",
+    "no_archived_hint": "Projects you archive show up here and can be restored at any time."
   },
   "table": {
     "name": "Name",
@@ -338,12 +342,12 @@
     "dialog_title": "Archive “{{name}}”?",
     "dialog_title_count_one": "Archive {{count}} project?",
     "dialog_title_count_other": "Archive {{count}} projects?",
-    "dialog_description": "Archived projects are hidden from project lists and pickers and stop accepting new issues. Nothing is deleted.",
+    "dialog_description": "Archived projects are hidden from the default project list and pickers and stop accepting new issues. Nothing is deleted.",
     "dialog_open_issues_one": "{{count}} open issue stays as it is, still readable and editable.",
     "dialog_open_issues_other": "{{count}} open issues stay as they are, still readable and editable.",
     "dialog_autopilots_one": "{{count}} active autopilot that files issues into it will be paused.",
     "dialog_autopilots_other": "{{count}} active autopilots that file issues into it will be paused.",
-    "dialog_restore_hint": "You can restore it any time from Archived projects.",
+    "dialog_restore_hint": "You can find and restore it any time in Projects → Archived.",
     "cancel": "Cancel",
     "confirm": "Archive",
     "toast_archived": "Archived “{{name}}”",
@@ -354,7 +358,11 @@
     "undo": "Undo",
     "toast_restored": "Restored “{{name}}”",
     "toast_completed": "“{{name}}” is completed",
-    "notice": "This project is archived. It's hidden from project lists and pickers and accepts no new issues; its issues stay readable and editable.",
-    "prop_label": "Archived"
+    "notice": "This project is archived. It's hidden from the default project list and pickers and accepts no new issues; its issues stay readable and editable.",
+    "prop_label": "Archived",
+    "toast_archived_hint": "Find or restore it in Projects → Archived.",
+    "toast_separator": " · ",
+    "toast_completed_hint": "It stays in the project list until you archive it.",
+    "back_to_list": "Back to projects"
   }
 }

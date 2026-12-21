@@ -149,6 +149,20 @@ describe("IssueViewHeader copy link", () => {
   });
 });
 
+describe("IssueViewHeader My Work scope note", () => {
+  it("explains what My Work shows and links to all issues", () => {
+    active.view = { ...savedView({ query: { relationFilters: ["assigned", "my_agents"] } }), id: "my_work" } as IssueView;
+    renderHeader("workspace", "header-my-work", adapterFor("/acme/issues", "view=my_work"));
+
+    const note = screen.getByTestId("my-work-scope-note");
+    expect(note).toHaveTextContent("Shows only issues assigned to you or to agents you own.");
+    expect(within(note).getByRole("link", { name: "View all issues" })).toHaveAttribute(
+      "href",
+      "/acme/issues",
+    );
+  });
+});
+
 describe("IssueViewHeader new issue button", () => {
   it("offers a member the new-issue button", () => {
     renderHeader("my", "header-new-issue-member", adapterFor("/acme/my-issues"));
