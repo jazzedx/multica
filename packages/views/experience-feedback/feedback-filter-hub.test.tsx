@@ -240,4 +240,37 @@ describe("Feedback hub filter model", () => {
     expect(dialog.getByText("工作区")).toBeInTheDocument();
     expect(dialog.queryByText("来源")).toBeNull();
   });
+
+  it("lets the advanced filter select 全部 for the workspace", async () => {
+    const { last } = renderHub("source=ws-inteplm", {
+      sources: [
+        { workspace_id: "ws-inteplm", name: "IntePLM-v20产品", slug: "inteplm-v20", count: 5 },
+        { workspace_id: "ws-other", name: "Another", slug: "another", count: 2 },
+      ],
+    });
+    await waitFor(() => expect(last().source_workspace_id).toBe("ws-inteplm"));
+    fireEvent.click(screen.getByRole("button", { name: /高级筛选/ }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const workspaceSection = dialog.getByText("工作区").closest("section")!;
+    const allLabel = within(workspaceSection).getByText("全部").closest("label")!;
+    expect(allLabel.querySelector('[role="checkbox"]')).toHaveAttribute("data-unchecked");
+    fireEvent.click(allLabel);
+    expect(allLabel.querySelector('[role="checkbox"]')).not.toHaveAttribute("data-unchecked");
+    fireEvent.click(screen.getByRole("button", { name: "应用" }));
+    await waitFor(() => expect(last()).not.toHaveProperty("source_workspace_id"));
+  });
+
+  it("keeps 全部 checked in the advanced workspace filter when no workspace is picked", async () => {
+    renderHub("", {
+      sources: [{ workspace_id: "ws-inteplm", name: "IntePLM-v20产品", slug: "inteplm-v20", count: 5 }],
+    });
+    await screen.findByText("Total 40");
+    fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const workspaceSection = dialog.getByText("工作区").closest("section")!;
+    const allLabel = within(workspaceSection).getByText("全部").closest("label")!;
+    expect(allLabel.querySelector('[role="checkbox"]')).not.toHaveAttribute("data-unchecked");
+    fireEvent.click(allLabel);
+    expect(allLabel.querySelector('[role="checkbox"]')).not.toHaveAttribute("data-unchecked");
+  });
 });

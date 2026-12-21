@@ -347,10 +347,8 @@ export function FeedbackAdvancedFilterPopover({
               <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.source)}</span>
               <OptionList
                 options={sourceOptions}
-                selected={draft.sourceWorkspaceId ? [draft.sourceWorkspaceId] : []}
-                onToggle={(value) =>
-                  update("sourceWorkspaceId", draft.sourceWorkspaceId === value ? "" : value)
-                }
+                selected={[draft.sourceWorkspaceId ?? ""]}
+                onToggle={(value) => update("sourceWorkspaceId", value)}
               />
             </section>
           ) : null}

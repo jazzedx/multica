@@ -31,7 +31,7 @@
       "mine_submitted": "我提交的",
       "pending": "待我处理",
       "needs_verify": "待我验证",
-      "closed": "已结束",
+      "closed": "已闭环/未接纳",
       "pending_admin": "待受理"
     },
     "search_title": "搜索标题",
@@ -260,7 +260,7 @@
     "label": "反馈统计",
     "all": "全部",
     "accepted": "处理中",
-    "closed": "已结束",
+    "closed": "已闭环/未接纳",
     "pending_admin": "待受理",
     "needs_verify": "待我验证"
   },
