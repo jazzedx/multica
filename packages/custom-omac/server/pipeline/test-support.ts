@@ -10,6 +10,7 @@ import type {
   MulticaIssue,
   MulticaPort,
   WakeupOptions,
+  WakeupRecord,
 } from "./multica-cli.ts";
 import { MemoryStateStore } from "./state-branch.ts";
 import type { ExecResult } from "./runner.ts";
@@ -50,6 +51,7 @@ export class FakeMultica implements MulticaPort {
   readonly statusCalls: Array<{ id: string; status: string; options?: { noStart?: boolean } }> = [];
   readonly comments: Array<{ id: string; content: string; options?: CommentOptions }> = [];
   readonly wakeups: Array<{ id: string; options: WakeupOptions }> = [];
+  readonly wakeupRecords = new Map<string, WakeupRecord[]>();
   readonly createCalls: IssueCreateOptions[] = [];
   readonly updateCalls: Array<{ id: string; options: IssueUpdateOptions }> = [];
   versionResult: ExecResult = { stdout: "multica 1.0.0", stderr: "", exitCode: 0 };
@@ -129,7 +131,21 @@ export class FakeMultica implements MulticaPort {
   async issueWakeupCreate(issueId: string, options: WakeupOptions): Promise<unknown> {
     this.calls.push({ method: "issueWakeupCreate", args: [issueId, options] });
     this.wakeups.push({ id: issueId, options });
+    const records = this.wakeupRecords.get(issueId) ?? [];
+    records.push({
+      id: `wakeup-${this.wakeups.length}`,
+      event_types: [...(options.event ?? [])],
+      filter_actor_type: options.filterActorType ?? null,
+      filter_actor_id: options.filterActorId ?? null,
+      enabled: true,
+    });
+    this.wakeupRecords.set(issueId, records);
     return { id: `wakeup-${this.wakeups.length}` };
+  }
+
+  async issueWakeupList(issueId: string): Promise<WakeupRecord[]> {
+    this.calls.push({ method: "issueWakeupList", args: [issueId] });
+    return (this.wakeupRecords.get(issueId) ?? []).map((record) => structuredClone(record));
   }
 
   async issueCreate(options: IssueCreateOptions): Promise<MulticaIssue> {

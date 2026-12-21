@@ -78,6 +78,64 @@ describe("MulticaCli", () => {
     ]);
   });
 
+  it("reads the wrapped issue list shape and pages when has_more is set", async () => {
+    const pages = [
+      { issues: [{ id: "a", status: "todo" }], has_more: true, offset: 0 },
+      { issues: [{ id: "b", status: "todo" }], has_more: false, offset: 1 },
+    ];
+    let call = 0;
+    const { runner, invocations } = mockRunner(() => ok(pages[call++]));
+    const cli = new MulticaCli({ runner, workspaceId: "ws-1" });
+    const issues = await cli.issueList({ project: "proj-1" });
+    expect(issues.map((issue) => issue.id)).toEqual(["a", "b"]);
+    expect(invocations[0]?.args).toEqual([
+      "issue",
+      "list",
+      "--project",
+      "proj-1",
+      "--output",
+      "json",
+      "--workspace-id",
+      "ws-1",
+    ]);
+    expect(invocations[1]?.args).toEqual([
+      "issue",
+      "list",
+      "--project",
+      "proj-1",
+      "--offset",
+      "1",
+      "--output",
+      "json",
+      "--workspace-id",
+      "ws-1",
+    ]);
+  });
+
+  it("lists issue wakeups and passes the CLI timeout option to the runner", async () => {
+    const timeouts: Array<number | undefined> = [];
+    const runner: ProcessRunner = async (_bin, args, options) => {
+      timeouts.push(options?.timeoutMs);
+      if (args[1] === "wakeup") {
+        return ok([
+          {
+            id: "wakeup-1",
+            event_types: ["comment.created"],
+            filter_actor_type: "member",
+            filter_actor_id: "member-1",
+            enabled: true,
+          },
+        ]);
+      }
+      return ok([]);
+    };
+    const cli = new MulticaCli({ runner, timeoutMs: 1234 });
+    const wakeups = await cli.issueWakeupList("issue-1");
+    expect(wakeups).toHaveLength(1);
+    expect(wakeups[0]).toMatchObject({ filter_actor_type: "member", filter_actor_id: "member-1" });
+    expect(timeouts).toEqual([1234]);
+  });
+
   it("adds comments through stdin with parent and idempotency key", async () => {
     const { runner, invocations } = mockRunner(() => ok({ id: "comment-1" }));
     const cli = new MulticaCli({ runner });

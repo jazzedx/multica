@@ -46,6 +46,10 @@ node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts <com
 - `state-branch.ts`：用 git plumbing + 临时索引读写孤儿分支 `pipeline/state`，不切工作树、不动工作区文件；内容未变化不产生提交。
 - `multica-cli.ts`：只通过 `multica` CLI 子进程交互（issue get/children/list/create/update/comment add/status/assign/wakeup）。
 - `engine.ts`：`syncState` / `computeReadyNodes` / `gateNode` / `advanceState` / `resumeState` / `mergeNode` / `initPipeline` / `doctorPipeline`。
+- `driver.ts`：自动驱动一轮 tick（发现项目内新 Issue → start → sync/gate/advance → 幂等补建人工门禁 wakeup → 推送控制台状态），另见 `DRIVER.md`。
+- `state-sync.ts`：与控制台状态仓库 fetch/合并/非强推 push（冲突中止并保留远端）。
+- `lock.ts`：单实例互斥锁（独占锁文件 + PID 存活检查 + 过期回收）。
+- `deploy/`：dev-server systemd service/timer 与安装/卸载脚本；运维步骤见 `DRIVER.md`。
 - `workflow.ts`：状态 → 工位/负责人/agent/证据要求映射与人工评审评论模板，`init` 写入 `pipeline/workflow.yaml`。
 - `cli.ts`：命令行入口。
 
