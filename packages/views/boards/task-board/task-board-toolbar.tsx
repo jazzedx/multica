@@ -3,7 +3,7 @@
 import { ChevronDown } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import {
-  COLLABORATION_WINDOWS,
+  TASK_PERIOD_WINDOWS,
   type CollaborationWindow,
 } from "@multica/core/collaboration";
 import {
@@ -19,7 +19,7 @@ import { SegmentedToggle } from "../../common/segmented-toggle";
 import { useBoardsT } from "../i18n";
 import type { WorkflowScope } from "./task-board-scope";
 
-const WINDOW_KEYS = { 1: "hour", 24: "day", 168: "week" } as const satisfies Record<CollaborationWindow, string>;
+const WINDOW_KEYS = { 168: "week", 720: "month", 0: "all" } as const satisfies Record<(typeof TASK_PERIOD_WINDOWS)[number], string>;
 
 export function TaskBoardToolbar({
   workflows,
@@ -80,14 +80,13 @@ export function TaskBoardToolbar({
         <SegmentedToggle
           size="board"
           value={String(windowHours) as `${CollaborationWindow}`}
-          options={COLLABORATION_WINDOWS.map(
+          options={TASK_PERIOD_WINDOWS.map(
             (hours) => [String(hours) as `${CollaborationWindow}`, t(($) => $.window[WINDOW_KEYS[hours]])] as const,
           )}
           onChange={(value) => onWindowHoursChange(Number(value) as CollaborationWindow)}
           aria-label={t(($) => $.window.label)}
         />
       </div>
-      <p className="w-full text-caption text-muted-foreground">{t(($) => $.task.page_meta)}</p>
     </div>
   );
 }

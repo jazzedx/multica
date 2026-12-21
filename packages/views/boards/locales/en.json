@@ -149,16 +149,18 @@
     },
     "kpi": {
       "aria": "Overview",
-      "wip": "Active with agents",
-      "work_pct": "Work %",
-      "avg": "Avg elapsed",
-      "done7": "Done (snapshot)",
-      "stale": "No activity for 2+ days",
-      "wip_tip": "Open top-level tasks involving agents or squads in this workflow, excluding the backlog.",
-      "work_pct_tip": "Share of active collaboration time spent on agent work",
-      "avg_tip": "Average elapsed time on active collaboration tasks",
-      "done7_tip": "Tasks marked done in the current snapshot",
-      "stale_tip": "Active top-level tasks without activity for 48 hours"
+      "avg": "Avg delivery cycle",
+      "avg_median": "Median {{span}}",
+      "avg_tip": "Average time from intake to completion for completed tasks in the period",
+      "done": "Completed tasks",
+      "done_hint": "This period",
+      "done_tip": "Tasks marked done in the period",
+      "wip": "In progress",
+      "wip_hint": "Now",
+      "wip_tip": "Tasks not yet done in the period; the current stage counts up to now",
+      "stale": "Stalled",
+      "stale_hint": "No activity 2+ days",
+      "stale_tip": "In-progress tasks without activity for 48 hours"
     },
     "workflow": {
       "label": "Workflow",
@@ -186,8 +188,8 @@
       }
     },
     "stale": {
-      "title": "Stalled tasks",
-      "cap": "No activity for 2+ days; longest waits first",
+      "title": "Exceptions & attention",
+      "cap": "Stalled tasks · no activity for 2+ days; longest waits first",
       "empty": "No stalled tasks in this scope.",
       "pager_label": "Stalled task pages"
     },
@@ -220,8 +222,8 @@
         "requester": "Requester"
       },
       "duration_pager_label": "Duration analysis pages",
-      "trend_title": "Delivery trend",
-      "trend_cap": "Successful and failed runs for this workflow and time range",
+      "trend_title": "Run trend",
+      "trend_cap": "Daily runs in the selected period · completed / failed",
       "trend_day_tip": "{{completed}} completed · {{failed}} failed",
       "legend_completed": "Completed",
       "legend_failed": "Failed",
@@ -260,7 +262,54 @@
       "split_aria": "Agent {{agent}}, review {{human}}, runtime {{runtime}}, queue {{queue}}",
       "partial_group": "Squad and iteration grouping needs project and label fields from the stats API.",
       "unassigned_group": "Unassigned",
-      "group_footer": "{{count}} requirements · longest {{span}}"
+      "group_footer": "{{count}} requirements · longest {{span}}",
+      "stage_title": "Stage time",
+      "stage_cap": "Time spent in each stage across tasks in the period",
+      "stage_empty": "No tasks in this scope.",
+      "view_label": "View",
+      "views": {
+        "summary": "Summary",
+        "single": "Single task"
+      },
+      "summary_meta": "{{count}} tasks · {{total}} total",
+      "col_stage": "Stage",
+      "col_share": "Share",
+      "col_total": "Total time",
+      "col_avg": "Avg per task",
+      "col_tasks": "Tasks",
+      "col_drill": "Drill down",
+      "drill": "Task list",
+      "total": "Total",
+      "bottleneck": "Bottleneck",
+      "longest_badge": "Longest",
+      "matrix_title": "Stage × reason",
+      "matrix_cap": "Each stage's time split by reason; each cell is that reason's share of the stage",
+      "matrix_col_total": "Total time",
+      "single_cap": "Pick a task to see how long it spent in each stage",
+      "single_total": "Delivery cycle",
+      "single_longest": "Longest stage",
+      "single_longest_value": "{{stage}} {{span}} ({{pct}}%)",
+      "single_stages": "Stages visited",
+      "single_stages_value": "{{visited}} / {{total}}",
+      "single_done_at": "Completed at",
+      "prev_task": "Previous",
+      "next_task": "Next",
+      "task_pick_search": "Search identifier or title",
+      "col_entered": "Entered",
+      "col_left": "Left",
+      "col_duration": "Duration",
+      "col_vs_avg": "vs average",
+      "col_stage_status": "Status",
+      "stage_status": {
+        "done": "Done",
+        "active": "In progress",
+        "skipped": "Not visited"
+      },
+      "vs_avg_below": "Below average {{span}}",
+      "vs_avg_near": "Near average {{span}}",
+      "vs_avg_above": "Above average {{span}}",
+      "stage_in_progress_hint": "The current stage counts from entry to now and is marked in progress; later stages are not shown or estimated.",
+      "legend_total": "Total"
     },
     "review": {
       "title": "Review",
@@ -809,10 +858,12 @@
     }
   },
   "window": {
-    "label": "Collaboration window",
+    "label": "Stats period",
     "hour": "1 hour",
     "day": "24 hours",
-    "week": "7 days"
+    "week": "Last 7 days",
+    "month": "Last 30 days",
+    "all": "All time"
   },
   "as_of": "As of {{time}}",
   "summary": {

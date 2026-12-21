@@ -149,16 +149,18 @@
     },
     "kpi": {
       "aria": "概况",
-      "wip": "智能体协作中",
-      "work_pct": "工作占比",
-      "avg": "平均已用时长",
-      "done7": "已完成（快照内）",
-      "stale": "超过 2 天无活动",
-      "wip_tip": "当前工作流里有智能体或小队参与的未完成主任务，不含待规划任务。",
-      "work_pct_tip": "智能体工作时长占这些协作任务已用时长的比例",
-      "avg_tip": "当前协作任务的平均已用时长",
-      "done7_tip": "当前快照内状态为已完成的任务数",
-      "stale_tip": "协作中的主任务至少 48 小时没有活动"
+      "avg": "平均交付周期",
+      "avg_median": "中位 {{span}}",
+      "avg_tip": "统计周期内已完成任务从受理到完成的平均时长",
+      "done": "已完成任务",
+      "done_hint": "本周期",
+      "done_tip": "统计周期内状态为已完成的任务数",
+      "wip": "在制任务",
+      "wip_hint": "当前",
+      "wip_tip": "统计周期内尚未完成的任务数，当前工序按至今计时",
+      "stale": "停滞任务",
+      "stale_hint": "> 2 天无活动",
+      "stale_tip": "在制任务至少 48 小时没有活动"
     },
     "workflow": {
       "label": "工作流",
@@ -186,8 +188,8 @@
       }
     },
     "stale": {
-      "title": "停滞任务",
-      "cap": "超过 2 天无活动；按已等最久排序",
+      "title": "异常与关注",
+      "cap": "停滞任务清单 · 超过 2 天无活动；按已等最久排序",
       "empty": "当前统计范围内没有停滞任务。",
       "pager_label": "停滞任务分页"
     },
@@ -220,8 +222,8 @@
         "requester": "请求人"
       },
       "duration_pager_label": "需求时长分析分页",
-      "trend_title": "交付趋势",
-      "trend_cap": "当前工作流与所选时段内的成功和失败次数",
+      "trend_title": "运行趋势",
+      "trend_cap": "所选时段内每日运行次数 · 完成 / 失败",
       "trend_day_tip": "完成 {{completed}} · 失败 {{failed}}",
       "legend_completed": "完成",
       "legend_failed": "失败",
@@ -260,7 +262,54 @@
       "split_aria": "时长构成：智能体工作 {{agent}}，等人审核 {{human}}，等运行时 {{runtime}}，排队 {{queue}}",
       "partial_group": "承接组与迭代分组依赖项目、标签字段，接口就绪前暂无法准确汇总。",
       "unassigned_group": "未分组",
-      "group_footer": "共 {{count}} 个需求 · 最长 {{span}}"
+      "group_footer": "共 {{count}} 个需求 · 最长 {{span}}",
+      "stage_title": "工序耗时",
+      "stage_cap": "统计周期内任务在各工序的耗时分布",
+      "stage_empty": "当前统计范围内没有任务。",
+      "view_label": "视角",
+      "views": {
+        "summary": "汇总视角",
+        "single": "单个任务视角"
+      },
+      "summary_meta": "共 {{count}} 个任务 · 总耗时 {{total}}",
+      "col_stage": "工序",
+      "col_share": "耗时占比",
+      "col_total": "总耗时",
+      "col_avg": "平均每任务",
+      "col_tasks": "任务数",
+      "col_drill": "下钻",
+      "drill": "任务清单",
+      "total": "合计",
+      "bottleneck": "瓶颈",
+      "longest_badge": "最长",
+      "matrix_title": "工序 × 原因",
+      "matrix_cap": "每道工序的耗时按原因拆分 · 单元格内为该原因占本工序耗时的比例",
+      "matrix_col_total": "合计耗时",
+      "single_cap": "选一个任务，查看它在每道工序花了多久",
+      "single_total": "总交付周期",
+      "single_longest": "最长工序",
+      "single_longest_value": "{{stage}} {{span}}（{{pct}}%）",
+      "single_stages": "经过工序",
+      "single_stages_value": "{{visited}} / {{total}}",
+      "single_done_at": "完成时间",
+      "prev_task": "上一个",
+      "next_task": "下一个",
+      "task_pick_search": "搜索编号或标题",
+      "col_entered": "进入时间",
+      "col_left": "离开时间",
+      "col_duration": "耗时",
+      "col_vs_avg": "与平均对比",
+      "col_stage_status": "状态",
+      "stage_status": {
+        "done": "已完成",
+        "active": "进行中",
+        "skipped": "未经过"
+      },
+      "vs_avg_below": "低于平均 {{span}}",
+      "vs_avg_near": "接近平均 {{span}}",
+      "vs_avg_above": "高于平均 {{span}}",
+      "stage_in_progress_hint": "当前工序按「进入至今」计时并标注「进行中」；未到达的后续工序不显示、不预估。",
+      "legend_total": "合计"
     },
     "review": {
       "title": "审核",
@@ -809,10 +858,12 @@
     }
   },
   "window": {
-    "label": "协作快照窗口",
+    "label": "统计周期",
     "hour": "1 小时",
     "day": "24 小时",
-    "week": "7 天"
+    "week": "近 7 天",
+    "month": "近 30 天",
+    "all": "全部"
   },
   "as_of": "截至 {{time}}",
   "summary": {

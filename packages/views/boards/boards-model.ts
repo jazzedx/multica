@@ -98,7 +98,22 @@ export interface CollaborationIndex {
   standingFailures: Set<string>;
   /** Board stats duration bands from the server when present. */
   issueDurationsById: Map<string, IssueDurationSegments>;
+  /** Per-status durations from the server when present; empty on older servers. */
+  issueStagesById: Map<string, IssueStageEntry[]>;
 }
+
+export type IssueStageEntry = {
+  statusKey: string;
+  enteredAt: string;
+  leftAt: string | null;
+  durationMs: number;
+  agentMs: number;
+  humanMs: number;
+  runtimeMs: number;
+  queueMs: number;
+  visits: number;
+  inProgress: boolean;
+};
 
 export type IssueDurationSegments = {
   agentMs: number;
@@ -177,6 +192,25 @@ export function indexCollaboration(snapshot: Collaboration): CollaborationIndex 
     });
   }
 
+  const issueStagesById = new Map<string, IssueStageEntry[]>();
+  for (const [issueId, stages] of Object.entries(snapshot.issue_stages ?? {})) {
+    issueStagesById.set(
+      issueId,
+      stages.map((stage) => ({
+        statusKey: stage.status_key,
+        enteredAt: stage.entered_at,
+        leftAt: stage.left_at,
+        durationMs: stage.duration_ms,
+        agentMs: stage.agent_ms,
+        humanMs: stage.human_ms,
+        runtimeMs: stage.runtime_ms,
+        queueMs: stage.queue_ms,
+        visits: stage.visits,
+        inProgress: stage.in_progress,
+      })),
+    );
+  }
+
   return {
     snapshot,
     issueById,
@@ -187,6 +221,7 @@ export function indexCollaboration(snapshot: Collaboration): CollaborationIndex 
     outcomeByIssue,
     standingFailures,
     issueDurationsById,
+    issueStagesById,
   };
 }
 

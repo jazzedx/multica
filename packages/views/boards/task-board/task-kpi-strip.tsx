@@ -5,9 +5,9 @@ import { TruncatedTooltip } from "@multica/ui/components/common/truncated-toolti
 import { cn } from "@multica/ui/lib/utils";
 import type { CollaborationIndex, TaskRow } from "../boards-model";
 import { useBoardsT } from "../i18n";
-import { segmentsForRow } from "./task-stats-data";
 import { formatWaitSpan } from "./task-board-format";
 import { isOpenTask, isStaleTask } from "./task-flow-stats";
+import { median, taskDeliveryMs } from "./task-stage-data";
 
 export function TaskKpiStrip({
   index,
@@ -20,43 +20,49 @@ export function TaskKpiStrip({
 }) {
   const { t } = useBoardsT();
   const kpis = useMemo(() => {
-    const work = rows.filter(isOpenTask);
-    let agentMs = 0;
-    let totalMs = 0;
-    for (const row of work) {
-      const s = segmentsForRow(row, nowIso, index);
-      agentMs += s.agentMs;
-      totalMs += s.agentMs + s.humanMs + s.runtimeMs + s.queueMs;
-    }
-    let stale = 0;
-    for (const row of work) {
-      if (isStaleTask(row, nowIso)) stale += 1;
-    }
-    const done7 = rows.filter((r) => r.issue.status_category === "done").length;
-    const workPct = totalMs > 0 ? Math.round((agentMs / totalMs) * 100) : null;
-    const avgMs = work.length > 0 ? totalMs / work.length : null;
+    const doneRows = rows.filter((r) => r.issue.status_category === "done");
+    const delivered = doneRows
+      .map((row) => taskDeliveryMs(row, index, nowIso))
+      .filter((ms) => ms > 0);
+    const avgMs = delivered.length > 0 ? delivered.reduce((a, b) => a + b, 0) / delivered.length : null;
+    const medianMs = median(delivered);
+    const wip = rows.filter(isOpenTask).length;
+    const stale = rows.filter((row) => isStaleTask(row, nowIso)).length;
     return [
-      { key: "wip", value: String(work.length), warn: false, tip: t(($) => $.task.kpi.wip_tip) },
       {
-        key: "work_pct",
-        value: workPct == null ? "—" : `${workPct}%`,
-        warn: false,
-        tip: t(($) => $.task.kpi.work_pct_tip),
-      },
-      {
-        key: "avg",
+        key: "avg" as const,
         value: avgMs == null ? "—" : formatWaitSpan(avgMs),
+        hint: medianMs == null ? "" : t(($) => $.task.kpi.avg_median, { span: formatWaitSpan(medianMs) }),
         warn: false,
         tip: t(($) => $.task.kpi.avg_tip),
       },
-      { key: "done7", value: String(done7), warn: false, tip: t(($) => $.task.kpi.done7_tip) },
-      { key: "stale", value: String(stale), warn: stale > 0, tip: t(($) => $.task.kpi.stale_tip) },
-    ] as const;
+      {
+        key: "done" as const,
+        value: String(doneRows.length),
+        hint: t(($) => $.task.kpi.done_hint),
+        warn: false,
+        tip: t(($) => $.task.kpi.done_tip),
+      },
+      {
+        key: "wip" as const,
+        value: String(wip),
+        hint: t(($) => $.task.kpi.wip_hint),
+        warn: false,
+        tip: t(($) => $.task.kpi.wip_tip),
+      },
+      {
+        key: "stale" as const,
+        value: String(stale),
+        hint: t(($) => $.task.kpi.stale_hint),
+        warn: stale > 0,
+        tip: t(($) => $.task.kpi.stale_tip),
+      },
+    ];
   }, [index, nowIso, rows, t]);
 
   return (
     <div
-      className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border @md:grid-cols-3 @2xl:grid-cols-5"
+      className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border @md:grid-cols-4"
       role="list"
       aria-label={t(($) => $.task.kpi.aria)}
     >
@@ -64,13 +70,18 @@ export function TaskKpiStrip({
         <TruncatedTooltip key={k.key} content={k.tip}>
           <div role="listitem" className="flex min-w-0 flex-col gap-0.5 bg-card px-3 py-2.5" tabIndex={0}>
             <span className="text-caption text-muted-foreground">{t(($) => $.task.kpi[k.key])}</span>
-            <span
-              className={cn(
-                "text-title-sm font-semibold tabular-nums",
-                k.warn ? "text-warning" : "text-foreground",
-              )}
-            >
-              {k.value}
+            <span className="flex flex-wrap items-baseline gap-x-2">
+              <span
+                className={cn(
+                  "text-title-sm font-semibold tabular-nums",
+                  k.warn ? "text-warning" : "text-foreground",
+                )}
+              >
+                {k.value}
+              </span>
+              {k.hint ? (
+                <span className="text-caption tabular-nums text-muted-foreground">{k.hint}</span>
+              ) : null}
             </span>
           </div>
         </TruncatedTooltip>

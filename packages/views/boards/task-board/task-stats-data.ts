@@ -85,12 +85,15 @@ export function buildDeliveryTrendBuckets(
 ): DeliveryDayBucket[] {
   const until = Date.parse(index.snapshot.generated_at);
   const end = date(until);
-  const start = until - index.snapshot.window_hours * 3_600_000;
-  const first = date(start);
+  // window_hours 0 is the whole history: every bucket in the requested range
+  // is drawn, and runs from any day count.
+  const allTime = index.snapshot.window_hours === 0;
+  const start = allTime ? -Infinity : until - index.snapshot.window_hours * 3_600_000;
+  const first = allTime ? "" : date(start);
   const buckets: DeliveryDayBucket[] = [];
   for (let i = days - 1; i >= 0; i--) {
     const day = shiftCalendarDay(end, -i);
-    if (day >= first) buckets.push({ date: day, completed: 0, failed: 0 });
+    if (!first || day >= first) buckets.push({ date: day, completed: 0, failed: 0 });
   }
   const byDate = new Map(buckets.map((b) => [b.date, b]));
   const runs = rows ? rows.flatMap((row) => row.runs) : index.snapshot.runs;

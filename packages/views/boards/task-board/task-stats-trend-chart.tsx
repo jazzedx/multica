@@ -1,65 +1,132 @@
 "use client";
 
+import { cn } from "@multica/ui/lib/utils";
 import { useLocale } from "../../i18n/use-locale";
 import { formatActivityChartDay } from "../../resources/activity-time";
 import { useBoardsT } from "../i18n";
+import { barHeight, monotonePath } from "../pipeline-board/pipeline-daily-chart";
 import type { DeliveryDayBucket } from "./task-stats-data";
 
-export function TaskStatsTrendChart({
-  buckets,
-  embedded = false,
-}: {
-  buckets: DeliveryDayBucket[];
-  embedded?: boolean;
-}) {
+/** Bar area height in px; matches the pipeline board's daily chart. */
+const BAR_AREA = 96;
+
+type LinePoint = { x: number; y: number; value: number };
+
+export function trendLinePoints(buckets: DeliveryDayBucket[], max: number): LinePoint[] {
+  const count = buckets.length;
+  if (count === 0) return [];
+  return buckets.map((bucket, index) => {
+    const value = bucket.completed + bucket.failed;
+    return {
+      x: ((index + 0.5) / count) * 100,
+      y: BAR_AREA - barHeight(value, max),
+      value,
+    };
+  });
+}
+
+export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] }) {
   const { t } = useBoardsT();
   const locale = useLocale();
   const maxTotal = Math.max(1, ...buckets.map((b) => b.completed + b.failed));
+  const line = trendLinePoints(buckets, maxTotal);
+  const step = buckets.length > 16 ? 5 : 1;
 
-  const body = (
-    <>
-      {!embedded ? (
-        <div className="px-4 pt-3">
-          <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
-          <p className="pb-2 text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
-        </div>
-      ) : null}
+  return (
+    <section className="overflow-hidden rounded-xl border bg-card">
+      <div className="px-4 pt-3">
+        <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
+        <p className="text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
+      </div>
       {buckets.length === 0 ? (
-        <p
-          className={
-            embedded ? "px-4 pb-6 pt-3 text-center text-caption text-muted-foreground" : "px-4 pb-6 text-center text-caption text-muted-foreground"
-          }
-        >
+        <p className="px-4 pb-6 pt-3 text-center text-caption text-muted-foreground">
           {t(($) => $.task.empty)}
         </p>
       ) : (
         <>
-          <div
-            className={embedded ? "grid h-[9.375rem] items-end gap-2.5 px-4 pt-3 pb-1" : "grid h-[9.375rem] items-end gap-2.5 px-4 pb-1"}
-            style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
-          >
-            {buckets.map((bucket) => {
-              const total = bucket.completed + bucket.failed;
-              const okH = bucket.completed
-                ? Math.max(4, (bucket.completed / maxTotal) * 112)
-                : 0;
-              const badH = bucket.failed ? Math.max(4, (bucket.failed / maxTotal) * 112) : 0;
-              const label = formatActivityChartDay(bucket.date, locale);
-              return (
-                <div
-                  key={bucket.date}
-                  className="flex min-w-0 flex-col items-center justify-end gap-0.5"
-                >
-                  <span className="font-mono text-caption font-medium tabular-nums text-muted-foreground">
-                    {total > 0 ? total : ""}
-                  </span>
-                  <TrendDayBar badH={badH} okH={okH} bucket={bucket} t={t} />
-                  <span className="h-[18px] truncate text-caption text-muted-foreground">{label}</span>
-                </div>
-              );
-            })}
+          <div className="px-4 pb-2 pt-2">
+            <div className="relative">
+              <svg
+                className="pointer-events-none absolute inset-x-0 top-0 h-[96px] w-full overflow-visible"
+                viewBox={`0 0 100 ${BAR_AREA}`}
+                preserveAspectRatio="none"
+                aria-hidden
+              >
+                {line.length > 1 ? (
+                  <path
+                    d={monotonePath(line)}
+                    fill="none"
+                    className="stroke-foreground"
+                    strokeWidth={1.5}
+                    strokeLinecap="round"
+                    vectorEffect="non-scaling-stroke"
+                  />
+                ) : null}
+              </svg>
+              {/* Nodes are round HTML dots: a circle inside the stretched SVG
+                  would be drawn as a wide ellipse. */}
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]" aria-hidden>
+                {line.map((point, index) =>
+                  point.value > 0 ? (
+                    <span
+                      key={`node-${buckets[index]?.date ?? index}`}
+                      className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-foreground ring-2 ring-card"
+                      style={{ left: `${point.x}%`, top: `${point.y}px` }}
+                    />
+                  ) : null,
+                )}
+              </div>
+              <div
+                className="relative grid items-end gap-2.5"
+                style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
+              >
+                {buckets.map((bucket, index) => {
+                  const total = bucket.completed + bucket.failed;
+                  const totalH = barHeight(total, maxTotal);
+                  const badH = total > 0 ? (totalH * bucket.failed) / total : 0;
+                  const okH = totalH - badH;
+                  const label = formatActivityChartDay(bucket.date, locale);
+                  const showLabel = index % step === 0 || index === buckets.length - 1;
+                  const tip = t(($) => $.task.stats.trend_day_tip, {
+                    completed: bucket.completed,
+                    failed: bucket.failed,
+                  });
+                  return (
+                    <div
+                      key={bucket.date}
+                      className="flex min-w-0 flex-col items-center justify-end gap-1"
+                    >
+                      <div className="flex h-[96px] w-full flex-col items-center justify-end">
+                        <span className="mb-0.5 font-mono text-caption font-medium leading-none tabular-nums text-muted-foreground">
+                          {total > 0 ? total : ""}
+                        </span>
+                        <div
+                          className="flex w-[64%] max-w-[1.25rem] flex-col justify-end overflow-hidden rounded-t-md bg-muted"
+                          role="img"
+                          tabIndex={0}
+                          aria-label={tip}
+                          title={tip}
+                          style={{ height: totalH > 0 ? totalH : 2 }}
+                        >
+                          {badH > 0 ? <span className="w-full bg-destructive" style={{ height: badH }} /> : null}
+                          {okH > 0 ? <span className="w-full bg-brand" style={{ height: okH }} /> : null}
+                        </div>
+                      </div>
+                      <span
+                        className={cn(
+                          "h-4 truncate text-caption tabular-nums text-muted-foreground",
+                          !showLabel && "invisible",
+                        )}
+                      >
+                        {label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
           </div>
-          <ul className="m-0 flex list-none gap-3.5 px-4 pb-3 pt-1 text-caption text-muted-foreground">
+          <ul className="m-0 flex list-none flex-wrap gap-3.5 px-4 pb-3 pt-1 text-caption text-muted-foreground">
             <li className="inline-flex items-center gap-1.5">
               <span className="inline-block size-2.5 rounded-xs bg-brand" />
               {t(($) => $.task.stats.legend_completed)}
@@ -68,46 +135,13 @@ export function TaskStatsTrendChart({
               <span className="inline-block size-2.5 rounded-xs bg-destructive" />
               {t(($) => $.task.stats.legend_failed)}
             </li>
+            <li className="inline-flex items-center gap-1.5">
+              <span className="inline-block h-0.5 w-3 rounded-full bg-foreground" />
+              {t(($) => $.task.stats.legend_total)}
+            </li>
           </ul>
         </>
       )}
-    </>
-  );
-
-  if (embedded) return <div>{body}</div>;
-  return <section className="overflow-hidden rounded-xl border bg-card">{body}</section>;
-}
-
-function TrendDayBar({
-  okH,
-  badH,
-  bucket,
-  t,
-}: {
-  okH: number;
-  badH: number;
-  bucket: DeliveryDayBucket;
-  t: ReturnType<typeof useBoardsT>["t"];
-}) {
-  return (
-    <div
-      className="flex w-full max-w-[2.75rem] flex-col justify-end overflow-hidden rounded-t-md bg-muted"
-      role="img"
-      tabIndex={0}
-      aria-label={t(($) => $.task.stats.trend_day_tip, {
-        completed: bucket.completed,
-        failed: bucket.failed,
-      })}
-      title={t(($) => $.task.stats.trend_day_tip, {
-        completed: bucket.completed,
-        failed: bucket.failed,
-      })}
-    >
-      {badH > 0 ? <span className="w-full bg-destructive" style={{ height: badH }} /> : null}
-      {okH > 0 ? <span className="w-full bg-brand" style={{ height: okH }} /> : null}
-      {okH === 0 && badH === 0 ? (
-        <span className="h-1 w-full bg-border" aria-hidden />
-      ) : null}
-    </div>
+    </section>
   );
 }

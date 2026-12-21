@@ -9,17 +9,16 @@ import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
-import { useWorkspacePaths } from "@multica/core/paths";
-import { AppLink } from "../../navigation";
-import { deliveryBoardSearch } from "../board-views";
 import type { IssueWorkflow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { CollectionPageState } from "../../layout/collection-page";
 import { useBoardsT } from "../i18n";
 import { TaskBoardToolbar } from "./task-board-toolbar";
-import { TaskMineSection } from "./task-mine-section";
 import { TaskKpiStrip } from "./task-kpi-strip";
 import { TaskStatsPanel } from "./task-stats-panel";
+import { TaskStatsTrendChart } from "./task-stats-trend-chart";
+import { buildDeliveryTrendBuckets } from "./task-stats-data";
+import { useBoardDay } from "../use-board-day";
 import { TaskDetailDrawer } from "./task-detail-drawer";
 import type { TaskBoardEntry } from "./task-board-data";
 import { columnIdForStatus } from "./columns";
@@ -63,11 +62,16 @@ export function TaskBoardView({
   const projectsQuery = useQuery({ ...projectListOptions(wsId), enabled: !!wsId });
   const workflows = workflowsQuery.data;
   const projects = projectsQuery.data;
-  const paths = useWorkspacePaths();
+  const { calendar } = useBoardDay();
   const rows = useMemo(() => (index ? buildTaskRows(index) : []), [index]);
   const scopedTasks = useMemo(
     () => filterWorkflowRows(rows, workflowScope, workflows, projects),
     [rows, workflowScope, workflows, projects],
+  );
+  const trendDays = windowHours === 168 ? 7 : 30;
+  const trendBuckets = useMemo(
+    () => (index ? buildDeliveryTrendBuckets(index, trendDays, scopedTasks, calendar.date) : []),
+    [calendar, index, scopedTasks, trendDays],
   );
 
   const openFromIssueId = useCallback(
@@ -124,22 +128,6 @@ export function TaskBoardView({
           isPlaceholder && "opacity-60",
         )}
       >
-        <TaskMineSection rows={rows} projects={projects} onOpenEntry={onDetailEntry} />
-        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 pt-2">
-          <h2 className="text-title-sm font-semibold">{t(($) => $.workbench.collaboration)}</h2>
-          <AppLink
-            href={paths.issues()}
-            className="ml-auto text-caption font-medium text-brand hover:underline"
-          >
-            {t(($) => $.workbench.all_issues)}
-          </AppLink>
-          <AppLink
-            href={paths.boards() + deliveryBoardSearch()}
-            className="text-caption font-medium text-brand hover:underline"
-          >
-            {t(($) => $.delivery.title)}
-          </AppLink>
-        </div>
         {index.snapshot.truncated ? (
           <p className="text-caption text-warning" role="status">
             {t(($) => $.truncated)}
@@ -160,6 +148,7 @@ export function TaskBoardView({
           </p>
         ) : null}
         <TaskKpiStrip index={index} rows={scopedTasks} nowIso={nowIso} />
+        <TaskStatsTrendChart buckets={trendBuckets} />
         <TaskStatsPanel
           index={index}
           nowIso={nowIso}

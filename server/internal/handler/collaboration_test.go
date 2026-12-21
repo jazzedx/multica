@@ -348,8 +348,12 @@ func TestGetCollaborationRejectsBadWindow(t *testing.T) {
 	if testHandler == nil || testPool == nil {
 		t.Skip("database not available")
 	}
-	for _, query := range []string{"?window_hours=0", "?window_hours=169", "?window_hours=soon"} {
+	for _, query := range []string{"?window_hours=-1", "?window_hours=721", "?window_hours=soon"} {
 		collaborationAsForTest(t, "", query).Want(http.StatusBadRequest)
+	}
+	// 0 asks for the whole history; 720 is the 30-day cap.
+	for _, query := range []string{"?window_hours=0", "?window_hours=720"} {
+		collaborationAsForTest(t, "", query).Want(http.StatusOK)
 	}
 }
 
@@ -1275,7 +1279,7 @@ func TestGetCollaborationOfOneSquadRejectsBadInput(t *testing.T) {
 	}
 	leader := createHandlerTestAgent(t, "collaboration-squad-input-leader", []byte(`{}`))
 	squadID := dbfx.Squad(t, "Collaboration squad input", leader)
-	for _, query := range []string{"&window_hours=0", "&window_hours=169", "&window_hours=soon"} {
+	for _, query := range []string{"&window_hours=-1", "&window_hours=721", "&window_hours=soon"} {
 		squadCollaborationAsForTest(t, "", squadID, query).Want(http.StatusBadRequest)
 	}
 	// An empty squad_id is a malformed one, not a request for the workspace.

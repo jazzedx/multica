@@ -11,14 +11,19 @@ export type {
   Collaboration,
   CollaborationIssue,
   CollaborationIssueDuration,
+  CollaborationIssueStage,
   CollaborationRun,
   CollaborationRunSource,
   CollaborationUnattachedRuns,
 } from "./schema";
 
-/** The windows a snapshot can be asked for, in hours. The server caps it at seven days. */
+/** The windows a snapshot can be asked for, in hours. The server caps a bounded one at 30 days. */
 export const COLLABORATION_WINDOWS = [1, 24, 168] as const;
-export type CollaborationWindow = (typeof COLLABORATION_WINDOWS)[number];
+/** The delivery-efficiency board's periods: 7 days, 30 days, and 0 for all time. */
+export const TASK_PERIOD_WINDOWS = [168, 720, 0] as const;
+export type CollaborationWindow =
+  | (typeof COLLABORATION_WINDOWS)[number]
+  | (typeof TASK_PERIOD_WINDOWS)[number];
 
 /**
  * The runs and issues the boards draw: the whole workspace's, or with

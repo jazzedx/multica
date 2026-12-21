@@ -47,7 +47,7 @@ export function BoardsPage() {
   const navigation = useNavigation();
   const boardView = boardViewFromParam(navigation.searchParams.get(BOARD_VIEW_PARAM));
   const restoreScrollRef = useRestoredScrollRef("boards");
-  const [windowHours, setWindowHours] = useState<CollaborationWindow>(24);
+  const [windowHours, setWindowHours] = useState<CollaborationWindow>(168);
   const [headerSync, setHeaderSync] = useState<BoardHeaderSyncState | null>(null);
 
   const onHeaderSync = useCallback((next: BoardHeaderSyncState | null) => {

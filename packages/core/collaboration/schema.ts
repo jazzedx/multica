@@ -92,6 +92,21 @@ const CollaborationIssueDurationSchema = z
   })
   .loose();
 
+const CollaborationIssueStageSchema = z
+  .object({
+    status_key: z.string().default(""),
+    entered_at: z.string().default(""),
+    left_at: nullable(z.string()),
+    duration_ms: z.number().default(0),
+    agent_ms: z.number().default(0),
+    human_ms: z.number().default(0),
+    runtime_ms: z.number().default(0),
+    queue_ms: z.number().default(0),
+    visits: z.number().default(1),
+    in_progress: z.boolean().default(false),
+  })
+  .loose();
+
 export const CollaborationSchema = z
   .object({
     window_hours: z.number().default(24),
@@ -100,6 +115,7 @@ export const CollaborationSchema = z
     runs: z.array(CollaborationRunSchema),
     unattached: z.array(CollaborationUnattachedSchema).default([]),
     issue_durations: z.record(z.string(), CollaborationIssueDurationSchema).default({}),
+    issue_stages: z.record(z.string(), z.array(CollaborationIssueStageSchema)).default({}),
     truncated: z.boolean().default(false),
   })
   .loose();
@@ -217,6 +233,24 @@ export interface CollaborationIssueDuration {
   queue_ms: number;
 }
 
+/**
+ * Time one issue spent in one status it visited. A status the issue is still
+ * in has no `left_at` and counts up to the snapshot. The four reason bands
+ * split the same time by what was happening.
+ */
+export interface CollaborationIssueStage {
+  status_key: string;
+  entered_at: string;
+  left_at: string | null;
+  duration_ms: number;
+  agent_ms: number;
+  human_ms: number;
+  runtime_ms: number;
+  queue_ms: number;
+  visits: number;
+  in_progress: boolean;
+}
+
 export interface Collaboration {
   window_hours: number;
   generated_at: string;
@@ -225,6 +259,8 @@ export interface Collaboration {
   unattached: CollaborationUnattachedRuns[];
   /** Per-issue duration bands for board stats; empty when omitted by an older server. */
   issue_durations: Record<string, CollaborationIssueDuration>;
+  /** Per-issue per-status durations; empty when omitted by an older server. */
+  issue_stages?: Record<string, CollaborationIssueStage[]>;
   /** A server cap dropped runs or issues. */
   truncated: boolean;
 }

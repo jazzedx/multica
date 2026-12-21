@@ -13,13 +13,15 @@ import (
 
 const (
 	collaborationDefaultWindowHours = 24
-	collaborationMaxWindowHours     = 24 * 7
+	// collaborationMaxWindowHours caps a bounded snapshot at 30 days. Zero asks
+	// for the whole history: the task board's "all time" period.
+	collaborationMaxWindowHours = 24 * 30
 )
 
 // Caps keep one busy workspace from turning a board into a wall of marks. The
 // response says when any was hit. Variables so a test can lower them.
 var (
-	collaborationRunLimit     = 500
+	collaborationRunLimit     = 2000
 	collaborationBacklogLimit = 100
 	collaborationIssueLimit   = 1000
 )
@@ -40,6 +42,10 @@ type CollaborationResponse struct {
 	Unattached []CollaborationUnattachedRuns `json:"unattached"`
 	// IssueDurations holds board stats time in four bands per visible issue.
 	IssueDurations map[string]CollaborationIssueDuration `json:"issue_durations,omitempty"`
+	// IssueStages holds the time each visible issue spent in each status it
+	// visited, with the four reason bands split per status. A status the issue
+	// is still in has no left_at and counts up to the snapshot.
+	IssueStages map[string][]CollaborationIssueStage `json:"issue_stages,omitempty"`
 	// Truncated is set when a cap dropped runs, backlog issues or tree rows.
 	Truncated bool `json:"truncated"`
 }
@@ -200,14 +206,20 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 	windowHours := collaborationDefaultWindowHours
 	if raw := r.URL.Query().Get("window_hours"); raw != "" {
 		parsed, err := strconv.Atoi(raw)
-		if err != nil || parsed < 1 || parsed > collaborationMaxWindowHours {
-			writeError(w, http.StatusBadRequest, "window_hours must be between 1 and "+strconv.Itoa(collaborationMaxWindowHours))
+		if err != nil || parsed < 0 || parsed > collaborationMaxWindowHours {
+			writeError(w, http.StatusBadRequest, "window_hours must be between 0 and "+strconv.Itoa(collaborationMaxWindowHours))
 			return
 		}
 		windowHours = parsed
 	}
 	now := time.Now()
-	since := pgtype.Timestamptz{Time: now.Add(-time.Duration(windowHours) * time.Hour), Valid: true}
+	sinceTime := now.Add(-time.Duration(windowHours) * time.Hour)
+	if windowHours == 0 {
+		// The whole history. The queries compare against this timestamp, so it
+		// must be a real instant rather than a null one.
+		sinceTime = time.Date(1970, 1, 1, 0, 0, 0, 0, time.UTC)
+	}
+	since := pgtype.Timestamptz{Time: sinceTime, Valid: true}
 	wsUUID := parseUUID(workspaceID)
 
 	// Left invalid, the queries read the whole workspace. That is for a request
@@ -426,12 +438,13 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(visibleIDs) > 0 {
-		durations, err := h.collaborationIssueDurations(r.Context(), wsUUID, issues, drawn, visibleIssue, now)
+		durations, stages, err := h.collaborationIssueDurations(r.Context(), wsUUID, issues, drawn, visibleIssue, now)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to build issue durations")
 			return
 		}
 		resp.IssueDurations = durations
+		resp.IssueStages = stages
 	}
 
 	resp.Truncated = truncated

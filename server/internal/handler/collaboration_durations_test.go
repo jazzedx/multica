@@ -72,3 +72,102 @@ func TestHumanWaitMillis_moves(t *testing.T) {
 		t.Fatalf("ms = %d, want 1h in review between 10:00 and 11:00", ms)
 	}
 }
+func TestCollaborationStageSpans(t *testing.T) {
+	created := pgtype.Timestamptz{Time: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC), Valid: true}
+	now := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	at := func(hour int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 12, 10, hour, 0, 0, 0, time.UTC), Valid: true}
+	}
+	moves := []db.ListStatusMovesByIssuesRow{
+		{FromStatus: issuestatus.Todo, ToStatus: issuestatus.InProgress, CreatedAt: at(9)},
+		{FromStatus: issuestatus.InProgress, ToStatus: issuestatus.InReview, CreatedAt: at(11)},
+		{FromStatus: issuestatus.InReview, ToStatus: issuestatus.Done, CreatedAt: at(12)},
+	}
+	spans := collaborationStageSpans(created, issuestatus.Done, moves, now)
+	if len(spans) != 4 {
+		t.Fatalf("spans = %+v, want 4 (todo, in_progress, in_review, done)", spans)
+	}
+	if spans[0].statusKey != issuestatus.Todo || spans[0].end.Sub(spans[0].start) != time.Hour {
+		t.Fatalf("first span = %+v, want 1h in todo", spans[0])
+	}
+	if spans[1].statusKey != issuestatus.InProgress || spans[1].end.Sub(spans[1].start) != 2*time.Hour {
+		t.Fatalf("second span = %+v, want 2h in progress", spans[1])
+	}
+	if spans[2].statusKey != issuestatus.InReview || spans[2].end.Sub(spans[2].start) != time.Hour {
+		t.Fatalf("third span = %+v, want 1h in review", spans[2])
+	}
+}
+
+func TestCollaborationStageSpansNoMoves(t *testing.T) {
+	created := pgtype.Timestamptz{Time: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC), Valid: true}
+	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	spans := collaborationStageSpans(created, issuestatus.InProgress, nil, now)
+	if len(spans) != 1 || spans[0].statusKey != issuestatus.InProgress || spans[0].end.Sub(spans[0].start) != 2*time.Hour {
+		t.Fatalf("spans = %+v, want one 2h in_progress span", spans)
+	}
+}
+
+func TestCollaborationIssueStagesAggregatesAndReasons(t *testing.T) {
+	ctx := t.Context()
+	ws := parseUUID("00000000-0000-4000-8000-000000000001")
+	resolver := issuestatus.NewResolver(ws)
+	created := pgtype.Timestamptz{Time: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC), Valid: true}
+	now := time.Date(2026, 12, 10, 14, 0, 0, 0, time.UTC)
+	at := func(hour int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 12, 10, hour, 0, 0, 0, time.UTC), Valid: true}
+	}
+	moves := []db.ListStatusMovesByIssuesRow{
+		{FromStatus: issuestatus.Todo, ToStatus: issuestatus.InProgress, CreatedAt: at(9)},
+		{FromStatus: issuestatus.InProgress, ToStatus: issuestatus.InReview, CreatedAt: at(11)},
+		// Reopened: the review stay is counted, and the second development
+		// stay adds to the first.
+		{FromStatus: issuestatus.InReview, ToStatus: issuestatus.InProgress, CreatedAt: at(12)},
+	}
+	runs := []db.ListCollaborationRunsRow{
+		{Status: "completed", CreatedAt: at(9), StartedAt: at(10), CompletedAt: at(11)},
+	}
+	stages := collaborationIssueStages(ctx, nil, resolver, created, issuestatus.InProgress, moves, runs, now)
+	byKey := map[string]CollaborationIssueStage{}
+	for _, stage := range stages {
+		byKey[stage.StatusKey] = stage
+	}
+	todo := byKey[issuestatus.Todo]
+	if todo.DurationMs != time.Hour.Milliseconds() || todo.LeftAt == nil {
+		t.Fatalf("todo = %+v, want 1h and left", todo)
+	}
+	progress := byKey[issuestatus.InProgress]
+	if progress.DurationMs != (2*time.Hour+2*time.Hour).Milliseconds() || !progress.InProgress || progress.LeftAt != nil {
+		t.Fatalf("in_progress = %+v, want 4h, in progress, no left_at", progress)
+	}
+	if progress.Visits != 2 {
+		t.Fatalf("in_progress visits = %d, want 2", progress.Visits)
+	}
+	if progress.RuntimeMs != time.Hour.Milliseconds() || progress.AgentMs != time.Hour.Milliseconds() {
+		t.Fatalf("in_progress reasons = %+v, want 1h runtime and 1h agent", progress)
+	}
+	review := byKey[issuestatus.InReview]
+	if review.DurationMs != time.Hour.Milliseconds() || review.HumanMs != time.Hour.Milliseconds() {
+		t.Fatalf("in_review = %+v, want 1h human wait", review)
+	}
+}
+
+func TestCollaborationIssueStagesSkipsTerminalStatus(t *testing.T) {
+	ctx := t.Context()
+	ws := parseUUID("00000000-0000-4000-8000-000000000001")
+	resolver := issuestatus.NewResolver(ws)
+	created := pgtype.Timestamptz{Time: time.Date(2026, 12, 10, 8, 0, 0, 0, time.UTC), Valid: true}
+	now := time.Date(2026, 12, 10, 20, 0, 0, 0, time.UTC)
+	at := func(hour int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 12, 10, hour, 0, 0, 0, time.UTC), Valid: true}
+	}
+	moves := []db.ListStatusMovesByIssuesRow{
+		{FromStatus: issuestatus.InProgress, ToStatus: issuestatus.Done, CreatedAt: at(10)},
+	}
+	stages := collaborationIssueStages(ctx, nil, resolver, created, issuestatus.Done, moves, nil, now)
+	if len(stages) != 1 || stages[0].StatusKey != issuestatus.InProgress {
+		t.Fatalf("stages = %+v, want only the in_progress stay", stages)
+	}
+	if stages[0].DurationMs != 2*time.Hour.Milliseconds() || stages[0].InProgress {
+		t.Fatalf("stage = %+v, want 2h finished in_progress", stages[0])
+	}
+}

@@ -1,0 +1,235 @@
+import type { IssueStatusCategory, IssueWorkflow } from "@multica/core/types";
+import type { CollaborationIndex, IssueStageEntry, TaskRow } from "../boards-model";
+import { isOpenTask } from "./task-flow-stats";
+import { segmentsForRow, type DurationSegments } from "./task-stats-data";
+import { workflowForScope, type WorkflowScope } from "./task-board-scope";
+
+export type StatusCategoryLookup = (statusKey: string) => IssueStatusCategory;
+
+const TERMINAL_CATEGORIES: ReadonlySet<string> = new Set(["done", "closed"]);
+
+export function isTerminalStage(statusKey: string, categoryOf: StatusCategoryLookup): boolean {
+  return TERMINAL_CATEGORIES.has(categoryOf(statusKey));
+}
+
+/**
+ * The statuses the stage breakdown draws, in workflow order. Terminal
+ * statuses are left out: the time after delivery is not a step of it. Any
+ * status the data carries but the workflow does not list follows in first-seen
+ * order, so no time silently disappears.
+ */
+export function stageOrder(
+  scope: WorkflowScope,
+  workflows: readonly IssueWorkflow[] | undefined,
+  rows: readonly TaskRow[],
+  index: CollaborationIndex,
+  categoryOf: StatusCategoryLookup,
+): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const push = (key: string) => {
+    if (!key || seen.has(key) || isTerminalStage(key, categoryOf)) return;
+    seen.add(key);
+    out.push(key);
+  };
+  const wf = workflowForScope(scope, workflows);
+  if (wf) {
+    for (const step of wf.steps) push(step.status_key);
+  } else {
+    const fallback = workflows?.find((w) => w.is_default) ?? workflows?.[0];
+    for (const step of fallback?.steps ?? []) push(step.status_key);
+  }
+  const now = index.snapshot.generated_at;
+  for (const row of rows) {
+    for (const entry of stageEntriesForRow(row, index, now)) push(entry.statusKey);
+  }
+  return out;
+}
+
+/**
+ * The stages one task went through. A server that predates `issue_stages`
+ * has only the four overall bands: that time is attributed to the status the
+ * issue is in, so the view still shows something instead of nothing.
+ */
+export function stageEntriesForRow(
+  row: TaskRow,
+  index: CollaborationIndex,
+  nowIso: string,
+): IssueStageEntry[] {
+  const server = index.issueStagesById.get(row.issue.id);
+  if (server && server.length > 0) return server;
+  const segments = segmentsForRow(row, nowIso, index);
+  const total = segments.agentMs + segments.humanMs + segments.runtimeMs + segments.queueMs;
+  const open = isOpenTask(row);
+  return [
+    {
+      statusKey: row.issue.status,
+      enteredAt: row.issue.created_at,
+      leftAt: open ? null : row.issue.updated_at || null,
+      durationMs: total,
+      agentMs: segments.agentMs,
+      humanMs: segments.humanMs,
+      runtimeMs: segments.runtimeMs,
+      queueMs: segments.queueMs,
+      visits: 1,
+      inProgress: open,
+    },
+  ];
+}
+
+export type StageAggregateRow = {
+  statusKey: string;
+  durationMs: number;
+  /** Share of all stage time, 0..100. */
+  sharePct: number;
+  /** Average time per task that visited this stage. */
+  avgMs: number;
+  taskCount: number;
+  taskIds: string[];
+  reasons: DurationSegments;
+  bottleneck: boolean;
+};
+
+export type StageTaskEntry = {
+  statusKey: string;
+  visited: boolean;
+  enteredAt: string | null;
+  leftAt: string | null;
+  durationMs: number;
+  sharePct: number;
+  inProgress: boolean;
+  avgMs: number | null;
+  vsAvg: "below" | "near" | "above" | null;
+};
+
+const emptySegments = (): DurationSegments => ({ agentMs: 0, humanMs: 0, runtimeMs: 0, queueMs: 0 });
+
+export function sumSegments(s: DurationSegments): number {
+  return s.agentMs + s.humanMs + s.runtimeMs + s.queueMs;
+}
+
+export function buildStageAggregates(
+  rows: readonly TaskRow[],
+  index: CollaborationIndex,
+  order: readonly string[],
+  nowIso: string,
+): StageAggregateRow[] {
+  const byKey = new Map<string, { durationMs: number; taskIds: string[]; reasons: DurationSegments }>();
+  for (const key of order) {
+    byKey.set(key, { durationMs: 0, taskIds: [], reasons: emptySegments() });
+  }
+  let total = 0;
+  for (const row of rows) {
+    for (const entry of stageEntriesForRow(row, index, nowIso)) {
+      const acc = byKey.get(entry.statusKey);
+      if (!acc) continue;
+      acc.durationMs += entry.durationMs;
+      acc.taskIds.push(row.id);
+      acc.reasons.agentMs += entry.agentMs;
+      acc.reasons.humanMs += entry.humanMs;
+      acc.reasons.runtimeMs += entry.runtimeMs;
+      acc.reasons.queueMs += entry.queueMs;
+      total += entry.durationMs;
+    }
+  }
+  let bottleneckKey: string | null = null;
+  let bottleneckMs = 0;
+  for (const key of order) {
+    const acc = byKey.get(key)!;
+    if (acc.durationMs > bottleneckMs) {
+      bottleneckMs = acc.durationMs;
+      bottleneckKey = key;
+    }
+  }
+  return order.map((statusKey) => {
+    const acc = byKey.get(statusKey)!;
+    const taskCount = acc.taskIds.length;
+    return {
+      statusKey,
+      durationMs: acc.durationMs,
+      sharePct: total > 0 ? Math.round((acc.durationMs / total) * 100) : 0,
+      avgMs: taskCount > 0 ? acc.durationMs / taskCount : 0,
+      taskCount,
+      taskIds: acc.taskIds,
+      reasons: acc.reasons,
+      bottleneck: statusKey === bottleneckKey && bottleneckMs > 0,
+    };
+  });
+}
+
+export function buildSingleTaskStages(
+  row: TaskRow,
+  index: CollaborationIndex,
+  order: readonly string[],
+  aggregates: readonly StageAggregateRow[],
+  nowIso: string,
+): StageTaskEntry[] {
+  const entries = new Map(stageEntriesForRow(row, index, nowIso).map((e) => [e.statusKey, e]));
+  const total = order.reduce((sum, key) => sum + (entries.get(key)?.durationMs ?? 0), 0);
+  const aggByKey = new Map(aggregates.map((a) => [a.statusKey, a]));
+  return order.map((statusKey) => {
+    const entry = entries.get(statusKey);
+    const agg = aggByKey.get(statusKey);
+    if (!entry) {
+      return {
+        statusKey,
+        visited: false,
+        enteredAt: null,
+        leftAt: null,
+        durationMs: 0,
+        sharePct: 0,
+        inProgress: false,
+        avgMs: agg && agg.taskCount > 0 ? agg.avgMs : null,
+        vsAvg: null,
+      };
+    }
+    let vsAvg: StageTaskEntry["vsAvg"] = null;
+    if (agg && agg.avgMs > 0) {
+      const ratio = entry.durationMs / agg.avgMs;
+      vsAvg = ratio < 0.85 ? "below" : ratio > 1.15 ? "above" : "near";
+    }
+    return {
+      statusKey,
+      visited: true,
+      enteredAt: entry.enteredAt || null,
+      leftAt: entry.inProgress ? null : entry.leftAt,
+      durationMs: entry.durationMs,
+      sharePct: total > 0 ? Math.round((entry.durationMs / total) * 100) : 0,
+      inProgress: entry.inProgress,
+      avgMs: agg && agg.taskCount > 0 ? agg.avgMs : null,
+      vsAvg,
+    };
+  });
+}
+
+/** Total delivery time of a task: every stage it went through, up to the snapshot. */
+export function taskDeliveryMs(row: TaskRow, index: CollaborationIndex, nowIso: string): number {
+  return stageEntriesForRow(row, index, nowIso).reduce((sum, entry) => sum + entry.durationMs, 0);
+}
+
+export function median(values: readonly number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2 : (sorted[mid] ?? 0);
+}
+
+/** The stacked bar's colour order: adjacent stages always differ. */
+const STAGE_TONES = [
+  "bg-chart-1",
+  "bg-chart-3",
+  "bg-chart-5",
+  "bg-chart-2",
+  "bg-chart-4",
+  "bg-chart-1/60",
+  "bg-chart-3/60",
+  "bg-chart-5/60",
+  "bg-chart-2/60",
+  "bg-chart-4/60",
+  "bg-muted-foreground/50",
+  "bg-muted-foreground/30",
+] as const;
+
+export function stageTone(index: number): string {
+  return STAGE_TONES[index % STAGE_TONES.length]!;
+}

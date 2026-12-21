@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"sort"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -16,6 +17,22 @@ type CollaborationIssueDuration struct {
 	HumanMs   int64 `json:"human_ms"`
 	RuntimeMs int64 `json:"runtime_ms"`
 	QueueMs   int64 `json:"queue_ms"`
+}
+
+// CollaborationIssueStage is the time one visible issue spent in one status
+// it visited. A status the issue is still in has no left_at and counts up to
+// the snapshot; the four reason bands split that time by what was happening.
+type CollaborationIssueStage struct {
+	StatusKey  string  `json:"status_key"`
+	EnteredAt  string  `json:"entered_at"`
+	LeftAt     *string `json:"left_at"`
+	DurationMs int64   `json:"duration_ms"`
+	AgentMs    int64   `json:"agent_ms"`
+	HumanMs    int64   `json:"human_ms"`
+	RuntimeMs  int64   `json:"runtime_ms"`
+	QueueMs    int64   `json:"queue_ms"`
+	Visits     int     `json:"visits"`
+	InProgress bool    `json:"in_progress"`
 }
 
 var collaborationQueuedStatuses = map[string]bool{
@@ -54,6 +71,17 @@ func waitsForHumanConfirm(ctx context.Context, queries *db.Queries, resolver *is
 	}
 	category := resolver.Category(ctx, queries, statusKey)
 	return issuestatus.WireCategory(statusKey, category) == issuestatus.InReview
+}
+
+// collaborationTerminalStatus reports whether a status ends an issue's
+// delivery. Time spent there is after delivery and not part of any stage.
+func collaborationTerminalStatus(ctx context.Context, queries *db.Queries, resolver *issuestatus.Resolver, statusKey string) bool {
+	if statusKey == "" {
+		return false
+	}
+	category := resolver.Category(ctx, queries, statusKey)
+	wire := issuestatus.WireCategory(statusKey, category)
+	return wire == issuestatus.Done || wire == issuestatus.Cancelled
 }
 
 func humanWaitMillis(
@@ -103,6 +131,203 @@ func max64(a, b int64) int64 {
 	return b
 }
 
+// collaborationStageSpan is one continuous stay in a status.
+type collaborationStageSpan struct {
+	statusKey string
+	start     time.Time
+	end       time.Time
+}
+
+// collaborationStageSpans walks an issue's recorded status moves from its
+// creation to now. The first move names the status the issue was created in;
+// a move with no `from` leaves the time before it unattributed rather than
+// guessing.
+func collaborationStageSpans(
+	issueCreated pgtype.Timestamptz,
+	currentStatus string,
+	moves []db.ListStatusMovesByIssuesRow,
+	now time.Time,
+) []collaborationStageSpan {
+	if !issueCreated.Valid {
+		return nil
+	}
+	cursor := issueCreated.Time
+	status := currentStatus
+	if len(moves) > 0 {
+		status = moves[0].FromStatus
+	}
+	spans := make([]collaborationStageSpan, 0, len(moves)+1)
+	add := func(key string, start, end time.Time) {
+		if key == "" || !end.After(start) {
+			return
+		}
+		spans = append(spans, collaborationStageSpan{statusKey: key, start: start, end: end})
+	}
+	for _, move := range moves {
+		end := move.CreatedAt.Time
+		if end.After(cursor) {
+			add(status, cursor, end)
+			cursor = end
+		}
+		status = move.ToStatus
+	}
+	if now.After(cursor) {
+		add(status, cursor, now)
+	}
+	return spans
+}
+
+// timeSpan is a half-open interval [start, end).
+type timeSpan struct {
+	start time.Time
+	end   time.Time
+}
+
+type collaborationReasonSpans struct {
+	agent   []timeSpan
+	runtime []timeSpan
+	queue   []timeSpan
+}
+
+func (r collaborationReasonSpans) add(spans []timeSpan, start, end time.Time) []timeSpan {
+	if !end.After(start) {
+		return spans
+	}
+	return append(spans, timeSpan{start: start, end: end})
+}
+
+func collaborationIssueReasonSpans(runs []db.ListCollaborationRunsRow, now time.Time) collaborationReasonSpans {
+	var out collaborationReasonSpans
+	for _, run := range runs {
+		if run.IsLeaderTask {
+			continue
+		}
+		if run.CreatedAt.Valid && run.StartedAt.Valid {
+			out.runtime = out.add(out.runtime, run.CreatedAt.Time, run.StartedAt.Time)
+		}
+		if run.StartedAt.Valid {
+			end := now
+			if run.CompletedAt.Valid {
+				end = run.CompletedAt.Time
+			} else if !collaborationRunningStatuses[run.Status] && collaborationQueuedStatuses[run.Status] {
+				end = run.StartedAt.Time
+			}
+			out.agent = out.add(out.agent, run.StartedAt.Time, end)
+		} else if collaborationQueuedStatuses[run.Status] && run.CreatedAt.Valid {
+			out.queue = out.add(out.queue, run.CreatedAt.Time, now)
+		}
+	}
+	return out
+}
+
+func overlapMillis(aStart, aEnd, bStart, bEnd time.Time) int64 {
+	start := aStart
+	if bStart.After(start) {
+		start = bStart
+	}
+	end := aEnd
+	if bEnd.Before(end) {
+		end = bEnd
+	}
+	if !end.After(start) {
+		return 0
+	}
+	return end.Sub(start).Milliseconds()
+}
+
+func overlapAllMillis(span collaborationStageSpan, spans []timeSpan) int64 {
+	var total int64
+	for _, other := range spans {
+		total += overlapMillis(span.start, span.end, other.start, other.end)
+	}
+	return total
+}
+
+type collaborationStageAcc struct {
+	enteredAt time.Time
+	leftAt    time.Time
+	duration  int64
+	agent     int64
+	human     int64
+	runtime   int64
+	queue     int64
+	visits    int
+}
+
+// collaborationIssueStages folds an issue's stage spans into one entry per
+// status, with the four reason bands intersected per status.
+func collaborationIssueStages(
+	ctx context.Context,
+	queries *db.Queries,
+	resolver *issuestatus.Resolver,
+	issueCreated pgtype.Timestamptz,
+	currentStatus string,
+	moves []db.ListStatusMovesByIssuesRow,
+	runs []db.ListCollaborationRunsRow,
+	now time.Time,
+) []CollaborationIssueStage {
+	spans := collaborationStageSpans(issueCreated, currentStatus, moves, now)
+	if len(spans) == 0 {
+		return []CollaborationIssueStage{}
+	}
+	reasons := collaborationIssueReasonSpans(runs, now)
+	acc := map[string]*collaborationStageAcc{}
+	order := make([]string, 0)
+	for _, span := range spans {
+		if collaborationTerminalStatus(ctx, queries, resolver, span.statusKey) {
+			continue
+		}
+		entry, ok := acc[span.statusKey]
+		if !ok {
+			entry = &collaborationStageAcc{enteredAt: span.start, leftAt: span.end}
+			acc[span.statusKey] = entry
+			order = append(order, span.statusKey)
+		}
+		if span.start.Before(entry.enteredAt) {
+			entry.enteredAt = span.start
+		}
+		if span.end.After(entry.leftAt) {
+			entry.leftAt = span.end
+		}
+		entry.duration += span.end.Sub(span.start).Milliseconds()
+		entry.agent += overlapAllMillis(span, reasons.agent)
+		entry.runtime += overlapAllMillis(span, reasons.runtime)
+		entry.queue += overlapAllMillis(span, reasons.queue)
+		if waitsForHumanConfirm(ctx, queries, resolver, span.statusKey) {
+			entry.human += span.end.Sub(span.start).Milliseconds()
+		}
+		entry.visits++
+	}
+	active := !collaborationTerminalStatus(ctx, queries, resolver, currentStatus)
+	out := make([]CollaborationIssueStage, 0, len(order))
+	for _, key := range order {
+		entry := acc[key]
+		stage := CollaborationIssueStage{
+			StatusKey:  key,
+			EnteredAt:  entry.enteredAt.UTC().Format(time.RFC3339),
+			DurationMs: entry.duration,
+			AgentMs:    entry.agent,
+			HumanMs:    entry.human,
+			RuntimeMs:  entry.runtime,
+			QueueMs:    entry.queue,
+			Visits:     entry.visits,
+			InProgress: active && key == currentStatus,
+		}
+		if !stage.InProgress {
+			left := entry.leftAt.UTC().Format(time.RFC3339)
+			stage.LeftAt = &left
+		}
+		out = append(out, stage)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].EnteredAt != out[j].EnteredAt {
+			return out[i].EnteredAt < out[j].EnteredAt
+		}
+		return out[i].StatusKey < out[j].StatusKey
+	})
+	return out
+}
+
 func (h *Handler) collaborationIssueDurations(
 	ctx context.Context,
 	workspaceID pgtype.UUID,
@@ -110,9 +335,9 @@ func (h *Handler) collaborationIssueDurations(
 	runs []db.ListCollaborationRunsRow,
 	visible map[pgtype.UUID]int,
 	now time.Time,
-) (map[string]CollaborationIssueDuration, error) {
+) (map[string]CollaborationIssueDuration, map[string][]CollaborationIssueStage, error) {
 	if len(visible) == 0 {
-		return map[string]CollaborationIssueDuration{}, nil
+		return map[string]CollaborationIssueDuration{}, map[string][]CollaborationIssueStage{}, nil
 	}
 	visibleIDs := make([]pgtype.UUID, 0, len(visible))
 	for id := range visible {
@@ -121,7 +346,7 @@ func (h *Handler) collaborationIssueDurations(
 
 	moves, err := h.Queries.ListStatusMovesByIssues(ctx, visibleIDs)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	movesByIssue := map[pgtype.UUID][]db.ListStatusMovesByIssuesRow{}
 	for _, move := range moves {
@@ -137,7 +362,8 @@ func (h *Handler) collaborationIssueDurations(
 	}
 
 	resolver := issuestatus.NewResolver(workspaceID)
-	out := make(map[string]CollaborationIssueDuration, len(visible))
+	durations := make(map[string]CollaborationIssueDuration, len(visible))
+	stages := make(map[string][]CollaborationIssueStage, len(visible))
 	for _, issue := range issues {
 		if _, ok := visible[issue.ID]; !ok {
 			continue
@@ -154,7 +380,9 @@ func (h *Handler) collaborationIssueDurations(
 			duration.QueueMs += queue
 		}
 		duration.HumanMs = humanWaitMillis(ctx, h.Queries, resolver, issue.CreatedAt, issue.Status, movesByIssue[id], now)
-		out[uuidToString(id)] = duration
+		key := uuidToString(id)
+		durations[key] = duration
+		stages[key] = collaborationIssueStages(ctx, h.Queries, resolver, issue.CreatedAt, issue.Status, movesByIssue[id], runsByIssue[id], now)
 	}
-	return out, nil
+	return durations, stages, nil
 }
