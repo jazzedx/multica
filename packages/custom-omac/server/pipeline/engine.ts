@@ -1021,15 +1021,24 @@ async function handleGateVerdict(
         });
       }
     }
-    const comment = formatGateComment("门禁通过 / Gate passed", node, gate, evidencePath);
-    const commentKey = `pipeline:${state.run}:${node.node_id}:gate:${gate.hash}`;
-    await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: commentKey });
-    actions.push({
-      type: "comment",
-      node_id: node.node_id,
-      issue_id: node.issue_id,
-      detail: commentKey,
-    });
+    // Entering the next agent station already starts that station's handoff run;
+    // a comment right now can race the handoff and enqueue a duplicate agent
+    // task, so station chains skip the redundant comment for agent stations.
+    const skipHandoffComment =
+      stationChain &&
+      Boolean(nextStatus && nextStatus !== currentStatus) &&
+      stationForStatus(nextStatus ?? "")?.handler.type === "agent";
+    if (!skipHandoffComment) {
+      const comment = formatGateComment("门禁通过 / Gate passed", node, gate, evidencePath);
+      const commentKey = `pipeline:${state.run}:${node.node_id}:gate:${gate.hash}`;
+      await multica.issueCommentAdd(node.issue_id, comment, { idempotencyKey: commentKey });
+      actions.push({
+        type: "comment",
+        node_id: node.node_id,
+        issue_id: node.issue_id,
+        detail: commentKey,
+      });
+    }
     const passedStatus: PipelineNode["status"] =
       stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)
         ? node.status === "passed"

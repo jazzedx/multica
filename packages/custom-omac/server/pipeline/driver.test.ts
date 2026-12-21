@@ -253,6 +253,8 @@ describe("flowpilot driver", () => {
     });
     // The design station did not require review, so no reviewer is involved.
     expect(harness.multica.assignCalls.some((call) => call.agentId === REVIEWER_QA_ID)).toBe(false);
+    // Agent-station handoffs do not post a redundant gate comment (would double-trigger the next agent).
+    expect(harness.multica.comments.some((comment) => comment.content.includes("门禁通过"))).toBe(false);
 
     // station_7: ensure FlowDeveloper is assigned, then wait for its implementation.
     await runDriverTick(harness.options);
