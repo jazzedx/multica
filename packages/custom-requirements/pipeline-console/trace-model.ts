@@ -46,13 +46,43 @@ export interface TraceSummary {
 
 const CANCELLED_LABEL = "已取消";
 
-export function buildTrace(snapshot: ConsoleSnapshot): TraceSummary {
-  const run = snapshot.runs[0];
-  const nodes = snapshot.nodes;
-  const evidence = snapshot.evidence;
-  const gates = snapshot.gate_reports;
-  const decisions = snapshot.decisions;
-  const escalations = snapshot.inbox.escalations;
+export function buildTrace(snapshot: ConsoleSnapshot, runId?: string | null): TraceSummary {
+  const run = (runId ? snapshot.runs.find((candidate) => candidate.id === runId) : undefined) ?? snapshot.runs[0];
+  const runNodeIds = new Set(run?.node_ids ?? []);
+  const selectRun = Boolean(run) && snapshot.runs.length > 1;
+  const nodes = selectRun ? snapshot.nodes.filter((node) => runNodeIds.has(node.id)) : snapshot.nodes;
+  const evidence = selectRun
+    ? snapshot.evidence.filter(
+        (item) => (run?.evidence_ids.includes(item.id) ?? false) || item.run_id === run?.id,
+      )
+    : snapshot.evidence;
+  const gates = selectRun
+    ? snapshot.gate_reports.filter(
+        (gate) => evidence.some((item) => item.id === gate.id) || runNodeIds.has(gate.node_id),
+      )
+    : snapshot.gate_reports;
+  const decisions = selectRun
+    ? snapshot.decisions.filter((decision) => !decision.run_id || decision.run_id === run?.id)
+    : snapshot.decisions;
+  const escalations = selectRun
+    ? snapshot.inbox.escalations.filter((item) =>
+        item.run_id ? item.run_id === run?.id : runNodeIds.has(item.node_id),
+      )
+    : snapshot.inbox.escalations;
+  const timeline = selectRun
+    ? snapshot.timeline.filter((item) => item.run_id === run?.id)
+    : snapshot.timeline;
+  const integrity = selectRun
+    ? {
+        ok: evidence.every((item) => item.chain_ok),
+        verified: evidence.filter((item) => item.chain_ok).length,
+        total: evidence.length,
+      }
+    : {
+        ok: snapshot.health.hash_chain_ok,
+        verified: snapshot.health.hash_chain_verified,
+        total: snapshot.health.hash_chain_total,
+      };
   const passedGates = gates.filter((gate) => gate.verdict === "pass").length;
   const failedGates = gates.length - passedGates;
   const mergeNode = nodes.find((node) => node.merge_commit);
@@ -124,10 +154,10 @@ export function buildTrace(snapshot: ConsoleSnapshot): TraceSummary {
       id: "evidence",
       label: "证据归档",
       chips: [`${evidence.length} 份 JSON`],
-      detail: `${evidence.length} 条证据记录按哈希链追加；${snapshot.health.hash_chain_ok ? "全部校验一致" : "发现哈希断裂"}。`,
+      detail: `${evidence.length} 条证据记录按哈希链追加；${integrity.ok ? "全部校验一致" : "发现哈希断裂"}。`,
       at: lastEvidenceAt,
-      statusLabel: `哈希 ${snapshot.health.hash_chain_verified} / ${snapshot.health.hash_chain_total} 一致`,
-      tone: snapshot.health.hash_chain_ok ? "green" : "red",
+      statusLabel: `哈希 ${integrity.verified} / ${integrity.total} 一致`,
+      tone: integrity.ok ? "green" : "red",
     },
     {
       id: "gates",
@@ -181,11 +211,7 @@ export function buildTrace(snapshot: ConsoleSnapshot): TraceSummary {
 
   return {
     steps,
-    integrity: {
-      ok: snapshot.health.hash_chain_ok,
-      verified: snapshot.health.hash_chain_verified,
-      total: snapshot.health.hash_chain_total,
-    },
+    integrity,
     kpis: {
       gatesPassed: passedGates,
       gatesTotal: gates.length,
@@ -200,7 +226,7 @@ export function buildTrace(snapshot: ConsoleSnapshot): TraceSummary {
       workflow: snapshot.workflow.name || run?.workflow || "—",
       mergeStrategy: snapshot.workflow.merge_strategy || run?.merge_strategy || "squash",
       mergeCommit,
-      events: snapshot.timeline.length,
+      events: timeline.length,
       revision: snapshot.source.revision_short || "—",
       branch: snapshot.source.state_branch,
       fingerprint: evidenceChainFingerprint(evidence),
@@ -212,7 +238,43 @@ export function formatTraceDuration(seconds: number | null): string {
   return formatDuration(seconds);
 }
 
-export function traceExportPayload(snapshot: ConsoleSnapshot): string {
+export function traceExportPayload(snapshot: ConsoleSnapshot, runId?: string | null): string {
+  const run = runId ? (snapshot.runs.find((candidate) => candidate.id === runId) ?? null) : null;
+  if (run) {
+    const nodeIds = new Set(run.node_ids);
+    const evidence = snapshot.evidence.filter(
+      (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
+    );
+    const evidenceIds = new Set(evidence.map((item) => item.id));
+    return JSON.stringify(
+      {
+        exported_at: new Date().toISOString(),
+        source: snapshot.source,
+        workflow: snapshot.workflow,
+        run,
+        nodes: snapshot.nodes.filter((node) => nodeIds.has(node.id)),
+        edges: snapshot.edges.filter((edge) => nodeIds.has(edge.from) && nodeIds.has(edge.to)),
+        evidence,
+        gate_reports: snapshot.gate_reports.filter(
+          (report) => evidenceIds.has(report.id) || nodeIds.has(report.node_id),
+        ),
+        decisions: snapshot.decisions.filter(
+          (decision) => !decision.run_id || decision.run_id === run.id,
+        ),
+        inbox: {
+          waiting_signoffs: snapshot.inbox.waiting_signoffs.filter(
+            (item) => item.run_id === run.id || nodeIds.has(item.node_id),
+          ),
+          escalations: snapshot.inbox.escalations.filter(
+            (item) => item.run_id === run.id || nodeIds.has(item.node_id),
+          ),
+        },
+        health: snapshot.health,
+      },
+      null,
+      2,
+    );
+  }
   return JSON.stringify(
     {
       exported_at: new Date().toISOString(),

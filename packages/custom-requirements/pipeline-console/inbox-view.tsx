@@ -126,8 +126,9 @@ function SignoffCard({
   snapshot: ConsoleSnapshot;
   onDone: (message: string) => void;
 }) {
-  const runId = snapshot.runs[0]?.id ?? "";
-  const defaultActor = snapshot.runs[0]?.initiator && snapshot.runs[0].initiator !== "—" ? snapshot.runs[0].initiator : "";
+  const runId = item.run_id || snapshot.runs[0]?.id || "";
+  const run = snapshot.runs.find((candidate) => candidate.id === runId) ?? snapshot.runs[0];
+  const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
@@ -341,8 +342,9 @@ function EscalationCard({
   snapshot: ConsoleSnapshot;
   onDone: (message: string) => void;
 }) {
-  const runId = snapshot.runs[0]?.id ?? "";
-  const defaultActor = snapshot.runs[0]?.initiator && snapshot.runs[0].initiator !== "—" ? snapshot.runs[0].initiator : "";
+  const runId = item.run_id || snapshot.runs[0]?.id || "";
+  const run = snapshot.runs.find((candidate) => candidate.id === runId) ?? snapshot.runs[0];
+  const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [choice, setChoice] = useState<DecisionChoice | null>(null);

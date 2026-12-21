@@ -155,7 +155,7 @@ function EvidenceDetailPanel({
   item: EvidenceDetail | null;
   snapshot: ConsoleSnapshot;
   onSelectEvidence: (id: string) => void;
-  onOpenNode: (nodeId: string) => void;
+  onOpenNode: (nodeId: string, runId?: string) => void;
   onOpenTrace: () => void;
 }) {
   if (!item) {
@@ -285,7 +285,7 @@ function EvidenceDetailPanel({
         </button>
         <button
           type="button"
-          onClick={() => onOpenNode(item.node_id)}
+          onClick={() => onOpenNode(item.node_id, item.run_id)}
           disabled={!node}
           className={cn(buttonClass.base, buttonClass.default, buttonClass.small)}
         >
@@ -305,7 +305,7 @@ export function EvidenceView({
   onOpenTrace,
 }: {
   snapshot: ConsoleSnapshot;
-  onOpenNode: (nodeId: string) => void;
+  onOpenNode: (nodeId: string, runId?: string) => void;
   onOpenTrace: () => void;
 }) {
   const [keyword, setKeyword] = useState("");

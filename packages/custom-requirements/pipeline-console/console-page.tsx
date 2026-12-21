@@ -314,6 +314,7 @@ export function PipelineConsolePage({
     content = (
       <TraceView
         snapshot={snapshot}
+        runId={location.run ?? null}
         onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
         onOpenEvidence={() => go({ view: "evidence" })}
       />
@@ -322,8 +323,13 @@ export function PipelineConsolePage({
     content = (
       <EvidenceView
         snapshot={snapshot}
-        onOpenNode={(nodeId) =>
-          go({ view: "run", run: snapshot.runs[0]?.id ?? null, node: nodeId, tab: "dag" })
+        onOpenNode={(nodeId, runId) =>
+          go({
+            view: "run",
+            run: runId ?? location.run ?? snapshot.runs[0]?.id ?? null,
+            node: nodeId,
+            tab: "dag",
+          })
         }
         onOpenTrace={() => go({ view: "trace" })}
       />

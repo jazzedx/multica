@@ -16,7 +16,10 @@ export {
   computeRecordHash,
   parseWorkflowYaml,
   normalizeSnapshot,
+  normalizeRunsSnapshot,
   type PipelineState,
+  type RunSnapshotInput,
+  type MultiSnapshotInput,
   type SnapshotInput,
 } from "./normalize";
 export {

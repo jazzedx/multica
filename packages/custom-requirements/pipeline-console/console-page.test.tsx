@@ -264,6 +264,67 @@ describe("PipelineConsolePage", () => {
     expect(screen.getAllByRole("button", { name: new RegExp(CONSOLE_COPY.demoSwitchToLive) }).length).toBeGreaterThan(0);
   });
 
+  it("lists multiple runs in the overview and opens each run detail by run id", async () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const base = demoEnvelope.snapshot;
+    const firstRun = base.runs[0]!;
+    const secondRun = {
+      ...firstRun,
+      id: "run-second",
+      title: "第二条真实运行",
+      status: "in_progress" as const,
+      status_reason: "控制循环推进中",
+      root_issue: {
+        ...firstRun.root_issue,
+        id: "issue-second",
+        identifier: "MULT-300",
+        title: "第二条真实运行",
+      },
+      created_at: "2026-12-21T08:00:00.000Z",
+      updated_at: "2026-12-21T09:00:00.000Z",
+      duration_seconds: 3600,
+      node_ids: [],
+      evidence_ids: [],
+      rework_count: 0,
+      retry_count: 0,
+      retry_limit_exceeded: false,
+      acceptance: [],
+      stations: firstRun.stations.map((station) => ({
+        ...station,
+        state: "pending" as const,
+        detail: "待开始",
+      })),
+      metrics: { total_nodes: 0, done_nodes: 0, active_nodes: 0, failed_nodes: 0, attempts: 0 },
+    };
+    const multiEnvelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        source: { ...base.source, mode: "live", revision_short: "multi123" },
+        runs: [firstRun, secondRun],
+        metrics: { ...base.metrics, active_runs: 1, waiting_confirmation: 1 },
+      },
+    };
+    apiMock.request.mockImplementation(async (url: unknown) =>
+      String(url).includes("mode=") ? multiEnvelope : { available: false, code: "unexpected", message: "unexpected" },
+    );
+    renderPage();
+    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle })).toBeTruthy();
+    expect(screen.getByText("第二条真实运行")).toBeTruthy();
+    expect(screen.getAllByText(/M1 单节点闭环试点/).length).toBeGreaterThan(0);
+    expect(screen.getByText(new RegExp(CONSOLE_COPY.metricActiveHint(2)))).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.filterInProgress) }));
+    expect(screen.getByText("第二条真实运行")).toBeTruthy();
+    expect(screen.queryByText(/M1 单节点闭环试点：实现/)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /第二条真实运行/ }));
+    expect(await screen.findByRole("heading", { name: "第二条真实运行" })).toBeTruthy();
+    expect(window.location.hash).toContain("view=run");
+    expect(window.location.hash).toContain("run=run-second");
+    expect(screen.getByText("run-second")).toBeTruthy();
+  });
+
   it("filters the snapshot by run query parameter", async () => {
     apiMock.request.mockImplementation(async () => demoEnvelope);
     renderPage({ initialDemo: true });

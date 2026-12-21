@@ -15,6 +15,7 @@ import type {
   InboxSnapshot,
   IssueRef,
   NodeCheck,
+  PassRate7d,
   RunSummary,
   StationProgress,
   Tone,
@@ -1103,6 +1104,7 @@ function buildInbox(input: {
     }
     waitingSignoffs.push({
       id: `signoff:${node.id}:${statusKey}`,
+      run_id: str(state.run),
       node_id: node.id,
       node_identifier: node.identifier || shortHash(node.id, 8),
       node_title: node.title,
@@ -1132,6 +1134,7 @@ function buildInbox(input: {
     const reason = str(escalation.reason) || node.gate?.reason || "超过最大重试次数";
     inboxEscalations.push({
       id: `escalation:${nodeId}`,
+      run_id: str(state.run),
       node_id: nodeId,
       node_identifier: node.identifier || node.key || shortHash(nodeId, 8),
       node_title: node.title,
@@ -1268,6 +1271,326 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     health,
     decisions,
     inbox,
+  };
+}
+
+export interface RunSnapshotInput {
+  state: PipelineState;
+  evidence: Record<string, unknown>;
+  decisions?: Record<string, unknown>;
+  fileTimes?: Record<string, string>;
+}
+
+export interface MultiSnapshotInput {
+  runs: RunSnapshotInput[];
+  runTitles?: Record<string, string>;
+  workflowYaml: string | null;
+  decisions?: Record<string, unknown>;
+  fileTimes?: Record<string, string>;
+  source: SnapshotInput["source"];
+  facts?: SnapshotInput["facts"];
+  now?: number;
+}
+
+const EXCLUDED_DEV_RUN_PREFIX = "run-01a292df-";
+
+function filterDecisionsForRun(
+  all: Record<string, unknown> | undefined,
+  own: Record<string, unknown> | undefined,
+  runId: string,
+  index: number,
+): Record<string, unknown> {
+  if (own) return own;
+  if (!all) return {};
+  const result: Record<string, unknown> = {};
+  for (const [path, raw] of Object.entries(all)) {
+    const recordRun =
+      isRecord(raw) && typeof raw.run_id === "string" && raw.run_id ? raw.run_id : null;
+    if (recordRun ? recordRun === runId : index === 0) result[path] = raw;
+  }
+  return result;
+}
+
+function qualifySnapshotIds(
+  single: ConsoleSnapshot,
+  runId: string,
+  duplicateIds: Set<string>,
+): ConsoleSnapshot {
+  if (duplicateIds.size === 0) return single;
+  const mapId = (id: string): string => (duplicateIds.has(id) ? `${runId}::${id}` : id);
+  const run = single.runs[0];
+  const nodes = single.nodes.map((node) => ({
+    ...node,
+    id: mapId(node.id),
+    fix_of: node.fix_of ? mapId(node.fix_of) : null,
+    fix_node_ids: node.fix_node_ids.map(mapId),
+    attempts: node.attempts.map((attempt) => ({
+      ...attempt,
+      fix_node_id: attempt.fix_node_id ? mapId(attempt.fix_node_id) : null,
+    })),
+  }));
+  const edges = single.edges.map((edge) => ({
+    ...edge,
+    id: `${runId}:${edge.id}`,
+    from: mapId(edge.from),
+    to: mapId(edge.to),
+  }));
+  const evidence = single.evidence.map((item) => ({ ...item, node_id: mapId(item.node_id) }));
+  const gateReports = single.gate_reports.map((report) => ({
+    ...report,
+    node_id: mapId(report.node_id),
+  }));
+  const timeline = single.timeline.map((item) => ({
+    ...item,
+    id: `${runId}:${item.id}`,
+    node_id: item.node_id ? mapId(item.node_id) : null,
+  }));
+  const decisions = single.decisions.map((decision) => ({
+    ...decision,
+    node_id: mapId(decision.node_id),
+  }));
+  const inbox = {
+    waiting_signoffs: single.inbox.waiting_signoffs.map((item) => ({
+      ...item,
+      id: `${runId}:${item.id}`,
+      run_id: runId,
+      node_id: mapId(item.node_id),
+    })),
+    escalations: single.inbox.escalations.map((item) => ({
+      ...item,
+      id: `${runId}:${item.id}`,
+      run_id: runId,
+      node_id: mapId(item.node_id),
+    })),
+  };
+  return {
+    ...single,
+    ...(run
+      ? { runs: [{ ...run, node_ids: run.node_ids.map(mapId) }] }
+      : {}),
+    nodes,
+    edges,
+    evidence,
+    gate_reports: gateReports,
+    timeline,
+    decisions,
+    inbox,
+  };
+}
+
+function aggregateRunMetrics(
+  runs: readonly RunSummary[],
+  singletons: readonly ConsoleSnapshot[],
+  states: readonly PipelineState[],
+  now: number,
+): ConsoleSnapshot["metrics"] {
+  const passRate: PassRate7d = { first_pass: 0, rework_pass: 0, manual: 0, failed: 0 };
+  for (const single of singletons) {
+    passRate.first_pass += single.metrics.pass_rate_7d.first_pass;
+    passRate.rework_pass += single.metrics.pass_rate_7d.rework_pass;
+    passRate.manual += single.metrics.pass_rate_7d.manual;
+    passRate.failed += single.metrics.pass_rate_7d.failed;
+  }
+  const totalGates = passRate.first_pass + passRate.rework_pass + passRate.failed;
+  const deliveredRuns = runs.filter((run) => run.status === "delivered");
+  const durationSource = deliveredRuns.length > 0 ? deliveredRuns : runs;
+  const durations = durationSource
+    .map((run) => run.duration_seconds)
+    .filter((value): value is number => typeof value === "number" && Number.isFinite(value) && value >= 0);
+  const avgDelivery =
+    durations.length > 0 ? durations.reduce((sum, value) => sum + value, 0) / durations.length : null;
+  const waitCandidates = states.flatMap((state) =>
+    arr(state.escalations)
+      .map((escalation) => (isRecord(escalation) ? Date.parse(str(escalation.at)) : Number.NaN))
+      .filter((time) => Number.isFinite(time)),
+  );
+  const avgWait =
+    waitCandidates.length > 0
+      ? waitCandidates.reduce(
+          (sum, time) => sum + Math.max(0, Math.round((now - time) / 1000)),
+          0,
+        ) / waitCandidates.length
+      : null;
+  return {
+    active_runs: runs.filter(
+      (run) => run.status === "in_progress" || run.status === "waiting_confirmation",
+    ).length,
+    waiting_confirmation: runs.filter(
+      (run) => run.status === "waiting_confirmation" || run.status === "escalated",
+    ).length,
+    avg_wait_seconds: avgWait,
+    delivered_this_week: deliveredRuns.length,
+    auto_pass_rate: totalGates > 0 ? Math.round((passRate.first_pass / totalGates) * 100) : null,
+    avg_delivery_seconds: avgDelivery,
+    rework_rate: totalGates > 0 ? Math.round((passRate.failed / totalGates) * 100) : null,
+    pass_rate_7d: passRate,
+  };
+}
+
+function aggregateRunHealth(
+  singletons: readonly ConsoleSnapshot[],
+  states: readonly PipelineState[],
+  runs: readonly RunSummary[],
+): ConsoleSnapshot["health"] {
+  const syncTimes = states
+    .map((state) => (typeof state.last_sync_at === "string" ? state.last_sync_at : null))
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  const waiting = runs.some(
+    (run) => run.status === "escalated" || run.status === "waiting_confirmation",
+  );
+  return {
+    status_branch_present: true,
+    workflow_loaded: singletons[0]?.health.workflow_loaded ?? false,
+    last_sync_at: syncTimes[syncTimes.length - 1] ?? null,
+    control_loop: waiting ? "waiting" : "running",
+    control_loop_label: waiting ? "等待人工决策" : "运行正常",
+    hash_chain_ok: singletons.every((single) => single.health.hash_chain_ok),
+    hash_chain_verified: singletons.reduce(
+      (sum, single) => sum + single.health.hash_chain_verified,
+      0,
+    ),
+    hash_chain_total: singletons.reduce((sum, single) => sum + single.health.hash_chain_total, 0),
+    unresolved_escalations: singletons.reduce(
+      (sum, single) => sum + single.health.unresolved_escalations,
+      0,
+    ),
+    drift_count: states.reduce((sum, state) => sum + arr(state.drift).length, 0),
+  };
+}
+
+function applyRunTitle(snapshot: ConsoleSnapshot, title: string | undefined): ConsoleSnapshot {
+  const run = snapshot.runs[0];
+  if (!title || !run || (run.title && run.title !== run.id)) return snapshot;
+  return { ...snapshot, runs: [{ ...run, title }] };
+}
+
+export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapshot {
+  const filteredInputs = input.runs.filter(
+    (runInput) => !runInput.state.run?.startsWith(EXCLUDED_DEV_RUN_PREFIX),
+  );
+  if (filteredInputs.length === 1) {
+    const only = filteredInputs[0]!;
+    const decisions = only.decisions ?? input.decisions;
+    const fileTimes = only.fileTimes ?? input.fileTimes;
+    const snapshot = normalizeSnapshot({
+      state: only.state,
+      workflowYaml: input.workflowYaml,
+      evidence: only.evidence,
+      ...(decisions ? { decisions } : {}),
+      ...(fileTimes ? { fileTimes } : {}),
+      source: input.source,
+      ...(input.facts ? { facts: input.facts } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+    });
+    return applyRunTitle(
+      snapshot,
+      only.state.run ? input.runTitles?.[only.state.run] : undefined,
+    );
+  }
+  if (filteredInputs.length === 0) {
+    const workflow = parseWorkflowYaml(input.workflowYaml);
+    const base = emptySnapshot();
+    return {
+      ...base,
+      source: { ...input.source, revision_short: shortHash(input.source.revision) },
+      workflow: workflow ?? base.workflow,
+      health: {
+        ...base.health,
+        status_branch_present: true,
+        workflow_loaded: Boolean(workflow),
+        control_loop: "error",
+        control_loop_label: "暂无运行",
+      },
+    };
+  }
+
+  const singles = filteredInputs.map((runInput, index) => {
+    const decisions = filterDecisionsForRun(
+      input.decisions,
+      runInput.decisions,
+      runInput.state.run ?? "",
+      index,
+    );
+    const fileTimes = runInput.fileTimes ?? input.fileTimes;
+    const snapshot = normalizeSnapshot({
+      state: runInput.state,
+      workflowYaml: input.workflowYaml,
+      evidence: runInput.evidence,
+      decisions,
+      ...(fileTimes ? { fileTimes } : {}),
+      source: input.source,
+      ...(input.facts ? { facts: input.facts } : {}),
+      ...(input.now !== undefined ? { now: input.now } : {}),
+    });
+    return { runId: runInput.state.run ?? runInput.state.root_issue ?? "run", snapshot };
+  });
+
+  const nodeCounts = new Map<string, number>();
+  for (const single of singles) {
+    for (const node of single.snapshot.nodes) {
+      nodeCounts.set(node.id, (nodeCounts.get(node.id) ?? 0) + 1);
+    }
+  }
+  const duplicateIds = new Set(
+    [...nodeCounts.entries()].filter(([, count]) => count > 1).map(([id]) => id),
+  );
+  const entries = singles
+    .map((single) => {
+      const snapshot = applyRunTitle(
+        qualifySnapshotIds(single.snapshot, single.runId, duplicateIds),
+        input.runTitles?.[single.runId],
+      );
+      return { run: snapshot.runs[0], snapshot };
+    })
+    .filter((entry): entry is { run: RunSummary; snapshot: ConsoleSnapshot } => Boolean(entry.run))
+    .sort(
+      (left, right) =>
+        right.run.updated_at.localeCompare(left.run.updated_at) ||
+        left.run.id.localeCompare(right.run.id),
+    );
+
+  const runs = entries.map((entry) => entry.run);
+  const snapshots = entries.map((entry) => entry.snapshot);
+  const states = filteredInputs.map((runInput) => runInput.state);
+  const gateReports = snapshots
+    .flatMap((snapshot) => snapshot.gate_reports)
+    .sort((left, right) => left.timestamp.localeCompare(right.timestamp));
+  const timeline = snapshots
+    .flatMap((snapshot) => snapshot.timeline)
+    .sort((left, right) => right.at.localeCompare(left.at))
+    .slice(0, 120);
+  const decisions = snapshots
+    .flatMap((snapshot) => snapshot.decisions)
+    .sort((left, right) => right.at.localeCompare(left.at) || left.id.localeCompare(right.id));
+  const waitingSignoffs = snapshots
+    .flatMap((snapshot) => snapshot.inbox.waiting_signoffs)
+    .sort((left, right) => left.waiting_since.localeCompare(right.waiting_since));
+  const escalations = snapshots
+    .flatMap((snapshot) => snapshot.inbox.escalations)
+    .sort((left, right) => left.waiting_since.localeCompare(right.waiting_since));
+  const firstWorkflow = snapshots[0]?.workflow ?? {
+    id: "",
+    name: "",
+    project: "",
+    merge_strategy: "squash",
+    stations: [],
+  };
+
+  return {
+    version: 1,
+    source: { ...input.source, revision_short: shortHash(input.source.revision) },
+    workflow: firstWorkflow,
+    runs,
+    nodes: snapshots.flatMap((snapshot) => snapshot.nodes),
+    edges: snapshots.flatMap((snapshot) => snapshot.edges),
+    evidence: snapshots.flatMap((snapshot) => snapshot.evidence),
+    gate_reports: gateReports,
+    timeline,
+    metrics: aggregateRunMetrics(runs, snapshots, states, input.now ?? Date.now()),
+    health: aggregateRunHealth(snapshots, states, runs),
+    decisions,
+    inbox: { waiting_signoffs: waitingSignoffs, escalations },
   };
 }
 

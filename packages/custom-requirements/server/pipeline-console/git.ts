@@ -4,13 +4,20 @@ import path from "node:path";
 import { promisify } from "node:util";
 import type { SnapshotEnvelope } from "../../pipeline-console/model";
 import { DEMO_EVIDENCE, DEMO_FILE_TIMES, DEMO_STATE, DEMO_WORKFLOW_YAML } from "./fixture";
-import { normalizeSnapshot, type PipelineState } from "./normalize";
+import {
+  normalizeRunsSnapshot,
+  normalizeSnapshot,
+  type PipelineState,
+  type RunSnapshotInput,
+} from "./normalize";
 
 const execFileAsync = promisify(execFile);
 
 export const DEFAULT_STATE_BRANCH = "pipeline/state";
 export const DEFAULT_STATE_FILE = "pipeline/state.json";
+export const DEFAULT_RUNS_INDEX_FILE = "runs/index.json";
 export const DEFAULT_WORKFLOW_FILE = "pipeline/workflow.yaml";
+const EXCLUDED_DEV_RUN_PREFIX = "run-01a292df-";
 
 export interface GitHead {
   sha: string;
@@ -121,6 +128,69 @@ export interface LoadLiveOptions {
   now?: number;
 }
 
+function parseRunIndexEntries(
+  text: string,
+): Array<{ id: string; title: string }> | null {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
+    const rawRuns = (parsed as { runs?: unknown }).runs;
+    if (!Array.isArray(rawRuns)) return [];
+    const entries: Array<{ id: string; title: string }> = [];
+    for (const entry of rawRuns) {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry)) continue;
+      const id = (entry as { id?: unknown }).id;
+      if (typeof id !== "string" || !id.trim()) continue;
+      if (id.startsWith(EXCLUDED_DEV_RUN_PREFIX)) continue;
+      if (entries.some((candidate) => candidate.id === id)) continue;
+      const title = (entry as { title?: unknown }).title;
+      entries.push({ id, title: typeof title === "string" ? title : "" });
+    }
+    return entries;
+  } catch {
+    return null;
+  }
+}
+
+async function readRunEvidence(
+  source: StateBranchSource,
+  runId: string,
+): Promise<Record<string, unknown>> {
+  const prefix = `evidence/${runId}/`;
+  const paths = await source.listFiles(prefix);
+  const evidence: Record<string, unknown> = {};
+  for (const rawPath of paths) {
+    const evidencePath = rawPath.replace(/\\/g, "/");
+    if (!evidencePath.startsWith(prefix)) continue;
+    if (!/^[^/]+\/\d+\.json$/.test(evidencePath.slice(prefix.length))) continue;
+    const text = await source.readText(evidencePath);
+    if (text === null) continue;
+    try {
+      evidence[evidencePath] = JSON.parse(text);
+    } catch {
+      evidence[evidencePath] = { type: "implementation", parse_error: true, path: evidencePath };
+    }
+  }
+  return evidence;
+}
+
+async function readDecisions(source: StateBranchSource): Promise<Record<string, unknown>> {
+  const decisionPaths = await source.listFiles("decisions/");
+  const decisions: Record<string, unknown> = {};
+  for (const rawPath of decisionPaths) {
+    const decisionPath = rawPath.replace(/\\/g, "/");
+    if (!/^decisions\/[^/]+\.json$/.test(decisionPath)) continue;
+    const text = await source.readText(decisionPath);
+    if (text === null) continue;
+    try {
+      decisions[decisionPath] = JSON.parse(text);
+    } catch {
+      // A malformed decision record is ignored rather than breaking the snapshot.
+    }
+  }
+  return decisions;
+}
+
 /** Reads the state branch and normalizes it; never fabricates a successful snapshot. */
 export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<SnapshotEnvelope> {
   const branch = options.branch || DEFAULT_STATE_BRANCH;
@@ -133,58 +203,89 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
       message: `状态分支 ${branch} 不存在或仓库不可读：${options.repoPath}`,
     };
   }
-  const stateText = await source.readText(DEFAULT_STATE_FILE);
-  if (!stateText) {
-    return {
-      available: false,
-      code: "state_invalid",
-      message: `状态分支 ${branch} 缺少 ${DEFAULT_STATE_FILE}`,
-    };
+
+  const runStates: Array<{ runId: string; state: PipelineState }> = [];
+  const runTitles: Record<string, string> = {};
+  const indexText = await source.readText(DEFAULT_RUNS_INDEX_FILE);
+  if (indexText !== null) {
+    const entries = parseRunIndexEntries(indexText);
+    if (entries === null) {
+      return {
+        available: false,
+        code: "state_invalid",
+        message: `无法解析 ${DEFAULT_RUNS_INDEX_FILE}：格式错误`,
+      };
+    }
+    for (const entry of entries) {
+      const runId = entry.id;
+      if (entry.title) runTitles[runId] = entry.title;
+      const statePath = `runs/${runId}/state.json`;
+      const stateText = await source.readText(statePath);
+      if (stateText === null) {
+        return {
+          available: false,
+          code: "state_invalid",
+          message: `状态分支 ${branch} 缺少 ${statePath}`,
+        };
+      }
+      try {
+        const parsed: unknown = JSON.parse(stateText);
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          throw new Error("state root is not an object");
+        }
+        runStates.push({ runId, state: parsed as PipelineState });
+      } catch (error) {
+        return {
+          available: false,
+          code: "state_invalid",
+          message: `无法解析 ${statePath}：${error instanceof Error ? error.message : "格式错误"}`,
+        };
+      }
+    }
+  } else {
+    const stateText = await source.readText(DEFAULT_STATE_FILE);
+    if (!stateText) {
+      return {
+        available: false,
+        code: "state_invalid",
+        message: `状态分支 ${branch} 缺少 ${DEFAULT_RUNS_INDEX_FILE} 与 ${DEFAULT_STATE_FILE}`,
+      };
+    }
+    try {
+      const parsed: unknown = JSON.parse(stateText);
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        throw new Error("state root is not an object");
+      }
+      const state = parsed as PipelineState;
+      const runId =
+        typeof state.run === "string" && state.run.trim() ? state.run.trim() : "run";
+      if (!runId.startsWith(EXCLUDED_DEV_RUN_PREFIX)) {
+        runStates.push({ runId, state });
+      }
+    } catch (error) {
+      return {
+        available: false,
+        code: "state_invalid",
+        message: `无法解析 ${DEFAULT_STATE_FILE}：${error instanceof Error ? error.message : "格式错误"}`,
+      };
+    }
   }
-  let state: PipelineState;
-  try {
-    const parsed: unknown = JSON.parse(stateText);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("state root is not an object");
-    state = parsed as PipelineState;
-  } catch (error) {
-    return {
-      available: false,
-      code: "state_invalid",
-      message: `无法解析 ${DEFAULT_STATE_FILE}：${error instanceof Error ? error.message : "格式错误"}`,
-    };
-  }
+
   const workflowYaml = await source.readText(DEFAULT_WORKFLOW_FILE);
-  const stateRun = typeof state.run === "string" && state.run.trim() ? state.run.trim() : null;
-  const evidencePrefix = stateRun ? `evidence/${stateRun}/` : "evidence/";
-  const evidencePaths = await source.listFiles(evidencePrefix);
-  const evidence: Record<string, unknown> = {};
-  for (const evidencePath of evidencePaths) {
-    if (!/^evidence\/run-[^/]+\/.+\/\d+\.json$/.test(evidencePath)) continue;
-    const text = await source.readText(evidencePath);
-    if (text === null) continue;
-    try {
-      evidence[evidencePath] = JSON.parse(text);
-    } catch {
-      evidence[evidencePath] = { type: "implementation", parse_error: true, path: evidencePath };
-    }
-  }
-  const decisionPaths = await source.listFiles("decisions/");
-  const decisions: Record<string, unknown> = {};
-  for (const decisionPath of decisionPaths) {
-    if (!/^decisions\/[^/]+\.json$/.test(decisionPath)) continue;
-    const text = await source.readText(decisionPath);
-    if (text === null) continue;
-    try {
-      decisions[decisionPath] = JSON.parse(text);
-    } catch {
-      // A malformed decision record is ignored rather than breaking the snapshot.
-    }
-  }
+  const decisions = await readDecisions(source);
   const fileTimes = await source.fileTimes("evidence/");
-  const snapshot = normalizeSnapshot({
-    state,
+  const runs: RunSnapshotInput[] = [];
+  for (const item of runStates) {
+    runs.push({ state: item.state, evidence: await readRunEvidence(source, item.runId) });
+  }
+  const syncTimes = runStates
+    .map((item) => (typeof item.state.last_sync_at === "string" ? item.state.last_sync_at : null))
+    .filter((value): value is string => Boolean(value))
+    .sort();
+  const snapshot = normalizeRunsSnapshot({
+    runs,
+    runTitles,
     workflowYaml,
-    evidence,
     decisions,
     fileTimes,
     source: {
@@ -192,7 +293,7 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
       repo: source.repoLabel,
       state_branch: branch,
       revision: head.sha,
-      synced_at: typeof state.last_sync_at === "string" ? state.last_sync_at : null,
+      synced_at: syncTimes[syncTimes.length - 1] ?? null,
       generated_at: new Date(options.now ?? Date.now()).toISOString(),
       workflow_file: DEFAULT_WORKFLOW_FILE,
     },
