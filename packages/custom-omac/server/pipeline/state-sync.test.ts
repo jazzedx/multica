@@ -4,7 +4,7 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { spawnRunner } from "./runner.ts";
 import { GitStateBranch } from "./state-branch.ts";
-import { RemoteStateSync } from "./state-sync.ts";
+import { RemoteStateSync, publishStateBranch } from "./state-sync.ts";
 
 const tempDirs: string[] = [];
 
@@ -177,5 +177,117 @@ describe("RemoteStateSync", () => {
     );
     },
     60_000,
+  );
+});
+
+async function cloneRemoteState(remote: string): Promise<string> {
+  const parent = await tempDir("flowpilot-clone-");
+  const dir = path.join(parent, "seed");
+  await git(parent, ["clone", "-b", "pipeline/state", remote, dir]);
+  return dir;
+}
+
+describe("publishStateBranch", () => {
+  it(
+    "pushes local state, pulls remote commits, and merges diverged histories without touching the worktree",
+    async () => {
+      const remote = await tempDir("flowpilot-remote-");
+      await git(remote, ["init", "--bare"]);
+      const repoDir = await tempDir("flowpilot-local-");
+      await git(repoDir, ["init", "-b", "main"]);
+      await writeFile(path.join(repoDir, "README.md"), "worktree\n", "utf8");
+      await git(repoDir, ["add", "README.md"]);
+      await git(repoDir, ["commit", "-m", "main initial"]);
+      const mainHead = await git(repoDir, ["rev-parse", "HEAD"]);
+
+      const store = new GitStateBranch({ cwd: repoDir, branch: "pipeline/state" });
+      const first = await store.writeFiles([
+        { path: "runs-index.json", content: '{"runs":[]}\n' },
+      ]);
+      expect(first.changed).toBe(true);
+
+      const pushed = await publishStateBranch({ repoDir, remote, branch: "pipeline/state" });
+      expect(pushed.status).toBe("pushed");
+      expect(pushed.remote).toBe(await remoteHead(remote));
+      expect((await publishStateBranch({ repoDir, remote, branch: "pipeline/state" })).status).toBe(
+        "up_to_date",
+      );
+
+      const seed = await cloneRemoteState(remote);
+      await writeFile(path.join(seed, "remote.json"), '{"remote":true}\n', "utf8");
+      await git(seed, ["add", "remote.json"]);
+      await git(seed, ["commit", "-m", "remote update"]);
+      await git(seed, ["push"]);
+      const pulled = await publishStateBranch({ repoDir, remote, branch: "pipeline/state" });
+      expect(pulled.status).toBe("pulled");
+      expect(pulled.local).toBe(await remoteHead(remote));
+      expect(await showFile(repoDir, "remote.json")).toBe('{"remote":true}');
+
+      const second = await store.writeFiles([{ path: "local.json", content: '{"local":true}\n' }]);
+      expect(second.changed).toBe(true);
+      await writeFile(path.join(seed, "remote-2.json"), '{"remote":2}\n', "utf8");
+      await git(seed, ["add", "remote-2.json"]);
+      await git(seed, ["commit", "-m", "remote concurrent"]);
+      await git(seed, ["push"]);
+      const merged = await publishStateBranch({ repoDir, remote, branch: "pipeline/state" });
+      expect(merged.status).toBe("merged");
+      expect(merged.remote).toBe(await remoteHead(remote));
+      expect(await showFile(repoDir, "remote-2.json")).toBe('{"remote":2}');
+      expect(await showFile(repoDir, "local.json")).toBe('{"local":true}');
+
+      // The main worktree and checked-out branch are untouched by publishing.
+      expect(await git(repoDir, ["rev-parse", "--abbrev-ref", "HEAD"])).toBe("main");
+      expect(await git(repoDir, ["rev-parse", "HEAD"])).toBe(mainHead);
+      expect(await git(repoDir, ["status", "--porcelain"])).toBe("");
+
+      const autoStore = new GitStateBranch({
+        cwd: repoDir,
+        branch: "pipeline/state",
+        publishRemote: remote,
+      });
+      const autoWrite = await autoStore.writeFiles([
+        { path: "auto.json", content: '{"auto":true}\n' },
+      ]);
+      expect(autoWrite.changed).toBe(true);
+      expect(await remoteHead(remote)).toBe(autoWrite.commit);
+      expect(await showFile(repoDir, "auto.json")).toBe('{"auto":true}');
+    },
+    120_000,
+  );
+
+  it(
+    "reports conflicts without rewriting either branch",
+    async () => {
+      const remote = await tempDir("flowpilot-remote-");
+      await git(remote, ["init", "--bare"]);
+      const repoDir = await tempDir("flowpilot-local-");
+      await git(repoDir, ["init", "-b", "main"]);
+      await writeFile(path.join(repoDir, "README.md"), "worktree\n", "utf8");
+      await git(repoDir, ["add", "README.md"]);
+      await git(repoDir, ["commit", "-m", "main initial"]);
+
+      const store = new GitStateBranch({ cwd: repoDir, branch: "pipeline/state" });
+      await store.writeFiles([{ path: "runs-index.json", content: '{"runs":[]}\n' }]);
+      expect((await publishStateBranch({ repoDir, remote, branch: "pipeline/state" })).status).toBe(
+        "pushed",
+      );
+
+      const seed = await cloneRemoteState(remote);
+      const localWrite = await store.writeFiles([
+        { path: "runs-index.json", content: '{"runs":["local"]}\n' },
+      ]);
+      await writeFile(path.join(seed, "runs-index.json"), '{"runs":["remote"]}\n', "utf8");
+      await git(seed, ["add", "runs-index.json"]);
+      await git(seed, ["commit", "-m", "remote conflict"]);
+      await git(seed, ["push"]);
+      const remoteSha = await remoteHead(remote);
+
+      const result = await publishStateBranch({ repoDir, remote, branch: "pipeline/state" });
+      expect(result.status).toBe("conflict");
+      expect(result.conflicts).toContain("runs-index.json");
+      expect(await git(repoDir, ["rev-parse", "refs/heads/pipeline/state"])).toBe(localWrite.commit);
+      expect(await remoteHead(remote)).toBe(remoteSha);
+    },
+    90_000,
   );
 });

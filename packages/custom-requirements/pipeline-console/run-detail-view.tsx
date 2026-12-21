@@ -17,6 +17,7 @@ import { layoutDag } from "./dag-layout";
 import {
   contractRefsForNode,
   evidenceForNode,
+  evidenceSyncGap,
   formatClock,
   formatDuration,
   formatRelative,
@@ -29,6 +30,7 @@ import {
   type ConsoleSnapshot,
   type ConsoleTimelineItem,
   type EvidenceDetail,
+  type EvidenceSyncGap,
   type GateCheck,
   type GateReport,
   type RunSummary,
@@ -85,7 +87,18 @@ function Chevron() {
   return <ChevronRight className="size-3.5 shrink-0" aria-hidden="true" />;
 }
 
-function Stepper({ run }: { run: RunSummary }) {
+function Stepper({
+  run,
+  snapshot,
+  onOpenInbox,
+}: {
+  run: RunSummary;
+  snapshot: ConsoleSnapshot;
+  onOpenInbox: () => void;
+}) {
+  const manualStationKeys = new Set(
+    snapshot.workflow.stations.filter((station) => station.manual_gate).map((station) => station.status_key),
+  );
   return (
     <Panel className="p-2">
       <div
@@ -96,16 +109,9 @@ function Stepper({ run }: { run: RunSummary }) {
         {run.stations.map((station, index) => {
           const stateClass = STEPPER_STATE_CLASS[station.state] ?? STEPPER_STATE_CLASS.pending;
           const iconClass = STEPPER_ICON_CLASS[station.state] ?? STEPPER_ICON_CLASS.pending;
-          return (
-            <div
-              key={station.status_key}
-              role="listitem"
-              data-station-state={station.state}
-              className={cn(
-                "flex min-w-[128px] flex-1 items-center gap-2 rounded-lg border px-2.5 py-2",
-                stateClass,
-              )}
-            >
+          const isManual = manualStationKeys.has(station.status_key);
+          const card = (
+            <>
               <span
                 className={cn(
                   "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
@@ -121,14 +127,56 @@ function Stepper({ run }: { run: RunSummary }) {
                   String(index + 1)
                 )}
               </span>
-              <div className="min-w-0">
-                <div className="truncate text-[12px] font-semibold text-[#0f172a]">
-                  {station.name}
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1">
+                  <span className="truncate text-[12px] font-semibold text-[#0f172a]">
+                    {station.name}
+                  </span>
+                  {isManual ? (
+                    <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] font-semibold text-[#b54708]">
+                      {CONSOLE_COPY.manualReviewMarker}
+                    </span>
+                  ) : null}
                 </div>
                 <div className="truncate text-[10.5px] text-[#64748b]">
                   {`${station.gate} ${CONSOLE_COPY.gateStateLabels[station.state] ?? station.detail}`}
                 </div>
               </div>
+              {isManual ? (
+                <ChevronRight className="size-3.5 shrink-0 text-[#94a3b8]" aria-hidden="true" />
+              ) : null}
+            </>
+          );
+          return (
+            <div
+              key={station.status_key}
+              role="listitem"
+              data-station-state={station.state}
+              className="flex min-w-[128px] flex-1"
+            >
+              {isManual ? (
+                <button
+                  type="button"
+                  onClick={onOpenInbox}
+                  aria-label={CONSOLE_COPY.manualReviewStepperAria(station.name)}
+                  title={CONSOLE_COPY.manualReviewStepperTitle}
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 hover:border-[#818cf8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
+                    stateClass,
+                  )}
+                >
+                  {card}
+                </button>
+              ) : (
+                <div
+                  className={cn(
+                    "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2",
+                    stateClass,
+                  )}
+                >
+                  {card}
+                </div>
+              )}
             </div>
           );
         })}
@@ -288,13 +336,17 @@ function GateReportBlock({
 function NodeDetailPanel({
   snapshot,
   node,
+  syncGap,
   onSelectNode,
   onOpenEvidenceTab,
+  onOpenInbox,
 }: {
   snapshot: ConsoleSnapshot;
   node: ConsoleNode | null;
+  syncGap: EvidenceSyncGap | null;
   onSelectNode: (nodeId: string) => void;
   onOpenEvidenceTab: () => void;
+  onOpenInbox: () => void;
 }) {
   if (!node) {
     return (
@@ -303,6 +355,18 @@ function NodeDetailPanel({
   }
   const refs = contractRefsForNode(snapshot, node.id);
   const evidence = evidenceForNode(snapshot, node.id);
+  const stationsByKey = new Map(
+    snapshot.workflow.stations.map((station) => [station.status_key, station]),
+  );
+  const currentStation = stationsByKey.get(node.station_key) ?? null;
+  const nextStation = currentStation?.next_status_key
+    ? stationsByKey.get(currentStation.next_status_key) ?? null
+    : null;
+  const pendingSignoff =
+    snapshot.inbox.waiting_signoffs.find((item) => item.node_id === node.id) ?? null;
+  const upcomingManualStation =
+    !currentStation?.manual_gate && nextStation?.manual_gate ? nextStation : null;
+  const showsManualGate = Boolean(pendingSignoff || currentStation?.manual_gate || upcomingManualStation);
   const metaRows: Array<{ label: string; value: string }> = [
     { label: CONSOLE_COPY.nodeMetaStation, value: node.station_name || CONSOLE_COPY.uncertainty },
     {
@@ -369,6 +433,65 @@ function NodeDetailPanel({
             </ul>
           )}
         </section>
+
+        {showsManualGate ? (
+          <section data-manual-gate>
+            <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.manualReviewTitle}</div>
+            {pendingSignoff ? (
+              <div className="mt-1.5 rounded-lg border border-[#f7c77a] bg-[#fffcf5] p-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-1.5">
+                  <TonePill tone="amber">{CONSOLE_COPY.manualReviewPending}</TonePill>
+                  <span className="text-[10.5px] text-[#64748b]">{pendingSignoff.gate_name}</span>
+                </div>
+                <div className="mt-1 text-[11px] text-[#475569]">
+                  {CONSOLE_COPY.manualReviewWaiting(formatClock(pendingSignoff.waiting_since))}
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenInbox}
+                  className={cn(buttonClass.base, buttonClass.primary, buttonClass.small, "mt-2")}
+                >
+                  {CONSOLE_COPY.manualReviewGoSign}
+                  <Chevron />
+                </button>
+              </div>
+            ) : (
+              <div className="mt-1.5 rounded-lg border border-dashed border-[#f7c77a] bg-[#fffcf5] p-2.5">
+                <div className="text-[11px] leading-4 text-[#92400e]">
+                  {upcomingManualStation
+                    ? CONSOLE_COPY.manualReviewNextHint(upcomingManualStation.name)
+                    : CONSOLE_COPY.manualReviewHint}
+                </div>
+                <button
+                  type="button"
+                  onClick={onOpenInbox}
+                  className={cn(buttonClass.base, buttonClass.default, buttonClass.small, "mt-2")}
+                >
+                  {CONSOLE_COPY.manualReviewGoInbox}
+                  <Chevron />
+                </button>
+              </div>
+            )}
+          </section>
+        ) : null}
+
+        {syncGap && syncGap.node_id === node.id ? (
+          <section data-sync-gap>
+            <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.syncGapTitle}</div>
+            <div className="mt-1.5 rounded-lg border border-[#fedf89] bg-[#fffaeb] p-2.5">
+              <div className="text-[11px] leading-4 text-[#92400e]">
+                {CONSOLE_COPY.syncGapMissing(
+                  syncGap.station_name,
+                  syncGap.missing_types.join("、"),
+                  formatDuration(syncGap.waited_seconds),
+                )}
+              </div>
+              <div className="mt-1 text-[10.5px] leading-4 text-[#b54708]">
+                {CONSOLE_COPY.syncGapHint}
+              </div>
+            </div>
+          </section>
+        ) : null}
 
         <section>
           <div className="text-[11.5px] font-bold text-[#0f172a]">
@@ -734,6 +857,7 @@ export function RunDetailView({
   onRefresh,
   onBack,
   onGoTrace,
+  onGoInbox,
   onSelectNode,
   onSelectTab,
 }: {
@@ -745,6 +869,7 @@ export function RunDetailView({
   onRefresh: () => void;
   onBack: () => void;
   onGoTrace: () => void;
+  onGoInbox: () => void;
   onSelectNode: (nodeId: string) => void;
   onSelectTab: (tab: RunTab) => void;
 }) {
@@ -768,6 +893,10 @@ export function RunDetailView({
     (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
   );
   const runTimeline = snapshot.timeline.filter((item) => item.run_id === run.id);
+  const runSignoffs = snapshot.inbox.waiting_signoffs.filter(
+    (item) => !item.run_id || item.run_id === run.id,
+  );
+  const syncGap = evidenceSyncGap(snapshot, run);
   const statusTone: Tone = RUN_STATUS_TONE[run.status];
 
   const tabs: Array<{ key: RunTab; label: string; count: number }> = [
@@ -836,7 +965,47 @@ export function RunDetailView({
         </div>
       </div>
 
-      <Stepper run={run} />
+      {runSignoffs.length > 0 ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f7c77a] bg-[#fffaeb] px-3 py-2 text-[11.5px] text-[#b54708]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            {CONSOLE_COPY.manualReviewBanner(runSignoffs.length)}
+          </span>
+          <button
+            type="button"
+            onClick={onGoInbox}
+            className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
+          >
+            {CONSOLE_COPY.manualReviewGoSign}
+            <Chevron />
+          </button>
+        </div>
+      ) : null}
+
+      {syncGap ? (
+        <div
+          role="status"
+          data-sync-gap-banner
+          className="flex items-start gap-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2 text-[11.5px] text-[#92400e]"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <div className="min-w-0">
+            <div>
+              {CONSOLE_COPY.syncGapMissing(
+                syncGap.station_name,
+                syncGap.missing_types.join("、"),
+                formatDuration(syncGap.waited_seconds),
+              )}
+            </div>
+            <div className="mt-0.5 text-[10.5px] text-[#b54708]">{CONSOLE_COPY.syncGapHint}</div>
+          </div>
+        </div>
+      ) : null}
+
+      <Stepper run={run} snapshot={snapshot} onOpenInbox={onGoInbox} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -918,8 +1087,10 @@ export function RunDetailView({
           <NodeDetailPanel
             snapshot={snapshot}
             node={resolvedNode}
+            syncGap={syncGap}
             onSelectNode={onSelectNode}
             onOpenEvidenceTab={() => onSelectTab("evidence")}
+            onOpenInbox={onGoInbox}
           />
         </div>
       ) : null}

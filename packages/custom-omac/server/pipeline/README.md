@@ -20,6 +20,7 @@ node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts <com
 | `advance` | 单轮 `sync → 判定 → 动作 → 持久化`：推进状态/写评论/注册 wakeup/派发/生成 fix 节点与改接下游依赖/超限升级（退出码 `20`） |
 | `resume` | 中断恢复：先对齐事实再动作，不重复派发 |
 | `merge <node>` | 按 `merge_strategy: squash` 用 git plumbing 合并 source→target，追加 `merge` 证据（commit、PR 链接、变更文件） |
+| `state-sync` | 把本地 `pipeline/state` 与控制台状态仓库三方合并并快进推送（不触碰工作树；冲突时报告路径且不改写任一侧） |
 | `doctor` | 自检 `multica` CLI、git、状态分支与 schema/fixture 可用性 |
 | `schema` | 打印四类证据与哈希链记录的 JSON Schema |
 
@@ -47,9 +48,11 @@ node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts <com
 - `multica-cli.ts`：只通过 `multica` CLI 子进程交互（issue get/children/list/create/update/comment add/status/assign/wakeup）。
 - `engine.ts`：`syncState` / `computeReadyNodes` / `gateNode` / `advanceState` / `resumeState` / `mergeNode` / `initPipeline` / `doctorPipeline`。
 - `driver.ts`：自动驱动一轮 tick（发现项目内新 Issue → start → sync/gate/advance → 幂等补建人工门禁 wakeup → 推送控制台状态），另见 `DRIVER.md`。
-- `state-sync.ts`：与控制台状态仓库 fetch/合并/非强推 push（冲突中止并保留远端）。
+- `state-sync.ts`：与控制台状态仓库 fetch/合并/非强推 push（驱动侧 `RemoteStateSync`）；`publishStateBranch()` 供本地写入后发布，不触碰工作树、冲突只报告不改写。
+- `state-publish-cli.ts`：供 `reference-transaction` hook 调用的本地发布入口（Node 原生剥离类型，不依赖工作区工具链）。
+- `state-branch.ts`：写入后可配置 `publishRemote`，提交成功即发布到控制台状态仓库；`resolveConsoleStateRemote()` 依次读取 `--state-remote`、`PIPELINE_CONSOLE_STATE_REMOTE`、git remote `console`。
 - `lock.ts`：单实例互斥锁（独占锁文件 + PID 存活检查 + 过期回收）。
-- `deploy/`：dev-server systemd service/timer 与安装/卸载脚本；运维步骤见 `DRIVER.md`。
+- `deploy/`：dev-server systemd service/timer 与安装/卸载脚本（运维步骤见 `DRIVER.md`）；`install-local-state-sync.sh` 在本地 clone 安装自动发布 hook。
 - `workflow.ts`：状态 → 工位/负责人/agent/证据要求映射与人工评审评论模板，`init` 写入 `pipeline/workflow.yaml`。
 - `cli.ts`：命令行入口。
 

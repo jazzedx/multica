@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console/git";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
-import type { ConsoleSnapshot, InboxSignoff, SnapshotEnvelope } from "./model";
+import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type EvidenceDetail, type InboxSignoff, type SnapshotEnvelope } from "./model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -184,6 +184,139 @@ describe("Stage 2 inbox view", () => {
       { label: "独立评审", checked: true },
       { label: "证据哈希链", checked: true },
     ]);
+  });
+});
+
+describe("run detail manual gate actions", () => {
+  it("surfaces pending sign-offs on the run detail and jumps to the inbox", async () => {
+    const base = demoSnapshot();
+    const signoff = {
+      ...signoffItem(),
+      run_id: "run-m1-196",
+      node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+      node_identifier: "MULT-201",
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [signoff] } },
+    };
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+
+    expect(screen.getByText(CONSOLE_COPY.manualReviewBanner(1))).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.manualReviewPending).length).toBeGreaterThan(0);
+    const actions = screen.getAllByRole("button", {
+      name: new RegExp(`^${CONSOLE_COPY.manualReviewGoSign}$`),
+    });
+    expect(actions.length).toBeGreaterThan(0);
+    fireEvent.click(actions[0]!);
+
+    await waitFor(() => {
+      expect(window.location.hash).toContain("view=inbox");
+    });
+    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
+  });
+
+  it("marks manual gate stations as actionable and points upcoming manual gates to the inbox", async () => {
+    const base = demoSnapshot();
+    const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        nodes: base.nodes.map((node) =>
+          node.id === nodeId ? { ...node, station_key: "stage_4", station_name: "业务测试" } : node,
+        ),
+      },
+    };
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+
+    const stepperButton = screen.getByRole("button", {
+      name: CONSOLE_COPY.manualReviewStepperAria("人工审核"),
+    });
+    expect(screen.getByText(CONSOLE_COPY.manualReviewNextHint("人工审核"))).toBeTruthy();
+    fireEvent.click(stepperButton);
+
+    await waitFor(() => {
+      expect(window.location.hash).toContain("view=inbox");
+    });
+  });
+});
+
+describe("sync health hints", () => {
+  function syncGapSnapshot(withEvidence: boolean): ConsoleSnapshot {
+    const base = demoSnapshot();
+    const run = base.runs[0]!;
+    const activeNode: ConsoleNode = {
+      ...base.nodes[0]!,
+      id: "node-sync-gap",
+      key: "MULT-225",
+      identifier: "MULT-225",
+      title: "同步提示验证节点",
+      status: "running",
+      status_label: "执行中",
+      station_key: "flow_design",
+      station_name: "方案设计",
+      dispatched_at: "2026-12-20T10:00:00.000Z",
+      updated_at: "2026-12-20T10:00:00.000Z",
+      evidence_ids: withEvidence ? ["sync-evidence-1"] : [],
+    };
+    const evidenceItem: EvidenceDetail = {
+      ...base.evidence[0]!,
+      id: "sync-evidence-1",
+      node_id: activeNode.id,
+      node_identifier: "MULT-225",
+      run_id: run.id,
+      type: "implementation",
+    };
+    const syncedRun = {
+      ...run,
+      status: "in_progress" as const,
+      status_reason: "",
+      node_ids: [activeNode.id],
+      evidence_ids: withEvidence ? [evidenceItem.id] : [],
+    };
+    return {
+      ...base,
+      source: { ...base.source, state_branch_updated_at: "2026-12-20T10:05:00.000Z" },
+      runs: [syncedRun],
+      nodes: [activeNode],
+      evidence: withEvidence ? [evidenceItem] : [],
+      gate_reports: [],
+      inbox: { waiting_signoffs: [], escalations: [] },
+    };
+  }
+
+  it("flags a running station whose evidence has not reached the state branch", async () => {
+    const snapshot = syncGapSnapshot(false);
+    expect(evidenceSyncGap(snapshot, snapshot.runs[0]!)).toMatchObject({
+      node_id: "node-sync-gap",
+      station_name: "方案设计",
+      missing_types: ["implementation"],
+    });
+    expect(
+      evidenceSyncGap(snapshot, snapshot.runs[0]!, Date.parse("2026-12-20T10:01:00.000Z")),
+    ).toBeNull();
+    expect(evidenceSyncGap(syncGapSnapshot(true), syncGapSnapshot(true).runs[0]!)).toBeNull();
+
+    envelope = { available: true, snapshot };
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.getByText(CONSOLE_COPY.healthBranchUpdated)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.syncGapChip)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+    expect(document.querySelector("[data-sync-gap-banner]")).toBeTruthy();
+    expect(
+      screen.getAllByText(CONSOLE_COPY.syncGapMissing("方案设计", "implementation", "2h 0m")).length,
+    ).toBeGreaterThan(0);
+    expect(document.querySelector("[data-sync-gap]")).toBeTruthy();
   });
 });
 

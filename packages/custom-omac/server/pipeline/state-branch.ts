@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DEFAULT_STATE_BRANCH } from "./config.ts";
 import { spawnRunner, type ExecResult, type ProcessRunner } from "./runner.ts";
+import { publishStateBranch } from "./state-sync.ts";
 
 export interface FileChange {
   path: string;
@@ -41,6 +42,7 @@ export class GitStateBranch implements StateStore {
   readonly branch: string;
   private readonly runner: ProcessRunner;
   private readonly gitBin: string;
+  private readonly publishRemote: string | null;
   private identityChecked = false;
   private identityEnv: NodeJS.ProcessEnv = {};
 
@@ -49,11 +51,14 @@ export class GitStateBranch implements StateStore {
     branch?: string;
     runner?: ProcessRunner;
     gitBin?: string;
+    /** Console state repository to publish to after each committed write. */
+    publishRemote?: string | null;
   }) {
     this.cwd = options.cwd;
     this.branch = options.branch ?? DEFAULT_STATE_BRANCH;
     this.runner = options.runner ?? spawnRunner;
     this.gitBin = options.gitBin ?? "git";
+    this.publishRemote = options.publishRemote?.trim() || null;
   }
 
   private async runGit(args: string[], options: { input?: string; env?: NodeJS.ProcessEnv } = {}): Promise<ExecResult> {
@@ -154,11 +159,37 @@ export class GitStateBranch implements StateStore {
       commitArgs.push("-m", message);
       const commit = await this.git(commitArgs, { env: { ...env, ...identity } });
       if (parent) {
-        await this.git(["update-ref", this.ref(), commit, parent]);
+        await this.git(["update-ref", this.ref(), commit, parent], {
+          env: { ...env, PIPELINE_STATE_SYNC_ACTIVE: "1" },
+        });
       } else {
-        await this.git(["update-ref", this.ref(), commit, ZERO_SHA]);
+        await this.git(["update-ref", this.ref(), commit, ZERO_SHA], {
+          env: { ...env, PIPELINE_STATE_SYNC_ACTIVE: "1" },
+        });
       }
-      return { changed: true, commit };
+      if (!this.publishRemote) return { changed: true, commit };
+      const published = await publishStateBranch({
+        repoDir: this.cwd,
+        remote: this.publishRemote,
+        branch: this.branch,
+        runner: this.runner,
+        gitBin: this.gitBin,
+      });
+      if (published.status === "conflict") {
+        throw new Error(
+          `Committed ${commit} locally but publishing ${this.branch} to ${this.publishRemote} conflicted${
+            published.detail ? `: ${published.detail}` : ""
+          }`,
+        );
+      }
+      if (published.status === "rejected") {
+        throw new Error(
+          `Committed ${commit} locally but publishing ${this.branch} to ${this.publishRemote} failed: ${
+            published.detail ?? "rejected"
+          }`,
+        );
+      }
+      return { changed: true, commit: published.local ?? commit };
     } finally {
       await unlink(indexPath).catch(() => undefined);
     }

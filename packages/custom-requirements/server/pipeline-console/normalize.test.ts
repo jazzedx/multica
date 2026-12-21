@@ -172,6 +172,164 @@ describe("pipeline console normalization", () => {
     expect(signoff?.changed_files.map((file) => file.path)).toContain("packages/custom-omac/server/pipeline/schemas.ts");
   });
 
+  it("surfaces a pending sign-off for the next manual gate when an agent station hands off", () => {
+    const workflowYaml = DEMO_WORKFLOW_YAML.replace(
+      "    next_status_key: station_7\n    confirm_before_advance: true\n    skippable: true",
+      "    next_status_key: flow_design_review\n    confirm_before_advance: true\n    skippable: true",
+    ).replace(
+      "  station_7:\n",
+      [
+        "  flow_design_review:",
+        "    station: 方案设计确认",
+        "    handler_type: member",
+        "    handler_id: 30dc0192-201a-4ca2-8435-622c1fd8ae24",
+        "    next_status_key: station_7",
+        "    back_status_key: flow_design",
+        "    manual_gate: true",
+        "    evidence_required:",
+        "      - review",
+        "      - gate",
+        "  station_7:",
+        "",
+      ].join("\n"),
+    );
+    const nodeId = "node-design";
+    const implementation = {
+      type: "implementation",
+      node_id: nodeId,
+      author: "FlowDesigner",
+      commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
+      changed_files: ["docs/design.md"],
+      commands: [],
+      contract_refs: [],
+      prev_hash: "0".repeat(64),
+    };
+    const evidence = {
+      [`evidence/run-design/${nodeId}/1.json`]: {
+        ...implementation,
+        hash: computeRecordHash(implementation),
+      },
+    };
+    const state: PipelineState = {
+      version: 1,
+      run: "run-design",
+      root_issue: "issue-1",
+      issues: {
+        "issue-1": {
+          id: "issue-1",
+          identifier: "MULT-225",
+          title: "方案设计交付",
+          status: "flow_design",
+        },
+      },
+      nodes: {
+        [nodeId]: {
+          node_id: nodeId,
+          issue_id: "issue-1",
+          identifier: "MULT-225",
+          title: "方案设计交付",
+          status: "dispatched",
+          updated_at: "2026-12-21T11:12:00.000Z",
+        },
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml,
+      evidence,
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-21T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(snapshot.runs[0]?.status).toBe("waiting_confirmation");
+    const reviewStation = snapshot.runs[0]?.stations.find(
+      (station) => station.status_key === "flow_design_review",
+    );
+    expect(reviewStation?.state).toBe("wait");
+    expect(reviewStation?.detail).toBe("待人工签认");
+    expect(snapshot.inbox.waiting_signoffs).toHaveLength(1);
+    const signoff = snapshot.inbox.waiting_signoffs[0];
+    expect(signoff?.status_key).toBe("flow_design_review");
+    expect(signoff?.status_name).toBe("方案设计确认");
+    expect(signoff?.gate_name).toBe("G3 方案设计确认");
+    expect(signoff?.next_status_key).toBe("station_7");
+    expect(signoff?.back_status_key).toBe("flow_design");
+    expect(signoff?.conditions.some((condition) => condition.id === "implementation" && condition.checked)).toBe(
+      true,
+    );
+    expect(signoff?.conditions.some((condition) => condition.id === "evidence_chain" && condition.checked)).toBe(
+      true,
+    );
+  });
+
+  it("does not invent a manual sign-off before the current station evidence is submitted", () => {
+    const workflowYaml = DEMO_WORKFLOW_YAML.replace(
+      "    next_status_key: station_7\n    confirm_before_advance: true\n    skippable: true",
+      "    next_status_key: flow_design_review\n    confirm_before_advance: true\n    skippable: true",
+    ).replace(
+      "  station_7:\n",
+      [
+        "  flow_design_review:",
+        "    station: 方案设计确认",
+        "    handler_type: member",
+        "    handler_id: 30dc0192-201a-4ca2-8435-622c1fd8ae24",
+        "    next_status_key: station_7",
+        "    back_status_key: flow_design",
+        "    manual_gate: true",
+        "    evidence_required:",
+        "      - review",
+        "      - gate",
+        "  station_7:",
+        "",
+      ].join("\n"),
+    );
+    const state: PipelineState = {
+      version: 1,
+      run: "run-design",
+      root_issue: "issue-1",
+      issues: {
+        "issue-1": {
+          id: "issue-1",
+          identifier: "MULT-225",
+          title: "方案设计交付",
+          status: "flow_design",
+        },
+      },
+      nodes: {
+        "node-design": {
+          node_id: "node-design",
+          issue_id: "issue-1",
+          identifier: "MULT-225",
+          title: "方案设计交付",
+          status: "dispatched",
+          updated_at: "2026-12-21T11:12:00.000Z",
+        },
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml,
+      evidence: {},
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-21T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(snapshot.inbox.waiting_signoffs).toHaveLength(0);
+    expect(snapshot.runs[0]?.status).toBe("in_progress");
+  });
+
   it("normalizes only valid decision records belonging to the run", () => {
     const envelope = loadDemoEnvelope();
     if (!envelope.available) throw new Error("demo unavailable");

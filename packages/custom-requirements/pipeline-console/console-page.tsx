@@ -311,6 +311,7 @@ export function PipelineConsolePage({
         onRefresh={() => void query.refetch()}
         onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
         onGoTrace={() => go({ view: "trace" })}
+        onGoInbox={() => go({ view: "inbox", run: null, node: null, tab: "dag" })}
         onSelectNode={(nodeId) => go({ view: "run", run: activeRun.id, node: nodeId })}
         onSelectTab={(tab: RunTab) => go({ view: "run", run: activeRun.id, tab })}
       />

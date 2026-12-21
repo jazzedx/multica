@@ -1,4 +1,7 @@
-import { mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, unlink } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
 import { spawnRunner, type ExecResult, type ProcessRunner } from "./runner.ts";
 
 export interface StateSyncOptions {
@@ -43,6 +46,16 @@ const BASE_GIT_ENV: NodeJS.ProcessEnv = {
   GIT_CONFIG_VALUE_0: "false",
   GIT_CONFIG_KEY_1: "gc.auto",
   GIT_CONFIG_VALUE_1: "0",
+};
+
+/**
+ * Spawned git processes carry this marker so the repository's
+ * reference-transaction hook skips re-entrant publishing of nested state ref
+ * updates.
+ */
+const PUBLISH_MARKER_ENV: NodeJS.ProcessEnv = {
+  ...BASE_GIT_ENV,
+  PIPELINE_STATE_SYNC_ACTIVE: "1",
 };
 
 /**
@@ -193,5 +206,232 @@ export class RemoteStateSync {
         : { status: "pushed", detail };
     }
     return { status: "rejected", detail };
+  }
+}
+
+export interface ConsoleRemoteOptions {
+  repoDir: string;
+  env?: NodeJS.ProcessEnv;
+  remoteName?: string;
+  override?: string;
+  runner?: ProcessRunner;
+  gitBin?: string;
+}
+
+/**
+ * Resolves where local pipeline/state writes should be published: an explicit
+ * override, `PIPELINE_CONSOLE_STATE_REMOTE`, or the repository's `console`
+ * remote. Returns null when none is configured so local-only checkouts keep
+ * working without a state repository.
+ */
+export async function resolveConsoleStateRemote(options: ConsoleRemoteOptions): Promise<string | null> {
+  const explicit = options.override?.trim();
+  if (explicit) return explicit;
+  const env = options.env ?? process.env;
+  const fromEnv = env.PIPELINE_CONSOLE_STATE_REMOTE?.trim();
+  if (fromEnv) return fromEnv;
+  const remoteName = options.remoteName?.trim() || env.PIPELINE_CONSOLE_REMOTE?.trim() || "console";
+  const runner = options.runner ?? spawnRunner;
+  const result = await runner(options.gitBin ?? "git", ["remote", "get-url", remoteName], {
+    cwd: options.repoDir,
+    env: { ...process.env, ...BASE_GIT_ENV },
+  });
+  const url = result.stdout.trim();
+  return result.exitCode === 0 && url ? url : null;
+}
+
+export type PublishStatus = "up_to_date" | "pushed" | "pulled" | "merged" | "conflict" | "rejected";
+
+export interface PublishStateOptions {
+  repoDir: string;
+  remote: string;
+  branch?: string;
+  runner?: ProcessRunner;
+  gitBin?: string;
+  maxAttempts?: number;
+}
+
+export interface PublishStateResult {
+  status: PublishStatus;
+  local: string | null;
+  remote: string | null;
+  detail?: string;
+  conflicts?: string[];
+}
+
+/**
+ * Publishes the local state branch to the console state repository without
+ * touching the working tree. Fast-forwards either side when possible, merges
+ * diverged histories with a temporary index, and pushes without force. A merge
+ * conflict leaves both sides unchanged and reports the conflicting paths.
+ */
+export async function publishStateBranch(options: PublishStateOptions): Promise<PublishStateResult> {
+  const branch = options.branch ?? "pipeline/state";
+  const localRef = `refs/heads/${branch}`;
+  const remoteRef = `refs/heads/${branch}`;
+  const trackingRef = `refs/pipeline-console/${branch}`;
+  const maxAttempts = Math.max(1, options.maxAttempts ?? 3);
+  const runner = options.runner ?? spawnRunner;
+  const gitBin = options.gitBin ?? "git";
+
+  const git = (args: string[], extraEnv?: NodeJS.ProcessEnv): Promise<ExecResult> =>
+    runner(gitBin, args, {
+      cwd: options.repoDir,
+      env: { ...process.env, ...PUBLISH_MARKER_ENV, ...extraEnv },
+    });
+  const gitText = async (args: string[], extraEnv?: NodeJS.ProcessEnv): Promise<string> => {
+    const result = await git(args, extraEnv);
+    if (result.exitCode !== 0) {
+      throw new Error(
+        `git ${args.join(" ")} failed (${result.exitCode}): ${(result.stderr || result.stdout).trim().slice(0, 1000)}`,
+      );
+    }
+    return result.stdout.trim();
+  };
+  const revParse = async (ref: string): Promise<string | null> => {
+    const result = await git(["rev-parse", "--verify", "--quiet", ref]);
+    return result.exitCode === 0 ? result.stdout.trim() : null;
+  };
+  const isAncestor = async (ancestor: string, descendant: string): Promise<boolean> =>
+    (await git(["merge-base", "--is-ancestor", ancestor, descendant])).exitCode === 0;
+
+  const localHead = await revParse(localRef);
+  if (!localHead) {
+    throw new Error(`local state branch ${branch} is missing in ${options.repoDir}`);
+  }
+
+  let last: PublishStateResult | null = null;
+  for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+    const fetch = await git(["fetch", "--no-tags", options.remote, `+${remoteRef}:${trackingRef}`]);
+    let remote: string | null = null;
+    if (fetch.exitCode === 0) {
+      remote = await revParse(trackingRef);
+    } else {
+      const probe = await git(["ls-remote", "--heads", options.remote, remoteRef]);
+      if (probe.exitCode !== 0 || probe.stdout.trim() !== "") {
+        return {
+          status: "rejected",
+          local: await revParse(localRef),
+          remote: null,
+          detail: (fetch.stderr || fetch.stdout || probe.stderr || probe.stdout).trim().slice(0, 500),
+        };
+      }
+    }
+    const local = await revParse(localRef);
+    if (!local) {
+      throw new Error(`local state branch ${branch} is missing in ${options.repoDir}`);
+    }
+    if (remote && local === remote) {
+      return { status: "up_to_date", local, remote };
+    }
+    if (remote && (await isAncestor(local, remote))) {
+      await gitText(["update-ref", localRef, remote, local]);
+      return { status: "pulled", local: remote, remote };
+    }
+
+    let merged: string | null = null;
+    if (remote && !(await isAncestor(remote, local))) {
+      const merge = await mergeStateHistories(git, gitText, local, remote);
+      if (merge.status === "conflict") {
+        return {
+          status: "conflict",
+          local,
+          remote,
+          detail: merge.detail,
+          ...(merge.conflicts.length > 0 ? { conflicts: merge.conflicts } : {}),
+        };
+      }
+      await gitText(["update-ref", localRef, merge.commit, local]);
+      merged = merge.commit;
+    }
+
+    const push = await git(["push", options.remote, `${localRef}:${remoteRef}`]);
+    const pushDetail = (push.stderr || push.stdout).trim().slice(0, 500);
+    if (push.exitCode === 0) {
+      const head = merged ?? local;
+      if (pushDetail.toLowerCase().includes("up-to-date") && !merged) {
+        return { status: "up_to_date", local: head, remote: head };
+      }
+      return { status: merged ? "merged" : "pushed", local: head, remote: head };
+    }
+    last = {
+      status: "rejected",
+      local: merged ?? local,
+      remote,
+      detail: pushDetail,
+    };
+  }
+  return last ?? {
+    status: "rejected",
+    local: await revParse(localRef),
+    remote: null,
+    detail: "publish attempts exhausted",
+  };
+}
+
+async function mergeStateHistories(
+  git: (args: string[], extraEnv?: NodeJS.ProcessEnv) => Promise<ExecResult>,
+  gitText: (args: string[], extraEnv?: NodeJS.ProcessEnv) => Promise<string>,
+  local: string,
+  remote: string,
+): Promise<{ status: "merged"; commit: string } | { status: "conflict"; detail: string; conflicts: string[] }> {
+  const baseResult = await git(["merge-base", local, remote]);
+  const base = baseResult.exitCode === 0 ? baseResult.stdout.trim() : "";
+  if (!base) {
+    return { status: "conflict", detail: "state branches have no common ancestor", conflicts: [] };
+  }
+  const indexPath = path.join(
+    os.tmpdir(),
+    `pipeline-publish-index-${process.pid}-${randomUUID()}`,
+  );
+  const indexEnv: NodeJS.ProcessEnv = { GIT_INDEX_FILE: indexPath };
+  try {
+    const read = await git(["read-tree", "-m", base, local, remote], indexEnv);
+    const unmerged = await git(["ls-files", "-u", "-z"], indexEnv);
+    const conflicts =
+      unmerged.exitCode === 0
+        ? [
+            ...new Set(
+              unmerged.stdout
+                .split("\0")
+                .filter(Boolean)
+                .map((entry) => {
+                  const tab = entry.indexOf("\t");
+                  return tab >= 0 ? entry.slice(tab + 1) : entry;
+                }),
+            ),
+          ]
+        : [];
+    if (read.exitCode !== 0 || conflicts.length > 0) {
+      const detail = (
+        (read.exitCode !== 0 ? read.stderr || read.stdout : "") ||
+        `merge conflicts: ${conflicts.join(", ")}`
+      )
+        .trim()
+        .slice(0, 500);
+      return { status: "conflict", detail, conflicts };
+    }
+    const tree = await gitText(["write-tree"], indexEnv);
+    const commit = await gitText(
+      [
+        "commit-tree",
+        tree,
+        "-p",
+        local,
+        "-p",
+        remote,
+        "-m",
+        `pipeline: merge console state ${remote.slice(0, 12)}`,
+      ],
+      {
+        GIT_AUTHOR_NAME: "pipeline",
+        GIT_AUTHOR_EMAIL: "pipeline@local",
+        GIT_COMMITTER_NAME: "pipeline",
+        GIT_COMMITTER_EMAIL: "pipeline@local",
+      },
+    );
+    return { status: "merged", commit };
+  } finally {
+    await unlink(indexPath).catch(() => undefined);
   }
 }

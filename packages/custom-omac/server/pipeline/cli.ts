@@ -27,6 +27,7 @@ import type { CiConclusion } from "./gate.ts";
 import { MulticaCli } from "./multica-cli.ts";
 import { exportJsonSchemas } from "./schemas.ts";
 import { GitStateBranch } from "./state-branch.ts";
+import { publishStateBranch, resolveConsoleStateRemote } from "./state-sync.ts";
 
 export const USAGE = `Usage: pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts <command> [options]
 
@@ -39,6 +40,7 @@ Commands:
   advance         One loop round: sync -> judge -> act -> persist
   resume          Resume after interruption: sync facts first, never re-dispatch
   merge <node>    Squash-merge source branch into target branch and append merge evidence
+  state-sync      Merge the local state branch with the console state repo and push
   doctor          Check multica CLI, git, state branch and schema availability
   schema          Print exported JSON Schemas for the three evidence types
 
@@ -58,6 +60,7 @@ Common options:
   --pr-url <url>         Pull/merge request URL recorded in merge evidence
   --merged-by <name>     Actor recorded in merge evidence (default pipeline)
   --merge-message <msg>  Commit message for the squash merge commit
+  --state-remote <url>   Console state repo override (default git remote console or PIPELINE_CONSOLE_STATE_REMOTE)
   --no-start             Do not start agent runs on status/assign changes
   --max-parallel <n>     Override max_parallel
   --max-retries <n>      Override max_retries
@@ -158,7 +161,7 @@ function ciFromArgs(args: ParsedArgs): CiConclusion | null {
   return { status, ...(url ? { url } : {}) };
 }
 
-function buildDeps(cwd: string, config: PipelineConfig): PipelineDeps {
+function buildDeps(cwd: string, config: PipelineConfig, publishRemote: string | null): PipelineDeps {
   const multica = new MulticaCli({
     bin: config.multica_bin,
     workspaceId: config.workspace_id,
@@ -168,7 +171,11 @@ function buildDeps(cwd: string, config: PipelineConfig): PipelineDeps {
     cwd,
     config,
     multica,
-    store: new GitStateBranch({ cwd, branch: config.state_branch }),
+    store: new GitStateBranch({
+      cwd,
+      branch: config.state_branch,
+      ...(publishRemote ? { publishRemote } : {}),
+    }),
   });
 }
 
@@ -196,7 +203,12 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
     return 0;
   }
   const config = await loadCliConfig(args, cwd);
-  const deps = buildDeps(cwd, config);
+  const stateRemoteFlag = flag(args, "state-remote");
+  const publishRemote = await resolveConsoleStateRemote({
+    repoDir: cwd,
+    ...(stateRemoteFlag ? { override: stateRemoteFlag } : {}),
+  });
+  const deps = buildDeps(cwd, config, publishRemote);
 
   switch (args.command) {
     case "init": {
@@ -310,6 +322,20 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
       });
       stdout(JSON.stringify(result, null, 2));
       return 0;
+    }
+    case "state-sync": {
+      if (!publishRemote) {
+        throw new PipelineError(
+          "No console state remote configured: add `git remote console <url>` or set PIPELINE_CONSOLE_STATE_REMOTE",
+        );
+      }
+      const result = await publishStateBranch({
+        repoDir: cwd,
+        remote: publishRemote,
+        branch: config.state_branch,
+      });
+      stdout(JSON.stringify(result, null, 2));
+      return result.status === "conflict" || result.status === "rejected" ? 1 : 0;
     }
     case "doctor": {
       const result = await doctorPipeline(deps);

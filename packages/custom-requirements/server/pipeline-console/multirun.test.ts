@@ -150,6 +150,8 @@ describe("pipeline console multi-run snapshot", () => {
     if (!envelope.available) return;
     const { snapshot } = envelope;
     expect(snapshot.source.mode).toBe("live");
+    expect(snapshot.source.state_branch_updated_at).toBeTruthy();
+    expect(Number.isFinite(Date.parse(snapshot.source.state_branch_updated_at ?? ""))).toBe(true);
     expect(snapshot.runs).toHaveLength(2);
     expect(snapshot.runs.map((run) => run.id)).toEqual(["run-other", "run-m1-196"]);
     expect(snapshot.runs.find((run) => run.id === "run-m1-196")).toMatchObject({

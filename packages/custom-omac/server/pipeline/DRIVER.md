@@ -29,6 +29,24 @@
    - 已由 Multica 工作流指派给阶段 Agent 的节点按引擎既有逻辑只记录 dispatch，不重复改派/评论；评论与派发均带 `pipeline:<run>:<node>:...` idempotency key。
 6. **推送状态**：`git push console refs/heads/pipeline/state:refs/heads/pipeline/state`，**绝不 `--force`**；推送被拒（远端在 tick 期间前进）记录 `state_sync/rejected`，下一轮先 fetch 合并再推。推送成功后把远端状态仓库属主修正为 `1001:1001`（与控制台容器运行用户一致，避免 root 新建对象/引用导致网页端签认无法写回）。
 
+## 统一状态仓库与本地自动发布
+
+控制台与驱动只认一个状态仓库：dev-server 上部署目录的 `.pipeline-state`（控制台容器挂载为 `/pipeline-state`，驱动 clone 为 `state-repo`）。本地工作树的 `pipeline/state` 分支通过 git remote `console` 指向它，写入本地后自动发布合并：
+
+```bash
+# 1) 本地 clone 配置 console remote 并安装 reference-transaction hook
+bash packages/custom-omac/server/pipeline/deploy/install-local-state-sync.sh \
+  --remote dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state
+
+# 2) 手动发布（hook 已覆盖普通写入与 git plumbing 证据提交；冲突时手动处理）
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts state-sync
+```
+
+- CLI 命令（`init` / `start` / `sync` / `gate` / `advance` / `merge` 等）写入状态分支后，只要解析到 `--state-remote`、`PIPELINE_CONSOLE_STATE_REMOTE` 或 git remote `console`，就自动执行 `publishStateBranch()`：拉取远端、需要时用临时索引做三方合并、再非强推推送；**不触碰当前工作树/分支**。
+- `reference-transaction` hook（由 `deploy/install-local-state-sync.sh` 安装到公共 git 目录的 `hooks/`，worktree 共享）覆盖 Agent 直接用手工 git plumbing 追加证据的场景；hook 在 `committed` 阶段调用 `state-publish-cli.ts`，同步结果写入公共目录 `pipeline-state-sync.log`，且永不阻塞本地提交。
+- 分叉且改动互不冲突时自动生成合并提交并推送；若同一路径双方都改写（例如同序号证据）则报告冲突路径、两侧都不改写，需人工解决后再执行 `state-sync`。
+- 发布成功后远端状态仓库文件属主由 root 新建时需修正为 `1001:1001`（hook 以本地用户身份通过 ssh 推送时远端通常由 ssh 用户写入，仍需确认；驱动推送路径已包含 chown）。
+
 ## 容错与日志
 
 - `multica` CLI 单次调用超时 30s（超时退出码 124）；单 run 异常按指数退避 30s → 60s → … → 15min（状态存 `/data/ps_harness/flowpilot-driver/driver-state.json`），退避期间跳过该 run，成功一轮后清零；发现/同步失败记录日志并返回非零退出码，不写状态。单 run 异常、push rejected、chown 失败等会令该轮 `tick` 汇总日志 `result=error, exit_code=1` 且进程退出码为 1，systemd oneshot 可见失败信号（退出码 20 的升级仍返回 0，由日志与状态交给人工）。
@@ -46,6 +64,7 @@ rsync -avR \
   packages/custom-omac/server/pipeline/engine.ts \
   packages/custom-omac/server/pipeline/workflow.ts \
   packages/custom-omac/server/pipeline/state-sync.ts \
+  packages/custom-omac/server/pipeline/state-publish-cli.ts \
   packages/custom-omac/server/pipeline/lock.ts \
   packages/custom-omac/server/pipeline/runner.ts \
   packages/custom-omac/server/pipeline/multica-cli.ts \

@@ -106,6 +106,7 @@ export interface SnapshotInput {
     state_branch: string;
     revision: string;
     synced_at: string | null;
+    state_branch_updated_at?: string | null;
     generated_at: string;
     workflow_file: string;
   };
@@ -719,6 +720,7 @@ function buildStationsProgress(
   workflow: WorkflowInfo,
   nodes: ConsoleNode[],
   runStatus: RunSummary["status"],
+  pendingSignoffKeys: ReadonlySet<string> = new Set(),
 ): { stations: StationProgress[]; stationIndex: number } {
   const active = workflow.stations.filter((station) => station.status_key !== "cancelled");
   const stations = active.length > 0 ? active : workflow.stations;
@@ -726,7 +728,9 @@ function buildStationsProgress(
   const activeNode = nodes.find((node) => node.status === "running");
   const focusNode = blockedNode ?? activeNode;
   let currentIndex = stations.findIndex((station) => station.status_key === focusNode?.station_key);
-  if (currentIndex < 0) {
+  const pendingIndex = stations.findIndex((station) => pendingSignoffKeys.has(station.status_key));
+  if (pendingIndex >= 0 && !blockedNode) currentIndex = pendingIndex;
+  else if (currentIndex < 0) {
     if (runStatus === "delivered") currentIndex = stations.length - 1;
     else currentIndex = Math.min(2, Math.max(0, stations.length - 1));
   }
@@ -740,6 +744,9 @@ function buildStationsProgress(
       if (blockedNode && (blockedNode.status === "blocked" || blockedNode.status === "failed")) {
         state = "fail";
         detail = blockedNode.status === "blocked" ? "门禁未通过 · 等待人工决策" : "门禁未通过";
+      } else if (pendingSignoffKeys.has(station.status_key)) {
+        state = "wait";
+        detail = "待人工签认";
       } else if (runStatus === "waiting_confirmation" && station.manual_gate) {
         state = "wait";
         detail = "待人工签认";
@@ -763,6 +770,7 @@ function deriveRunStatus(
   state: PipelineState,
   nodes: ConsoleNode[],
   escalations: StatePipelineEscalation[],
+  awaitingSignoff = false,
 ): Pick<RunSummary, "status" | "status_reason" | "retry_limit_exceeded"> {
   const rootIssue = state.issues?.[str(state.root_issue)] ?? undefined;
   const rootStatus = str(rootIssue?.status);
@@ -785,6 +793,9 @@ function deriveRunStatus(
   }
   if (nodes.some((node) => node.status === "blocked")) {
     return { status: "waiting_confirmation", status_reason: "节点阻塞，等待人工确认", retry_limit_exceeded: retryLimitExceeded };
+  }
+  if (awaitingSignoff) {
+    return { status: "waiting_confirmation", status_reason: "等待人工签认", retry_limit_exceeded: retryLimitExceeded };
   }
   if (nodes.length > 0 && nodes.every((node) => node.status === "passed")) {
     return { status: "delivered", status_reason: "全部节点已通过并合并", retry_limit_exceeded: retryLimitExceeded };
@@ -1066,33 +1077,79 @@ function buildInbox(input: {
   const manualStations = new Map(
     workflow.stations.filter((station) => station.manual_gate).map((station) => [station.status_key, station]),
   );
+  const stationsByKey = new Map(
+    workflow.stations.map((station) => [station.status_key, station]),
+  );
   const waitingSignoffs: InboxSignoff[] = [];
   const seen = new Set<string>();
   for (const node of nodes) {
     if (node.status === "passed" || node.status === "cancelled") continue;
+    if (seen.has(node.id)) continue;
     const nodeState = state.nodes?.[node.id];
     const issue = (nodeState ? state.issues?.[str(nodeState.issue_id)] : undefined) ?? state.issues?.[node.id];
     const wakeup = wakeupByIssue.get(node.id) ?? (issue ? wakeupByIssue.get(str(issue.id)) : undefined);
-    const statusKey = wakeup?.status_key || node.issue_status;
-    const station = manualStations.get(statusKey);
-    if (!station) continue;
-    if (seen.has(node.id)) continue;
+    let statusKey = wakeup?.status_key || node.issue_status;
+    let station = manualStations.get(statusKey);
+    let currentStation: ConsoleStation | null = null;
+    if (!station) {
+      // Agent stations hand off by leaving the issue on the current status while
+      // the following station is a manual gate. Once the current station's
+      // required evidence is in and no gate has been recorded yet, surface the
+      // sign-off so the manual gate can be operated without waiting for the
+      // control loop to move the issue onto the gate status.
+      if (node.status !== "running" || node.gate) continue;
+      currentStation = stationsByKey.get(node.station_key) ?? null;
+      if (!currentStation || currentStation.manual_gate) continue;
+      const nextStation = currentStation.next_status_key
+        ? stationsByKey.get(currentStation.next_status_key) ?? null
+        : null;
+      if (!nextStation?.manual_gate) continue;
+      const nodeEvidence = evidence.filter((item) => item.node_id === node.id);
+      const requiredEvidence = currentStation.evidence_required.filter(
+        (item) => item === "implementation" || item === "review",
+      );
+      if (requiredEvidence.length === 0) continue;
+      if (
+        !requiredEvidence.every((required) =>
+          nodeEvidence.some((item) => item.type === required),
+        )
+      ) {
+        continue;
+      }
+      station = nextStation;
+      statusKey = nextStation.status_key;
+    }
     seen.add(node.id);
     const nodeEvidence = evidence.filter((item) => item.node_id === node.id);
     const gate = node.gate;
-    const conditions: InboxSignoff["conditions"] = gate
-      ? gate.checks.map((check) => ({
-          id: check.id,
-          label: GATE_CHECK_LABELS[check.id] ?? check.id,
-          detail: check.detail,
-          checked: check.passed,
-        }))
-      : station.evidence_required.map((required) => ({
-          id: required,
-          label: `必需证据 · ${required}`,
-          detail: "等待提交证据",
-          checked: false,
-        }));
+    let conditions: InboxSignoff["conditions"];
+    if (gate) {
+      conditions = gate.checks.map((check) => ({
+        id: check.id,
+        label: GATE_CHECK_LABELS[check.id] ?? check.id,
+        detail: check.detail,
+        checked: check.passed,
+      }));
+    } else if (currentStation) {
+      conditions = currentStation.evidence_required
+        .filter((required) => required === "implementation" || required === "review")
+        .map((required) => {
+          const submitted = nodeEvidence.some((item) => item.type === required);
+          return {
+            id: required,
+            label: `必需证据 · ${required}`,
+            detail: submitted ? "已提交" : "等待提交",
+            checked: submitted,
+          };
+        });
+    } else {
+      conditions = station.evidence_required.map((required) => ({
+        id: required,
+        label: `必需证据 · ${required}`,
+        detail: "等待提交证据",
+        checked: false,
+      }));
+    }
     if (nodeEvidence.length > 0) {
       const ok = nodeEvidence.filter((item) => item.chain_ok).length;
       conditions.push({
@@ -1102,6 +1159,7 @@ function buildInbox(input: {
         checked: ok === nodeEvidence.length,
       });
     }
+    const latestEvidence = nodeEvidence[nodeEvidence.length - 1];
     waitingSignoffs.push({
       id: `signoff:${node.id}:${statusKey}`,
       run_id: str(state.run),
@@ -1116,10 +1174,11 @@ function buildInbox(input: {
       status_name: station.name,
       next_status_key: station.next_status_key ?? null,
       back_status_key: station.back_status_key ?? null,
-      waiting_since: wakeup?.at || node.updated_at || node.dispatched_at || "",
+      waiting_since:
+        wakeup?.at || latestEvidence?.created_at || node.updated_at || node.dispatched_at || "",
       conditions,
       changed_files: changedFilesForEvidence(nodeEvidence),
-      evidence_path: gate?.id ?? nodeEvidence[nodeEvidence.length - 1]?.path ?? null,
+      evidence_path: gate?.id ?? latestEvidence?.path ?? null,
       gate_hash: gate?.hash ?? null,
     });
   }
@@ -1183,8 +1242,15 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
-  const runStatus = deriveRunStatus(state, nodes, escalations);
-  const { stations, stationIndex } = buildStationsProgress(workflow, nodes, runStatus.status);
+  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations });
+  const pendingSignoffKeys = new Set(inbox.waiting_signoffs.map((item) => item.station_key));
+  const runStatus = deriveRunStatus(state, nodes, escalations, inbox.waiting_signoffs.length > 0);
+  const { stations, stationIndex } = buildStationsProgress(
+    workflow,
+    nodes,
+    runStatus.status,
+    pendingSignoffKeys,
+  );
   const runId = str(state.run, str(state.root_issue, "run"));
   const rootIssueRaw = state.issues?.[str(state.root_issue)];
   const rootIssue: IssueRef = {
@@ -1234,7 +1300,6 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);
   const decisions = collectDecisions(input.decisions, runId);
-  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations });
   const now = input.now ?? Date.now();
   const metrics = computeMetrics(run, analysis.list, gateReports, escalations, now);
   const loopStatus: ConsoleSnapshot["health"]["control_loop"] =
@@ -1258,6 +1323,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     version: 1,
     source: {
       ...source,
+      state_branch_updated_at: source.state_branch_updated_at ?? null,
       revision_short: shortHash(source.revision),
     },
     workflow,
@@ -1493,7 +1559,11 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     const base = emptySnapshot();
     return {
       ...base,
-      source: { ...input.source, revision_short: shortHash(input.source.revision) },
+      source: {
+        ...input.source,
+        state_branch_updated_at: input.source.state_branch_updated_at ?? null,
+        revision_short: shortHash(input.source.revision),
+      },
       workflow: workflow ?? base.workflow,
       health: {
         ...base.health,
@@ -1579,7 +1649,11 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
 
   return {
     version: 1,
-    source: { ...input.source, revision_short: shortHash(input.source.revision) },
+    source: {
+      ...input.source,
+      state_branch_updated_at: input.source.state_branch_updated_at ?? null,
+      revision_short: shortHash(input.source.revision),
+    },
     workflow: firstWorkflow,
     runs,
     nodes: snapshots.flatMap((snapshot) => snapshot.nodes),
@@ -1604,6 +1678,7 @@ export function emptySnapshot(): ConsoleSnapshot {
       revision: "",
       revision_short: "",
       synced_at: null,
+      state_branch_updated_at: null,
       generated_at: new Date(0).toISOString(),
       workflow_file: "pipeline/workflow.yaml",
     },

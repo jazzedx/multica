@@ -66,19 +66,32 @@ pipeline/workflow.yaml                   # 全局工作流定义，保持不变
 
 远程 `docker-compose.selfhost.yml` 把部署目录内的 `./.pipeline-state` 挂到 frontend 容器的 `/pipeline-state`，并通过 `PIPELINE_CONSOLE_REPO_PATH=/pipeline-state`、`PIPELINE_CONSOLE_STATE_BRANCH=pipeline/state` 指向该仓库；`Dockerfile.web` 的 runner 镜像已安装 `git` 以支持 `git show` / `git commit-tree` / `git update-ref`。
 
-首次部署或更新状态分支（在拥有最新 `pipeline/state` 分支的仓库执行）：
+### 统一状态仓库与自动同步
+
+控制台读取的 `.pipeline-state` 是唯一权威状态仓库（驱动 clone 与本地写入都向它合并推送）：
 
 ```bash
-# 1) 远程准备状态分支仓库（仅首次，裸仓库，由容器内 nextjs 用户写入）
+# 仅首次：远程准备裸仓库（由容器内 nextjs 用户写入）
 ssh dev-server 'git init --bare /data/ps_harness/ps-harness-platform/.pipeline-state'
 
-# 2) 推送当前本地状态分支（快进；远程已有决策提交时先 fetch 合入再推送）
-git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state \
-  pipeline/state:refs/heads/pipeline/state
+# 本地 clone / worktree：配置 console remote 并安装自动发布 hook
+bash packages/custom-omac/server/pipeline/deploy/install-local-state-sync.sh \
+  --remote dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state
 
-# 3) 修正挂载目录属主为容器运行用户（uid/gid 1001）
+# 手动发布一次（hook 未安装或需补推时）
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts state-sync
+
+# 发布后如远端由 root 写入，修正挂载目录属主为容器运行用户（uid/gid 1001）
 ssh dev-server 'chown -R 1001:1001 /data/ps_harness/ps-harness-platform/.pipeline-state'
 ```
+
+- 本地状态写入（CLI/engine 的 `GitStateBranch`，以及 Agent 通过 git plumbing 追加的证据提交）会自动与远端三方合并并非强推推送，不触碰当前工作树分支；同一路径双方改写时报告冲突路径并保持两侧不变，需人工处理后重跑 `state-sync`。
+- 历史遗留分叉（本地旧证据序号与远端 1..N 证据链冲突）第一次合并时需人工以远端为准解决一次冲突再推送。
+- 控制台总览健康面板显示「状态分支提交」时间（状态分支 HEAD 的提交时间）与「最近对账」时间；运行详情与总览会对活跃工位超过 10 分钟仍缺少 implementation/review 证据的运行显示「证据待同步」提示，提示检查本地 `pipeline/state` 是否已发布到状态仓库。
+
+`rsync --delete` 同步部署目录时必须排除 `.pipeline-state`（否则会清空状态仓库）；`/.pipeline-state/` 已加入 `.dockerignore`，不会进入前端构建上下文。
+
+### 历史写入方式（兼容）
 
 写法与示例（在本地仓库执行）：
 
@@ -92,13 +105,11 @@ pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts next --run <new-run-id
 
 若本地仓库已有旧单运行结构，先执行任意状态命令（例如 `next`）即可触发迁移；随后用 `git show pipeline/state:runs/index.json` 确认运行目录，用 `git show pipeline/state:runs/run-m1-196/state.json` 与 `evidence/run-m1-196/...` 核对原运行与证据未变。
 
-`rsync --delete` 同步部署目录时必须排除 `.pipeline-state`（否则会清空状态仓库）；`/.pipeline-state/` 已加入 `.dockerignore`，不会进入前端构建上下文。
-
 写回边界：
 
 - 工作流定义写回 `pipeline/state` 分支的 `pipeline/workflow.yaml`（`git commit-tree` + `update-ref`），待我确认写回 `decisions/<id>.json` 与 Issue 评论/状态；两者都要求 `/pipeline-state` 对容器内 uid 1001 可写，且写入成功后新的 commit 立即生效（不依赖工作树检出）。
 - 设置页读写 `/pipeline-state/.pipeline/config.yaml`（宿主机 `./.pipeline-state/.pipeline/config.yaml`），与状态分支 refs 相互独立；该文件位于挂载目录内，容器重建后仍保留。
-- 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state`（写入对应 `runs/<run-id>/state.json`、`runs/index.json` 与 `evidence/<run-id>/...`）后，用上面的 `git push` 命令刷新远程即可；若远程产生过人工决策提交，先 `git fetch` 远程状态分支并合并/变基后再推送，避免强推覆盖决策记录。远程状态分支没有 `runs/` 时仍可按旧 `pipeline/state.json` 读取，但执行 CLI 迁移后应以 `runs/index.json` 为准。
+- 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state`（写入对应 `runs/<run-id>/state.json`、`runs/index.json` 与 `evidence/<run-id>/...`）后，若已配置 `console` remote 会自动发布；未配置时执行 `state-sync` 或 `git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state pipeline/state:refs/heads/pipeline/state` 快进推送，不要强推覆盖人工决策记录。远程状态分支没有 `runs/` 时仍可按旧 `pipeline/state.json` 读取，但执行 CLI 迁移后应以 `runs/index.json` 为准。
 
 ## 验证命令
 
