@@ -1681,6 +1681,99 @@ func TestDescriptionUpdatePreservesWorkflowHandoff(t *testing.T) {
 	}
 }
 
+func TestWorkflowHandoffUsesPersonalCopyForSharedDefinition(t *testing.T) {
+	seedTestCatalog(t)
+	var sharedOwner string
+	dbfx.QueryRow(t, `
+		INSERT INTO "user" (name, email)
+		VALUES ('Workflow shared definition owner', 'workflow-shared-definition-owner@multica.test')
+		RETURNING id
+	`).Scan(&sharedOwner)
+	dbfx.Member(t, testWorkspaceID, sharedOwner, "member")
+	t.Cleanup(func() {
+		testPool.Exec(context.Background(), `DELETE FROM "user" WHERE id = $1`, sharedOwner)
+	})
+	ownerRuntime := dbfx.Runtime(t, "shared definition owner runtime", testutil.Cols{"owner_id": sharedOwner})
+	shared := dbfx.Agent(t, "shared workflow role", ownerRuntime, testutil.Cols{
+		"owner_id":         sharedOwner,
+		"visibility":       "workspace",
+		"permission_mode":  "public_to",
+		"share_definition": false,
+	})
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{
+		"agent_id":    shared,
+		"target_type": "member",
+		"target_id":   testUserID,
+	})
+	statusName := "Shared handoff " + workflowTestSuffix()[10:]
+	wf := createTestWorkflowSteps(t, "Shared definition handoff "+workflowTestSuffix(), []map[string]any{
+		{"status_key": "backlog"},
+		{"new_status": map[string]any{"name": statusName, "category": "started"}},
+		{"status_key": "blocked"},
+	})
+	statusKey := ""
+	for _, step := range wf.Steps {
+		if lookupStatusName(t, step.StatusKey) == statusName {
+			statusKey = step.StatusKey
+			break
+		}
+	}
+	if statusKey == "" {
+		t.Fatalf("workflow steps %+v lack the new status %q", wf.Steps, statusName)
+	}
+	projectID := createWorkflowTestProject(t, "Shared definition handoff project")
+	setProjectWorkflow(t, projectID, map[string]any{"workflow_id": wf.ID}).Want(http.StatusOK)
+	setColumnHandoff(t, projectID, statusKey, handToAgent(shared, "Run the shared role.")).Want(http.StatusOK)
+
+	// This is the legacy state reported by VERT-BUG-91: the workflow was saved
+	// first and the agent was made a shared definition afterwards.
+	dbfx.Exec(t, `UPDATE agent SET share_definition = true WHERE id = $1`, shared)
+	personalRuntime := dbfx.Runtime(t, "requester's runtime")
+	personal := dbfx.Agent(t, "shared workflow role · requester", personalRuntime, testutil.Cols{
+		"owner_id":             testUserID,
+		"permission_mode":      "private",
+		"definition_source_id": shared,
+	})
+	issueID := dbfx.Issue(t, "shared definition workflow handoff", testutil.Cols{
+		"project_id": projectID,
+		"status":     "todo",
+		"creator_id": testUserID,
+	})
+
+	var preview WorkflowHandoffPreviewResponse
+	previewReq := withURLParam(newRequest("GET", "/api/issues/"+issueID+"/workflow-handoff?status="+statusKey, nil), "id", issueID)
+	testutil.Call(t, testHandler.PreviewWorkflowHandoff, previewReq).Want(http.StatusOK).JSON(&preview)
+	if !preview.Handoff || preview.HandlerType != "agent" || preview.HandlerID != personal {
+		t.Fatalf("workflow preview = %+v, want the requester's personal copy %s", preview, personal)
+	}
+
+	updateIssueForTest(t, issueID, map[string]any{"status": statusKey}).Want(http.StatusOK)
+	status, assigneeType, assigneeID := issueStatusAndAssignee(t, issueID)
+	if status != statusKey || assigneeType != "agent" || assigneeID != personal {
+		t.Fatalf("workflow handoff = %s %s/%s, want the requester's personal copy %s", status, assigneeType, assigneeID, personal)
+	}
+	if n := taskCountFor(t, issueID, personal); n != 1 {
+		t.Fatalf("personal copy tasks = %d, want one", n)
+	}
+	if n := taskCountFor(t, issueID, shared); n != 0 {
+		t.Fatalf("shared source tasks = %d, want none", n)
+	}
+
+	// A requester without a personal copy must stay on the source path so the
+	// existing invocation gate rejects the handoff. Never borrow this copy.
+	other := dbfx.User(t, "Workflow no-copy requester", "workflow-no-copy-"+workflowTestSuffix()+"@example.com")
+	dbfx.Member(t, testWorkspaceID, other, "member")
+	resolved, err := testHandler.resolveWorkflowPersonalCopy(context.Background(), parseUUID(testWorkspaceID), db.Issue{
+		CreatorType: "member", CreatorID: parseUUID(other),
+	}, parseUUID(shared))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := uuidToString(resolved); got != shared {
+		t.Fatalf("requester without a copy resolved to %s, want source %s", got, shared)
+	}
+}
+
 func TestBatchDescriptionUpdatePreservesWorkflowHandoff(t *testing.T) {
 	seedTestCatalog(t)
 	targetAgent := seededReadyAgentID(t)

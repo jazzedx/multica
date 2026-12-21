@@ -163,7 +163,64 @@ func (h *Handler) resolveWorkflowHandler(ctx context.Context, step issueworkflow
 		step.Handler.Type = issueworkflow.HandlerProjectLead
 	}
 	kind, id, ok := issueworkflow.ResolveHandler(step, project, issue.CreatorType, issue.CreatorID)
+	if ok && kind == "agent" {
+		var err error
+		id, err = h.resolveWorkflowPersonalCopy(ctx, project.WorkspaceID, issue, id)
+		if err != nil {
+			return "", pgtype.UUID{}, false, err
+		}
+	}
 	return kind, id, ok, nil
+}
+
+// workflowRequester is the human on whose behalf a workflow is running. A
+// member-created issue has its creator as the requester. Agent-created issues
+// carry the human requester separately so an agent cannot select another
+// person's personal copy.
+func workflowRequester(issue db.Issue) pgtype.UUID {
+	if issue.RequesterUserID.Valid {
+		return issue.RequesterUserID
+	}
+	if issue.CreatorType == "member" {
+		return issue.CreatorID
+	}
+	return pgtype.UUID{}
+}
+
+// resolveWorkflowPersonalCopy keeps the workflow's stored handler stable while
+// selecting the requester's own executor at dispatch time. Older workflows may
+// still point at a shared source agent because the source was shared after the
+// step was saved. The source is retained when there is no single valid copy so
+// the existing invocation gate rejects the handoff rather than borrowing a
+// different member's runtime.
+func (h *Handler) resolveWorkflowPersonalCopy(ctx context.Context, workspaceID pgtype.UUID, issue db.Issue, sourceID pgtype.UUID) (pgtype.UUID, error) {
+	requester := workflowRequester(issue)
+	if !requester.Valid {
+		return sourceID, nil
+	}
+	source, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: sourceID, WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return sourceID, nil
+	}
+	if err != nil {
+		return sourceID, err
+	}
+	if !source.ShareDefinition || (source.OwnerID.Valid && source.OwnerID == requester) {
+		return sourceID, nil
+	}
+	copies, err := h.Queries.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{
+		OwnerID: requester, WorkspaceID: workspaceID, SourceID: sourceID,
+	})
+	if err != nil {
+		return sourceID, err
+	}
+	if len(copies) != 1 || copies[0].PermissionMode != "private" {
+		return sourceID, nil
+	}
+	if _, ok := h.sharedDefinition(ctx, copies[0]); !ok {
+		return sourceID, nil
+	}
+	return copies[0].ID, nil
 }
 
 func (h *Handler) workflowMemberEligible(ctx context.Context, project db.Project, userID pgtype.UUID) (bool, error) {
