@@ -349,6 +349,80 @@ describe("flowpilot driver", () => {
     expect(harness.store.commits).toBe(commitsAtReview);
   });
 
+  it("dispatches a station agent once even when the platform already assigned it, and stays quiet on handled gates", async () => {
+    const harness = makeDriverHarness();
+    harness.multica.addIssue(
+      makeIssue("issue-1", {
+        identifier: "MULT-220",
+        title: "平台已改派工位",
+        status: "flow_design",
+        project_id: LINEAR_PROJECT_ID,
+        assignee_id: FLOW_DESIGNER_ID,
+        assignee_type: "agent",
+      }),
+    );
+    await startRun(harness.deps, {
+      runId: "run-mult-220",
+      rootIssue: "issue-1",
+      title: "平台已改派工位",
+    });
+
+    // The platform assigned FlowDesigner on the status change, but a run only
+    // starts from an explicit assignment; the driver still dispatches once.
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toEqual([
+      { id: "issue-1", agentId: FLOW_DESIGNER_ID, options: { noStart: false } },
+    ]);
+    const dispatchComments = harness.multica.comments.filter((comment) => comment.id === "issue-1");
+    expect(dispatchComments).toHaveLength(1);
+    expect(dispatchComments[0]?.content).toContain("flow_design");
+
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toHaveLength(1);
+    expect(harness.multica.comments.filter((comment) => comment.id === "issue-1")).toHaveLength(1);
+
+    await appendImplementation(harness.deps, "run-mult-220", "issue-1", {
+      author: "FlowDesigner",
+      commit: "74f0447",
+    });
+    const gated = await runDriverTick(harness.options);
+    expect(gated.exitCode).toBe(0);
+    expect(gated.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    expect(harness.multica.statusCalls.filter((call) => call.id === "issue-1").at(-1)).toMatchObject({
+      status: "station_7",
+    });
+
+    // Simulate the platform auto-assigning FlowDeveloper when station_7 begins.
+    const issue = harness.multica.issues.get("issue-1");
+    if (!issue) throw new Error("issue missing");
+    issue.assignee_id = FLOW_DEVELOPER_ID;
+    issue.assignee_type = "agent";
+
+    const logsBeforeDispatch = harness.logs.length;
+    const dispatched = await runDriverTick(harness.options);
+    expect(dispatched.exitCode).toBe(0);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1").at(-1)).toMatchObject({
+      agentId: FLOW_DEVELOPER_ID,
+    });
+    expect(
+      harness.logs.slice(logsBeforeDispatch).some((log) => log.action === "dispatch"),
+    ).toBe(true);
+
+    // The previous station's implementation is already gated and no station_7
+    // evidence exists yet: the tick stays a quiet no-op without duplicate dispatch.
+    const logsBeforeQuiet = harness.logs.length;
+    const quiet = await runDriverTick(harness.options);
+    expect(quiet.exitCode).toBe(0);
+    expect(quiet.runs[0]?.changed).toBe(false);
+    expect(harness.logs.slice(logsBeforeQuiet).some((log) => log.action === "dispatch")).toBe(false);
+    expect(
+      harness.logs
+        .slice(logsBeforeQuiet)
+        .some((log) => log.action === "advance" && log.result === "noop"),
+    ).toBe(false);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toHaveLength(2);
+  });
+
   it("requests an independent reviewer when only a self review exists", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(

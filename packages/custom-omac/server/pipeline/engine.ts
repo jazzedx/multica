@@ -974,7 +974,8 @@ async function handleGateVerdict(
     const currentStatus = issue?.status ?? "";
     const nextStatus = nextStatusFor(currentStatus);
     let nextIssues = state.issues;
-    if (issue && nextStatus && nextStatus !== currentStatus) {      try {
+    if (issue && nextStatus && nextStatus !== currentStatus) {
+      try {
         await multica.issueStatus(node.issue_id, nextStatus, { noStart });
         actions.push({
           type: "status_changed",

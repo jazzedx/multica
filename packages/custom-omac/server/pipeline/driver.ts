@@ -344,9 +344,6 @@ async function ensureStationAgent(
     return { state, changed: false, actions: 0 };
   }
   const agentId = station.handler.id;
-  if (issue.assignee_type === "agent" && issue.assignee_id === agentId) {
-    return { state, changed: false, actions: 0 };
-  }
   const dispatchKey = `station:${issue.id}:${issue.status}`;
   if (state.dispatch[dispatchKey]) return { state, changed: false, actions: 0 };
   const key = `pipeline:${state.run}:${issue.id}:dispatch:${issue.status}`;
@@ -562,10 +559,11 @@ async function processRun(
   await gateReadyNodes(deps, state, now, emit);
   const advanced = await advanceState(deps, { rootIssue: rootIssue.id, runId, stationChain: true });
   const actionSummary = advanced.actions
+    .filter((action) => action.type !== "already_handled")
     .map((action) => `${action.type}${action.detail ? `:${action.detail}` : ""}`)
     .join("; ")
     .slice(0, 500);
-  if (advanced.changed || advanced.actions.length > 0 || advanced.exitCode !== 0) {
+  if (advanced.changed || actionSummary || advanced.exitCode !== 0) {
     emit({
       run: runId,
       action: "advance",
