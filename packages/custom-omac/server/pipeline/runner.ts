@@ -10,6 +10,7 @@ export interface RunOptions {
   cwd?: string;
   input?: string;
   env?: NodeJS.ProcessEnv;
+  timeoutMs?: number;
 }
 
 export type ProcessRunner = (
@@ -24,9 +25,14 @@ export const spawnRunner: ProcessRunner = (bin, args, options = {}) =>
     let stdout = "";
     let stderr = "";
     let settled = false;
+    let timer: NodeJS.Timeout | undefined;
+    let closeGrace: NodeJS.Timeout | undefined;
+    let timedOut = false;
     const finish = (result: ExecResult): void => {
       if (settled) return;
       settled = true;
+      if (timer) clearTimeout(timer);
+      if (closeGrace) clearTimeout(closeGrace);
       resolve(result);
     };
     let child;
@@ -42,6 +48,25 @@ export const spawnRunner: ProcessRunner = (bin, args, options = {}) =>
       finish({ stdout: "", stderr: error instanceof Error ? error.message : String(error), exitCode: 127 });
       return;
     }
+    if (options.timeoutMs !== undefined && options.timeoutMs > 0) {
+      timer = setTimeout(() => {
+        timedOut = true;
+        try {
+          child.kill("SIGTERM");
+        } catch {
+          // process already exited
+        }
+        const force = setTimeout(() => {
+          try {
+            child.kill("SIGKILL");
+          } catch {
+            // process already exited
+          }
+        }, 2000);
+        force.unref?.();
+      }, options.timeoutMs);
+      timer.unref?.();
+    }
     child.stdout?.setEncoding("utf8");
     child.stderr?.setEncoding("utf8");
     child.stdout?.on("data", (chunk: string) => {
@@ -53,8 +78,20 @@ export const spawnRunner: ProcessRunner = (bin, args, options = {}) =>
     child.on("error", (error) => {
       finish({ stdout, stderr: `${stderr}${error.message}`, exitCode: 127 });
     });
+    child.on("exit", (code) => {
+      // Detached grandchildren (e.g. git auto-maintenance) can keep stdio pipes
+      // open after the direct child exits; do not wait on them forever.
+      closeGrace = setTimeout(() => {
+        const timeoutNote = timedOut
+          ? `${stderr}${stderr ? "\n" : ""}timed out after ${options.timeoutMs}ms`
+          : stderr;
+        finish({ stdout, stderr: timeoutNote, exitCode: timedOut ? 124 : (code ?? 1) });
+      }, 500);
+      closeGrace.unref?.();
+    });
     child.on("close", (code) => {
-      finish({ stdout, stderr, exitCode: code ?? 1 });
+      const timeoutNote = timedOut ? `${stderr}${stderr ? "\n" : ""}timed out after ${options.timeoutMs}ms` : stderr;
+      finish({ stdout, stderr: timeoutNote, exitCode: timedOut ? 124 : (code ?? 1) });
     });
     if (options.input !== undefined) {
       child.stdin?.end(options.input, "utf8");

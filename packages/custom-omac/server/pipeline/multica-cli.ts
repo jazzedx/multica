@@ -81,6 +81,17 @@ export interface MulticaCliOptions {
   workspaceId?: string;
   runner?: ProcessRunner;
   cwd?: string;
+  timeoutMs?: number;
+}
+
+export interface WakeupRecord {
+  id?: string;
+  event_types?: string[];
+  filter_actor_type?: string | null;
+  filter_actor_id?: string | null;
+  enabled?: boolean;
+  disabled_at?: string | null;
+  [key: string]: unknown;
 }
 
 export interface CommentOptions {
@@ -136,18 +147,24 @@ export class MulticaCli {
   private readonly workspaceId?: string;
   private readonly runner: ProcessRunner;
   private readonly cwd?: string;
+  private readonly timeoutMs?: number;
 
   constructor(options: MulticaCliOptions = {}) {
     this.bin = options.bin ?? process.env.MULTICA_CLI_PATH ?? "multica";
     this.workspaceId = options.workspaceId;
     this.runner = options.runner ?? spawnRunner;
     this.cwd = options.cwd;
+    this.timeoutMs = options.timeoutMs;
   }
 
   private async runRaw(args: string[], input?: string): Promise<ExecResult> {
     const fullArgs = [...args];
     if (this.workspaceId) fullArgs.push("--workspace-id", this.workspaceId);
-    return this.runner(this.bin, fullArgs, { input, cwd: this.cwd });
+    return this.runner(this.bin, fullArgs, {
+      input,
+      cwd: this.cwd,
+      ...(this.timeoutMs !== undefined ? { timeoutMs: this.timeoutMs } : {}),
+    });
   }
 
   private async runJson(args: string[], input?: string): Promise<unknown> {
@@ -186,12 +203,40 @@ export class MulticaCli {
   }
 
   async issueList(filter: { project?: string; status?: string } = {}): Promise<MulticaIssue[]> {
-    const args = ["issue", "list"];
-    if (filter.project) args.push("--project", filter.project);
-    if (filter.status) args.push("--status", filter.status);
-    const raw = await this.runJson(args);
-    if (!Array.isArray(raw)) return [];
-    return raw.map(normalizeMulticaIssue);
+    const issues: MulticaIssue[] = [];
+    let offset: number | undefined;
+    for (let page = 0; page < 50; page += 1) {
+      const args = ["issue", "list"];
+      if (filter.project) args.push("--project", filter.project);
+      if (filter.status) args.push("--status", filter.status);
+      if (offset !== undefined) args.push("--offset", String(offset));
+      const raw = await this.runJson(args);
+      if (Array.isArray(raw)) return raw.map(normalizeMulticaIssue);
+      if (!raw || typeof raw !== "object") return issues;
+      const wrapped = raw as { issues?: unknown; has_more?: unknown; offset?: unknown };
+      const batch = Array.isArray(wrapped.issues) ? wrapped.issues : [];
+      issues.push(...batch.map(normalizeMulticaIssue));
+      if (wrapped.has_more === true && batch.length > 0) {
+        offset =
+          typeof wrapped.offset === "number"
+            ? wrapped.offset + batch.length
+            : issues.length;
+        continue;
+      }
+      return issues;
+    }
+    return issues;
+  }
+
+  async issueWakeupList(issueId: string): Promise<WakeupRecord[]> {
+    const raw = await this.runJson(["issue", "wakeup", "list", issueId]);
+    if (Array.isArray(raw)) return raw.filter((item): item is WakeupRecord => Boolean(item && typeof item === "object"));
+    if (raw && typeof raw === "object" && Array.isArray((raw as { wakeups?: unknown }).wakeups)) {
+      return (raw as { wakeups: unknown[] }).wakeups.filter(
+        (item): item is WakeupRecord => Boolean(item && typeof item === "object"),
+      );
+    }
+    return [];
   }
 
   async issueStatus(id: string, status: string, options: { noStart?: boolean } = {}): Promise<unknown> {
@@ -255,6 +300,7 @@ export interface MulticaPort {
   issueGet(id: string): Promise<MulticaIssue>;
   issueChildren(id: string): Promise<MulticaIssue[]>;
   issueList(filter?: { project?: string; status?: string }): Promise<MulticaIssue[]>;
+  issueWakeupList?(issueId: string): Promise<WakeupRecord[]>;
   issueStatus(id: string, status: string, options?: { noStart?: boolean }): Promise<unknown>;
   issueAssign(id: string, agentId: string, options?: { noStart?: boolean }): Promise<unknown>;
   issueCommentAdd(id: string, content: string, options?: CommentOptions): Promise<unknown>;
