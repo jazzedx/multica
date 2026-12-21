@@ -6,6 +6,7 @@ import {
   changesSchema,
   diffSchema,
   issueOwnersSchema,
+  activitySchema,
 } from "./schemas";
 
 describe("workspace resources", () => {
@@ -86,6 +87,42 @@ describe("workspace resources", () => {
       false,
     );
     expect(diffSchema.safeParse({ patch: null }).success).toBe(false);
+  });
+  it("reads commit origins and keeps an older backend's payload intact", () => {
+    const base = {
+      summary: { commits: 1, merges: 0 },
+      page: 1,
+      per_page: 10,
+      has_more: false,
+    };
+    const older = activitySchema.parse(base);
+    expect(older.origin).toBeNull();
+    expect(older.authors).toBeUndefined();
+    expect(older.buckets).toEqual([]);
+
+    const parsed = activitySchema.parse({
+      ...base,
+      origin: { scope: 4, multica: 2, multica_inferred: 1, ai_outside: 1 },
+      commits: [
+        { sha: "a", subject: "s", author: "ann", committed_at: "2026-12-18T00:00:00Z", origin: "multica", parents: ["p1"] },
+        { sha: "b", subject: "s", author: "ann", committed_at: "2026-12-18T00:00:00Z", origin: "something-new" },
+        { sha: "c", subject: "s", author: "ann", committed_at: "2026-12-18T00:00:00Z", upstream: true },
+      ],
+      merges: [{ number: 1, title: "t", author: "ann", origin: "multica_inferred" }],
+      buckets: [{ date: "2026-12-18", commits: 1, merges: 0, origin: { scope: 1, other: 1 } }],
+      authors: [{ name: "ann", kind: "author", commits: 1, origin: { scope: 3, multica: 2, multica_inferred: 1, ai_outside: 0, other: 0 } }],
+    });
+    expect(parsed.origin).toEqual({ scope: 4, multica: 2, multica_inferred: 1, ai_outside: 1, other: 0 });
+    expect(parsed.commits.map((row) => [row.origin, row.parents])).toEqual([
+      ["multica", ["p1"]],
+      [undefined, []],
+      [undefined, []],
+    ]);
+    expect(parsed.merges[0]?.origin).toBe("multica_inferred");
+    expect(parsed.buckets[0]?.origin).toEqual({ scope: 1, multica: 0, multica_inferred: 0, ai_outside: 0, other: 1 });
+    expect(parsed.authors?.[0]?.origin?.multica_inferred).toBe(1);
+    // A malformed totals object reads as "not reported" instead of failing the page.
+    expect(activitySchema.parse({ ...base, origin: { scope: "many" } }).origin).toBeNull();
   });
   it("keeps well-formed issue owners and drops malformed rows", () => {
     const parsed = issueOwnersSchema.parse({

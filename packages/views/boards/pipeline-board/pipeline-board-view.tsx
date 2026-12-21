@@ -2,7 +2,7 @@
 
 import { useBoardClock } from "../use-board-clock";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { GitMerge } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -11,24 +11,20 @@ import { CollectionPageState } from "../../layout/collection-page";
 import { TeachingEmptyState } from "../../explain";
 import { useBoardsT } from "../i18n";
 import { PipelineSummaryStrip } from "./pipeline-summary-strip";
-import { PipelineMergeTable } from "./pipeline-merge-table";
-import { PipelineOpenSection } from "./pipeline-open-section";
+import { PipelineMergeTable, type PipelineMergeTab } from "./pipeline-merge-table";
 import { PipelineBoardHeader } from "./pipeline-board-header";
 import { PipelineDailyChart } from "./pipeline-daily-chart";
 import { PipelineCommitTable } from "./pipeline-commit-table";
-import { PipelineContributorPanel } from "./pipeline-contributor-panel";
 import { PipelineCicdPanel } from "./pipeline-cicd-panel";
 import { TablePager } from "../../common/table-pager";
 import {
   DEFAULT_PIPELINE_PAGE_SIZE,
   PIPELINE_PAGE_SIZES,
 } from "./pipeline-page-size";
-import { formatDurationHours, pipelinePage } from "./pipeline-board-model";
+import { pipelinePage } from "./pipeline-board-model";
 import { usePipelineFilters } from "./pipeline-filters";
 import { usePipelineActivity } from "./use-pipeline-activity";
 import type { BoardHeaderSyncState } from "../board-header-sync";
-import { TASK_BOARD_COLUMNS, columnIdForStatus } from "../task-board/columns";
-import { openBlockCopy } from "./pipeline-open-block";
 import { PipelineNoReadyPanel } from "./pipeline-no-ready-panel";
 import { PipelineBoardSkeleton } from "../board-skeleton";
 import { useLocale } from "../../i18n/use-locale";
@@ -47,7 +43,7 @@ export function PipelineBoardView({
   const activity = usePipelineActivity(filters);
   const { refetch } = activity;
 
-  const [selectedKey, setSelectedKey] = useState<string | null>(null);
+  const [mergeTab, setMergeTab] = useState<PipelineMergeTab>("merged");
   const [syncing, setSyncing] = useState(false);
   const [refreshAnchor, setRefreshAnchor] = useState(0);
 
@@ -98,49 +94,12 @@ export function PipelineBoardView({
     return () => onHeaderSync?.(null);
   }, [onHeaderSync]);
 
-  const columnLabel = useCallback(
-    (status: string) => {
-      const id = columnIdForStatus(status);
-      const col = TASK_BOARD_COLUMNS.find((c) => c.id === id);
-      return col ? t(($) => $.task.columns[col.labelKey as keyof typeof $.task.columns]) : status;
-    },
-    [t],
-  );
-
-  const blockLabels = useMemo(
-    () =>
-      activity.openRows.map((row) =>
-        openBlockCopy(row, activity.collaborationIndex, {
-          columnLabel,
-          unlinkedRepo: t(($) => $.pipeline.open_unlinked_repo),
-          taskNotInWindow: (taskKey) => t(($) => $.pipeline.open_task_off_window, { task: taskKey }),
-          stallFromProduct: (key) => t(($) => $.pipeline.stall[key]),
-        }),
-      ),
-    [activity.collaborationIndex, activity.openRows, columnLabel, t],
-  );
-
-  const filteredMerges = activity.merges;
-
   const multiRepo = !activity.repositoryId && activity.readyRepos.length > 1;
   const unconfiguredCount = activity.allRepos.filter((repo) => repo.status !== "ready").length;
-
-  const toolLine = useMemo(() => {
-    const name = activity.picked.tool?.name;
-    if (!name || activity.toolCommits <= 0) return null;
-    return t(($) => $.pipeline.tool_line, { name, count: activity.toolCommits });
-  }, [activity.picked.tool?.name, activity.toolCommits, t]);
 
   const scrollToId = useCallback((id: string) => {
     document.getElementById(id)?.scrollIntoView({ behavior: "smooth", block: "start" });
   }, []);
-
-  const focusOpenSection = useCallback(() => {
-    scrollToId("pipeline-open-section");
-  }, [scrollToId]);
-
-  const table = pipelinePage(filteredMerges, filters.page, filters.perPage);
-  const commitTable = pipelinePage(activity.commits, filters.commitPage, filters.commitPerPage);
 
   if (activity.isError) {
     return (
@@ -203,24 +162,26 @@ export function PipelineBoardView({
       ? clock.long(activity.dataUpdatedAt)
       : "—";
 
-  const openSub =
-    activity.openCount > 0 && activity.longestOpenHours != null
-      ? t(($) => $.pipeline.open_longest, {
-          time: formatDurationHours(activity.longestOpenHours),
-        })
-      : t(($) => $.pipeline.open_none);
-
   const deployments = activity.deployments ?? [];
   const currentDeployment =
     deployments.find((row) => row.status === "succeeded" && row.deployed_at) ??
     deployments.find((row) => row.status === "succeeded") ??
     deployments.find((row) => row.status === "building") ??
     null;
+  const deployedAt = currentDeployment?.deployed_at ?? currentDeployment?.finished_at;
   const currentVersionSub = currentDeployment
-    ? currentDeployment.deployed_at || currentDeployment.finished_at
-      ? `${calendarDateInTz(currentDeployment.deployed_at ?? currentDeployment.finished_at ?? "", activity.tz)} ${formatActivityClock(currentDeployment.deployed_at ?? currentDeployment.finished_at ?? "", locale, activity.tz)}`
+    ? deployedAt
+      ? `${calendarDateInTz(deployedAt, activity.tz)} ${formatActivityClock(deployedAt, locale, activity.tz)}`
       : t(($) => $.pipeline.cicd_building)
-    : t(($) => $.pipeline.cicd_not_connected);
+    : null;
+
+  // The member dropdown only offers people who appear on this window's own
+  // commits, so upstream open-source contributors are not filter options.
+  const memberAuthors = [...new Set(activity.commits.map((row) => row.author))].sort((a, b) => a.localeCompare(b));
+
+  const mergeTable = pipelinePage(activity.merges, filters.page, filters.perPage);
+  const changePageSize = (size: number) =>
+    filters.update({ per_page: size === DEFAULT_PIPELINE_PAGE_SIZE ? null : String(size) });
 
   return (
     <div className="min-w-0 space-y-3">
@@ -231,7 +192,6 @@ export function PipelineBoardView({
         period={filters.period}
         onPeriodChange={(days) => filters.update({ days })}
         unconfiguredCount={unconfiguredCount}
-        toolLine={toolLine}
       />
 
       {activity.failedRepos.length > 0 ? (
@@ -251,22 +211,12 @@ export function PipelineBoardView({
       ) : null}
 
       <PipelineSummaryStrip
-        commits={activity.commitsTotal}
-        merges={activity.mergeTotal}
-        agentMerges={activity.agentMerges}
-        agentCommitPct={activity.agentCommitPct}
-        agentCommits={activity.agentCommits}
-        openCount={activity.openCount}
-        currentVersion={currentDeployment?.version ?? null}
+        commits={activity.origin?.scope ?? activity.commits.length}
+        current={currentDeployment}
         currentVersionSub={currentVersionSub}
-        openSub={multiRepo && activity.openRepository ? `${activity.openRepository} · ${openSub}` : openSub}
-        onOpenFocus={activity.openCount > 0 ? focusOpenSection : undefined}
+        share={activity.share}
         onVersionFocus={() => scrollToId("pipeline-cicd-section")}
       />
-
-      <PipelineDailyChart buckets={activity.buckets} />
-
-      <PipelineContributorPanel rows={activity.memberOutput} />
 
       <PipelineCicdPanel
         deployments={activity.deployments}
@@ -276,64 +226,51 @@ export function PipelineBoardView({
         tz={activity.tz}
       />
 
-      <PipelineMergeTable
-        merges={table.rows}
-        selectedKey={selectedKey}
-        onSelect={setSelectedKey}
+      <PipelineDailyChart buckets={activity.buckets} />
+
+      <PipelineCommitTable
+        rows={activity.commits}
+        origin={activity.origin}
+        authors={memberAuthors}
+        originFilter={filters.originFilter}
+        onOriginFilterChange={(origin) => filters.update({ origin: origin === "all" ? null : origin })}
+        memberFilter={filters.author}
+        onMemberFilterChange={(author) => filters.update({ author })}
+        page={filters.commitPage}
+        perPage={filters.perPage}
+        onPageChange={(n) => filters.update({ commit_page: n === 1 ? null : String(n) })}
+        onPageSizeChange={changePageSize}
         tz={activity.tz}
         showRepository={multiRepo}
+        ambiguousNames={activity.ambiguousNames}
         collaborationIndex={activity.collaborationIndex}
+      />
+
+      <PipelineMergeTable
+        tab={mergeTab}
+        onTabChange={setMergeTab}
+        mergedCount={activity.merges.length}
+        openCount={activity.openCount}
+        merges={mergeTable.rows}
         pager={
           <TablePager
-            page={table.page}
+            page={mergeTable.page}
             pageSize={filters.perPage}
-            total={filteredMerges.length}
-            hasMore={table.hasMore}
+            total={activity.merges.length}
             pageSizeOptions={PIPELINE_PAGE_SIZES}
-            onPageChange={(n) => filters.update({ page: String(n) })}
-            onPageSizeChange={(size) =>
-              filters.update({
-                per_page: size === DEFAULT_PIPELINE_PAGE_SIZE ? null : String(size),
-                page: null,
-              })
-            }
+            onPageChange={(n) => filters.update({ page: n === 1 ? null : String(n) })}
+            onPageSizeChange={changePageSize}
             ariaLabel={t(($) => $.pipeline.merge_pager_label)}
           />
         }
-      />
-
-      <PipelineCommitTable
-        commits={commitTable.rows}
+        openRows={activity.openRows}
+        openLoading={activity.openSectionLoading}
+        openError={activity.openSectionError}
+        onRetry={() => void handleRefresh()}
         tz={activity.tz}
         showRepository={multiRepo}
+        ambiguousNames={activity.ambiguousNames}
         collaborationIndex={activity.collaborationIndex}
-        pager={
-          <TablePager
-            page={commitTable.page}
-            pageSize={filters.commitPerPage}
-            total={activity.commits.length}
-            hasMore={commitTable.hasMore}
-            pageSizeOptions={PIPELINE_PAGE_SIZES}
-            onPageChange={(n) => filters.update({ commit_page: String(n) })}
-            onPageSizeChange={(size) =>
-              filters.update({
-                commit_per_page: size === DEFAULT_PIPELINE_PAGE_SIZE ? null : String(size),
-                commit_page: null,
-              })
-            }
-            ariaLabel={t(($) => $.pipeline.commits_pager_label)}
-          />
-        }
-      />
-
-      <PipelineOpenSection
-        repository={multiRepo ? activity.openRepository : undefined}
-        rows={activity.openRows}
-        blockLabels={blockLabels}
-        collaborationIndex={activity.collaborationIndex}
-        loadError={activity.openSectionError}
-        loading={activity.openSectionLoading}
-        onRetry={() => void handleRefresh()}
       />
 
       <footer className="text-caption text-muted-foreground">

@@ -5,34 +5,30 @@ import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query
 import { collaborationOptions } from "@multica/core/collaboration";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
-import { memberListOptions } from "@multica/core/workspace/queries";
 import {
-  activityOptions,
   activityWindowOptions,
   buildDeploymentsOptions,
-  ISSUE_OWNERS_MAX_IDENTIFIERS,
-  issueOwnersOptions,
   repositoryListOptions,
   type RepositoryActivity,
 } from "@multica/core/resources";
 import { indexCollaboration, type CollaborationIndex } from "../boards-model";
 import {
-  agentCommitRatio,
+  ambiguousRepositoryNames,
   commitRowsFromActivity,
-  countAgentMerges,
-  countUnlinkedMerges,
+  listableCommits,
   mergeRowsFromActivity,
   openRowsFromActivity,
+  originShare,
   pickPipelineRepos,
   sortedReadyRepositories,
 } from "./pipeline-board-model";
 import {
   aggregateActivitySummary,
-  aggregateContributors,
+  aggregateAuthors,
   aggregateDayBuckets,
   rowsFromQueries,
+  sumOriginTotals,
 } from "./pipeline-activity-aggregate";
-import { aggregateMemberOutput } from "./pipeline-contributors";
 import type { usePipelineFilters } from "./pipeline-filters";
 
 type PipelineFilterState = ReturnType<typeof usePipelineFilters>;
@@ -82,15 +78,16 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   const repos = useQuery(repositoryListOptions(wsId));
   const allRepos = useMemo(() => repos.data?.repositories ?? [], [repos.data]);
   const readyRepos = useMemo(() => sortedReadyRepositories(allRepos), [allRepos]);
+  const ambiguousNames = useMemo(() => ambiguousRepositoryNames(readyRepos), [readyRepos]);
   const picked = useMemo(() => pickPipelineRepos(allRepos), [allRepos]);
   const scopedRepos = useMemo(() => {
     const hit = repositoryId ? readyRepos.find((repo) => repo.id === repositoryId) : undefined;
     return hit ? [hit] : readyRepos;
   }, [readyRepos, repositoryId]);
-  // The open-pull section reads one repository, and that repository already has
+  // The open-pull tab reads one repository, and that repository already has
   // a window request, so its pulls ride along instead of costing a second sweep.
-  const openRepoId = scopedRepos.length === 1 ? scopedRepos[0]!.id : picked.primary?.id ?? "";
-  const toolId = picked.tool?.id;
+  const openRepo = scopedRepos.length === 1 ? scopedRepos[0]! : (picked.primary ?? null);
+  const openRepoId = openRepo?.id ?? "";
 
   const activity = useQueries({
     queries: scopedRepos.map((repo) =>
@@ -99,14 +96,6 @@ export function usePipelineActivity(filters: PipelineFilterState) {
       }),
     ),
     combine: combineActivity,
-  });
-  // The tool repository is normally one of the scoped windows; only a filter
-  // that hides it needs a read of its own.
-  const needsTool = !!wsId && !!toolId && !scopedRepos.some((repo) => repo.id === toolId);
-  const toolQuery = useQuery({
-    ...activityOptions(wsId, toolId ?? "", range, 1, tz, 1),
-    enabled: needsTool,
-    staleTime: 60_000,
   });
   const collaborationQuery = useQuery({
     ...collaborationOptions(wsId, 24),
@@ -117,14 +106,6 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     () => (collaborationQuery.data ? indexCollaboration(collaborationQuery.data) : null),
     [collaborationQuery.data],
   );
-  const membersQuery = useQuery({ ...memberListOptions(wsId), enabled: !!wsId, staleTime: 60_000 });
-  const memberNames = useMemo(() => {
-    const map = new Map<string, string>();
-    for (const member of membersQuery.data ?? []) {
-      if (member.user_id) map.set(member.user_id, member.name ?? member.user_id);
-    }
-    return map;
-  }, [membersQuery.data]);
   // Builds follow the repository filter once it names a known repository,
   // like every other section of the board.
   const buildRepositoryId =
@@ -152,53 +133,34 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   );
   const datasets = useMemo(() => repoRows.map((row) => row.data), [repoRows]);
   const summary = useMemo(() => aggregateActivitySummary(datasets), [datasets]);
+  // The share reads the window totals, not the loaded rows: they cover the
+  // whole window even when a repository reports more rows than it returns.
+  const origin = useMemo(() => sumOriginTotals(datasets.map((data) => data.origin)), [datasets]);
+  const share = useMemo(() => originShare(origin), [origin]);
   const buckets = useMemo(() => aggregateDayBuckets(datasets), [datasets]);
-  const contributors = useMemo(() => aggregateContributors(datasets), [datasets]);
-
-  const merges = useMemo(
-    () =>
-      repoRows
-        .flatMap(({ repository, data }) => mergeRowsFromActivity(data, repository, prefix))
-        .sort((a, b) => b.mergedAt.localeCompare(a.mergedAt)),
-    [repoRows, prefix],
-  );
-  const commits = useMemo(
-    () =>
-      repoRows
-        .flatMap(({ repository, data }) => commitRowsFromActivity(data, repository, prefix))
-        .sort((a, b) => b.committedAt.localeCompare(a.committedAt)),
-    [repoRows, prefix],
-  );
-  // Resolve every task the window's commits and merges name, not only the
-  // ones in the recent collaboration snapshot.
-  const taskIds = useMemo(() => {
-    const ids = new Set<string>();
-    for (const row of [...commits, ...merges]) {
-      if (row.taskId) ids.add(row.taskId.toUpperCase());
-    }
-    return [...ids].sort().slice(0, ISSUE_OWNERS_MAX_IDENTIFIERS);
-  }, [commits, merges]);
-  const ownersQuery = useQuery(issueOwnersOptions(wsId, taskIds));
-  const issueOwners = useMemo(() => {
-    if (!ownersQuery.data) return null;
-    const map = new Map<string, string | null>();
-    for (const owner of ownersQuery.data) map.set(owner.identifier.toUpperCase(), owner.owner_id);
+  const authorRows = useMemo(() => aggregateAuthors(datasets), [datasets]);
+  const authorOrigins = useMemo(() => {
+    // An author row without origin counts (an older backend) reads as "not
+    // reported", the same as a missing author.
+    const map = new Map<string, NonNullable<RepositoryActivity["origin"]> | null>();
+    for (const author of authorRows) map.set(author.name, author.origin ?? null);
     return map;
-  }, [ownersQuery.data]);
-  const memberOutput = useMemo(
-    () =>
-      aggregateMemberOutput({
-        commits,
-        merges,
-        collaborationIndex,
-        issueOwners,
-        memberNames,
-      }),
-    [collaborationIndex, commits, issueOwners, memberNames, merges],
-  );
+  }, [authorRows]);
+
+  const merges = useMemo(() => mergeRowsFromActivity(repoRows, prefix), [repoRows, prefix]);
+  const commits = useMemo(() => commitRowsFromActivity(repoRows, prefix), [repoRows, prefix]);
+  // Merge and upstream commits are counted in the merge block and excluded
+  // from the origin totals, so the commit list leaves them out by default.
+  const ownCommits = useMemo(() => listableCommits(commits), [commits]);
+  // Member filter options: the window's author list, else the names on the rows.
+  const authors = useMemo(() => {
+    if (authorRows.length > 0) return authorRows.map((author) => author.name);
+    return [...new Set(ownCommits.map((row) => row.author))].sort((a, b) => a.localeCompare(b));
+  }, [authorRows, ownCommits]);
+
   const openRows = useMemo(
-    () => openRowsFromActivity(openQuery?.data, openQuery?.dataUpdatedAt ?? Date.now(), prefix),
-    [openQuery?.data, openQuery?.dataUpdatedAt, prefix],
+    () => openRowsFromActivity(openQuery?.data, openRepo ?? undefined, openQuery?.dataUpdatedAt ?? Date.now(), prefix),
+    [openQuery?.data, openQuery?.dataUpdatedAt, openRepo, prefix],
   );
 
   const failedRepos = useMemo(
@@ -207,44 +169,18 @@ export function usePipelineActivity(filters: PipelineFilterState) {
   );
   const partial = datasets.some((data) => data.partial) || datasets.length !== scopedRepos.length;
 
-  const toolRow = toolId ? repoRows.find((row) => row.repository.id === toolId) : undefined;
-  const toolCommits = toolRow?.data.summary.commits ?? toolQuery.data?.summary.commits ?? 0;
   const activityPending = activity.isPending.some((pending, i) => pending && !activity.isError[i]);
-  const commitRatio = useMemo(() => agentCommitRatio(commits), [commits]);
 
   // Query results are fresh objects every render; read them through a ref so
   // `refetch` keeps one identity and the header sync never sees a new callback.
-  const latest = useRef({
-    repos,
-    activity,
-    toolQuery,
-    collaborationQuery,
-    ownersQuery,
-    ownersEnabled: !!wsId && taskIds.length > 0,
-    membersQuery,
-    deploymentsQuery,
-    needsTool,
-  });
-  latest.current = {
-    repos,
-    activity,
-    toolQuery,
-    collaborationQuery,
-    ownersQuery,
-    ownersEnabled: !!wsId && taskIds.length > 0,
-    membersQuery,
-    deploymentsQuery,
-    needsTool,
-  };
+  const latest = useRef({ repos, activity, collaborationQuery, deploymentsQuery });
+  latest.current = { repos, activity, collaborationQuery, deploymentsQuery };
   const refetch = useCallback(async () => {
     const q = latest.current;
     await Promise.all([
       q.repos.refetch(),
       ...q.activity.refetch.map((refetchOne) => refetchOne()),
-      ...(q.needsTool ? [q.toolQuery.refetch()] : []),
       q.collaborationQuery.refetch(),
-      ...(q.ownersEnabled ? [q.ownersQuery.refetch()] : []),
-      q.membersQuery.refetch(),
       q.deploymentsQuery.refetch(),
     ]);
   }, []);
@@ -257,14 +193,16 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     readyRepos,
     scopedRepos,
     repositoryId,
-    picked,
+    ambiguousNames,
     repoRows,
-    contributors,
     merges,
-    commits,
-    memberOutput,
+    commits: ownCommits,
+    authors,
+    authorOrigins,
     buckets,
     summary,
+    origin,
+    share,
     collaborationIndex,
     deployments: deploymentsQuery.data?.build_deployments,
     deploymentsError: deploymentsQuery.isError,
@@ -272,14 +210,9 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     // An empty list under a repository filter says nothing about whether
     // build reporting is set up, so the CI/CD panel must tell the two apart.
     deploymentsFiltered: buildRepositoryId !== undefined,
-    openRepository: scopedRepos.find((repo) => repo.id === openRepoId)?.name,
+    openRepository: openRepo?.name,
     commitsTotal: summary.commits,
     mergeTotal: summary.merges,
-    unlinked: countUnlinkedMerges(merges),
-    agentMerges: countAgentMerges(merges),
-    agentCommits: commitRatio.agent,
-    agentCommitPct: commitRatio.pct,
-    toolCommits,
     partial,
     noReadyRepos: !repos.isPending && repos.isSuccess && readyRepos.length === 0,
     isLoading: repos.isPending || (scopedRepos.length > 0 && activityPending),
@@ -288,13 +221,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     openSectionError: !!openQuery?.isError,
     openSectionLoading: openQuery ? openQuery.isPending : false,
     refetch,
-    dataUpdatedAt: Math.max(
-      ...activity.dataUpdatedAt,
-      toolQuery.dataUpdatedAt,
-      0,
-    ),
+    dataUpdatedAt: Math.max(...activity.dataUpdatedAt, 0),
     openRows,
     openCount: openRows.length,
-    longestOpenHours: openRows[0]?.waitHours ?? null,
   };
 }

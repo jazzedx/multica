@@ -20,7 +20,7 @@ The **Boards** page holds five views over the same workspace:
 - **My workbench** — your own queue: issues waiting on you and what your agents are doing.
 - **Project delivery** — one row per project, for reviewing a whole delivery rather than one task; it now includes the former workload board with a daily dimension, priority-weighted contribution, split-screen comparison, and a pinned risks and blockers section.
 - **Delivery efficiency** (formerly the task board) — the workspace's issues as columns by status, with the queue, a list view, and run statistics.
-- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: commits, merges, how long changes wait for review, and open pull requests.
+- **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: a top strip with the current deployed version and the share of commits produced through Multica agents, CI/CD build and deployment records, daily commits by source, the commit list (filter by source and member, roll up by member), and merged and waiting merge requests.
 - **Ops board** — health of the connected servers: reachability, peak CPU, memory and disk, and the alerts that need attention (servers are connected in **Settings → Server connections**).
 
 Each view has its own address, so a link you send opens the same one: `/boards?view=delivery`. Switching views leaves the rest of the query string alone, and `/boards` with no `view` opens **Delivery efficiency**. Each board refreshes on its own — the delivery board polls about once a minute — and the sync line in the header refreshes immediately when you click it.

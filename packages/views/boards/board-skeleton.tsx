@@ -39,7 +39,7 @@ export function BoardSkeletonToolbar() {
   );
 }
 
-/** Horizontal summary strip, e.g. the pipeline KPI row. */
+/** Horizontal summary strip, e.g. the task board's KPI row. */
 export function BoardSkeletonStatStrip({
   cells = 5,
   className,
@@ -115,16 +115,27 @@ function SkeletonServerCard() {
   );
 }
 
-/** Matches PipelineBoardView: toolbar, KPI strip, scatter, table, chart, open list. */
+/** Matches PipelineBoardView: toolbar, one-line overview, CI/CD, commits, merges, daily chart. */
 export function PipelineBoardSkeleton() {
   return (
     <BoardSkeletonFrame>
       <BoardSkeletonToolbar />
-      <BoardSkeletonStatStrip cells={5} />
-      <BoardSkeletonCard className="h-[240px]" rows={0} />
-      <BoardSkeletonCard className="h-[280px]" rows={5} />
-      <BoardSkeletonCard className="h-[220px]" rows={2} />
-      <BoardSkeletonCard className="h-[180px]" rows={3} />
+      <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
+        <Skeleton className="size-8 rounded-md" />
+        <div className="flex flex-col gap-1.5">
+          <Skeleton className="h-3 w-16 rounded-sm" />
+          <Skeleton className="h-4 w-48 rounded-sm" />
+        </div>
+        <div className="ml-auto flex flex-col items-end gap-1.5">
+          <Skeleton className="h-3 w-36 rounded-sm" />
+          <Skeleton className="h-6 w-16 rounded-sm" />
+          <Skeleton className="h-3 w-28 rounded-sm" />
+        </div>
+      </div>
+      <BoardSkeletonCard className="h-[220px]" rows={3} />
+      <BoardSkeletonCard className="h-[280px]" rows={6} />
+      <BoardSkeletonCard className="h-[220px]" rows={3} />
+      <BoardSkeletonCard className="h-[180px]" rows={2} />
     </BoardSkeletonFrame>
   );
 }

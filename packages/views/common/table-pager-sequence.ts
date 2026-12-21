@@ -1,33 +1,23 @@
 // @vitest-environment node
 
-/** Page number buttons for the table footer (1-based page, inclusive pageCount). */
+/**
+ * Page number buttons for the table footer (1-based page, inclusive pageCount).
+ * The first and last page are always shown; an ellipsis only stands for a
+ * real gap, so a run never starts with "1 … 2".
+ */
 export function tablePagerSequence(
   page: number,
   pageCount: number,
 ): Array<number | "ellipsis"> {
-  if (pageCount <= 1) return [1];
   if (pageCount <= 7) {
-    return Array.from({ length: pageCount }, (_, index) => index + 1);
+    return Array.from({ length: Math.max(1, pageCount) }, (_, index) => index + 1);
   }
-  const raw: Array<number | string> = [
-    1,
-    "...",
-    page - 1,
-    page,
-    page + 1,
-    "...",
-    pageCount,
-  ];
-  const out: Array<number | "ellipsis"> = [];
-  for (const item of raw) {
-    if (item === "...") {
-      if (out[out.length - 1] !== "ellipsis") out.push("ellipsis");
-      continue;
-    }
-    const n = item as number;
-    if (n < 1 || n > pageCount) continue;
-    if (out[out.length - 1] === n) continue;
-    out.push(n);
-  }
+  const out: Array<number | "ellipsis"> = [1];
+  const first = Math.max(2, page - 1);
+  const last = Math.min(pageCount - 1, page + 1);
+  if (first > 2) out.push("ellipsis");
+  for (let n = first; n <= last; n += 1) out.push(n);
+  if (last < pageCount - 1) out.push("ellipsis");
+  out.push(pageCount);
   return out;
 }

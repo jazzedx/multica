@@ -5,10 +5,12 @@ import { shiftCalendarDay } from "../../resources/activity-time";
 import { useBoardDay } from "../use-board-day";
 import { useNavigation } from "../../navigation";
 import { parsePipelinePageSize } from "./pipeline-page-size";
+import { DISPLAY_ORIGINS, type DisplayOrigin } from "./pipeline-board-model";
 
 const PRESET_DAYS = new Set([7, 30]);
 export type PipelineDayCount = 7 | 30;
-export type PipelineEventKind = "all" | "commit" | "merge";
+export type PipelineOriginFilter = "all" | DisplayOrigin;
+export const PIPELINE_ORIGIN_FILTERS: readonly PipelineOriginFilter[] = ["all", ...DISPLAY_ORIGINS];
 
 function parseCalendarDate(dateStr: string | null) {
   if (!dateStr || !/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
@@ -24,11 +26,15 @@ export function usePipelineFilters() {
 
   const repositoryId = params.get("repository") || null;
   const page = Math.max(1, Number(params.get("page")) || 1);
+  // Both lists share one page size; the merge list pages with `page`, the
+  // commit list with `commit_page`.
   const perPage = parsePipelinePageSize(params.get("per_page"));
   const commitPage = Math.max(1, Number(params.get("commit_page")) || 1);
-  const commitPerPage = parsePipelinePageSize(params.get("commit_per_page"));
-  const typeParam = params.get("type");
-  const eventKind: PipelineEventKind = typeParam === "commit" || typeParam === "merge" ? typeParam : "all";
+  const originParam = params.get("origin");
+  const originFilter: PipelineOriginFilter =
+    PIPELINE_ORIGIN_FILTERS.find((value) => value === originParam && value !== "all") ?? "all";
+  const author = params.get("author") || null;
+  const groupByAuthor = params.get("group") === "author";
 
   const daysParam = params.get("days");
   const update = (patch: Record<string, string | null>) => {
@@ -37,12 +43,12 @@ export function usePipelineFilters() {
       if (value == null || value === "") next.delete(key);
       else next.set(key, value);
     }
-    const scopeChange = "days" in patch || "repository" in patch || "per_page" in patch;
+    const scopeChange = "days" in patch || "repository" in patch || "per_page" in patch || "origin" in patch || "author" in patch;
     if (patch.page == null && scopeChange) {
       next.delete("page");
     }
-    const commitScopeChange = "days" in patch || "repository" in patch || "commit_per_page" in patch;
-    if (patch.commit_page == null && commitScopeChange) {
+    // Both lists change size together, so a new size restarts both.
+    if (patch.commit_page == null && (scopeChange || "per_page" in patch)) {
       next.delete("commit_page");
     }
     // Publish the new filters to links in the same input event: replaceSearch
@@ -76,8 +82,9 @@ export function usePipelineFilters() {
     page,
     perPage,
     commitPage,
-    commitPerPage,
-    eventKind,
+    originFilter,
+    author,
+    groupByAuthor,
     update,
   };
 }

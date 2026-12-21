@@ -77,7 +77,7 @@
       "keywords": "任务时间线, 任务视角, 时间线"
     },
     "boards_pipeline": {
-      "purpose": "合并请求卡在哪一步，构建和部署是否成功。",
+      "purpose": "查看提交记录、构建部署信息。",
       "keywords": "代码流水线, 流水线看板, 流水线, 构建, 合并请求"
     },
     "boards_code_activity": {

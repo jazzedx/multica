@@ -1,129 +1,205 @@
 "use client";
 
-import { type ReactNode } from "react";
-import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
-import { cn } from "@multica/ui/lib/utils";
-import type { CollaborationIndex } from "../boards-model";
-import type { PipelineCommitRow } from "./pipeline-board-model";
-import { PipelineLineDelta } from "./pipeline-line-delta";
-import { PipelineTaskLink } from "./pipeline-task-link";
-import { useBoardsT } from "../i18n";
+import { useMemo } from "react";
 import { useLocale } from "../../i18n/use-locale";
-import { EllipsisText } from "../ellipsis-text";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
+import { TablePager } from "../../common/table-pager";
+import { displayOrigin, pipelinePage } from "./pipeline-board-model";
+import { PipelineLineDelta } from "./pipeline-line-delta";
+import { PipelineOriginChip, PipelineOriginFilterChip } from "./pipeline-origin-chip";
+import { ORIGIN_FILTERS, originFilterCounts, type OriginFilter } from "./pipeline-origin";
+import { PipelineRepositoryCell } from "./pipeline-repository-cell";
+import { PipelineTaskLink } from "./pipeline-task-link";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
+import { EllipsisText } from "../ellipsis-text";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@multica/ui/components/ui/select";
+import type { OriginTotals } from "@multica/core/resources";
+import type { CollaborationIndex } from "../boards-model";
+import { useBoardsT } from "../i18n";
+import type { PipelineCommitRow } from "./pipeline-board-model";
 
-function AuthorCell({ name, isAgent }: { name: string; isAgent: boolean }) {
-  const { t } = useBoardsT();
-  const initial = name.trim().slice(0, 1).toUpperCase() || "?";
-  return (
-    <span className="inline-flex min-w-0 items-center gap-1.5 whitespace-nowrap">
-      <span
-        className={cn(
-          "inline-grid size-[18px] shrink-0 place-items-center rounded-md bg-surface-hover text-caption font-semibold text-muted-foreground",
-          !isAgent && "rounded-full",
-        )}
-        aria-hidden
-      >
-        {initial}
-      </span>
-      <span className="truncate">{name}</span>
-      {isAgent ? (
-        <span className="inline-flex h-[18px] shrink-0 items-center rounded-full bg-surface-hover px-1.5 text-caption text-muted-foreground">
-          {t(($) => $.pipeline.agent_tag)}
-        </span>
-      ) : null}
-    </span>
-  );
-}
+const ALL_MEMBERS = "__all__";
 
-export function PipelineCommitTable({
-  commits,
-  tz,
-  showRepository,
-  collaborationIndex,
-  pager,
-}: {
-  commits: PipelineCommitRow[];
+type Props = {
+  rows: PipelineCommitRow[];
+  /** Window totals behind the filter chips; null when the backend did not report them. */
+  origin: OriginTotals | null;
+  authors: string[];
+  originFilter: OriginFilter;
+  onOriginFilterChange: (filter: OriginFilter) => void;
+  memberFilter: string | null;
+  onMemberFilterChange: (author: string | null) => void;
+  page: number;
+  perPage: number;
+  onPageChange: (page: number) => void;
+  onPageSizeChange: (size: number) => void;
   tz: string;
   showRepository?: boolean;
+  ambiguousNames: ReadonlySet<string>;
   collaborationIndex: CollaborationIndex | null;
-  pager?: ReactNode;
-}) {
+};
+
+export function PipelineCommitTable({
+  rows,
+  origin,
+  authors,
+  originFilter,
+  onOriginFilterChange,
+  memberFilter,
+  onMemberFilterChange,
+  page,
+  perPage,
+  onPageChange,
+  onPageSizeChange,
+  tz,
+  showRepository,
+  ambiguousNames,
+  collaborationIndex,
+}: Props) {
   const { t } = useBoardsT();
   const locale = useLocale();
+  const counts = originFilterCounts(origin);
+  // The "all" chip tracks the list's own-commit total so the chip and the
+  // pager never disagree; the per-type chips come from the window totals.
+  const chipCounts = { ...counts, all: rows.length };
+  const filtered = useMemo(
+    () =>
+      rows.filter(
+        (row) =>
+          (originFilter === "all" || displayOrigin(row.origin) === originFilter) &&
+          (memberFilter == null || row.author === memberFilter),
+      ),
+    [memberFilter, originFilter, rows],
+  );
+  const flat = pipelinePage(filtered, page, perPage);
+  const memberItems = [
+    { value: ALL_MEMBERS, label: t(($) => $.pipeline.member_filter_all) },
+    ...authors.map((author) => ({ value: author, label: author })),
+  ];
+
+  const pager =
+    rows.length === 0 ? null : (
+      <TablePager
+        page={flat.page}
+        pageSize={perPage}
+        total={filtered.length}
+        pageSizeOptions={[10, 20, 50]}
+        onPageChange={onPageChange}
+        onPageSizeChange={onPageSizeChange}
+        ariaLabel={t(($) => $.pipeline.commits_pager_label)}
+      />
+    );
+
+  const renderRow = (row: PipelineCommitRow) => {
+    const day = calendarDateInTz(row.committedAt, tz);
+    const clock = formatActivityClock(row.committedAt, locale, tz);
+    return (
+      <tr key={row.key} className="border-b last:border-b-0 hover:bg-surface-hover">
+        <td className="whitespace-nowrap px-4 py-2 text-muted-foreground tabular-nums">
+          {day} {clock}
+        </td>
+        {showRepository ? (
+          <td className="max-w-[10rem] px-3 py-2 text-muted-foreground">
+            <PipelineRepositoryCell
+              name={row.repositoryName}
+              provider={row.repositoryProvider}
+              ambiguous={row.repositoryName != null && ambiguousNames.has(row.repositoryName)}
+            />
+          </td>
+        ) : null}
+        <td className="max-w-[300px] px-3 py-2">
+          <TruncatedTooltip content={`${row.shortSha} ${row.subject}`}>
+            <span className="block min-w-0 truncate">
+              <span className="font-mono font-semibold">{row.shortSha}</span>{" "}
+              <span>{row.subject}</span>
+            </span>
+          </TruncatedTooltip>
+        </td>
+        <td className="max-w-[10rem] px-3 py-2">
+          <EllipsisText content={row.author} />
+        </td>
+        <td className="px-3 py-2">
+          <PipelineOriginChip origin={row.origin} />
+        </td>
+        <td className="px-3 py-2">
+          <PipelineLineDelta added={row.additions} removed={row.deletions} />
+        </td>
+        <td className="whitespace-nowrap px-2 py-2">
+          {row.taskId ? (
+            <PipelineTaskLink taskId={row.taskId} collaborationIndex={collaborationIndex} />
+          ) : (
+            <span className="text-muted-foreground">{t(($) => $.pipeline.task_none)}</span>
+          )}
+        </td>
+      </tr>
+    );
+  };
 
   return (
     <section id="pipeline-commit-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
-      <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.pipeline.commits_title)}</h3>
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
+        <h3 className="text-label font-semibold">{t(($) => $.pipeline.commits_title, { count: rows.length })}</h3>
       </div>
-      {commits.length === 0 ? (
-        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
-          {t(($) => $.pipeline.commits_empty)}
-        </p>
-      ) : (
-        <div
-          className={cn(
-            "overflow-x-auto",
-            commits.length > 12 && "max-h-[min(70vh,520px)] overflow-y-auto",
-          )}
+      <div className="flex flex-wrap items-center gap-2 px-4 pt-2 pb-2">
+        <div role="group" aria-label={t(($) => $.pipeline.col_origin)} className="flex flex-wrap items-center gap-1.5">
+          {ORIGIN_FILTERS.map((filter) => (
+            <PipelineOriginFilterChip
+              key={filter}
+              filter={filter}
+              count={chipCounts[filter]}
+              pressed={originFilter === filter}
+              onClick={() => onOriginFilterChange(filter)}
+            />
+          ))}
+        </div>
+        <Select
+          value={memberFilter ?? ALL_MEMBERS}
+          onValueChange={(next) => {
+            if (!next) return;
+            onMemberFilterChange(next === ALL_MEMBERS ? null : next);
+          }}
+          items={memberItems}
         >
-          <table className="w-full min-w-[720px] border-collapse text-caption">
+          <SelectTrigger size="sm" className="h-7 w-[10rem] min-w-0" aria-label={t(($) => $.pipeline.col_member)}>
+            <SelectValue>
+              {(selected) => (
+                <EllipsisText
+                  content={memberItems.find((item) => item.value === (selected as string | null))?.label ?? ""}
+                  className="flex-1 text-left"
+                />
+              )}
+            </SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
+            {memberItems.map((item) => (
+              <SelectItem key={item.value} value={item.value}>
+                <EllipsisText content={item.label} className="flex-1" />
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      </div>
+      {rows.length === 0 ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty)}</p>
+      ) : filtered.length === 0 ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty_filtered)}</p>
+      ) : (
+        <div className={filtered.length > 12 ? "max-h-[min(70vh,520px)] overflow-x-auto overflow-y-auto" : "overflow-x-auto"}>
+          <table className="w-full min-w-[760px] border-collapse text-caption">
             <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">
               <tr className="border-b text-left text-muted-foreground">
+                <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_time)}</th>
                 {showRepository ? (
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_repo)}</th>
                 ) : null}
-                <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_commit)}</th>
-                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_author)}</th>
+                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_commit)}</th>
+                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_member)}</th>
+                <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_origin)}</th>
                 <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_delta)}</th>
                 <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_task)}</th>
-                <th className="px-4 py-2 font-medium text-right">{t(($) => $.pipeline.col_committed_at)}</th>
               </tr>
             </thead>
-            <tbody>
-              {commits.map((row) => {
-                const day = calendarDateInTz(row.committedAt, tz);
-                const clock = formatActivityClock(row.committedAt, locale, tz);
-                const label = `${row.shortSha} ${row.subject}`;
-                return (
-                  <tr key={row.key} className="border-b last:border-b-0 hover:bg-surface-hover">
-                    {showRepository ? (
-                      <td className="max-w-[10rem] px-3 py-2 text-muted-foreground">
-                        <EllipsisText content={row.repositoryName ?? "—"} />
-                      </td>
-                    ) : null}
-                    <td className="max-w-[340px] px-4 py-2">
-                      <TruncatedTooltip content={label}>
-                        <span className="block min-w-0 truncate">
-                          <span className="font-mono font-semibold">{row.shortSha}</span>{" "}
-                          <span>{row.subject}</span>
-                        </span>
-                      </TruncatedTooltip>
-                    </td>
-                    <td className="px-3 py-2">
-                      <AuthorCell name={row.author} isAgent={row.isAgent} />
-                    </td>
-                    <td className="px-3 py-2">
-                      <PipelineLineDelta added={row.additions} removed={row.deletions} />
-                    </td>
-                    <td className="px-3 py-2">
-                      {row.taskId ? (
-                        <PipelineTaskLink
-                          taskId={row.taskId}
-                          collaborationIndex={collaborationIndex}
-                        />
-                      ) : (
-                        <span className="text-muted-foreground">{t(($) => $.pipeline.task_none)}</span>
-                      )}
-                    </td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums text-muted-foreground">
-                      {day} {clock}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
+            <tbody>{flat.rows.map(renderRow)}</tbody>
           </table>
         </div>
       )}

@@ -1,109 +1,83 @@
 "use client";
 
+import { GitBranch, Rocket, Bot } from "@multica/ui/icons";
 import { NumberFlow } from "@multica/ui/components/ui/number-flow";
 import { cn } from "@multica/ui/lib/utils";
-import { GitBranch, GitMerge, CirclePause, Rocket, Bot } from "@multica/ui/icons";
 import type { ReactNode } from "react";
+import type { BuildDeployment } from "@multica/core/resources";
 import { useBoardsT } from "../i18n";
 import { EllipsisText } from "../ellipsis-text";
+import { PipelineOriginHelp } from "./pipeline-origin-help";
+import type { OriginShare } from "./pipeline-board-model";
+
+export function deploymentStatusClass(status: BuildDeployment["status"]): string {
+  switch (status) {
+    case "succeeded":
+      return "bg-success/15 text-success";
+    case "failed":
+      return "bg-danger/15 text-danger";
+    case "building":
+      return "bg-warning/15 text-warning";
+  }
+}
 
 type Props = {
+  /** In-scope commits in the window: the ratio's denominator and the list's count. */
   commits: number;
-  merges: number;
-  agentMerges: number;
-  agentCommitPct: number | null;
-  agentCommits: number;
-  openCount: number;
-  currentVersion: string | null;
-  currentVersionSub: string;
-  openSub: string;
-  onOpenFocus?: () => void;
+  /** Newest deployment that is live, or the one still building; null when none is reported. */
+  current: BuildDeployment | null;
+  /** Deploy (or finish) time of `current`, already formatted for the workspace calendar. */
+  currentVersionSub: string | null;
+  share: OriginShare;
   onVersionFocus?: () => void;
 };
 
-export function PipelineSummaryStrip({
-  commits,
-  merges,
-  agentMerges,
-  agentCommitPct,
-  agentCommits,
-  openCount,
-  currentVersion,
-  currentVersionSub,
-  openSub,
-  onOpenFocus,
-  onVersionFocus,
-}: Props) {
-  const { t } = useBoardsT();
-  const cell = "relative flex min-w-0 flex-col gap-1 px-4 py-3 text-left";
-  const label = "flex items-center gap-1.5 truncate text-label font-medium text-muted-foreground";
-  const figure = "text-[1.5rem] font-semibold tabular-nums leading-none";
+const cell = "relative flex min-w-0 flex-col gap-1 px-4 py-3 text-left";
+const label = "flex items-center gap-1.5 truncate text-label font-medium text-muted-foreground";
+const figure = "text-[1.5rem] font-semibold tabular-nums leading-none";
 
+/**
+ * The board's overview: three cards — total commits, deployed version, and the
+ * share of commits produced through Multica. Every other figure lives on the
+ * block it belongs to.
+ */
+export function PipelineSummaryStrip({ commits, current, currentVersionSub, share, onVersionFocus }: Props) {
+  const { t } = useBoardsT();
   const items: Array<{
     key: string;
     icon: ReactNode;
     title: string;
     value: ReactNode;
-    sub: string;
-    warn?: boolean;
+    sub?: string;
     onClick?: () => void;
   }> = [
     {
       key: "commits",
       icon: <GitBranch className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.commits),
+      title: t(($) => $.pipeline.total_commits),
       value: <NumberFlow value={commits} />,
       sub: t(($) => $.pipeline.commits_sub_window),
-    },
-    {
-      key: "merges",
-      icon: <GitMerge className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.merges),
-      value: <NumberFlow value={merges} />,
-      sub: t(($) => $.pipeline.merges_sub, { count: agentMerges }),
     },
     {
       key: "version",
       icon: <Rocket className="size-3.5 shrink-0" aria-hidden />,
       title: t(($) => $.pipeline.current_version),
-      value: <span className={figure}>{currentVersion ?? "—"}</span>,
-      sub: currentVersionSub,
+      value: <span className={figure}>{current ? current.version : "—"}</span>,
+      sub: currentVersionSub ?? "—",
       onClick: onVersionFocus,
-    },
-    {
-      key: "open",
-      icon: <CirclePause className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.open_mrs),
-      value: (
-        <span className={figure}>
-          <NumberFlow value={openCount} />
-        </span>
-      ),
-      sub: openSub,
-      warn: openCount > 0,
-      onClick: openCount > 0 ? onOpenFocus : undefined,
     },
     {
       key: "agent-ratio",
       icon: <Bot className="size-3.5 shrink-0" aria-hidden />,
       title: t(($) => $.pipeline.agent_commit_ratio),
       value: (
-        <span className={figure}>
-          {agentCommitPct == null ? "—" : `${agentCommitPct}%`}
-        </span>
+        <span className={figure}>{share.pct == null ? "—" : `${share.pct}%`}</span>
       ),
-      sub:
-        agentCommitPct == null
-          ? t(($) => $.pipeline.agent_commit_ratio_empty)
-          : t(($) => $.pipeline.agent_commit_ratio_sub, {
-              agent: agentCommits,
-              total: commits,
-            }),
     },
   ];
 
   return (
-    <dl className="grid grid-cols-2 overflow-hidden rounded-xl border bg-card max-lg:[&>*:nth-child(odd)]:border-r max-lg:[&>*:nth-child(n+3)]:border-t max-lg:[&>*]:border-border lg:grid-cols-5 lg:divide-x lg:divide-border">
+    <dl className="grid grid-cols-1 overflow-hidden rounded-xl border bg-card sm:grid-cols-3 sm:divide-x sm:divide-border">
       {items.map((item, index) => {
         const inner = (
           <>
@@ -111,21 +85,21 @@ export function PipelineSummaryStrip({
               {item.icon}
               <EllipsisText content={item.title} className="flex-1" />
             </dt>
-            <dd className={cn(figure, item.warn && "text-warning")}>{item.value}</dd>
-            <dd className="text-caption text-muted-foreground">
-              <EllipsisText content={item.sub} />
+            <dd className={cn(figure, "flex items-center gap-2")}>
+              {item.value}
+              {item.key === "agent-ratio" ? <PipelineOriginHelp /> : null}
             </dd>
+            {item.sub ? (
+              <dd className="text-caption text-muted-foreground">
+                <EllipsisText content={item.sub} />
+              </dd>
+            ) : null}
           </>
         );
         return (
           <SummaryCell
             key={item.key}
-            className={cn(
-              cell,
-              index > 0 &&
-                "border-l border-border max-lg:[&:nth-child(odd)]:border-l-0 max-lg:[&:nth-child(n+3)]:border-t",
-              item.onClick && "cursor-pointer transition-colors hover:bg-surface-hover",
-            )}
+            className={cn(cell, index > 0 && "sm:border-l sm:border-border", "max-sm:[&:not(:first-child)]:border-t max-sm:border-border")}
             onClick={item.onClick}
             asButton={Boolean(item.onClick)}
           >
@@ -148,12 +122,14 @@ function SummaryCell({
   onClick?: () => void;
   asButton: boolean;
 }) {
-  if (asButton && onClick) {
-    return (
-      <button type="button" className={className} onClick={onClick}>
-        {children}
-      </button>
-    );
-  }
-  return <div className={className}>{children}</div>;
+  if (!asButton) return <div className={className}>{children}</div>;
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(className, "cursor-pointer transition-colors hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring motion-reduce:transition-none")}
+    >
+      {children}
+    </button>
+  );
 }
