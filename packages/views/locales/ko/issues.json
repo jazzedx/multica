@@ -31,7 +31,7 @@
       "mine_submitted": "Submitted by me",
       "pending": "Assigned to me",
       "needs_verify": "For me to verify",
-      "closed": "Finished",
+      "closed": "Closed / Declined",
       "pending_admin": "Awaiting review"
     },
     "search_title": "Search titles",
@@ -260,7 +260,7 @@
     "label": "피드백 통계",
     "all": "전체",
     "accepted": "Active",
-    "closed": "Finished",
+    "closed": "Closed / Declined",
     "pending_admin": "접수 대기",
     "needs_verify": "내 확인 대기"
   },

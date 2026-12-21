@@ -31,7 +31,7 @@
       "mine_submitted": "Submitted by me",
       "pending": "Assigned to me",
       "needs_verify": "For me to verify",
-      "closed": "Finished",
+      "closed": "Closed / Declined",
       "pending_admin": "Awaiting review"
     },
     "search_title": "Search titles",
@@ -260,7 +260,7 @@
     "label": "Feedback counts",
     "all": "All",
     "accepted": "Active",
-    "closed": "Finished",
+    "closed": "Closed / Declined",
     "pending_admin": "Awaiting review",
     "needs_verify": "For me to verify"
   },
