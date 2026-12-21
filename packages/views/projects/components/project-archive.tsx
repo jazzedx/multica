@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Archive } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { Button } from "@multica/ui/components/ui/button";
+import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import {
   Dialog,
@@ -16,11 +16,13 @@ import {
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { autopilotListOptions } from "@multica/core/autopilots/queries";
 import { useArchiveProject, useRestoreProject } from "@multica/core/projects";
 import type { Project, ProjectStatus } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { CollectionTag } from "../../layout/collection-list";
+import { AppLink } from "../../navigation";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -43,10 +45,10 @@ interface ArchiveRequestOptions {
 }
 
 /**
- * Archive flow shared by every surface that offers it. A project with no open
- * issues and no active autopilots archives immediately behind an undo toast;
- * otherwise a dialog first says what stays and what pauses. Render `dialog`
- * once next to the trigger.
+ * Archive flow shared by every surface that offers it. A dialog always asks
+ * first and names where the project can afterwards be found and restored;
+ * `immediate` skips it only for a caller that already asked (the delete
+ * dialog). Render `dialog` once next to the trigger.
  */
 export function useArchiveProjects(): {
   requestArchive: (rows: Project[], options?: ArchiveRequestOptions) => void;
@@ -83,8 +85,14 @@ export function useArchiveProjects(): {
         archived.length === 1
           ? t(($) => $.archive.toast_archived, { name: archived[0]!.title })
           : t(($) => $.archive.toast_archived_count, { count: archived.length });
+      const description = [
+        t(($) => $.archive.toast_archived_hint),
+        paused > 0 ? t(($) => $.archive.toast_paused, { count: paused }) : null,
+      ]
+        .filter(Boolean)
+        .join(t(($) => $.archive.toast_separator));
       toast.success(title, {
-        description: paused > 0 ? t(($) => $.archive.toast_paused, { count: paused }) : undefined,
+        description,
         action: {
           label: t(($) => $.archive.undo),
           onClick: () => {
@@ -115,12 +123,8 @@ export function useArchiveProjects(): {
             (a) => a.status === "active" && !!a.project_id && ids.has(a.project_id),
           ).length;
         } catch {
-          // The count only decides whether to confirm; the server pauses
-          // whatever is active regardless.
-        }
-        if (openIssueCount(targets) === 0 && autopilotCount === 0) {
-          await archive(targets, options?.onArchived);
-          return;
+          // The count only decides which lines the confirmation lists; the
+          // server pauses whatever is active regardless.
         }
         setPending({ rows: targets, autopilotCount, onArchived: options?.onArchived });
       })();
@@ -198,6 +202,7 @@ export function useOfferArchiveOnComplete() {
     (project: Project, nextStatus: ProjectStatus) => {
       if (nextStatus !== "completed" || project.status === "completed" || project.archived_at) return;
       toast.success(t(($) => $.archive.toast_completed, { name: project.title }), {
+        description: t(($) => $.archive.toast_completed_hint),
         action: {
           label: t(($) => $.page.archive),
           onClick: () => requestArchive([{ ...project, status: nextStatus }], { immediate: true }),
@@ -235,6 +240,7 @@ export function ArchivedProjectNotice({
   readOnly?: boolean;
 }) {
   const { t } = useT("projects");
+  const wsPaths = useWorkspacePaths();
   const restore = useRestoreProjects();
   return (
     <div
@@ -246,6 +252,12 @@ export function ArchivedProjectNotice({
     >
       <Archive className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">{t(($) => $.archive.notice)}</span>
+      <AppLink
+        href={wsPaths.projects()}
+        className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "shrink-0")}
+      >
+        {t(($) => $.archive.back_to_list)}
+      </AppLink>
       {!readOnly && (
         <Button variant="outline" size="xs" onClick={() => restore(project)}>
           {t(($) => $.page.restore)}

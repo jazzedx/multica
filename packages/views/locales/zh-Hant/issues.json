@@ -2411,7 +2411,9 @@
       "row_actions": "{{name}} 的操作",
       "empty_title": "還沒有儲存的檢視",
       "empty_description": "在任務列表裡調好篩選和顯示方式，然後另存為檢視。"
-    }
+    },
+    "my_work_scope_note": "只顯示分配給你，或分配給你擁有的 AI 代理的任務。",
+    "view_all_issues": "查看全部任務"
   },
   "app_calls": {
     "section_title": "應用",

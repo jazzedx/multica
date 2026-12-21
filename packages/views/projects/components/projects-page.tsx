@@ -786,19 +786,58 @@ export function ProjectsPage() {
     closed: t(($) => $.page.scope_closed),
     archived: t(($) => $.page.scope_archived),
   };
+  const archiveTab = scope === "archived" ? "archived" : "active";
+  const setArchiveTab = (next: "active" | "archived") => {
+    if (next === archiveTab) return;
+    setScope(next === "archived" ? "archived" : "all");
+  };
+  const archiveTabs = (
+    <div
+      role="tablist"
+      aria-label={t(($) => $.page.scope_tabs_label)}
+      className="mr-1 inline-flex shrink-0 items-center rounded-lg bg-muted p-0.5"
+    >
+      {(
+        [
+          { value: "active", label: t(($) => $.page.tab_active), count: scopeCounts.all },
+          { value: "archived", label: t(($) => $.page.tab_archived), count: scopeCounts.archived },
+        ] as const
+      ).map(({ value, label, count }) => {
+        const selected = value === archiveTab;
+        return (
+          <button
+            key={value}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            onClick={() => setArchiveTab(value)}
+            className={cn(
+              "inline-flex h-6 items-center gap-1 rounded-md px-2 text-caption font-medium transition-colors",
+              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+              selected
+                ? "bg-background text-foreground shadow-surface"
+                : "text-muted-foreground hover:text-foreground",
+            )}
+          >
+            {value === "archived" && <Archive className="size-3.5" aria-hidden="true" />}
+            <span>{label}</span>
+            <span className="tabular-nums text-muted-foreground">{count}</span>
+          </button>
+        );
+      })}
+    </div>
+  );
   const groupFieldLabels: Record<ProjectGroupField, string> = {
     status: t(($) => $.toolbar.section_status),
     priority: t(($) => $.toolbar.section_priority),
     lead: t(($) => $.toolbar.section_lead),
     folder: folders.labels.group,
   };
+  const archivedEmpty = scope === "archived" && !hasActiveFilters && !hasSearch;
   const noMatches = (
     <CollectionNoMatches
-      title={
-        scope === "archived" && !hasActiveFilters && !hasSearch
-          ? t(($) => $.page.no_archived)
-          : t(($) => $.page.no_matches)
-      }
+      title={archivedEmpty ? t(($) => $.page.no_archived) : t(($) => $.page.no_matches)}
+      description={archivedEmpty ? t(($) => $.page.no_archived_hint) : undefined}
       onReset={resetNarrowing}
       hasFilters={hasActiveFilters}
       hasSearch={hasSearch}
@@ -824,6 +863,7 @@ export function ProjectsPage() {
         }
         tools={
           <>
+            {archiveTabs}
             <DropdownMenu>
               <DropdownMenuTrigger render={<CollectionFilterButton count={activeFilterCount} />} />
               <DropdownMenuContent align="start" className="w-auto">

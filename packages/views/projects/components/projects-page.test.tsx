@@ -583,6 +583,66 @@ describe("ProjectsPage header", () => {
     expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
   });
 
+  it("switches between active and archived from the visible scope tabs", async () => {
+    const user = userEvent.setup();
+    const ARCHIVED: Project = {
+      ...CLOSED,
+      id: "project-archived",
+      title: "Shelved Launch",
+      archived_at: "2026-01-02T00:00:00Z",
+      archived_by_type: "member",
+      archived_by_id: "user-1",
+    };
+    mocks.projects = [PROJECT, CLOSED, ARCHIVED];
+    renderProjects();
+
+    const activeTab = screen.getByRole("tab", { name: /^Active/ });
+    const archivedTab = screen.getByRole("tab", { name: /^Archived/ });
+    expect(activeTab).toHaveAttribute("aria-selected", "true");
+    expect(activeTab).toHaveTextContent("2");
+    expect(archivedTab).toHaveAttribute("aria-selected", "false");
+    expect(archivedTab).toHaveTextContent("1");
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+
+    await user.click(archivedTab);
+    expect(screen.getByRole("tab", { name: /^Archived/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Shelved Launch")).toBeInTheDocument();
+    expect(screen.queryByText(PROJECT.title)).not.toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
+
+    await user.click(screen.getByRole("tab", { name: /^Active/ }));
+    expect(screen.getByRole("tab", { name: /^Active/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText(PROJECT.title)).toBeInTheDocument();
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+  });
+
+  it("keeps completed-unarchived projects in the default list and filters by completed status", () => {
+    const ARCHIVED: Project = {
+      ...CLOSED,
+      id: "project-archived",
+      title: "Shelved Launch",
+      archived_at: "2026-01-02T00:00:00Z",
+    };
+    mocks.projects = [PROJECT, CLOSED, ARCHIVED];
+    mocks.projectViewState.filters = { statuses: ["completed"], priorities: [], leads: [] };
+    renderProjects();
+
+    expect(screen.getByText("Old Roadmap")).toBeInTheDocument();
+    expect(screen.queryByText(PROJECT.title)).not.toBeInTheDocument();
+    expect(screen.queryByText("Shelved Launch")).not.toBeInTheDocument();
+  });
+
+  it("explains an empty archived scope", async () => {
+    const user = userEvent.setup();
+    renderProjects();
+
+    await user.click(screen.getByRole("tab", { name: /^Archived/ }));
+    expect(screen.getByText("No archived projects")).toBeInTheDocument();
+    expect(
+      screen.getByText("Projects you archive show up here and can be restored at any time."),
+    ).toBeInTheDocument();
+  });
+
   it("offers search, and Reset only while a filter or search narrows the list", () => {
     mocks.projects = [PROJECT, CLOSED];
     renderProjects();

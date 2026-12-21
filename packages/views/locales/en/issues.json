@@ -2496,7 +2496,9 @@
       "row_actions": "Actions for {{name}}",
       "empty_title": "No saved views yet",
       "empty_description": "Set up filters and display options in an issue list, then save them as a view."
-    }
+    },
+    "my_work_scope_note": "Shows only issues assigned to you or to agents you own.",
+    "view_all_issues": "View all issues"
   },
   "app_calls": {
     "section_title": "Apps",

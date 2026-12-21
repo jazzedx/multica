@@ -19,7 +19,11 @@
     "no_archived": "Aucun projet archivé",
     "search": "Rechercher des projets",
     "group_none": "Aucun regroupement",
-    "board_column_empty": "Aucun projet"
+    "board_column_empty": "Aucun projet",
+    "scope_tabs_label": "Portée des projets",
+    "tab_active": "Actifs",
+    "tab_archived": "Archivés",
+    "no_archived_hint": "Les projets que vous archivez apparaissent ici et peuvent être restaurés à tout moment."
   },
   "table": {
     "name": "Nom",
@@ -338,12 +342,12 @@
     "dialog_title": "Archiver « {{name}} » ?",
     "dialog_title_count_one": "Archiver {{count}} projet ?",
     "dialog_title_count_other": "Archiver {{count}} projets ?",
-    "dialog_description": "Les projets archivés sont masqués des listes et sélecteurs de projets et n'acceptent plus de nouvelles tâches. Rien n'est supprimé.",
+    "dialog_description": "Les projets archivés sont masqués de la liste de projets par défaut et des sélecteurs, et n'acceptent plus de nouvelles tâches. Rien n'est supprimé.",
     "dialog_open_issues_one": "{{count}} tâche ouverte reste telle quelle, toujours consultable et modifiable.",
     "dialog_open_issues_other": "{{count}} tâches ouvertes restent telles quelles, toujours consultables et modifiables.",
     "dialog_autopilots_one": "{{count}} automatisation active qui y crée des tâches sera mise en pause.",
     "dialog_autopilots_other": "{{count}} automatisations actives qui y créent des tâches seront mises en pause.",
-    "dialog_restore_hint": "Vous pouvez le restaurer à tout moment depuis Projets archivés.",
+    "dialog_restore_hint": "Vous pouvez le retrouver et le restaurer à tout moment dans Projets → Archivés.",
     "cancel": "Annuler",
     "confirm": "Archiver",
     "toast_archived": "« {{name}} » archivé",
@@ -354,7 +358,11 @@
     "undo": "Annuler",
     "toast_restored": "« {{name}} » restauré",
     "toast_completed": "« {{name}} » est terminé",
-    "notice": "Ce projet est archivé. Il n'apparaît plus dans les listes ni les sélecteurs de projets et n'accepte plus de nouvelles tâches ; ses tâches restent consultables et modifiables.",
-    "prop_label": "Archivé"
+    "notice": "Ce projet est archivé. Il n'apparaît plus dans la liste de projets par défaut ni dans les sélecteurs et n'accepte plus de nouvelles tâches ; ses tâches restent consultables et modifiables.",
+    "prop_label": "Archivé",
+    "toast_archived_hint": "Retrouvez-le ou restaurez-le dans Projets → Archivés.",
+    "toast_separator": " · ",
+    "toast_completed_hint": "Il reste dans la liste des projets tant que vous ne l'archivez pas.",
+    "back_to_list": "Retour aux projets"
   }
 }

@@ -19,7 +19,11 @@
     "no_archived": "沒有已歸檔的專案",
     "search": "搜尋專案",
     "group_none": "不分組",
-    "board_column_empty": "暫無專案"
+    "board_column_empty": "暫無專案",
+    "scope_tabs_label": "專案範圍",
+    "tab_active": "活躍",
+    "tab_archived": "已歸檔",
+    "no_archived_hint": "歸檔後的專案會顯示在這裡，可隨時還原。"
   },
   "table": {
     "name": "名稱",
@@ -333,10 +337,10 @@
     "badge": "已歸檔",
     "dialog_title": "歸檔「{{name}}」？",
     "dialog_title_count_other": "歸檔 {{count}} 個專案？",
-    "dialog_description": "歸檔後，專案會從專案列表和選擇器中隱藏，也不能再新增任務。不會刪除任何內容。",
+    "dialog_description": "歸檔後，專案會從預設的專案列表和選擇器中隱藏，也不能再新增任務。不會刪除任何內容。",
     "dialog_open_issues_other": "{{count}} 個未完成的任務保持原樣，仍可檢視和編輯。",
     "dialog_autopilots_other": "{{count}} 個向它建立任務的自動化會被暫停。",
-    "dialog_restore_hint": "之後可以在「已歸檔的專案」裡隨時還原。",
+    "dialog_restore_hint": "之後可以在「專案 → 已歸檔」裡隨時查看或還原。",
     "cancel": "取消",
     "confirm": "歸檔",
     "toast_archived": "已歸檔「{{name}}」",
@@ -345,7 +349,11 @@
     "undo": "復原",
     "toast_restored": "已還原「{{name}}」",
     "toast_completed": "「{{name}}」已完成",
-    "notice": "此專案已歸檔：不會出現在專案列表和選擇器中，也不能新增任務；既有任務仍可檢視和編輯。",
-    "prop_label": "歸檔"
+    "notice": "此專案已歸檔：不會出現在預設的專案列表和選擇器中，也不能新增任務；既有任務仍可檢視和編輯。",
+    "prop_label": "歸檔",
+    "toast_archived_hint": "可在「專案 → 已歸檔」中查看或還原。",
+    "toast_separator": " · ",
+    "toast_completed_hint": "歸檔前仍會保留在專案列表中。",
+    "back_to_list": "返回專案列表"
   }
 }
