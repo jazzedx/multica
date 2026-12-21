@@ -17,6 +17,7 @@ import {
   staleReviewMessage,
 } from "./review-model";
 import { DOCS_COPY } from "./copy";
+import { ReviewChecklist, TermHint } from "./guidance";
 
 export interface AnalysisReviewPanelProps {
   review: AnalysisReview;
@@ -478,6 +479,19 @@ export function AnalysisReviewPanel({
 }: AnalysisReviewPanelProps) {
   const plan = useMemo(() => planOverallApproval(review), [review]);
   const pendingCount = review.pendingStages.length;
+  const nextStage = review.pendingStages[0] ?? null;
+  const nextStageGate = nextStage?.gate ?? null;
+  const reviewChecklist = nextStage
+    ? [
+        nextStage.docs.length > 0
+          ? `已核对产物：${nextStage.docs.map((doc) => doc.label).join("、")} 共 ${nextStage.docs.length} 份`
+          : "该阶段尚无已登记产物，请先与 AI 生成并审阅",
+        nextStage.blockedReasons.length > 0
+          ? `预检仍有 ${nextStage.blockedReasons.length} 个硬性问题需先解决`
+          : "预检未发现硬性问题",
+        `待确认知识 ${nextStage.summary.pendingKnowledge.length} 项 · 未决 OQ ${nextStage.summary.openQuestions.length} 项`,
+      ]
+    : [];
 
   return (
     <section
@@ -490,6 +504,12 @@ export function AnalysisReviewPanel({
         <div className="min-w-0">
           <h4 className="text-label font-semibold">{COPY.reviewTitle}</h4>
           <p className="mt-0.5 text-caption text-muted-foreground">{COPY.reviewHint}</p>
+          <div data-review-terms className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+            <TermHint term="gate" />
+            <TermHint term="oq" />
+            <TermHint term="fourA" />
+            <TermHint term="contract" />
+          </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="outline">{COPY.pendingBadge(pendingCount)}</Badge>
@@ -514,6 +534,18 @@ export function AnalysisReviewPanel({
             plan.blockedGate,
           )}
         </p>
+      ) : null}
+
+      {nextStageGate && nextStage ? (
+        <ReviewChecklist
+          items={reviewChecklist}
+          onConfirm={() => void onApproveStage(nextStageGate)}
+          confirmLabel={`确认并推进 ${ANALYSIS_GATE_TITLES[nextStageGate]}${
+            nextStageGate === "gate_3" && nextStage.stale.length > 0
+              ? DOCS_COPY.guidance.review.confirmSuffix
+              : ""
+          }`}
+        />
       ) : null}
 
       <div className="grid min-w-0 gap-2 md:grid-cols-2">

@@ -46,6 +46,7 @@ import {
   type SplitDraftChild,
 } from "./split-model";
 import { DOCS_COPY } from "./copy";
+import { SinglePrimaryAction } from "./guidance";
 import {
   G3ConfirmationCard,
   type PrdPendingRevision,
@@ -541,27 +542,22 @@ function ArtifactCard({
             ))}
           </select>
         </label>
-        <Button
-          type="button"
-          size="sm"
-          variant="outline"
-          onClick={() => setCreating((value) => !value)}
-        >
-          {DOCS_COPY.artifactNew(config.label)}
-        </Button>
-        <Button
-          type="button"
-          size="sm"
-          disabled={!effectiveDocId || registering || registered}
-          onClick={() => void register()}
-        >
-          {registering ? (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          ) : registered ? (
-            <Check aria-hidden="true" />
-          ) : null}
-          {registering ? DOCS_COPY.artifactRegistering : DOCS_COPY.artifactRegister}
-        </Button>
+        <div data-artifact-card-primary>
+          <SinglePrimaryAction
+            action={{
+              label: registering
+                ? DOCS_COPY.artifactRegistering
+                : DOCS_COPY.artifactRegister,
+              enabled: Boolean(effectiveDocId) && !registering && !registered,
+              prerequisite: null,
+            }}
+            onAction={() => void register()}
+            secondary={{
+              label: DOCS_COPY.artifactNew(config.label),
+              onClick: () => setCreating((value) => !value),
+            }}
+          />
+        </div>
       </div>
 
       {creating ? (

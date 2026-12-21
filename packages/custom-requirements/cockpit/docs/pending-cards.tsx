@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus } from "@multica/core/types";
-import { AlertCircle, Check, ChevronDown, ChevronUp, LoaderCircle, Sparkles } from "@multica/ui/icons";
+import { AlertCircle, Check, ChevronDown, ChevronUp, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
@@ -25,6 +25,8 @@ import {
 } from "./pending-model";
 import { buildPendingDecisionThreads, type ArtifactIndexEntry } from "./search-model";
 import { formatG3RiskNote } from "./spec-workspace-model";
+import { ActionToast, PendingDecisionCard as GuidanceDecisionOverview } from "./guidance";
+import { humanizeRuleLabel } from "./guidance-model";
 
 function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -149,21 +151,6 @@ function usePrimaryActionRegistration(
   }, [key, register, unregister]);
 }
 
-const SUGGESTION_CLASS =
-  "flex min-w-0 items-start gap-1.5 rounded-md border border-primary/20 bg-primary/5 px-2.5 py-1.5 text-caption text-foreground";
-
-function SuggestionLine({ suggestion }: { suggestion: string }) {
-  return (
-    <p data-pending-suggestion className={SUGGESTION_CLASS}>
-      <Sparkles className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-      <span className="min-w-0 break-words">
-        <span className="font-medium">{DOCS_COPY.pending.aiSuggestionLabel}</span>
-        {suggestion}
-      </span>
-    </p>
-  );
-}
-
 interface JumpButtonProps {
   jump: PendingDecisionJump | null;
   onJump?: (jump: PendingDecisionJump) => void;
@@ -216,6 +203,21 @@ function PendingGateCard({
       ? DOCS_COPY.inlineArtifact.g3WithRisks(decision.risks.length)
       : DOCS_COPY.inlineArtifact.approveGate(gateCode);
   const relatedLabel = decision.relatedDoc?.category?.trim() || null;
+  const decisionSections = [
+    {
+      label: DOCS_COPY.guidance.review.sections[0],
+      body: `${decision.gateTitle}（${decision.gateShortLabel}，需求 ${decision.requirementId} ${decision.requirementTitle}）`,
+    },
+    { label: DOCS_COPY.guidance.review.sections[1], body: DOCS_COPY.pending.gateNeedsHuman },
+    {
+      label: DOCS_COPY.guidance.review.sections[2],
+      body: humanizeRuleLabel(decision.suggestion),
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[3],
+      body: `签认后记录你的姓名与时间，生成正式门禁记录并推进到下一步；AI 不能代签。`,
+    },
+  ];
 
   const sign = async (): Promise<boolean> => {
     if (busy || done) return false;
@@ -385,14 +387,14 @@ function PendingGateCard({
               <ul className="list-disc pl-4 text-muted-foreground">
                 {decision.risks.map((risk) => (
                   <li key={risk} className="break-words">
-                    {risk}
+                    {humanizeRuleLabel(risk)}
                   </li>
                 ))}
               </ul>
             </div>
           ) : null}
 
-          <SuggestionLine suggestion={decision.suggestion} />
+          <GuidanceDecisionOverview sections={decisionSections} markSuggestion />
 
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <p className="text-caption text-muted-foreground">{DOCS_COPY.pending.gateNeedsHuman}</p>
@@ -445,6 +447,14 @@ function PendingGateCard({
           ) : null}
         </div>
       ) : null}
+      {error ? (
+        <ActionToast
+          tone="error"
+          message={DOCS_COPY.guidance.toast.failed}
+          next={DOCS_COPY.guidance.toast.retry}
+          onNext={() => void sign()}
+        />
+      ) : null}
     </article>
   );
 }
@@ -463,6 +473,24 @@ function PendingKnowledgeCard({
     ...ctx
   } = props;
   const entry = decision.entry;
+  const knowledgeSections = [
+    {
+      label: DOCS_COPY.guidance.review.sections[0],
+      body: `${entry.id} ${entry.title}（${decision.categoryTitle || "业务知识"}）`,
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[1],
+      body: "这条知识待你确认是否采纳，AI 不会替你拍板。",
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[2],
+      body: humanizeRuleLabel(decision.suggestion),
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[3],
+      body: "打开调研工作台核对该条目，处理后回到「等我确认」核对结果。",
+    },
+  ];
   const openResearch = (): Promise<boolean> => {
     if (!ctx.onOpenResearch) return Promise.resolve(false);
     ctx.onOpenResearch("knowledge", entry.id, decision.categoryKey);
@@ -544,7 +572,7 @@ function PendingKnowledgeCard({
             </p>
           ) : null}
 
-          <SuggestionLine suggestion={decision.suggestion} />
+          <GuidanceDecisionOverview sections={knowledgeSections} markSuggestion />
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {ctx.onOpenEntry || ctx.onOpenKnowledge ? (
@@ -584,6 +612,24 @@ function PendingOqCard({
     ...ctx
   } = props;
   const entry = decision.entry;
+  const oqSections = [
+    {
+      label: DOCS_COPY.guidance.review.sections[0],
+      body: `${entry.id} ${entry.title}（${DOCS_COPY.pending.kindOq}）`,
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[1],
+      body: "这个问题还没有结论，需要你与业务确认后给出答案，AI 不会代你决定。",
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[2],
+      body: humanizeRuleLabel(decision.suggestion),
+    },
+    {
+      label: DOCS_COPY.guidance.review.sections[3],
+      body: "打开调研工作台补充答案或结论，处理后回到「等我确认」核对是否已消除。",
+    },
+  ];
   const openResearch = (): Promise<boolean> => {
     if (!ctx.onOpenResearch) return Promise.resolve(false);
     ctx.onOpenResearch("oq", entry.id, decision.categoryKey);
@@ -666,7 +712,7 @@ function PendingOqCard({
             </p>
           ) : null}
 
-          <SuggestionLine suggestion={decision.suggestion} />
+          <GuidanceDecisionOverview sections={oqSections} markSuggestion />
 
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {ctx.onOpenEntry || ctx.onOpenKnowledge ? (

@@ -26,6 +26,8 @@ import type { WorkbenchRequirement } from "../workbench-model";
 import { ArtifactLedger } from "./artifact-ledger";
 import { askWorkshopAssistant, gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
+import { ActionToast } from "./guidance";
+import { humanizeRuleLabel } from "./guidance-model";
 import {
   buildG3SoftRisks,
   buildInlineDiff,
@@ -268,6 +270,14 @@ function InlineGateBar({
               ) : null}
             </div>
           ) : null}
+          {error ? (
+            <ActionToast
+              tone="error"
+              message={DOCS_COPY.guidance.toast.failed}
+              next={DOCS_COPY.guidance.toast.retry}
+              onNext={() => onSign(gateId)}
+            />
+          ) : null}
         </div>
       ) : null}
 
@@ -406,6 +416,12 @@ function InlineArtifactCard({
   const [restoringVersion, setRestoringVersion] = useState<number | null>(null);
   const [restoreError, setRestoreError] = useState<string | null>(null);
   const [restoreNotice, setRestoreNotice] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+    next?: string;
+    onNext?: () => void;
+  } | null>(null);
   const updateDoc = useUpdateDoc();
 
   const docId = ref.docId ?? "";
@@ -691,12 +707,25 @@ function InlineArtifactCard({
       if (!built.ok) {
         setRevisionError(DOCS_COPY.inlineArtifact.revisionFailed(built.error));
         setRevisionErrorKind("error");
+        setActionToast({
+          tone: "error",
+          message: `${DOCS_COPY.guidance.toast.failed}：${built.error}`,
+          next: DOCS_COPY.guidance.toast.retry,
+          onNext: () => void runRevision(attempt),
+        });
         return;
       }
       setRevisionDraft(built.draft);
+      setActionToast({ tone: "success", message: DOCS_COPY.guidance.toast.revised });
     } catch (error) {
       setRevisionError(DOCS_COPY.inlineArtifact.revisionFailed(errorText(error)));
       setRevisionErrorKind("error");
+      setActionToast({
+        tone: "error",
+        message: `${DOCS_COPY.guidance.toast.failed}：${errorText(error)}`,
+        next: DOCS_COPY.guidance.toast.retry,
+        onNext: () => void runRevision(attempt),
+      });
     } finally {
       setRevisionBusy(false);
     }
@@ -746,6 +775,15 @@ function InlineArtifactCard({
       setRevisionInstruction("");
       setRevisionTarget("");
       setManualNotice(DOCS_COPY.inlineArtifact.revisionSaved(updatedRevision));
+      setActionToast({
+        tone: "success",
+        message: DOCS_COPY.guidance.toast.revised,
+        next: DOCS_COPY.guidance.toast.next,
+        onNext: () => {
+          setActionToast(null);
+          onFocusReview?.(ref);
+        },
+      });
       await Promise.all([detail.refetch(), ledgerOpen ? versionsQuery.refetch() : Promise.resolve()]);
       onRefreshCatalog?.();
       onChanged?.();
@@ -758,6 +796,12 @@ function InlineArtifactCard({
       } else {
         setApplyError(DOCS_COPY.inlineArtifact.revisionApplyFailed(errorText(error)));
       }
+      setActionToast({
+        tone: "error",
+        message: `${DOCS_COPY.guidance.toast.failed}：${errorText(error)}`,
+        next: DOCS_COPY.guidance.toast.retry,
+        onNext: () => void confirmRevision(),
+      });
     } finally {
       setApplyingRevision(false);
     }
@@ -825,14 +869,16 @@ function InlineArtifactCard({
                   )}
                 >
                   <p className="font-medium text-foreground">
-                    <span className="mr-1 font-mono text-muted-foreground">{rule.id}</span>
+                    <span className="mr-1 font-mono text-muted-foreground">
+                      {humanizeRuleLabel(`规则 ${rule.id}`)}
+                    </span>
                     {rule.title}
                   </p>
                   {rule.rules.length > 0 ? (
                     <ul className="list-disc pl-4 text-muted-foreground">
                       {rule.rules.map((item) => (
                         <li key={item} className="break-words">
-                          {item}
+                          {humanizeRuleLabel(item)}
                         </li>
                       ))}
                     </ul>
@@ -1333,6 +1379,14 @@ function InlineArtifactCard({
       data-artifact-highlight={highlightId ?? undefined}
       className="grid gap-2 rounded-xl border bg-card p-3"
     >
+      {actionToast ? (
+        <ActionToast
+          tone={actionToast.tone}
+          message={actionToast.message}
+          next={actionToast.next}
+          onNext={actionToast.onNext}
+        />
+      ) : null}
       {showToc && activeSection ? (
         <nav
           aria-label={DOCS_COPY.inlineArtifact.tocLabel}
@@ -1910,6 +1964,12 @@ export function InlineArtifactStream({
   const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [streamToast, setStreamToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+    next?: string;
+    onNext?: () => void;
+  } | null>(null);
 
   const requirement =
     requirementId === null
@@ -2068,6 +2128,12 @@ export function InlineArtifactStream({
       await timeline.refetch();
       onGateApproved?.(gateId);
       onChanged();
+      setStreamToast({
+        tone: "success",
+        message: DOCS_COPY.guidance.toast.signed,
+        next: DOCS_COPY.guidance.toast.next,
+        onNext: () => setStreamToast(null),
+      });
     } catch (error) {
       const forbidden = errorStatus(error) === 403 || errorStatus(error) === 401;
       setGateErrors((current) => ({
@@ -2079,6 +2145,12 @@ export function InlineArtifactStream({
           problems: forbidden ? [] : gateProblemsFromError(error),
         },
       }));
+      setStreamToast({
+        tone: "error",
+        message: DOCS_COPY.guidance.toast.failed,
+        next: DOCS_COPY.guidance.toast.retry,
+        onNext: () => void signGate(gateId),
+      });
     } finally {
       setBusyGate(null);
     }
@@ -2307,6 +2379,14 @@ export function InlineArtifactStream({
       data-inline-artifacts
       className="ml-9 grid gap-2"
     >
+      {streamToast ? (
+        <ActionToast
+          tone={streamToast.tone}
+          message={streamToast.message}
+          next={streamToast.next}
+          onNext={streamToast.onNext}
+        />
+      ) : null}
       {requirementGateCard}
       {inlinePendingDecisions.length > 0 ? (
         <InlinePendingDecisions

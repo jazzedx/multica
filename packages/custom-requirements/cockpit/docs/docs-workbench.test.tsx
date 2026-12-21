@@ -9019,3 +9019,170 @@ describe("MULT-218 docs workbench cross-intent routing to research", () => {
     );
   });
 });
+
+describe("MULT-226 docs workbench guidance integration", () => {
+  const TOUR_KEY = "multica.docs.guidance.tour.v1";
+
+  beforeEach(() => {
+    window.localStorage.clear();
+  });
+
+  afterEach(() => {
+    window.localStorage.clear();
+  });
+
+  it("空数据首访可直接开始新需求，并挂载 no-requirement 空态与可点击下一步", async () => {
+    const { container } = renderWorkbench(
+      { requirements: [], projectRequirements: [] },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-guidance-home]")).toBeTruthy());
+    const starter = container.querySelector('[data-starter="newRequirement"]') as HTMLButtonElement;
+    expect(starter).toBeTruthy();
+    expect(starter.disabled).toBe(false);
+    fireEvent.click(starter);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
+
+    const empty = await waitFor(() => {
+      const node = container.querySelector('[data-guidance-empty="no-requirement"]') as HTMLElement | null;
+      if (!node) throw new Error("no-requirement empty state missing");
+      return node;
+    });
+    expect(empty.textContent).toContain("还没有需求");
+    fireEvent.click(empty.querySelector("[data-guidance-empty-action]") as HTMLElement);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledTimes(2);
+  });
+
+  it("有历史首屏显示真实起手卡；引导首次自动弹出一次，Escape 后可重看", async () => {
+    const first = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    await waitFor(() =>
+      expect(first.container.querySelector("[data-guidance-home]")).toBeTruthy(),
+    );
+    expect(
+      (first.container.querySelector('[data-starter="continue"]') as HTMLButtonElement).disabled,
+    ).toBe(true);
+    expect(
+      (first.container.querySelector('[data-starter="newRequirement"]') as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    const tour = first.container.querySelector("[data-guidance-tour]") as HTMLElement;
+    expect(tour).toBeTruthy();
+    expect(tour.className).not.toContain("inset-0");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(window.localStorage.getItem(TOUR_KEY)).toBe("1");
+    expect(first.container.querySelector("[data-guidance-tour]")).toBeNull();
+
+    first.unmount();
+    const second = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    await waitFor(() =>
+      expect(second.container.querySelector("[data-guidance-home]")).toBeTruthy(),
+    );
+    expect(second.container.querySelector("[data-guidance-tour]")).toBeNull();
+    const replay = second.container.querySelector("[data-guidance-tour-replay]") as HTMLElement;
+    expect(replay).toBeTruthy();
+    fireEvent.click(replay);
+    expect(second.container.querySelector("[data-guidance-tour]")).toBeTruthy();
+  });
+
+  it("任务页展示真实进度、打勾清单与单一主操作，点击后跳到待拍板", async () => {
+    renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const row = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-progress-requirement="REQ-0241"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("requirement row missing");
+      return node;
+    });
+    fireEvent.click(row);
+    const progress = await waitFor(() => {
+      const node = document.querySelector("[data-guidance-progress]") as HTMLElement | null;
+      if (!node) throw new Error("progress missing");
+      return node;
+    });
+    expect(progress.querySelector("[data-guidance-checklist]")).toBeTruthy();
+    expect(
+      progress.querySelector('[data-guidance-checklist-item="scope"]')?.getAttribute("data-checklist-done"),
+    ).toBe("false");
+    const primary = within(progress).getByRole("button", { name: "去签认 G2" });
+    fireEvent.click(primary);
+    expect(document.querySelector("[data-pending-view]")).toBeTruthy();
+  });
+
+  it("审阅页接入术语解释与确认清单，产物卡只保留一个主按钮", async () => {
+    setupEvidence();
+    renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    const row = await waitFor(() => {
+      const node = document.querySelector(
+        '[data-progress-requirement="REQ-0241"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("requirement row missing");
+      return node;
+    });
+    fireEvent.click(row);
+    await waitFor(() =>
+      expect(document.querySelector("[data-analysis-review]")).toBeTruthy(),
+    );
+    expect(document.querySelector("[data-review-terms] [data-term]")).toBeTruthy();
+    expect(document.querySelector("[data-guidance-review]")).toBeTruthy();
+
+    const artifactPrimary = await waitFor(() => {
+      const node = document.querySelector("[data-artifact-card-primary]") as HTMLElement | null;
+      if (!node) throw new Error("artifact card primary action missing");
+      return node;
+    });
+    expect(artifactPrimary.querySelectorAll("button").length).toBe(2);
+    const artifactButtons = Array.from(
+      artifactPrimary.querySelectorAll("[data-guidance-primary] button"),
+    );
+    expect(artifactButtons).toHaveLength(2);
+    expect(
+      artifactButtons.filter((button) => button.getAttribute("data-variant") !== "ghost"),
+    ).toHaveLength(1);
+  });
+
+  it("「等我确认」卡片接入四段说明，签认失败时给出可重试提示", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openCategory("pending");
+    const card = await waitFor(() => {
+      const node = container.querySelector(
+        '[data-pending-key="gate:REQ-0241:gate_2"]',
+      ) as HTMLElement | null;
+      if (!node) throw new Error("gate pending card missing");
+      return node;
+    });
+    if (card.getAttribute("data-pending-expanded") === "false") {
+      fireEvent.click(card.querySelector("[data-pending-toggle]") as HTMLElement);
+    }
+    const decision = card.querySelector("[data-guidance-decision]") as HTMLElement;
+    expect(decision).toBeTruthy();
+    expect(decision.textContent).toContain("是什么");
+    expect(decision.textContent).toContain("为什么要你");
+    expect(decision.textContent).toContain("AI 建议的下一步");
+    expect(decision.textContent).toContain("点了会怎样");
+    expect(card.querySelector("[data-pending-suggestion]")).toBeTruthy();
+
+    mocks.gateError = { status: 500, message: "服务暂时不可用" };
+    fireEvent.click(
+      card.querySelector('[data-pending-action="sign-gate"]') as HTMLElement,
+    );
+    await waitFor(() =>
+      expect(card.querySelector('[data-guidance-toast="error"]')).toBeTruthy(),
+    );
+    expect(card.querySelector('[data-guidance-toast="error"]')?.textContent).toContain("重试");
+  });
+
+  it("发送给 AI 后给出成功反馈与下一步入口", async () => {
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    const input = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    fireEvent.change(input, { target: { value: "给这个需求写一份 PRD" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    const toast = await waitFor(() => {
+      const node = container.querySelector('[data-guidance-toast="success"]') as HTMLElement | null;
+      if (!node) throw new Error("success toast missing");
+      return node;
+    });
+    expect(toast.textContent).toContain("已发送给 AI");
+    expect(toast.textContent).toContain("查看下一步");
+  });
+});

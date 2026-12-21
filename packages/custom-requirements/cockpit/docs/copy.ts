@@ -1615,4 +1615,145 @@ export const DOCS_COPY = {
   stageDocBacklinksLabel: "回链",
   stageDocParentBacklink: (id: string) => `父需求 L0：${id}`,
   stageDocSplitBacklink: (id: string) => `拆分项：${id}`,
+
+  // MULT-226 使用引导：所有面向用户的引导文案集中在此，组件不写死中文。
+  guidance: {
+    valueTitle: "文档工作台：一步步把需求写成文档",
+    valueHint: "在这里和 AI 一起把需求变成 PRD、交互稿、接口契约与交付材料，不用先猜该点哪里。",
+    boundary: "需求规格与交付文档在这里完成；素材、业务知识和候选需求请去调研工作台。",
+    boundaryAction: "去调研工作台",
+    howTitle: "这里怎么运作",
+    howSteps: [
+      "选一个需求，或直接说你要写什么",
+      "和 AI 对话，逐份生成并审阅产物",
+      "在「等我确认」里签认，推进到下一步",
+    ],
+    tourEntry: "看 1 分钟新手引导",
+    tourReplay: "重看新手引导",
+    tourReplayCorner: "第一次用？",
+    tourHelpAria: "打开新手引导",
+    tourSkip: "跳过引导",
+    tourNext: "下一步",
+    tourDone: "我知道了",
+    termsLabel: "术语：",
+    tourSteps: [
+      {
+        target: "nav",
+        title: "左侧分类",
+        body: "用「首页 / 正在推进 / 等我确认 / 全部文档」切换视角，再按 PRD / 交互稿 / 接口与架构 / 交付材料查看产物，每一项都有说明。",
+      },
+      {
+        target: "starter",
+        title: "起手式卡片",
+        body: "接着上次、开始新需求、写别的文档——卡片只显示你已有的真实数据；没有需求时「开始新需求」会直接带你去新建。",
+      },
+      {
+        target: "artifact",
+        title: "产物卡",
+        body: "每份产物卡展示真实状态、版本与规则；主按钮只保留最清晰的下一步，规则编号显示为「规则 8」这样的可读名称。",
+      },
+      {
+        target: "pending",
+        title: "待我拍板 / 等我确认",
+        body: "门禁签认、待确认知识和未决 OQ 都集中在这里；每张卡说明是什么、为什么需要你、AI 建议与点了会怎样，AI 不能代签。",
+      },
+      {
+        target: "composer",
+        title: "底部输入框",
+        body: "直接说你要做什么；上方示例点一下只会填进输入框，不会替你发送，也不会冒充历史记录。",
+      },
+      {
+        target: "focusReview",
+        title: "专注审阅入口",
+        body: "在产物卡头部点「专注审阅」，可以把某份产物单独展开审阅；它是低频入口，用完随时退出。",
+      },
+    ],
+    starter: {
+      continue: { title: "接着上次做", hint: "从最近一次对话继续" },
+      newRequirement: { title: "开始新需求", hint: "从已有需求进入规格流程；没有需求时直接新建" },
+      otherDoc: { title: "写别的文档", hint: "非需求文档用文档工坊起草" },
+    },
+    stepTitles: ["确认需求范围", "写 PRD", "画交互稿", "接口与架构", "汇总交付"],
+    stepHints: [
+      "先把需求要做什么、验收标准说清楚。",
+      "按真实规则生成 PRD，逐条核对验收标准。",
+      "把交互稿画出来，确认页面与状态的对应。",
+      "补齐接口契约与架构决策，再核对 4A。",
+      "汇总全部产物，交付并进入后续门禁。",
+    ],
+    currentStep: "当前这一步",
+    nextAction: "下一步",
+    prerequisite: "现在还不能点",
+    checklistTitle: "按真实进度打勾",
+    terms: {
+      gate: {
+        title: "G2–G5",
+        body: "需求的四道规格门禁：G2 范围、G3 PRD、G4 交互稿、G5 契约/架构。界面上显示为 5 个可读步骤，都必须人工签认。",
+      },
+      oq: {
+        title: "OQ",
+        body: "Open Question，未决问题。需要在「等我确认」里拍板后才能继续，AI 不会替你决定。",
+      },
+      fourA: {
+        title: "4A",
+        body: "架构决策记录（Architecture Decision）的四个章节。涉及架构变更时，G5 需要引用或更新它。",
+      },
+      contract: {
+        title: "契约",
+        body: "接口契约与数据模型约定，属于 G5 交付物，可在「全部文档」里查阅。",
+      },
+      focusReview: {
+        title: "专注审阅",
+        body: "把某份产物单独展开审阅的旧能力，收在「更多」里，需要时可打开。",
+      },
+      pending: {
+        title: "待我拍板",
+        body: "需要你本人确认的事项：门禁签认、知识入库、未决问题。AI 只能给建议，不能代签。",
+      },
+      rule: {
+        title: "规则 8",
+        body: "来自需求验收标准的编号规则，界面用「规则 8」显示，点击可查看原始编号与依据。",
+      },
+    },
+    empty: {
+      "no-requirement": {
+        title: "还没有需求",
+        body: "先新建或选择一个需求，才能开始写 PRD。",
+        action: "新建候选需求",
+      },
+      "no-artifacts": {
+        title: "还没有产物",
+        body: "和 AI 说一句你要写什么，就能生成第一份产物。",
+        action: "试着写第一份 PRD",
+      },
+      "no-pending": {
+        title: "没有需要你拍板的事",
+        body: "当前没有门禁签认、知识确认或未决问题。",
+        action: "回到正在推进",
+      },
+    },
+    composerExamples: [
+      "给「{requirement}」写一份 PRD",
+      "检查这份需求的验收标准是否可验证",
+      "把当前交互稿和契约冲突的地方列出来",
+    ],
+    composerHint: "点击示例只会填入输入框，不会发送。",
+    review: {
+      checklistTitle: "确认前请你看一眼这 3 件事",
+      afterTitle: "点了之后会发生什么",
+      after: "系统会记录你的姓名与时间，生成正式版本，并把需求推进到下一步；AI 不会代你签认。",
+      sections: ["是什么", "为什么要你", "AI 建议的下一步", "点了会怎样"],
+      confirmSuffix: "（将记录 1 项风险）",
+    },
+    toast: {
+      sent: "已发送给 AI",
+      generated: "产物已生成",
+      signed: "签认完成，已推进到下一步",
+      revised: "改稿已提交",
+      failed: "操作失败",
+      retry: "重试",
+      next: "查看下一步",
+    },
+    more: "更多",
+  },
 } as const;

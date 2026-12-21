@@ -18,6 +18,22 @@ import { GlobalSearchDialog } from "./global-search";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
+import {
+  ActionToast,
+  CockpitHomeGuidance,
+  ContextualComposer,
+  GuideOverlay,
+  SmartEmptyState,
+  StepProgress,
+  TourReplayButton,
+  useTourAutoStart,
+} from "./guidance";
+import {
+  classifyEmptyState,
+  contextualExamples,
+  deriveGuidanceState,
+  starterCards,
+} from "./guidance-model";
 import { askDocsAssistant, askWorkshopAssistant } from "./api";
 import { EvidencePanel, type EvidenceLocateRequest } from "./evidence-panel";
 import {
@@ -437,6 +453,15 @@ export function DocsWorkbench({
   const [onlyArtifacts, setOnlyArtifacts] = useState(false);
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
+  const [actionToast, setActionToast] = useState<{
+    tone: "success" | "error";
+    message: string;
+    next?: string;
+    onNext?: () => void;
+  } | null>(null);
+  const [tourOpen, openTour, closeTour] = useTourAutoStart(
+    typeof window === "undefined" ? null : window.localStorage,
+  );
   const [sending, setSending] = useState(false);
   const [references, setReferences] = useState<string[]>([]);
   const [sourcePickerOpen, setSourcePickerOpen] = useState(false);
@@ -620,6 +645,7 @@ export function DocsWorkbench({
   useEffect(() => {
     setAutoAdvanceLocalApprovals([]);
   }, [selectedRowId, autoAdvanceIssueId]);
+
   const splitTrees = useMemo(
     () => buildSplitTrees(allRequirements, catalog),
     [allRequirements, catalog],
@@ -891,6 +917,83 @@ export function DocsWorkbench({
         : [],
     });
   }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
+
+  // MULT-226：进度、下一步与空态全部来自真实状态，不造计数、不造完成态。
+  // 任务进度以当前选中/自动推进的需求为准；首页空态才看全局目录。
+  const homeEmptyState = useMemo(
+    () =>
+      classifyEmptyState({
+        hasRequirement: allRequirements.length > 0,
+        hasArtifacts: (categoryCountsById?.all ?? 0) > 0,
+        hasPending: pendingCounts.total > 0,
+      }),
+    [allRequirements.length, categoryCountsById, pendingCounts.total],
+  );
+  const guidanceHasArtifacts = useMemo(() => {
+    if (!autoAdvanceRequirement) return false;
+    const id = autoAdvanceRequirement.id;
+    const hasStageDoc = (catalog?.stageDocs ?? []).some((doc) =>
+      stageDocMatchesRequirement(doc, id),
+    );
+    return hasStageDoc || (selected?.id === id && Boolean(prd?.id));
+  }, [autoAdvanceRequirement, catalog, prd, selected]);
+  const guidanceHasPending = useMemo(() => {
+    if (!autoAdvanceRequirement) return pendingCounts.total > 0;
+    const id = autoAdvanceRequirement.id.toUpperCase();
+    return pendingDecisions.some((decision) => {
+      if (decision.kind === "gate") return decision.requirementId.toUpperCase() === id;
+      if (decision.kind === "oq" && decision.relatedRequirementId?.toUpperCase() === id) return true;
+      return decision.relatedRequirements.some((related) => related.toUpperCase() === id);
+    });
+  }, [autoAdvanceRequirement, pendingDecisions, pendingCounts.total]);
+  const guidanceEmptyKind = useMemo(
+    () =>
+      classifyEmptyState({
+        hasRequirement: Boolean(autoAdvanceRequirement),
+        hasArtifacts: guidanceHasArtifacts,
+        hasPending: guidanceHasPending,
+      }),
+    [autoAdvanceRequirement, guidanceHasArtifacts, guidanceHasPending],
+  );
+  const guidanceState = useMemo(
+    () =>
+      deriveGuidanceState({
+        currentGate: autoAdvanceRequirement
+          ? nextGateForStatus(autoAdvanceRequirement.statusKey)
+          : null,
+        approvedGates: autoAdvanceApprovedGates as AnalysisGateId[],
+        empty: guidanceEmptyKind,
+      }),
+    [autoAdvanceRequirement, autoAdvanceApprovedGates, guidanceEmptyKind],
+  );
+  const guidanceStarterCards = useMemo(
+    () =>
+      starterCards({
+        hasLastSession: Boolean(continueData),
+        hasRequirement: allRequirements.length > 0,
+      }),
+    [continueData, allRequirements.length],
+  );
+  const runGuidanceAction = (actionId: string) => {
+    if (actionId === "sign-gate") {
+      openPendingFromAutoAdvance();
+      return;
+    }
+    if (actionId === "select-requirement") {
+      openNewCandidate();
+      return;
+    }
+    if (actionId === "review-artifact") {
+      openStageWork("全部", "stage-docs");
+      return;
+    }
+    if (actionId === "generate-prd") {
+      setComposerText(contextualExamples(selectedRow?.title ?? null)[0] ?? "");
+      composerRef.current?.focus();
+      return;
+    }
+    composerRef.current?.focus();
+  };
 
   const shellViewOutsideReview = (): DocsShellView =>
     view === "studio" || view === "workshop" || view === "library" ? "home" : view;
@@ -1387,6 +1490,15 @@ export function DocsWorkbench({
           ...previous,
           { id: nextShellTurnId(), role: "assistant", text: reply.reply, route, intent, artifactQuery },
         ]);
+        setActionToast({
+          tone: "success",
+          message: DOCS_COPY.guidance.toast.sent,
+          next: DOCS_COPY.guidance.toast.next,
+          onNext: () => {
+            setActionToast(null);
+            composerRef.current?.focus();
+          },
+        });
       } else {
         setTurns((previous) => [
           ...previous,
@@ -1400,6 +1512,12 @@ export function DocsWorkbench({
             retryText: message,
           },
         ]);
+        setActionToast({
+          tone: "error",
+          message: `${DOCS_COPY.guidance.toast.failed}：${reply.reason}`,
+          next: DOCS_COPY.guidance.toast.retry,
+          onNext: () => void requestAssistant(message, intent, route),
+        });
       }
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
@@ -1418,6 +1536,12 @@ export function DocsWorkbench({
           retryText: message,
         },
       ]);
+      setActionToast({
+        tone: "error",
+        message: `${DOCS_COPY.guidance.toast.failed}：${errorText(error)}`,
+        next: DOCS_COPY.guidance.toast.retry,
+        onNext: () => void requestAssistant(message, intent, route),
+      });
     } finally {
       if (requestAbortRef.current === controller) requestAbortRef.current = null;
       setSending(false);
@@ -1536,6 +1660,7 @@ export function DocsWorkbench({
   };
 
   const openPendingFromAutoAdvance = () => {
+    setFocusReview(null);
     setView("pending");
     setActiveCategory("pending");
     setContextOpen(false);
@@ -1990,6 +2115,42 @@ export function DocsWorkbench({
         <p className="max-w-xl text-body text-muted-foreground">{DOCS_COPY.shell.homeHint}</p>
       </div>
 
+      <CockpitHomeGuidance
+        cards={guidanceStarterCards}
+        onStarter={(id) => {
+          if (id === "continue") resumeLastSession();
+          else if (id === "newRequirement") {
+            const first = analysisRows[0] ?? allRequirements[0];
+            if (first) selectRequirementForStudio(first.id);
+            else openNewCandidate();
+          } else openWorkshopWork();
+        }}
+        onStartTour={openTour}
+        onBoundary={() => onOpenResearchWorkbench({ zone: "output" })}
+      />
+
+      {!catalogLoading ? (
+        <SmartEmptyState
+          kind={homeEmptyState}
+          onAction={() => {
+            if (homeEmptyState === "no-requirement") openNewCandidate();
+            else if (homeEmptyState === "no-artifacts") {
+              if (autoAdvanceRequirement) {
+                setComposerText(contextualExamples(autoAdvanceRequirement.title ?? null)[0] ?? "");
+              }
+              composerRef.current?.focus();
+            } else {
+              openPendingFromAutoAdvance();
+            }
+          }}
+        />
+      ) : null}
+
+      <details data-home-more className="rounded-xl border bg-card px-3 py-2 text-caption text-muted-foreground">
+        <summary className={cn("cursor-pointer font-medium text-foreground", focusRing())}>
+          {DOCS_COPY.guidance.more}
+        </summary>
+        <div className="mt-2 grid gap-2">
       <div
         role="group"
         aria-label={DOCS_COPY.shell.suggestionLabel}
@@ -2051,6 +2212,8 @@ export function DocsWorkbench({
           {DOCS_COPY.shell.quickLibrary}
         </Button>
       </div>
+        </div>
+      </details>
 
       {continueData ? (
         <section
@@ -2292,7 +2455,18 @@ export function DocsWorkbench({
               requirements={allRequirements}
               onRefreshCatalog={knowledgeBase.refresh}
               onChanged={onChanged}
-              onHandled={rememberHandledPending}
+              onHandled={(key) => {
+                rememberHandledPending(key);
+                setActionToast({
+                  tone: "success",
+                  message: DOCS_COPY.guidance.toast.signed,
+                  next: DOCS_COPY.guidance.toast.next,
+                  onNext: () => {
+                    setActionToast(null);
+                    openPendingFromAutoAdvance();
+                  },
+                });
+              }}
               onJump={setLocatedJump}
               onOpenRequirement={selectRequirementForStudio}
               onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
@@ -2595,6 +2769,7 @@ export function DocsWorkbench({
           onOpenSplitDoc={openSplitDoc}
           onRequestSplitArtifact={requestSplitArtifact}
           onOpenSplitTrace={openSplitTrace}
+          onReplayTour={openTour}
         />
 
         <main
@@ -2679,6 +2854,11 @@ export function DocsWorkbench({
             <p className="min-w-0 flex-1 truncate text-label font-medium" data-shell-title>
               {viewTitle}
             </p>
+            <TourReplayButton
+              onClick={openTour}
+              label="?"
+              ariaLabel={DOCS_COPY.guidance.tourHelpAria}
+            />
             <Button
               type="button"
               size="sm"
@@ -2698,6 +2878,12 @@ export function DocsWorkbench({
           >
             {focusReview ? (
               <div data-focus-review-content className="mx-auto grid w-full max-w-5xl gap-4">
+                {focusSelectedRow ? (
+                  <StepProgress
+                    state={guidanceState}
+                    onPrimaryAction={() => runGuidanceAction(guidanceState.nextAction.id)}
+                  />
+                ) : null}
                 {renderReviewWorkspaces()}
               </div>
             ) : (
@@ -2745,6 +2931,13 @@ export function DocsWorkbench({
               </section>
             ) : null}
 
+            {selectedRow ? (
+              <StepProgress
+                state={guidanceState}
+                onPrimaryAction={() => runGuidanceAction(guidanceState.nextAction.id)}
+              />
+            ) : null}
+
             {turns.length > 0 ? (
               <div className="mb-4">{renderConversationTurns()}</div>
             ) : null}
@@ -2760,6 +2953,27 @@ export function DocsWorkbench({
           {!focusReview ? (
             <>
           {renderAutoAdvanceBar()}
+
+          {actionToast ? (
+            <div className="mx-auto w-full max-w-3xl px-4 pt-2 sm:px-6">
+              <ActionToast
+                tone={actionToast.tone}
+                message={actionToast.message}
+                next={actionToast.next}
+                onNext={actionToast.onNext}
+              />
+            </div>
+          ) : null}
+
+          <ContextualComposer
+            examples={contextualExamples(selectedRow?.title ?? null)}
+            disabled={sending}
+            onPick={(text) => {
+              setComposerText(text);
+              setComposerError(null);
+              composerRef.current?.focus();
+            }}
+          />
 
           <form
             aria-label={DOCS_COPY.shell.composerLabel}
@@ -2923,6 +3137,11 @@ export function DocsWorkbench({
         onClose={() => setSearchOpen(false)}
         onOpenResult={openSearchResult}
       />
+      <GuideOverlay
+        open={tourOpen}
+        onClose={closeTour}
+        storage={typeof window === "undefined" ? null : window.localStorage}
+      />
     </div>
   );
 }
@@ -2962,6 +3181,7 @@ interface DocsCategorySidebarProps {
   onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
   onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
   onOpenSplitTrace: (requirementId: string) => void;
+  onReplayTour: () => void;
 }
 
 function DocsCategorySidebar({
@@ -2979,6 +3199,7 @@ function DocsCategorySidebar({
   onOpenSplitDoc,
   onRequestSplitArtifact,
   onOpenSplitTrace,
+  onReplayTour,
 }: DocsCategorySidebarProps) {
   return (
     <aside
@@ -3067,6 +3288,11 @@ function DocsCategorySidebar({
       />
       <p className="text-caption text-muted-foreground">{DOCS_COPY.shell.sidebarHint}</p>
       <div className="mt-auto grid gap-2 border-t pt-3">
+        <TourReplayButton
+          onClick={onReplayTour}
+          label={DOCS_COPY.guidance.tourReplayCorner}
+          ariaLabel={DOCS_COPY.guidance.tourHelpAria}
+        />
         <Button
           type="button"
           size="sm"
