@@ -80,12 +80,15 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const scope = { wsId, viewerId, projectId, timeZone: calendar.timeZone };
   const [range, setRange] = useState<RangeOption>(7);
   const days = range === "daily" ? 1 : range;
+  // The "daily" range is today only; a daily bucket would leave one point and
+  // no trend, so the server buckets that window by hour instead.
+  const granularity = range === "daily" ? ("hour" as const) : undefined;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
-  const workload = useQuery(dashboardWorkloadOptions(scope, days, today));
+  const workload = useQuery(dashboardWorkloadOptions(scope, days, today, granularity));
   // Pin the second read to the exact server window, including the cutoff.
   // Older servers ignore the hint and return the complete snapshot at once.
   const pending = workload.data?.code_status === "pending" ? workload.data : undefined;
-  const complete = useQuery(dashboardWorkloadRangeOptions(scope, pending?.from ?? "", pending?.to ?? ""));
+  const complete = useQuery(dashboardWorkloadRangeOptions(scope, pending?.from ?? "", pending?.to ?? "", granularity));
   const report = pending && complete.data ? complete.data : workload.data;
   const [compareMode, setCompareMode] = useState(false);
   const [exportError, setExportError] = useState(false);
@@ -103,6 +106,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
           codeCoverage: { connected: 0, read: 0 },
           daily: [],
           projectTrends: [],
+          granularity: "day" as const,
         };
   }, [report, t, pricings]);
   const { rows, summary, codeCoverage } = snapshot;
@@ -299,7 +303,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
 
       {projectsSection}
 
-      <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} />
+      <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} granularity={snapshot.granularity} />
 
       <WorkloadCosts details={details} onProject={setProjectId} />
 

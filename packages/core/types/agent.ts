@@ -1601,6 +1601,13 @@ export interface DashboardWorkloadTotals extends DashboardWorkloadMeasures {
 /** How the code block was filled, so the board can show "—" instead of zero. */
 export type DashboardWorkloadCodeStatus = "pending" | "ok" | "partial" | "unavailable" | "none";
 
+/**
+ * Time bucket of the workload trend series: one calendar day in the viewer's
+ * zone, or one hour for the single-day ("daily") range, where a daily bucket
+ * would leave a single point and no trend.
+ */
+export type DashboardWorkloadGranularity = "day" | "hour";
+
 /** The server returns the actual half-open window, clipped to generation time. */
 export interface DashboardWorkload {
   from: string;
@@ -1615,10 +1622,12 @@ export interface DashboardWorkload {
   /** Connected repositories, and how many of them the board could read. */
   code_repos_connected?: number;
   code_repos_read?: number;
-  /** Workspace day-by-day series across the window, oldest first. */
+  /** Workspace series across the window, oldest first; hourly when granularity is "hour". */
   daily?: DashboardWorkloadDailyPoint[];
-  /** Remaining open tasks per project per day, matching daily's dates. */
+  /** Remaining open tasks per project per bucket, matching daily's dates. */
   project_trends?: DashboardWorkloadProjectTrend[];
+  /** Bucket size of daily / project_trends / remaining_trend; absent means "day". */
+  granularity?: DashboardWorkloadGranularity;
   /** Per-model token usage behind the roster and project costs, for pricing. */
   usage_by_model?: DashboardWorkloadUsage[];
 }

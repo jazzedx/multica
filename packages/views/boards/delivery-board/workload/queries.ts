@@ -1,5 +1,6 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import type { DashboardWorkloadGranularity } from "@multica/core/types";
 
 export interface WorkloadScope {
   wsId: string;
@@ -8,7 +9,10 @@ export interface WorkloadScope {
   projectId: string | null;
 }
 
-async function getWorkload(scope: WorkloadScope, window: { days: number } | { from: string; to: string }) {
+async function getWorkload(
+  scope: WorkloadScope,
+  window: { days: number; granularity?: DashboardWorkloadGranularity } | { from: string; to: string; granularity?: DashboardWorkloadGranularity },
+) {
   const data = await api.getDashboardWorkload({
     ...window, ...("days" in window ? { deferCode: true } : {}), project_id: scope.projectId ?? undefined, tz: scope.timeZone,
   });
@@ -43,19 +47,29 @@ export function workloadRefreshFilter(wsId: string) {
   };
 }
 
-export function dashboardWorkloadOptions(scope: WorkloadScope, days: number, today: string) {
+export function dashboardWorkloadOptions(
+  scope: WorkloadScope,
+  days: number,
+  today: string,
+  granularity?: DashboardWorkloadGranularity,
+) {
   return queryOptions({
-    queryKey: [...workloadKey(scope), "days", days, today],
-    queryFn: () => getWorkload(scope, { days }),
+    queryKey: [...workloadKey(scope), "days", days, today, granularity ?? "day"],
+    queryFn: () => getWorkload(scope, granularity ? { days, granularity } : { days }),
     staleTime: 30_000,
     enabled: !!scope.wsId && !!scope.viewerId,
   });
 }
 
-export function dashboardWorkloadRangeOptions(scope: WorkloadScope, from: string, to: string) {
+export function dashboardWorkloadRangeOptions(
+  scope: WorkloadScope,
+  from: string,
+  to: string,
+  granularity?: DashboardWorkloadGranularity,
+) {
   return queryOptions({
-    queryKey: [...workloadKey(scope), "range", from, to],
-    queryFn: () => getWorkload(scope, { from, to }),
+    queryKey: [...workloadKey(scope), "range", from, to, granularity ?? "day"],
+    queryFn: () => getWorkload(scope, granularity ? { from, to, granularity } : { from, to }),
     enabled: !!scope.wsId && !!scope.viewerId && !!from && !!to,
     retry: false,
     refetchOnMount: "always",

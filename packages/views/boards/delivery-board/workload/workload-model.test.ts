@@ -5,6 +5,10 @@ import {
   TREND_TOTAL_ID,
   activeWorkloadRows,
   workloadTrendChart,
+  trendAxisTicks,
+  trendDateLabel,
+  trendDateTitle,
+  trendXTickIndices,
   costUsdOf,
   reportWeek,
   reportMonth,
@@ -536,5 +540,58 @@ describe("workload reference cost", () => {
       person({ member_id: "b", name: "B", user_id: "b" }),
     ], workloadCostEstimates([usage({ user_id: "a", provider: "openai", model: "gpt-5.6-sol", input_tokens: 100, cost_usd_ticks: 1_000_000_000 })]).byUser);
     expect(sortWorkloadRows(rows, "estimatedCostUsd", "desc").map((row) => row.name)).toEqual(["A", "B"]);
+  });
+});
+
+describe("trend chart axes", () => {
+  it("fits the y axis to the data peak with round ticks", () => {
+    // 60 used to round up to 100, leaving the lines squashed in the lower half.
+    expect(trendAxisTicks(60)).toEqual({ ceiling: 60, ticks: [0, 20, 40, 60] });
+    expect(trendAxisTicks(27)).toEqual({ ceiling: 30, ticks: [0, 10, 20, 30] });
+    expect(trendAxisTicks(100)).toEqual({ ceiling: 100, ticks: [0, 20, 40, 60, 80, 100] });
+    // Whole-number counts never get fractional ticks.
+    expect(trendAxisTicks(3)).toEqual({ ceiling: 3, ticks: [0, 1, 2, 3] });
+    expect(trendAxisTicks(1)).toEqual({ ceiling: 1, ticks: [0, 1] });
+    expect(trendAxisTicks(0)).toEqual({ ceiling: 1, ticks: [0, 1] });
+  });
+
+  it("labels every bucket when they fit and keeps both ends when they do not", () => {
+    expect(trendXTickIndices(7, 20)).toEqual([0, 1, 2, 3, 4, 5, 6]);
+    expect(trendXTickIndices(24, 18)).toHaveLength(18);
+    const dense = trendXTickIndices(30, 8);
+    expect(dense).toHaveLength(8);
+    expect(dense[0]).toBe(0);
+    expect(dense.at(-1)).toBe(29);
+    expect(trendXTickIndices(1, 10)).toEqual([0]);
+    expect(trendXTickIndices(0, 10)).toEqual([]);
+  });
+
+  it("formats day and hour bucket dates for the axis and tooltip", () => {
+    expect(trendDateLabel("2026-12-15", "day")).toBe("12-15");
+    expect(trendDateTitle("2026-12-15", "day")).toBe("12-15");
+    expect(trendDateLabel("2026-12-21T14:00", "hour")).toBe("14:00");
+    expect(trendDateTitle("2026-12-21T14:00", "hour")).toBe("12-21 14:00");
+  });
+
+  it("keeps hourly points in order on the chart", () => {
+    const chart = workloadTrendChart(
+      {
+        total: [
+          { date: "2026-12-21T00:00", remaining: 2 },
+          { date: "2026-12-21T01:00", remaining: 3 },
+        ],
+        projects: [{
+          project_id: "p1",
+          name: "Alpha",
+          remaining_trend: [
+            { date: "2026-12-21T00:00", remaining: 1 },
+            { date: "2026-12-21T01:00", remaining: 2 },
+          ],
+        }],
+      },
+      { total: "Total", noProject: "No project" },
+    );
+    expect(chart.data.map((row) => row.date)).toEqual(["2026-12-21T00:00", "2026-12-21T01:00"]);
+    expect(chart.peak).toBe(3);
   });
 });

@@ -4010,6 +4010,7 @@ export class ApiClient {
     tz?: string;
     from?: string;
     to?: string;
+    granularity?: "day" | "hour";
   }): Promise<DashboardWorkload> {
     const search = new URLSearchParams();
     if (params.days) search.set("days", String(params.days));
@@ -4017,6 +4018,7 @@ export class ApiClient {
     if (params.from) search.set("from", params.from);
     if (params.to) search.set("to", params.to);
     if (params.project_id) search.set("project_id", params.project_id);
+    if (params.granularity) search.set("granularity", params.granularity);
     if (params.deferCode) search.set("code", "defer");
     const res = await this.fetchRaw(`/api/dashboard/workload?${search}`, {
       extraHeaders: { "Content-Type": "application/json" },

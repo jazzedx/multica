@@ -54,3 +54,23 @@ it("defers repository reads only for the initial board, then pins the server's e
   expect(full.code_status).toBe("ok");
   client.clear();
 });
+
+it("asks the server for hourly buckets only when the daily range requests them", async () => {
+  const { dashboardWorkloadOptions } = await import("./queries");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
+  const request = vi.mocked(api.getDashboardWorkload).mockResolvedValue({
+    from: "2026-12-21T00:00:00Z", to: "2026-12-21T06:00:00Z", days: 1, people: [], granularity: "hour",
+  });
+  const daily = await client.fetchQuery(dashboardWorkloadOptions(scope, 1, "2026-12-21", "hour"));
+  expect(request).toHaveBeenLastCalledWith({ days: 1, tz: "UTC", granularity: "hour", deferCode: true });
+  expect(daily.granularity).toBe("hour");
+  const full = await client.fetchQuery(dashboardWorkloadRangeOptions(scope, "2026-12-21T00:00:00Z", "2026-12-21T06:00:00Z", "hour"));
+  expect(request).toHaveBeenLastCalledWith({
+    from: "2026-12-21T00:00:00Z", to: "2026-12-21T06:00:00Z", tz: "UTC", granularity: "hour",
+  });
+  expect(full.granularity).toBe("hour");
+  expect(dashboardWorkloadOptions(scope, 1, "2026-12-21", "hour").queryKey)
+    .not.toEqual(dashboardWorkloadOptions(scope, 1, "2026-12-21").queryKey);
+  client.clear();
+});

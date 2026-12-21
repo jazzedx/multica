@@ -2621,6 +2621,7 @@ export const DashboardWorkloadSchema = z.object({
   code_status: z.enum(["ok", "partial", "unavailable", "none", "pending"]).optional().catch(undefined),
   daily: z.array(DashboardWorkloadDailyPointSchema).default([]),
   project_trends: z.array(DashboardWorkloadProjectTrendSchema).optional().catch(undefined),
+  granularity: z.enum(["day", "hour"]).optional().catch(undefined),
   usage_by_model: z.array(DashboardWorkloadUsageSchema).optional().catch(undefined),
 }).loose();
 

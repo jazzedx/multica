@@ -4,33 +4,37 @@ import { useState, type PointerEvent } from "react";
 import { Activity } from "@multica/ui/icons";
 import { useT } from "../../../i18n";
 import { PlotFrame, usePlotSize } from "../../../common/plot-frame";
-import { TREND_TOTAL_ID, workloadTrendChart, type WorkloadTrendChart } from "./workload-model";
+import {
+  TREND_TOTAL_ID,
+  trendAxisTicks,
+  trendDateLabel,
+  trendDateTitle,
+  trendXTickIndices,
+  workloadTrendChart,
+  type WorkloadTrendChart,
+  type WorkloadTrendGranularity,
+} from "./workload-model";
 import type { DashboardWorkloadProjectTrend, DashboardWorkloadTrendPoint } from "@multica/core/types";
 
-const LEFT = 34;
-const RIGHT = 14;
+const LEFT = 40;
+const RIGHT = 16;
 const TOP = 14;
 const BOTTOM = 24;
 
-/** A count axis reads in round steps, so the ceiling is never 37 or 61. */
-function axisPeak(peak: number): number {
-  if (!Number.isFinite(peak) || peak <= 0) return 1;
-  const magnitude = 10 ** Math.floor(Math.log10(peak));
-  for (const step of [1, 2, 2.5, 5, 10]) {
-    const candidate = step * magnitude;
-    if (candidate >= peak) return candidate;
-  }
-  return 10 * magnitude;
-}
-
-function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
+function TrendPlot({
+  chart,
+  granularity,
+}: {
+  chart: WorkloadTrendChart;
+  granularity: WorkloadTrendGranularity;
+}) {
   const { t } = useT("overview");
   const { ref, width, height } = usePlotSize();
   const [hovered, setHovered] = useState<number | null>(null);
   const count = chart.data.length;
   const plotWidth = Math.max(0, width - LEFT - RIGHT);
   const base = Math.max(40, height - BOTTOM);
-  const ceiling = axisPeak(chart.peak);
+  const { ceiling, ticks } = trendAxisTicks(chart.peak);
   const xOf = (index: number) =>
     count <= 1 ? LEFT + plotWidth / 2 : LEFT + (index / (count - 1)) * plotWidth;
   const yOf = (value: number) => base - (Math.max(0, value) / ceiling) * (base - TOP);
@@ -52,6 +56,12 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
     const ratio = (event.clientX - box.left - LEFT) / Math.max(1, plotWidth);
     return Math.min(count - 1, Math.max(0, Math.round(ratio * (count - 1))));
   };
+  // Every bucket gets a label when the plot is wide enough; dense ranges
+  // (30/90 days) fall back to evenly spaced labels that keep both ends.
+  const labelWidth = granularity === "hour" ? 44 : 40;
+  const xTicks = trendXTickIndices(count, Math.floor(plotWidth / labelWidth));
+  // A handful of points reads better with a dot on every value.
+  const showDots = count <= 24;
   return (
     <div
       ref={ref}
@@ -66,34 +76,33 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
     >
       {width > 0 && height > 0 ? (
         <svg width={width} height={height} aria-hidden="true">
-          {[0, 0.5, 1].map((fraction) => {
-            const y = base - (base - TOP) * fraction;
+          {ticks.map((value) => {
+            const y = yOf(value);
             return (
-              <g key={fraction}>
+              <g key={value}>
                 <line
                   x1={LEFT}
                   x2={width - RIGHT}
                   y1={y}
                   y2={y}
                   stroke="var(--viz-line)"
-                  strokeDasharray={fraction ? "3 5" : undefined}
+                  strokeDasharray={value ? "3 5" : undefined}
                 />
                 <text x={LEFT - 10} y={y} dy=".32em" textAnchor="end" fill="var(--viz-muted)">
-                  {Math.round(ceiling * fraction)}
+                  {value}
                 </text>
               </g>
             );
           })}
-          {rows.length > 0 && (
-            <>
-              <text x={LEFT} y={height - 6} textAnchor="start" fill="var(--viz-muted)">
-                {rows[0]!.date.slice(5)}
+          {xTicks.map((index) => {
+            const row = rows[index]!;
+            const anchor = count === 1 ? "middle" : index === 0 ? "start" : index === count - 1 ? "end" : "middle";
+            return (
+              <text key={index} x={row.x} y={height - 6} textAnchor={anchor} fill="var(--viz-muted)">
+                {trendDateLabel(row.date, granularity)}
               </text>
-              <text x={width - RIGHT} y={height - 6} textAnchor="end" fill="var(--viz-muted)">
-                {rows[rows.length - 1]!.date.slice(5)}
-              </text>
-            </>
-          )}
+            );
+          })}
           {point && (
             <line
               x1={point.x}
@@ -114,15 +123,20 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
               ? ""
               : points.map((point, index) => `${index === 0 ? "M" : "L"}${point.x.toFixed(2)} ${point.y.toFixed(2)}`).join(" ");
             return (
-              <path
-                key={series.id}
-                d={d}
-                fill="none"
-                stroke={series.color}
-                strokeWidth={2.2}
-                strokeLinecap="round"
-                strokeLinejoin="round"
-              />
+              <g key={series.id}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={series.color}
+                  strokeWidth={2.2}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+                {showDots &&
+                  points.map((point, index) => (
+                    <circle key={index} cx={point.x} cy={point.y} r={2.2} fill={series.color} />
+                  ))}
+              </g>
             );
           })}
           {point &&
@@ -144,7 +158,7 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
           className="viz-trend-tip"
           style={{ width: tipWidth, transform: `translateX(${tipX}px)` }}
         >
-          <b>{point.date.slice(5)}</b>
+          <b>{trendDateTitle(point.date, granularity)}</b>
           {[...point.values]
             .sort((a, b) => b.value - a.value)
             .map(({ series, value }) => (
@@ -163,15 +177,39 @@ function TrendPlot({ chart }: { chart: WorkloadTrendChart }) {
 export function WorkloadTrendPanel({
   total,
   projects,
+  granularity = "day",
 }: {
   total: DashboardWorkloadTrendPoint[];
   projects: DashboardWorkloadProjectTrend[];
+  granularity?: WorkloadTrendGranularity;
 }) {
   const { t } = useT("overview");
   const chart = workloadTrendChart(
     { total, projects },
     { total: t(($) => $.wl_trend_total), noProject: t(($) => $.usage_no_project) },
   );
+  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => {
+    setHidden((current) => {
+      const next = new Set(current);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+  const visibleSeries = chart.series.filter((series) => !hidden.has(series.id));
+  const visibleChart = visibleSeries.length === chart.series.length
+    ? chart
+    : (() => {
+        let peak = 0;
+        for (const row of chart.data) {
+          for (const series of visibleSeries) {
+            const value = Number(row[series.id] ?? 0);
+            if (Number.isFinite(value) && value > peak) peak = value;
+          }
+        }
+        return { ...chart, series: visibleSeries, peak };
+      })();
   const last = chart.data[chart.data.length - 1];
   const plottedProjects = chart.series.filter((series) => series.id !== TREND_TOTAL_ID).length;
   return (
@@ -193,14 +231,19 @@ export function WorkloadTrendPanel({
           <p className="viz-trend-empty">{t(($) => $.wl_trend_empty)}</p>
         ) : (
           <>
-            <TrendPlot chart={chart} />
+            <TrendPlot chart={visibleChart} granularity={granularity} />
             <div className="viz-trend-legend">
               {chart.series.map((series) => (
-                <span key={series.id}>
+                <button
+                  key={series.id}
+                  type="button"
+                  aria-pressed={!hidden.has(series.id)}
+                  onClick={() => toggle(series.id)}
+                >
                   <span className="viz-swatch" style={{ color: series.color }} />
                   <span className="truncate">{series.name}</span>
                   <b>{Number(last[series.id] ?? 0)}</b>
-                </span>
+                </button>
               ))}
             </div>
           </>

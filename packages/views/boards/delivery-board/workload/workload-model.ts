@@ -3,6 +3,7 @@ import type {
   DashboardWorkload,
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
+  DashboardWorkloadGranularity,
   DashboardWorkloadPerson,
   DashboardWorkloadProject,
   DashboardWorkloadProjectTrend,
@@ -451,6 +452,63 @@ export interface WorkloadTrendChart {
 export const TREND_TOTAL_ID = "__total__";
 export const TREND_NO_PROJECT_ID = "__no_project__";
 
+export type WorkloadTrendGranularity = DashboardWorkloadGranularity;
+
+export interface TrendAxis {
+  ceiling: number;
+  ticks: number[];
+}
+
+/**
+ * Round count-axis ticks that use the plot's height: about five steps up to
+ * the data peak, so a 60-peak series tops out at 60 instead of 100 and the
+ * lines spread across the frame.
+ */
+export function trendAxisTicks(peak: number): TrendAxis {
+  if (!Number.isFinite(peak) || peak <= 0) return { ceiling: 1, ticks: [0, 1] };
+  const rough = peak / 5;
+  const magnitude = 10 ** Math.floor(Math.log10(rough));
+  let step = 10 * magnitude;
+  for (const factor of [1, 2, 5, 10]) {
+    if (factor * magnitude >= rough) {
+      step = factor * magnitude;
+      break;
+    }
+  }
+  // Counts are whole numbers; never draw fractional ticks.
+  step = Math.max(1, step);
+  const ceiling = Math.ceil(peak / step) * step;
+  const ticks: number[] = [];
+  for (let value = 0; value <= ceiling; value += step) ticks.push(Math.round(value * 100) / 100);
+  return { ceiling, ticks };
+}
+
+/**
+ * X-axis tick indices for `count` buckets: every bucket when they fit, else
+ * evenly spaced and always keeping both ends.
+ */
+export function trendXTickIndices(count: number, maxLabels: number): number[] {
+  if (count <= 0) return [];
+  const labels = Math.max(2, Math.min(count, maxLabels));
+  if (labels >= count) return Array.from({ length: count }, (_, index) => index);
+  const indices: number[] = [];
+  for (let i = 0; i < labels; i++) {
+    const index = Math.round((i * (count - 1)) / (labels - 1));
+    if (indices[indices.length - 1] !== index) indices.push(index);
+  }
+  return indices;
+}
+
+/** X-axis label for a bucket date: `12-15` for a day, `14:00` for an hour. */
+export function trendDateLabel(date: string, granularity: WorkloadTrendGranularity): string {
+  return granularity === "hour" ? date.slice(11, 16) : date.slice(5);
+}
+
+/** Tooltip title for a bucket date: `12-15` for a day, `12-21 14:00` for an hour. */
+export function trendDateTitle(date: string, granularity: WorkloadTrendGranularity): string {
+  return granularity === "hour" ? `${date.slice(5, 10)} ${date.slice(11, 16)}` : date.slice(5);
+}
+
 function lastRemaining(trend: readonly DashboardWorkloadTrendPoint[]): number {
   const last = trend[trend.length - 1];
   return last ? last.remaining : 0;
@@ -636,6 +694,8 @@ export function workloadSnapshot(data: DashboardWorkload, personId: string, unkn
     projects,
     daily: data.daily ?? [],
     projectTrends: personId ? [] : (data.project_trends ?? []),
+    // Older servers omit the bucket size; a daily series is the default.
+    granularity: data.granularity ?? "day",
     // Why the code block is empty matters: an unconnected workspace has no
     // number to show, and saying so beats a silent zero.
     codeStatus: data.code_status ?? "none",

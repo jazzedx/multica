@@ -142,6 +142,7 @@ export type {
   DashboardWorkloadCodeStatus,
   DashboardWorkloadCost,
   DashboardWorkloadDailyPoint,
+  DashboardWorkloadGranularity,
   DashboardWorkloadIssue,
   DashboardWorkloadProject,
   DashboardWorkloadProjectTrend,

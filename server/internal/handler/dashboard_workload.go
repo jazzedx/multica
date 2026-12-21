@@ -75,10 +75,12 @@ type DashboardWorkloadIssue struct {
 	UpdatedAt      string `json:"updated_at"`
 }
 
-// DashboardWorkloadDailyPoint is one calendar day of workspace output: what was
+// DashboardWorkloadDailyPoint is one bucket of workspace output: what was
 // created, what reached done, what reopened or got blocked, and how much open
-// work remained at the end of the day. It powers the daily dimension and the
-// trend analysis (daily / weekly / monthly buckets are built from these days).
+// work remained at the end of the bucket. Date is a calendar day (or an hour
+// when the request asked for granularity=hour). It powers the daily dimension
+// and the trend analysis (daily / weekly / monthly buckets are built from
+// these days).
 type DashboardWorkloadDailyPoint struct {
 	Date                   string `json:"date"`
 	Created                int64  `json:"created"`
@@ -130,10 +132,35 @@ func issueCategorySQL(statusCol, catalogCol string) string {
                END)`
 }
 
-// DashboardWorkloadTrendPoint is one day of a member's open backlog, counted at
-// the end of that day in the viewer's zone. It is reconstructed from the tasks
-// that exist now, so it is a faithful history of what is still on the books and
-// not a recorded snapshot: a task finished later at day N is absent from day N.
+// WorkloadGranularity is the time bucket of the workload trend series: one
+// calendar day in the viewer's zone, or one hour for the single-day range,
+// where a daily bucket would leave the trend with a single point.
+type WorkloadGranularity string
+
+const (
+	WorkloadGranularityDay  WorkloadGranularity = "day"
+	WorkloadGranularityHour WorkloadGranularity = "hour"
+)
+
+// parseWorkloadGranularity reads `?granularity=day|hour`. A missing value is
+// the daily series; anything else is rejected rather than guessed.
+func parseWorkloadGranularity(r *http.Request) (WorkloadGranularity, bool) {
+	switch WorkloadGranularity(r.URL.Query().Get("granularity")) {
+	case "", WorkloadGranularityDay:
+		return WorkloadGranularityDay, true
+	case WorkloadGranularityHour:
+		return WorkloadGranularityHour, true
+	default:
+		return "", false
+	}
+}
+
+// DashboardWorkloadTrendPoint is one bucket of a member's open backlog,
+// counted at the end of that day (or hour) in the viewer's zone. It is
+// reconstructed from the tasks that exist now, so it is a faithful history of
+// what is still on the books and not a recorded snapshot: a task finished
+// later at day N is absent from day N. Date is `YYYY-MM-DD` for daily buckets
+// and `YYYY-MM-DDTHH:00` (local wall time) for hourly ones.
 type DashboardWorkloadTrendPoint struct {
 	Date      string `json:"date"`
 	Remaining int64  `json:"remaining"`
@@ -220,11 +247,16 @@ type DashboardWorkloadResponse struct {
 	CodeReposRead      int `json:"code_repos_read"`
 	// Daily is the workspace's day-by-day series across the window, oldest
 	// first. A failed read leaves it empty rather than failing the board.
+	// With granularity=hour the buckets are hours of the single-day window.
 	Daily []DashboardWorkloadDailyPoint `json:"daily"`
 	// ProjectTrends carries each visible project's remaining open tasks per
-	// day, matching Daily's dates. The total series is Daily.Remaining; this
-	// list breaks it down by project.
+	// day (or hour), matching Daily's dates. The total series is
+	// Daily.Remaining; this list breaks it down by project.
 	ProjectTrends []WorkloadProjectTrend `json:"project_trends"`
+	// Granularity is the bucket size of Daily, ProjectTrends and each
+	// member's RemainingTrend: "day" (default) or "hour". An older server
+	// omits it and the client reads "day".
+	Granularity WorkloadGranularity `json:"granularity"`
 	// UsageByModel is the per-(member, project, provider, model, failed)
 	// token breakdown behind the roster and project costs. Provider + model
 	// and the priced/uncosted split stay on the wire so the client prices
@@ -306,6 +338,19 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "invalid workload window: pass days=1..365 or a from/to RFC3339 pair")
 		return
 	}
+	granularity, ok := parseWorkloadGranularity(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "invalid workload granularity: pass granularity=day or granularity=hour")
+		return
+	}
+	// An hourly series is only meaningful over a short window; the board asks
+	// for it on the single-day ("daily") range, where a daily bucket has one
+	// point and no trend. Refuse it for a multi-day range rather than returning
+	// hundreds of hourly buckets.
+	if granularity == WorkloadGranularityHour && days > 2 {
+		writeError(w, http.StatusBadRequest, "granularity=hour requires a window of at most two days")
+		return
+	}
 	generatedAt := dayWindowNow().UTC()
 	if until.After(generatedAt) {
 		until = generatedAt
@@ -340,7 +385,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := DashboardWorkloadResponse{From: since.UTC().Format(time.RFC3339Nano), To: until.UTC().Format(time.RFC3339Nano),
-		GeneratedAt: generatedAt.Format(time.RFC3339Nano), Days: days,
+		GeneratedAt: generatedAt.Format(time.RFC3339Nano), Days: days, Granularity: granularity,
 		People: []DashboardWorkloadPerson{}, Projects: []WorkloadProjectCost{}, ProjectTrends: []WorkloadProjectTrend{}, UsageByModel: []WorkloadUsageRow{}}
 	for _, row := range rows {
 		resp.add(row)
@@ -376,8 +421,8 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 		code = h.loadWorkloadCode(r, member, since, until)
 	}()
 	h.attachWorkloadUsageByModel(r, &resp, member, since, until, project, hidden, ids)
-	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden)
-	h.attachWorkloadInsights(r, &resp, member, since, until, project, hidden)
+	h.attachWorkloadWorkItems(r, &resp, member, since, until, project, hidden, granularity)
+	h.attachWorkloadInsights(r, &resp, member, since, until, project, hidden, granularity)
 	<-codeDone
 	code.apply(&resp)
 	writeJSON(w, http.StatusOK, resp)
@@ -587,15 +632,68 @@ const workloadLiveCTE = `live AS (
     WHERE x.closed_at IS NULL OR x.closed_at >= $2::timestamptz
 )`
 
-// workloadTrendSQL counts each member's open backlog at the close of every day
-// in the window. It reads the tasks that exist now, so the series is a
-// reconstruction rather than a recorded snapshot: a task that was still open on
-// day N and finished on day M > N shows on N and disappears afterwards, which
-// is exactly the shape a remaining-work trend should have.
+// workloadBucketSpec is the SQL and Go shape of one trend bucket: a calendar
+// day or an hour in the viewer's zone. Every trend query (member, workspace
+// and project series) is built from it, so the three stay in step for both
+// granularities.
+type workloadBucketSpec struct {
+	// series is the CTE body producing one local bucket start named `bucket`.
+	series string
+	// of maps a timestamptz column to its local bucket start.
+	of func(col string) string
+	// end maps a bucket column to the timestamptz at which the bucket ends.
+	end func(col string) string
+	// layout formats a scanned bucket start as the API `date` string.
+	layout string
+}
+
+func workloadBucket(g WorkloadGranularity) workloadBucketSpec {
+	if g == WorkloadGranularityHour {
+		return workloadBucketSpec{
+			series: `SELECT hour::timestamp AS bucket
+    FROM generate_series(
+        date_trunc('hour', ($2::timestamptz AT TIME ZONE $4::text)),
+        date_trunc('hour', ($3::timestamptz AT TIME ZONE $4::text)),
+        interval '1 hour'
+    ) AS hour`,
+			of: func(col string) string {
+				return "date_trunc('hour', " + col + " AT TIME ZONE $4::text)"
+			},
+			end: func(col string) string {
+				return "((" + col + " + interval '1 hour') AT TIME ZONE $4::text)"
+			},
+			layout: "2006-01-02T15:04",
+		}
+	}
+	return workloadBucketSpec{
+		series: `SELECT day::date AS bucket
+    FROM generate_series(
+        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
+        interval '1 day'
+    ) AS day`,
+		of: func(col string) string {
+			return "((" + col + " AT TIME ZONE $4::text)::date)"
+		},
+		end: func(col string) string {
+			return "((" + col + " + 1)::timestamp AT TIME ZONE $4::text)"
+		},
+		layout: time.DateOnly,
+	}
+}
+
+// workloadTrendSQLFor counts each member's open backlog at the close of every
+// bucket (day, or hour for the single-day range) in the window. It reads the
+// tasks that exist now, so the series is a reconstruction rather than a
+// recorded snapshot: a task that was still open on day N and finished on day
+// M > N shows on N and disappears afterwards, which is exactly the shape a
+// remaining-work trend should have.
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone, $5 project
 // filter, $6 hidden project ids.
-var workloadTrendSQL = `
+func workloadTrendSQLFor(g WorkloadGranularity) string {
+	b := workloadBucket(g)
+	return `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -628,25 +726,21 @@ WITH win AS (
     FROM visible v CROSS JOIN win
     LEFT JOIN st s ON s.key = v.status
     WHERE v.user_id <> win.missing
-), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, days AS (
-    SELECT day::date AS day
-    FROM generate_series(
-        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        interval '1 day'
-    ) AS day
+), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, buckets AS (
+    ` + b.series + `
 )
-SELECT c.user_id::text, d.day, count(*)::bigint
+SELECT c.user_id::text, d.bucket, count(*)::bigint
 FROM live c
-CROSS JOIN days d
-WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
+CROSS JOIN buckets d
+WHERE c.created_at < ` + b.end("d.bucket") + `
+  AND NOT COALESCE(c.closed_at < ` + b.end("d.bucket") + `, false)
 GROUP BY 1, 2
 ORDER BY 1, 2
 `
+}
 
 // attachWorkloadWorkItems fills each member's capped work-item list and their
-// daily remaining-backlog series. A failure here leaves both empty rather than
+// remaining-backlog series. A failure here leaves both empty rather than
 // failing the board, because the roster itself answered.
 func (h *Handler) attachWorkloadWorkItems(
 	r *http.Request,
@@ -655,6 +749,7 @@ func (h *Handler) attachWorkloadWorkItems(
 	since, until time.Time,
 	project pgtype.UUID,
 	hidden projectaccess.Hidden,
+	granularity WorkloadGranularity,
 ) {
 	if len(resp.People) == 0 {
 		return
@@ -665,7 +760,7 @@ func (h *Handler) attachWorkloadWorkItems(
 		issues = nil
 	}
 	tz := h.resolveViewingTZ(r)
-	trend, err := h.listWorkloadTrend(r, member.WorkspaceID, since, until, tz, project, hidden)
+	trend, err := h.listWorkloadTrend(r, member.WorkspaceID, since, until, tz, project, hidden, granularity)
 	if err != nil {
 		slog.Warn("workload trend unavailable", "workspace_id", member.WorkspaceID, "error", err)
 		trend = nil
@@ -728,7 +823,7 @@ func (h *Handler) listWorkloadRecentIssues(
 	return byUser, nil
 }
 
-// listWorkloadTrend folds the per-day backlog counts into one series per
+// listWorkloadTrend folds the per-bucket backlog counts into one series per
 // member, zero-filled across the window, so a flat line reads as "nothing
 // open" rather than "no data". A member the query never returned still gets a
 // full-length series: the chart draws one line per person, and a missing array
@@ -740,8 +835,10 @@ func (h *Handler) listWorkloadTrend(
 	tz string,
 	project pgtype.UUID,
 	hidden projectaccess.Hidden,
+	granularity WorkloadGranularity,
 ) (map[string][]DashboardWorkloadTrendPoint, error) {
-	rows, err := h.DB.Query(r.Context(), workloadTrendSQL,
+	b := workloadBucket(granularity)
+	rows, err := h.DB.Query(r.Context(), workloadTrendSQLFor(granularity),
 		workspaceID, since, until, tz, project, hidden.Param())
 	if err != nil {
 		return nil, err
@@ -751,41 +848,52 @@ func (h *Handler) listWorkloadTrend(
 	seen := map[string]map[string]int64{}
 	for rows.Next() {
 		var userID string
-		var day time.Time
+		var bucket time.Time
 		var remaining int64
-		if err := rows.Scan(&userID, &day, &remaining); err != nil {
+		if err := rows.Scan(&userID, &bucket, &remaining); err != nil {
 			return nil, err
 		}
 		if seen[userID] == nil {
 			seen[userID] = map[string]int64{}
 		}
-		seen[userID][day.Format(time.DateOnly)] = remaining
+		seen[userID][bucket.Format(b.layout)] = remaining
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
 
-	days := workloadTrendDays(since, until, tz)
-	if len(days) == 0 {
+	buckets := workloadTrendBuckets(since, until, tz, granularity)
+	if len(buckets) == 0 {
 		return map[string][]DashboardWorkloadTrendPoint{}, nil
 	}
 	out := make(map[string][]DashboardWorkloadTrendPoint, len(seen))
-	for userID, byDay := range seen {
-		series := make([]DashboardWorkloadTrendPoint, 0, len(days))
-		for _, day := range days {
-			series = append(series, DashboardWorkloadTrendPoint{Date: day, Remaining: byDay[day]})
+	for userID, byBucket := range seen {
+		series := make([]DashboardWorkloadTrendPoint, 0, len(buckets))
+		for _, bucket := range buckets {
+			series = append(series, DashboardWorkloadTrendPoint{Date: bucket, Remaining: byBucket[bucket]})
 		}
 		out[userID] = series
 	}
 	return out, nil
 }
 
-// workloadTrendDays lists the window's calendar days in the viewer's zone,
-// matching the series the query generates.
-func workloadTrendDays(since, until time.Time, tz string) []string {
+// workloadTrendBuckets lists the window's calendar days (or hours for the
+// hourly granularity) in the viewer's zone, matching the series the queries
+// generate.
+func workloadTrendBuckets(since, until time.Time, tz string, g WorkloadGranularity) []string {
 	loc := loadViewingLocation(tz)
 	start := since.In(loc)
 	end := until.In(loc)
+	if g == WorkloadGranularityHour {
+		hour := time.Date(start.Year(), start.Month(), start.Day(), start.Hour(), 0, 0, 0, loc)
+		last := time.Date(end.Year(), end.Month(), end.Day(), end.Hour(), 0, 0, 0, loc)
+		buckets := make([]string, 0, 24)
+		for !hour.After(last) && len(buckets) < maxWorkloadHourBuckets {
+			buckets = append(buckets, hour.Format("2006-01-02T15:04"))
+			hour = hour.Add(time.Hour)
+		}
+		return buckets
+	}
 	day := time.Date(start.Year(), start.Month(), start.Day(), 0, 0, 0, 0, loc)
 	last := time.Date(end.Year(), end.Month(), end.Day(), 0, 0, 0, 0, loc)
 	days := make([]string, 0, 31)
@@ -795,6 +903,9 @@ func workloadTrendDays(since, until time.Time, tz string) []string {
 	}
 	return days
 }
+
+// maxWorkloadHourBuckets caps the hourly series (two days plus DST slack).
+const maxWorkloadHourBuckets = 2*24 + 2
 
 // workloadCodeResult is the code sweep's answer, held until it is folded
 // into the response.
@@ -921,15 +1032,17 @@ FROM outcomes
 GROUP BY user_id
 `
 
-// workloadDailySQL builds the workspace-wide day-by-day output series in the
-// viewer's zone: created, completed, reopened, newly blocked, weighted scores
-// and the open backlog at the end of each day. It mirrors the workload SQL's
-// status-transition definitions so a day's "completed" matches the roster's
-// issues_completed when summed.
+// workloadDailySQLFor builds the workspace-wide output series in the viewer's
+// zone: created, completed, reopened, newly blocked, weighted scores and the
+// open backlog at the end of each bucket (day, or hour for the single-day
+// range). It mirrors the workload SQL's status-transition definitions so a
+// bucket's "completed" matches the roster's issues_completed when summed.
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone,
 // $5 project filter, $6 hidden project ids.
-var workloadDailySQL = `
+func workloadDailySQLFor(g WorkloadGranularity) string {
+	b := workloadBucket(g)
+	return `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -963,58 +1076,57 @@ WITH win AS (
     FROM moves m JOIN visible v ON v.id = m.issue_id
     LEFT JOIN st ns ON ns.key = m.new_key
     LEFT JOIN st os ON os.key = m.old_key
-), days AS (
-    SELECT day::date AS day
-    FROM generate_series(
-        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        interval '1 day'
-    ) AS day
+), buckets AS (
+    ` + b.series + `
 ), created AS (
-    SELECT ((v.created_at AT TIME ZONE $4::text)::date) AS day,
+    SELECT ` + b.of("v.created_at") + ` AS bucket,
            count(*)::bigint AS n,
            sum(` + priorityWeightSQL("v.priority") + `)::bigint AS score
     FROM visible v CROSS JOIN win
     WHERE v.created_at >= win.since AND v.created_at < win.until
     GROUP BY 1
 ), completed AS (
-    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day,
+    SELECT ` + b.of("e.created_at") + ` AS bucket,
            count(*)::bigint AS n, sum(e.weight)::bigint AS score
     FROM events e WHERE e.completed GROUP BY 1
 ), reopened AS (
-    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
+    SELECT ` + b.of("e.created_at") + ` AS bucket, count(*)::bigint AS n
     FROM events e WHERE e.reopened GROUP BY 1
 ), blocked AS (
-    SELECT ((e.created_at AT TIME ZONE $4::text)::date) AS day, count(*)::bigint AS n
+    SELECT ` + b.of("e.created_at") + ` AS bucket, count(*)::bigint AS n
     FROM events e WHERE e.blocked GROUP BY 1
 ), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, remaining AS (
-    SELECT d.day, count(*)::bigint AS n
-    FROM days d CROSS JOIN live c
-    WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-      AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
-    GROUP BY d.day
+    SELECT d.bucket, count(*)::bigint AS n
+    FROM buckets d CROSS JOIN live c
+    WHERE c.created_at < ` + b.end("d.bucket") + `
+      AND NOT COALESCE(c.closed_at < ` + b.end("d.bucket") + `, false)
+    GROUP BY d.bucket
 )
-SELECT d.day,
+SELECT d.bucket,
        COALESCE(cr.n, 0)::bigint, COALESCE(cr.score, 0)::bigint,
        COALESCE(co.n, 0)::bigint, COALESCE(co.score, 0)::bigint,
        COALESCE(re.n, 0)::bigint, COALESCE(bl.n, 0)::bigint, COALESCE(rm.n, 0)::bigint
-FROM days d
-LEFT JOIN created cr ON cr.day = d.day
-LEFT JOIN completed co ON co.day = d.day
-LEFT JOIN reopened re ON re.day = d.day
-LEFT JOIN blocked bl ON bl.day = d.day
-LEFT JOIN remaining rm ON rm.day = d.day
-ORDER BY d.day
+FROM buckets d
+LEFT JOIN created cr ON cr.bucket = d.bucket
+LEFT JOIN completed co ON co.bucket = d.bucket
+LEFT JOIN reopened re ON re.bucket = d.bucket
+LEFT JOIN blocked bl ON bl.bucket = d.bucket
+LEFT JOIN remaining rm ON rm.bucket = d.bucket
+ORDER BY d.bucket
 `
+}
 
-// workloadProjectTrendSQL counts each project's remaining open tasks at the
-// close of every day in the window. It uses the same open-task definition as
-// workloadDailySQL's remaining count, so summing the project series reproduces
-// the total. Tasks outside every project fall into the NULL project bucket.
+// workloadProjectTrendSQLFor counts each project's remaining open tasks at the
+// close of every bucket in the window. It uses the same open-task definition
+// as workloadDailySQLFor's remaining count, so summing the project series
+// reproduces the total. Tasks outside every project fall into the NULL project
+// bucket.
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone,
 // $5 project filter, $6 hidden project ids.
-var workloadProjectTrendSQL = `
+func workloadProjectTrendSQLFor(g WorkloadGranularity) string {
+	b := workloadBucket(g)
+	return `
 WITH win AS (
     SELECT $2::timestamptz AS since, $3::timestamptz AS until,
            '00000000-0000-0000-0000-000000000000'::uuid AS missing
@@ -1031,25 +1143,21 @@ WITH win AS (
     SELECT v.id, v.project_id, v.created_at, v.updated_at,
            ` + issueCategorySQL("v.status", "s.category") + ` AS category
     FROM visible v LEFT JOIN st s ON s.key = v.status
-), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, days AS (
-    SELECT day::date AS day
-    FROM generate_series(
-        (($2::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        (($3::timestamptz AT TIME ZONE $4::text)::date)::timestamp,
-        interval '1 day'
-    ) AS day
+), ` + workloadClosedCTE + `, ` + workloadLiveCTE + `, buckets AS (
+    ` + b.series + `
 )
-SELECT c.project_id::text, COALESCE(p.title, ''), d.day, count(*)::bigint
-FROM days d
+SELECT c.project_id::text, COALESCE(p.title, ''), d.bucket, count(*)::bigint
+FROM buckets d
 CROSS JOIN live c
 LEFT JOIN project p ON p.id = c.project_id AND p.workspace_id = $1::uuid
-WHERE c.created_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text)
-  AND NOT COALESCE(c.closed_at < ((d.day + 1)::timestamp AT TIME ZONE $4::text), false)
+WHERE c.created_at < ` + b.end("d.bucket") + `
+  AND NOT COALESCE(c.closed_at < ` + b.end("d.bucket") + `, false)
 GROUP BY 1, 2, 3
 ORDER BY 1, 3
 `
+}
 
-// attachWorkloadInsights adds the priority-weighted scores and the daily
+// attachWorkloadInsights adds the priority-weighted scores and the output
 // series. Both are best effort: a failed read leaves zeros or an empty series
 // instead of failing the roster that already answered.
 func (h *Handler) attachWorkloadInsights(
@@ -1059,6 +1167,7 @@ func (h *Handler) attachWorkloadInsights(
 	since, until time.Time,
 	project pgtype.UUID,
 	hidden projectaccess.Hidden,
+	granularity WorkloadGranularity,
 ) {
 	resp.Daily = []DashboardWorkloadDailyPoint{}
 	if rows, err := h.DB.Query(r.Context(), workloadPrioritySQL,
@@ -1091,7 +1200,8 @@ func (h *Handler) attachWorkloadInsights(
 	}
 
 	tz := h.resolveViewingTZ(r)
-	dayRows, err := h.DB.Query(r.Context(), workloadDailySQL,
+	b := workloadBucket(granularity)
+	dayRows, err := h.DB.Query(r.Context(), workloadDailySQLFor(granularity),
 		member.WorkspaceID, since, until, tz, project, hidden.Param())
 	if err != nil {
 		slog.Warn("workload daily series unavailable", "workspace_id", member.WorkspaceID, "error", err)
@@ -1099,21 +1209,21 @@ func (h *Handler) attachWorkloadInsights(
 	}
 	defer dayRows.Close()
 	for dayRows.Next() {
-		var day time.Time
+		var bucket time.Time
 		var point DashboardWorkloadDailyPoint
-		if err := dayRows.Scan(&day, &point.Created, &point.PriorityScoreCreated,
+		if err := dayRows.Scan(&bucket, &point.Created, &point.PriorityScoreCreated,
 			&point.Completed, &point.PriorityScoreCompleted,
 			&point.Reopened, &point.Blocked, &point.Remaining); err != nil {
 			slog.Warn("workload daily series scan failed", "error", err)
 			break
 		}
-		point.Date = day.Format(time.DateOnly)
+		point.Date = bucket.Format(b.layout)
 		resp.Daily = append(resp.Daily, point)
 	}
 	if err := dayRows.Err(); err != nil {
 		slog.Warn("workload daily series read failed", "error", err)
 	}
-	h.attachWorkloadProjectTrends(r, resp, member, since, until, tz, project, hidden)
+	h.attachWorkloadProjectTrends(r, resp, member, since, until, tz, project, hidden, granularity)
 }
 
 // attachWorkloadProjectTrends fills each project's remaining-open-task series,
@@ -1127,13 +1237,15 @@ func (h *Handler) attachWorkloadProjectTrends(
 	tz string,
 	project pgtype.UUID,
 	hidden projectaccess.Hidden,
+	granularity WorkloadGranularity,
 ) {
 	resp.ProjectTrends = []WorkloadProjectTrend{}
-	days := workloadTrendDays(since, until, tz)
-	if len(days) == 0 {
+	b := workloadBucket(granularity)
+	bucketLabels := workloadTrendBuckets(since, until, tz, granularity)
+	if len(bucketLabels) == 0 {
 		return
 	}
-	rows, err := h.DB.Query(r.Context(), workloadProjectTrendSQL,
+	rows, err := h.DB.Query(r.Context(), workloadProjectTrendSQLFor(granularity),
 		member.WorkspaceID, since, until, tz, project, hidden.Param())
 	if err != nil {
 		slog.Warn("workload project trend unavailable", "workspace_id", member.WorkspaceID, "error", err)
@@ -1146,7 +1258,7 @@ func (h *Handler) attachWorkloadProjectTrends(
 		name  string
 		byDay map[string]int64
 	}
-	buckets := map[string]*projectBucket{}
+	byProject := map[string]*projectBucket{}
 	order := []string{}
 	for rows.Next() {
 		var projectID *string
@@ -1161,13 +1273,13 @@ func (h *Handler) attachWorkloadProjectTrends(
 		if projectID != nil {
 			key = *projectID
 		}
-		bucket := buckets[key]
+		bucket := byProject[key]
 		if bucket == nil {
 			bucket = &projectBucket{id: key, name: name, byDay: map[string]int64{}}
-			buckets[key] = bucket
+			byProject[key] = bucket
 			order = append(order, key)
 		}
-		bucket.byDay[day.Format(time.DateOnly)] = remaining
+		bucket.byDay[day.Format(b.layout)] = remaining
 	}
 	if err := rows.Err(); err != nil {
 		slog.Warn("workload project trend read failed", "error", err)
@@ -1181,10 +1293,10 @@ func (h *Handler) attachWorkloadProjectTrends(
 	// its own "no project" wording.
 	out := make([]WorkloadProjectTrend, 0, len(order))
 	for _, key := range order {
-		bucket := buckets[key]
-		series := make([]DashboardWorkloadTrendPoint, 0, len(days))
-		for _, day := range days {
-			series = append(series, DashboardWorkloadTrendPoint{Date: day, Remaining: bucket.byDay[day]})
+		bucket := byProject[key]
+		series := make([]DashboardWorkloadTrendPoint, 0, len(bucketLabels))
+		for _, label := range bucketLabels {
+			series = append(series, DashboardWorkloadTrendPoint{Date: label, Remaining: bucket.byDay[label]})
 		}
 		entry := WorkloadProjectTrend{Name: bucket.name, RemainingTrend: series}
 		if key != "" {

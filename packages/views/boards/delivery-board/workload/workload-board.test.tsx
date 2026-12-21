@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardWorkload, DashboardWorkloadPerson } from "@multica/core/types";
 
 const { workloadCalls, compareProps, downloads, blobs, workloadData } = vi.hoisted(() => ({
-  workloadCalls: [] as Array<{ days: number }>,
+  workloadCalls: [] as Array<{ days: number; granularity?: string }>,
   compareProps: [] as Array<{ initialPreset: string }>,
   downloads: [] as string[],
   blobs: [] as Blob[],
@@ -39,10 +39,10 @@ function person(over: Partial<DashboardWorkloadPerson> = {}): DashboardWorkloadP
 }
 
 vi.mock("./queries", () => ({
-  dashboardWorkloadOptions: (_scope: unknown, days: number) => ({
-    queryKey: ["dashboard", "workload", "days", days],
+  dashboardWorkloadOptions: (_scope: unknown, days: number, _today: string, granularity?: string) => ({
+    queryKey: ["dashboard", "workload", "days", days, granularity ?? "day"],
     queryFn: async (): Promise<DashboardWorkload> => {
-      workloadCalls.push({ days });
+      workloadCalls.push({ days, granularity });
       if (workloadData.current) return workloadData.current;
       return { from: "2026-12-01T00:00:00Z", to: "2026-12-18T16:00:00Z", days, people: [person()] };
     },
@@ -170,6 +170,15 @@ describe("WorkloadBoard export and compare entry", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "30 天" }));
     await waitFor(() => expect(workloadCalls.at(-1)?.days).toBe(30));
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+
+    // The "daily" range is today only, so it asks for hourly buckets.
+    fireEvent.click(screen.getByRole("button", { name: "每日" }));
+    await waitFor(() => expect(workloadCalls.at(-1)).toEqual({ days: 1, granularity: "hour" }));
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByRole("button", { name: "30 天" }));
+    await waitFor(() => expect(workloadCalls.at(-1)).toEqual({ days: 30, granularity: undefined }));
     await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
 
     fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
