@@ -202,7 +202,8 @@ func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool)
 		return bound, task, true
 	}
 	var run poissonRun
-	if task.SquadID.Valid || task.UsageSquadID.Valid && task.OriginatorSource.String == "delegation" {
+	if task.SquadID.Valid ||
+		(task.UsageSquadID.Valid && (task.OriginatorSource.String == "delegation" || task.OriginatorSource.String == "comment_source")) {
 		run, ok = h.squadGitPrincipal(ctx, task, bound)
 	} else {
 		run, ok = h.relayTaskPrincipalForClaim(ctx, task, bound)

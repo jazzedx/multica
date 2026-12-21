@@ -32,7 +32,8 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			task.SquadID.Valid && task.SquadID != squad || task.UsageSquadID.Valid && task.UsageSquadID != squad ||
 			task.ChatSessionID.Valid || task.DocID.Valid || task.AutopilotRunID.Valid || task.RuleVersionID.Valid ||
 			task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid ||
-			task.ChannelContextRevision.Valid || len(task.CoalescedCommentIds) > 0 {
+			task.ChannelContextRevision.Valid ||
+			(task.OriginatorSource.String != "comment_source" && len(task.CoalescedCommentIds) > 0) {
 			return poissonRun{}, false
 		}
 		var allowed bool
@@ -58,7 +59,8 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			if _, ok := h.squadDefinitionClaimAllowed(ctx, task, agent, runtime.OwnerID); !ok {
 				return poissonRun{}, false
 			}
-		} else if task.AgentID == leader || task.OriginatorSource.String != "delegation" {
+		} else if task.AgentID == leader ||
+			(task.OriginatorSource.String != "delegation" && task.OriginatorSource.String != "comment_source") {
 			return poissonRun{}, false
 		}
 		var comment db.Comment
@@ -67,6 +69,20 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			if err != nil || comment.IssueID != issue || comment.DeletedAt.Valid || comment.ViaPluginID.Valid {
 				return poissonRun{}, false
 			}
+		}
+		if task.OriginatorSource.String == "comment_source" {
+			if task.InitiatorUserID.Valid || !task.DelegatedFromTaskID.Valid ||
+				comment.AuthorType != "agent" || comment.SourceTaskID != task.DelegatedFromTaskID {
+				return poissonRun{}, false
+			}
+			parent, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: task.DelegatedFromTaskID, WorkspaceID: ws})
+			if err != nil || parent.AgentID != comment.AuthorID || parent.IssueID != issue ||
+				!parent.OriginatorUserID.Valid || parent.OriginatorUserID != user ||
+				!h.CanActFor(ctx, ws, parent.AgentID, user) {
+				return poissonRun{}, false
+			}
+			bound.User, bound.Issue, bound.Squad = uuidToString(user), uuidToString(issue), uuidToString(squad)
+			return h.acceptRelayIssueRun(ctx, bound)
 		}
 		if task.OriginatorSource.String == "direct_human" && task.InitiatorUserID == user && !task.DelegatedFromTaskID.Valid {
 			assigned := task.IsLeaderTask && task.TriggerEvidenceKind.String == "issue_assignment" && !task.TriggerCommentID.Valid && task.TriggerEvidenceRefID == issue

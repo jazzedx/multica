@@ -101,6 +101,9 @@ func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentT
 	if run, ok := h.relayDelegatedIssuePrincipalFromTask(ctx, task, bound); ok {
 		return run, true
 	}
+	if run, ok := h.relayCommentSourcePrincipalFromTask(ctx, task, bound); ok {
+		return run, true
+	}
 	if run, ok := h.relayMemberIssueRerunPrincipalFromTask(ctx, task, bound); ok {
 		return run, true
 	}
@@ -217,6 +220,60 @@ func (h *Handler) relayDelegatedIssuePrincipalFromTask(ctx context.Context, task
 	}
 	run := bound
 	run.User = uuidToString(task.AccountableUserID)
+	run.Issue = uuidToString(task.IssueID)
+	return h.acceptRelayIssueRun(ctx, run)
+}
+
+// relayCommentSourcePrincipalFromTask carries a member's personal relay
+// authority through the issue-assignee path when an agent-authored comment
+// wakes the next run. This is the comment_source attribution path. It is kept
+// separate from explicit delegation because the latter has different trigger
+// semantics, while both must validate the complete source-comment chain.
+func (h *Handler) relayCommentSourcePrincipalFromTask(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	if !relayClaimBoundToTask(task, bound) || !task.IssueID.Valid ||
+		!task.OriginatorUserID.Valid || !task.AccountableUserID.Valid ||
+		task.OriginatorUserID != task.AccountableUserID {
+		return poissonRun{}, false
+	}
+	if task.OriginatorSource.String != "comment_source" || !task.DelegatedFromTaskID.Valid ||
+		!task.TriggerCommentID.Valid || task.TriggerCommentID != task.TriggerEvidenceRefID ||
+		task.TriggerEvidenceKind.String != "comment" || task.InitiatorUserID.Valid ||
+		task.AutopilotRunID.Valid || task.RuleVersionID.Valid || task.ParentTaskID.Valid ||
+		task.EscalationForTaskID.Valid || task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid ||
+		task.ChannelContextRevision.Valid {
+		return poissonRun{}, false
+	}
+
+	var authorType string
+	var authorID, sourceTaskID pgtype.UUID
+	err := h.DB.QueryRow(ctx, `SELECT author_type, author_id, source_task_id
+		FROM comment
+		WHERE id=$1 AND issue_id=$2 AND workspace_id=$3
+		  AND deleted_at IS NULL AND via_plugin_id IS NULL`,
+		task.TriggerCommentID, task.IssueID, parseUUID(bound.Workspace)).Scan(&authorType, &authorID, &sourceTaskID)
+	if err != nil || authorType != "agent" || sourceTaskID != task.DelegatedFromTaskID || !authorID.Valid {
+		return poissonRun{}, false
+	}
+	var assigneeType string
+	var assigneeID pgtype.UUID
+	if err := h.DB.QueryRow(ctx, `SELECT assignee_type, assignee_id FROM issue
+		WHERE id=$1 AND workspace_id=$2`, task.IssueID, parseUUID(bound.Workspace)).Scan(&assigneeType, &assigneeID); err != nil ||
+		assigneeType != "agent" || uuidToString(assigneeID) != bound.Agent {
+		return poissonRun{}, false
+	}
+
+	parent, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{
+		ID:          task.DelegatedFromTaskID,
+		WorkspaceID: parseUUID(bound.Workspace),
+	})
+	if err != nil || parent.AgentID != authorID || parent.IssueID != task.IssueID ||
+		!parent.OriginatorUserID.Valid || parent.OriginatorUserID != task.OriginatorUserID ||
+		!h.CanActFor(ctx, parseUUID(bound.Workspace), parent.AgentID, task.OriginatorUserID) {
+		return poissonRun{}, false
+	}
+
+	run := bound
+	run.User = uuidToString(task.OriginatorUserID)
 	run.Issue = uuidToString(task.IssueID)
 	return h.acceptRelayIssueRun(ctx, run)
 }
