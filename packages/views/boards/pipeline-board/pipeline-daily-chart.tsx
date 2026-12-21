@@ -1,15 +1,17 @@
 "use client";
 
+import { cn } from "@multica/ui/lib/utils";
 import type { PipelineDayBucket } from "./pipeline-board-model";
 import { formatActivityChartDay } from "../../resources/activity-time";
 import { useLocale } from "../../i18n/use-locale";
 import { useBoardsT } from "../i18n";
-import { cn } from "@multica/ui/lib/utils";
+import { ORIGIN_STYLE } from "./pipeline-origin";
+import { PipelineOriginLegend } from "./pipeline-origin-chip";
 
 /** Bar area height in px; the value labels sit in the space above each bar. */
-const BAR_AREA = 96;
+export const BAR_AREA = 96;
 /** Height kept free above the tallest bar for its value label. */
-const LABEL_SPACE = 18;
+export const LABEL_SPACE = 18;
 const PLOT_HEIGHT = BAR_AREA - LABEL_SPACE;
 
 type LinePoint = { x: number; y: number; value: number };
@@ -17,25 +19,6 @@ type LinePoint = { x: number; y: number; value: number };
 export function barHeight(value: number, max: number): number {
   if (value <= 0) return 0;
   return Math.max(6, (value / max) * PLOT_HEIGHT);
-}
-
-function linePoints(
-  buckets: PipelineDayBucket[],
-  pick: (bucket: PipelineDayBucket) => number,
-  max: number,
-): LinePoint[] {
-  const count = buckets.length;
-  if (count === 0) return [];
-  return buckets.map((bucket, index) => {
-    const value = pick(bucket);
-    return {
-      x: ((index + 0.5) / count) * 100,
-      // Same scale as the bars, so a point sits on the top of its bar and the
-      // curve stays below the value labels instead of crossing them.
-      y: BAR_AREA - barHeight(value, max),
-      value,
-    };
-  });
 }
 
 function round(value: number): number {
@@ -59,45 +42,16 @@ export function monotonePath(points: LinePoint[]): string {
     const a = points[i];
     const b = points[i + 1];
     if (!a || !b) continue;
-    const step = b.x - a.x;
-    dx[i] = step;
-    slope[i] = step === 0 ? 0 : (b.y - a.y) / step;
+    dx.push(b.x - a.x);
+    slope.push((b.y - a.y) / (b.x - a.x || 1));
   }
-
-  const tangent: number[] = new Array<number>(n).fill(0);
-  tangent[0] = slope[0] ?? 0;
-  tangent[n - 1] = slope[n - 2] ?? 0;
+  const tangent: number[] = [slope[0] ?? 0];
   for (let i = 1; i < n - 1; i++) {
-    const prev = slope[i - 1] ?? 0;
-    const next = slope[i] ?? 0;
-    const dxi = dx[i] ?? 0;
-    const dxPrev = dx[i - 1] ?? 0;
-    if (prev * next <= 0) {
-      tangent[i] = 0;
-    } else {
-      const w1 = 2 * dxi + dxPrev;
-      const w2 = dxi + 2 * dxPrev;
-      tangent[i] = (w1 + w2) / (w1 / prev + w2 / next);
-    }
+    const prev = slope[i - 1];
+    const next = slope[i];
+    tangent.push(prev == null || next == null || prev * next <= 0 ? 0 : (prev + next) / 2);
   }
-
-  // Fritsch-Carlson limiter keeps each segment monotone.
-  for (let i = 0; i < n - 1; i++) {
-    const si = slope[i] ?? 0;
-    if (si === 0) {
-      tangent[i] = 0;
-      tangent[i + 1] = 0;
-      continue;
-    }
-    const a = (tangent[i] ?? 0) / si;
-    const b = (tangent[i + 1] ?? 0) / si;
-    const sum = a * a + b * b;
-    if (sum > 9) {
-      const scale = 3 / Math.sqrt(sum);
-      tangent[i] = scale * a * si;
-      tangent[i + 1] = scale * b * si;
-    }
-  }
+  tangent.push(slope[n - 2] ?? 0);
 
   let d = `M ${round(first.x)} ${round(first.y)}`;
   for (let i = 0; i < n - 1; i++) {
@@ -114,18 +68,31 @@ export function monotonePath(points: LinePoint[]): string {
   return d;
 }
 
+/** The two families for one day: Multica vs everything else. */
+function dayCounts(bucket: PipelineDayBucket): { multica: number; other: number } {
+  if (!bucket.origin) return { multica: 0, other: bucket.commits };
+  return {
+    multica: bucket.origin.multica + bucket.origin.multica_inferred,
+    other: bucket.origin.ai_outside + bucket.origin.other,
+  };
+}
+
 export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }) {
   const { t } = useBoardsT();
   const locale = useLocale();
-  const maxCommits = Math.max(1, ...buckets.map((b) => b.commits));
-  const maxMerges = Math.max(1, ...buckets.map((b) => b.merges));
+  const counts = buckets.map(dayCounts);
+  const max = Math.max(1, ...counts.map((c) => Math.max(c.multica, c.other)));
   const step = buckets.length > 16 ? 5 : 1;
-  const totalCommits = buckets.reduce((sum, b) => sum + b.commits, 0);
-  const totalMerges = buckets.reduce((sum, b) => sum + b.merges, 0);
-  const hasCommits = buckets.some((b) => b.commits > 0);
-  const hasMerges = buckets.some((b) => b.merges > 0);
-  const commitLine = linePoints(buckets, (b) => b.commits, maxCommits);
-  const mergeLine = linePoints(buckets, (b) => b.merges, maxMerges);
+  const totalMultica = counts.reduce((s, c) => s + c.multica, 0);
+  const totalOther = counts.reduce((s, c) => s + c.other, 0);
+  const lineFor = (pick: (c: { multica: number; other: number }) => number): LinePoint[] =>
+    counts.map((c, index) => ({
+      x: ((index + 0.5) / buckets.length) * 100,
+      y: BAR_AREA - barHeight(pick(c), max),
+      value: pick(c),
+    }));
+  const multicaLine = lineFor((c) => c.multica);
+  const otherLine = lineFor((c) => c.other);
 
   return (
     <section className="rounded-xl border bg-card">
@@ -133,13 +100,13 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
         <h3 className="text-label font-semibold">{t(($) => $.pipeline.daily_title)}</h3>
         {buckets.length > 0 ? (
           <p className="pb-1 text-caption tabular-nums text-muted-foreground">
-            {t(($) => $.pipeline.daily_window_totals, {
-              commits: totalCommits,
-              merges: totalMerges,
-            })}
+            {t(($) => $.pipeline.daily_window_total, { commits: totalMultica + totalOther })}
           </p>
         ) : null}
-        <DailyChartLegends t={t} />
+        <div className="flex flex-wrap gap-x-4 gap-y-1 pb-2">
+          <PipelineOriginLegend origin="multica" />
+          <PipelineOriginLegend origin="other" />
+        </div>
       </div>
       {buckets.length === 0 ? (
         <p className="px-4 pb-6 text-center text-caption text-muted-foreground">
@@ -154,103 +121,49 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
               preserveAspectRatio="none"
               aria-hidden
             >
-              {hasCommits && commitLine.length > 1 ? (
-                <path
-                  d={monotonePath(commitLine)}
-                  fill="none"
-                  className="stroke-brand"
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : null}
-              {hasMerges && mergeLine.length > 1 ? (
-                <path
-                  d={monotonePath(mergeLine)}
-                  fill="none"
-                  className="stroke-pr-merged"
-                  strokeWidth={1.5}
-                  strokeLinecap="round"
-                  vectorEffect="non-scaling-stroke"
-                />
-              ) : null}
+              <path d={monotonePath(multicaLine)} fill="none" className="stroke-brand" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+              <path d={monotonePath(otherLine)} fill="none" className="stroke-muted-foreground" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             </svg>
-            {/* Nodes are round HTML dots: a circle inside the stretched SVG
-                would be drawn as a wide ellipse. */}
-            <div
-              className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]"
-              aria-hidden
-            >
-              {commitLine.map((point, index) =>
-                point.value > 0 ? (
-                  <span
-                    key={`c-node-${index}`}
-                    className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-2 ring-card"
-                    style={{ left: `${point.x}%`, top: `${point.y}px` }}
-                  />
-                ) : null,
-              )}
-              {mergeLine.map((point, index) =>
-                point.value > 0 ? (
-                  <span
-                    key={`m-node-${index}`}
-                    className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pr-merged ring-2 ring-card"
-                    style={{ left: `${point.x}%`, top: `${point.y}px` }}
-                  />
-                ) : null,
-              )}
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]" aria-hidden>
+              {multicaLine.map((p, i) => p.value > 0 ? (
+                <span key={`ma-${i}`} className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-2 ring-card" style={{ left: `${p.x}%`, top: `${p.y}px` }} />
+              ) : null)}
+              {otherLine.map((p, i) => p.value > 0 ? (
+                <span key={`mo-${i}`} className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-muted-foreground ring-2 ring-card" style={{ left: `${p.x}%`, top: `${p.y}px` }} />
+              ) : null)}
             </div>
-            <div
-              className="relative grid items-end"
-              style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
-            >
+            <div className="relative grid items-end" style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}>
               {buckets.map((bucket, index) => {
-                const commitHeight = barHeight(bucket.commits, maxCommits);
-                const mergeHeight = barHeight(bucket.merges, maxMerges);
+                const c = counts[index]!;
                 const label = formatActivityChartDay(bucket.date, locale);
                 const showLabel = index % step === 0 || index === buckets.length - 1;
+                const aH = barHeight(c.multica, max);
+                const bH = barHeight(c.other, max);
                 return (
                   <div key={bucket.date} className="flex min-w-0 flex-col items-center justify-end gap-1">
                     <div className="flex h-[96px] w-full items-end justify-center gap-px">
-                      {bucket.commits > 0 ? (
-                        <div
-                          title={t(($) => $.pipeline.daily_tip_commits, { count: bucket.commits })}
-                          className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
-                        >
-                          <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">
-                            {bucket.commits}
-                          </span>
-                          <div
-                            className="w-full rounded-t-md bg-brand"
-                            style={{ height: commitHeight }}
-                          />
-                        </div>
-                      ) : (
-                        <span className="h-0 w-[30%] max-w-[11px] border-b-2 border-border" />
-                      )}
-                      {bucket.merges > 0 ? (
-                        <div
-                          title={t(($) => $.pipeline.daily_tip_merges, { count: bucket.merges })}
-                          className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
-                        >
-                          <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-[10px] leading-none tabular-nums text-pr-merged">
-                            {bucket.merges}
-                          </span>
-                          <div
-                            className="w-full rounded-t-md bg-pr-merged"
-                            style={{ height: mergeHeight }}
-                          />
-                        </div>
-                      ) : (
-                        <span className="h-0 w-[30%] max-w-[11px] border-b-2 border-border" />
-                      )}
+                      <div className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end" title={t(($) => $.pipeline.origin.multica)}>
+                        {c.multica > 0 ? (
+                          <>
+                            <span className="relative z-2 mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">{c.multica}</span>
+                            <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.multica.bar)} style={{ height: aH }} />
+                          </>
+                        ) : (
+                          <span className="h-0 w-full border-b-2 border-border" />
+                        )}
+                      </div>
+                      <div className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end" title={t(($) => $.pipeline.origin.other)}>
+                        {c.other > 0 ? (
+                          <>
+                            <span className="relative z-2 mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">{c.other}</span>
+                            <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.other.bar)} style={{ height: bH }} />
+                          </>
+                        ) : (
+                          <span className="h-0 w-full border-b-2 border-border" />
+                        )}
+                      </div>
                     </div>
-                    <span
-                      className={cn(
-                        "h-4 truncate text-caption tabular-nums text-muted-foreground",
-                        !showLabel && "invisible",
-                      )}
-                    >
+                    <span className={cn("h-4 truncate text-caption tabular-nums text-muted-foreground", !showLabel && "invisible")}>
                       {label}
                     </span>
                   </div>
@@ -261,20 +174,5 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
         </div>
       )}
     </section>
-  );
-}
-
-function DailyChartLegends({ t }: { t: ReturnType<typeof useBoardsT>["t"] }) {
-  return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 pb-2 text-caption text-muted-foreground">
-      <span>
-        <span className="mr-1.5 inline-block h-2.5 w-2 rounded-sm bg-brand align-middle" aria-hidden />
-        {t(($) => $.pipeline.daily_legend_commits)}
-      </span>
-      <span>
-        <span className="mr-1.5 inline-block h-2.5 w-2 rounded-sm bg-pr-merged align-middle" aria-hidden />
-        {t(($) => $.pipeline.daily_legend_merges)}
-      </span>
-    </div>
   );
 }

@@ -77,7 +77,7 @@
       "keywords": "task timeline, task view, timeline"
     },
     "boards_pipeline": {
-      "purpose": "Where each merge request is stuck, and whether builds and deployments succeeded.",
+      "purpose": "View commit history and build / deployment information.",
       "keywords": "code pipeline, pipeline board, pipeline, ci, cd, builds, merge requests"
     },
     "boards_code_activity": {

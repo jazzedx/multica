@@ -1,21 +1,44 @@
 "use client";
 
+import { useState } from "react";
 import { toast } from "sonner";
 import type { BuildDeployment } from "@multica/core/resources";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { Copy, Rocket } from "@multica/ui/icons";
+import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
+import { TablePager } from "../../common/table-pager";
 import { TeachingEmptyState } from "../../explain";
 import { useBoardsT } from "../i18n";
 import { useLocale } from "../../i18n/use-locale";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
 import { EllipsisText } from "../ellipsis-text";
+import { pipelinePage } from "./pipeline-board-model";
+import { PIPELINE_PAGE_SIZES } from "./pipeline-page-size";
+import { deploymentStatusClass } from "./pipeline-summary-strip";
 
 function formatTime(iso: string | null | undefined, tz: string, locale: string): string {
   if (!iso || iso.startsWith("0001-01-01")) return "—";
   return `${calendarDateInTz(iso, tz)} ${formatActivityClock(iso, locale, tz)}`;
+}
+
+/** `4m12s` style wall time; null while a build is still running or times are unusable. */
+export function formatBuildDuration(
+  startedAt: string,
+  finishedAt: string | null | undefined,
+): string | null {
+  if (!finishedAt || finishedAt.startsWith("0001-01-01")) return null;
+  const ms = Date.parse(finishedAt) - Date.parse(startedAt);
+  if (!Number.isFinite(ms) || ms < 0) return null;
+  const total = Math.floor(ms / 1000);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+  if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
+  if (minutes > 0) return `${minutes}m${String(seconds).padStart(2, "0")}s`;
+  return `${seconds}s`;
 }
 
 /** Matches the server's buildDeploymentStaleAfter. */
@@ -32,6 +55,27 @@ export function activeBuild(records: BuildDeployment[], now: number): BuildDeplo
   const started = Date.parse(newest.started_at);
   if (!Number.isFinite(started) || now - started > BUILD_STALE_MS) return null;
   return newest;
+}
+
+/** Newest first; a broken release stays in time order rather than pinned up. */
+export function sortDeployments(records: BuildDeployment[]): BuildDeployment[] {
+  return [...records].sort((a, b) => b.started_at.localeCompare(a.started_at));
+}
+
+/**
+ * Consecutive deployments of the same source commit collapse into one row
+ * (shown as "×N"). Only neighbours are merged on purpose: a commit deployed
+ * again after another one was is a different event and keeps its own row.
+ */
+export function groupDeploymentsByCommit(records: BuildDeployment[]): BuildDeployment[][] {
+  const groups: BuildDeployment[][] = [];
+  for (const row of records) {
+    const prev = groups[groups.length - 1];
+    const head = prev?.[0];
+    if (prev && head?.commit_sha && head.commit_sha === row.commit_sha) prev.push(row);
+    else groups.push([row]);
+  }
+  return groups;
 }
 
 export function PipelineCicdPanel({
@@ -56,6 +100,10 @@ export function PipelineCicdPanel({
     records.find((row) => row.status === "succeeded" && row.deployed_at) ??
     records.find((row) => row.status === "succeeded") ??
     null;
+  const groups = groupDeploymentsByCommit(sortDeployments(records));
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const paged = pipelinePage(groups, page, pageSize);
 
   return (
     <section id="pipeline-cicd-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
@@ -84,76 +132,128 @@ export function PipelineCicdPanel({
         <NoBuildsState />
       ) : (
         <>
-          <dl className="grid grid-cols-2 gap-px border-y border-border bg-border sm:grid-cols-3 lg:grid-cols-5">
-            <Field label={t(($) => $.pipeline.cicd_version)} value={current?.version ?? "—"} mono />
-            <Field
-              label={t(($) => $.pipeline.cicd_deployed_at)}
-              value={formatTime(current?.deployed_at ?? current?.finished_at, tz, locale)}
-            />
-            <Field
-              label={t(($) => $.pipeline.cicd_commit)}
-              value={
-                current?.commit_sha
-                  ? `${current.commit_sha.slice(0, 7)}${current.commit_subject ? ` ${current.commit_subject}` : ""}`
-                  : "—"
-              }
-              mono
-            />
-            <Field label={t(($) => $.pipeline.cicd_image)} value={current?.image || "—"} mono />
-            <Field
-              label={t(($) => $.pipeline.cicd_environment)}
-              value={current?.environment || "—"}
-            />
-          </dl>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-1 px-4 pt-1 pb-2 text-caption text-muted-foreground">
+            <span>
+              {t(($) => $.pipeline.cicd_version)}{" "}
+              <span className="font-mono font-medium text-foreground">{current?.version ?? "—"}</span>
+            </span>
+            <span aria-hidden>·</span>
+            <span>
+              {t(($) => $.pipeline.cicd_deployed_at)}{" "}
+              <span className="tabular-nums text-foreground">
+                {formatTime(current?.deployed_at ?? current?.finished_at, tz, locale)}
+              </span>
+            </span>
+            {current ? (
+              <>
+                <span aria-hidden>·</span>
+                <span
+                  className={cn(
+                    "inline-flex h-[18px] items-center rounded-full px-1.5 text-caption",
+                    deploymentStatusClass(current.status),
+                  )}
+                >
+                  {t(($) => $.pipeline.cicd_status[current.status])}
+                </span>
+              </>
+            ) : null}
+          </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[560px] border-collapse text-caption">
+            <table className="w-full min-w-[760px] border-collapse text-caption">
               <thead>
-                <tr className="border-b text-left text-muted-foreground">
+                <tr className="border-y border-border text-left text-muted-foreground">
                   <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.cicd_col_version)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_status)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_commit)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_author)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_branch)}</th>
                   <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_image)}</th>
-                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_environment)}</th>
-                  <th className="px-4 py-2 text-right font-medium">{t(($) => $.pipeline.cicd_col_started_at)}</th>
+                  <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.cicd_col_started_at)}</th>
+                  <th className="px-4 py-2 text-right font-medium">{t(($) => $.pipeline.cicd_col_duration)}</th>
                 </tr>
               </thead>
               <tbody>
-                {records.map((row) => (
-                  <tr key={row.id} className="border-b last:border-b-0 hover:bg-surface-hover">
-                    <td className="px-4 py-2 font-mono font-semibold">{row.version}</td>
-                    <td className="px-3 py-2">
-                      <span
-                        className={cn(
-                          "inline-flex h-[18px] items-center rounded-full px-1.5 text-caption",
-                          row.status === "succeeded" && "bg-success/15 text-success",
-                          row.status === "failed" && "bg-danger/15 text-danger",
-                          row.status === "building" && "bg-warning/15 text-warning",
+                {paged.rows.map((group) => {
+                  const row = group[0]!;
+                  const repeats = group.length;
+                  return (
+                    <tr
+                      key={row.id}
+                      className={cn(
+                        "border-b last:border-b-0 hover:bg-surface-hover",
+                        row.status === "failed" && "bg-danger/5",
+                      )}
+                    >
+                      <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold">
+                        {row.version}
+                        {repeats > 1 ? (
+                          <span
+                            className={cn(
+                              "ml-1.5 inline-flex h-[18px] items-center rounded-full px-1.5 font-sans font-medium text-caption",
+                              row.status === "failed" ? "bg-danger/15 text-danger" : "bg-surface-hover text-muted-foreground",
+                            )}
+                            title={t(($) => $.pipeline.cicd_repeat_tip, { count: repeats })}
+                          >
+                            ×{repeats}
+                          </span>
+                        ) : null}
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2">
+                        {row.status === "failed" ? (
+                          <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
+                        ) : (
+                          <span
+                            className={cn(
+                              "inline-flex h-[18px] items-center whitespace-nowrap rounded-md px-1.5 text-caption",
+                              deploymentStatusClass(row.status),
+                            )}
+                          >
+                            {t(($) => $.pipeline.cicd_status[row.status])}
+                          </span>
                         )}
-                      >
-                        {t(($) => $.pipeline.cicd_status[row.status])}
-                      </span>
-                    </td>
-                    <td className="max-w-[220px] px-3 py-2 font-mono">
-                      <EllipsisText
-                        content={
-                          row.commit_sha
-                            ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
-                            : "—"
-                        }
-                      />
-                    </td>
-                    <td className="max-w-[180px] px-3 py-2 font-mono text-muted-foreground">
-                      <EllipsisText content={row.image || "—"} />
-                    </td>
-                    <td className="px-3 py-2 text-muted-foreground">{row.environment || "—"}</td>
-                    <td className="whitespace-nowrap px-4 py-2 text-right tabular-nums text-muted-foreground">
-                      {formatTime(row.started_at, tz, locale)}
-                    </td>
-                  </tr>
-                ))}
+                      </td>
+                      <td className="max-w-[220px] px-3 py-2 font-mono">
+                        <EllipsisText
+                          content={
+                            row.commit_sha
+                              ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
+                              : "—"
+                          }
+                        />
+                      </td>
+                      <td className="max-w-[160px] px-3 py-2 text-muted-foreground">
+                        <EllipsisText content={row.commit_author || "—"} />
+                      </td>
+                      <td className="max-w-[160px] px-3 py-2 font-mono text-muted-foreground">
+                        <EllipsisText content={row.branch || "—"} />
+                      </td>
+                      <td className="max-w-[180px] px-3 py-2 font-mono text-muted-foreground">
+                        <EllipsisText content={row.image || "—"} />
+                      </td>
+                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
+                        {formatTime(row.started_at, tz, locale)}
+                      </td>
+                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                        {formatBuildDuration(row.started_at, row.finished_at) ?? "—"}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+          <TablePager
+            page={paged.page}
+            pageSize={pageSize}
+            total={groups.length}
+            pageSizeOptions={PIPELINE_PAGE_SIZES}
+            onPageChange={setPage}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setPage(1);
+            }}
+            ariaLabel={t(($) => $.pipeline.cicd_pager_label)}
+          />
         </>
       )}
     </section>
@@ -196,24 +296,5 @@ function NoBuildsState() {
       }
       memberNote={t(($) => $.pipeline.cicd_empty_member)}
     />
-  );
-}
-
-function Field({
-  label,
-  value,
-  mono,
-}: {
-  label: string;
-  value: string;
-  mono?: boolean;
-}) {
-  return (
-    <div className="min-w-0 bg-card px-4 py-3">
-      <dt className="truncate text-caption text-muted-foreground">{label}</dt>
-      <dd className={cn("mt-0.5 truncate text-label font-medium", mono && "font-mono")}>
-        <EllipsisText content={value} />
-      </dd>
-    </div>
   );
 }

@@ -3,9 +3,21 @@ package repoactivity
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
+)
+
+var (
+	// coAuthorTrailer matches a Co-authored-by trailer line of a commit
+	// message, case-insensitively, whatever follows the colon.
+	coAuthorTrailer = regexp.MustCompile(`(?i)^co-authored-by:\s*(.*)$`)
+	// aiCoAuthorMarker is what such a trailer names when an AI assistant
+	// co-authored the commit. The marker only says "some AI helped"; whether
+	// it went through this workspace's agents is what the origin decides
+	// (VTX-160).
+	aiCoAuthorMarker = regexp.MustCompile(`(?i)claude|codex|gemini|gpt|copilot|cursor|deepseek|qwen|glm|aider|vertex-agent|@vertex-ai`)
 )
 
 type stats struct {
@@ -56,10 +68,13 @@ func (r wireCommit) commit(provider string) (Commit, error) {
 		return v, ErrProvider
 	}
 	v.Subject, _, _ = strings.Cut(msg, "\n")
-	for _, line := range strings.Split(msg, "\n") {
-		if strings.EqualFold(strings.TrimSpace(line), "Co-authored-by: vertex-agent <dev@vertex-ai>") {
+	for _, raw := range strings.Split(msg, "\n") {
+		line := strings.TrimSpace(raw)
+		if strings.EqualFold(line, "Co-authored-by: vertex-agent <dev@vertex-ai>") {
 			v.Attribution = "unknown_agent"
-			break
+		}
+		if trailer := coAuthorTrailer.FindStringSubmatch(line); trailer != nil && aiCoAuthorMarker.MatchString(trailer[1]) {
+			v.AICoAuthored = true
 		}
 	}
 	v.Additions, v.Deletions = r.Stats.Additions, r.Stats.Deletions

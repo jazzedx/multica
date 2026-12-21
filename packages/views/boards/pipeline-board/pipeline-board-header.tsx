@@ -12,7 +12,6 @@ export function PipelineBoardHeader({
   period,
   onPeriodChange,
   unconfiguredCount,
-  toolLine,
 }: {
   readyRepos: Repository[];
   repositoryId: string | null;
@@ -20,12 +19,11 @@ export function PipelineBoardHeader({
   period: string;
   onPeriodChange: (days: string) => void;
   unconfiguredCount: number;
-  toolLine?: string | null;
 }) {
   const { t } = useBoardsT();
 
   return (
-    <header className="space-y-2 border-b border-border pb-3">
+    <header className="border-b border-border pb-3">
       <div className="flex flex-wrap items-center gap-2">
         {readyRepos.length !== 1 ? (
           <PipelineRepositorySelect
@@ -46,7 +44,6 @@ export function PipelineBoardHeader({
           </span>
         ) : null}
       </div>
-      {toolLine ? <p className="text-caption text-muted-foreground">{toolLine}</p> : null}
     </header>
   );
 }

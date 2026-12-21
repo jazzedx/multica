@@ -12,7 +12,7 @@
 #   MULTICA_BUILD_WORKSPACE_ID       workspace that owns the build records
 # Optional environment:
 #   MULTICA_BUILD_IMAGE, MULTICA_BUILD_ENVIRONMENT, MULTICA_BUILD_TRIGGERED_BY,
-#   MULTICA_BUILD_COMMIT_SHA, MULTICA_BUILD_COMMIT_SUBJECT, MULTICA_BUILD_BRANCH,
+#   MULTICA_BUILD_COMMIT_SHA, MULTICA_BUILD_COMMIT_SUBJECT, MULTICA_BUILD_COMMIT_AUTHOR, MULTICA_BUILD_BRANCH,
 #   MULTICA_BUILD_REPOSITORY_ID (a repository configured in the workspace)
 #
 # With VERTEX_NGINX_SITE set, a loopback slot URL (port 13080 or 13180) follows
@@ -117,6 +117,14 @@ resolve_commit_subject() {
   fi
 }
 
+resolve_commit_author() {
+  if [[ -n ${MULTICA_BUILD_COMMIT_AUTHOR:-} ]]; then
+    printf '%s' "$MULTICA_BUILD_COMMIT_AUTHOR"
+  else
+    git log -1 --format=%an 2>/dev/null || true
+  fi
+}
+
 # start_body omits the version so the server allocates the next free one for
 # the current month (MAX(seq)+1).
 start_body() {
@@ -124,9 +132,10 @@ start_body() {
   if [[ -n ${MULTICA_BUILD_REPOSITORY_ID:-} ]]; then
     repo_part=",\"repository_id\":\"$(json_escape "$MULTICA_BUILD_REPOSITORY_ID")\""
   fi
-  printf '{"commit_sha":"%s","commit_subject":"%s","branch":"%s","image":"%s","environment":"%s","triggered_by":"%s"%s}' \
+  printf '{"commit_sha":"%s","commit_subject":"%s","commit_author":"%s","branch":"%s","image":"%s","environment":"%s","triggered_by":"%s"%s}' \
     "$(json_escape "$(resolve_commit_sha)")" \
     "$(json_escape "$(resolve_commit_subject)")" \
+    "$(json_escape "$(resolve_commit_author)")" \
     "$(json_escape "$(resolve_branch)")" \
     "$(json_escape "${MULTICA_BUILD_IMAGE:-}")" \
     "$(json_escape "${MULTICA_BUILD_ENVIRONMENT:-}")" \

@@ -22,7 +22,7 @@ import (
 // report token instead of a user session.
 
 const buildDeploymentColumns = `id, workspace_id, repository_id, version, year_offset, month, seq,
-commit_sha, commit_subject, branch, status, started_at, finished_at, deployed_at,
+commit_sha, commit_subject, commit_author, branch, status, started_at, finished_at, deployed_at,
 image, environment, triggered_by, created_at`
 
 const (
@@ -58,6 +58,7 @@ type BuildDeploymentResponse struct {
 	Seq           int     `json:"seq"`
 	CommitSHA     string  `json:"commit_sha"`
 	CommitSubject string  `json:"commit_subject"`
+	CommitAuthor  string  `json:"commit_author"`
 	Branch        string  `json:"branch"`
 	Status        string  `json:"status"`
 	StartedAt     string  `json:"started_at"`
@@ -79,6 +80,7 @@ type buildDeploymentRow struct {
 	Seq           int32
 	CommitSHA     string
 	CommitSubject string
+	CommitAuthor  string
 	Branch        string
 	Status        string
 	StartedAt     pgtype.Timestamptz
@@ -94,7 +96,7 @@ func scanBuildDeployment(scanner interface{ Scan(...any) error }) (buildDeployme
 	var row buildDeploymentRow
 	err := scanner.Scan(
 		&row.ID, &row.WorkspaceID, &row.RepositoryID, &row.Version, &row.YearOffset, &row.Month, &row.Seq,
-		&row.CommitSHA, &row.CommitSubject, &row.Branch, &row.Status, &row.StartedAt, &row.FinishedAt, &row.DeployedAt,
+		&row.CommitSHA, &row.CommitSubject, &row.CommitAuthor, &row.Branch, &row.Status, &row.StartedAt, &row.FinishedAt, &row.DeployedAt,
 		&row.Image, &row.Environment, &row.TriggeredBy, &row.CreatedAt,
 	)
 	return row, err
@@ -111,6 +113,7 @@ func buildDeploymentToResponse(row buildDeploymentRow) BuildDeploymentResponse {
 		Seq:           int(row.Seq),
 		CommitSHA:     row.CommitSHA,
 		CommitSubject: row.CommitSubject,
+		CommitAuthor:  row.CommitAuthor,
 		Branch:        row.Branch,
 		Status:        row.Status,
 		StartedAt:     timestampToString(row.StartedAt),
@@ -282,6 +285,7 @@ type createBuildDeploymentRequest struct {
 	RepositoryID  *string `json:"repository_id"`
 	CommitSHA     string  `json:"commit_sha"`
 	CommitSubject string  `json:"commit_subject"`
+	CommitAuthor  string  `json:"commit_author"`
 	Branch        string  `json:"branch"`
 	Image         string  `json:"image"`
 	Environment   string  `json:"environment"`
@@ -365,13 +369,13 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 )
 INSERT INTO build_deployments
     (workspace_id, repository_id, version, year_offset, month, seq,
-     commit_sha, commit_subject, branch, status, image, environment, triggered_by,
+     commit_sha, commit_subject, commit_author, branch, status, image, environment, triggered_by,
      started_at, created_at, updated_at)
-SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, 'building', $10, $11, $12, now(), now(), now()
+SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'building', $11, $12, $13, now(), now(), now()
 FROM live
 RETURNING `+buildDeploymentColumns,
 			wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
-			req.CommitSHA, req.CommitSubject, req.Branch, req.Image, req.Environment, req.TriggeredBy))
+			req.CommitSHA, req.CommitSubject, req.CommitAuthor, req.Branch, req.Image, req.Environment, req.TriggeredBy))
 		if err == nil {
 			break
 		}

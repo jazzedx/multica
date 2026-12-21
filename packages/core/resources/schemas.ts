@@ -130,6 +130,35 @@ const list = <S extends z.ZodType>(item: S) =>
 const attribution = z
   .enum(["agent", "unknown_agent", "unattributed", "unknown"])
   .catch("unknown");
+/**
+ * How a commit was produced (VTX-160). `""` and an unknown value both mean
+ * the backend could not classify it, so the value stays `undefined` rather
+ * than falling back to a guess. Upstream commits carry `upstream: true` and
+ * no origin.
+ */
+export const commitOrigins = ["multica", "multica_inferred", "ai_outside", "other", ""] as const;
+export type CommitOrigin = (typeof commitOrigins)[number];
+const commitOrigin = z.enum(commitOrigins).optional().catch(undefined);
+/**
+ * Origin totals over a window (top level), a day (`buckets[]`) or a git
+ * author (`authors[]`): non-merge, non-upstream commits only. Every counter
+ * defaults to 0 and a malformed object reads as "not reported", so an older
+ * backend never breaks the board.
+ */
+export const originTotalsSchema = z.object({
+  scope: count.default(0),
+  multica: count.default(0),
+  multica_inferred: count.default(0),
+  ai_outside: count.default(0),
+  other: count.default(0),
+});
+export type OriginTotals = z.infer<typeof originTotalsSchema>;
+// A missing or malformed object reads as "not reported" (null), never as a
+// zero total an older backend never sent.
+const originTotals = originTotalsSchema
+  .nullish()
+  .transform((value) => value ?? null)
+  .catch(null);
 const summary = z.object({
   commits: count,
   merges: count,
@@ -148,6 +177,11 @@ const commit = z.object({
   deletions: metric,
   attribution,
   agent_name: optionalText,
+  parents: z
+    .array(z.string())
+    .nullish()
+    .transform((rows) => rows ?? []),
+  origin: commitOrigin,
 });
 const merge = z.object({
   number: count,
@@ -161,6 +195,7 @@ const merge = z.object({
   agent_name: optionalText,
   additions: metric,
   deletions: metric,
+  origin: commitOrigin,
 });
 const contributor = z.object({
   name: z.string(),
@@ -176,11 +211,14 @@ const contributor = z.object({
 });
 export const activitySchema = z.object({
   summary,
+  origin: originTotals,
   contributors: z.array(contributor).default([]),
-  authors: z.array(contributor.extend({ kind: z.literal("author") })).optional(),
+  authors: z
+    .array(contributor.extend({ kind: z.literal("author"), origin: originTotals }))
+    .optional(),
   commits: list(commit),
   merges: list(merge),
-  buckets: z.array(summary.extend({ date: z.string() })).default([]),
+  buckets: z.array(summary.extend({ date: z.string(), origin: originTotals })).default([]),
   page: count,
   per_page: count,
   has_more: z.boolean(),
@@ -208,6 +246,7 @@ export const buildDeploymentSchema = z.object({
   seq: count.default(0),
   commit_sha: optionalText,
   commit_subject: optionalText,
+  commit_author: optionalText,
   branch: optionalText,
   status: z.enum(["building", "succeeded", "failed"]).catch("failed"),
   started_at: z.string(),

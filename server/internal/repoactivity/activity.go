@@ -47,8 +47,13 @@ type Commit struct {
 	Additions   *int      `json:"additions"`
 	Deletions   *int      `json:"deletions"`
 	Attribution string    `json:"attribution"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	AgentID     string    `json:"agent_id,omitempty"`
+	// AICoAuthored reports an AI co-author trailer in the message. It is a
+	// fact of the commit, so it survives the raw-row archive; the origin the
+	// board derives from it does not.
+	AICoAuthored bool   `json:"ai_co_authored,omitempty"`
+	AgentName    string `json:"agent_name,omitempty"`
+	AgentID      string `json:"agent_id,omitempty"`
+	Origin       string `json:"origin"`
 }
 
 func (c Commit) statsKnown() bool { return c.Additions != nil && c.Deletions != nil }
@@ -71,6 +76,7 @@ type Merge struct {
 	Deletions   *int      `json:"deletions"`
 	Branch      string    `json:"branch,omitempty"`
 	Head        string    `json:"-"`
+	Origin      string    `json:"origin"`
 }
 type File struct {
 	ID         string `json:"id"`

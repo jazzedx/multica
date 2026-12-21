@@ -1,9 +1,10 @@
 // @vitest-environment node
 
-import type { Repository, RepositoryActivity } from "@multica/core/resources";
+import type { OriginTotals, Repository, RepositoryActivity } from "@multica/core/resources";
 import type { PipelineDayBucket } from "./pipeline-board-model";
 
 type Summary = RepositoryActivity["summary"];
+type Author = NonNullable<RepositoryActivity["authors"]>[number];
 
 function sumMetric(values: (number | null | undefined)[]): number | null {
   let sum = 0;
@@ -12,6 +13,25 @@ function sumMetric(values: (number | null | undefined)[]): number | null {
     sum += value;
   }
   return sum;
+}
+
+/**
+ * Sums origin totals across repositories. If any input is "not reported"
+ * (an older backend), the result is too: a partial sum presented as the
+ * whole window would understate the share.
+ */
+export function sumOriginTotals(values: (OriginTotals | null | undefined)[]): OriginTotals | null {
+  let total: OriginTotals | null = null;
+  for (const value of values) {
+    if (!value) return null;
+    total ??= { scope: 0, multica: 0, multica_inferred: 0, ai_outside: 0, other: 0 };
+    total.scope += value.scope;
+    total.multica += value.multica;
+    total.multica_inferred += value.multica_inferred;
+    total.ai_outside += value.ai_outside;
+    total.other += value.other;
+  }
+  return total;
 }
 
 export function aggregateActivitySummary(
@@ -38,50 +58,52 @@ export function aggregateActivitySummary(
 }
 
 export function aggregateDayBuckets(datasets: RepositoryActivity[]): PipelineDayBucket[] {
-  const byDate = new Map<string, PipelineDayBucket>();
+  const byDate = new Map<string, { bucket: PipelineDayBucket; origins: (OriginTotals | null | undefined)[] }>();
   for (const data of datasets) {
     for (const bucket of data.buckets) {
       const prev = byDate.get(bucket.date);
       if (!prev) {
-        byDate.set(bucket.date, { date: bucket.date, commits: bucket.commits, merges: bucket.merges });
+        byDate.set(bucket.date, {
+          bucket: { date: bucket.date, commits: bucket.commits, merges: bucket.merges, origin: null },
+          origins: [bucket.origin],
+        });
       } else {
-        prev.commits += bucket.commits;
-        prev.merges += bucket.merges;
+        prev.bucket.commits += bucket.commits;
+        prev.bucket.merges += bucket.merges;
+        prev.origins.push(bucket.origin);
       }
     }
   }
-  return [...byDate.values()].sort((a, b) => a.date.localeCompare(b.date));
+  return [...byDate.values()]
+    .map(({ bucket, origins }) => ({ ...bucket, origin: sumOriginTotals(origins) }))
+    .sort((a, b) => a.date.localeCompare(b.date));
 }
 
-export function aggregateContributors(
-  datasets: RepositoryActivity[],
-): RepositoryActivity["contributors"] {
-  const byKey = new Map<string, RepositoryActivity["contributors"][number]>();
+/** Per git author name, merged across repositories; a missing list stays missing. */
+export function aggregateAuthors(datasets: RepositoryActivity[]): Author[] {
+  if (!datasets.some((data) => data.authors)) return [];
+  const byName = new Map<string, Author>();
   for (const data of datasets) {
-    for (const c of data.contributors) {
-      const key = `${c.kind}:${c.agent_id ?? c.name}`;
-      const prev = byKey.get(key);
+    for (const author of data.authors ?? []) {
+      const prev = byName.get(author.name);
       if (!prev) {
-        byKey.set(key, { ...c });
+        byName.set(author.name, { ...author, origin: author.origin });
         continue;
       }
-      prev.commits += c.commits;
-      prev.merges += c.merges;
-      const metrics = [
-        "additions",
-        "deletions",
-        "merge_additions",
-        "merge_deletions",
-      ] as const;
+      prev.commits += author.commits;
+      prev.upstream_commits = sumMetric([prev.upstream_commits, author.upstream_commits]) ?? undefined;
+      prev.merges += author.merges;
+      const metrics = ["additions", "deletions", "merge_additions", "merge_deletions"] as const;
       for (const metric of metrics) {
         const a = prev[metric];
-        const b = c[metric];
+        const b = author[metric];
         prev[metric] = a == null || b == null ? null : a + b;
       }
+      prev.origin = sumOriginTotals([prev.origin, author.origin]);
     }
   }
-  return [...byKey.values()].sort(
-    (a, b) => b.commits + b.merges - (a.commits + a.merges) || a.name.localeCompare(b.name),
+  return [...byName.values()].sort(
+    (a, b) => b.commits - a.commits || a.name.localeCompare(b.name),
   );
 }
 
