@@ -113,3 +113,11 @@ pnpm --filter @multica/custom-omac exec vitest run server/pipeline
 pnpm --filter @multica/custom-omac typecheck
 pnpm --filter @multica/custom-omac lint
 ```
+
+## 验收记录
+
+- 验收 Issue：MULT-220
+- Issue 标识：`01a2972b-9967-7d7a-aeca-f66fff6c75f8`
+- 创建时间：`2026-12-21T05:55:46Z`
+
+本记录用于验收 MULT-219 流水线自动驱动，仅追加文档，不修改任何运行代码、配置或 `.env`。
