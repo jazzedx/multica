@@ -131,6 +131,32 @@ export type {
   InboxSignoff,
   InboxSnapshot,
 } from "./model";
+export {
+  ARTIFACT_ENDPOINT,
+  artifactKindForPath,
+  buildArtifactUrl,
+  isPreviewableArtifactPath,
+  parseArtifactEnvelope,
+  type ArtifactAvailable,
+  type ArtifactEnvelope,
+  type ArtifactKind,
+  type ArtifactUnavailable,
+} from "./artifact-model";
+export {
+  evidenceCommands,
+  evidenceFiles,
+  evidenceFindings,
+  evidenceReproCommand,
+  gateConditionState,
+  inboxArtifacts,
+  inboxChangedFiles,
+  type GateConditionState,
+  type InboxArtifactRef,
+  type InboxChangedFileRef,
+  type InboxEvidenceCommand,
+  type InboxEvidenceFinding,
+  type InboxItemData,
+} from "./inbox-model";
 export { WorkflowView } from "./workflow-view";
 export { SettingsView } from "./settings-view";
 export {

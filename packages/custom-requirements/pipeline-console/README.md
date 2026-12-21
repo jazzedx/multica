@@ -7,7 +7,7 @@
 | 页面 | 数据来源 | 写回通道 |
 | --- | --- | --- |
 | 01 运行总览 / 02 运行详情 | `pipeline/state` 分支的 `runs/index.json` 与各 `runs/<run-id>/state.json`（旧 `pipeline/state.json` 兼容只读） | 无 |
-| 03 待我确认 | 状态分支 + Multica Issue 事实 | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`） |
+| 03 待我确认 | 状态分支 + Multica Issue 事实；产物正文按需读取 `GET /pipeline-console/artifact` | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`） |
 | 04 追溯链 | 状态分支证据链复算（多运行时按当前选中 run-id 过滤） | 无 |
 | 05 工作流定义 | 状态分支 `pipeline/workflow.yaml` | 校验后写回状态分支 `pipeline/workflow.yaml`（`POST /pipeline-console/workflow`） |
 | 06 证据库 | 状态分支 `evidence/<run>/<node>/<seq>.json` | 无 |
@@ -53,11 +53,19 @@ pipeline/workflow.yaml                   # 全局工作流定义，保持不变
 - 写入使用临时文件 + rename 原子落盘；控制循环 CLI 下次执行 `loadCliConfig` 即按同一 schema 读取（可用 `pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts doctor` 验证）。
 - 危险操作（暂停流水线、清空状态分支等）不在本页开放，仅保留说明入口。
 
+## 待我确认：主从布局与产物预览
+
+- 左侧列表按「人工签认 / 升级决策」分组，右侧详情固定三块：**任务上下文**（Issue 链接、状态、处理人、流转/工位、验收标准未同步提示）、**产物与证据**（实现证据变更文件对应的产物预览卡 + 节点证据卡）、**门禁校验与签认**（或升级原因、历史尝试与处理方式）。
+- 产物正文不进入快照：点击「展开正文」时按需请求 `GET /pipeline-console/artifact?mode=&run=&node=&path=`，服务端用实现证据记录里的 `commit` 执行 `git show <commit>:<path>`；只允许预览该节点实现证据 `changed_files` 中声明且扩展名在白名单内（Markdown / 文本）的文件，演示数据模式返回不可用。
+- 门禁自检结果只读展示：通过的检查项需签认人逐项勾选「已核对」（默认未勾选），全部核对且没有未通过项时才可「通过并签认」；规则禁用 / CI 跳过项显示「规则跳过，无需核对」且无需勾选；存在未通过项时仅可「退回修改」，按钮旁提示原因。
+- 证据卡展示作者、提交、变更文件、自测命令（`exit_code`、`stdout_hash`、`tail`、复制复现命令）、评审发现项与哈希链状态。
+
 ## 环境变量
 
 | 变量 | 说明 |
 | --- | --- |
 | `PIPELINE_CONSOLE_REPO_PATH` / `MULTICA_PIPELINE_CONSOLE_REPO` | 控制台读取的本地仓库路径；默认从当前工作目录向上查找 `.git` |
+| `PIPELINE_CONSOLE_PRODUCT_REPO_PATH` | 读取产物正文的产物仓库路径（需包含实现证据提交）；未配置时回退到 `PIPELINE_CONSOLE_REPO_PATH` |
 | `PIPELINE_CONSOLE_STATE_BRANCH` | 状态分支，默认 `pipeline/state` |
 | `PIPELINE_CONSOLE_SKIP_AUTH=1` | 本地调试跳过会话校验（同时放开写权限） |
 | `PIPELINE_CONSOLE_READONLY=1` | 配合 `SKIP_AUTH=1`，强制配置页与服务端写接口只读 |

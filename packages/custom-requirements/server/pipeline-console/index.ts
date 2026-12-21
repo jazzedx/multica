@@ -1,4 +1,14 @@
 export {
+  ARTIFACT_MAX_CHARS,
+  PRODUCT_REPO_ENV,
+  findImplementationEvidenceCommit,
+  loadArtifactEnvelope,
+  readArtifactAtCommit,
+  resolveProductRepoPath,
+  type ImplementationEvidenceLookup,
+  type LoadArtifactOptions,
+} from "./artifact";
+export {
   createGitSource,
   DEFAULT_STATE_BRANCH,
   findRepoRoot,

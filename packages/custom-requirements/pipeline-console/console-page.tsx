@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
+import { issueRouteRef, paths, useWorkspaceSlug } from "@multica/core/paths";
 import { AlertTriangle, LoaderCircle, RefreshCw } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
@@ -187,6 +188,7 @@ export function PipelineConsolePage({
   initialIssue = null,
   initialDemo,
 }: PipelineConsolePageProps) {
+  const workspaceSlug = useWorkspaceSlug();
   const [demoMode, setDemoMode] = useState(() => readInitialDemo(initialDemo));
   const [location, setLocation] = useState<ConsoleLocation>(() => {
     const hash = typeof window !== "undefined" ? window.location.hash : "";
@@ -324,7 +326,18 @@ export function PipelineConsolePage({
       />
     );
   } else if (location.view === "inbox") {
-    content = <InboxView snapshot={snapshot} onRefresh={() => void query.refetch()} />;
+    content = (
+      <InboxView
+        snapshot={snapshot}
+        onRefresh={() => void query.refetch()}
+        onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "evidence" })}
+        issueHref={
+          workspaceSlug
+            ? (issue) => paths.workspace(workspaceSlug).issueDetail(issueRouteRef(issue))
+            : undefined
+        }
+      />
+    );
   } else if (location.view === "trace") {
     content = (
       <TraceView

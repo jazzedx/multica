@@ -1,20 +1,49 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { api } from "@multica/core/api";
+import { Markdown } from "@multica/ui/markdown";
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
+  CircleSlash,
   Clock,
+  Copy,
+  ExternalLink,
   Inbox,
   ShieldCheck,
+  XCircle,
 } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import {
+  artifactKindForPath,
+  buildArtifactUrl,
+  isPreviewableArtifactPath,
+  parseArtifactEnvelope,
+  type ArtifactEnvelope,
+} from "./artifact-model";
 import { CONSOLE_COPY } from "./copy";
 import {
+  evidenceCommands,
+  evidenceFiles,
+  evidenceFindings,
+  evidenceReproCommand,
+  gateConditionState,
+  inboxArtifacts,
+  inboxChangedFiles,
+  type InboxArtifactRef,
+} from "./inbox-model";
+import {
+  EVIDENCE_TYPE_LABEL,
+  evidenceForNode,
   formatClock,
   formatDuration,
   formatRelative,
+  shortHash,
   type ConsoleSnapshot,
   type DecisionRecord,
+  type EvidenceDetail,
+  type InboxCondition,
   type InboxEscalation,
   type InboxSignoff,
 } from "./model";
@@ -30,6 +59,22 @@ import type { DecisionChoice, DecisionRequest } from "./decision-model";
 
 type InboxFilter = "all" | "signoff" | "escalation";
 
+type InboxEntry =
+  | { kind: "signoff"; key: string; data: InboxSignoff }
+  | { kind: "escalation"; key: string; data: InboxEscalation };
+
+export interface InboxIssueLink {
+  id: string;
+  identifier: string;
+}
+
+export interface InboxViewProps {
+  snapshot: ConsoleSnapshot;
+  onRefresh: () => void;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
+}
+
 const DECISION_ENDPOINT = "/pipeline-console/decision";
 
 function stationName(snapshot: ConsoleSnapshot, statusKey: string | null): string {
@@ -41,6 +86,19 @@ function waitSeconds(since: string): number | null {
   const started = Date.parse(since);
   if (!Number.isFinite(started)) return null;
   return Math.max(0, Math.round((Date.now() - started) / 1000));
+}
+
+function runIdForItem(snapshot: ConsoleSnapshot, item: InboxSignoff | InboxEscalation): string {
+  return item.run_id || snapshot.runs[0]?.id || "";
+}
+
+function runForItem(snapshot: ConsoleSnapshot, item: InboxSignoff | InboxEscalation) {
+  const runId = runIdForItem(snapshot, item);
+  return snapshot.runs.find((run) => run.id === runId) ?? snapshot.runs[0] ?? null;
+}
+
+function conditionKey(condition: InboxCondition, index: number): string {
+  return `${condition.id}:${index}`;
 }
 
 async function postDecision(payload: DecisionRequest): Promise<void> {
@@ -117,30 +175,679 @@ function ConfirmPanel({
   );
 }
 
-function SignoffCard({
-  item,
+function Section({
+  title,
+  right,
+  hint,
+  children,
+}: {
+  title: string;
+  right?: ReactNode;
+  hint?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <section className="px-4 py-3.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h4 className="text-[12px] font-bold text-[#0f172a]">{title}</h4>
+        {right ? <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-[#64748b]">{right}</div> : null}
+      </div>
+      {hint ? <div className="mt-1.5 text-[10.5px] leading-4 text-[#64748b]">{hint}</div> : null}
+      <div className="mt-2.5">{children}</div>
+    </section>
+  );
+}
+
+function SummaryChip({ tone, children }: { tone: "green" | "gray" | "red"; children: ReactNode }) {
+  const toneClass =
+    tone === "green"
+      ? "bg-[#ecfdf3] text-[#067647]"
+      : tone === "red"
+        ? "bg-[#fef3f2] text-[#b42318]"
+        : "bg-[#f1f5f9] text-[#475569]";
+  return <span className={cn("rounded-md px-1.5 py-0.5 text-[10px] font-semibold", toneClass)}>{children}</span>;
+}
+
+function KV({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <span className="inline-flex min-w-0 items-baseline gap-1.5">
+      <span className="shrink-0 text-[#94a3b8]">{label}</span>
+      <span className={cn("min-w-0 break-words text-[#334155]", mono ? "font-mono text-[10.5px]" : "")}>{value}</span>
+    </span>
+  );
+}
+
+function DetailHeader({
+  entry,
   snapshot,
+  onOpenRun,
+}: {
+  entry: InboxEntry;
+  snapshot: ConsoleSnapshot;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+}) {
+  const item = entry.data;
+  const runId = runIdForItem(snapshot, item);
+  const isSignoff = entry.kind === "signoff";
+  const title = isSignoff
+    ? `${item.node_identifier} ${item.node_title}`
+    : `${item.node_identifier}「${item.node_title}」${(entry.data as InboxEscalation).attempts.length} 次尝试未通过，需要人工决策`;
+  const flowLine =
+    entry.kind === "signoff"
+      ? `门禁 ${item.gate_name} 等待人工签认；当前状态 ${entry.data.status_key}${
+          entry.data.next_status_key
+            ? ` → ${entry.data.next_status_key}（${stationName(snapshot, entry.data.next_status_key)}）`
+            : ""
+        }${
+          entry.data.back_status_key
+            ? `；退回 → ${entry.data.back_status_key}（${stationName(snapshot, entry.data.back_status_key)}）`
+            : ""
+        }。`
+      : CONSOLE_COPY.inboxEscalationFlow(
+          item.station_key,
+          stationName(snapshot, item.station_key),
+          entry.data.attempts.length,
+          entry.data.max_retries,
+        );
+  return (
+    <div className="px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-1.5">
+          <TonePill tone={isSignoff ? "amber" : "red"}>
+            {isSignoff ? CONSOLE_COPY.inboxSignoffBadge : CONSOLE_COPY.inboxEscalationBadge}
+          </TonePill>
+          <span
+            className={cn(
+              "rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold",
+              isSignoff
+                ? "border-[#fedf89] bg-[#fffaeb] text-[#b54708]"
+                : "border-[#fecdca] bg-[#fef3f2] text-[#b42318]",
+            )}
+          >
+            {item.gate_name}
+          </span>
+          <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
+          {runId ? <MonoTag>{runId}</MonoTag> : null}
+          <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
+            <Clock className="size-3" aria-hidden="true" />
+            {CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(item.waiting_since)))}
+          </span>
+        </div>
+        {onOpenRun && runId ? (
+          <button
+            type="button"
+            onClick={() => onOpenRun(runId, item.node_id)}
+            className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            {CONSOLE_COPY.inboxOpenRun}
+            <ExternalLink className="size-3" aria-hidden="true" />
+          </button>
+        ) : null}
+      </div>
+      <h2 className="mt-2 text-[15px] font-bold text-[#0f172a]">{title}</h2>
+      <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">{flowLine}</p>
+    </div>
+  );
+}
+
+function TaskContext({
+  entry,
+  snapshot,
+  issueHref,
+}: {
+  entry: InboxEntry;
+  snapshot: ConsoleSnapshot;
+  issueHref?: (issue: InboxIssueLink) => string | null;
+}) {
+  const item = entry.data;
+  const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
+  const run = runForItem(snapshot, item);
+  const issueTitle = node?.title || run?.root_issue.title || item.node_title || item.issue_identifier;
+  const rawStatus = node?.issue_status || run?.root_issue.status || "";
+  const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
+  const assignee = node?.assignee || run?.root_issue.assignee || CONSOLE_COPY.uncertainty;
+  const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
+  const acceptance = node?.acs ?? [];
+  const flowLabel =
+    entry.kind === "signoff"
+      ? `${entry.data.status_key} → ${entry.data.next_status_key ?? "—"}${
+          entry.data.next_status_key ? `（${stationName(snapshot, entry.data.next_status_key)}）` : ""
+        }${
+          entry.data.back_status_key
+            ? ` · ${CONSOLE_COPY.inboxReject} → ${entry.data.back_status_key}（${stationName(snapshot, entry.data.back_status_key)}）`
+            : ""
+        }`
+      : `${item.station_key}（${stationName(snapshot, item.station_key)}）`;
+  return (
+    <Section title={CONSOLE_COPY.inboxTaskTitle} right={<span>{CONSOLE_COPY.inboxTaskSource}</span>}>
+      <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5">
+        <div className="text-[12.5px] font-bold text-[#0f172a]">
+          {href ? (
+            <a
+              href={href}
+              className="inline-flex items-center gap-1 text-[#3730a3] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+            >
+              <span>{`${item.issue_identifier} ${issueTitle}`}</span>
+              <ExternalLink className="size-3.5" aria-hidden="true" />
+            </a>
+          ) : (
+            <span>{`${item.issue_identifier} ${issueTitle}`}</span>
+          )}
+        </div>
+        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
+          <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
+          <KV label={CONSOLE_COPY.inboxTaskAssignee} value={assignee} />
+          <KV
+            label={entry.kind === "signoff" ? CONSOLE_COPY.inboxTaskFlow : CONSOLE_COPY.inboxTaskStation}
+            value={flowLabel}
+            mono
+          />
+          <span className="inline-flex min-w-0 items-center gap-1.5">
+            <span className="shrink-0 text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptance}</span>
+            {acceptance.length > 0 ? (
+              <span className="min-w-0 break-words text-[#334155]" title={acceptance.join("\n")}>
+                {acceptance.join("；")}
+              </span>
+            ) : (
+              <span
+                title={CONSOLE_COPY.inboxTaskAcceptanceGapTitle}
+                className="rounded-md border border-dashed border-[#e2e8f0] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#92400e]"
+              >
+                {CONSOLE_COPY.inboxTaskAcceptanceGap}
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+type ArtifactLoadState =
+  | { status: "idle" }
+  | { status: "loading" }
+  | { status: "loaded"; envelope: ArtifactEnvelope }
+  | { status: "error"; message: string };
+
+function ArtifactCard({
+  entry,
+  artifact,
+  runId,
+  demo,
+}: {
+  entry: InboxEntry;
+  artifact: InboxArtifactRef;
+  runId: string;
+  demo: boolean;
+}) {
+  const item = entry.data;
+  const [open, setOpen] = useState(false);
+  const [state, setState] = useState<ArtifactLoadState>({ status: "idle" });
+  const kind = artifactKindForPath(artifact.path) ?? "text";
+  const kindLabel = kind === "markdown" ? CONSOLE_COPY.inboxArtifactMarkdown : CONSOLE_COPY.inboxArtifactText;
+
+  const load = async () => {
+    if (!runId) {
+      setState({
+        status: "loaded",
+        envelope: { available: false, code: "missing_run", message: CONSOLE_COPY.inboxArtifactMissingRun },
+      });
+      return;
+    }
+    setState({ status: "loading" });
+    try {
+      const raw = await api.request(
+        buildArtifactUrl({ run: runId, node: item.node_id, path: artifact.path, demo }),
+      );
+      const parsed = parseArtifactEnvelope(raw);
+      if (!parsed) throw new Error(CONSOLE_COPY.inboxArtifactInvalid);
+      setState({ status: "loaded", envelope: parsed });
+    } catch (caught) {
+      setState({
+        status: "error",
+        message: caught instanceof Error ? caught.message : CONSOLE_COPY.inboxArtifactInvalid,
+      });
+    }
+  };
+
+  const toggle = () => {
+    if (open) {
+      setOpen(false);
+      return;
+    }
+    setOpen(true);
+    if (state.status === "idle" || state.status === "error") void load();
+  };
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
+      <div className="flex flex-wrap items-start gap-2 border-b border-dashed border-[#e6ebf2] bg-[#fbfcfe] px-2.5 py-2">
+        <span
+          className={cn(
+            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+            kind === "markdown" ? "bg-[#eef2ff] text-[#3730a3]" : "bg-[#f1f5f9] text-[#475569]",
+          )}
+        >
+          {kindLabel}
+        </span>
+        <div className="min-w-0 flex-1">
+          <div className="break-all text-[12px] font-bold text-[#0f172a]">{artifact.path}</div>
+          <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#94a3b8]">
+            {artifact.commit ? (
+              <span>{CONSOLE_COPY.inboxArtifactCommit(shortHash(artifact.commit, 8))}</span>
+            ) : null}
+            <span>{artifact.note}</span>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={open}
+          className="inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          {open ? CONSOLE_COPY.inboxArtifactCollapse : CONSOLE_COPY.inboxArtifactExpand}
+          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
+        </button>
+      </div>
+      {open ? (
+        <div className="px-2.5 py-2.5">
+          {state.status === "idle" || state.status === "loading" ? (
+            <div role="status" className="text-[11.5px] text-[#64748b]">
+              {CONSOLE_COPY.inboxArtifactLoading}
+            </div>
+          ) : state.status === "error" ? (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="break-words">{state.message}</span>
+            </div>
+          ) : !state.envelope.available ? (
+            <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11.5px] leading-5 text-[#64748b]">
+              <div className="break-words">
+                {state.envelope.message || CONSOLE_COPY.inboxArtifactInvalid}
+              </div>
+              <div className="mt-0.5 font-mono text-[10px] text-[#94a3b8]">{state.envelope.code}</div>
+            </div>
+          ) : (
+            <>
+              {state.envelope.truncated ? (
+                <div className="mb-1.5 text-[10.5px] text-[#b54708]">
+                  {CONSOLE_COPY.inboxArtifactTruncated(state.envelope.content.length)}
+                </div>
+              ) : null}
+              {state.envelope.content.trim().length === 0 ? (
+                <div className="text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxArtifactEmpty}</div>
+              ) : state.envelope.kind === "markdown" ? (
+                <div className="max-h-[340px] overflow-auto rounded-lg border border-[#eef2f7] bg-white px-3 py-2 text-[12px] leading-5 text-[#334155]">
+                  <Markdown mode="minimal">{state.envelope.content}</Markdown>
+                </div>
+              ) : (
+                <pre className="max-h-[340px] overflow-auto rounded-lg border border-[#eef2f7] bg-[#0f172a] p-2.5 font-mono text-[10.5px] leading-4 whitespace-pre-wrap text-[#cbd5e1]">
+                  {state.envelope.content}
+                </pre>
+              )}
+            </>
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function severityTone(severity: string): "red" | "amber" | "gray" {
+  const lower = severity.toLowerCase();
+  if (lower === "blocking" || lower === "major" || lower === "high") return "red";
+  if (lower === "minor" || lower === "medium") return "amber";
+  return "gray";
+}
+
+function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
+  const [open, setOpen] = useState(true);
+  const [copied, setCopied] = useState(false);
+  const commands = useMemo(() => evidenceCommands(evidence), [evidence]);
+  const findings = useMemo(() => evidenceFindings(evidence), [evidence]);
+  const files = useMemo(() => evidenceFiles(evidence), [evidence]);
+  const typeLabel = evidence.type_label || EVIDENCE_TYPE_LABEL[evidence.type];
+  const meta = evidence.summary || typeLabel;
+  const chainOk = evidence.chain_ok;
+
+  const copy = async () => {
+    const text = evidenceReproCommand(commands);
+    if (!text || typeof navigator === "undefined" || !navigator.clipboard) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
+    } catch {
+      // Clipboard access can be denied by the browser; leave the label unchanged.
+    }
+  };
+
+  return (
+    <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+      >
+        <span
+          className={cn(
+            "shrink-0 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+            evidence.type === "review"
+              ? "bg-[#fef3c7] text-[#92400e]"
+              : evidence.type === "implementation"
+                ? "bg-[#ede9fe] text-[#5b21b6]"
+                : "bg-[#eef2ff] text-[#3730a3]",
+          )}
+        >
+          {typeLabel}
+        </span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-[#64748b]">{meta}</span>
+        <TonePill tone={chainOk ? "green" : "red"} className="shrink-0 px-1.5 text-[10px]">
+          {chainOk ? CONSOLE_COPY.inboxEvidenceChainOk : CONSOLE_COPY.inboxEvidenceChainBad}
+        </TonePill>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-[#64748b]">
+          {open ? CONSOLE_COPY.inboxEvidenceCollapse : CONSOLE_COPY.inboxEvidenceExpand}
+          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
+        </span>
+      </button>
+      {open ? (
+        <div className="space-y-2 border-t border-[#eef2f7] px-2.5 py-2.5">
+          {evidence.facts.length > 0 ? (
+            <div className="grid gap-1.5 sm:grid-cols-2">
+              {evidence.facts.map((fact, index) => (
+                <div
+                  key={`${fact.label}-${index}`}
+                  className="min-w-0 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1"
+                >
+                  <div className="text-[10px] text-[#94a3b8]">{fact.label}</div>
+                  <div className="mt-0.5 break-all font-mono text-[10.5px] text-[#334155]">{fact.value}</div>
+                </div>
+              ))}
+            </div>
+          ) : null}
+
+          {files.length > 0 ? (
+            <div>
+              <div className="text-[10.5px] font-bold text-[#475569]">
+                {CONSOLE_COPY.inboxEvidenceFiles(files.length)}
+              </div>
+              <div className="mt-1 flex flex-wrap gap-1">
+                {files.map((file) => (
+                  <MonoTag key={file}>{file}</MonoTag>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {commands.length > 0 ? (
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10.5px] font-bold text-[#475569]">
+                  {CONSOLE_COPY.inboxEvidenceCommands(commands.length)}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => void copy()}
+                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                >
+                  <Copy className="size-3" aria-hidden="true" />
+                  {copied ? CONSOLE_COPY.inboxEvidenceCopied : CONSOLE_COPY.inboxEvidenceCopyCommands}
+                </button>
+              </div>
+              <div className="mt-1 space-y-1">
+                {commands.map((command, index) => (
+                  <div
+                    key={`${command.cmd}-${index}`}
+                    className={cn(
+                      "rounded-md border px-2 py-1.5",
+                      command.exit_code === 0 ? "border-[#eef2f7] bg-[#fbfcfe]" : "border-[#fecdca] bg-[#fff5f4]",
+                    )}
+                  >
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <code className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-[#0f172a]">
+                        {command.cmd}
+                      </code>
+                      <span
+                        className={cn(
+                          "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold",
+                          command.exit_code === 0 ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fef3f2] text-[#b42318]",
+                        )}
+                      >
+                        {CONSOLE_COPY.inboxEvidenceExit(command.exit_code)}
+                      </span>
+                      {command.stdout_hash ? (
+                        <span className="shrink-0 font-mono text-[10px] text-[#94a3b8]">
+                          {`stdout ${shortHash(command.stdout_hash, 12)}`}
+                        </span>
+                      ) : null}
+                    </div>
+                    {command.tail ? (
+                      <pre className="mt-1 max-h-[96px] overflow-auto font-mono text-[10px] leading-4 break-words whitespace-pre-wrap text-[#64748b]">
+                        {command.tail}
+                      </pre>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {findings.length > 0 ? (
+            <div>
+              <div className="text-[10.5px] font-bold text-[#475569]">
+                {CONSOLE_COPY.inboxEvidenceFindings(findings.length)}
+              </div>
+              <div className="mt-1 space-y-1">
+                {findings.map((finding, index) => (
+                  <div
+                    key={`${finding.message}-${index}`}
+                    className="flex flex-wrap items-start gap-1.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
+                  >
+                    <TonePill tone={severityTone(finding.severity)} dot={false} className="shrink-0 px-1.5 text-[10px]">
+                      {finding.severity}
+                    </TonePill>
+                    <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-[#334155]">
+                      {finding.message}
+                    </span>
+                    {finding.file ? (
+                      <code className="shrink-0 font-mono text-[10px] text-[#64748b]">
+                        {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
+                      </code>
+                    ) : null}
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[#eef2f7] pt-1.5 text-[10px] text-[#94a3b8]">
+            <code className="break-all font-mono">{evidence.path}</code>
+            {evidence.chain_error ? <span className="text-[#b42318]">{evidence.chain_error}</span> : null}
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: ConsoleSnapshot }) {
+  const item = entry.data;
+  const runId = runIdForItem(snapshot, item);
+  const demo = snapshot.source.mode === "demo";
+  const evidence = useMemo(
+    () =>
+      evidenceForNode(snapshot, item.node_id)
+        .slice()
+        .sort((a, b) => a.seq - b.seq || a.created_at.localeCompare(b.created_at)),
+    [snapshot, item.node_id],
+  );
+  const artifacts = useMemo(
+    () => inboxArtifacts(item, evidence).filter((artifact) => artifact.previewable),
+    [item, evidence],
+  );
+  const changedFiles = useMemo(() => inboxChangedFiles(item, evidence), [item, evidence]);
+  const otherFiles = changedFiles.filter((file) => !isPreviewableArtifactPath(file.path));
+  const isEmpty = artifacts.length === 0 && otherFiles.length === 0 && evidence.length === 0;
+
+  return (
+    <Section
+      title={CONSOLE_COPY.inboxArtifactsTitle}
+      right={
+        <>
+          <span>{CONSOLE_COPY.inboxArtifactsCount(artifacts.length, evidence.length)}</span>
+          <span aria-hidden="true">{"·"}</span>
+          <span>{CONSOLE_COPY.inboxArtifactsGroupedBy(item.issue_identifier)}</span>
+        </>
+      }
+    >
+      {isEmpty ? (
+        <div className="rounded-lg border border-dashed border-[#e2e8f0] bg-[#fbfcfe] px-3 py-3 text-center text-[11.5px] text-[#94a3b8]">
+          {CONSOLE_COPY.inboxArtifactsEmpty}
+        </div>
+      ) : (
+        <div className="space-y-2">
+          {artifacts.map((artifact) => (
+            <ArtifactCard key={artifact.path} entry={entry} artifact={artifact} runId={runId} demo={demo} />
+          ))}
+          {otherFiles.length > 0 ? (
+            <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11px] text-[#64748b]">
+              <span className="font-semibold text-[#475569]">{CONSOLE_COPY.inboxOtherChangedFiles}</span>
+              {otherFiles.map((file) => (
+                <MonoTag key={file.path}>{file.path}</MonoTag>
+              ))}
+            </div>
+          ) : null}
+          {evidence.map((record) => (
+            <EvidenceCard key={record.id} evidence={record} />
+          ))}
+        </div>
+      )}
+    </Section>
+  );
+}
+
+function GateCheckRow({
+  condition,
+  confirmed,
+  disabled,
+  onToggle,
+}: {
+  condition: InboxCondition;
+  confirmed: boolean;
+  disabled: boolean;
+  onToggle: (next: boolean) => void;
+}) {
+  const state = gateConditionState(condition);
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-start gap-2 rounded-lg border px-2.5 py-2",
+        state === "fail"
+          ? "border-[#fecdca] bg-[#fef3f2]"
+          : state === "skip"
+            ? "border-[#e2e8f0] bg-[#f8fafc]"
+            : "border-[#eef2f7] bg-[#fbfcfe]",
+      )}
+    >
+      <span
+        className={cn(
+          "mt-0.5 shrink-0",
+          state === "pass" ? "text-[#16a34a]" : state === "fail" ? "text-[#dc2626]" : "text-[#94a3b8]",
+        )}
+        aria-hidden="true"
+      >
+        {state === "pass" ? (
+          <CheckCircle2 className="size-3.5" />
+        ) : state === "fail" ? (
+          <XCircle className="size-3.5" />
+        ) : (
+          <CircleSlash className="size-3.5" />
+        )}
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11.5px] font-semibold text-[#334155]">{condition.label}</span>
+        <span className="mt-0.5 block break-words text-[10.5px] leading-4 text-[#64748b]">
+          {condition.detail || CONSOLE_COPY.uncertainty}
+        </span>
+      </span>
+      {state === "pass" ? (
+        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#475569]">
+          <input
+            type="checkbox"
+            checked={confirmed}
+            disabled={disabled}
+            onChange={(event) => onToggle(event.target.checked)}
+            aria-label={CONSOLE_COPY.inboxGatePassNoteAria(condition.label)}
+            className="size-3.5 accent-[#4f46e5]"
+          />
+          <span>{CONSOLE_COPY.inboxGatePassNote}</span>
+        </label>
+      ) : state === "fail" ? (
+        <span className="shrink-0 self-center text-[10.5px] font-semibold text-[#b42318]">
+          {CONSOLE_COPY.inboxGateFailNote}
+        </span>
+      ) : (
+        <span className="shrink-0 self-center text-[10.5px] text-[#64748b]">{CONSOLE_COPY.inboxGateSkipNote}</span>
+      )}
+    </div>
+  );
+}
+
+function SignoffDetail({
+  entry,
+  snapshot,
+  onOpenRun,
+  issueHref,
   onDone,
 }: {
-  item: InboxSignoff;
+  entry: { kind: "signoff"; key: string; data: InboxSignoff };
   snapshot: ConsoleSnapshot;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
   onDone: (message: string) => void;
 }) {
-  const runId = item.run_id || snapshot.runs[0]?.id || "";
-  const run = snapshot.runs.find((candidate) => candidate.id === runId) ?? snapshot.runs[0];
+  const item = entry.data;
+  const run = runForItem(snapshot, item);
+  const runId = runIdForItem(snapshot, item);
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [checked, setChecked] = useState<boolean[]>(() => item.conditions.map((condition) => condition.checked));
+  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
   const [pendingChoice, setPendingChoice] = useState<"approve" | "reject" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const allChecked = item.conditions.length === 0 || checked.every(Boolean);
-  const targetStatus = pendingChoice === "approve" ? item.next_status_key : item.back_status_key;
-  const targetName = autoAdvance ? stationName(snapshot, targetStatus) : null;
-  const canSubmit = actor.trim().length > 0 && !submitting && (pendingChoice === "reject" || allChecked);
+  const conditionStates = item.conditions.map((condition) => gateConditionState(condition));
+  const passCount = conditionStates.filter((state) => state === "pass").length;
+  const skipCount = conditionStates.filter((state) => state === "skip").length;
+  const failedCount = conditionStates.filter((state) => state === "fail").length;
+  const remaining = item.conditions.reduce((count, condition, index) => {
+    if (conditionStates[index] !== "pass") return count;
+    return confirmed[conditionKey(condition, index)] === true ? count : count + 1;
+  }, 0);
+  const hasActor = actor.trim().length > 0;
+  const targetName =
+    pendingChoice === "reject"
+      ? item.back_status_key
+        ? stationName(snapshot, item.back_status_key)
+        : null
+      : autoAdvance && item.next_status_key
+        ? stationName(snapshot, item.next_status_key)
+        : null;
+  const canApprove = hasActor && !submitting && failedCount === 0 && remaining === 0;
+  const canReject = hasActor && !submitting;
+  const canSubmit = hasActor && !submitting && (pendingChoice === "reject" || (failedCount === 0 && remaining === 0));
+  const hint = !hasActor
+    ? CONSOLE_COPY.inboxHintActor
+    : failedCount > 0
+      ? CONSOLE_COPY.inboxHintFailed(failedCount)
+      : remaining > 0
+        ? CONSOLE_COPY.inboxHintRemaining(remaining)
+        : "";
 
   const submit = async () => {
     if (!pendingChoice || !canSubmit) return;
@@ -161,17 +868,25 @@ function SignoffCard({
       actor: actor.trim(),
       comment,
       auto_advance: autoAdvance,
-      conditions: item.conditions.map((condition, index) => ({
-        label: condition.label,
-        checked: checked[index] ?? false,
-      })),
+      conditions: item.conditions.map((condition, index) => {
+        const state = conditionStates[index];
+        const checked =
+          state === "skip"
+            ? condition.checked
+            : state === "pass"
+              ? confirmed[conditionKey(condition, index)] === true
+              : false;
+        return { label: condition.label, checked };
+      }),
       evidence_path: item.evidence_path,
       gate_hash: item.gate_hash,
     };
     try {
       await postDecision(payload);
       setPendingChoice(null);
-      onDone(`${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${pendingChoice === "approve" ? "通过签认" : "退回修改"}`);
+      onDone(
+        `${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${pendingChoice === "approve" ? "通过签认" : "退回修改"}`,
+      );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "决策写回失败");
     } finally {
@@ -180,149 +895,145 @@ function SignoffCard({
   };
 
   return (
-    <Panel className="overflow-hidden" as="section">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#eef2f7] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <TonePill tone="amber">{CONSOLE_COPY.inboxSignoffBadge}</TonePill>
-          <span className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]">
-            {item.gate_name}
-          </span>
-          <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
-          <MonoTag>{runId}</MonoTag>
-        </div>
-        <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
-          <Clock className="size-3" aria-hidden="true" />
-          {CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(item.waiting_since)))}
-        </span>
-      </div>
-      <div className="space-y-3 px-4 py-3.5">
-        <div>
-          <h3 className="text-[14px] font-bold text-[#0f172a]">
-            {`${item.node_identifier} ${item.node_title}`}
-          </h3>
-          <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">
-            {`门禁 ${item.gate_name} 等待人工签认；当前状态 ${item.status_key}`}
-            {item.next_status_key ? ` → ${item.next_status_key}（${stationName(snapshot, item.next_status_key)}）` : ""}
-            {item.back_status_key ? `；退回 → ${item.back_status_key}（${stationName(snapshot, item.back_status_key)}）` : ""}
-            {"。"}
-          </p>
-        </div>
-
-        <div>
-          <div className="text-[11px] font-bold text-[#475569]">{CONSOLE_COPY.inboxConditionsTitle}</div>
-          <div className="mt-1.5 grid gap-1.5 sm:grid-cols-2">
-            {item.conditions.map((condition, index) => (
-              <label
-                key={`${condition.id}-${index}`}
-                className="flex cursor-pointer items-start gap-2 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-1.5"
-              >
-                <input
-                  type="checkbox"
-                  checked={checked[index] ?? false}
-                  disabled={submitting}
-                  onChange={(event) => {
-                    const next = [...checked];
-                    next[index] = event.target.checked;
-                    setChecked(next);
-                  }}
-                  className="mt-0.5 size-3.5 accent-[#4f46e5]"
-                />
-                <span className="min-w-0">
-                  <span className="block text-[11.5px] font-semibold text-[#334155]">{condition.label}</span>
-                  <span className="mt-0.5 block break-words text-[10.5px] leading-4 text-[#94a3b8]">{condition.detail || "—"}</span>
+    <>
+      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} />
+      <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
+        <TaskContext entry={entry} snapshot={snapshot} issueHref={issueHref} />
+        <EvidenceSection entry={entry} snapshot={snapshot} />
+        <Section
+          title={CONSOLE_COPY.inboxGateTitle}
+          right={
+            <>
+              {passCount > 0 ? (
+                <SummaryChip tone="green">{CONSOLE_COPY.inboxGatePassSummary(passCount)}</SummaryChip>
+              ) : null}
+              {skipCount > 0 ? (
+                <SummaryChip tone="gray">{CONSOLE_COPY.inboxGateSkipSummary(skipCount)}</SummaryChip>
+              ) : null}
+              {failedCount > 0 ? (
+                <SummaryChip tone="red">{CONSOLE_COPY.inboxGateFailSummary(failedCount)}</SummaryChip>
+              ) : null}
+            </>
+          }
+          hint={
+            <>
+              {CONSOLE_COPY.inboxGateHint}
+              {item.evidence_path ? (
+                <span className="mt-1 block break-all font-mono text-[10px] text-[#64748b]">
+                  {CONSOLE_COPY.inboxGatePath(item.evidence_path)}
                 </span>
-              </label>
-            ))}
+              ) : null}
+            </>
+          }
+        >
+          <div className="space-y-1.5">
+            {item.conditions.map((condition, index) => {
+              const key = conditionKey(condition, index);
+              return (
+                <GateCheckRow
+                  key={key}
+                  condition={condition}
+                  confirmed={confirmed[key] === true}
+                  disabled={submitting}
+                  onToggle={(next) => {
+                    setConfirmed((previous) => ({ ...previous, [key]: next }));
+                    setPendingChoice(null);
+                  }}
+                />
+              );
+            })}
             {item.conditions.length === 0 ? (
               <div className="text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxNoConditions}</div>
             ) : null}
           </div>
-        </div>
-
-        {item.changed_files.length > 0 ? (
-          <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11px] text-[#64748b]">
-            <span className="font-semibold text-[#475569]">{CONSOLE_COPY.inboxChangedFiles}</span>
-            {item.changed_files.slice(0, 6).map((file) => (
-              <MonoTag key={file.path}>{file.path}</MonoTag>
-            ))}
-            {item.changed_files.length > 6 ? <span>{`+${item.changed_files.length - 6}`}</span> : null}
-          </div>
-        ) : null}
-
-        <textarea
-          value={comment}
-          onChange={(event) => setComment(event.target.value)}
-          disabled={submitting}
-          rows={2}
-          placeholder={CONSOLE_COPY.inboxCommentPlaceholderSignoff}
-          aria-label="签认意见"
-          className="w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
-        />
-
-        {error ? (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="break-words">{error}</span>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-3">
-            <ActorInput value={actor} onChange={setActor} disabled={submitting} />
-            <label className="flex items-center gap-1.5 text-[11px] text-[#64748b]">
-              <input
-                type="checkbox"
-                checked={autoAdvance}
-                disabled={submitting || (!item.next_status_key && !item.back_status_key)}
-                onChange={(event) => setAutoAdvance(event.target.checked)}
-                className="size-3.5 accent-[#4f46e5]"
-              />
-              {item.next_status_key
-                ? CONSOLE_COPY.inboxAutoAdvance(stationName(snapshot, item.next_status_key))
-                : CONSOLE_COPY.inboxAutoAdvanceNone}
-            </label>
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting || !actor.trim()}
-              onClick={() => {
-                setPendingChoice("reject");
-                setError(null);
-              }}
-              className={cn(buttonClass.base, buttonClass.default)}
-            >
-              {CONSOLE_COPY.inboxReject}
-            </button>
-            <button
-              type="button"
-              disabled={submitting || !actor.trim() || !allChecked}
-              onClick={() => {
-                setPendingChoice("approve");
-                setError(null);
-              }}
-              className={cn(buttonClass.base, buttonClass.primary)}
-            >
-              <CheckCircle2 className="size-3.5" aria-hidden="true" />
-              {CONSOLE_COPY.inboxApprove}
-            </button>
-          </div>
-        </div>
-
-        {pendingChoice ? (
-          <ConfirmPanel
-            text={CONSOLE_COPY.inboxConfirmSignoff(
-              pendingChoice === "approve" ? "通过签认" : "退回修改",
-              autoAdvance ? targetName : null,
-              snapshot.source.state_branch,
-            )}
-            disabled={submitting || !canSubmit}
-            onConfirm={() => void submit()}
-            onCancel={() => setPendingChoice(null)}
+        </Section>
+        <section className="px-4 py-3.5">
+          <textarea
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
+            disabled={submitting}
+            rows={2}
+            placeholder={CONSOLE_COPY.inboxCommentPlaceholderSignoff}
+            aria-label="签认意见"
+            className="w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
           />
-        ) : null}
+
+          {error ? (
+            <div
+              role="alert"
+              className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="break-words">{error}</span>
+            </div>
+          ) : null}
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-3">
+              <ActorInput
+                value={actor}
+                onChange={(value) => {
+                  setActor(value);
+                  setPendingChoice(null);
+                }}
+                disabled={submitting}
+              />
+              <label className="flex items-center gap-1.5 text-[11px] text-[#64748b]">
+                <input
+                  type="checkbox"
+                  checked={autoAdvance}
+                  disabled={submitting || (!item.next_status_key && !item.back_status_key)}
+                  onChange={(event) => setAutoAdvance(event.target.checked)}
+                  className="size-3.5 accent-[#4f46e5]"
+                />
+                {item.next_status_key
+                  ? CONSOLE_COPY.inboxAutoAdvance(stationName(snapshot, item.next_status_key))
+                  : CONSOLE_COPY.inboxAutoAdvanceNone}
+              </label>
+            </div>
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
+              <button
+                type="button"
+                disabled={!canReject}
+                onClick={() => {
+                  setPendingChoice("reject");
+                  setError(null);
+                }}
+                className={cn(buttonClass.base, buttonClass.default)}
+              >
+                {CONSOLE_COPY.inboxReject}
+              </button>
+              <button
+                type="button"
+                disabled={!canApprove}
+                onClick={() => {
+                  setPendingChoice("approve");
+                  setError(null);
+                }}
+                className={cn(buttonClass.base, buttonClass.primary)}
+              >
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                {CONSOLE_COPY.inboxApprove}
+              </button>
+            </div>
+          </div>
+
+          {pendingChoice ? (
+            <ConfirmPanel
+              text={CONSOLE_COPY.inboxConfirmSignoff(
+                pendingChoice === "approve" ? "通过签认" : "退回修改",
+                targetName,
+                snapshot.source.state_branch,
+              )}
+              disabled={submitting || !canSubmit}
+              onConfirm={() => void submit()}
+              onCancel={() => setPendingChoice(null)}
+            />
+          ) : null}
+        </section>
       </div>
-    </Panel>
+    </>
   );
 }
 
@@ -333,17 +1044,22 @@ const ESCALATION_OPTIONS: Array<{ choice: DecisionChoice; letter: string; label:
   { choice: "terminate", letter: "D", label: CONSOLE_COPY.inboxEscOptionDTerminateLabel, desc: CONSOLE_COPY.inboxEscOptionDTerminateDesc },
 ];
 
-function EscalationCard({
-  item,
+function EscalationDetail({
+  entry,
   snapshot,
+  onOpenRun,
+  issueHref,
   onDone,
 }: {
-  item: InboxEscalation;
+  entry: { kind: "escalation"; key: string; data: InboxEscalation };
   snapshot: ConsoleSnapshot;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
   onDone: (message: string) => void;
 }) {
-  const runId = item.run_id || snapshot.runs[0]?.id || "";
-  const run = snapshot.runs.find((candidate) => candidate.id === runId) ?? snapshot.runs[0];
+  const item = entry.data;
+  const run = runForItem(snapshot, item);
+  const runId = runIdForItem(snapshot, item);
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
@@ -392,155 +1108,262 @@ function EscalationCard({
   };
 
   return (
-    <Panel className="overflow-hidden" as="section">
-      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[#eef2f7] px-4 py-3">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <TonePill tone="red">{CONSOLE_COPY.inboxEscalationBadge}</TonePill>
-          <span className="rounded-md border border-[#fecdca] bg-[#fef3f2] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b42318]">
-            {item.gate_name}
-          </span>
-          <span className="text-[11.5px] font-semibold text-[#334155]">{item.issue_identifier}</span>
-          <MonoTag>{runId}</MonoTag>
-        </div>
-        <span className="inline-flex items-center gap-1 text-[11px] text-[#64748b]">
-          <Clock className="size-3" aria-hidden="true" />
-          {CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(item.waiting_since)))}
-        </span>
-      </div>
-      <div className="space-y-3 px-4 py-3.5">
-        <div>
-          <h3 className="text-[14px] font-bold text-[#0f172a]">
-            {`${item.node_identifier}「${item.node_title}」${item.attempts.length} 次尝试未通过，需要人工决策`}
-          </h3>
-          <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">{CONSOLE_COPY.inboxEscalationDesc}</p>
-        </div>
-
-        <div className="rounded-lg border border-[#fecdca] bg-[#fef3f2] px-3 py-2.5">
-          <div className="flex items-center gap-1.5 text-[11px] font-bold text-[#b42318]">
-            <AlertTriangle className="size-3.5" aria-hidden="true" />
-            {CONSOLE_COPY.inboxReasonTitle}
+    <>
+      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} />
+      <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
+        <TaskContext entry={entry} snapshot={snapshot} issueHref={issueHref} />
+        <Section
+          title={CONSOLE_COPY.inboxReasonTitle}
+          right={<span>{CONSOLE_COPY.inboxMaxRetries(item.max_retries)}</span>}
+        >
+          <div className="rounded-lg border border-[#fecdca] bg-[#fef3f2] px-3 py-2.5">
+            <div className="flex items-start gap-2">
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-[#b42318]" aria-hidden="true" />
+              <p className="min-w-0 break-words text-[11.5px] leading-5 text-[#7a271a]">{item.reason}</p>
+            </div>
           </div>
-          <p className="mt-1 break-words text-[11.5px] leading-5 text-[#7a271a]">{item.reason}</p>
-        </div>
-
-        {item.attempts.length > 0 ? (
-          <div className="space-y-1.5">
-            <div className="text-[11px] font-bold text-[#475569]">{CONSOLE_COPY.inboxAttemptsTitle}</div>
-            {item.attempts.map((attempt) => (
-              <div
-                key={attempt.attempt}
-                className="grid grid-cols-1 gap-1 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-1.5 text-[11px] sm:grid-cols-[54px_minmax(0,1fr)_auto]"
-              >
-                <span className="text-[#64748b]">{`尝试 ${attempt.attempt}`}</span>
-                <span className="min-w-0 break-words text-[#334155]">
-                  {attempt.reason || "见门禁报告"}
-                  <span className="ml-1 font-mono text-[10px] text-[#94a3b8]">
-                    {attempt.evidence_path ? `${attempt.evidence_path.split("/").pop() ?? ""}` : ""}
-                  </span>
-                </span>
-                <TonePill tone={attempt.verdict === "pass" ? "green" : "red"} className="justify-self-start px-2 text-[10px] sm:justify-self-end">
-                  {attempt.verdict === "pass" ? "通过" : "未通过"}
-                </TonePill>
-              </div>
-            ))}
-          </div>
-        ) : null}
-
-        <fieldset>
-          <legend className="text-[11px] font-bold text-[#475569]">{CONSOLE_COPY.inboxOptionsTitle}</legend>
-          <div className="mt-1.5 grid gap-1.5">
-            {ESCALATION_OPTIONS.map((option) => {
-              const active = choice === option.choice;
-              return (
-                <label
-                  key={option.choice}
-                  className={cn(
-                    "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
-                    active ? "border-[#818cf8] bg-[#f7f8ff]" : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
-                  )}
+          {item.attempts.length > 0 ? (
+            <div className="mt-3 space-y-1.5">
+              <div className="text-[11px] font-bold text-[#475569]">{CONSOLE_COPY.inboxAttemptsTitle}</div>
+              {item.attempts.map((attempt) => (
+                <div
+                  key={attempt.attempt}
+                  className="grid grid-cols-1 gap-1 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-1.5 text-[11px] sm:grid-cols-[54px_minmax(0,1fr)_auto]"
                 >
-                  <input
-                    type="radio"
-                    name={`escalation-${item.id}`}
-                    checked={active}
-                    disabled={submitting}
-                    onChange={() => {
-                      setChoice(option.choice);
-                      setConfirming(false);
-                    }}
-                    className="mt-1 size-3.5 accent-[#4f46e5]"
-                  />
-                  <span className="min-w-0">
-                    <span className="block text-[12px] font-semibold text-[#0f172a]">
-                      <span className="mr-1.5 rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono text-[10px] text-[#3730a3]">
-                        {option.letter}
-                      </span>
-                      {option.label}
+                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxAttemptLabel(attempt.attempt)}</span>
+                  <span className="min-w-0 break-words text-[#334155]">
+                    {attempt.reason || CONSOLE_COPY.inboxAttemptFallback}
+                    <span className="ml-1 font-mono text-[10px] text-[#94a3b8]">
+                      {attempt.evidence_path ? `${attempt.evidence_path.split("/").pop() ?? ""}` : ""}
                     </span>
-                    <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
                   </span>
-                </label>
-              );
-            })}
+                  <TonePill
+                    tone={attempt.verdict === "pass" ? "green" : "red"}
+                    className="justify-self-start px-2 text-[10px] sm:justify-self-end"
+                  >
+                    {attempt.verdict === "pass" ? CONSOLE_COPY.gateVerdictPass : CONSOLE_COPY.gateVerdictFail}
+                  </TonePill>
+                </div>
+              ))}
+            </div>
+          ) : null}
+        </Section>
+        <EvidenceSection entry={entry} snapshot={snapshot} />
+        <Section title={CONSOLE_COPY.inboxOptionsTitle}>
+          <fieldset>
+            <legend className="sr-only">{CONSOLE_COPY.inboxOptionsTitle}</legend>
+            <div className="grid gap-1.5">
+              {ESCALATION_OPTIONS.map((option) => {
+                const active = choice === option.choice;
+                return (
+                  <label
+                    key={option.choice}
+                    className={cn(
+                      "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
+                      active
+                        ? "border-[#818cf8] bg-[#f7f8ff]"
+                        : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
+                    )}
+                  >
+                    <input
+                      type="radio"
+                      name={`escalation-${item.id}`}
+                      checked={active}
+                      disabled={submitting}
+                      onChange={() => {
+                        setChoice(option.choice);
+                        setConfirming(false);
+                      }}
+                      className="mt-1 size-3.5 accent-[#4f46e5]"
+                    />
+                    <span className="min-w-0">
+                      <span className="block text-[12px] font-semibold text-[#0f172a]">
+                        <span className="mr-1.5 rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono text-[10px] text-[#3730a3]">
+                          {option.letter}
+                        </span>
+                        {option.label}
+                      </span>
+                      <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          <div className="mt-2.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-2 text-[10.5px] leading-4 text-[#64748b]">
+            {CONSOLE_COPY.inboxEscOptionNote}
           </div>
-        </fieldset>
 
-        <div className="rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-2 text-[10.5px] leading-4 text-[#64748b]">
-          {CONSOLE_COPY.inboxEscOptionNote}
-        </div>
-
-        <textarea
-          value={comment}
-          onChange={(event) => setComment(event.target.value)}
-          disabled={submitting}
-          rows={2}
-          placeholder={CONSOLE_COPY.inboxCommentPlaceholderEscalation}
-          aria-label="决策说明"
-          className="w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
-        />
-
-        {error ? (
-          <div role="alert" className="flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]">
-            <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="break-words">{error}</span>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <ActorInput value={actor} onChange={setActor} disabled={submitting} />
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              disabled={submitting}
-              onClick={() => {
-                setChoice(null);
-                setConfirming(false);
-                setComment("");
-              }}
-              className={cn(buttonClass.base, buttonClass.default)}
-            >
-              {CONSOLE_COPY.inboxCancel}
-            </button>
-            <button
-              type="button"
-              disabled={submitting || !choice || !actor.trim()}
-              onClick={() => setConfirming(true)}
-              className={cn(buttonClass.base, buttonClass.primary)}
-            >
-              {CONSOLE_COPY.inboxSubmitDecision}
-            </button>
-          </div>
-        </div>
-
-        {confirming && selectedOption ? (
-          <ConfirmPanel
-            text={CONSOLE_COPY.inboxConfirmEscalation(selectedOption.label, snapshot.source.state_branch)}
+          <textarea
+            value={comment}
+            onChange={(event) => setComment(event.target.value)}
             disabled={submitting}
-            onConfirm={() => void submit()}
-            onCancel={() => setConfirming(false)}
+            rows={2}
+            placeholder={CONSOLE_COPY.inboxCommentPlaceholderEscalation}
+            aria-label="决策说明"
+            className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
           />
-        ) : null}
+
+          {error ? (
+            <div
+              role="alert"
+              className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+            >
+              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="break-words">{error}</span>
+            </div>
+          ) : null}
+
+          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+            <ActorInput
+              value={actor}
+              onChange={(value) => {
+                setActor(value);
+                setConfirming(false);
+              }}
+              disabled={submitting}
+            />
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => {
+                  setChoice(null);
+                  setConfirming(false);
+                  setComment("");
+                }}
+                className={cn(buttonClass.base, buttonClass.default)}
+              >
+                {CONSOLE_COPY.inboxCancel}
+              </button>
+              <button
+                type="button"
+                disabled={submitting || !choice || !actor.trim()}
+                onClick={() => setConfirming(true)}
+                className={cn(buttonClass.base, buttonClass.primary)}
+              >
+                {CONSOLE_COPY.inboxSubmitDecision}
+              </button>
+            </div>
+          </div>
+
+          {confirming && selectedOption ? (
+            <ConfirmPanel
+              text={CONSOLE_COPY.inboxConfirmEscalation(selectedOption.label, snapshot.source.state_branch)}
+              disabled={submitting}
+              onConfirm={() => void submit()}
+              onCancel={() => setConfirming(false)}
+            />
+          ) : null}
+        </Section>
       </div>
+    </>
+  );
+}
+
+function failedConditionCount(entry: InboxEntry): number {
+  if (entry.kind !== "signoff") return 0;
+  return entry.data.conditions.filter((condition) => gateConditionState(condition) === "fail").length;
+}
+
+function GroupHeader({ label, count }: { label: string; count: number }) {
+  return (
+    <div className="flex items-center justify-between bg-[#fbfcfe] px-3 py-2 text-[10.5px] font-bold tracking-[0.3px] text-[#94a3b8]">
+      <span>{label}</span>
+      <span className="tabular-nums">{count}</span>
+    </div>
+  );
+}
+
+function InboxListItem({
+  entry,
+  active,
+  onSelect,
+}: {
+  entry: InboxEntry;
+  active: boolean;
+  onSelect: () => void;
+}) {
+  const item = entry.data;
+  const failed = failedConditionCount(entry);
+  const identifier = item.issue_identifier || item.node_identifier;
+  const title = item.node_title || item.issue_identifier;
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onSelect}
+      className={cn(
+        "block w-full border-l-[3px] px-3 py-2.5 text-left transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
+        active
+          ? "border-l-[#4f46e5] bg-[#f4f6ff]"
+          : "border-l-transparent hover:bg-[#f8fafc]",
+      )}
+    >
+      <span className="flex items-center gap-1.5">
+        <span
+          aria-hidden="true"
+          className={cn(
+            "size-1.5 shrink-0 rounded-full",
+            entry.kind === "signoff" ? "bg-[#d97706]" : "bg-[#dc2626]",
+          )}
+        />
+        <b className="text-[12px] font-bold text-[#0f172a]">{identifier}</b>
+        {failed > 0 ? (
+          <span className="ml-auto rounded-md border border-[#fecdca] bg-[#fef3f2] px-1.5 py-0.5 text-[10px] font-semibold whitespace-nowrap text-[#b42318]">
+            {CONSOLE_COPY.inboxFailedChip(failed)}
+          </span>
+        ) : null}
+      </span>
+      <span className="mt-1 line-clamp-2 block text-[11.5px] leading-4 text-[#334155]">{title}</span>
+      <span className="mt-1.5 flex flex-wrap items-center gap-1 text-[10.5px] text-[#94a3b8]">
+        <span>{item.gate_name}</span>
+        <span aria-hidden="true">{"·"}</span>
+        <span>{CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(item.waiting_since)))}</span>
+      </span>
+    </button>
+  );
+}
+
+function InboxList({
+  filter,
+  entries,
+  selectedKey,
+  onSelect,
+}: {
+  filter: InboxFilter;
+  entries: InboxEntry[];
+  selectedKey: string | null;
+  onSelect: (key: string) => void;
+}) {
+  const signoffEntries = entries.filter((entry) => entry.kind === "signoff");
+  const escalationEntries = entries.filter((entry) => entry.kind === "escalation");
+  const showSignoff = filter === "all" || filter === "signoff";
+  const showEscalation = filter === "all" || filter === "escalation";
+  const renderGroup = (label: string, group: InboxEntry[]) => (
+    <div>
+      <GroupHeader label={label} count={group.length} />
+      {group.length > 0 ? (
+        <div className="divide-y divide-[#eef2f7]">
+          {group.map((entry) => (
+            <InboxListItem
+              key={entry.key}
+              entry={entry}
+              active={entry.key === selectedKey}
+              onSelect={() => onSelect(entry.key)}
+            />
+          ))}
+        </div>
+      ) : (
+        <div className="px-3 pb-2.5 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxListEmptyGroup}</div>
+      )}
+    </div>
+  );
+  return (
+    <Panel as="aside" className="divide-y divide-[#eef2f7] overflow-hidden">
+      {showSignoff ? renderGroup(CONSOLE_COPY.inboxListSignoffGroup, signoffEntries) : null}
+      {showEscalation ? renderGroup(CONSOLE_COPY.inboxListEscalationGroup, escalationEntries) : null}
     </Panel>
   );
 }
@@ -570,24 +1393,34 @@ function RecentDecisionRow({ decision }: { decision: DecisionRecord }) {
   );
 }
 
-export function InboxView({
-  snapshot,
-  onRefresh,
-}: {
-  snapshot: ConsoleSnapshot;
-  onRefresh: () => void;
-}) {
+export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxViewProps) {
   const [filter, setFilter] = useState<InboxFilter>("all");
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const signoffs = snapshot.inbox.waiting_signoffs;
   const escalations = snapshot.inbox.escalations;
-  const showSignoff = filter === "all" || filter === "signoff";
-  const showEscalation = filter === "all" || filter === "escalation";
+
+  const allEntries = useMemo<InboxEntry[]>(
+    () => [
+      ...signoffs.map((data) => ({ kind: "signoff" as const, key: `signoff:${data.id}`, data })),
+      ...escalations.map((data) => ({ kind: "escalation" as const, key: `escalation:${data.id}`, data })),
+    ],
+    [signoffs, escalations],
+  );
+  const visibleEntries = useMemo(
+    () => allEntries.filter((entry) => filter === "all" || entry.kind === filter),
+    [allEntries, filter],
+  );
+  const selected = visibleEntries.find((entry) => entry.key === selectedId) ?? visibleEntries[0] ?? null;
+
   const waitMetric = useMemo(() => {
     const starts = [...signoffs, ...escalations]
       .map((item) => Date.parse(item.waiting_since))
       .filter((value) => Number.isFinite(value));
-    const longest = starts.length > 0 ? Math.max(...starts.map((start) => Math.max(0, Math.round((Date.now() - start) / 1000)))) : null;
+    const longest =
+      starts.length > 0
+        ? Math.max(...starts.map((start) => Math.max(0, Math.round((Date.now() - start) / 1000))))
+        : null;
     return {
       total: signoffs.length + escalations.length,
       longest,
@@ -597,6 +1430,7 @@ export function InboxView({
 
   const handleDone = (message: string) => {
     setNotice(message);
+    setSelectedId(null);
     onRefresh();
   };
 
@@ -644,92 +1478,112 @@ export function InboxView({
         </div>
       ) : null}
 
-      <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px]">
-        <div className="space-y-3.5">
-          {showSignoff ? (
-            signoffs.length > 0 ? (
-              signoffs.map((item) => (
-                <SignoffCard key={item.id} item={item} snapshot={snapshot} onDone={handleDone} />
-              ))
-            ) : (
-              <Panel className="px-4 py-8 text-center">
-                <Inbox className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
-                <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxSignoffEmptyTitle}</div>
-                <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxSignoffEmptyHint}</p>
+      {visibleEntries.length === 0 ? (
+        filter === "escalation" ? (
+          <Panel className="px-4 py-8 text-center">
+            <ShieldCheck className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
+            <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxEscalationEmptyTitle}</div>
+            <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxEscalationEmptyHint}</p>
+          </Panel>
+        ) : (
+          <Panel className="px-4 py-8 text-center">
+            <Inbox className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
+            <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxSignoffEmptyTitle}</div>
+            <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxSignoffEmptyHint}</p>
+          </Panel>
+        )
+      ) : (
+        <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px]">
+          <div className="grid items-start gap-3.5 min-[1280px]:grid-cols-[264px_minmax(0,1fr)]">
+            <InboxList
+              filter={filter}
+              entries={visibleEntries}
+              selectedKey={selected?.key ?? null}
+              onSelect={(key) => setSelectedId(key)}
+            />
+            {selected ? (
+              <Panel as="section" className="min-w-0 overflow-hidden">
+                {selected.kind === "signoff" ? (
+                  <SignoffDetail
+                    key={selected.key}
+                    entry={selected}
+                    snapshot={snapshot}
+                    onOpenRun={onOpenRun}
+                    issueHref={issueHref}
+                    onDone={handleDone}
+                  />
+                ) : (
+                  <EscalationDetail
+                    key={selected.key}
+                    entry={selected}
+                    snapshot={snapshot}
+                    onOpenRun={onOpenRun}
+                    issueHref={issueHref}
+                    onDone={handleDone}
+                  />
+                )}
               </Panel>
-            )
-          ) : null}
+            ) : null}
+          </div>
 
-          {showEscalation ? (
-            escalations.length > 0 ? (
-              escalations.map((item) => (
-                <EscalationCard key={item.id} item={item} snapshot={snapshot} onDone={handleDone} />
-              ))
-            ) : (
-              <Panel className="px-4 py-8 text-center">
-                <ShieldCheck className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
-                <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxEscalationEmptyTitle}</div>
-                <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxEscalationEmptyHint}</p>
-              </Panel>
-            )
-          ) : null}
+          <div className="space-y-3.5">
+            <Panel className="p-3.5">
+              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRulesTitle}</h3>
+              <ol className="mt-2 space-y-2 text-[11px] leading-4 text-[#64748b]">
+                <li className="flex gap-2">
+                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">1</span>
+                  <span>{CONSOLE_COPY.inboxRailRule1(snapshot.source.state_branch)}</span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">2</span>
+                  <span>{CONSOLE_COPY.inboxRailRule2}</span>
+                </li>
+                <li className="flex gap-2">
+                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">3</span>
+                  <span>{CONSOLE_COPY.inboxRailRule3}</span>
+                </li>
+              </ol>
+              <p className="mt-2 border-t border-dashed border-[#e2e8f0] pt-2 text-[10.5px] leading-4 text-[#94a3b8]">
+                {CONSOLE_COPY.inboxRailRuleNote}
+              </p>
+            </Panel>
+
+            <Panel className="p-3.5">
+              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRecentTitle}</h3>
+              {snapshot.decisions.length === 0 ? (
+                <p className="mt-2 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxRailRecentEmpty}</p>
+              ) : (
+                <div className="mt-1">
+                  {snapshot.decisions.slice(0, 5).map((decision) => (
+                    <RecentDecisionRow key={decision.id} decision={decision} />
+                  ))}
+                </div>
+              )}
+            </Panel>
+
+            <Panel className="p-3.5">
+              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailMetricsTitle}</h3>
+              <div className="mt-2 space-y-1.5 text-[11.5px]">
+                <div className="flex items-center justify-between">
+                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailWaiting}</span>
+                  <span className="font-semibold text-[#0f172a]">{`${waitMetric.total} 项`}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailLongest}</span>
+                  <span className="font-semibold text-[#dc2626]">{formatDuration(waitMetric.longest)}</span>
+                </div>
+                <div className="flex items-center justify-between">
+                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailAvg}</span>
+                  <span className="font-semibold text-[#334155]">{formatDuration(waitMetric.avg)}</span>
+                </div>
+              </div>
+              <p className="mt-2 text-[10px] text-[#94a3b8]">
+                {CONSOLE_COPY.inboxBranchUpdatedAt(formatRelative(snapshot.health.last_sync_at))}
+              </p>
+            </Panel>
+          </div>
         </div>
-
-        <div className="space-y-3.5">
-          <Panel className="p-3.5">
-            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRulesTitle}</h3>
-            <ol className="mt-2 space-y-2 text-[11px] leading-4 text-[#64748b]">
-              <li className="flex gap-2">
-                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">1</span>
-                <span>{CONSOLE_COPY.inboxRailRule1(snapshot.source.state_branch)}</span>
-              </li>
-              <li className="flex gap-2">
-                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">2</span>
-                <span>{CONSOLE_COPY.inboxRailRule2}</span>
-              </li>
-              <li className="flex gap-2">
-                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">3</span>
-                <span>{CONSOLE_COPY.inboxRailRule3}</span>
-              </li>
-            </ol>
-            <p className="mt-2 border-t border-dashed border-[#e2e8f0] pt-2 text-[10.5px] leading-4 text-[#94a3b8]">
-              {CONSOLE_COPY.inboxRailRuleNote}
-            </p>
-          </Panel>
-
-          <Panel className="p-3.5">
-            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRecentTitle}</h3>
-            {snapshot.decisions.length === 0 ? (
-              <p className="mt-2 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxRailRecentEmpty}</p>
-            ) : (
-              <div className="mt-1">
-                {snapshot.decisions.slice(0, 5).map((decision) => (
-                  <RecentDecisionRow key={decision.id} decision={decision} />
-                ))}
-              </div>
-            )}
-          </Panel>
-
-          <Panel className="p-3.5">
-            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailMetricsTitle}</h3>
-            <div className="mt-2 space-y-1.5 text-[11.5px]">
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailWaiting}</span>
-                <span className="font-semibold text-[#0f172a]">{`${waitMetric.total} 项`}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailLongest}</span>
-                <span className="font-semibold text-[#dc2626]">{formatDuration(waitMetric.longest)}</span>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailAvg}</span>
-                <span className="font-semibold text-[#334155]">{formatDuration(waitMetric.avg)}</span>
-              </div>
-            </div>
-            <p className="mt-2 text-[10px] text-[#94a3b8]">{`状态分支更新于 ${formatRelative(snapshot.health.last_sync_at)}`}</p>
-          </Panel>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
