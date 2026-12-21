@@ -38,6 +38,17 @@ export interface WorkloadCostEstimate {
    */
   estimatedCostUsd: number;
   costCoverage: WorkloadCostCoverage;
+  /**
+   * Usage records that carry a price — provider-reported, or estimated from
+   * the rate table (including custom pricing) — and those that do not. The
+   * board's 报价覆盖率 gauge reads these instead of the server's
+   * provider-reported-only counts, so a model with a rate counts as priced.
+   * Absent when the server sent no per-model usage rows.
+   */
+  pricedRecords?: number;
+  unpricedRecords?: number;
+  /** Tokens on records that no provider priced and no rate covers. */
+  unpricedTokens?: number;
 }
 
 export const EMPTY_COST_ESTIMATE: WorkloadCostEstimate = { estimatedCostUsd: 0, costCoverage: "unknown" };
@@ -175,6 +186,9 @@ function foldUsageRows(rows: readonly DashboardWorkloadUsage[]): WorkloadCostEst
   let reported = false;
   let estimated = false;
   let missing = false;
+  let pricedRecords: number | undefined = 0;
+  let unpricedRecords: number | undefined = 0;
+  let unpricedTokens: number | undefined = 0;
   for (const row of rows) {
     const tokens = row.input_tokens + row.output_tokens + row.cache_read_tokens + row.cache_write_tokens;
     const unpriced =
@@ -183,15 +197,28 @@ function foldUsageRows(rows: readonly DashboardWorkloadUsage[]): WorkloadCostEst
       (row.uncosted_cache_read_tokens ?? 0) +
       (row.uncosted_cache_write_tokens ?? 0);
     if ((row.cost_usd_ticks ?? 0) > 0 || tokens > unpriced) reported = true;
+    const pricedModel = isModelPriced(row.model, row.provider);
     if (unpriced > 0) {
-      if (isModelPriced(row.model, row.provider)) estimated = true;
+      if (pricedModel) estimated = true;
       else missing = true;
     }
     if (unpriced > 0 || (row.cost_usd_ticks ?? 0) > 0) estimatedCostUsd += estimateCost(row);
+    // Coverage counts a record as priced when the provider reported its cost
+    // or the rate table prices its model — the same rule estimateCost uses.
+    if (row.records === undefined || row.uncosted_records === undefined) {
+      pricedRecords = undefined;
+      unpricedRecords = undefined;
+      unpricedTokens = undefined;
+    } else if (pricedRecords !== undefined && unpricedRecords !== undefined && unpricedTokens !== undefined) {
+      const uncostedRecords = row.uncosted_records;
+      pricedRecords += row.records - uncostedRecords + (pricedModel ? uncostedRecords : 0);
+      unpricedRecords += pricedModel ? 0 : uncostedRecords;
+      unpricedTokens += pricedModel ? 0 : unpriced;
+    }
   }
   const costCoverage: WorkloadCostCoverage =
     reported || estimated ? (missing ? "partial" : estimated ? "estimated" : "reported") : "unknown";
-  return { estimatedCostUsd, costCoverage };
+  return { estimatedCostUsd, costCoverage, pricedRecords, unpricedRecords, unpricedTokens };
 }
 
 export interface WorkloadCostEstimates {

@@ -386,7 +386,9 @@ SELECT
     COALESCE(SUM(u.input_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_input_tokens,
     COALESCE(SUM(u.output_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_output_tokens,
     COALESCE(SUM(u.cache_read_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_read_tokens,
-    COALESCE(SUM(u.cache_write_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_write_tokens
+    COALESCE(SUM(u.cache_write_tokens) FILTER (WHERE u.cost_usd_ticks IS NULL), 0)::bigint AS uncosted_cache_write_tokens,
+    COUNT(*)::bigint AS records,
+    COUNT(*) FILTER (WHERE u.cost_usd_ticks IS NULL)::bigint AS uncosted_records
 FROM task_usage u
 JOIN runs_window t ON t.id = u.task_id
 CROSS JOIN win
@@ -419,6 +421,8 @@ type ListDashboardWorkloadUsageRow struct {
 	UncostedOutputTokens     int64  `json:"uncosted_output_tokens"`
 	UncostedCacheReadTokens  int64  `json:"uncosted_cache_read_tokens"`
 	UncostedCacheWriteTokens int64  `json:"uncosted_cache_write_tokens"`
+	Records                  int64  `json:"records"`
+	UncostedRecords          int64  `json:"uncosted_records"`
 }
 
 // Per-(member, project, provider, model, failed) usage behind the roster and
@@ -458,6 +462,8 @@ func (q *Queries) ListDashboardWorkloadUsage(ctx context.Context, arg ListDashbo
 			&i.UncostedOutputTokens,
 			&i.UncostedCacheReadTokens,
 			&i.UncostedCacheWriteTokens,
+			&i.Records,
+			&i.UncostedRecords,
 		); err != nil {
 			return nil, err
 		}

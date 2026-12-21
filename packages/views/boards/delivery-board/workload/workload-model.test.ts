@@ -534,6 +534,25 @@ describe("workload reference cost", () => {
     expect(referenceCost(snapshot.summary)).toBe("$1.25");
   });
 
+  it("counts rate-table and provider-priced records as priced coverage", () => {
+    // Anthropic reports no cost; the rate table prices claude-opus-5, so its
+    // records are covered even though the provider-reported count is zero.
+    const rows = [
+      usage({ model: "claude-opus-5", input_tokens: 1_000_000, uncosted_input_tokens: 1_000_000, records: 4, uncosted_records: 4 }),
+      usage({ provider: "openai", model: "gpt-5.6-sol", input_tokens: 100, cost_usd_ticks: 1, records: 2, uncosted_records: 0 }),
+      usage({ provider: "custom", model: "my-custom-model", input_tokens: 500, uncosted_input_tokens: 500, records: 3, uncosted_records: 3 }),
+    ];
+    const estimates = workloadCostEstimates(rows);
+    expect(estimates.total).toMatchObject({ pricedRecords: 6, unpricedRecords: 3, unpricedTokens: 500 });
+    const snapshot = workloadSnapshot({
+      from: "", to: "", days: 1,
+      people: [person({ user_id: "one", tokens: 2_000_600, priced_records: 0, unpriced_records: 9 })],
+      usage_by_model: rows,
+    }, "", "Unknown");
+    expect(snapshot.rows[0]).toMatchObject({ pricedRecords: 6, unpricedRecords: 3 });
+    expect(snapshot.summary).toMatchObject({ pricedRecords: 6, unpricedRecords: 3, unpricedTokens: 500 });
+  });
+
   it("sorts members by reference cost and sinks unmeasured rows", () => {
     const rows = workloadRows([
       person({ member_id: "a", name: "A", user_id: "a" }),

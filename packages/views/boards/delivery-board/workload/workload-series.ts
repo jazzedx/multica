@@ -10,7 +10,7 @@ export function ratios(row: Scope) {
   return {
     issues_created: measure(row.issues_done, row.issues_created - row.issues_done),
     runs: row.success === null ? null : measure(row.runs_succeeded, row.runs_failed),
-    tokens: measure(row.priced_records, row.unpriced_records),
+    tokens: measure(row.pricedRecords ?? row.priced_records, row.unpricedRecords ?? row.unpriced_records),
   };
 }
 

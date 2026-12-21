@@ -35,6 +35,14 @@ describe("workload plots", () => {
     expect(workSegments({ ...row, failed_tokens: undefined }, "tokens")).toBeNull();
     expect(workSegments({ ...row, issues_carried: 20 }, "issues_completed")).toBeNull();
   });
+  it("prefers client-side pricing coverage when the server sent usage rows", () => {
+    // Provider-reported counts say nothing was priced; the per-model fold says
+    // the rate table covers 4 of 5 records.
+    expect(ratios({ ...row, pricedRecords: 4, unpricedRecords: 0 }).tokens)
+      .toEqual({ top: 4, total: 4, fraction: 1 });
+    expect(ratios({ ...row, pricedRecords: 0, unpricedRecords: 5 }).tokens)
+      .toEqual({ top: 0, total: 5, fraction: 0 });
+  });
   it("reconciles each bar to its own total, including work started earlier", () => {
     expect(workSegments(row, "issues_created")).toEqual([4, 5, 1]);
     expect(workSegments(row, "issues_completed")).toEqual([4, 3]);

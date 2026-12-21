@@ -257,12 +257,14 @@ func TestWorkloadUsageByModel(t *testing.T) {
 	}
 	claude, ok := byModel["anthropic:claude-opus-5"]
 	if !ok || !claude.Failed || claude.InputTokens != 40 || claude.OutputTokens != 40 ||
-		claude.UncostedInputTokens != 40 || claude.UncostedOutputTokens != 40 || claude.CostUSDTicks != 0 {
+		claude.UncostedInputTokens != 40 || claude.UncostedOutputTokens != 40 || claude.CostUSDTicks != 0 ||
+		claude.Records != 1 || claude.UncostedRecords != 1 {
 		t.Fatalf("claude row = %+v", claude)
 	}
 	openai, ok := byModel["openai:gpt-5.6-sol"]
 	if !ok || openai.Failed || openai.InputTokens != 30 || openai.CostUSDTicks != 1250000000 ||
-		openai.UncostedInputTokens != 0 || openai.UncostedOutputTokens != 0 {
+		openai.UncostedInputTokens != 0 || openai.UncostedOutputTokens != 0 ||
+		openai.Records != 1 || openai.UncostedRecords != 0 {
 		t.Fatalf("openai row = %+v", openai)
 	}
 

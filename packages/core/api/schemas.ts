@@ -2607,6 +2607,8 @@ const DashboardWorkloadUsageSchema = z.object({
   uncosted_output_tokens: z.number().default(0),
   uncosted_cache_read_tokens: z.number().default(0),
   uncosted_cache_write_tokens: z.number().default(0),
+  records: measuredCount,
+  uncosted_records: measuredCount,
 }).loose();
 
 export const DashboardWorkloadSchema = z.object({

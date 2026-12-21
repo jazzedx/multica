@@ -283,6 +283,13 @@ type WorkloadUsageRow struct {
 	UncostedOutputTokens     int64   `json:"uncosted_output_tokens"`
 	UncostedCacheReadTokens  int64   `json:"uncosted_cache_read_tokens"`
 	UncostedCacheWriteTokens int64   `json:"uncosted_cache_write_tokens"`
+	// Records is how many task_usage rows this bucket holds, and
+	// UncostedRecords how many of them carry no provider-reported cost.
+	// They let the client count pricing coverage the same way it prices the
+	// tokens: a record is covered when the provider reported its cost or the
+	// model has a rate in the rate table (including custom pricing).
+	Records         int64 `json:"records"`
+	UncostedRecords int64 `json:"uncosted_records"`
 }
 
 // parseWorkloadWindow resolves the window this request asks for. An explicit
@@ -518,6 +525,7 @@ func (h *Handler) attachWorkloadUsageByModel(
 			CostUSDTicks:        row.CostUsdTicks,
 			UncostedInputTokens: row.UncostedInputTokens, UncostedOutputTokens: row.UncostedOutputTokens,
 			UncostedCacheReadTokens: row.UncostedCacheReadTokens, UncostedCacheWriteTokens: row.UncostedCacheWriteTokens,
+			Records: row.Records, UncostedRecords: row.UncostedRecords,
 		}
 		if row.UserID != noProjectSQL {
 			u.UserID = row.UserID

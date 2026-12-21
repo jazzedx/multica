@@ -1489,6 +1489,10 @@ export interface DashboardWorkloadUsage {
   uncosted_output_tokens: number;
   uncosted_cache_read_tokens: number;
   uncosted_cache_write_tokens: number;
+  /** Rows in this bucket; absent on older servers. */
+  records?: number;
+  /** Rows in this bucket with no provider-reported cost; absent on older servers. */
+  uncosted_records?: number;
 }
 
 export interface DashboardWorkloadMeasures extends DashboardWorkloadCost {

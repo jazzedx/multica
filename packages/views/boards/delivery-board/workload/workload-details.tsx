@@ -48,13 +48,14 @@ function coverageKey(coverage: WorkloadCostCoverage): CoverageKey {
 }
 
 function costValues(cost: DashboardWorkloadCost & WorkloadCostEstimate) {
-  const { priced_records: known, unpriced_records: missing } = cost;
+  const known = cost.pricedRecords ?? cost.priced_records;
+  const missing = cost.unpricedRecords ?? cost.unpriced_records;
   return [
     referenceCost(cost),
     reportedCost(cost),
     cost.tokens.toLocaleString("en-US"),
     known === undefined || missing === undefined ? "—" : `${known} / ${known + missing}`,
-    cost.unpriced_tokens?.toLocaleString("en-US") ?? "—",
+    (cost.unpricedTokens ?? cost.unpriced_tokens)?.toLocaleString("en-US") ?? "—",
     cost.failed_tokens?.toLocaleString("en-US") ?? "—",
     reportedCost(cost, true),
   ];
@@ -84,16 +85,17 @@ export function useWorkloadDetails({
       t(($) => $.wl_return_summary, { returns: summary.review_returns, reopened: summary.issues_reopened }),
     );
   }
-  if (summary.unpriced_records !== undefined && summary.runs_unreported !== undefined) {
+  const unpricedRecords = summary.unpricedRecords ?? summary.unpriced_records;
+  if (unpricedRecords !== undefined && summary.runs_unreported !== undefined) {
     observations.push(
-      t(($) => $.wl_usage_gaps, { unpriced: summary.unpriced_records, missing: summary.runs_unreported }),
+      t(($) => $.wl_usage_gaps, { unpriced: unpricedRecords, missing: summary.runs_unreported }),
     );
   }
   highlights.push(...observations);
   if ((summary.review_returns ?? 0) > 0) highlights.push(t(($) => $.wl_review_hint));
   if (summary.runs_failed > 0 || (summary.failed_tokens ?? 0) > 0)
     highlights.push(t(($) => $.wl_failed_hint));
-  if ((summary.unpriced_records ?? 0) + (summary.runs_unreported ?? 0) > 0)
+  if ((unpricedRecords ?? 0) + (summary.runs_unreported ?? 0) > 0)
     highlights.push(t(($) => $.wl_coverage_hint));
 
   return {
@@ -121,6 +123,8 @@ export function useWorkloadDetails({
         (row) =>
           row.tokens ||
           row.cost_usd_ticks ||
+          row.pricedRecords ||
+          row.unpricedRecords ||
           row.priced_records ||
           row.unpriced_records ||
           row.runs_unreported,

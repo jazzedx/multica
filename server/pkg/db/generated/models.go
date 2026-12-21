@@ -479,6 +479,7 @@ type BuildDeployment struct {
 	TriggeredBy   string             `json:"triggered_by"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
+	CommitAuthor  string             `json:"commit_author"`
 }
 
 type ChannelBindingToken struct {
