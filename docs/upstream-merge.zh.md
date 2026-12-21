@@ -11,6 +11,21 @@
 - 上游的入口按"关入口、留代码"处理，开关集中在两处，见 [私有部署的开关](fork-deployment.zh.md)。
 - 上游新增的迁移在合并时顺延改号，排到二开已用编号之后。这是到 v0.17.0 为止的做法，
   下次合并起改为二开迁移用独立编号段，见[下次合并时一并做](#下次合并时一并做)。
+- **commit message 用 `VTX-<编号> 【类型】主题`**（2026-12-21 定）。类型取
+  `feat|fix|docs|refactor|perf|test|chore|style|ci|build`，`VERT-<编号>` 同样接受。
+  merge、revert 和上游合并提交豁免。校验在 `scripts/vertex/check-commit-message.mjs`：
+  本地 hook 经 `git config core.hooksPath scripts/githooks` 生效（`pnpm install` 的
+  `prepare` 脚本自动配置），对 `vertex-dev` 和 `agent/*` 分支强制，`main` 等
+  上游风格分支不校验；存量提交不回改。
+- **二开功能的界面文案只维护 zh-Hans / en**（2026-12-21 定）。二开的新文案放进二开自己的
+  命名空间（参照 `packages/views/boards/locales/`，只有 `en.json` 和 `zh-Hans.json`），
+  不进 `packages/views/locales` 的九语言 parity 集，其余语言在运行时回落英文；
+  上游的九语言文案合并时保持上游原样，二开只回补中英文。
+- **二开功能的入口与命名以二开的 feature registry 为唯一事实源**。新增入口（侧栏、命令面板、
+  设置页、工作区页面）必须先在 `packages/views/feature-map` 的登记表里登记，
+  不在上游代码里散落第二份命名。
+- **热点上游文件里的二开新增代码放同包独立文件**（`*_fork.go`），不再往上游行数里塞整块新代码；
+  对上游函数的修改尽量收窄成小改。现状见[热点文件的二开落位](#热点文件的二开落位)。
 
 ## 每次合并的步骤
 
@@ -48,7 +63,8 @@
      `make sqlc`、`pnpm install --lockfile-only`，改过 `reserved_slugs.json` 时还要 `pnpm generate:reserved-slugs`。
    - `MIGRATION`：给预检列出的撞号迁移改号，同步改迁移登记和引用这些文件名的测试。
      下次合并不再这样做，先按[下次合并时一并做](#下次合并时一并做)改编号规则。
-   - `DOC-LOCALE`：先取上游的措辞，再只在中英文里补回二开的改动。
+   - `DOC-LOCALE`：先取上游的措辞，再只在中英文里补回二开的改动
+     （二开功能只维护 zh-Hans / en 文案，见「定下来的做法」）。
    - `FEATURE`：逐个看代码。动手前先查 `git log upstream/main -- <路径>`，上游已经做了同一件事的，用上游的实现。
 6. 再跑一次 `scripts/vertex/upstream-merge.sh post`，退出码为 0 后提交合并。
 7. 验证：
@@ -79,6 +95,29 @@
 
 已知的空档：服务端无法从路由形状认出一个新的厂商托管运行时，只能在预检列出的 `FEATURE`
 冲突和上游的更新说明里留意；`/api/site/star` 这类营销页的接口仍对外提供，原因写在测试的放行清单里。
+
+## 热点文件的二开落位
+
+`daemon.go`、`task.go`、`client.ts` 是与上游冲突最多的三个文件。二开新增的逻辑要收进独立文件，
+让上游改动落不到它头上；对上游函数本身的修改收不了，只能尽量小。
+
+已收进独立文件（2026-12-21）：
+
+- `server/internal/daemon/relay_fork.go`：仓库 Git 凭据查询、按 ref 准备仓库、
+  仓库列表补齐、relay MCP 的续跑拦截、`repoDataToInfo`（原 `daemon.go`）。
+- `server/internal/service/task_fork.go`：RunInitiator / enqueueInitiator、
+  小队定义来源与入队、私聊发送者身份、quick-create 提交判定与完成通知（原 `task.go`）。
+
+还没收、按优先级排：
+
+- `packages/core/api/client.ts`：二开给 `ApiClient` 加了约 1100 行方法（泊松域账号、
+  代码托管身份、服务账号、交付看板等）。TS 的类不能拆文件，收法是把方法体挪到
+  `client_fork.ts` 之类的独立模块（函数收 `ApiClient` 作首参，`request` 已是公开方法），
+  `client.ts` 里只留三行左右的委托方法；改动面涉及调用方导入，需要 typecheck 环境齐了再做。
+- `server/internal/daemon/daemon.go` 里的织入改动（`runTask` 的 relay 分支、
+  `waitCodexRolloutPresent` 的轮询重写等）：这些是改在上游函数体里的，收不动，
+  每次合并按 `FEATURE` 冲突逐个看。
+- 新写代码从现在起直接落独立文件，别再往这三个文件里加整块。
 
 ## 下次合并时一并做
 
@@ -111,8 +150,8 @@
   代价是仓库里带着上游品牌的对外内容。
 - **二开 CI 放进自己的工作流文件**：上游的工作流恢复原样，二开的检查（含裁剪守卫）放进单独的文件，
   只在 `vertex-dev` 触发，合并时 `.github` 基本不再冲突。
-- **二开文档和文案放进自己的文件和命名空间**：二开的说明写进二开自己的文档页，多语言文档只改中英文；
-  二开功能的界面文案放进二开自己的命名空间，减少每次合并按语言数放大的冲突。
+- **二开文档和文案放进自己的文件和命名空间**：文案部分已定（见「定下来的做法」），剩下的问题是
+  二开的说明文档是否从本手册拆出独立的文档页。
 - **外部文档同步（externalwiki、kbsync）彻底下线**：界面和处理函数已经删除，剩下的代码、中转协议分支和
   `doc_sync_*` 表要么删掉，要么写明保留到哪个版本。
 - 其余较小的几项：已关闭渠道和计费的回调页仍能按地址打开（会报错，不会泄露）、移动端补丁的全局放行、

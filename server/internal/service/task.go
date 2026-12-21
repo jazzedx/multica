@@ -570,43 +570,6 @@ func (s *TaskService) resolveOriginatorForIssueTask(ctx context.Context, issue d
 	return s.attributionForIssueTask(ctx, issue, triggerCommentID, attribution.SourceCommentSource, pgtype.UUID{}).UserID
 }
 
-// attributionForIssueTask resolves the full attribution for an issue-backed
-// enqueue. Comment-triggered runs keep the comment-chain semantics; direct
-// assignment/creation falls back to the issue's member creator; agent-created
-// quick-create issues inherit the origin task's human as a delegation. The
-// accountable-human value is byte-identical to resolveOriginatorForIssueTask,
-// which now delegates here — so there is a single source of truth and
-// authorization is unaffected. agentAuthoredSource labels the agent-authored
-// trigger comment case (see attributionFromTriggerComment).
-// RunInitiator is the member whose own action starts a run: the acting
-// member, else the member who wrote the trigger comment. Agent and system
-// comments start runs on nobody's personal credentials.
-func (s *TaskService) RunInitiator(ctx context.Context, workspaceID, actorUserID, triggerCommentID pgtype.UUID) pgtype.UUID {
-	if actorUserID.Valid || !triggerCommentID.Valid || s == nil || s.Queries == nil {
-		return actorUserID
-	}
-	comment, err := s.Queries.GetCommentInWorkspace(ctx, db.GetCommentInWorkspaceParams{ID: triggerCommentID, WorkspaceID: workspaceID})
-	if err != nil || comment.AuthorType != "member" {
-		return pgtype.UUID{}
-	}
-	return comment.AuthorID
-}
-
-// enqueueInitiator is RunInitiator for an enqueue plan that may be a workflow
-// handoff. When the previous step's agent moved the issue, the handoff has
-// neither an acting member nor a trigger comment, so RunInitiator is empty
-// while the direct_human originator still names the member the run is
-// attributed to. Claim-time personal Git/MCP authorization requires the
-// initiator to be that member (it must equal the originator), so the handoff
-// names the originator; without it every repository is dropped from the claim.
-func (s *TaskService) enqueueInitiator(ctx context.Context, issue db.Issue, actorUserID, triggerCommentID pgtype.UUID, attr attribution.Result, workflowHandoff bool) pgtype.UUID {
-	initiator := s.RunInitiator(ctx, issue.WorkspaceID, actorUserID, triggerCommentID)
-	if workflowHandoff && !initiator.Valid && attr.Source == attribution.SourceDirectHuman {
-		return attr.UserID
-	}
-	return initiator
-}
-
 func (s *TaskService) attributionForIssueTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, agentAuthoredSource attribution.Source, actorUserID pgtype.UUID) attribution.Result {
 	// A direct member action is the accountable human AND originator, ahead of any
 	// trigger comment, origin, or rule (MUL-4302 §4/§5). This covers assign/promote,
@@ -1688,32 +1651,6 @@ func (s *TaskService) EnqueueTaskForMention(ctx context.Context, issue db.Issue,
 	return s.enqueueMentionTask(ctx, issue, agentID, triggerCommentID, false, pgtype.UUID{}, false, "", pgtype.UUID{}, pgtype.UUID{}, origin)
 }
 
-// SquadDefinitionSource identifies a shared roster slot independently of
-// ordinary worker tasks that also carry a squad ID.
-func SquadDefinitionSource(task db.AgentTaskQueue) pgtype.UUID {
-	if task.IsLeaderTask || !task.SquadID.Valid {
-		return pgtype.UUID{}
-	}
-	var meta struct {
-		ID string `json:"squad_definition_id"`
-	}
-	if json.Unmarshal(task.Context, &meta) != nil || meta.ID == "" {
-		return pgtype.UUID{}
-	}
-	id, _ := util.ParseUUID(meta.ID)
-	return id
-}
-
-// EnqueueTaskForSquadDefinition preserves the roster context through claim and
-// retry. Like EnqueueAcceptedComment it consumes an accepted comment input, so
-// attribution comes from the accepted actor and the write holds that input.
-func (s *TaskService) EnqueueTaskForSquadDefinition(ctx context.Context, issue db.Issue, accepted db.CommentDeliveryObligation, squadID pgtype.UUID) (db.AgentTaskQueue, error) {
-	if accepted.WorkspaceID != issue.WorkspaceID || accepted.IssueID != issue.ID {
-		return db.AgentTaskQueue{}, fmt.Errorf("accepted comment scope does not match issue")
-	}
-	return s.enqueueMentionTaskWithCommentPlan(ctx, issue, accepted.AgentID, accepted.CommentID, nil, false, squadID, false, "", pgtype.UUID{}, pgtype.UUID{}, OriginNamed, false, false, &accepted)
-}
-
 // EnqueueTaskForThreadParent creates a queued task for the agent who authored
 // the direct parent comment a member replied to.
 func (s *TaskService) EnqueueTaskForThreadParent(ctx context.Context, issue db.Issue, agentID pgtype.UUID, triggerCommentID pgtype.UUID) (db.AgentTaskQueue, error) {
@@ -2766,14 +2703,6 @@ func (s *TaskService) SendDirectChatMessage(
 	steer ...bool,
 ) (*DirectChatSendResult, error) {
 	return s.sendDirectChatMessage(ctx, session, agent, initiatorUserID, content, attachmentIDs, uploaderType, uploaderID, nil, len(steer) > 0 && steer[0])
-}
-
-type privateQuerySenderKey struct{}
-
-// WithPrivateQuerySender carries the authenticated interactive chat sender into
-// the same transaction that creates the direct task and seals its input.
-func WithPrivateQuerySender(ctx context.Context, userID string) context.Context {
-	return context.WithValue(ctx, privateQuerySenderKey{}, userID)
 }
 
 func (s *TaskService) sendDirectChatMessage(
@@ -9256,41 +9185,6 @@ func (s *TaskService) parseQuickCreateContext(task db.AgentTaskQueue) (QuickCrea
 	return qc, true
 }
 
-func (s *TaskService) quickCreateCommitted(ctx context.Context, task db.AgentTaskQueue, qc QuickCreateContext) (bool, error) {
-	if qc.CreatedIssueID != "" {
-		return true, nil
-	}
-	workspaceID, workspaceErr := util.ParseUUID(qc.WorkspaceID)
-	if workspaceErr != nil {
-		return false, workspaceErr
-	}
-	if qc.SourceContextID == "" {
-		// A previous server version could have committed before the upgrade.
-		_, err := s.Queries.GetIssueByOrigin(ctx, db.GetIssueByOriginParams{
-			WorkspaceID: workspaceID, OriginType: pgtype.Text{String: QuickCreateContextType, Valid: true}, OriginID: task.ID,
-		})
-		if errors.Is(err, pgx.ErrNoRows) {
-			return false, nil
-		}
-		return err == nil, err
-	}
-	contextID, contextErr := util.ParseUUID(qc.SourceContextID)
-	if contextErr != nil {
-		return false, nil
-	}
-	row, err := s.Queries.GetIssueSourceContextByID(ctx, db.GetIssueSourceContextByIDParams{
-		WorkspaceID: workspaceID,
-		ID:          contextID,
-	})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	return row.State == "attached" && row.IssueID.Valid && row.OriginTaskID == task.ID, nil
-}
-
 // maxQuickCreateFailureDetailRunes bounds the failure reason lifted from a
 // quick-create task's final output. A genuine CLI error (a duplicate message,
 // a validation error) is short; an output far larger than this is a runaway
@@ -9414,40 +9308,6 @@ func (s *TaskService) notifyQuickCreateCompleted(ctx context.Context, task db.Ag
 	if err := deliverQuickCreateDone(ctx, s.Queries, s.Bus, task, qc, issue, requesterID); err != nil {
 		slog.Error("quick-create completion: inbox write failed", "task_id", util.UUIDToString(task.ID), "error", err)
 	}
-}
-
-func deliverQuickCreateDone(ctx context.Context, q *db.Queries, pub inbox.Publisher, task db.AgentTaskQueue, qc QuickCreateContext, issue db.Issue, requesterID pgtype.UUID) error {
-	ws, err := q.GetWorkspace(ctx, issue.WorkspaceID)
-	if err != nil {
-		return err
-	}
-	prefix := ws.IssuePrefix
-	identifier := fmt.Sprintf("%s-%d", prefix, issue.Number)
-	details, _ := json.Marshal(map[string]any{
-		"task_id":         util.UUIDToString(task.ID),
-		"agent_id":        util.UUIDToString(task.AgentID),
-		"issue_id":        util.UUIDToString(issue.ID),
-		"identifier":      identifier,
-		"original_prompt": qc.Prompt,
-	})
-	_, _, err = inbox.Deliver(ctx, q, pub, inbox.Notification{
-		Params: db.CreateInboxItemParams{
-			ID:            dbid.NewV7(),
-			WorkspaceID:   issue.WorkspaceID,
-			RecipientType: "member",
-			RecipientID:   requesterID,
-			Type:          "quick_create_done",
-			Severity:      "info",
-			IssueID:       issue.ID,
-			Title:         issue.Title,
-			Body:          pgtype.Text{},
-			ActorType:     pgtype.Text{String: "agent", Valid: true},
-			ActorID:       task.AgentID,
-			Details:       details,
-		},
-		IssueStatus: &issue.Status,
-	})
-	return err
 }
 
 // Inbox types for the two non-success quick-create outcomes. They are distinct
