@@ -33,11 +33,12 @@ describe("pipeline console normalization", () => {
     expect(snapshot.runs[0]?.retry_limit_exceeded).toBe(true);
     expect(snapshot.runs[0]?.root_issue.identifier).toBe("MULT-196");
     expect(snapshot.runs[0]?.initiator).toBe("XHB");
-    expect(snapshot.runs[0]?.stations).toHaveLength(7);
+    expect(snapshot.runs[0]?.stations).toHaveLength(8);
     expect(snapshot.runs[0]?.rework_count).toBeGreaterThanOrEqual(3);
     expect(snapshot.workflow.stations.map((station) => station.status_key)).toEqual([
       "todo",
       "flow_design",
+      "flow_design_review",
       "station_7",
       "stage_4",
       "flow_review",
@@ -112,7 +113,7 @@ describe("pipeline console normalization", () => {
   it("parses workflow.yaml stations and metadata", () => {
     const workflow = parseWorkflowYaml(DEMO_WORKFLOW_YAML);
     expect(workflow?.name).toBe("线性研发流水线");
-    expect(workflow?.stations).toHaveLength(8);
+    expect(workflow?.stations).toHaveLength(9);
     const review = workflow?.stations.find((station) => station.status_key === "flow_review");
     expect(review?.manual_gate).toBe(true);
     expect(review?.handler_type).toBe("member");
@@ -161,7 +162,7 @@ describe("pipeline console normalization", () => {
     expect(snapshot.inbox.waiting_signoffs).toHaveLength(1);
     const signoff = snapshot.inbox.waiting_signoffs[0];
     expect(signoff?.node_identifier).toBe("MULT-201");
-    expect(signoff?.gate_name).toBe("G5 人工审核");
+    expect(signoff?.gate_name).toBe("G6 人工审核");
     expect(signoff?.status_key).toBe("flow_review");
     expect(signoff?.next_status_key).toBe("flow_merge");
     expect(signoff?.back_status_key).toBe("stage_4");

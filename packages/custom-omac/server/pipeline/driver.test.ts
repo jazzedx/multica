@@ -224,7 +224,7 @@ describe("flowpilot driver", () => {
     expect(harness.multica.statusCalls.filter((call) => call.id === "issue-1")).toHaveLength(1);
   });
 
-  it("advances flow_design -> station_7 -> stage_4 -> flow_review using per-station evidence and independent review", async () => {
+  it("advances flow_design -> flow_design_review (manual gate) -> station_7 -> stage_4 -> flow_review using per-station evidence and independent review", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(
       makeIssue("issue-1", {
@@ -240,7 +240,8 @@ describe("flowpilot driver", () => {
     // Tick 1: todo -> flow_design, assigned to FlowDesigner.
     await runDriverTick(harness.options);
 
-    // flow_design only requires implementation: a single implementation gates and moves to station_7.
+    // flow_design only requires implementation: a single implementation gates
+    // into flow_design_review (manual gate), never directly into station_7.
     await appendImplementation(harness.deps, runId, nodeId, {
       author: "FlowDesigner",
       commit: "74f0447",
@@ -249,18 +250,44 @@ describe("flowpilot driver", () => {
     expect(designGate.exitCode).toBe(0);
     expect(designGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
     expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
-      status: "station_7",
+      status: "flow_design_review",
     });
     // The design station did not require review, so no reviewer is involved.
     expect(harness.multica.assignCalls.some((call) => call.agentId === REVIEWER_QA_ID)).toBe(false);
-    // Agent-station handoffs do not post a redundant gate comment (would double-trigger the next agent).
-    expect(harness.multica.comments.some((comment) => comment.content.includes("门禁通过"))).toBe(false);
+    expect(harness.multica.assignCalls.some((call) => call.agentId === FLOW_DEVELOPER_ID)).toBe(false);
+    // The gate comment is posted, but a member wakeup targets the next station agent.
+    expect(harness.multica.comments.some((comment) => comment.content.includes("门禁通过"))).toBe(true);
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.multica.wakeups[0]?.options).toMatchObject({
+      event: ["comment.created"],
+      filterActorType: "member",
+      filterActorId: REVIEW_MEMBER_ID,
+      agentId: FLOW_DEVELOPER_ID,
+    });
 
-    // station_7: ensure FlowDeveloper is assigned, then wait for its implementation.
+    // Repeated ticks stay at the manual gate: no status change, no dispatch,
+    // no duplicate wakeup, no extra commit.
+    const gateStatusCalls = harness.multica.statusCalls.length;
+    const gateAssigns = harness.multica.assignCalls.length;
+    const gateComments = harness.multica.comments.length;
+    const gateCommits = harness.store.commits;
+    const waiting = await runDriverTick(harness.options);
+    expect(waiting.runs[0]?.skipped).toBe("flow_design_review");
+    expect(harness.multica.statusCalls).toHaveLength(gateStatusCalls);
+    expect(harness.multica.assignCalls).toHaveLength(gateAssigns);
+    expect(harness.multica.comments).toHaveLength(gateComments);
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.store.commits).toBe(gateCommits);
+
+    // XHB signs off "确认": the assigned agent moves the issue to station_7.
+    await harness.multica.issueStatus(nodeId, "station_7");
     await runDriverTick(harness.options);
     expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
       agentId: FLOW_DEVELOPER_ID,
     });
+    const devAssigns = harness.multica.assignCalls.filter((call) => call.agentId === FLOW_DEVELOPER_ID).length;
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.agentId === FLOW_DEVELOPER_ID)).toHaveLength(devAssigns);
 
     await appendImplementation(harness.deps, runId, nodeId, {
       author: "FlowDeveloper",
@@ -322,8 +349,8 @@ describe("flowpilot driver", () => {
     expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
       status: "flow_review",
     });
-    expect(harness.multica.wakeups).toHaveLength(1);
-    expect(harness.multica.wakeups[0]?.options).toMatchObject({
+    expect(harness.multica.wakeups).toHaveLength(2);
+    expect(harness.multica.wakeups[1]?.options).toMatchObject({
       event: ["comment.created"],
       filterActorType: "member",
       filterActorId: REVIEW_MEMBER_ID,
@@ -345,7 +372,7 @@ describe("flowpilot driver", () => {
     expect(again.exitCode).toBe(0);
     expect(again.runs[0]?.skipped).toBe("flow_review");
     expect(harness.multica.statusCalls).toHaveLength(statusCallsAtReview);
-    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.multica.wakeups).toHaveLength(2);
     expect(harness.store.commits).toBe(commitsAtReview);
   });
 
@@ -389,8 +416,11 @@ describe("flowpilot driver", () => {
     expect(gated.exitCode).toBe(0);
     expect(gated.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
     expect(harness.multica.statusCalls.filter((call) => call.id === "issue-1").at(-1)).toMatchObject({
-      status: "station_7",
+      status: "flow_design_review",
     });
+
+    // XHB signs off "确认": the issue advances to station_7.
+    await harness.multica.issueStatus("issue-1", "station_7");
 
     // Simulate the platform auto-assigning FlowDeveloper when station_7 begins.
     const issue = harness.multica.issues.get("issue-1");
@@ -498,6 +528,92 @@ describe("flowpilot driver", () => {
     expect(harness.multica.wakeups).toHaveLength(1);
     expect(harness.store.commits).toBe(commitsAfterFirst);
     expect(harness.multica.statusCalls).toHaveLength(0);
+  });
+
+  it("stops at flow_design_review with a member wakeup targeting FlowDeveloper (derived, not hardcoded)", async () => {
+    const harness = makeDriverHarness();
+    harness.multica.addIssue(
+      makeIssue("issue-3", {
+        identifier: "MULT-223",
+        title: "方案设计确认门禁",
+        status: "flow_design_review",
+        project_id: LINEAR_PROJECT_ID,
+      }),
+    );
+    await startRun(harness.deps, {
+      runId: "run-mult-223",
+      rootIssue: "issue-3",
+      title: "方案设计确认门禁",
+    });
+
+    const first = await runDriverTick(harness.options);
+    expect(first.exitCode).toBe(0);
+    expect(first.runs[0]?.skipped).toBe("flow_design_review");
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.multica.wakeups[0]?.options).toMatchObject({
+      event: ["comment.created"],
+      filterActorType: "member",
+      filterActorId: REVIEW_MEMBER_ID,
+      agentId: FLOW_DEVELOPER_ID,
+    });
+    expect(harness.multica.statusCalls).toHaveLength(0);
+    expect(harness.multica.assignCalls).toHaveLength(0);
+    expect(harness.multica.comments).toHaveLength(0);
+    const state = JSON.parse((await harness.store.readText("runs/run-mult-223/state.json")) ?? "null") as {
+      wakeups: Record<string, unknown>;
+    };
+    expect(state.wakeups["issue-3:flow_design_review"]).toBeTruthy();
+
+    const commits = harness.store.commits;
+    const second = await runDriverTick(harness.options);
+    expect(second.exitCode).toBe(0);
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.store.commits).toBe(commits);
+    expect(harness.multica.assignCalls).toHaveLength(0);
+  });
+
+  it("does not re-pass flow_design_review with old evidence after a 退回, but re-gates on new evidence", async () => {
+    const harness = makeDriverHarness();
+    harness.multica.addIssue(
+      makeIssue("issue-4", {
+        identifier: "MULT-224",
+        title: "退回后重新判门",
+        status: "todo",
+        project_id: LINEAR_PROJECT_ID,
+      }),
+    );
+    const nodeId = "issue-4";
+    const runId = "run-mult-224";
+
+    await runDriverTick(harness.options);
+    await appendImplementation(harness.deps, runId, nodeId, {
+      author: "FlowDesigner",
+      commit: "aaaaaaa1",
+    });
+    const gated = await runDriverTick(harness.options);
+    expect(gated.exitCode).toBe(0);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "flow_design_review",
+    });
+
+    // XHB rejects: the agent sets the status back to flow_design.
+    harness.multica.setStatus(nodeId, "flow_design");
+    const afterBack = await runDriverTick(harness.options);
+    expect(afterBack.exitCode).toBe(0);
+    // todo -> flow_design and the first gate -> flow_design_review; no re-advance with old evidence.
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId)).toHaveLength(2);
+    expect(harness.multica.assignCalls.filter((call) => call.agentId === FLOW_DEVELOPER_ID)).toHaveLength(0);
+
+    // New design evidence must be required to re-enter the manual gate.
+    await appendImplementation(harness.deps, runId, nodeId, {
+      author: "FlowDesigner",
+      commit: "aaaaaaa2",
+    });
+    const reGated = await runDriverTick(harness.options);
+    expect(reGated.exitCode).toBe(0);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "flow_design_review",
+    });
   });
 
   it("logs escalation exit code 20 and leaves the escalated run untouched afterwards", async () => {

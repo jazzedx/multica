@@ -16,6 +16,7 @@ import { appendToChain, verifyEvidenceChain } from "./evidence-chain.ts";
 import type { EvidencePayload } from "./schemas.ts";
 import { MemoryStateStore } from "./state-branch.ts";
 import { FIXTURES_DIR, makeDeps, makeIssue, readFixture } from "./test-support.ts";
+import { parseManualSignoff } from "./workflow.ts";
 
 async function seedNodeEvidence(
   store: MemoryStateStore,
@@ -284,6 +285,33 @@ describe("pipeline engine: gate and advance", () => {
     await advanceState(deps);
     expect(multica.wakeups).toHaveLength(1);
     expect(multica.statusCalls).toHaveLength(1);
+  });
+
+  it("posts the gate comment before creating the manual gate wakeup (MULT-221)", async () => {
+    const { deps, multica, store } = makeDeps();
+    multica.addIssue(makeIssue("root", { identifier: "MULT-1", status: "flow_design" }));
+    await syncState(deps);
+    await seedNodeEvidence(store, "root");
+    await gateNode(deps, { node: "root" });
+
+    await advanceState(deps);
+    expect(multica.statusCalls[0]).toMatchObject({ id: "root", status: "flow_design_review" });
+    const methods = multica.calls.map((call) => call.method);
+    const commentAt = methods.indexOf("issueCommentAdd");
+    const wakeupAt = methods.indexOf("issueWakeupCreate");
+    expect(commentAt).toBeGreaterThanOrEqual(0);
+    expect(wakeupAt).toBeGreaterThan(commentAt);
+    // The driver-authored gate comment is a system comment and never a sign-off.
+    const gateComment = multica.comments.find((comment) => comment.content.includes("门禁通过"));
+    expect(gateComment?.content).toContain("## 门禁通过 / Gate passed");
+    expect(parseManualSignoff(
+      {
+        content: gateComment?.content ?? "",
+        author_type: "member",
+        author_id: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+      },
+      "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+    )).toBeNull();
   });
 
   it("counts gate failures up to max_retries and escalates with exit code 20", async () => {

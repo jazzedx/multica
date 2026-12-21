@@ -987,32 +987,6 @@ async function handleGateVerdict(
           ...state.issues,
           [node.issue_id]: { ...issue, status: nextStatus },
         };
-        const targetStation = stationForStatus(nextStatus);
-        const wakeupKey = `${node.node_id}:${nextStatus}`;
-        if (targetStation?.manual_gate && !state.wakeups[wakeupKey]) {
-          const memberId = targetStation.handler.id;
-          const wakeupAgentId = nextStationAgentForStatus(nextStatus);
-          await multica.issueWakeupCreate(node.issue_id, {
-            event: ["comment.created"],
-            filterActorType: "member",
-            ...(memberId ? { filterActorId: memberId } : {}),
-            ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
-            instruction: `人工门禁签认：${targetStation.instructions}`,
-          });
-          actions.push({
-            type: "wakeup",
-            node_id: node.node_id,
-            issue_id: node.issue_id,
-            detail: `waiting for member sign-off on ${nextStatus}`,
-          });
-          state = pipelineStateSchema.parse({
-            ...state,
-            wakeups: {
-              ...state.wakeups,
-              [wakeupKey]: { at: now, issue_id: node.issue_id, status_key: nextStatus },
-            },
-          });
-        }
       } catch (error) {
         actions.push({
           type: "status_skipped",
@@ -1039,6 +1013,50 @@ async function handleGateVerdict(
         issue_id: node.issue_id,
         detail: commentKey,
       });
+    }
+    // The driver posts the gate comment as member XHB, so the wakeup must be
+    // created AFTER that comment. Otherwise the wakeup is triggered by this
+    // very system comment and misread as a human sign-off (MULT-221).
+    if (issue && nextStatus && nextStatus !== currentStatus) {
+      const targetStation = stationForStatus(nextStatus);
+      const wakeupKey = `${node.node_id}:${nextStatus}`;
+      if (
+        targetStation?.manual_gate &&
+        targetStation.handler.type === "member" &&
+        !state.wakeups[wakeupKey]
+      ) {
+        const memberId = targetStation.handler.id;
+        const wakeupAgentId = nextStationAgentForStatus(nextStatus);
+        try {
+          await multica.issueWakeupCreate(node.issue_id, {
+            event: ["comment.created"],
+            filterActorType: "member",
+            ...(memberId ? { filterActorId: memberId } : {}),
+            ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
+            instruction: `人工门禁签认：${targetStation.instructions}`,
+          });
+          actions.push({
+            type: "wakeup",
+            node_id: node.node_id,
+            issue_id: node.issue_id,
+            detail: `waiting for member sign-off on ${nextStatus}`,
+          });
+          state = pipelineStateSchema.parse({
+            ...state,
+            wakeups: {
+              ...state.wakeups,
+              [wakeupKey]: { at: now, issue_id: node.issue_id, status_key: nextStatus },
+            },
+          });
+        } catch (error) {
+          actions.push({
+            type: "status_skipped",
+            node_id: node.node_id,
+            issue_id: node.issue_id,
+            detail: `wakeup ${nextStatus}: ${error instanceof Error ? error.message : String(error)}`,
+          });
+        }
+      }
     }
     const passedStatus: PipelineNode["status"] =
       stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)

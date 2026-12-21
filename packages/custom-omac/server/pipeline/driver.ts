@@ -39,8 +39,16 @@ export const DEFAULT_REVIEW_MEMBER_ID = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
 export const DEFAULT_INDEPENDENT_REVIEWER_AGENT_ID = "b02e3027-cd1a-412b-804e-dafd82fd8825";
 export const DEFAULT_BACKOFF_MS = 30_000;
 export const DEFAULT_MAX_BACKOFF_MS = 15 * 60_000;
-const MANUAL_GATE_WAIT_STATUSES = new Set(["flow_review"]);
-const SKIPPED_ISSUE_STATUSES = new Set(["flow_review", "blocked", "done", "cancelled"]);
+/**
+ * A manual gate is any station handled by a member with `manual_gate: true`.
+ * Deriving this from the station definition avoids missing a newly added gate
+ * (e.g. flow_design_review) because of a hardcoded status list.
+ */
+function isManualGateWaitStatus(status: string): boolean {
+  const station = stationForStatus(status);
+  return Boolean(station?.manual_gate && station.handler.type === "member" && station.handler.id);
+}
+const SKIPPED_ISSUE_STATUSES = new Set(["blocked", "done", "cancelled"]);
 const TERMINAL_RUN_STATUSES = new Set(["delivered", "cancelled", "escalated"]);
 
 export interface DriverLogInput {
@@ -227,7 +235,7 @@ async function ensureManualGateWakeup(
 ): Promise<{ state: PipelineState; created: boolean }> {
   const issue = state.issues[issueId];
   const status = issue?.status ?? "";
-  if (!issue || !MANUAL_GATE_WAIT_STATUSES.has(status)) return { state, created: false };
+  if (!issue || !isManualGateWaitStatus(status)) return { state, created: false };
   const station = stationForStatus(status);
   if (!station?.manual_gate || station.handler.type !== "member" || !station.handler.id) {
     return { state, created: false };
@@ -481,7 +489,7 @@ async function processRun(
   const synced = await syncState(deps, rootIssue.id, runId);
   let state = synced.state;
   let issue = state.issues[rootIssue.id] ?? rootIssue;
-  if (MANUAL_GATE_WAIT_STATUSES.has(issue.status)) {
+  if (isManualGateWaitStatus(issue.status)) {
     const ensured = await ensureManualGateWakeup(deps, state, rootIssue.id, now);
     state = ensured.state;
     emit({
@@ -491,7 +499,7 @@ async function processRun(
       exit_code: 0,
       issue: issue.identifier ?? issue.id,
     });
-    return { runId, exitCode: 0, changed: ensured.created, actions: 0, skipped: "flow_review" };
+    return { runId, exitCode: 0, changed: ensured.created, actions: 0, skipped: issue.status };
   }
   if (SKIPPED_ISSUE_STATUSES.has(issue.status)) {
     return { runId, exitCode: 0, changed: false, actions: 0, skipped: issue.status };
@@ -518,7 +526,7 @@ async function processRun(
       const resynced = await syncState(deps, rootIssue.id, runId);
       state = resynced.state;
       issue = state.issues[rootIssue.id] ?? issue;
-      if (MANUAL_GATE_WAIT_STATUSES.has(issue.status) || SKIPPED_ISSUE_STATUSES.has(issue.status)) {
+      if (isManualGateWaitStatus(issue.status) || SKIPPED_ISSUE_STATUSES.has(issue.status)) {
         return { runId, exitCode: 0, changed, actions, skipped: issue.status };
       }
     }
@@ -577,7 +585,7 @@ async function processRun(
 
   const latest = await loadStateByRun(deps.store, deps.config, runId);
   const latestIssue = latest?.issues[rootIssue.id];
-  if (latest && latestIssue && MANUAL_GATE_WAIT_STATUSES.has(latestIssue.status)) {
+  if (latest && latestIssue && isManualGateWaitStatus(latestIssue.status)) {
     const ensured = await ensureManualGateWakeup(deps, latest, rootIssue.id, now);
     if (ensured.created) {
       emit({

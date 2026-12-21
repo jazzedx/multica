@@ -45,6 +45,7 @@ describe("workflow definition store", () => {
     expect(workflow.steps.map((step) => step.status_key)).toEqual([
       "todo",
       "flow_design",
+      "flow_design_review",
       "station_7",
       "stage_4",
       "flow_review",

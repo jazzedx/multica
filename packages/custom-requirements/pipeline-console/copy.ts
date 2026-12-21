@@ -176,6 +176,7 @@ export const CONSOLE_COPY = {
     cancelled: "已取消",
     todo: "待办",
     flow_design: "方案设计",
+    flow_design_review: "方案设计确认",
     station_7: "开发",
     stage_4: "业务测试",
     flow_review: "人工审核",
