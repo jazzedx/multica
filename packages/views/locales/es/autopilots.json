@@ -524,11 +524,6 @@
     "columns": {
       "action": "Acciones"
     },
-    "groups": {
-      "relation": "Relación de activación",
-      "source_ends": "Origen y vencimiento",
-      "runs": "Ejecuciones recientes"
-    },
     "state": {
       "waiting": "En espera",
       "running": "En ejecución",

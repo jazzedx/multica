@@ -524,11 +524,6 @@
     "columns": {
       "action": "Actions"
     },
-    "groups": {
-      "relation": "Wakeup",
-      "source_ends": "Source & expiry",
-      "runs": "Recent runs"
-    },
     "state": {
       "waiting": "Waiting",
       "running": "Running",

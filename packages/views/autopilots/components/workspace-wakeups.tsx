@@ -2,7 +2,7 @@
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { AlarmClock, Bell, Clock3, AlertCircle, ListChecks, Lock, TriangleAlert } from "@multica/ui/icons";
+import { AlarmClock, AlertCircle, ListChecks, Lock, TriangleAlert } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
@@ -53,7 +53,6 @@ import {
   CollectionBatchBar,
   CollectionList,
   type CollectionColumn,
-  type CollectionColumnGroup,
 } from "../../layout/collection-list";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { TranscriptButton } from "../../common/task-transcript";
@@ -61,7 +60,6 @@ import { useViewingTimezone } from "../../common/use-viewing-timezone";
 import { WakeupInstructionEditor } from "../../issues/components/wakeup-instruction-editor";
 import { WakeupControl } from "../../issues/components/wakeup-control";
 import { WakeupCreateForm } from "../../issues/components/wakeup-create";
-import { conditionIcon } from "../../issues/components/wakeups-section";
 import { IssuePickerModal } from "../../modals/issue-picker-modal";
 import {
   isActiveWakeupRun,
@@ -144,9 +142,6 @@ function IssueCell({ row }: { row: WorkspaceWakeup }) {
   const text = useWakeupText();
   const systemTitle = useSystemTitle();
   const system = row.source === "system";
-  const Icon = system
-    ? ListChecks
-    : (conditionIcon(row.condition) ?? (row.kind === "event" ? Bell : Clock3));
   const trigger = system ? systemTitle(row) : text.trigger(row);
   const detail = system ? undefined : row.kind === "cron" ? row.timezone : text.frequency(row);
   const state = presentWakeup(row);
@@ -163,12 +158,8 @@ function IssueCell({ row }: { row: WorkspaceWakeup }) {
         <span className="inline-flex h-4.5 shrink-0 items-center rounded-xs bg-muted px-1.5 font-mono text-micro tabular-nums tracking-[-0.01em]">
           {row.issue_identifier}
         </span>
-        <span
-          className="inline-flex min-w-0 items-center gap-1"
-          title={detail ? `${trigger} · ${detail}` : trigger}
-        >
-          <Icon className="size-3 shrink-0 text-muted-foreground" aria-hidden="true" />
-          <span className="truncate">{trigger}</span>
+        <span className="truncate" title={detail ? `${trigger} · ${detail}` : trigger}>
+          {trigger}
         </span>
         {detail && (
           <>
@@ -651,11 +642,6 @@ export function WorkspaceWakeups() {
         ),
     },
   ];
-  const columnGroups: CollectionColumnGroup[] = [
-    { key: "relation", label: t(($) => $.wakeups.groups.relation), columns: ["agent"] },
-    { key: "source_ends", label: t(($) => $.wakeups.groups.source_ends), columns: ["source", "ends"] },
-    { key: "runs", label: t(($) => $.wakeups.groups.runs), columns: ["runs"] },
-  ];
   let body: ReactNode;
   if (query.isError) {
     body = (
@@ -677,7 +663,6 @@ export function WorkspaceWakeups() {
         scrollKey="wakeups"
         label={t(($) => $.wakeups.loading)}
         columns={columns}
-        columnGroups={columnGroups}
         stackedRows
         rowHeight={60}
         rows={[]}
@@ -707,7 +692,6 @@ export function WorkspaceWakeups() {
         scrollKey="wakeups"
         label={t(($) => $.wakeups.scopes[filters.scope])}
         columns={columns}
-        columnGroups={columnGroups}
         stackedRows
         rowHeight={60}
         rows={rows}

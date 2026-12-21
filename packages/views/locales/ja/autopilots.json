@@ -522,11 +522,6 @@
     "columns": {
       "action": "操作"
     },
-    "groups": {
-      "relation": "ウェイクアップ",
-      "source_ends": "送信元と有効期限",
-      "runs": "最近の実行"
-    },
     "state": {
       "waiting": "待機中",
       "running": "実行中",

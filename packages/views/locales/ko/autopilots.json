@@ -522,11 +522,6 @@
     "columns": {
       "action": "작업"
     },
-    "groups": {
-      "relation": "깨우기 관계",
-      "source_ends": "출처 및 만료",
-      "runs": "최근 실행"
-    },
     "state": {
       "waiting": "대기 중",
       "running": "실행 중",

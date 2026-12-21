@@ -80,14 +80,6 @@ export interface CollectionGroup<T> {
   rows: readonly T[];
 }
 
-/** A named band above a run of columns, rendered as a second header row. */
-export interface CollectionColumnGroup {
-  key: string;
-  label: string;
-  /** Column keys in the band, in display order. */
-  columns: readonly string[];
-}
-
 export interface CollectionListProps<T> {
   /** Accessible name of the grid. */
   label: string;
@@ -125,12 +117,6 @@ export interface CollectionListProps<T> {
   /** J/K and arrows reach the list while nothing else has focus. */
   pageShortcuts?: boolean;
   className?: string;
-  /**
-   * Groups columns under a band label on the wide layout. The header becomes
-   * two rows (band + column label) and `stackedRows` is required for the
-   * responsive row placement to match.
-   */
-  columnGroups?: readonly CollectionColumnGroup[];
   /**
    * Roomier rows that stack under the primary column: wide layout keeps the
    * full grid at ≥1060px, 640–1059px folds metadata under the row, and
@@ -212,12 +198,10 @@ export function CollectionList<T>({
   scrollKey = "collection",
   pageShortcuts = !embedded,
   className,
-  columnGroups,
   stackedRows = false,
   rowHeight: rowHeightProp,
 }: CollectionListProps<T>) {
   const rowHeight = rowHeightProp ?? ROW_HEIGHT;
-  const headerHeight = columnGroups ? 48 : HEADER_HEIGHT;
   const { t } = useT("layout");
   const listId = useId();
   const rowLink = useRowLink();
@@ -285,8 +269,8 @@ export function CollectionList<T>({
     count: virtualize ? items.length : 0,
     getScrollElement: () => scrollRef.current,
     estimateSize: (i) => (items[i]?.kind === "group" ? GROUP_HEIGHT : rowHeight),
-    paddingStart: headerHeight,
-    scrollPaddingStart: headerHeight,
+    paddingStart: HEADER_HEIGHT,
+    scrollPaddingStart: HEADER_HEIGHT,
     overscan: 12,
     // The virtualizer scrolls its element to this offset when it attaches,
     // even while it has nothing to window; the default 0 would undo the
@@ -589,12 +573,12 @@ export function CollectionList<T>({
     const virtualItems = virtualizer.getVirtualItems();
     const first = virtualItems[0];
     const last = virtualItems[virtualItems.length - 1];
-    const top = first ? first.start - headerHeight : 0;
+    const top = first ? first.start - HEADER_HEIGHT : 0;
     // Before the virtualizer has measured the viewport it yields no items;
     // the spacer still spans every row, so a restored offset is not clamped.
     const bottom = last
       ? virtualizer.getTotalSize() - last.end
-      : virtualizer.getTotalSize() - headerHeight;
+      : virtualizer.getTotalSize() - HEADER_HEIGHT;
     body = (
       <>
         {top > 0 ? <div aria-hidden className="col-span-full" style={{ height: top }} /> : null}
@@ -638,7 +622,6 @@ export function CollectionList<T>({
     >
       <HeaderRow
         columns={columns}
-        columnGroups={columnGroups}
         stackedRows={stackedRows}
         sort={sort}
         selection={
@@ -691,14 +674,12 @@ export function CollectionList<T>({
 
 function HeaderRow<T>({
   columns,
-  columnGroups,
   stackedRows,
   sort,
   selection,
   menu,
 }: {
   columns: readonly CollectionColumn<T>[];
-  columnGroups?: readonly CollectionColumnGroup[];
   stackedRows: boolean;
   sort?: CollectionSort;
   selection: {
@@ -710,23 +691,17 @@ function HeaderRow<T>({
   } | null;
   menu: boolean;
 }) {
-  // The wide layout always reserves the selection slot for subgrid alignment.
-  const firstColumnTrack = 2 + (selection ? 1 : 0);
-  if (columnGroups && stackedRows) {
-    const groupOf = (key: string) =>
-      columnGroups.find((group) => group.columns.includes(key));
-    const groupStart = (col: CollectionColumn<T>, i: number) => {
-      if (i === 0) return false;
-      const group = groupOf(col.key);
-      return !group || group.columns[0] === col.key;
-    };
+  // Stacked rows use the wide grid only at ≥1060px; below that the column
+  // labels move into each cell, so the header is hidden.
+  if (stackedRows) {
     return (
       <div
         role="row"
-        className="group/header sticky top-0 z-10 col-span-full hidden grid-cols-(--cl-wide) grid-rows-[20px_28px] gap-x-3 bg-background text-caption text-muted-foreground shadow-[-8px_0_0_0_var(--background),8px_0_0_0_var(--background)] @min-[1060px]:grid"
+        className="group/header sticky top-0 z-10 col-span-full hidden h-9 grid-cols-subgrid items-center bg-background text-caption text-muted-foreground shadow-[-8px_0_0_0_var(--background),8px_0_0_0_var(--background)] @min-[1060px]:grid"
       >
+        <span aria-hidden />
         {selection ? (
-          <div role="columnheader" className="col-start-2 flex items-center justify-center">
+          <div role="columnheader" className="flex items-center justify-center">
             <button
               type="button"
               role="checkbox"
@@ -753,23 +728,7 @@ function HeaderRow<T>({
             </button>
           </div>
         ) : null}
-        {columnGroups.map((group) => {
-          const firstIndex = columns.findIndex((col) => col.key === group.columns[0]);
-          if (firstIndex < 0) return null;
-          const span = columns.filter((col) => group.columns.includes(col.key)).length;
-          return (
-            <div
-              key={group.key}
-              role="columnheader"
-              aria-colspan={span}
-              style={{ gridColumn: `${firstColumnTrack + firstIndex} / span ${span}`, gridRow: 1 }}
-              className="flex h-3 items-center self-center border-l border-border pl-2.5 text-micro leading-4 tracking-[0.04em]"
-            >
-              <span className="truncate">{group.label}</span>
-            </div>
-          );
-        })}
-        {columns.map((col, i) => {
+        {columns.map((col) => {
           const sorted = sort && col.sortKey && sort.field === col.sortKey ? sort.direction : null;
           return (
             <div
@@ -778,22 +737,36 @@ function HeaderRow<T>({
               aria-sort={
                 sorted === "asc" ? "ascending" : sorted === "desc" ? "descending" : undefined
               }
-              style={{
-                gridColumn: firstColumnTrack + i,
-                gridRow: i === 0 ? "1 / span 2" : 2,
-              }}
               className={cn(
-                "flex min-w-0 items-center pb-1.5",
-                i === 0 && "self-end",
+                "flex min-w-0 items-center",
                 col.align === "end" && "justify-end",
-                groupStart(col, i) && "border-l border-border pl-2.5",
               )}
             >
-              <span className="truncate">{col.header}</span>
+              {col.header && col.sortKey && sort ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  onClick={() => sort.onToggle(col.sortKey!)}
+                  className={cn(
+                    "-mx-1 inline-flex min-w-0 items-center gap-1 rounded-sm px-1 py-0.5 transition-colors hover:text-foreground",
+                    sorted && "font-medium text-foreground",
+                  )}
+                >
+                  <span className="truncate">{col.header}</span>
+                  {sorted === "asc" ? (
+                    <ArrowUp className="size-3 shrink-0" />
+                  ) : sorted === "desc" ? (
+                    <ArrowDown className="size-3 shrink-0" />
+                  ) : null}
+                </button>
+              ) : (
+                <span className="truncate">{col.header}</span>
+              )}
             </div>
           );
         })}
-        {menu ? <span aria-hidden style={{ gridColumn: firstColumnTrack + columns.length }} /> : null}
+        {menu ? <span aria-hidden /> : null}
+        <span aria-hidden />
       </div>
     );
   }

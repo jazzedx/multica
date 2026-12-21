@@ -484,7 +484,7 @@ it("derives a row's headline state by priority", () => {
   ).toBe("attention");
 });
 
-it("renders grouped headers, state pills, and secondary state text", async () => {
+it("renders column headers, state pills, and secondary state text", async () => {
   rows = [
     { ...rows[0]!, enabled: false, paused_reason: "rate" },
     {
@@ -519,10 +519,20 @@ it("renders grouped headers, state pills, and secondary state text", async () =>
   expect(within(attention).getByText("2 runs")).toBeVisible();
   expect(within(attention).getAllByText("Last run failed").length).toBeGreaterThanOrEqual(2);
 
-  expect(screen.getByRole("columnheader", { name: "Wakeup" })).toBeInTheDocument();
-  expect(screen.getByRole("columnheader", { name: "Source & expiry" })).toBeInTheDocument();
-  expect(screen.getByRole("columnheader", { name: "Recent runs" })).toBeInTheDocument();
+  expect(screen.getByRole("columnheader", { name: "Wake agent" })).toBeInTheDocument();
   expect(screen.getByRole("columnheader", { name: "Actions" })).toBeInTheDocument();
+  // One header row of column labels; the old band row is gone.
+  expect(screen.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+    "",
+    "Issue",
+    "Wake agent",
+    "Source",
+    "Ends",
+    "Runs (7 days)",
+    "Actions",
+  ]);
+  // The trigger reads as plain text, with no decorative icon in front of it.
+  expect(paused.querySelector('[data-label="Issue"] svg')).toBeNull();
 });
 
 it("states the switch position in words and marks read-only rows", async () => {

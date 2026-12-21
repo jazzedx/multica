@@ -524,11 +524,6 @@
     "columns": {
       "action": "Actions"
     },
-    "groups": {
-      "relation": "Relation de réveil",
-      "source_ends": "Source et échéance",
-      "runs": "Exécutions récentes"
-    },
     "state": {
       "waiting": "En attente",
       "running": "En cours",
