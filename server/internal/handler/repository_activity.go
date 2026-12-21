@@ -215,6 +215,10 @@ func (h *Handler) repositoryActivity(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 500, "failed to read task provenance")
 			return
 		}
+		if err := h.classifyActivityOrigin(ctx, ws, c, s.ID, d.Commit.CommittedAt.Add(-time.Hour), d.Commit.CommittedAt.Add(24*time.Hour), &history); err != nil {
+			writeError(w, 500, "failed to read task provenance")
+			return
+		}
 		d.Commit = history.Commits[0]
 		files, more := activityPage(d.Files, a)
 		writeJSON(w, 200, map[string]any{"commit": d.Commit, "files": files, "page": a.page, "per_page": a.size, "has_more": more, "partial": d.Partial || history.Partial})
@@ -252,6 +256,9 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		if err := h.attributeActivity(ctx, ws, c, &hist); err != nil {
 			return hist, errActivityProvenance
 		}
+		if err := h.classifyActivityOrigin(ctx, ws, c, repoID, a.since, a.until, &hist); err != nil {
+			return hist, errActivityProvenance
+		}
 		return hist, nil
 	}
 	loadOpen := func(ctx context.Context) (repoactivity.History, error) {
@@ -261,6 +268,9 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 			return hist, err
 		}
 		if err := h.attributeActivity(ctx, ws, c, &hist); err != nil {
+			return hist, errActivityProvenance
+		}
+		if err := h.classifyActivityOrigin(ctx, ws, c, repoID, a.since, a.until, &hist); err != nil {
 			return hist, errActivityProvenance
 		}
 		return hist, nil
@@ -276,10 +286,18 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 	}
 	if a.mergesOnly {
 		// The prior-window comparison reads merge timings only, so it skips the
-		// commit sweep and the provenance query.
+		// commit sweep and the provenance query; the merges still carry their
+		// origin, from the landing hash alone.
 		hist, err := h.cachedActivity(ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
-			return repoactivity.History{Merges: merges, Partial: partial}, err
+			hist := repoactivity.History{Merges: merges, Partial: partial}
+			if err != nil {
+				return hist, err
+			}
+			if err := h.classifyActivityOrigin(ctx, ws, c, repoID, a.since, a.until, &hist); err != nil {
+				return hist, errActivityProvenance
+			}
+			return hist, nil
 		})
 		if err != nil {
 			return nil, err
@@ -397,10 +415,12 @@ type activityContributor struct {
 	Additions *int   `json:"additions"`
 	Deletions *int   `json:"deletions"`
 	activityCounts
+	Origin activityOriginCounts `json:"origin"`
 }
 type activityBucket struct {
 	Date string `json:"date"`
 	activityCounts
+	Origin activityOriginCounts `json:"origin"`
 }
 
 func emptyActivityCounts() activityCounts {
@@ -461,11 +481,14 @@ func sortedContributors(contributors map[string]*activityContributor) []*activit
 func activityOverview(hist repoactivity.History, a activityQuery) map[string]any {
 	loc := activityLocation(a.tz)
 	summary := emptyActivityCounts()
+	origins := activityOriginCounts{}
 	contributors := map[string]*activityContributor{}
 	// Preserve Git authorship independently of task or agent attribution.
 	authors := map[string]*activityContributor{}
 	days := map[string]*activityBucket{}
-	record := func(merge, upstream bool, date time.Time, author, kind, agent, id string, adds, dels *int) {
+	// plain marks a row that is a plain commit (not a merge action); only such
+	// rows that are not upstream count in the origin scope.
+	record := func(merge, upstream, plain bool, origin string, date time.Time, author, kind, agent, id string, adds, dels *int) {
 		summary.add(merge, adds, dels)
 		day := date.In(loc).Format(time.DateOnly)
 		if days[day] == nil {
@@ -496,12 +519,20 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 			}
 			v.Additions, v.Deletions = v.CommitAdditions, v.CommitDeletions
 		}
+		if plain && !upstream {
+			origins.add(origin)
+			days[day].Origin.add(origin)
+			contributors[key].Origin.add(origin)
+			authors[author].Origin.add(origin)
+		}
 	}
 	for _, v := range hist.Commits {
-		record(false, v.Upstream, v.CommittedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
+		// A merge commit is listed with the commits but is a merge action, not
+		// a commit in the origin scope; the board shows it with the merges.
+		record(false, v.Upstream, len(v.Parents) <= 1, v.Origin, v.CommittedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
 	for _, v := range hist.Merges {
-		record(true, false, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
+		record(true, false, false, v.Origin, v.MergedAt, v.Author, v.Attribution, v.AgentName, v.AgentID, v.Additions, v.Deletions)
 	}
 	buckets := make([]*activityBucket, 0, len(days))
 	for _, d := range days {
@@ -510,7 +541,7 @@ func activityOverview(hist repoactivity.History, a activityQuery) map[string]any
 	sort.Slice(buckets, func(i, j int) bool { return buckets[i].Date < buckets[j].Date })
 	commits, more := activityPage(hist.Commits, a)
 	merges, moreM := activityPage(hist.Merges, a)
-	return map[string]any{"summary": summary, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
+	return map[string]any{"summary": summary, "origin": origins, "contributors": sortedContributors(contributors), "authors": sortedContributors(authors), "buckets": buckets, "commits": commits, "merges": merges, "page": a.page, "per_page": a.size, "has_more": more, "has_more_merges": moreM, "partial": hist.Partial}
 }
 
 // The daemon persists the branch it delivered. Only a task-specific branch carrying
