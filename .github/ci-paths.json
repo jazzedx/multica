@@ -103,7 +103,10 @@
     "docs/assets/logo-*.svg",
     ".github/workflows/mobile-verify.yml",
     ".github/workflows/ci.yml",
-    ".github/ci-paths.json"
+    ".github/ci-paths.json",
+    "scripts/vertex/check-commit-message.mjs",
+    "scripts/vertex/check-commit-message.test.mjs",
+    "scripts/githooks/**"
   ],
   "scripts": [
     ".goreleaser.yml",
