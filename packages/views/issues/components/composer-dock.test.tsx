@@ -1,75 +1,87 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { ComposerDock, JumpToLatestButton } from "./composer-dock";
 
 describe("JumpToLatestButton", () => {
-  it("renders a compact round button named by its label when nothing is new", () => {
+  it("shows the dark Jump to latest pill off the bottom and calls onClick", () => {
     const onClick = vi.fn();
-    render(<JumpToLatestButton onClick={onClick} label="Jump to latest" />);
+    render(<JumpToLatestButton onClick={onClick} label="Jump to latest" atBottomLabel="Back to top" />);
 
     const button = screen.getByRole("button", { name: "Jump to latest" });
-    expect(button).toHaveClass("rounded-full", "h-8", "min-w-8", "px-0");
-    expect(button).not.toHaveTextContent("Jump to latest");
-    expect(button.querySelector("[data-jump-new-pill]")).toBeNull();
+    expect(button).toHaveClass("rounded-full", "h-8");
+    expect(button).toHaveAttribute("data-jump-direction", "latest");
+    expect(button.querySelector("[data-jump-label]")).toHaveTextContent("Jump to latest");
 
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("expands into an unread pill showing the label when comments arrive while away", () => {
+  it("turns into the light Back to top pill at the bottom", () => {
     const onClick = vi.fn();
-    render(<JumpToLatestButton onClick={onClick} label="3 new comments" count={3} />);
+    render(<JumpToLatestButton onClick={onClick} label="Jump to latest" atBottomLabel="Back to top" atBottom />);
 
-    const button = screen.getByRole("button", { name: "3 new comments" });
-    expect(button).toHaveClass("rounded-full", "h-8", "px-3");
-    expect(button.querySelector("[data-jump-new-pill]")).toHaveTextContent(/^3 new comments$/);
+    const button = screen.getByRole("button", { name: "Back to top" });
+    expect(button).toHaveAttribute("data-jump-direction", "top");
+    expect(button.querySelector("[data-jump-label]")).toHaveTextContent("Back to top");
+    expect(button.className).toContain("bg-card");
+    expect(button.className).not.toContain("bg-foreground");
 
     fireEvent.click(button);
     expect(onClick).toHaveBeenCalledOnce();
   });
 
-  it("preserves the same button element and keyboard focus when unread count transitions from 0 to 1", () => {
-    const onClick = vi.fn();
-    const { rerender } = render(
-      <JumpToLatestButton onClick={onClick} label="Jump to latest" count={0} />,
+  it("marks new comments while away and shows the unread count badge", () => {
+    render(
+      <JumpToLatestButton
+        onClick={() => {}}
+        label="3 new comments"
+        atBottomLabel="Back to top"
+        count={3}
+        unreadCount={2}
+      />,
     );
 
-    const idleButton = screen.getByRole("button", { name: "Jump to latest" });
-    act(() => {
-      idleButton.focus();
-    });
-    expect(idleButton).toHaveFocus();
+    const button = screen.getByRole("button", { name: "3 new comments" });
+    expect(button.querySelector("[data-jump-new-pill]")).not.toBeNull();
+    expect(button.querySelector("[data-jump-label]")).toHaveTextContent("3 new comments");
+    expect(button.querySelector("[data-jump-unread-count]")).toHaveTextContent("2");
+  });
 
-    rerender(<JumpToLatestButton onClick={onClick} label="1 new comment" count={1} />);
-
-    const pillButton = screen.getByRole("button", { name: "1 new comment" });
-    expect(pillButton).toBe(idleButton);
-    expect(pillButton).toHaveFocus();
-    expect(pillButton.querySelector("[data-jump-new-pill]")).toHaveTextContent(/^1 new comment$/);
-
-    fireEvent.click(pillButton);
-    expect(onClick).toHaveBeenCalledOnce();
+  it("shows only the Jump to latest label at the bottom, even with unread comments", () => {
+    render(
+      <JumpToLatestButton
+        onClick={() => {}}
+        label="3 new comments"
+        atBottomLabel="Back to top"
+        count={3}
+        unreadCount={2}
+        atBottom
+      />,
+    );
+    const button = screen.getByRole("button", { name: "Back to top" });
+    expect(button.querySelector("[data-jump-new-pill]")).toBeNull();
+    expect(button.querySelector("[data-jump-unread-count]")).toBeNull();
   });
 
   it("can mount without entrance animation for initial page load", () => {
     const { container } = render(
-      <JumpToLatestButton onClick={() => {}} label="Jump to latest" animateEnter={false} />,
+      <JumpToLatestButton onClick={() => {}} label="Jump to latest" atBottomLabel="Back to top" animateEnter={false} />,
     );
     expect(container.querySelector("[data-jump-animate-enter='false']")).not.toBeNull();
   });
 });
 
 describe("ComposerDock", () => {
-  it("centers Jump to latest above the composer", () => {
+  it("pins the single scroll button to the bottom-right", () => {
     const { container } = render(
       <ComposerDock
         className="bottom-full"
-        jump={<JumpToLatestButton key="jump" onClick={() => {}} label="Jump to latest" />}
+        jump={<JumpToLatestButton key="jump" onClick={() => {}} label="Jump to latest" atBottomLabel="Back to top" />}
       />,
     );
 
     const dock = container.querySelector<HTMLElement>("[data-composer-dock]")!;
-    expect(dock).toHaveClass("justify-center", "bottom-full");
+    expect(dock).toHaveClass("justify-end", "bottom-full");
     expect(dock).toContainElement(screen.getByRole("button", { name: "Jump to latest" }));
   });
 });

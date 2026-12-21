@@ -972,6 +972,11 @@
     "loading": "Cargando...",
     "load_failed": "No se ha podido cargar la actividad.",
     "jump_to_latest": "Ir a lo más reciente",
+    "unread_badge": "Sin leer",
+    "unread_countdown": "Sin leer · se quita en {{seconds}}s",
+    "unread_updates_one": "{{count}} actualización sin leer abajo",
+    "unread_updates_other": "{{count}} actualizaciones sin leer abajo",
+    "back_to_top": "Volver arriba",
     "new_comments_one": "{{count}} comentario nuevo",
     "new_comments_other": "{{count}} comentarios nuevos",
     "quiet_runs_one": "se ejecutó una vez sin comentar",
@@ -1317,7 +1322,8 @@
     "chip_agents_working_unknown": "Agentes trabajando: -",
     "unread_completed": "{{agent}} terminó · {{time}}",
     "unread_failed": "La ejecución de {{agent}} falló · {{time}}",
-    "unread_manual": "Marcada como no leída"
+    "unread_manual": "Marcada como no leída",
+    "unread_tag": "Nuevo"
   },
   "filtered_empty": {
     "title": "Ninguna tarea coincide con estos filtros",

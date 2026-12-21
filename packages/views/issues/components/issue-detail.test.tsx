@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AgentTask, Attachment, InboxItem, Issue, IssueStatusEntry, Label, TimelineEntry } from "@multica/core/types";
+import type { IssueUnread } from "@multica/core/types";
+import { issueUnreadOptions } from "@multica/core/issues/unread";
 import { issueKeys } from "@multica/core/issues/queries";
 import { onIssueCreated, onIssueUpdated } from "@multica/core/issues/ws-updaters";
 import { issueStatusKeys } from "@multica/core/issue-statuses";
@@ -381,6 +383,9 @@ const mockApiObj = vi.hoisted(() => ({
   resolveComment: vi.fn().mockResolvedValue({}),
   unresolveComment: vi.fn().mockResolvedValue({}),
   createIssueCollabTicket: vi.fn().mockResolvedValue({ enabled: false }),
+  listIssueUnread: vi.fn().mockResolvedValue([]),
+  markIssueRead: vi.fn().mockResolvedValue({ unread: false }),
+  markIssueUnread: vi.fn().mockResolvedValue({ unread: true }),
 }));
 
 vi.mock("@multica/core/api", () => ({
@@ -839,6 +844,22 @@ function renderIssueDetailWithHighlight(
   return { ...result, queryClient };
 }
 
+function renderIssueDetailWithUnread(unread: IssueUnread | null) {
+  const queryClient = createTestQueryClient();
+  queryClient.setQueryData(
+    issueUnreadOptions("ws-1").queryKey,
+    unread ? [unread] : [],
+  );
+  const result = render(
+    <I18nProvider locale="en" resources={TEST_RESOURCES}>
+      <QueryClientProvider client={queryClient}>
+        <IssueDetail issueId="issue-1" />
+      </QueryClientProvider>
+    </I18nProvider>,
+  );
+  return { ...result, queryClient };
+}
+
 const highlightedCommentBackgroundClass =
   "bg-[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)]";
 
@@ -889,6 +910,9 @@ describe("IssueDetail (shared)", () => {
     mockApiObj.listIssues.mockResolvedValue({ issues: [], total: 0 });
     mockApiObj.listTasksByIssue.mockResolvedValue([]);
     mockApiObj.listTaskMessages.mockResolvedValue([]);
+    mockApiObj.listIssueUnread.mockResolvedValue([]);
+    mockApiObj.markIssueRead.mockResolvedValue({ unread: false });
+    mockApiObj.markIssueUnread.mockResolvedValue({ unread: true });
     mockApiObj.rerunIssue.mockResolvedValue({ id: "task-rerun" });
     mockApiObj.listMembers.mockResolvedValue([
       { user_id: "user-1", name: "Test User", email: "test@test.com", role: "admin" },
@@ -6265,6 +6289,117 @@ describe("IssueDetail (shared)", () => {
     expect(within(subIssues).getByText("1/2")).toBeInTheDocument();
   });
 
+  describe("unread landing (VTX-242)", () => {
+    const unreadMark = (overrides: Partial<IssueUnread> = {}): IssueUnread => ({
+      issue_id: "issue-1",
+      outcome: "completed",
+      agent_id: "agent-1",
+      task_id: "task-unread",
+      comment_id: "unread-last",
+      created_at: "2026-01-17T00:05:00Z",
+      ...overrides,
+    });
+    const agentComment = (id: string, overrides: Partial<TimelineEntry> = {}): TimelineEntry => ({
+      ...mockTimeline[1]!,
+      id,
+      source_task_id: "task-unread",
+      parent_id: "root-read",
+      content: `Unread ${id}`,
+      created_at: "2026-01-17T00:00:00Z",
+      ...overrides,
+    });
+
+    it("lands on the first unread comment, keeps it highlighted and shows the divider", async () => {
+      mockApiObj.listTimeline.mockResolvedValue([
+        { ...mockTimeline[0]!, id: "root-read", content: "Member question" },
+        agentComment("unread-first", { created_at: "2026-01-17T00:00:00Z", content: "First unread output" }),
+        agentComment("unread-last", { created_at: "2026-01-17T00:01:00Z", content: "Last unread output" }),
+        agentComment("other-agent", { source_task_id: "task-other", created_at: "2026-01-17T00:02:00Z", content: "Other agent output" }),
+      ]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([]);
+      renderIssueDetailWithUnread(unreadMark());
+
+      await waitFor(() => expect(document.querySelector("[data-unread-divider-label]")).not.toBeNull());
+      expect(document.querySelector("[data-unread-divider-label]")).toHaveTextContent("2 unread updates below");
+      expect(document.querySelector("[data-unread-badge]")).toHaveTextContent("Unread");
+      expect(document.querySelector("[data-unread-countdown]")).toHaveTextContent(/Unread · clears in (60|59)s/);
+
+      // Only the run's two comments carry the unread highlight; the earlier
+      // member comment and another run's comment stay normal.
+      await waitFor(() => {
+        expect(document.querySelectorAll("[data-unread-highlight]")).toHaveLength(2);
+      });
+      const first = document.getElementById("comment-unread-first")!;
+      const last = document.getElementById("comment-unread-last")!;
+      expect(first).toHaveAttribute("data-unread-highlight");
+      expect(last).toHaveAttribute("data-unread-highlight");
+      expect(first).toHaveTextContent("First unread output");
+      // The divider sits inside the first unread comment's anchor, before it.
+      expect(first.querySelector("[data-unread-divider]")).not.toBeNull();
+      expect(document.getElementById("comment-other-agent")).not.toHaveAttribute("data-unread-highlight");
+      expect(document.getElementById("comment-root-read")).not.toHaveAttribute("data-unread-highlight");
+      expect(first.className).toContain("border-l-brand");
+      expect(scrollIntoViewIndexSpy).toHaveBeenCalled();
+    });
+
+    it("highlights a top-level unread comment block with its divider above it", async () => {
+      mockApiObj.listTimeline.mockResolvedValue([
+        { ...mockTimeline[0]!, id: "root-read", content: "Member question" },
+        agentComment("unread-root", { parent_id: null, content: "Top-level unread result" }),
+      ]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([]);
+      renderIssueDetailWithUnread(unreadMark({ comment_id: "unread-root" }));
+
+      await waitFor(() => expect(document.querySelector("[data-unread-badge]")).not.toBeNull());
+      const anchor = document.getElementById("comment-unread-root")!;
+      expect(anchor.querySelector("[data-unread-divider]")).not.toBeNull();
+      expect(anchor.querySelector("[data-mc='comment']")?.className).toContain("border-l-brand");
+    });
+
+    it("clears the highlight and countdown early from Mark as read", async () => {
+      mockApiObj.listTimeline.mockResolvedValue([
+        { ...mockTimeline[0]!, id: "root-read", content: "Member question" },
+        agentComment("unread-first", { content: "First unread output" }),
+      ]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([]);
+      renderIssueDetailWithUnread(unreadMark({ comment_id: "unread-first" }));
+
+      await waitFor(() => expect(document.querySelector("[data-unread-countdown]")).not.toBeNull());
+      const markRead = document.querySelector<HTMLButtonElement>("[data-unread-mark-read]")!;
+      fireEvent.click(markRead);
+
+      await waitFor(() => {
+        expect(document.querySelector("[data-unread-countdown]")).toBeNull();
+        expect(document.querySelector("[data-unread-divider]")).toBeNull();
+        expect(document.querySelector("[data-unread-highlight]")).toBeNull();
+      });
+    });
+
+    it("opens a manual unread mark from the top with no highlight or countdown", async () => {
+      mockApiObj.listTimeline.mockResolvedValue([
+        { ...mockTimeline[0]!, id: "root-read", content: "Member question" },
+      ]);
+      mockApiObj.listTasksByIssue.mockResolvedValue([]);
+      renderIssueDetailWithUnread(unreadMark({ outcome: "manual", agent_id: null, task_id: null, comment_id: null }));
+
+      await screen.findByText("Member question");
+      await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 80)); });
+      expect(document.querySelector("[data-unread-divider]")).toBeNull();
+      expect(document.querySelector("[data-unread-countdown]")).toBeNull();
+      expect(document.querySelector("[data-unread-badge]")).toBeNull();
+      expect(scrollIntoViewIndexSpy).not.toHaveBeenCalled();
+    });
+
+    it("shows no unread highlight when the issue is read", async () => {
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      renderIssueDetailWithUnread(null);
+
+      await screen.findByText("Started working on this");
+      await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 80)); });
+      expect(document.querySelector("[data-unread-divider]")).toBeNull();
+      expect(document.querySelector("[data-unread-countdown]")).toBeNull();
+    });
+  });
 });
 
 describe("groupSubIssuesByStage", () => {

@@ -41,10 +41,12 @@ function Harness({
   tailPending?: boolean;
 }) {
   const [el, setEl] = useState<HTMLDivElement | null>(null);
-  const { visible, away, animateEnter, jump, cancel } = useJumpToLatest(el, { nearTopOnly, tailPending });
+  const { visible, atBottom, away, animateEnter, jump, jumpToTop, cancel } = useJumpToLatest(el, { nearTopOnly, tailPending });
   return (
     <div
       data-testid="scroller"
+      data-visible={visible}
+      data-at-bottom={atBottom}
       data-away={away}
       data-animate-enter={animateEnter}
       ref={(node) => {
@@ -55,6 +57,7 @@ function Harness({
       }}
     >
       {visible && <button onClick={jump}>latest</button>}
+      {visible && atBottom && <button onClick={jumpToTop}>top</button>}
       <button onClick={cancel}>cancel</button>
     </div>
   );
@@ -85,47 +88,52 @@ afterEach(() => {
 });
 
 describe("useJumpToLatest", () => {
-  it("shows only when the bottom is more than one viewport away", () => {
+  it("stays visible while the page scrolls and flips to at-bottom at the end", () => {
     render(<Harness metrics={{ scrollHeight: 2000, clientHeight: 500 }} />);
     const scroller = screen.getByTestId("scroller");
     expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("false");
 
     scrollTo(scroller, 1300); // 200px from the bottom
-    expect(latestButton()).toBeNull();
-
-    scrollTo(scroller, 1100); // 400px from the bottom: not yet a screen away
-    expect(latestButton()).toBeNull();
-
-    scrollTo(scroller, 900); // 600px from the bottom
     expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("false");
+
+    scrollTo(scroller, 1495); // 5px from the bottom
+    expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("true");
+
+    scrollTo(scroller, 900);
+    expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("false");
   });
 
-  it("once shown, stays until the reader is within half a screen of the bottom", () => {
+  it("offers back-to-top at the bottom and scrolls to the top", () => {
     render(<Harness metrics={{ scrollHeight: 2000, clientHeight: 500 }} />);
     const scroller = screen.getByTestId("scroller");
+    scrollTo(scroller, 1500);
 
-    scrollTo(scroller, 1100); // 400px from the bottom
-    expect(latestButton()).toBeTruthy();
-
-    scrollTo(scroller, 1260); // 240px from the bottom
-    expect(latestButton()).toBeNull();
+    const topButton = screen.getByRole("button", { name: "top" });
+    fireEvent.click(topButton);
+    expect(scroller.scrollTop).toBe(0);
   });
 
-  it("stays up while the timeline's last row is unrendered, however close the estimate says the bottom is", () => {
+  it("stays off the bottom while the timeline's last row is unrendered, however close the estimate says it is", () => {
     const metrics = { scrollHeight: 1600, clientHeight: 500 };
     const { rerender } = render(<Harness metrics={metrics} tailPending />);
     const scroller = screen.getByTestId("scroller");
 
     scrollTo(scroller, 1000); // estimated 100px from the bottom
     expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("false");
 
     // The tail renders and measures taller than estimated: 1600px are left.
     metrics.scrollHeight = 3100;
     rerender(<Harness metrics={metrics} />);
     expect(latestButton()).toBeTruthy();
+    expect(scroller.dataset.atBottom).toBe("false");
 
-    scrollTo(scroller, 2500);
-    expect(latestButton()).toBeNull();
+    scrollTo(scroller, 2600);
+    expect(scroller.dataset.atBottom).toBe("true");
   });
 
   it("near-top-only: stays away while the button hides past the top fifth", () => {
@@ -136,8 +144,10 @@ describe("useJumpToLatest", () => {
     expect(latestButton()).toBeNull();
     expect(scroller.dataset.away).toBe("true");
 
-    scrollTo(scroller, 3400); // 100px from the bottom
+    scrollTo(scroller, 3500); // at the bottom: back-to-top stays reachable
     expect(scroller.dataset.away).toBe("false");
+    expect(scroller.dataset.atBottom).toBe("true");
+    expect(latestButton()).toBeTruthy();
   });
 
   it("stays up anywhere more than a screen from the bottom", () => {
@@ -174,9 +184,10 @@ describe("useJumpToLatest", () => {
     expect(screen.queryByRole("button", { name: "latest" })).toBeNull();
   });
 
-  it("stays hidden for a timeline shorter than two viewports", () => {
-    render(<Harness metrics={{ scrollHeight: 900, clientHeight: 500 }} />);
+  it("is hidden when the page does not scroll", () => {
+    render(<Harness metrics={{ scrollHeight: 500, clientHeight: 500 }} />);
     expect(screen.queryByRole("button", { name: "latest" })).toBeNull();
+    expect(screen.getByTestId("scroller").dataset.visible).toBe("false");
   });
 
   it("chases the bottom while content keeps growing", () => {
@@ -258,17 +269,16 @@ describe("useJumpToLatest", () => {
   });
 
   it("suppresses entrance animation on initial mount measurement and enables it after user interaction", () => {
-    render(<Harness metrics={{ scrollHeight: 2000, clientHeight: 500 }} />);
+    render(<Harness metrics={{ scrollHeight: 4000, clientHeight: 500 }} nearTopOnly />);
     const scroller = screen.getByTestId("scroller");
     expect(latestButton()).toBeTruthy();
     expect(scroller.dataset.animateEnter).toBe("false");
 
-    // User scrolls to the bottom, hiding the button, then back up.
+    // Scrolling past the top fifth hides it; coming back shows it with motion.
     fireEvent.wheel(scroller);
-    scrollTo(scroller, 1300);
+    scrollTo(scroller, 2000);
     expect(latestButton()).toBeNull();
-
-    scrollTo(scroller, 800);
+    scrollTo(scroller, 100);
     expect(latestButton()).toBeTruthy();
     expect(scroller.dataset.animateEnter).toBe("true");
   });

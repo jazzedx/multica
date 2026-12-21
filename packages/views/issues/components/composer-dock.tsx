@@ -3,16 +3,14 @@
 import type { ReactNode } from "react";
 import { AnimatePresence, motion, useIsPresent } from "motion/react";
 import { useReducedMotion } from "@multica/core/appearance";
-import { ArrowDown } from "@multica/ui/icons";
+import { ArrowDown, ArrowUp } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { UI_EASE_IN, UI_EASE_OUT, UI_MOTION_DURATION } from "@multica/ui/lib/motion";
 import { cn } from "@multica/ui/lib/utils";
 
 /**
- * What floats over the end of the timeline, centered just above the composer:
- * Jump to latest. Takes no layout so the reading column never shifts when it
- * appears or leaves.
+ * The single floating scroll button, pinned to the bottom-right of the issue
+ * timeline (VTX-242). It takes no layout, so the reading column never shifts.
  */
 export function ComposerDock({
   jump,
@@ -26,7 +24,7 @@ export function ComposerDock({
     <div
       data-composer-dock=""
       className={cn(
-        "pointer-events-none absolute inset-x-0 flex min-h-8 items-center justify-center",
+        "pointer-events-none absolute inset-x-0 flex min-h-8 items-center justify-end px-4",
         className,
       )}
     >
@@ -35,31 +33,38 @@ export function ComposerDock({
   );
 }
 
-const FLOATING = "rounded-full bg-background shadow-menu dark:bg-background dark:hover:bg-muted";
-
 /**
- * Jump to latest (MUL-8324, MUL-8951, MUL-11461): centered above the composer,
- * matching Chat's JumpToLiveEndButton — a compact 32px round button at rest
- * that expands smoothly into an unread pill when new comments arrive while the
- * reader is away.
+ * One button, two states (VTX-242):
+ *  - not at the bottom: dark `↓ Jump to latest` — scrolls to the newest entry;
+ *  - at the bottom: light `↑ Back to top` — scrolls back to the top.
+ * Carries a small unread count while an unread highlight is still running.
  */
 export function JumpToLatestButton({
   onClick,
   label,
+  atBottomLabel,
+  atBottom = false,
   count = 0,
+  unreadCount = 0,
   animateEnter = true,
 }: {
   onClick: () => void;
   label: string;
+  /** Label for the at-bottom state ("Back to top"). */
+  atBottomLabel: string;
+  atBottom?: boolean;
   /** Comments that arrived while the reader was away; `label` counts them too. */
   count?: number;
+  /** Unread updates the issue opened with, shown as a badge while highlighting. */
+  unreadCount?: number;
   /** Skip entrance slide/fade when appearing from initial mount layout measurement. */
   animateEnter?: boolean;
 }) {
   const reduceMotion = useReducedMotion();
   const isPresent = useIsPresent();
   const skipEnter = reduceMotion || !animateEnter;
-  const hasNew = count > 0;
+  const hasNew = count > 0 && !atBottom;
+  const text = atBottom ? atBottomLabel : label;
 
   return (
     <motion.div
@@ -84,57 +89,40 @@ export function JumpToLatestButton({
       }
       className="pointer-events-none"
     >
-      {/* Keep Tooltip permanently mounted and toggle `disabled` so the Button
-          DOM node is never remounted when `count` transitions 0 ↔ 1 — keeping
-          keyboard focus intact and allowing the pill width transition to play. */}
-      <Tooltip disabled={hasNew}>
-        <TooltipTrigger
-          render={
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              aria-label={hasNew ? undefined : label}
-              onClick={onClick}
-              className={cn(
-                FLOATING,
-                "pointer-events-auto h-8 min-w-8 gap-0 transition-[padding,border-color] duration-150 ease-ui-out motion-reduce:transition-none",
-                hasNew ? "border-brand/35 px-3" : "px-0",
-              )}
-            >
-              <AnimatePresence initial={false}>
-                {hasNew && (
-                  <motion.span
-                    key="new-comments-pill"
-                    data-jump-new-pill=""
-                    initial={reduceMotion ? false : { opacity: 0, width: 0 }}
-                    animate={{
-                      opacity: 1,
-                      width: "auto",
-                      transition: { duration: reduceMotion ? 0 : 0.16, ease: UI_EASE_OUT },
-                    }}
-                    exit={
-                      reduceMotion
-                        ? { opacity: 0, transition: { duration: 0 } }
-                        : {
-                            opacity: 0,
-                            width: 0,
-                            transition: { duration: UI_MOTION_DURATION.micro, ease: UI_EASE_IN },
-                          }
-                    }
-                    className="inline-flex items-center overflow-hidden whitespace-nowrap"
-                  >
-                    <span aria-hidden="true" className="mr-1.5 size-1.5 shrink-0 rounded-full bg-brand" />
-                    <span className="mr-1.5 tabular-nums">{label}</span>
-                  </motion.span>
-                )}
-              </AnimatePresence>
-              <ArrowDown className="shrink-0" />
-            </Button>
-          }
-        />
-        <TooltipContent side="top">{label}</TooltipContent>
-      </Tooltip>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        data-jump-direction={atBottom ? "top" : "latest"}
+        aria-label={text}
+        onClick={onClick}
+        className={cn(
+          // eslint-disable-next-line no-restricted-syntax -- floating Jump-to-latest / Back-to-top pill (VTX-242)
+          "pointer-events-auto h-8 gap-1.5 rounded-full px-3 text-caption font-medium shadow-floating transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
+          atBottom
+            ? "border-surface-border bg-card text-foreground hover:bg-muted dark:border-surface-border dark:bg-card dark:hover:bg-muted"
+            : "border-foreground bg-foreground text-background hover:bg-foreground/90 dark:border-foreground dark:bg-foreground dark:text-background dark:hover:bg-foreground/90",
+        )}
+      >
+        {hasNew && (
+          <span
+            data-jump-new-pill=""
+            aria-hidden="true"
+            className="size-1.5 shrink-0 rounded-full bg-brand"
+          />
+        )}
+        {!atBottom && unreadCount > 0 && (
+          <span
+            data-jump-unread-count=""
+            aria-hidden="true"
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-micro font-semibold tabular-nums text-brand-foreground"
+          >
+            {unreadCount}
+          </span>
+        )}
+        {atBottom ? <ArrowUp className="size-3.5 shrink-0" /> : <ArrowDown className="size-3.5 shrink-0" />}
+        <span data-jump-label="">{text}</span>
+      </Button>
     </motion.div>
   );
 }

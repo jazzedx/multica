@@ -397,6 +397,8 @@ function ProcessEventRow({
 export interface ProcessActivityBlockProps extends ProcessRowRenderContext {
   wakeupText: ReturnType<typeof useWakeupText>;
   events: readonly ProcessEvent[];
+  /** Optional unread divider rendered above the block (VTX-242). */
+  unreadDivider?: ReactNode;
   isTrailing: boolean;
   manuallyExpanded: boolean;
   manuallyCollapsed: boolean;
@@ -414,6 +416,7 @@ export interface ProcessActivityBlockProps extends ProcessRowRenderContext {
 export function ProcessActivityBlock({
   wakeupText,
   events,
+  unreadDivider,
   isTrailing,
   manuallyExpanded,
   manuallyCollapsed,
@@ -519,6 +522,7 @@ export function ProcessActivityBlock({
       data-process-group
       data-quiet-run-fold={summary.allQuietRuns ? "" : undefined}
     >
+      {unreadDivider}
       {display.showHeader && (
         <button
           type="button"

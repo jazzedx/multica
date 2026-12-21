@@ -75,6 +75,7 @@ import { useRunCommentMotion } from "./use-run-comment-motion";
 import { WakeupSourceChip } from "./wakeup-source-chip";
 import { CommentMcpBadge } from "./comment-mcp-badge";
 import { CommentBodyContent, isOpenQuestion } from "./agent-question-card";
+import { UnreadDivider, UnreadHighlightChrome, UnreadHighlightProgress, unreadHighlightBackgroundClass, unreadHighlightFrameClass, type UnreadHighlightOptions } from "./unread-highlight";
 
 const commentActionClassName =
   "text-muted-foreground aria-expanded:bg-transparent aria-expanded:hover:bg-muted dark:aria-expanded:hover:bg-muted/50";
@@ -96,16 +97,20 @@ function StickyHeaderShell({
   className,
   sticky = true,
   highlighted,
+  unread,
   children,
 }: {
   className?: string;
   sticky?: boolean;
   highlighted?: boolean;
+  /** Persistent unread highlight (VTX-242); takes precedence over the flash. */
+  unread?: boolean;
   children: ReactNode;
 }) {
+  const unreadBackground = unread ? unreadHighlightBackgroundClass : undefined;
   if (!sticky) {
     return (
-      <div className={cn(highlighted && highlightedCommentBackgroundClass, className)}>
+      <div className={cn(unreadBackground ?? (highlighted && highlightedCommentBackgroundClass), className)}>
         {children}
       </div>
     );
@@ -118,8 +123,8 @@ function StickyHeaderShell({
     <div
       className={cn(
         "sticky top-0 z-10 mb-1 transition-colors duration-700",
-        !highlighted && stickyHeaderFadeClass,
-        highlighted ? highlightedCommentBackgroundClass : "bg-card",
+        !highlighted && !unread && stickyHeaderFadeClass,
+        unreadBackground ?? (highlighted ? highlightedCommentBackgroundClass : "bg-card"),
         className,
       )}
     >
@@ -196,6 +201,12 @@ interface CommentCardProps {
   highlightedCommentId?: string | null;
   /** ID of the deep-link / Inbox target comment (only passed when inside this thread). */
   deepLinkTargetId?: string;
+  /** Persistent unread highlight (VTX-242) while the 60s countdown runs. */
+  unreadHighlight?: UnreadHighlightOptions | null;
+  /** Reply id to put the unread divider before, inside this thread. */
+  unreadDividerBeforeId?: string | null;
+  /** Number of unread updates the divider announces. */
+  unreadDividerCount?: number;
 }
 
 // Shared delete confirmation dialog
@@ -896,6 +907,7 @@ function CommentRow({
   canModerate = false,
   isResolution = false,
   isHighlighted = false,
+  isUnread = false,
   hasReplies = false,
   onEdit,
   onDelete,
@@ -924,6 +936,8 @@ function CommentRow({
   hasReplies?: boolean;
   /** True when this row is the deep-link target currently being highlighted. */
   isHighlighted?: boolean;
+  /** True when this row belongs to the persistent unread highlight (VTX-242). */
+  isUnread?: boolean;
   onEdit: (commentId: string, content: string, attachmentIds: string[], suppressAgentIds?: string[], contentBase?: string) => Promise<void>;
   onDelete: (commentId: string) => void;
   onToggleReaction: (commentId: string, emoji: string) => void;
@@ -1026,6 +1040,7 @@ function CommentRow({
           highlight state while it occludes the body scrolling underneath. */}
       <StickyHeaderShell
         highlighted={isHighlighted}
+        unread={isUnread}
         className={cn("flex items-center gap-2.5 pt-[var(--comment-card-padding-y,0.75rem)] pb-1", COMMENT_CARD_PX)}
       >
         <ActorAvatar
@@ -1304,6 +1319,8 @@ type AgentRunCommentProps = {
   replyTo?: ReactNode;
   /** The flashed jump target: the slot's comment id, or the run's task id until it has one. */
   highlightedId?: string | null;
+  /** Persistent unread highlight (VTX-242) when this slot is unread content. */
+  unreadHighlight?: UnreadHighlightOptions | null;
   /** True when the reply inside this run slot has draft annotations. */
   hasDraftAnnotations?: boolean;
   /** True when the reply inside this run slot is exempt from automatic folding. */
@@ -1334,7 +1351,7 @@ function agentRunCommentPropsEqual(prev: AgentRunCommentProps, next: AgentRunCom
 /** A run without a persisted reply still belongs to the agent, never its trigger author. */
 export const AgentRunComment = memo(AgentRunCommentImpl, agentRunCommentPropsEqual);
 
-function AgentRunCommentImpl({ run, standalone = false, commentProps, entering = false, replyTo, highlightedId, managedAnchor = false, hasDraftAnnotations = false, exemptFromAutoFold = false }: AgentRunCommentProps) {
+function AgentRunCommentImpl({ run, standalone = false, commentProps, entering = false, replyTo, highlightedId, unreadHighlight = null, managedAnchor = false, hasDraftAnnotations = false, exemptFromAutoFold = false }: AgentRunCommentProps) {
   const viewState = useInlineCommentRunState();
   const replyEntry = commentProps?.entry;
   // A deleted reply renders nothing in a run slot either (see CommentRow), so
@@ -1353,17 +1370,30 @@ function AgentRunCommentImpl({ run, standalone = false, commentProps, entering =
   const slotEntry = reply ?? notice;
   const motionRef = useRunCommentMotion(entering, reply?.id, run.task.status);
   const highlighted = (highlightedId ?? commentProps?.highlightedCommentId) === (slotEntry?.id ?? run.task.id);
+  const unreadActive = !!unreadHighlight && unreadHighlight.ids.has(slotEntry?.id ?? run.task.id);
+  // A CommentCard renders its own unread frame and chrome; every other body
+  // takes the frame from this slot wrapper.
+  const cardHandlesUnread = !!(commentProps && reply);
+  const showUnreadFrame = unreadActive && !cardHandlesUnread && !!unreadHighlight;
   return (
     <div ref={motionRef} data-run-slot-id={run.task.id}
       data-run-comment-id={!reply ? run.task.id : undefined}
+      data-unread-highlight={showUnreadFrame || undefined}
       id={!standalone && !managedAnchor ? `comment-${slotEntry?.id ?? run.task.id}` : undefined}
       className={cn("transition-colors duration-700", standalone ? !reply && "rounded-xl border" : "border-t border-border/50", !reply && "py-1.5",
-        highlighted ? highlightedCommentBackgroundClass : standalone && !reply && "bg-card")}>
+        highlighted ? highlightedCommentBackgroundClass : standalone && !reply && "bg-card",
+        showUnreadFrame && unreadHighlightBackgroundClass,
+        showUnreadFrame && (standalone ? unreadHighlightFrameClass : "border-l-4 border-l-brand"))}>
+      {showUnreadFrame && unreadHighlight && (
+        <UnreadHighlightChrome expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+      )}
       {commentProps && reply ? standalone ? (
-        <CommentCard {...commentProps} runs={commentProps.runs ?? [run]} runViewState={viewState} />
+        <CommentCard {...commentProps} runs={commentProps.runs ?? [run]} runViewState={viewState}
+          unreadHighlight={unreadActive ? unreadHighlight : commentProps.unreadHighlight ?? null} />
       ) : (
         <CommentRow {...commentProps}
           isHighlighted={commentProps.highlightedCommentId === reply?.id}
+          isUnread={unreadActive}
           isResolution={!!reply?.resolved_at}
           replyTo={replyTo}
           hasDraftAnnotations={hasDraftAnnotations}
@@ -1373,6 +1403,9 @@ function AgentRunCommentImpl({ run, standalone = false, commentProps, entering =
       ) : <div className={COMMENT_CARD_PX}>
         <InlineCommentRun run={run} viewState={viewState} showIdentity replyTo={replyTo} replacesFailureNotice={!!notice} />
       </div>}
+      {showUnreadFrame && unreadHighlight && (
+        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+      )}
     </div>
   );
 }
@@ -1415,6 +1448,9 @@ function CommentCardImpl({
   onResolvedExpandChange,
   highlightedCommentId,
   deepLinkTargetId,
+  unreadHighlight = null,
+  unreadDividerBeforeId = null,
+  unreadDividerCount = 1,
 }: CommentCardProps) {
   const { t } = useT("issues");
   const locale = useLocale();
@@ -1560,18 +1596,27 @@ function CommentCardImpl({
   // A run slot renders the run's latest comment, or its activity until it
   // posts one.
   const renderThreadRow = (row: TimelineEntry | ThreadRunSlot, managedAnchor = false) => "run" in row ? (
-    <AgentRunComment key={row.run.task.id} run={row.run} managedAnchor={managedAnchor} entering={enteringRunIds?.has(row.run.task.id)}
-      highlightedId={highlightedCommentId}
-      hasDraftAnnotations={!!row.reply && threadAnnotations.some((a) => a.sourceCommentId === row.reply!.id)}
-      exemptFromAutoFold={!!row.reply && isExemptFromAutoFold(row.reply)}
-      replyTo={row.replyTo && <ReplyToQuote entry={row.replyTo} onJump={onJumpToComment} />}
-      commentProps={row.reply ? {
-        issueId, entry: row.reply, replies: [], currentUserId, canModerate, onReply, onEdit, onDelete,
-        onToggleReaction, onCreateSubIssue, onResolveToggle, onPinToggle, onCopyLink, highlightedCommentId, enteringRunIds,
-      } : undefined} />
+    <Fragment key={row.run.task.id}>
+      {unreadDividerBeforeId === (row.reply?.id ?? row.run.task.id) && (
+        <UnreadDivider count={unreadDividerCount} className={COMMENT_CARD_PX} />
+      )}
+      <AgentRunComment run={row.run} managedAnchor={managedAnchor} entering={enteringRunIds?.has(row.run.task.id)}
+        highlightedId={highlightedCommentId}
+        unreadHighlight={unreadHighlight}
+        hasDraftAnnotations={!!row.reply && threadAnnotations.some((a) => a.sourceCommentId === row.reply!.id)}
+        exemptFromAutoFold={!!row.reply && isExemptFromAutoFold(row.reply)}
+        replyTo={row.replyTo && <ReplyToQuote entry={row.replyTo} onJump={onJumpToComment} />}
+        commentProps={row.reply ? {
+          issueId, entry: row.reply, replies: [], currentUserId, canModerate, onReply, onEdit, onDelete,
+          onToggleReaction, onCreateSubIssue, onResolveToggle, onPinToggle, onCopyLink, highlightedCommentId, enteringRunIds,
+          unreadHighlight,
+        } : undefined} />
+    </Fragment>
   ) : renderReply(row, managedAnchor);
 
-  const renderReply = (reply: TimelineEntry, managedAnchor: boolean) => (
+  const renderReply = (reply: TimelineEntry, managedAnchor: boolean) => {
+    const replyUnread = !!unreadHighlight && unreadHighlight.ids.has(reply.id);
+    return (
     <Fragment key={reply.id}>
       {/* A tombstone keeps its place in the thread but contributes no row
           of its own. */}
@@ -1579,12 +1624,21 @@ function CommentCardImpl({
         <div
           data-mc="comment-reply"
           data-author-type={reply.actor_type}
+          data-unread-highlight={replyUnread || undefined}
           id={managedAnchor ? undefined : `comment-${reply.id}`}
           className={cn(
             "border-t border-border/50 transition-colors duration-700",
             highlightedCommentId === reply.id && highlightedCommentBackgroundClass,
+            replyUnread && unreadHighlightBackgroundClass,
+            replyUnread && "border-l-4 border-l-brand",
           )}
         >
+          {unreadDividerBeforeId === reply.id && (
+            <UnreadDivider count={unreadDividerCount} className={COMMENT_CARD_PX} />
+          )}
+          {replyUnread && unreadHighlight && (
+            <UnreadHighlightChrome expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+          )}
           <CommentRow
             issueId={issueId}
             entry={reply}
@@ -1594,6 +1648,7 @@ function CommentCardImpl({
             canModerate={canModerate}
             isResolution={reply.id === replyResolutionId}
             isHighlighted={highlightedCommentId === reply.id}
+            isUnread={replyUnread}
             hasReplies={repliedToIds.has(reply.id)}
             onEdit={onEdit}
             onDelete={onDelete}
@@ -1609,10 +1664,14 @@ function CommentCardImpl({
             hasDraftAnnotations={threadAnnotations.some((a) => a.sourceCommentId === reply.id)}
             exemptFromAutoFold={isExemptFromAutoFold(reply)}
           />
+          {replyUnread && unreadHighlight && (
+            <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+          )}
         </div>
       )}
     </Fragment>
   );
+  };
 
   const replyCount = visibleReplies.length;
   const repliedToIds = new Set(allNestedReplies.map((reply) => reply.parent_id));
@@ -1621,6 +1680,7 @@ function CommentCardImpl({
   const reactions = entry.reactions ?? [];
 
   const isHighlighted = highlightedCommentId === entry.id;
+  const rootUnread = !!unreadHighlight && unreadHighlight.ids.has(entry.id);
   const toggleLabel = open ? t(($) => $.comment.collapse_thread) : t(($) => $.comment.expand_thread);
 
   // Reply-resolution display. When a REPLY is the thread's resolution, the other
@@ -1703,6 +1763,8 @@ function CommentCardImpl({
         "!py-0 !gap-0 overflow-clip transition-colors duration-700",
         isPendingEntry && "opacity-70",
         isFailedEntry && "ring-1 ring-destructive/40",
+        rootUnread && unreadHighlightBackgroundClass,
+        rootUnread && unreadHighlightFrameClass,
       )}
     >
       {annotation.popup}
@@ -1717,6 +1779,9 @@ function CommentCardImpl({
           <ListChevronsDownUp className="h-3.5 w-3.5" />
           {t(($) => $.comment.resolve.collapse)}
         </button>
+      )}
+      {rootUnread && unreadHighlight && (
+        <UnreadHighlightChrome expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
       )}
       {/* root-section — the sticky header's containing block. It wraps ONLY
             the header + root body, so the header releases the moment you scroll
@@ -1739,6 +1804,7 @@ function CommentCardImpl({
           <StickyHeaderShell
             sticky={stickyHeader}
             highlighted={isHighlighted}
+            unread={rootUnread}
             className={cn(
               COMMENT_CARD_PX,
               !open
@@ -2110,6 +2176,9 @@ function CommentCardImpl({
           )}
           </>
         )}
+      {rootUnread && unreadHighlight && (
+        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+      )}
     </Card>
   );
 }

@@ -16,7 +16,7 @@ import { issueDetailOptions, sidebarIssuesOptions } from "@multica/core/issues/q
 import { SIDEBAR_FIRST_PAGE, SIDEBAR_PAGE_STEP, type SidebarIssuesRequest } from "@multica/core/issues/sidebar-list";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
 import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
-import { issueUnreadTarget, useIssueUnread } from "@multica/core/issues/unread";
+import { useIssueUnread } from "@multica/core/issues/unread";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { Issue, IssueUnread, IssueWakeupSummaryRow } from "@multica/core/types";
@@ -594,10 +594,14 @@ function SidebarStatusPicker({
   );
 }
 
-/** An unread issue opens on what its run left instead of at the top. */
+/**
+ * An unread issue opens on the unread start (VTX-242), which the issue page
+ * resolves from the mark itself once its timeline loads. The link carries no
+ * `#comment-` anchor: that pointed at the run's last result instead.
+ */
 export function unreadIssueHref(href: string, unread: IssueUnread | null): string {
-  const target = issueUnreadTarget(unread);
-  return target ? `${href}#comment-${target}` : href;
+  void unread;
+  return href;
 }
 
 /** An agent result the viewer has not seen yet. It takes the avatar's place
@@ -616,8 +620,18 @@ export function IssueUnreadDot({ unread }: { unread: IssueUnread }) {
     <Tooltip>
       <TooltipTrigger
         render={
-          <span role="img" aria-label={label} className="flex size-4 shrink-0 items-center justify-center">
-            <span className="size-2 rounded-full bg-brand" />
+          <span
+            role="img"
+            aria-label={label}
+            className="inline-flex shrink-0 items-center gap-1"
+          >
+            <span
+              data-unread-tag=""
+              className="inline-flex h-4 shrink-0 items-center rounded-full bg-brand px-1.5 text-micro font-medium leading-none text-brand-foreground"
+            >
+              {t(($) => $.agent_activity.unread_tag)}
+            </span>
+            <span className="size-2 shrink-0 rounded-full bg-brand" />
           </span>
         }
       />
@@ -719,7 +733,11 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
         >
           <ShimmerText
             active={!!agents?.running}
-            className={cn("min-w-0 flex-1 truncate", SIDEBAR_SHIMMER_CLASS, !inFlight && unread && "text-foreground")}
+            className={cn(
+              "min-w-0 flex-1 truncate",
+              SIDEBAR_SHIMMER_CLASS,
+              !inFlight && unread && "font-semibold text-foreground",
+            )}
           >
             {issue.title}
           </ShimmerText>

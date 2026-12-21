@@ -70,12 +70,16 @@ export function useJumpToLatest(
       frame = 0;
       const away = tailPending || isAway(scrollContainerEl, awayRef.current);
       awayRef.current = away;
-      const visible = away && (!nearTopOnly || isNearTop(scrollContainerEl));
+      const atBottom = !tailPending && distanceFromBottom(scrollContainerEl) <= AT_BOTTOM_PX;
+      // The single button is on whenever the page can scroll: off the bottom
+      // it offers "Jump to latest", at the bottom it flips to "Back to top".
+      const canScroll = scrollContainerEl.scrollHeight - scrollContainerEl.clientHeight > 1;
+      const visible = canScroll && (atBottom || !nearTopOnly || isNearTop(scrollContainerEl));
       setState((prev) => {
-        if (prev.away === away && prev.visible === visible) return prev;
+        if (prev.away === away && prev.visible === visible && prev.atBottom === atBottom) return prev;
         const animateEnter =
           visible && !prev.visible ? userInteractedRef.current : prev.animateEnter;
-        return { away, visible, animateEnter };
+        return { away, visible, atBottom, animateEnter };
       });
     };
     const schedule = () => {
@@ -147,10 +151,28 @@ export function useJumpToLatest(
     frame = requestAnimationFrame(tick);
   }, [scrollContainerEl]);
 
-  return { visible: state.visible, away: state.away, animateEnter: state.animateEnter, jump, cancel };
+  const jumpToTop = useCallback(() => {
+    cancelJumpRef.current?.();
+    const el = scrollContainerEl;
+    if (!el) return;
+    el.scrollTop = 0;
+  }, [scrollContainerEl]);
+
+  return {
+    visible: state.visible,
+    atBottom: state.atBottom,
+    away: state.away,
+    animateEnter: state.animateEnter,
+    jump,
+    jumpToTop,
+    cancel,
+  };
 }
 
-const HIDDEN = { away: false, visible: false, animateEnter: false };
+const HIDDEN = { away: false, visible: false, atBottom: false, animateEnter: false };
+
+/** How close to the bottom (px) still counts as "already at the bottom". */
+const AT_BOTTOM_PX = 8;
 
 /**
  * Away once more than a screen is left below; short pages never are. Once

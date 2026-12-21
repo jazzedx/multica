@@ -251,6 +251,9 @@ import { IssueSidebarSections, letSidebarSettingsDragKeysThrough } from "./issue
 import { useT } from "../../i18n";
 import { useIssueDetailScrollRestore } from "../hooks/use-issue-detail-scroll-restore";
 import { useIssueTimelineAnchor } from "../hooks/use-issue-timeline-anchor";
+import { useOpenUnreadMark } from "../hooks/use-open-unread-mark";
+import { resolveUnreadLanding, UNREAD_HIGHLIGHT_MS } from "../utils/unread-landing";
+import { UnreadDivider, type UnreadHighlightOptions } from "./unread-highlight";
 import { captureCommentViewportAnchor, restoreCommentViewportAnchor, type CommentViewportAnchor } from "../utils/comment-viewport-anchor";
 import { revealTimelineList, scrollToTimelineComment } from "../utils/scroll-to-timeline-comment";
 import { buildTimelineFindUnits, type TimelineFindUnit } from "../utils/timeline-find-units";
@@ -943,6 +946,9 @@ export interface IssueDetailInboxHost {
   item?: InboxItem;
 }
 
+/** Top gap left above the first unread content when an unread issue opens (VTX-242). */
+const UNREAD_LANDING_OFFSET = 56;
+
 interface IssueDetailProps {
   issueId: string;
   onDelete?: () => void;
@@ -1286,6 +1292,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
 
   // Issue navigation — read from TQ list cache
   const wsId = useWorkspaceId();
+  // VTX-242: the unread mark as it was when this issue opened. Viewing clears
+  // the mark right away, so the landing and its highlight read this snapshot.
+  const openUnread = useOpenUnreadMark(wsId, id);
+  const unreadEligible = !!openUnread.mark && openUnread.mark.outcome !== "manual"
+    && !!(openUnread.mark.task_id || openUnread.mark.comment_id);
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   // Squads the viewer belongs to (existing /api/squads/involved query) so an
@@ -1470,7 +1481,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // is gone). `null`: the full overscan.
   //
   // An Inbox click marks its landing pending before the page mounts.
-  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed);
+  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed) || unreadEligible;
   // A desktop tab also mounts from scratch when returning to a cached
   // page. Give its visible rows the same head start as a notification.
   // Only the initial mount may defer controls, never a live editor.
@@ -1549,6 +1560,28 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     );
   }, []);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  // VTX-242: the persistent unread highlight, shown for 60s from opening the
+  // task. `unreadSettledKey` records that the unread landing already ran, so
+  // the landing effect does not replay on every commit.
+  const [unreadHighlightState, setUnreadHighlightState] = useState<{
+    issueId: string;
+    ids: ReadonlySet<string>;
+    expiresAt: number;
+  } | null>(null);
+  const [unreadSettledKey, setUnreadSettledKey] = useState<string | null>(null);
+  const dismissUnreadHighlight = useCallback(() => setUnreadHighlightState(null), []);
+  useEffect(() => {
+    setUnreadHighlightState(null);
+    setUnreadSettledKey(null);
+  }, [id]);
+  const unreadHighlight = useMemo<UnreadHighlightOptions | null>(() => {
+    if (!unreadHighlightState || unreadHighlightState.issueId !== id) return null;
+    return {
+      ids: unreadHighlightState.ids,
+      expiresAt: unreadHighlightState.expiresAt,
+      onDismiss: dismissUnreadHighlight,
+    };
+  }, [unreadHighlightState, id, dismissUnreadHighlight]);
   // User preference: pin the bottom comment bar to the scroll viewport. Off
   // below `md` regardless of the preference — see the hook.
   const stickyComposer = useStickyComposer();
@@ -2177,28 +2210,43 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     return map;
   }, [timelineView.threadReplies]);
 
+  const timelineReady = !issueLoading && !timelineLoading && !commentTasksLoading;
+  // VTX-242: where an unread open lands. Resolved once the timeline is ready,
+  // from the mark captured when the issue opened: the earliest comment the
+  // unread run left, else its run block. Manual marks and marks without any
+  // timeline content produce no landing (the issue opens normally from top).
+  const unreadLanding = useMemo(
+    () => (unreadEligible && timelineReady ? resolveUnreadLanding(normalizedTimeline, openUnread.mark) : null),
+    [unreadEligible, timelineReady, normalizedTimeline, openUnread.mark],
+  );
+  const unreadTargetId = unreadLanding?.targetId ?? null;
+  const unreadPending = unreadEligible && !timelineReady;
+  const unreadKey = unreadTargetId ? `unread:${id}:${unreadTargetId}` : null;
+  const unreadConsumed = !!unreadKey && unreadSettledKey === unreadKey;
+  const landingCommentId = unreadTargetId ?? highlightCommentId;
+
   // Timeline row holding a deep-linked quiet run, if any. Expansion and filter
   // reset happen inside the one-shot deep-link landing effect below so manual
   // filter toggles are never overwritten after the deep link has landed.
-  const highlightProcessRowId = highlightCommentId ? processRowByTask.get(highlightCommentId) : undefined;
+  const highlightProcessRowId = landingCommentId ? processRowByTask.get(landingCommentId) : undefined;
 
   // The anchor a deep-link target renders under. A failed run's notification
   // names its task, but a run that left a reply (its failure notice included)
   // renders under the reply's id, in a thread slot and at the top level alike.
   const highlightTargetId = useMemo(() => {
-    if (!highlightCommentId) return undefined;
-    const topLevel = allItems.find((it) => it.kind === "run" && it.run.task.id === highlightCommentId);
+    if (!landingCommentId) return undefined;
+    const topLevel = allItems.find((it) => it.kind === "run" && it.run.task.id === landingCommentId);
     if (topLevel) return topLevel.id;
     for (const runs of commentRuns.values()) {
-      const run = runs.find((candidate) => candidate.task.id === highlightCommentId);
+      const run = runs.find((candidate) => candidate.task.id === landingCommentId);
       if (!run) continue;
       const reply = run.hasReply && run.commentId
         ? displayTimeline.find((entry) => entry.id === run.commentId)
         : undefined;
       return reply && !isDeletedComment(reply) ? reply.id : run.task.id;
     }
-    return highlightCommentId;
-  }, [highlightCommentId, allItems, commentRuns, displayTimeline]);
+    return landingCommentId;
+  }, [landingCommentId, allItems, commentRuns, displayTimeline]);
 
   // Thread root of a deep-link target. A run sits in a slot inside the thread
   // it answers, so it unfolds and scrolls with that thread exactly like a
@@ -2208,10 +2256,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const replyRoot = replyToRoot.get(highlightTargetId);
     if (replyRoot) return replyRoot;
     for (const [rootId, runs] of commentRuns) {
-      if (runs.some((run) => run.task.id === highlightCommentId)) return rootId;
+      if (runs.some((run) => run.task.id === landingCommentId)) return rootId;
     }
     return undefined;
-  }, [highlightTargetId, highlightCommentId, replyToRoot, commentRuns]);
+  }, [highlightTargetId, landingCommentId, replyToRoot, commentRuns]);
 
   // Deep-link target index in the flat items array. For root comments this is
   // a direct findIndex hit; for replies and threaded runs we look up the
@@ -2326,12 +2374,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     userId: user?.id,
     resetKey: id,
   });
-  const timelineReady = !issueLoading && !timelineLoading && !commentTasksLoading;
   // A target the loaded timeline lacks (its comment was deleted) has nothing
   // to land on, so the issue opens where the reader left off instead of at
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
-  const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
+  const pendingHighlight = unreadPending
+    || (!!unreadKey && !unreadConsumed && !highlightMissing)
+    || (!!highlightCommentId && !unreadTargetId && !highlightConsumed && !highlightMissing);
   // A running issue opens on its current work status instead of the reader's
   // previous position: once the timeline and its runs load, land on the
   // latest live run block (or the end of the timeline when that row is not
@@ -2672,9 +2721,6 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       jumpLatest();
     }
   }, [firstNewCommentId, clearNewComments, isFullCommentVisible, replyToRoot, jumpToMinimapTarget, jumpLatest]);
-  const jumpToLatestLabel = newComments.ids.length > 0
-    ? t(($) => $.timeline.new_comments, { count: newComments.ids.length })
-    : t(($) => $.timeline.jump_to_latest);
   // Header chip jump to a run's block. A run is either its own top-level row,
   // a quiet run inside a process group, or a slot inside the thread it answers,
   // so find that row in `allItems`, undo whatever hides or folds it, scroll the
@@ -2998,7 +3044,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // ref populates only on the post-loading render, so it's the signal that
   // the timeline (and the deep-link target id) has actually rendered.
   useEffect(() => {
-    if (!highlightCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
+    if (!landingCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
+    const unreadMode = !!unreadKey;
+    const landingKey = unreadKey ?? highlightCommentId;
+    if (!landingKey) return;
     // An explicit replay request (re-click on the already-open notification
     // row): the host cleared the memento entry and bumped the token, so
     // re-arm the landing guard and fall through to the jump.
@@ -3007,14 +3056,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       didHighlightRef.current = null;
     }
     // A landing this effect's cleanup cut short resumes (see the cleanup).
-    const resuming = interruptedLandingRef.current === highlightCommentId;
-    if (!resuming && didHighlightRef.current === highlightCommentId) return;
+    const resuming = interruptedLandingRef.current === landingKey;
+    if (!resuming && didHighlightRef.current === landingKey) return;
     // The deep link already landed before this mount (memento entry — a tab
     // switch back or an in-tab return). The restored scroll offset is the
     // state the user left, and the jump must not fight it. A fresh selection
     // clears the entry, so this only ever suppresses a *repeat* landing.
-    if (!resuming && !activeDeliverableJump && highlightConsumedRef.current) {
-      didHighlightRef.current = highlightCommentId;
+    // An unread landing (VTX-242) has no memento: its snapshot is the guard.
+    if (!unreadMode && !resuming && !activeDeliverableJump && highlightConsumedRef.current) {
+      didHighlightRef.current = landingKey;
       return;
     }
 
@@ -3041,7 +3091,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           showOlder: showOlderActivityIds.has(groupItem.id),
         });
         const visible = display.visibleEvents.some(
-          (ev) => ev.kind === "quiet-run" && ev.run.task.id === highlightCommentId,
+          (ev) => ev.kind === "quiet-run" && ev.run.task.id === landingCommentId,
         );
         if (!visible) {
           expandActivityBlock(groupItem.id);
@@ -3054,7 +3104,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       return;
     }
 
-    const targetId = highlightTargetId ?? highlightCommentId;
+    const targetId = highlightTargetId ?? landingCommentId;
     const rootId = highlightRootId ?? targetId;
     const collapse = useCommentCollapseStore.getState();
     if (collapse.isCollapsed(id, rootId)) collapse.toggle(id, rootId);
@@ -3096,8 +3146,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       completed = true;
       cancelActiveLandingRef.current = null;
       interruptedLandingRef.current = null;
-      didHighlightRef.current = highlightCommentId;
-      writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+      didHighlightRef.current = landingKey;
+      if (unreadMode) setUnreadSettledKey(landingKey);
+      else writeViewState(issueHighlightMementoKey(id), highlightCommentId);
       onHighlightLandedRef.current?.();
       setLandingAligned(true);
       releaseLandingChrome();
@@ -3124,16 +3175,30 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     const cancel = scrollToTimelineComment({
       container, virtualizer: virtuosoRef.current,
       index: targetIdx, commentId: landingId,
+      // Unread opens on the top edge of the first unread content (VTX-242),
+      // leaving room for its divider and any enclosing sticky thread header,
+      // instead of centering the target like a deep link.
+      ...(unreadMode ? { offset: UNREAD_LANDING_OFFSET } : {}),
       onMounted: () => {
         setLandingAligned(true);
         // After the frame that paints the target, not inside it.
         requestAnimationFrame(() => window.setTimeout(releaseLandingChrome, 0));
-        didHighlightRef.current = highlightCommentId;
-        writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+        didHighlightRef.current = landingKey;
+        if (unreadMode) {
+          setUnreadSettledKey(landingKey);
+          // The 60s countdown starts when the issue was opened, not when the
+          // landing settled.
+          const expiresAt = openUnread.openedAt + UNREAD_HIGHLIGHT_MS;
+          if (expiresAt > Date.now() && unreadLanding) {
+            setUnreadHighlightState({ issueId: id, ids: unreadLanding.highlightIds, expiresAt });
+          }
+        } else {
+          writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+          // Timer owned outside this effect, so a re-run cannot leave the
+          // highlight on.
+          flashJumpTarget(landingId, 2500);
+        }
         onHighlightLandedRef.current?.();
-        // Timer owned outside this effect, so a re-run cannot leave the
-        // highlight on.
-        flashJumpTarget(landingId, 2500);
       },
       onComplete: () => {
         completed = true;
@@ -3152,11 +3217,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       // count the landing as done, so mark it for the re-run to resume;
       // otherwise the viewport stays wherever the loop stopped, often the top
       // of the issue (MUL-9068).
-      if (!completed && didHighlightRef.current === highlightCommentId) {
-        interruptedLandingRef.current = highlightCommentId;
+      if (!completed && didHighlightRef.current === landingKey) {
+        interruptedLandingRef.current = landingKey;
       }
     };
-  }, [highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
+  }, [landingCommentId, unreadKey, unreadTargetId, unreadLanding, openUnread.openedAt, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {
@@ -4012,15 +4077,31 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const threadContainsComment = (rootId: string, replies: readonly TimelineEntry[], targetId: string | null | undefined) =>
     !!targetId && (targetId === rootId || replies.some((r) => r.id === targetId));
 
+  // VTX-242: where the unread divider sits. A target that is its own timeline
+  // row (root comment, run block, process row) gets it above the row; a reply
+  // or thread run slot gets it inside its thread, right before the target.
+  const unreadTargetRowId = unreadTargetId && targetIdx >= 0 ? items[targetIdx]?.id : undefined;
+  const unreadTargetInThread = !!unreadTargetId && unreadTargetRowId !== unreadTargetId && (
+    replyToRoot.has(unreadTargetId)
+    || [...commentRuns.values()].some((runs) =>
+      runs.some((run) => run.task.id === unreadTargetId || run.commentId === unreadTargetId))
+  );
+  const unreadDividerItemId = unreadHighlight && unreadTargetRowId && !unreadTargetInThread
+    ? unreadTargetRowId : undefined;
+  const unreadDividerCount = unreadLanding?.count ?? 1;
+  const unreadDividerBeforeId = unreadHighlight ? unreadTargetId : null;
+
   const renderItem = (index: number, item: TimelineItem): React.ReactElement => {
     if (item.kind === "run") {
       const reply = item.entry;
       const runReplies = reply ? (timelineView.threadReplies.get(reply.id) ?? EMPTY_REPLIES) : EMPTY_REPLIES;
       return <div className="pb-3" id={`comment-${item.id}`}>
+        {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
         {reply?.resolved_at && !expandedResolved.has(reply.id) ? <ResolvedThreadBar
           entry={reply} replies={runReplies}
           onExpand={() => toggleResolvedExpand(reply.id, true)} /> : <AgentRunComment run={item.run} entering={enteringRunIds.has(item.run.task.id)} standalone
           highlightedId={highlightedId}
+          unreadHighlight={unreadHighlight}
           commentProps={reply ? {
             issueId: id, replyScrollParent: scrollContainerEl, entry: reply, replies: runReplies,
             currentUserId: user?.id, canModerate: canModerateComments, onReply: submitReply,
@@ -4042,6 +4123,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     if (item.kind === "resolved-bar") {
       return (
         <ResolvedToggleReveal id={item.id} toggledRef={recentResolvedToggleRef} className="pb-3" domId={`comment-${item.id}`}>
+          {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
           <ResolvedThreadBar
             entry={item.entry}
             replies={timelineView.threadReplies.get(item.id) ?? EMPTY_REPLIES}
@@ -4055,6 +4137,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       const cardReplies = timelineView.threadReplies.get(item.id) ?? EMPTY_REPLIES;
       return (
         <ResolvedToggleReveal id={item.id} toggledRef={recentResolvedToggleRef} className="pb-3" domId={`comment-${item.id}`}>
+          {unreadDividerItemId === item.id && <UnreadDivider count={unreadDividerCount} />}
           <CommentCard
             issueId={id}
             replyScrollParent={scrollContainerEl}
@@ -4083,6 +4166,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
             onResolvedExpandChange={toggleResolvedExpand}
             highlightedCommentId={highlightedId}
             deepLinkTargetId={threadContainsComment(item.id, cardReplies, highlightTargetId) ? highlightTargetId : undefined}
+            unreadHighlight={unreadHighlight}
+            unreadDividerBeforeId={unreadDividerBeforeId}
+            unreadDividerCount={unreadDividerCount}
           />
         </ResolvedToggleReveal>
       );
@@ -4113,6 +4199,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     // activity-group (unified activities + quiet runs)
     return (
       <ProcessActivityBlock
+        unreadDivider={unreadDividerItemId === item.id ? <UnreadDivider count={unreadDividerCount} /> : undefined}
         wakeupText={wakeupText}
         events={item.events}
         isTrailing={item.id === lastActivityGroupId}
@@ -4169,12 +4256,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   const headerLeafLabel = isPeek ? issue.identifier : `${issue.identifier} ${issue.title}`;
   const openHeaderMoreMenu = () => pageMenu.rowMenu.setMenu({ open: true, point: null });
   const inboxBar = inbox?.bar({ openMoreMenu: openHeaderMoreMenu, guest });
+  const jumpToBaseLabel = newComments.ids.length > 0
+    ? t(($) => $.timeline.new_comments, { count: newComments.ids.length })
+    : t(($) => $.timeline.jump_to_latest);
   const jumpToLatestButton = jumpToLatest.visible ? (
     <JumpToLatestButton
       key="jump-to-latest"
-      onClick={onJumpToLatest}
-      label={jumpToLatestLabel}
+      onClick={jumpToLatest.atBottom ? jumpToLatest.jumpToTop : onJumpToLatest}
+      label={jumpToBaseLabel}
+      atBottomLabel={t(($) => $.timeline.back_to_top)}
+      atBottom={jumpToLatest.atBottom}
       count={newComments.ids.length}
+      unreadCount={unreadHighlight && !jumpToLatest.atBottom ? unreadDividerCount : 0}
       animateEnter={jumpToLatest.animateEnter}
     />
   ) : null;

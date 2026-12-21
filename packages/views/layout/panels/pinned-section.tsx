@@ -256,7 +256,7 @@ function SortablePinItem({
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <ShimmerText
             active={running}
-            className={cn("min-w-0 truncate", SIDEBAR_SHIMMER_CLASS, unread && "text-foreground")}
+            className={cn("min-w-0 truncate", SIDEBAR_SHIMMER_CLASS, unread && "font-semibold text-foreground")}
           >
             {label}
           </ShimmerText>

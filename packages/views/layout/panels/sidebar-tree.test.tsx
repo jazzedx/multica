@@ -134,7 +134,7 @@ function renderList({
 const rows = () => screen.getAllByRole("link");
 
 describe("SidebarIssueList", () => {
-  it("opens an unread issue on what its run left", () => {
+  it("links an unread issue plainly — the issue page lands on its first unread content", () => {
     const run = { outcome: "completed", agent_id: "agent-1", created_at: "2026-11-03T10:00:00Z" };
     renderList({
       unread: [
@@ -144,12 +144,29 @@ describe("SidebarIssueList", () => {
       ],
     });
     expect(rows().map((row) => row.getAttribute("href"))).toEqual([
-      "/acme/issues/MUL-1#comment-comment-1",
+      "/acme/issues/MUL-1",
       "/acme/issues/MUL-2",
-      "/acme/issues/MUL-3#comment-task-3",
+      "/acme/issues/MUL-3",
       "/acme/issues/MUL-4",
       "/acme/issues/MUL-5",
     ]);
+  });
+
+  it("marks an unread row with a bold title, a blue dot and a New tag", () => {
+    const past = new Date(Date.now() - 60 * 1000).toISOString();
+    renderList({
+      total: 2,
+      unread: [
+        { issue_id: "issue-1", outcome: "completed", agent_id: "a1", task_id: "t1", created_at: past, comment_id: null },
+      ],
+    });
+    const unreadRow = screen.getByRole("link", { name: /Issue 1/ });
+    expect(unreadRow.querySelector("[data-unread-tag]")).toHaveTextContent("New");
+    expect(unreadRow.querySelector(".bg-brand")).not.toBeNull();
+    expect(unreadRow.querySelector("span.font-semibold")).not.toBeNull();
+    const readRow = screen.getByRole("link", { name: "Issue 2" });
+    expect(readRow.querySelector("[data-unread-tag]")).toBeNull();
+    expect(readRow.querySelector("span.font-semibold")).toBeNull();
   });
 
   it("loads more in steps, then shows less", () => {
