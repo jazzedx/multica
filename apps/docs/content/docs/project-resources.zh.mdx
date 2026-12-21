@@ -52,6 +52,8 @@ multica repo gitlab-group https://gitlab.example.com/team --project "$PROJECT_ID
 
 对于托管仓库，智能体从任务工作目录启动。`multica repo checkout` 通常会为仓库创建子目录并输出其路径。需要仓库根目录的命令应在该路径下运行。如果智能体进程本身必须从根目录启动，且你能管理运行时所在的计算机，请将已有的 checkout 添加为本地目录。`in_place` 和 `worktree` 模式都从仓库根目录启动智能体；git 仓库建议使用 `worktree`，让各次运行相互隔离并可并行。详见[运行如何共享这个目录](#运行如何共享这个目录)。
 
+任务继续执行时，Multica 会重新检查权限。仓库和授权范围都一致时，可以在原目录再次检出，默认保留本地修改。旧版检出目录如果无法核实授权范围，请保留原目录，改用新的子目录。
+
 如果目标子目录中已有其他仓库或残留文件，导致检出时报告路径冲突，请在同一任务工作目录内换一个目录运行 `multica repo checkout`。确认原目录中是否有需要保留的工作成果之前，请保留原目录。
 
 对于大型 monorepo，可以可选配置 Git cone 模式稀疏检出（`sparse_paths`），让 worktree 只检出指定的仓库内相对目录（及根目录文件）。通过 `multica repo add <url> --sparse-paths <dir1,dir2>`（`--clear-sparse-paths` 清空）设置工作区默认值，通过 `multica project resource add/update --sparse-paths <dir1,dir2>`（`update --clear-sparse-paths` 清空）设置项目级覆盖，或在单次检出时使用 `multica repo checkout <url> --sparse-paths <dir1,dir2>` 或 `--no-sparse`。优先级为：`--no-sparse` > CLI `--sparse-paths` > 项目 `github_repo.sparse_paths` > 工作区 `repos[].sparse_paths` > 全量检出。`--no-sparse` 仅对全新检出生效（例如任务中首次检出，或配合会丢弃未提交改动的 `--fresh`）；复用保留的检出目录时会维持其当前稀疏范围。智能体可在不丢弃改动的前提下按需运行 `git -C <path> sparse-checkout add <dir>` 扩展目录，或运行 `git -C <path> sparse-checkout disable` 展开完整仓库。

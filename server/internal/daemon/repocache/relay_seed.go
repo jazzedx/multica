@@ -213,5 +213,8 @@ func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
 	if err := finishBareCloneContext(ctx, tmp); err != nil {
 		return err
 	}
+	if err := markRelayRun(ctx, tmp, seed); err != nil {
+		return err
+	}
 	return os.Rename(tmp, dest)
 }

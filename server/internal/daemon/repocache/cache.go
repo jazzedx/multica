@@ -1114,7 +1114,7 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	if params.LockWaitTimeout > 0 {
 		lockCtx, cancel = context.WithTimeout(ctx, params.LockWaitTimeout)
 	}
-	unlock, err := c.lockRepoURLContext(lockCtx, params.WorkspaceID, params.RepoURL)
+	unlock, err := c.lockCheckoutContext(lockCtx, params)
 	cancel()
 	if err != nil {
 		if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
@@ -1151,7 +1151,15 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 
 	// A task can change its worktree's Git configuration. A successful
 	// fetch from a replacement upstream cannot authorize a cached checkout.
-	if auth, ok := ctx.Value(gitAuthKey{}).(gitHTTPAuth); ok && auth.relayURL != "" {
+	auth, _ := ctx.Value(gitAuthKey{}).(gitHTTPAuth)
+	var relayScope string
+	if task := wire.GitTaskID(params.RepoURL); task != "" {
+		relayScope = relayCheckoutScope(ctx, barePath)
+		if relayScope != "" && (auth.relayURL != params.RepoURL || task != params.TaskID) {
+			return nil, fmt.Errorf("missing relay task authorization")
+		}
+	}
+	if auth.relayURL != "" {
 		origin, err := runGitOutputContext(ctx, "-C", barePath, "remote", "get-url", "origin")
 		if err != nil || strings.TrimSpace(string(origin)) != auth.relayURL {
 			return nil, fmt.Errorf("unexpected task repository origin")
@@ -1241,7 +1249,9 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 	// shape even if a later task comes from an older CLI or a different runtime
 	// that omits the mode hint. This also makes provider transitions on a reused
 	// workdir backward compatible.
-	isolated := params.IsolatedGitMetadata || isIsolatedCheckoutContext(ctx, worktreePath)
+	// A linked worktree would keep using the previous task's origin.
+	// Isolate scoped checkouts so only this workdir moves to the new URL.
+	isolated := relayScope != "" || params.IsolatedGitMetadata || isIsolatedCheckoutContext(ctx, worktreePath)
 
 	// Repair before any git command runs in a linked worktree of this cache:
 	// with core.bare in the common config, reset/status in a reused worktree
@@ -1267,6 +1277,11 @@ func (c *Cache) CreateWorktreeContext(ctx context.Context, params WorktreeParams
 		)
 		if err != nil {
 			return nil, fmt.Errorf("create isolated checkout: %w", err)
+		}
+		if relayScope != "" && !isGitWorktree(worktreePath) {
+			if err := setRelayCheckoutScope(ctx, worktreePath, relayScope); err != nil {
+				return nil, err
+			}
 		}
 
 		for _, pattern := range agentGitExcludePatterns {
@@ -1573,7 +1588,7 @@ func CheckoutBelongsTo(ctx context.Context, barePath, path string) bool {
 	}
 	if isIsolatedCheckoutContext(ctx, path) {
 		origin, err := isolatedCheckoutOriginContext(ctx, path)
-		return err == nil && isolatedOriginCachedAt(origin, barePath)
+		return err == nil && isolatedOriginCachedAt(ctx, origin, barePath, path)
 	}
 	return false
 }
@@ -1592,7 +1607,10 @@ func otherRepoCheckout(ctx context.Context, barePath, path string) string {
 	}
 	if isIsolatedCheckoutContext(ctx, path) {
 		origin, err := isolatedCheckoutOriginContext(ctx, path)
-		if err == nil && !isolatedOriginCachedAt(origin, barePath) {
+		if err != nil && relayCheckoutScope(ctx, barePath) != "" {
+			return "a checkout with an unreadable origin"
+		}
+		if err == nil && !isolatedOriginCachedAt(ctx, origin, barePath, path) {
 			return "a checkout of " + redact.Text(origin)
 		}
 	}
@@ -1607,11 +1625,9 @@ func isolatedCheckoutOriginContext(ctx context.Context, path string) (string, er
 	return strings.TrimSpace(string(out)), nil
 }
 
-// isolatedOriginCachedAt reports whether origin is a URL whose bare cache is
-// barePath. Caches are keyed by bareDirName, so URL spellings that share a
-// cache count as the same repository.
-func isolatedOriginCachedAt(origin, barePath string) bool {
-	return BareDirMatchesURL(filepath.Base(barePath), origin)
+// Match the cache directly or verify a scoped relay checkout from a prior task.
+func isolatedOriginCachedAt(ctx context.Context, origin, barePath, path string) bool {
+	return BareDirMatchesURL(filepath.Base(barePath), origin) || sameRelayCheckout(ctx, barePath, path, origin)
 }
 
 func linkedWorktreeCommonDirContext(ctx context.Context, checkoutPath string) (string, error) {

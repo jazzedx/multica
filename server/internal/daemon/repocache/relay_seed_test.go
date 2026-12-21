@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -274,6 +275,58 @@ func testRelaySeed(t *testing.T, partial bool) {
 	if strings.Count(logs.String(), "repo cache: cloning") != count+3 {
 		t.Fatal("legacy claim reused a seed without a scope")
 	}
+	// A resumed task gets a new relay URL, even for the same workdir.
+	for _, isolated := range []bool{false, true} {
+		dir := t.TempDir()
+		run := func(r RepoInfo, force bool) (*WorktreeResult, error) {
+			return cache.CreateWorktree(WorktreeParams{
+				WorkspaceID: ws, RepoURL: r.URL, WorkDir: dir, AgentName: "test",
+				TaskID: wire.GitTaskID(r.URL), Ref: "dev", IsolatedGitMetadata: isolated, Fresh: force,
+			})
+		}
+		first, second, third := next(), next(), next()
+		update(ws, first)
+		update(ws, second)
+		update(ws, third)
+		initial, err := run(first, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, wrong := range []RepoInfo{other, legacy} {
+			if _, err := run(wrong, true); !errors.Is(err, ErrCheckoutPathTaken) {
+				t.Fatalf("another scope must not replace a checkout: %v", err)
+			}
+		}
+		path := initial.Path
+		git("-C", path, "remote", "set-url", "origin", strings.Replace(first.URL, "/team/", "/different/", 1))
+		if _, err := run(second, true); !errors.Is(err, ErrCheckoutPathTaken) {
+			t.Fatalf("same basename from another repository must conflict: %v", err)
+		}
+		git("-C", path, "remote", "set-url", "origin", first.URL)
+		if !CheckoutBelongsTo(t.Context(), cache.Lookup(ws, second.URL), path) {
+			t.Error("repeating checkout from a subdirectory would nest another repository")
+		}
+		resumed, err := run(second, false)
+		if err != nil || resumed.Path != path || git("-C", path, "remote", "get-url", "origin") != second.URL {
+			t.Fatalf("repeated checkout did not use the current task: %v", err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "demo"), []byte("unsaved"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		denied.Store(wire.GitTaskID(third.URL), true)
+		if _, err := run(third, false); err == nil || git("-C", path, "remote", "get-url", "origin") != second.URL {
+			t.Fatal("revoked task changed checkout")
+		}
+		denied.Delete(wire.GitTaskID(third.URL))
+		kept, err := run(third, false)
+		if err != nil || kept.Kept == "" || git("-C", path, "remote", "get-url", "origin") != third.URL {
+			t.Fatalf("dirty checkout did not move to current credentials: %v", err)
+		}
+		if data, err := os.ReadFile(filepath.Join(path, "demo")); err != nil || string(data) != "unsaved" {
+			t.Fatal("local edits lost on resume")
+		}
+	}
+
 	refused := next()
 	denied.Store(wire.GitTaskID(refused.URL), true)
 	if err := cache.Sync(ws, []RepoInfo{refused}); err == nil || cache.Lookup(ws, refused.URL) != "" {

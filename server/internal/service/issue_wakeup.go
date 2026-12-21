@@ -1583,52 +1583,66 @@ func (s *IssueWakeupService) Disable(ctx context.Context, issueID, id, member pg
 // CheckClaim revalidates stored human authority after an offline wait. The
 // enqueue-time MCP overlay does not grant permission to execute forever.
 func (s *IssueWakeupService) CheckClaim(ctx context.Context, task db.AgentTaskQueue) error {
+	_, err := s.VerifiedClaimWakeup(ctx, task)
+	return err
+}
+
+// VerifiedClaimWakeup returns the live rule whose authority covers the task.
+// Ordinary tasks have no wakeup and return an empty rule. Callers requiring
+// positive scheduling evidence must match the returned rule to the task.
+func (s *IssueWakeupService) VerifiedClaimWakeup(ctx context.Context, task db.AgentTaskQueue) (db.IssueWakeup, error) {
 	var source struct {
 		ID       string `json:"wakeup_id"`
 		Revision int64  `json:"wakeup_revision"`
 	}
 	if err := json.Unmarshal(task.Context, &source); err != nil || source.ID == "" {
-		return nil
+		return db.IssueWakeup{}, nil
 	}
 	id, err := wakeupUUID(source.ID)
 	if err != nil {
-		return ErrWakeupForbidden
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	w, err := s.Tasks.Queries.LocklessWakeup(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrWakeupForbidden
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	if err != nil {
-		return err
+		return db.IssueWakeup{}, err
+	}
+	if w.DisabledAt.Valid || w.Revision != source.Revision || w.IssueID != task.IssueID {
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	if w.SystemRule.Valid {
 		// A system rule's run targets the assignee resolved when it fired; it
 		// is claimable while the rule is on and that agent can still run.
-		if !w.Enabled || w.DisabledAt.Valid || w.Revision != source.Revision || w.IssueID != task.IssueID {
-			return ErrWakeupForbidden
+		if !w.Enabled {
+			return db.IssueWakeup{}, ErrWakeupForbidden
 		}
 		agent, err := s.Tasks.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: task.AgentID, WorkspaceID: w.WorkspaceID})
 		if errors.Is(err, pgx.ErrNoRows) || (err == nil && (agent.ArchivedAt.Valid || !agent.RuntimeID.Valid)) {
-			return ErrWakeupForbidden
+			return db.IssueWakeup{}, ErrWakeupForbidden
 		}
-		return err
+		return w, err
 	}
-	if w.DisabledAt.Valid || w.Revision != source.Revision || w.IssueID != task.IssueID || w.AgentID != task.AgentID || w.CreatedBy != task.OriginatorUserID {
-		return ErrWakeupForbidden
+	if w.AgentID != task.AgentID || w.CreatedBy != task.OriginatorUserID {
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	agent, err := s.Tasks.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: w.AgentID, WorkspaceID: w.WorkspaceID})
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrWakeupForbidden
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	if err != nil {
-		return err
+		return db.IssueWakeup{}, err
 	}
 	issue, err := s.Tasks.Queries.GetIssue(ctx, w.IssueID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrWakeupForbidden
+		return db.IssueWakeup{}, ErrWakeupForbidden
 	}
 	if err != nil {
-		return err
+		return db.IssueWakeup{}, err
 	}
-	return s.authorizeRun(ctx, s.Tasks.Queries, issue, w.CreatedBy, agent)
+	if issue.WorkspaceID != w.WorkspaceID {
+		return db.IssueWakeup{}, ErrWakeupForbidden
+	}
+	return w, s.authorizeRun(ctx, s.Tasks.Queries, issue, w.CreatedBy, agent)
 }

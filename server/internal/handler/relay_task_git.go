@@ -112,7 +112,7 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 		}
 		run, checked := byMode[conn.AuthMode]
 		if !checked {
-			run, _, _ = h.relayGitRun(ctx, task.ID.String(), conn.AuthMode == "personal")
+			run, _, _ = h.relayGitRunForOperation(ctx, task.ID.String(), conn.AuthMode == "personal", "fetch")
 			byMode[conn.AuthMode] = run
 		}
 		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
@@ -190,6 +190,11 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 // currentGitProject instead of reading the same row again on every Git
 // request.
 func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool) (poissonRun, db.AgentTaskQueue, bool) {
+	return h.relayGitRunForOperation(ctx, taskID, personal, "")
+}
+
+// Checkout grants never authorize pushes or code-host API operations.
+func (h *Handler) relayGitRunForOperation(ctx context.Context, taskID string, personal bool, op string) (poissonRun, db.AgentTaskQueue, bool) {
 	bound, ok := h.relayMCPTask(ctx, taskID)
 	if !ok {
 		return poissonRun{}, db.AgentTaskQueue{}, false
@@ -204,7 +209,7 @@ func (h *Handler) relayGitRun(ctx context.Context, taskID string, personal bool)
 	var run poissonRun
 	if task.SquadID.Valid ||
 		(task.UsageSquadID.Valid && (task.OriginatorSource.String == "delegation" || task.OriginatorSource.String == "comment_source")) {
-		run, ok = h.squadGitPrincipal(ctx, task, bound)
+		run, ok = h.squadGitPrincipal(ctx, task, bound, op == "fetch" || op == "discover_fetch")
 	} else {
 		run, ok = h.relayTaskPrincipalForClaim(ctx, task, bound)
 	}
@@ -330,7 +335,7 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(403)
 		return
 	}
-	conn, status := h.taskGitConnection(r.Context(), claims)
+	conn, status := h.taskGitConnection(r.Context(), claims, op)
 	if status != http.StatusOK {
 		w.WriteHeader(status)
 		return
@@ -363,18 +368,18 @@ func (h *Handler) TaskRelayGit(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.serveRelayGit(w, r, conn, claims.Run.User, op, path, media, func(ctx context.Context) bool {
-		current, status := h.taskGitConnection(ctx, claims)
+		current, status := h.taskGitConnection(ctx, claims, op)
 		return status == http.StatusOK && current.UpdatedAt.Time.Equal(conn.UpdatedAt.Time)
 	})
 }
 
 // Recheck the signed grant against live task, project and connection state on
 // every request and again before a second station can receive a failed read.
-func (h *Handler) taskGitConnection(ctx context.Context, claims relayGitClaims) (db.VcsConnection, int) {
+func (h *Handler) taskGitConnection(ctx context.Context, claims relayGitClaims, op string) (db.VcsConnection, int) {
 	if claims.ExpiresAt == nil || !claims.ExpiresAt.After(time.Now()) {
 		return db.VcsConnection{}, http.StatusForbidden
 	}
-	run, task, ok := h.relayGitRun(ctx, claims.Run.Task, claims.Run.User != "")
+	run, task, ok := h.relayGitRunForOperation(ctx, claims.Run.Task, claims.Run.User != "", op)
 	if !ok || !relayBrokerPrincipalMatches(claims.Run, run) {
 		return db.VcsConnection{}, http.StatusForbidden
 	}

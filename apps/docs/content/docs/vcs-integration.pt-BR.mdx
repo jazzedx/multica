@@ -113,6 +113,8 @@ O Multica autentica cada entrega usando o segredo armazenado, portanto um webhoo
 
 Para repositórios com acesso pessoal ao Git, o Multica verifica quem atribuiu a tarefa ou publicou o pedido. O caminho de delegação do squad deve levar até essa ação na mesma tarefa. O serviço de hospedagem continua verificando as permissões do repositório e da branch.
 
+Quando um membro agenda uma única ativação do líder do squad responsável, o Multica verifica as permissões desse membro a cada fetch, inclusive após a delegação. A ativação permite apenas leitura.
+
 ### Acesso direto
 
 Os agentes não precisam de nenhuma configuração de provedor no Multica para abrir PRs. Eles fazem checkout dos repositórios no runtime, enviam branches e abrem PRs usando as próprias credenciais Git do host do runtime. Para permitir que os agentes trabalhem com um provedor, garanta que o host do daemon consiga se autenticar nele (por exemplo, com uma chave SSH de deploy ou um token no gerenciador de credenciais Git do host) e adicione a URL do repositório normalmente. O checkout de repositório funciona com qualquer URL Git, portanto não é necessária nenhuma integração específica do provedor.

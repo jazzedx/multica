@@ -11,7 +11,7 @@ import (
 // A squad ID is routing metadata, never proof of permission. Recheck the
 // current assignment and the entire comment chain on every Git exchange.
 // This does not grant access to other personal tools.
-func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue, bound poissonRun, checkoutRead bool) (poissonRun, bool) {
 	user, issue, squad := task.OriginatorUserID, task.IssueID, task.SquadID
 	if !squad.Valid {
 		squad = task.UsageSquadID
@@ -33,7 +33,8 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			task.ChatSessionID.Valid || task.DocID.Valid || task.AutopilotRunID.Valid || task.RuleVersionID.Valid ||
 			task.ParentTaskID.Valid || task.EscalationForTaskID.Valid || task.RerunOfTaskID.Valid || task.RetryOfTaskID.Valid ||
 			task.ChannelContextRevision.Valid ||
-			(task.OriginatorSource.String != "comment_source" && len(task.CoalescedCommentIds) > 0) {
+			(len(task.CoalescedCommentIds) > 0 && task.OriginatorSource.String != "comment_source" &&
+				!(checkoutRead && task.OriginatorSource.String == "delegation")) {
 			return poissonRun{}, false
 		}
 		var allowed bool
@@ -70,15 +71,18 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 				return poissonRun{}, false
 			}
 		}
-		if task.OriginatorSource.String == "comment_source" {
-			if task.InitiatorUserID.Valid || !task.DelegatedFromTaskID.Valid ||
-				comment.AuthorType != "agent" || comment.SourceTaskID != task.DelegatedFromTaskID {
+		if task.OriginatorSource.String == "trigger_owner" {
+			// Only a member's own one-shot request to the assigned leader
+			// covers a checkout. Never infer authority from attribution.
+			if !checkoutRead || !task.IsLeaderTask || task.InitiatorUserID.Valid ||
+				task.DelegatedFromTaskID.Valid || task.TriggerCommentID.Valid ||
+				task.TriggerEvidenceKind.String != "issue_wakeup" || !task.TriggerEvidenceRefID.Valid || h.TaskService == nil {
 				return poissonRun{}, false
 			}
-			parent, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: task.DelegatedFromTaskID, WorkspaceID: ws})
-			if err != nil || parent.AgentID != comment.AuthorID || parent.IssueID != issue ||
-				!parent.OriginatorUserID.Valid || parent.OriginatorUserID != user ||
-				!h.CanActFor(ctx, ws, parent.AgentID, user) {
+			w, err := (&service.IssueWakeupService{Tasks: h.TaskService}).VerifiedClaimWakeup(ctx, task)
+			if err != nil || w.ID != task.TriggerEvidenceRefID || w.WorkspaceID != ws || w.LastTaskID != task.ID ||
+				w.SystemRule.Valid || w.SourceTaskID.Valid || w.ParentCommentID.Valid ||
+				w.Kind != "at" || w.Mode != "once" || w.Enabled || w.FireCount != 1 {
 				return poissonRun{}, false
 			}
 			bound.User, bound.Issue, bound.Squad = uuidToString(user), uuidToString(issue), uuidToString(squad)
@@ -99,9 +103,26 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			bound.User, bound.Issue, bound.Squad = uuidToString(user), uuidToString(issue), uuidToString(squad)
 			return h.acceptRelayIssueRun(ctx, bound)
 		}
-		if task.OriginatorSource.String != "delegation" || task.InitiatorUserID.Valid || !task.DelegatedFromTaskID.Valid ||
+		// A reply can itself follow a wakeup. Recheck its entire chain
+		// just like a delegation, including the original member action.
+		if (task.OriginatorSource.String != "delegation" && task.OriginatorSource.String != "comment_source") ||
+			task.InitiatorUserID.Valid || !task.DelegatedFromTaskID.Valid ||
 			comment.AuthorType != "agent" || comment.SourceTaskID != task.DelegatedFromTaskID {
 			return poissonRun{}, false
+		}
+		// A single receipt can include multiple replies. Only accept live
+		// comments made by the same agent in the exact same source run.
+		if len(task.CoalescedCommentIds) > 0 {
+			err := h.DB.QueryRow(ctx, `SELECT NOT EXISTS (
+				SELECT 1 FROM unnest($1::uuid[]) AS input(id)
+				WHERE NOT EXISTS (
+					SELECT 1 FROM comment c WHERE c.id=input.id AND c.workspace_id=$2
+					  AND c.issue_id=$3 AND c.author_type='agent' AND c.author_id=$4
+					  AND c.source_task_id=$5 AND c.deleted_at IS NULL AND c.via_plugin_id IS NULL
+				))`, task.CoalescedCommentIds, ws, issue, comment.AuthorID, task.DelegatedFromTaskID).Scan(&allowed)
+			if err != nil || !allowed {
+				return poissonRun{}, false
+			}
 		}
 		task, err = h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: task.DelegatedFromTaskID, WorkspaceID: ws})
 		if err != nil || task.AgentID != comment.AuthorID || !h.CanActFor(ctx, ws, task.AgentID, user) {

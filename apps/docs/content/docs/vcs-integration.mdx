@@ -114,6 +114,8 @@ Multica authenticates every delivery against the stored secret, so a webhook wit
 
 For repositories configured to use personal Git access, Multica verifies the member who assigned the issue or posted the request. Squad delegations must trace back to that action on the same issue. The code host still checks repository and branch permissions.
 
+For a one-time wakeup set by a member for the assigned squad leader, Multica rechecks that member's access on every fetch, including after a handoff. The wakeup only permits reads.
+
 ### For direct access
 
 Agents need no provider configuration in Multica to open PRs. They check out repositories in the runtime and push branches and open PRs using the runtime host's own Git credentials. To let agents work against a provider, ensure the daemon host can authenticate to it (for example with an SSH deploy key, or a token in the host's Git credential helper) and add the repository URL as usual. Repository checkout works with any Git URL, so no provider-specific wiring is required.
