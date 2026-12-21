@@ -6,10 +6,18 @@ import { useLocale } from "../../i18n/use-locale";
 import { useBoardsT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 
-/** Bar area height in px; the rest of the 168px chart holds the value labels. */
+/** Bar area height in px; the value labels sit in the space above each bar. */
 const BAR_AREA = 96;
+/** Height kept free above the tallest bar for its value label. */
+const LABEL_SPACE = 18;
+const PLOT_HEIGHT = BAR_AREA - LABEL_SPACE;
 
 type LinePoint = { x: number; y: number; value: number };
+
+export function barHeight(value: number, max: number): number {
+  if (value <= 0) return 0;
+  return Math.max(6, (value / max) * PLOT_HEIGHT);
+}
 
 function linePoints(
   buckets: PipelineDayBucket[],
@@ -22,14 +30,88 @@ function linePoints(
     const value = pick(bucket);
     return {
       x: ((index + 0.5) / count) * 100,
-      y: BAR_AREA - (value / max) * BAR_AREA,
+      // Same scale as the bars, so a point sits on the top of its bar and the
+      // curve stays below the value labels instead of crossing them.
+      y: BAR_AREA - barHeight(value, max),
       value,
     };
   });
 }
 
-function polyline(points: LinePoint[]): string {
-  return points.map((point) => `${point.x},${point.y}`).join(" ");
+function round(value: number): number {
+  return Math.round(value * 100) / 100;
+}
+
+/**
+ * Smooth SVG path through `points` using monotone cubic interpolation
+ * (Fritsch-Carlson). Monotone means the curve never overshoots past its data
+ * points, so it cannot bulge up into the value labels between two bars.
+ */
+export function monotonePath(points: LinePoint[]): string {
+  const n = points.length;
+  const first = points[0];
+  if (!first) return "";
+  if (n === 1) return `M ${round(first.x)} ${round(first.y)}`;
+
+  const dx: number[] = [];
+  const slope: number[] = [];
+  for (let i = 0; i < n - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (!a || !b) continue;
+    const step = b.x - a.x;
+    dx[i] = step;
+    slope[i] = step === 0 ? 0 : (b.y - a.y) / step;
+  }
+
+  const tangent: number[] = new Array<number>(n).fill(0);
+  tangent[0] = slope[0] ?? 0;
+  tangent[n - 1] = slope[n - 2] ?? 0;
+  for (let i = 1; i < n - 1; i++) {
+    const prev = slope[i - 1] ?? 0;
+    const next = slope[i] ?? 0;
+    const dxi = dx[i] ?? 0;
+    const dxPrev = dx[i - 1] ?? 0;
+    if (prev * next <= 0) {
+      tangent[i] = 0;
+    } else {
+      const w1 = 2 * dxi + dxPrev;
+      const w2 = dxi + 2 * dxPrev;
+      tangent[i] = (w1 + w2) / (w1 / prev + w2 / next);
+    }
+  }
+
+  // Fritsch-Carlson limiter keeps each segment monotone.
+  for (let i = 0; i < n - 1; i++) {
+    const si = slope[i] ?? 0;
+    if (si === 0) {
+      tangent[i] = 0;
+      tangent[i + 1] = 0;
+      continue;
+    }
+    const a = (tangent[i] ?? 0) / si;
+    const b = (tangent[i + 1] ?? 0) / si;
+    const sum = a * a + b * b;
+    if (sum > 9) {
+      const scale = 3 / Math.sqrt(sum);
+      tangent[i] = scale * a * si;
+      tangent[i + 1] = scale * b * si;
+    }
+  }
+
+  let d = `M ${round(first.x)} ${round(first.y)}`;
+  for (let i = 0; i < n - 1; i++) {
+    const a = points[i];
+    const b = points[i + 1];
+    if (!a || !b) continue;
+    const h = (dx[i] ?? 0) / 3;
+    const c1x = a.x + h;
+    const c1y = a.y + (tangent[i] ?? 0) * h;
+    const c2x = b.x - h;
+    const c2y = b.y - (tangent[i + 1] ?? 0) * h;
+    d += ` C ${round(c1x)} ${round(c1y)}, ${round(c2x)} ${round(c2y)}, ${round(b.x)} ${round(b.y)}`;
+  }
+  return d;
 }
 
 export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }) {
@@ -73,63 +155,58 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
               aria-hidden
             >
               {hasCommits && commitLine.length > 1 ? (
-                <polyline
-                  points={polyline(commitLine)}
+                <path
+                  d={monotonePath(commitLine)}
                   fill="none"
                   className="stroke-brand"
                   strokeWidth={1.5}
+                  strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
               ) : null}
               {hasMerges && mergeLine.length > 1 ? (
-                <polyline
-                  points={polyline(mergeLine)}
+                <path
+                  d={monotonePath(mergeLine)}
                   fill="none"
                   className="stroke-pr-merged"
                   strokeWidth={1.5}
+                  strokeLinecap="round"
                   vectorEffect="non-scaling-stroke"
                 />
               ) : null}
-              {hasCommits
-                ? commitLine
-                    .filter((point) => point.value > 0)
-                    .map((point, index) => (
-                      <circle
-                        key={`c-${index}`}
-                        cx={point.x}
-                        cy={point.y}
-                        r={1.2}
-                        className="fill-brand"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    ))
-                : null}
-              {hasMerges
-                ? mergeLine
-                    .filter((point) => point.value > 0)
-                    .map((point, index) => (
-                      <circle
-                        key={`m-${index}`}
-                        cx={point.x}
-                        cy={point.y}
-                        r={1.2}
-                        className="fill-pr-merged"
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    ))
-                : null}
             </svg>
+            {/* Nodes are round HTML dots: a circle inside the stretched SVG
+                would be drawn as a wide ellipse. */}
             <div
-              className="relative grid items-end gap-0.5"
+              className="pointer-events-none absolute inset-x-0 top-0 z-[1] h-[96px]"
+              aria-hidden
+            >
+              {commitLine.map((point, index) =>
+                point.value > 0 ? (
+                  <span
+                    key={`c-node-${index}`}
+                    className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-2 ring-card"
+                    style={{ left: `${point.x}%`, top: `${point.y}px` }}
+                  />
+                ) : null,
+              )}
+              {mergeLine.map((point, index) =>
+                point.value > 0 ? (
+                  <span
+                    key={`m-node-${index}`}
+                    className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-pr-merged ring-2 ring-card"
+                    style={{ left: `${point.x}%`, top: `${point.y}px` }}
+                  />
+                ) : null,
+              )}
+            </div>
+            <div
+              className="relative grid items-end"
               style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
             >
               {buckets.map((bucket, index) => {
-                const commitHeight = bucket.commits
-                  ? Math.max(6, (bucket.commits / maxCommits) * (BAR_AREA - 18))
-                  : 0;
-                const mergeHeight = bucket.merges
-                  ? Math.max(6, (bucket.merges / maxMerges) * (BAR_AREA - 18))
-                  : 0;
+                const commitHeight = barHeight(bucket.commits, maxCommits);
+                const mergeHeight = barHeight(bucket.merges, maxMerges);
                 const label = formatActivityChartDay(bucket.date, locale);
                 const showLabel = index % step === 0 || index === buckets.length - 1;
                 return (
@@ -140,7 +217,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
                           title={t(($) => $.pipeline.daily_tip_commits, { count: bucket.commits })}
                           className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
                         >
-                          <span className="pb-0.5 text-[10px] leading-none tabular-nums text-brand">
+                          <span className="relative z-[2] mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">
                             {bucket.commits}
                           </span>
                           <div
@@ -156,7 +233,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
                           title={t(($) => $.pipeline.daily_tip_merges, { count: bucket.merges })}
                           className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end"
                         >
-                          <span className="pb-0.5 text-[10px] leading-none tabular-nums text-pr-merged">
+                          <span className="relative z-[2] mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-pr-merged">
                             {bucket.merges}
                           </span>
                           <div
