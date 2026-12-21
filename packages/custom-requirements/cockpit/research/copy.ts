@@ -148,6 +148,27 @@ export const RESEARCH_COPY = {
   assistantCommentsEmpty: "当前文档还没有评论。",
   assistantNoTarget: "先选择一篇素材或知识文档，再向助手提问；问答会留痕到该文档评论。",
   assistantFailed: "追问失败：",
+  docsBoundaryLabel: "文档工作台职责",
+  docsBoundary: {
+    "spec-draft": {
+      title: "PRD / UED / 契约在文档工作台生成",
+      description:
+        "PRD、UED、接口契约与 4A 架构属于文档工作台规格流程，调研助手不生成或改写这些产物。",
+      nextStepAction: "去文档工作台生成规格",
+    },
+    gate: {
+      title: "门禁签认在文档工作台处理",
+      description:
+        "G2–G5 门禁分析与签认只在文档工作台处理，且需人工点击；调研助手不执行签认。",
+      nextStepAction: "去文档工作台处理门禁",
+    },
+    "stage-doc": {
+      title: "阶段 / 交付文档在文档工作台起草",
+      description:
+        "阶段交流与交付培训文档在文档工作台起草与审阅；调研工作台只保留调研成稿与会议纪要。",
+      nextStepAction: "去文档工作台起草文档",
+    },
+  },
 
   outputTitle: "需求产出",
   outputHint: "查看项目需求池「候选」切片，新建候选需求并登记来源追溯，然后跳转文档工作台分析。",

@@ -1,4 +1,6 @@
 import type { DocsCatalogSummary, StageCategoryCount } from "./model";
+import { DOCS_COPY } from "./copy";
+import type { ResearchWorkbenchTarget } from "../workbench-model";
 
 /**
  * Stage 1 shell model for the v2「对话即工作台」docs workbench: the fixed
@@ -68,15 +70,18 @@ export function buildDocsCategoryCounts(input: {
 }
 
 export type DocsIntent = "requirement" | "workshop" | "library";
-export type DocsIntentTarget = "studio" | "workshop" | "library";
+export type DocsIntentTarget = "studio" | "workshop" | "library" | "research";
+export type DocsRouteIntent = DocsIntent | "research";
 
 export interface DocsIntentRoute {
-  intent: DocsIntent;
-  stageId: "docs.spec" | "docs.workshop";
+  intent: DocsRouteIntent;
+  stageId?: "docs.spec" | "docs.workshop";
   target: DocsIntentTarget;
   title: string;
   description: string;
   nextStepAction: string;
+  /** Research workbench deep-link target when the intent is handed off. */
+  researchTarget?: ResearchWorkbenchTarget;
 }
 
 /**
@@ -138,6 +143,60 @@ export function routeForIntent(intent: DocsIntent): DocsIntentRoute {
         nextStepAction: "进入规格流程",
       };
   }
+}
+
+export type DocsBoundaryIntent = "material" | "knowledge" | "oq" | "candidate";
+
+const BOUNDARY_PATTERNS: readonly [DocsBoundaryIntent, RegExp][] = [
+  [
+    "candidate",
+    /(新建|创建|新增|添加|登记|补充).{0,6}(候选需求|候选|需求)|(候选需求|候选).{0,4}(新建|创建|新增|添加|登记)/,
+  ],
+  [
+    "material",
+    /(上传|登记|新增|导入|录入|投递|收集).{0,8}(素材|材料|附件)|(素材|材料|附件).{0,8}(上传|登记|导入|录入|投递)/,
+  ],
+  [
+    "knowledge",
+    /(提炼|提取|整理|生成|新增|新建|编辑|修改|确认|修订|驳回|写入|入库|沉淀|补充|录入|更新).{0,8}(知识|业务规则|规则条目)|(知识|规则).{0,6}(草稿|入库|写回|新增|新建|编辑|修订|驳回|确认)/,
+  ],
+  [
+    "oq",
+    /(回答|回写|写回|处理|确认|新建|新增|生成|关闭|拍板|归档|补充|记录).{0,6}(oq|待确认问题|未决问题)|(oq|待确认问题|未决问题).{0,6}(回答|回写|写回|处理|确认|新建|新增|生成|关闭|拍板|归档)/,
+  ],
+];
+
+/**
+ * Detects docs-workbench requests that belong to the research workbench
+ * (material intake, knowledge/OQ governance, candidate creation). Matches are
+ * deterministic so the entry can hand off before calling any API.
+ */
+export function detectDocsBoundaryIntent(text: string): DocsBoundaryIntent | null {
+  const value = text.trim().toLowerCase();
+  if (!value) return null;
+  for (const [kind, pattern] of BOUNDARY_PATTERNS) {
+    if (pattern.test(value)) return kind;
+  }
+  return null;
+}
+
+const RESEARCH_TARGETS: Readonly<Record<DocsBoundaryIntent, ResearchWorkbenchTarget>> = {
+  material: { zone: "materials" },
+  knowledge: { zone: "knowledge" },
+  oq: { categoryKey: "open_question" },
+  candidate: { zone: "output" },
+};
+
+export function docsBoundaryRoute(kind: DocsBoundaryIntent): DocsIntentRoute {
+  const copy = DOCS_COPY.shell.researchBoundary[kind];
+  return {
+    intent: "research",
+    target: "research",
+    title: copy.title,
+    description: copy.description,
+    nextStepAction: copy.nextStepAction,
+    researchTarget: RESEARCH_TARGETS[kind],
+  };
 }
 
 export type LastSession =

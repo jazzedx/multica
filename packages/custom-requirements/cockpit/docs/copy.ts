@@ -49,6 +49,31 @@ export const DOCS_COPY = {
     dropHint: "也可以把素材拖到这里引用",
     attachmentChip: (label: string) => `已引用：${label}`,
     assistantLabel: "AI 文档助手",
+    boundaryLabel: "职责边界",
+    researchBoundary: {
+      material: {
+        title: "素材登记与上传归调研工作台",
+        description:
+          "素材上传与登记属于调研工作台职责，文档工作台不执行写入。请前往调研工作台投递素材。",
+        nextStepAction: "去调研工作台登记素材",
+      },
+      knowledge: {
+        title: "知识治理归调研工作台",
+        description:
+          "知识提炼、确认、修订与驳回统一在调研工作台处理，文档工作台仅保留只读查阅与来源定位。",
+        nextStepAction: "去调研工作台处理知识",
+      },
+      oq: {
+        title: "OQ 治理归调研工作台",
+        description: "未决 OQ 的回答与写回统一在调研工作台处理，文档工作台不写回 OQ。",
+        nextStepAction: "去调研工作台处理 OQ",
+      },
+      candidate: {
+        title: "候选需求在调研工作台创建",
+        description: "候选需求统一从调研工作台需求产出区创建，文档工作台不提供创建表单。",
+        nextStepAction: "去调研工作台新建候选需求",
+      },
+    },
     userLabel: "我",
     assistantSending: "正在请求助手…",
     assistantUnavailable: (reason: string) => `AI 助手不可用：${reason}`,
