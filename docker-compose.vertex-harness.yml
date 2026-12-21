@@ -27,6 +27,16 @@ services:
       # station runs them against the sites its own bundle names (VTX-87).
       MULTICA_RELAY_PERSONAL_TARGETS: '{"*":["https://gl.poissonsoft.com"]}'
       MULTICA_RELAY_GIT_TOKEN_TARGETS: ${MULTICA_RELAY_GIT_TOKEN_TARGETS:-}
+      # Self-hosted OpenConnector connector service (Connected Apps backend).
+      # Setting OPEN_CONNECTOR_URL switches Connected Apps from hosted
+      # Composio to the OpenConnector runtime; FF_COMPOSIO_MCP_APPS still gates
+      # the feature. MULTICA_APPS_SECRET_KEY is only needed for the native
+      # Feishu/Lark CLI app (and remote MCP apps).
+      OPEN_CONNECTOR_URL: "${OPEN_CONNECTOR_URL:-}"
+      OPEN_CONNECTOR_ADMIN_TOKEN: "${OPEN_CONNECTOR_ADMIN_TOKEN:-}"
+      OPEN_CONNECTOR_RUNTIME_TOKEN: "${OPEN_CONNECTOR_RUNTIME_TOKEN:-}"
+      FF_COMPOSIO_MCP_APPS: "${FF_COMPOSIO_MCP_APPS:-}"
+      MULTICA_APPS_SECRET_KEY: "${MULTICA_APPS_SECRET_KEY:-}"
     volumes:
       - type: bind
         source: ${MULTICA_SSH_ACTIVITY_DIR:-/etc/multica/ssh-activity}

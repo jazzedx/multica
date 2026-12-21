@@ -1,0 +1,43 @@
+# Self-hosted OpenConnector connector service for Multica Connected Apps.
+# It is a long-lived service shared by both release slots (multica and
+# multica-green), so it runs in its own Compose project and joins both
+# networks under the name `open-connector`.
+#
+#   docker compose -p open-connector -f docker-compose.open-connector.yml up -d
+#
+# Required settings live in .env (or the shell):
+#   OPEN_CONNECTOR_ADMIN_TOKEN, OPEN_CONNECTOR_RUNTIME_TOKEN,
+#   OPEN_CONNECTOR_ENCRYPTION_KEY
+name: open-connector
+
+services:
+  open-connector:
+    image: ${OPEN_CONNECTOR_IMAGE:-ghcr.io/oomol-lab/open-connector:latest}
+    container_name: open-connector
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${OPEN_CONNECTOR_PORT:-13900}:3000"
+    volumes:
+      - open-connector-data:/app/data
+    environment:
+      OOMOL_CONNECT_DATA_DIR: /app/data
+      OOMOL_CONNECT_ADMIN_TOKEN: ${OPEN_CONNECTOR_ADMIN_TOKEN:?OPEN_CONNECTOR_ADMIN_TOKEN must be set}
+      OOMOL_CONNECT_RUNTIME_TOKEN: ${OPEN_CONNECTOR_RUNTIME_TOKEN:?OPEN_CONNECTOR_RUNTIME_TOKEN must be set}
+      OOMOL_CONNECT_ENCRYPTION_KEY: ${OPEN_CONNECTOR_ENCRYPTION_KEY:?OPEN_CONNECTOR_ENCRYPTION_KEY must be set}
+      # Allow connections to internal sites (ONES, Confluence, Jira) on the
+      # company network.
+      OOMOL_CONNECT_ALLOW_PRIVATE_NETWORK: "true"
+    networks:
+      - multica_default
+      - multica_green
+
+volumes:
+  open-connector-data:
+
+networks:
+  multica_default:
+    name: multica_default
+    external: true
+  multica_green:
+    name: multica_green
+    external: true

@@ -39,6 +39,7 @@ import (
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
 	"github.com/multica-ai/multica/server/internal/integrations/dingtalk"
 	"github.com/multica-ai/multica/server/internal/integrations/lark"
+	"github.com/multica-ai/multica/server/internal/integrations/openconnector"
 	"github.com/multica-ai/multica/server/internal/integrations/slack"
 	"github.com/multica-ai/multica/server/internal/integrations/telegram"
 	"github.com/multica-ai/multica/server/internal/integrations/wecom"
@@ -1488,27 +1489,51 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// COMPOSIO_STATE_SECRET, or a key derived from JWT_SECRET when that is unset.
 	// COMPOSIO_BASE_URL replaces the Composio API root; local environments set
 	// it to scripts/fake-composio.mjs. Unset means the real Composio API.
-	if composioAPIKey := strings.TrimSpace(os.Getenv("COMPOSIO_API_KEY")); composioAPIKey != "" {
+	composioAPIKey := strings.TrimSpace(os.Getenv("COMPOSIO_API_KEY"))
+	openConnectorURL := strings.TrimSpace(os.Getenv("OPEN_CONNECTOR_URL"))
+	if composioAPIKey != "" || openConnectorURL != "" {
 		if !featureflags.ComposioMCPAppsEnabled(context.Background(), opts.FeatureFlags) {
 			slog.Info("composio integration disabled (feature flag off)")
 		} else {
-			composioBaseURL := strings.TrimSpace(os.Getenv("COMPOSIO_BASE_URL"))
-			if composioBaseURL != "" {
-				slog.Warn("composio: COMPOSIO_BASE_URL overrides the Composio API", "base_url", composioBaseURL)
-			}
-			sdkClient, err := composiosdk.NewClient(composiosdk.Options{APIKey: composioAPIKey, BaseURL: composioBaseURL})
-			if err != nil {
-				slog.Error("composio: SDK client init failed; composio integration disabled", "error", err)
+			stateSecret := composioStateSecret()
+			callbackBase := composioCallbackBaseURL(signupConfig.PublicURL)
+			var connector composiointeg.SDK
+			var ocClient *openconnector.Client
+			if openConnectorURL != "" {
+				// Self-hosted OpenConnector replaces the hosted Composio backend:
+				// the same Connected Apps service runs over the OpenConnector API.
+				client, cerr := openconnector.NewClient(openconnector.Options{
+					BaseURL:       openConnectorURL,
+					AdminToken:    strings.TrimSpace(os.Getenv("OPEN_CONNECTOR_ADMIN_TOKEN")),
+					RuntimeToken:  strings.TrimSpace(os.Getenv("OPEN_CONNECTOR_RUNTIME_TOKEN")),
+					StateSecret:   stateSecret,
+					PublicBaseURL: callbackBase,
+				})
+				if cerr != nil {
+					slog.Error("openconnector: client init failed; connected apps disabled", "error", cerr)
+				} else {
+					connector, ocClient = client, client
+				}
 			} else {
-				stateSecret := composioStateSecret()
-				callbackBase := composioCallbackBaseURL(signupConfig.PublicURL)
+				composioBaseURL := strings.TrimSpace(os.Getenv("COMPOSIO_BASE_URL"))
+				if composioBaseURL != "" {
+					slog.Warn("composio: COMPOSIO_BASE_URL overrides the Composio API", "base_url", composioBaseURL)
+				}
+				client, cerr := composiosdk.NewClient(composiosdk.Options{APIKey: composioAPIKey, BaseURL: composioBaseURL})
+				if cerr != nil {
+					slog.Error("composio: SDK client init failed; composio integration disabled", "error", cerr)
+				} else {
+					connector = client
+				}
+			}
+			if connector != nil {
 				switch {
 				case len(stateSecret) == 0:
 					slog.Error("composio: no state secret (set COMPOSIO_STATE_SECRET or JWT_SECRET); composio integration disabled")
 				case callbackBase == "":
 					slog.Error("composio: no callback base url (set COMPOSIO_CALLBACK_BASE_URL or MULTICA_PUBLIC_URL); composio integration disabled")
 				default:
-					svc, serr := composiointeg.NewService(sdkClient, queries, composiointeg.Config{
+					svc, serr := composiointeg.NewService(connector, queries, composiointeg.Config{
 						StateSecret:     stateSecret,
 						CallbackBaseURL: callbackBase,
 						FrontendBaseURL: appURLFromEnv(),
@@ -1517,6 +1542,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						slog.Error("composio: service init failed; composio integration disabled", "error", serr)
 					} else {
 						h.Composio = svc
+						if ocClient != nil {
+							h.OpenConnector = ocClient
+						}
 						// Team Apps accounts are a paid feature (MUL-9491): the
 						// callback re-checks it right before writing an account.
 						svc.SetTeamConnectGate(h.TeamAppConnectGate)
@@ -1569,7 +1597,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 						if h.TaskService != nil && h.ConnectedApps != nil {
 							h.TaskService.Composio = h.ConnectedApps
 						}
-						slog.Info("composio integration enabled")
+						if ocClient != nil {
+							slog.Info("connected apps enabled on self-hosted OpenConnector", "url", openConnectorURL)
+						} else {
+							slog.Info("composio integration enabled")
+						}
 					}
 				}
 			}
@@ -1896,6 +1928,10 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 	// Auth group made a missing cookie a hard 401, breaking the flow for exactly
 	// the browsers above; the other four composio endpoints stay session-gated.
 	r.Get("/api/integrations/composio/callback", h.ComposioCallback)
+	// OpenConnector credential form (public, signed token): the connect dialog
+	// redirects the browser here for self-hosted connector apps.
+	r.Get("/api/integrations/openconnector/connect", h.OpenConnectorConnect)
+	r.Post("/api/integrations/openconnector/connect", h.OpenConnectorConnect)
 	// The native query gateway authenticates each request with its task bearer.
 	if h.PoissonAccounts != nil {
 		id, keyFile := os.Getenv("MULTICA_POISSON_RUNTIME_ID"), os.Getenv("MULTICA_POISSON_RUNTIME_KEY_FILE")

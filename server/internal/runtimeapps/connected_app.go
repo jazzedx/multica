@@ -57,6 +57,10 @@ func DisplayNameForToolkitSlug(slug string) string {
 		return "Gmail"
 	case "linkedin":
 		return "LinkedIn"
+	case "ones":
+		return "Ones"
+	case "dingtalk":
+		return "DingTalk"
 	}
 	words := strings.FieldsFunc(slug, func(r rune) bool {
 		return r == '_' || r == '-'
