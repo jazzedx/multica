@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
@@ -96,6 +97,60 @@ func TestDeliveryRisksSkipsArchivedProjects(t *testing.T) {
 	}
 	if seen[archivedID] {
 		t.Fatalf("risk list includes a task of an archived project")
+	}
+}
+
+// A todo task with an open blocker edge is waiting to start, not blocked:
+// the risk section and its per-project counts leave it out of the blocked
+// kind. A started task with the same edge stays blocked, and a todo task with
+// a due date still shows up for its due-date risk.
+func TestDeliveryRisksIgnoreBlockersOnTodoTasks(t *testing.T) {
+	project := newDeliveryProject(t, "Delivery risk todo project", nil, "workspace")
+	blockerID := dbfx.Issue(t, "Open blocker", testutil.Cols{"project_id": project, "status": "todo"})
+	todoBlockedID := dbfx.Issue(t, "Todo with blocker", testutil.Cols{"project_id": project, "status": "todo"})
+	startedBlockedID := dbfx.Issue(t, "Started with blocker", testutil.Cols{"project_id": project, "status": "in_progress"})
+	todoDueID := dbfx.Issue(t, "Todo due soon", testutil.Cols{"project_id": project, "status": "todo", "due_date": "2026-12-19"})
+	for _, issueID := range []string{todoBlockedID, startedBlockedID} {
+		if _, err := testPool.Exec(context.Background(),
+			`INSERT INTO issue_blocker (workspace_id,issue_id,blocker_issue_id,created_by_type,created_by_id) VALUES ($1,$2,$3,'member',$4)`,
+			testWorkspaceID, issueID, blockerID, testUserID); err != nil {
+			t.Fatalf("seed blocker: %v", err)
+		}
+	}
+
+	req := withURLParams(
+		asUser(newRequest(http.MethodGet, "/api/workspaces/"+testWorkspaceID+"/delivery-risks?today=2026-12-18", nil), testUserID),
+		"id", testWorkspaceID,
+	)
+	resp := testutil.Decode[struct {
+		Items  []DeliveryRiskItem         `json:"items"`
+		Counts []DeliveryRiskProjectCount `json:"project_counts"`
+	}](t, testHandler.ListDeliveryRisks, req, http.StatusOK)
+
+	kinds := map[string][]string{}
+	for _, item := range resp.Items {
+		kinds[item.ID] = item.Kinds
+		if item.ID == blockerID && len(item.Kinds) > 0 && item.Kinds[0] == deliveryRiskBlocked {
+			t.Fatalf("todo blocker task reported as blocked: %+v", item)
+		}
+	}
+	if got := kinds[todoBlockedID]; len(got) != 0 {
+		t.Fatalf("todo task with blocker has risk kinds %v, want none", got)
+	}
+	if got := kinds[startedBlockedID]; len(got) == 0 || got[0] != deliveryRiskBlocked {
+		t.Fatalf("started task with blocker has risk kinds %v, want %q", got, deliveryRiskBlocked)
+	}
+	if got := kinds[todoDueID]; len(got) == 0 || got[0] != deliveryRiskDueSoon {
+		t.Fatalf("todo task due soon has risk kinds %v, want %q", got, deliveryRiskDueSoon)
+	}
+	blockedCount := 0
+	for _, count := range resp.Counts {
+		if count.ProjectID != nil && *count.ProjectID == project {
+			blockedCount = count.Blocked
+		}
+	}
+	if blockedCount != 1 {
+		t.Fatalf("project blocked count = %d, want 1", blockedCount)
 	}
 }
 

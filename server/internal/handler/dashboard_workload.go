@@ -494,7 +494,9 @@ const workloadRecentIssueLimit = 10
 // workloadRecentIssuesSQL resolves each member's most recently updated tasks in
 // the window. It reads the same `visible` scope as the roster so a hidden
 // project or a project filter cannot leak a task the caller may not see, and
-// attributes it the same way: requester first, then a direct human creator.
+// attributes it the same way as the roster: requester first, then the human
+// behind the task's first run (or its origin task), then a direct member
+// creator.
 //
 // $1 workspace, $2 window start, $3 window end, $4 limit, $5 project filter,
 // $6 hidden project ids.
@@ -510,7 +512,14 @@ WITH win AS (
     SELECT i.id, i.number, i.title, i.status, i.priority, i.created_at, i.updated_at, i.workspace_id,
            COALESCE(m.user_id, win.missing) AS user_id
     FROM issue i CROSS JOIN win
-    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+    LEFT JOIN roster m ON m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
         CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
     WHERE i.workspace_id = $1::uuid
       AND ($5::uuid IS NULL OR i.project_id = $5::uuid)
@@ -598,7 +607,14 @@ WITH win AS (
     SELECT i.id, i.status, i.created_at, i.updated_at,
            COALESCE(m.user_id, win.missing) AS user_id
     FROM issue i CROSS JOIN win
-    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+    LEFT JOIN roster m ON m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
         CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
     WHERE i.workspace_id = $1::uuid
       AND ($5::uuid IS NULL OR i.project_id = $5::uuid)
@@ -829,9 +845,10 @@ func (c workloadCodeResult) apply(resp *DashboardWorkloadResponse) {
 }
 
 // workloadPrioritySQL sums priority-weighted contribution scores per member
-// over the window. The attribution (requester first, then a direct human
-// creator) and the completed/done definitions mirror ListDashboardWorkload so
-// the weighted ranking never disagrees with the counts beside it.
+// over the window. The attribution (requester, first run/origin task, direct
+// member creator) and the completed/done definitions mirror
+// ListDashboardWorkload so the weighted ranking never disagrees with the counts
+// beside it.
 //
 // $1 workspace, $2 window start, $3 window end, $4 project filter,
 // $5 hidden project ids.
@@ -847,7 +864,14 @@ WITH win AS (
     SELECT i.id, i.status, i.priority, i.created_at,
            COALESCE(m.user_id, win.missing) AS user_id
     FROM issue i CROSS JOIN win
-    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+    LEFT JOIN roster m ON m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
         CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
     WHERE i.workspace_id = $1::uuid
       AND ($4::uuid IS NULL OR i.project_id = $4::uuid)

@@ -21,7 +21,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@multica/ui/components/ui/sheet";
-import { AlertTriangle, Check, CircleUser, Users } from "@multica/ui/icons";
+import { AlertTriangle, ArrowUpRight, Check, CircleUser, Users } from "@multica/ui/icons";
 import { useIssueActions } from "../../issues/actions/use-issue-actions";
 import { TaskReviewPanel } from "./task-review-panel";
 import { cn } from "@multica/ui/lib/utils";
@@ -236,6 +236,13 @@ export function TaskDetailDrawer({
               <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
                 {entry.identifier}
               </span>
+              <AppLink
+                href={issueHref}
+                className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-brand hover:bg-brand/10 hover:underline"
+              >
+                {t(($) => $.task.drawer.open_issue)}
+                <ArrowUpRight className="size-3.5" aria-hidden />
+              </AppLink>
               <span className="flex flex-wrap gap-1">
                 {workflowTag ? (
                   <span className="rounded-md bg-surface-hover px-1.5 py-0.5 text-caption text-muted-foreground">

@@ -43,9 +43,10 @@ type DeliveryRiskItem struct {
 }
 
 // deliveryRiskSQL lists every open task that carry at least one risk kind. The
-// blocked test mirrors ListProjectDeliveryHealth (explicit blocked status, an
-// open effective blocker, or an open blocked_by dependency) so the section and
-// the project row count the same tasks.
+// blocked test mirrors ListProjectDeliveryHealth (explicit blocked status, or a
+// started task with an open effective blocker or blocked_by dependency) so the
+// section and the project row count the same tasks. Unstarted tasks are never
+// blocked: a todo task with a blocker edge is just waiting, not in progress.
 //
 // Tasks of archived projects are left out, like the projects themselves are
 // left out of the delivery row list.
@@ -76,14 +77,14 @@ WITH st AS (
     SELECT b.issue_id
     FROM effective_issue_blocker b
     JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
-    JOIN base visible ON visible.id = b.issue_id
+    JOIN base visible ON visible.id = b.issue_id AND visible.category = 'started'
     WHERE b.workspace_id = $1::uuid
       AND NOT (dep.status = ANY($4::text[]))
     UNION
     SELECT d.issue_id
     FROM issue_dependency d
     JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = $1::uuid
-    JOIN base visible ON visible.id = d.issue_id
+    JOIN base visible ON visible.id = d.issue_id AND visible.category = 'started'
     WHERE d.type = 'blocked_by'
       AND NOT (dep.status = ANY($4::text[]))
 )

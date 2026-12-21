@@ -66,27 +66,34 @@ WITH signals AS MATERIALIZED (
                ELSE COALESCE(i.requester_user_id,
                              CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
            END = $1::uuid, false) AS mine,
-           (i.status = 'blocked' OR EXISTS (
-               SELECT 1 FROM effective_issue_blocker b
-               JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
-               WHERE b.workspace_id = i.workspace_id AND b.issue_id = i.id
-                 AND NOT (dep.status = ANY($2::text[]))
-           ) OR EXISTS (
-               SELECT 1 FROM issue_dependency d
-               JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = i.workspace_id
-               WHERE d.issue_id = i.id AND d.type = 'blocked_by'
-                 AND NOT (dep.status = ANY($2::text[]))
+           -- An issue is blocked when its own status says so, or when it is
+           -- already started and an open blocker/dependency holds it up.
+           -- Unstarted tasks (todo/backlog) are only waiting to be picked up,
+           -- never counted as blocked even if a blocker edge exists.
+           (i.status = 'blocked' OR (
+               i.status = ANY($2::text[])
+               AND (EXISTS (
+                   SELECT 1 FROM effective_issue_blocker b
+                   JOIN issue dep ON dep.id = b.blocker_issue_id AND dep.workspace_id = b.workspace_id
+                   WHERE b.workspace_id = i.workspace_id AND b.issue_id = i.id
+                     AND NOT (dep.status = ANY($3::text[]))
+               ) OR EXISTS (
+                   SELECT 1 FROM issue_dependency d
+                   JOIN issue dep ON dep.id = d.depends_on_issue_id AND dep.workspace_id = i.workspace_id
+                   WHERE d.issue_id = i.id AND d.type = 'blocked_by'
+                     AND NOT (dep.status = ANY($3::text[]))
+               ))
            )) AS blocked,
            COALESCE(latest.status = 'failed', false) AS failed
     FROM issue i
     LEFT JOIN LATERAL (
         SELECT q.status FROM agent_task_queue q
-        WHERE q.issue_id = i.id AND NOT (q.agent_id = ANY($3::uuid[]))
+        WHERE q.issue_id = i.id AND NOT (q.agent_id = ANY($4::uuid[]))
         ORDER BY q.created_at DESC, q.id DESC LIMIT 1
     ) latest ON true
-    WHERE i.workspace_id = $4::uuid
-      AND i.project_id = ANY($5::uuid[])
-      AND NOT (i.status = ANY($2::text[]))
+    WHERE i.workspace_id = $5::uuid
+      AND i.project_id = ANY($6::uuid[])
+      AND NOT (i.status = ANY($3::text[]))
 ), ranked AS (
     SELECT DISTINCT ON (s.project_id) s.project_id, s.id,
            count(*) FILTER (WHERE s.blocked) OVER w AS blocked_count,
@@ -109,6 +116,7 @@ FROM ranked r JOIN issue i ON i.id = r.id
 
 type ListProjectDeliveryHealthParams struct {
 	ViewerID           pgtype.UUID   `json:"viewer_id"`
+	StartedStatusKeys  []string      `json:"started_status_keys"`
 	TerminalStatusKeys []string      `json:"terminal_status_keys"`
 	HiddenAgentIds     []pgtype.UUID `json:"hidden_agent_ids"`
 	WorkspaceID        pgtype.UUID   `json:"workspace_id"`
@@ -133,6 +141,7 @@ type ListProjectDeliveryHealthRow struct {
 func (q *Queries) ListProjectDeliveryHealth(ctx context.Context, arg ListProjectDeliveryHealthParams) ([]ListProjectDeliveryHealthRow, error) {
 	rows, err := q.db.Query(ctx, listProjectDeliveryHealth,
 		arg.ViewerID,
+		arg.StartedStatusKeys,
 		arg.TerminalStatusKeys,
 		arg.HiddenAgentIds,
 		arg.WorkspaceID,

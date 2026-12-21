@@ -116,6 +116,74 @@ func TestWorkloadCohortsAttributionAndPrivacy(t *testing.T) {
 	}
 }
 
+// Agent-created tasks carry no requester_user_id, but they were asked for by a
+// person. The board attributes them to the human behind the task's first run,
+// or the origin task that created it, instead of dropping them into 未归属.
+// Only work with no human behind it at all stays unattributed.
+func TestWorkloadAttributesAgentCreatedIssuesToTheHumanBehindThem(t *testing.T) {
+	project := newDeliveryProject(t, "Agent-created attribution", nil, "workspace")
+	other := newDeliveryMember(t, "member")
+	runtime := dbfx.Runtime(t, "Attribution runtime")
+	agent := dbfx.Agent(t, "Attribution agent", runtime)
+	start := time.Date(2024, 2, 27, 12, 0, 0, 0, time.UTC)
+
+	// Created by the agent during a chat initiated by the member, with a run
+	// on the issue whose originator is that member.
+	firstRunIssue := dbfx.Issue(t, "Agent task with first run", testutil.Cols{
+		"project_id": project, "status": "in_progress", "created_at": start,
+		"creator_type": "agent", "creator_id": agent,
+	})
+	dbfx.Task(t, agent, testutil.Cols{
+		"issue_id": firstRunIssue, "runtime_id": runtime, "status": "completed",
+		"created_at": start, "started_at": start, "completed_at": start.Add(time.Minute),
+		"originator_user_id": other, "accountable_user_id": other,
+	})
+	// Created by the agent from an origin task, before any run was queued on
+	// the issue itself.
+	originTaskID := dbfx.Task(t, agent, testutil.Cols{
+		"runtime_id": runtime, "status": "completed", "created_at": start,
+		"originator_user_id": other, "accountable_user_id": other,
+	})
+	originIssue := dbfx.Issue(t, "Agent task from origin", testutil.Cols{
+		"project_id": project, "status": "todo", "created_at": start,
+		"creator_type": "agent", "creator_id": agent,
+		"origin_type": "agent_create", "origin_id": originTaskID,
+	})
+	// No requester, no run, no origin task: truly unattributed.
+	ownerless := dbfx.Issue(t, "Ownerless agent task", testutil.Cols{
+		"project_id": project, "status": "done", "created_at": start,
+		"creator_type": "agent", "creator_id": agent,
+	})
+
+	result := readWorkloadPeriod(t, testUserID, project)
+	var row *DashboardWorkloadPerson
+	for i := range result.People {
+		if result.People[i].UserID == other {
+			row = &result.People[i]
+		}
+	}
+	if row == nil {
+		t.Fatalf("roster has no row for the requesting member: %+v", result.People)
+	}
+	if row.IssuesCreated != 2 || row.IssuesActive != 2 {
+		t.Fatalf("member row %+v, want both agent tasks attributed", *row)
+	}
+	recent := map[string]bool{}
+	for _, issue := range row.RecentIssues {
+		recent[issue.ID] = true
+	}
+	if !recent[firstRunIssue] || !recent[originIssue] {
+		t.Fatalf("recent_issues %+v, want both agent tasks", row.RecentIssues)
+	}
+	if result.Unattributed == nil || result.Unattributed.IssuesCreated != 1 || result.Unattributed.IssuesCompleted != 1 {
+		t.Fatalf("unattributed %+v, want only the ownerless task", result.Unattributed)
+	}
+	if result.Unattributed.IssuesCreated > 1 {
+		t.Fatalf("agent-created tasks leaked into unattributed: %+v", *result.Unattributed)
+	}
+	_ = ownerless
+}
+
 func TestWorkloadCostsAndCoverage(t *testing.T) {
 	p := newDeliveryProject(t, "Cost report", nil, "workspace")
 	runtime := dbfx.Runtime(t, "Workload coverage")

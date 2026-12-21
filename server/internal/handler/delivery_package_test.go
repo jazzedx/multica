@@ -393,7 +393,7 @@ func TestDeliveryListCanEditLetsTheProjectCreator(t *testing.T) {
 // dependency has to reach it, because the client cannot work it out itself.
 func TestDeliveryListReportsBlockedIssueHealth(t *testing.T) {
 	projectID := newDeliveryProject(t, "delivery health project", nil, "workspace")
-	blockedIssueID := dbfx.Issue(t, "delivery blocked issue", testutil.Cols{"project_id": projectID, "status": "todo"})
+	blockedIssueID := dbfx.Issue(t, "delivery blocked issue", testutil.Cols{"project_id": projectID, "status": "in_progress"})
 	blockerIssueID := dbfx.Issue(t, "delivery blocker issue", testutil.Cols{"project_id": projectID, "status": "todo"})
 	if _, err := testPool.Exec(context.Background(),
 		`INSERT INTO issue_dependency (issue_id, depends_on_issue_id, type) VALUES ($1, $2, 'blocked_by')`,
@@ -405,6 +405,38 @@ func TestDeliveryListReportsBlockedIssueHealth(t *testing.T) {
 	row := findDeliveryRow(t, listDeliveryPackagesAs(t, testUserID), projectID)
 	if row.Health.BlockedIssues != 1 {
 		t.Fatalf("blocked_issues = %d, want 1", row.Health.BlockedIssues)
+	}
+}
+
+// A todo (unstarted) task with an open blocker edge has not been picked up
+// yet, so it is not counted as blocked. Only started tasks (and an explicit
+// blocked status) belong in the blocked count.
+func TestDeliveryHealthDoesNotCountTodoTasksAsBlocked(t *testing.T) {
+	projectID := newDeliveryProject(t, "delivery todo not blocked", nil, "workspace")
+	todoIssueID := dbfx.Issue(t, "delivery todo issue", testutil.Cols{"project_id": projectID, "status": "todo"})
+	blockerIssueID := dbfx.Issue(t, "delivery open blocker", testutil.Cols{"project_id": projectID, "status": "todo"})
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO issue_dependency (issue_id, depends_on_issue_id, type) VALUES ($1, $2, 'blocked_by')`,
+		todoIssueID, blockerIssueID,
+	); err != nil {
+		t.Fatalf("seed dependency: %v", err)
+	}
+	if _, err := testPool.Exec(context.Background(),
+		`INSERT INTO issue_blocker (workspace_id,issue_id,blocker_issue_id,created_by_type,created_by_id) VALUES ($1,$2,$3,'member',$4)`,
+		testWorkspaceID, todoIssueID, blockerIssueID, testUserID); err != nil {
+		t.Fatalf("seed blocker: %v", err)
+	}
+	explicitID := dbfx.Issue(t, "delivery explicit blocked", testutil.Cols{"project_id": projectID, "status": "blocked"})
+
+	row := findDeliveryRow(t, listDeliveryPackagesAs(t, testUserID), projectID)
+	if row.Health.BlockedIssues != 1 {
+		t.Fatalf("blocked_issues = %d, want 1 (only the explicitly blocked task)", row.Health.BlockedIssues)
+	}
+	if row.Health.Next != nil && row.Health.Next.ID == todoIssueID {
+		t.Fatalf("todo task was surfaced as the blocked next action: %+v", row.Health.Next)
+	}
+	if row.Health.Next == nil || row.Health.Next.ID != explicitID {
+		t.Fatalf("next = %+v, want the explicitly blocked task %s", row.Health.Next, explicitID)
 	}
 }
 
@@ -452,7 +484,7 @@ func TestDeliveryListResponseUsesDocumentedKeys(t *testing.T) {
 // catalog, not from a hard-coded list that a custom status would miss.
 func TestDeliveryHealthUsesWorkspaceStatusCatalog(t *testing.T) {
 	projectID := newDeliveryProject(t, "delivery status catalog project", nil, "workspace")
-	blockedIssueID := dbfx.Issue(t, "delivery catalog blocked", testutil.Cols{"project_id": projectID, "status": "todo"})
+	blockedIssueID := dbfx.Issue(t, "delivery catalog blocked", testutil.Cols{"project_id": projectID, "status": "in_progress"})
 	doneIssueID := dbfx.Issue(t, "delivery catalog done", testutil.Cols{"project_id": projectID, "status": "done"})
 	if _, err := testPool.Exec(context.Background(),
 		`INSERT INTO issue_dependency (issue_id, depends_on_issue_id, type) VALUES ($1, $2, 'blocked_by')`,
@@ -483,11 +515,12 @@ func TestDeliveryReviewIsPersonalAndIncludesAllOpenBlockers(t *testing.T) {
 	mine := issue("My approval", "in_review", testutil.Cols{"requester_user_id": testUserID})
 	theirs := issue("Their approval", "in_review", testutil.Cols{"assignee_type": "member", "assignee_id": other, "requester_user_id": testUserID})
 	issue("Blocked explicitly", "blocked", nil)
-	dependency := issue("Needs approval", "todo", nil)
+	dependency := issue("Needs approval", "in_progress", nil)
+	todoBlocked := issue("Waiting todo", "todo", nil)
 	closed := issue("Already delivered", "done", nil)
 	if _, err := testPool.Exec(context.Background(),
-		`INSERT INTO issue_blocker (workspace_id,issue_id,blocker_issue_id,created_by_type,created_by_id) VALUES ($1,$2,$3,'member',$4)`,
-		testWorkspaceID, dependency, mine, testUserID); err != nil {
+		`INSERT INTO issue_blocker (workspace_id,issue_id,blocker_issue_id,created_by_type,created_by_id) VALUES ($1,$2,$3,'member',$4),($1,$5,$3,'member',$4)`,
+		testWorkspaceID, dependency, mine, testUserID, todoBlocked); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := testPool.Exec(context.Background(),

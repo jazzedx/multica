@@ -24,7 +24,14 @@ WITH win AS (
            COALESCE(m.user_id, win.missing) AS user_id,
            COALESCE(i.project_id, win.missing) AS project_id
     FROM issue i CROSS JOIN win
-    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+    LEFT JOIN roster m ON m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
         CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
     WHERE i.workspace_id = $3::uuid
       AND ($4::uuid IS NULL OR i.project_id = $4::uuid)
@@ -256,7 +263,9 @@ type ListDashboardWorkloadRow struct {
 // One snapshot for the roster, its unassigned bucket and the project costs.
 // An all-zero key represents missing attribution inside the query only.
 // The roster holds people only: work by the workspace service account counts
-// as unattributed.
+// as unattributed. A task belongs to its requester, else to the human behind
+// its first agent run (or the origin task that created it), else to its member
+// creator. Agent-created tasks stay with the person they were created for.
 func (q *Queries) ListDashboardWorkload(ctx context.Context, arg ListDashboardWorkloadParams) ([]ListDashboardWorkloadRow, error) {
 	rows, err := q.db.Query(ctx, listDashboardWorkload,
 		arg.Since,
@@ -337,7 +346,14 @@ WITH win AS (
            COALESCE(m.user_id, win.missing) AS user_id,
            COALESCE(i.project_id, win.missing) AS project_id
     FROM issue i CROSS JOIN win
-    LEFT JOIN roster m ON m.user_id = COALESCE(i.requester_user_id,
+    LEFT JOIN roster m ON m.user_id = COALESCE(
+        i.requester_user_id,
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t WHERE t.issue_id = i.id
+         ORDER BY t.created_at, t.id LIMIT 1),
+        (SELECT COALESCE(t.accountable_user_id, t.originator_user_id)
+         FROM agent_task_queue t
+         WHERE t.id = i.origin_id AND i.origin_type IN ('agent_create', 'quick_create')),
         CASE WHEN i.creator_type = 'member' THEN i.creator_id END)
     WHERE i.workspace_id = $3::uuid
       AND ($4::uuid IS NULL OR i.project_id = $4::uuid)

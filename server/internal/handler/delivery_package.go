@@ -139,6 +139,7 @@ func (h *Handler) loadDeliveryHealthMap(
 		WorkspaceID:        workspaceID,
 		ProjectIds:         projectIDs,
 		TerminalStatusKeys: keys.terminal,
+		StartedStatusKeys:  keys.started,
 		HiddenAgentIds:     hiddenAgentIDs,
 	})
 	if err != nil {
