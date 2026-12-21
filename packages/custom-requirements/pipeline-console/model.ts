@@ -295,6 +295,7 @@ export interface InboxChangedFile {
 
 export interface InboxSignoff {
   id: string;
+  run_id?: string;
   node_id: string;
   node_identifier: string;
   node_title: string;
@@ -315,6 +316,7 @@ export interface InboxSignoff {
 
 export interface InboxEscalation {
   id: string;
+  run_id?: string;
   node_id: string;
   node_identifier: string;
   node_title: string;
@@ -650,6 +652,7 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
   const record = isRecord(raw) ? raw : {};
   return {
     id: asString(record.id),
+    run_id: asString(record.run_id),
     node_id: asString(record.node_id),
     node_identifier: asString(record.node_identifier),
     node_title: asString(record.node_title),
@@ -675,6 +678,7 @@ function parseInboxEscalation(raw: unknown): InboxEscalation {
   const record = isRecord(raw) ? raw : {};
   return {
     id: asString(record.id),
+    run_id: asString(record.run_id),
     node_id: asString(record.node_id),
     node_identifier: asString(record.node_identifier),
     node_title: asString(record.node_title),

@@ -6,14 +6,33 @@
 
 | 页面 | 数据来源 | 写回通道 |
 | --- | --- | --- |
-| 01 运行总览 / 02 运行详情 | `pipeline/state` 分支（`git show` 只读） | 无 |
+| 01 运行总览 / 02 运行详情 | `pipeline/state` 分支的 `runs/index.json` 与各 `runs/<run-id>/state.json`（旧 `pipeline/state.json` 兼容只读） | 无 |
 | 03 待我确认 | 状态分支 + Multica Issue 事实 | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`） |
-| 04 追溯链 | 状态分支证据链复算 | 无 |
+| 04 追溯链 | 状态分支证据链复算（多运行时按当前选中 run-id 过滤） | 无 |
 | 05 工作流定义 | 状态分支 `pipeline/workflow.yaml` | 校验后写回状态分支 `pipeline/workflow.yaml`（`POST /pipeline-console/workflow`） |
 | 06 证据库 | 状态分支 `evidence/<run>/<node>/<seq>.json` | 无 |
 | 07 设置 | 仓库 `.pipeline/config.yaml`（沿用 `pipeline/config.ts` 的 zod schema） | 校验后原子写入 `.pipeline/config.yaml`（`PUT /pipeline-console/config`） |
 
 所有接口都走浏览器同源调用 `/pipeline-console/*`（不占用被代理到 Go 后端的 `/api/*` 前缀），并在路由内用调用者的 Cookie / `X-Workspace-ID` 向 Multica API 校验会话与工作区角色。
+
+## 多运行状态结构
+
+`pipeline/state` 分支保存每次运行的独立状态，控制循环新开运行不会覆盖历史运行：
+
+```text
+runs/index.json                          # 运行目录：id、标题、状态、根 issue、创建/更新时间、节点数、证据数等摘要，含 active_run
+runs/<run-id>/state.json                 # 单次运行的完整状态（沿用原 state.json 结构）
+evidence/<run-id>/<node-id>/<seq>.json   # 证据按运行隔离，路径格式保持兼容
+pipeline/workflow.yaml                   # 全局工作流定义，保持不变
+```
+
+- **旧结构兼容与迁移**：状态分支没有 `runs/` 时，控制台按旧 `pipeline/state.json` 只读归一化；控制循环 CLI 的任意状态命令会自动把旧 `pipeline/state.json` 归并为 `runs/<run>/state.json` + `runs/index.json`，不改写任何证据文件内容，哈希链保持不变。迁移后旧 `pipeline/state.json` 被移除。
+- **开发期测试数据排除**：`run-01a292df-…` 前缀的运行不进入正式 `runs/` 目录与 `runs/index.json`，控制台加载时也会过滤；CLI 拒绝创建该前缀的运行。
+- **控制循环 CLI**：
+  - `init` 创建 `runs/index.json`（不存在时）与当前运行目录；重复执行幂等。
+  - `start [--run <run-id>] [--issue <root-issue>] [--title <标题>]` 新开一次运行：在 `runs/` 下新增目录并向 `runs/index.json` 追加摘要，同时把 `active_run` 指向新运行；同 run-id 重复执行返回已存在状态，不覆盖任何已完成运行的 state 与证据。
+  - `sync` / `next` / `gate` / `advance` / `resume` / `merge` / `doctor` 均支持 `--run <run-id>`；未指定时使用 `runs/index.json` 的 `active_run`（缺失或失效时取最近更新的运行）。所有写入幂等，证据哈希链按运行独立校验。
+- **控制台**：`normalize.ts` 读取 `runs/index.json` + 每个 `runs/<id>/state.json`，快照返回全部运行及各自节点、证据、门禁、时间线与待确认项；01 总览列出全部运行并按状态筛选统计指标，02 详情按 `run-id` 定位，其余页面继续工作（追溯链、待我确认等按当前选中运行解析）。演示 fixture 仍明确标注「演示数据」，不混入 live 运行列表；live 不可用时保留错误态，不用 fixture 冒充。
 
 ## Stage 3：工作流定义
 
@@ -31,7 +50,7 @@
 - 合并策略严格使用 schema 允许的 `squash` / `merge` / `rebase`（`rebase` 即线性历史，等价 ff-only）。
 - 锁定项：`gate.rules.independent_review` 与 `gate.rules.evidence_chain` 在前端禁用、服务端拒绝关闭。
 - 不在 schema 内的项（控制循环运行位置、波次策略、单节点超时、自动 fix 节点、通知方式）以只读说明展示并标注原因，不写假开关。
-- 写入使用临时文件 + rename 原子落盘；控制循环 CLI 下次执行 `loadCliConfig` 即按同一 schema 读取（可用 `pnpm exec` 或 `node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts doctor` 验证）。
+- 写入使用临时文件 + rename 原子落盘；控制循环 CLI 下次执行 `loadCliConfig` 即按同一 schema 读取（可用 `pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts doctor` 验证）。
 - 危险操作（暂停流水线、清空状态分支等）不在本页开放，仅保留说明入口。
 
 ## 环境变量
@@ -61,13 +80,25 @@ git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state \
 ssh dev-server 'chown -R 1001:1001 /data/ps_harness/ps-harness-platform/.pipeline-state'
 ```
 
+写法与示例（在本地仓库执行）：
+
+```bash
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts init --issue <root-issue>
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts start \
+  --run <new-run-id> --issue <new-root-issue> --title "新需求标题"
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts sync --run <new-run-id>
+pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts next --run <new-run-id>
+```
+
+若本地仓库已有旧单运行结构，先执行任意状态命令（例如 `next`）即可触发迁移；随后用 `git show pipeline/state:runs/index.json` 确认运行目录，用 `git show pipeline/state:runs/run-m1-196/state.json` 与 `evidence/run-m1-196/...` 核对原运行与证据未变。
+
 `rsync --delete` 同步部署目录时必须排除 `.pipeline-state`（否则会清空状态仓库）；`/.pipeline-state/` 已加入 `.dockerignore`，不会进入前端构建上下文。
 
 写回边界：
 
 - 工作流定义写回 `pipeline/state` 分支的 `pipeline/workflow.yaml`（`git commit-tree` + `update-ref`），待我确认写回 `decisions/<id>.json` 与 Issue 评论/状态；两者都要求 `/pipeline-state` 对容器内 uid 1001 可写，且写入成功后新的 commit 立即生效（不依赖工作树检出）。
 - 设置页读写 `/pipeline-state/.pipeline/config.yaml`（宿主机 `./.pipeline-state/.pipeline/config.yaml`），与状态分支 refs 相互独立；该文件位于挂载目录内，容器重建后仍保留。
-- 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state` 后，用上面的 `git push` 命令刷新远程即可；若远程产生过人工决策提交，先 `git fetch` 远程状态分支并合并/变基后再推送，避免强推覆盖决策记录。
+- 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state`（写入对应 `runs/<run-id>/state.json`、`runs/index.json` 与 `evidence/<run-id>/...`）后，用上面的 `git push` 命令刷新远程即可；若远程产生过人工决策提交，先 `git fetch` 远程状态分支并合并/变基后再推送，避免强推覆盖决策记录。远程状态分支没有 `runs/` 时仍可按旧 `pipeline/state.json` 读取，但执行 CLI 迁移后应以 `runs/index.json` 为准。
 
 ## 验证命令
 

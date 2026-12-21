@@ -55,21 +55,26 @@ function KpiCell({ label, value, unit }: { label: string; value: string; unit?: 
 
 export function TraceView({
   snapshot,
+  runId,
   onBack,
   onOpenEvidence,
 }: {
   snapshot: ConsoleSnapshot;
+  runId?: string | null;
   onBack: () => void;
   onOpenEvidence?: () => void;
 }) {
-  const trace = useMemo(() => buildTrace(snapshot), [snapshot]);
+  const trace = useMemo(() => buildTrace(snapshot, runId), [snapshot, runId]);
   const [notice, setNotice] = useState<string>("");
-  const run = snapshot.runs[0] ?? null;
+  const run =
+    (runId ? snapshot.runs.find((candidate) => candidate.id === runId) : undefined) ??
+    snapshot.runs[0] ??
+    null;
   const branchLabel = `${snapshot.source.state_branch}@${shortHash(snapshot.source.revision, 10)}`;
 
   const handleExport = () => {
     const filename = `audit-pack-${trace.meta.runId}.json`;
-    downloadText(filename, traceExportPayload(snapshot), "application/json");
+    downloadText(filename, traceExportPayload(snapshot, run?.id ?? null), "application/json");
     setNotice(`${CONSOLE_COPY.traceExportDone} · ${filename}`);
   };
 

@@ -10,12 +10,14 @@ import {
 import {
   advanceState,
   doctorPipeline,
+  ensureRunsLayout,
   gateNode,
   initPipeline,
   loadState,
   mergeNode,
   PipelineError,
   resumeState,
+  startRun,
   syncState,
   computeReadyNodes,
   createPipelineDeps,
@@ -26,10 +28,11 @@ import { MulticaCli } from "./multica-cli.ts";
 import { exportJsonSchemas } from "./schemas.ts";
 import { GitStateBranch } from "./state-branch.ts";
 
-export const USAGE = `Usage: node --experimental-strip-types packages/custom-omac/server/pipeline/cli.ts <command> [options]
+export const USAGE = `Usage: pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts <command> [options]
 
 Commands:
   init            Write .pipeline/config.yaml and initialise the pipeline/state branch
+  start           Start a new run under runs/<run-id>/state.json without overwriting others
   sync            Align local state with multica issue get/children and record drift
   next            Print ready nodes for the DAG under max_parallel
   gate <node>     Collect node evidence, run gate rules, append gate report
@@ -42,6 +45,8 @@ Commands:
 Common options:
   --config <path>        Config file (default .pipeline/config.yaml)
   --issue <id>           Root issue id (overrides config.root_issue)
+  --run <run-id>         Target run (defaults to runs/index.json active_run)
+  --title <text>         Display title when starting a run before syncing the root issue
   --project <name>       Project name/id (init/config override)
   --workflow <name>      Workflow name/id (init/config override)
   --workspace-id <id>    Workspace id passed to multica CLI
@@ -195,18 +200,35 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
 
   switch (args.command) {
     case "init": {
-      const result = await initPipeline(deps, flag(args, "issue"));
+      const result = await initPipeline(deps, flag(args, "issue"), {
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
+      });
+      stdout(JSON.stringify(result, null, 2));
+      return 0;
+    }
+    case "start": {
+      const result = await startRun(deps, {
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
+        ...(flag(args, "issue") ? { rootIssue: flag(args, "issue") } : {}),
+        ...(flag(args, "title") ? { title: flag(args, "title") } : {}),
+      });
       stdout(JSON.stringify(result, null, 2));
       return 0;
     }
     case "sync": {
-      const result = await syncState(deps, flag(args, "issue"));
+      const result = await syncState(deps, flag(args, "issue"), flag(args, "run"));
       stdout(JSON.stringify({ changed: result.changed, drift: result.drift, state: result.state }, null, 2));
       return 0;
     }
     case "next": {
-      const state = await loadState(deps.store, config);
-      if (!state) throw new PipelineError("No pipeline state yet; run init and sync first");
+      await ensureRunsLayout(deps.store, config, new Date().toISOString());
+      const runId = flag(args, "run");
+      const state = await loadState(deps.store, config, runId);
+      if (!state) {
+        throw new PipelineError(
+          runId ? `Unknown run: ${runId}` : "No pipeline state yet; run init and sync first",
+        );
+      }
       const ready = computeReadyNodes(state, config.max_parallel);
       stdout(
         JSON.stringify(
@@ -226,7 +248,11 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
     case "gate": {
       const node = args.positional[0];
       if (!node) throw new PipelineError("gate requires a node argument");
-      const result = await gateNode(deps, { node, ci: ciFromArgs(args) });
+      const result = await gateNode(deps, {
+        node,
+        ci: ciFromArgs(args),
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
+      });
       stdout(JSON.stringify(result, null, 2));
       return 0;
     }
@@ -235,6 +261,7 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
         rootIssue: flag(args, "issue"),
         ci: ciFromArgs(args),
         noStart: args.booleans.has("no-start"),
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
       });
       stdout(
         JSON.stringify(
@@ -250,6 +277,7 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
         rootIssue: flag(args, "issue"),
         ci: ciFromArgs(args),
         noStart: args.booleans.has("no-start"),
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
       });
       stdout(
         JSON.stringify(
@@ -278,6 +306,7 @@ export async function runCli(argv: readonly string[], io: CliIo = {}): Promise<n
         prUrl,
         ...(mergedBy ? { mergedBy } : {}),
         ...(mergeMessage ? { commitMessage: mergeMessage } : {}),
+        ...(flag(args, "run") ? { runId: flag(args, "run") } : {}),
       });
       stdout(JSON.stringify(result, null, 2));
       return 0;
