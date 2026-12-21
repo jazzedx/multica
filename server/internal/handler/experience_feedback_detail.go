@@ -570,7 +570,9 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	assigning := req.Action == "set_handler" || (req.Action == "accept" && (req.HandlerType != "" || req.HandlerID != ""))
 	var handlerID pgtype.UUID
 	if assigning {
-		if req.HandlerType != "member" && req.HandlerType != "agent" {
+		// The feedback handler is always a person. Agents running a linked
+		// task may change, but they never become the feedback handler.
+		if req.HandlerType != "member" {
 			writeError(w, http.StatusBadRequest, "invalid handler_type")
 			return
 		}

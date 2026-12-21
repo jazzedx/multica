@@ -7,7 +7,7 @@ import { useT } from "../i18n";
 import { CollectionEmptyValue } from "../layout/collection-list";
 import { AssigneePicker } from "../issues/components/pickers/assignee-picker";
 
-type Handler = { type: "member" | "agent"; id: string };
+type Handler = { type: "member"; id: string };
 
 /**
  * 当前处理人 cell. The handler itself is the control: clicking the name (or
@@ -35,14 +35,9 @@ export function FeedbackHandlerCell({
   const { t } = useT("issues");
   const name = row.handler?.name?.trim() ?? "";
   const handler = row.handler;
-  const assigneeType =
-    handler?.type === "agent" ? "agent" : handler?.type === "member" ? "member" : null;
+  const assigneeType = handler?.type === "member" ? "member" : null;
   const assigneeId = handler?.id ?? null;
-  const agentLabel = name && assigneeType === "agent" ? (
-    <span className="shrink-0 text-caption text-muted-foreground">
-      {t(($) => $.feedback_board.agent_label)}
-    </span>
-  ) : null;
+  // The handler is always a person; agents are never shown here.
 
   if (!row.permissions.can_assign || !onAssign) {
     const hint = row.linked_issue ? t(($) => $.feedback_links.sync_hint) : undefined;
@@ -59,13 +54,13 @@ export function FeedbackHandlerCell({
       >
         {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
         {name ? <span className="truncate">{name}</span> : <CollectionEmptyValue />}
-        {agentLabel}
       </span>
     );
   }
 
   return (
     <AssigneePicker
+      membersOnly
       assigneeType={assigneeType}
       assigneeId={assigneeId}
       recordPicks={false}
@@ -73,9 +68,9 @@ export function FeedbackHandlerCell({
       onUpdate={(updates: Partial<UpdateIssueRequest>) => {
         const type = updates.assignee_type;
         const id = updates.assignee_id;
-        if (type !== "member" && type !== "agent") return;
+        if (type !== "member") return;
         if (!id) return;
-        onAssign(row, { type, id });
+        onAssign(row, { type: "member", id });
       }}
       triggerRender={
         <button
@@ -98,7 +93,6 @@ export function FeedbackHandlerCell({
           ) : (
             <span className="truncate text-muted-foreground">{t(($) => $.feedback_board.unassigned)}</span>
           )}
-          {agentLabel}
         </button>
       }
     />

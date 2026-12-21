@@ -956,6 +956,7 @@ func TestExperienceFeedbackListMultiValueFilters(t *testing.T) {
 		t.Fatalf("created_to past = %v, want all", past)
 	}
 
+	// The feedback handler is always a person: an agent can never be assigned.
 	agentID := createHandlerTestAgent(t, "feedback-filter-agent", nil)
 	assignAgent := withURLParams(
 		asUser(newRequest(http.MethodPost, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+fbB.DisplayID+"/transitions", map[string]any{
@@ -965,14 +966,13 @@ func TestExperienceFeedbackListMultiValueFilters(t *testing.T) {
 		}), testUserID),
 		"id", testWorkspaceID, "ref", fbB.DisplayID,
 	)
-	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignAgent).Want(http.StatusOK)
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, assignAgent).Want(http.StatusBadRequest)
 	for _, sort := range []string{"created_at", "workflow"} {
-		filter := "assignee_ids=" + agentID + "&sort=" + sort
-		if got := listIDs(filter + "&submitter_ids=" + memberB); !got[fbB.DisplayID] || got[fbA.DisplayID] || got[fbC.DisplayID] {
-			t.Fatalf("agent and submitter filter (%s) = %v, want B", sort, got)
+		if got := listIDs("assignee_ids=" + memberA + "&sort=" + sort + "&submitter_ids=" + memberA); !got[fbA.DisplayID] || got[fbB.DisplayID] || got[fbC.DisplayID] {
+			t.Fatalf("member and submitter filter (%s) = %v, want A", sort, got)
 		}
-		if got := listIDs(filter + "&submitter_ids=" + memberA); got[fbB.DisplayID] || got[fbA.DisplayID] {
-			t.Fatalf("mismatched agent and submitter (%s) = %v, want neither A nor B", sort, got)
+		if got := listIDs("assignee_ids=" + memberA + "&sort=" + sort + "&submitter_ids=" + memberB); got[fbA.DisplayID] || got[fbB.DisplayID] {
+			t.Fatalf("mismatched member and submitter (%s) = %v, want neither A nor B", sort, got)
 		}
 	}
 }

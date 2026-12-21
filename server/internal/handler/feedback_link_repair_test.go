@@ -110,19 +110,46 @@ func TestExperienceFeedbackArchivedSourceAccess(t *testing.T) {
 func TestExperienceFeedbackAgentHandlerFollowsIssue(t *testing.T) {
 	f := createExperienceFeedbackForTest(t, "Agent assignment")
 	agent := createHandlerTestAgent(t, "feedback-primary", nil)
+	member := seedExperienceFeedbackMember(t, "member")
 	issue := seedExperienceFeedbackIssue(t)
-	dbfx.Exec(t, "UPDATE issue SET assignee_type='agent',assignee_id=$2 WHERE id=$1", issue, agent)
 	path := "/api/workspaces/" + testWorkspaceID + "/experience-feedback/" + f.DisplayID
 	change := func(body map[string]any) *http.Request {
 		return withURLParams(asUser(newRequest(http.MethodPost, path+"/transitions", body), testUserID),
 			"id", testWorkspaceID, "ref", f.DisplayID)
 	}
+	// A person already handling the feedback keeps it while the linked task
+	// is assigned to an agent.
+	var assigned ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.TransitionExperienceFeedback, change(map[string]any{
+		"action": "set_handler", "handler_type": "member", "handler_id": member,
+	})).Want(http.StatusOK).JSON(&assigned)
+	dbfx.Exec(t, "UPDATE issue SET assignee_type='agent',assignee_id=$2 WHERE id=$1", issue, agent)
 	var item ExperienceFeedbackListItem
 	testutil.Call(t, testHandler.TransitionExperienceFeedback, change(map[string]any{
 		"action": "link_issue", "issue_id": issue,
 	})).Want(http.StatusOK).JSON(&item)
-	if item.Handler == nil || item.Handler.Type != "agent" || item.Handler.ID != agent || item.Handler.Name == "" {
-		t.Fatalf("unexpected primary handler: %+v", item.Handler)
+	if item.Handler == nil || item.Handler.Type != "member" || item.Handler.ID != member || item.Handler.Name == "" {
+		t.Fatalf("agent assignment replaced the person handling the feedback: %+v", item.Handler)
+	}
+	// Without a person handling it, an agent-assigned task leaves it unassigned
+	// rather than showing the agent as the handler.
+	dbfx.Exec(t, "UPDATE experience_feedback SET handler_type=NULL,handler_id=NULL WHERE id=$1", f.ID)
+	dbfx.Exec(t, "UPDATE issue SET status='in_progress' WHERE id=$1", issue)
+	var unassigned ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, withURLParams(
+		asUser(newRequest(http.MethodGet, path, nil), testUserID), "id", testWorkspaceID, "ref", f.DisplayID,
+	)).Want(http.StatusOK).JSON(&unassigned)
+	if unassigned.Handler != nil {
+		t.Fatalf("agent shown as feedback handler: %+v", unassigned.Handler)
+	}
+	// A legacy row that still holds an agent is never shown as handled.
+	dbfx.Exec(t, "UPDATE experience_feedback SET handler_type='agent',handler_id=$2 WHERE id=$1", f.ID, agent)
+	var legacy ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, withURLParams(
+		asUser(newRequest(http.MethodGet, path, nil), testUserID), "id", testWorkspaceID, "ref", f.DisplayID,
+	)).Want(http.StatusOK).JSON(&legacy)
+	if legacy.Handler != nil {
+		t.Fatalf("legacy agent handler shown: %+v", legacy.Handler)
 	}
 	testutil.Call(t, testHandler.TransitionExperienceFeedback, change(map[string]any{
 		"action": "set_status", "to_status": "accepted", "handler_type": "member", "handler_id": testUserID,
