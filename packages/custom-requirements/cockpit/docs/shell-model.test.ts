@@ -6,6 +6,8 @@ import {
   buildDocsCategoryCounts,
   classifyDocsIntent,
   continueSummary,
+  detectDocsBoundaryIntent,
+  docsBoundaryRoute,
   routeForIntent,
 } from "./shell-model";
 import type { DocsCatalogSummary, StageCategoryCount } from "./model";
@@ -103,6 +105,51 @@ describe("docs shell intent routing skeleton", () => {
       stageId: "docs.spec",
       nextStepAction: "打开文档库",
     });
+  });
+});
+
+describe("docs/research boundary routing (MULT-218)", () => {
+  it.each([
+    ["帮我上传这份客户访谈素材", "material"],
+    ["登记一份访谈纪要材料", "material"],
+    ["提炼这些素材里的知识", "knowledge"],
+    ["新增知识条目并确认", "knowledge"],
+    ["回答 OQ-003 并写回", "oq"],
+    ["新建候选需求", "candidate"],
+    ["创建一条候选需求", "candidate"],
+  ] as const)("sends %s to the research workbench as %s", (input, expected) => {
+    expect(detectDocsBoundaryIntent(input)).toBe(expected);
+  });
+
+  it.each([
+    "把客户反馈整理成 PRD，并补全 UED 状态",
+    "生成接口契约",
+    "给 REQ-0241 做 G3 门禁检查",
+    "起草发布说明",
+    "整理非需求材料为会议纪要",
+    "查找业务知识里的导出限流规则",
+    "新建阶段文档",
+  ])("leaves docs-side intent %s on the docs workbench", (input) => {
+    expect(detectDocsBoundaryIntent(input)).toBeNull();
+  });
+
+  it("builds a research handoff card for each boundary kind", () => {
+    expect(docsBoundaryRoute("material")).toMatchObject({
+      intent: "research",
+      target: "research",
+      researchTarget: { zone: "materials" },
+    });
+    expect(docsBoundaryRoute("knowledge")).toMatchObject({
+      target: "research",
+      researchTarget: { zone: "knowledge" },
+    });
+    expect(docsBoundaryRoute("oq").researchTarget).toEqual({ categoryKey: "open_question" });
+    expect(docsBoundaryRoute("candidate").researchTarget).toEqual({ zone: "output" });
+    for (const kind of ["material", "knowledge", "oq", "candidate"] as const) {
+      const route = docsBoundaryRoute(kind);
+      expect(route.title).toContain("调研工作台");
+      expect(route.nextStepAction).toContain("去调研工作台");
+    }
   });
 });
 

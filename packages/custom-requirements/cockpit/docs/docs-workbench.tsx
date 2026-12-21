@@ -61,11 +61,14 @@ import {
   DOCS_CATEGORY_LABELS,
   classifyDocsIntent,
   continueSummary,
+  detectDocsBoundaryIntent,
+  docsBoundaryRoute,
   routeForIntent,
   type ContinueArtifactRow,
   type DocsCategoryId,
   type DocsIntent,
   type DocsIntentRoute,
+  type DocsRouteIntent,
   type LastSession,
 } from "./shell-model";
 import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
@@ -126,9 +129,11 @@ interface DocsShellTurn {
   text: string;
   references?: readonly string[];
   route?: DocsIntentRoute;
+  /** Deterministic handoff notice for intents owned by another workbench. */
+  boundary?: string;
   unavailable?: string;
   retryText?: string;
-  intent?: DocsIntent;
+  intent?: DocsRouteIntent;
   artifactQuery?: {
     requirementId: string | null;
     intent: DocsIntent;
@@ -1429,21 +1434,38 @@ export function DocsWorkbench({
     const message = references.length
       ? `${raw}\n引用来源：${references.join("、")}`
       : raw;
-    const intent = classifyDocsIntent(raw);
-    const route = routeForIntent(intent);
     const userTurn: DocsShellTurn = {
       id: nextShellTurnId(),
       role: "user",
       text: raw,
       ...(references.length ? { references: [...references] } : {}),
     };
-    setTurns((previous) => [...previous, userTurn]);
     if (overrideText === undefined) {
       setComposerText("");
       setReferences([]);
     }
     setComposerError(null);
     setSourcePickerOpen(false);
+    const boundaryKind = detectDocsBoundaryIntent(raw);
+    if (boundaryKind) {
+      const boundaryRoute = docsBoundaryRoute(boundaryKind);
+      setTurns((previous) => [
+        ...previous,
+        userTurn,
+        {
+          id: nextShellTurnId(),
+          role: "assistant",
+          text: "",
+          boundary: boundaryRoute.description,
+          route: boundaryRoute,
+          intent: "research",
+        },
+      ]);
+      return;
+    }
+    const intent = classifyDocsIntent(raw);
+    const route = routeForIntent(intent);
+    setTurns((previous) => [...previous, userTurn]);
     await requestAssistant(message, intent, route);
   };
 
@@ -1454,6 +1476,11 @@ export function DocsWorkbench({
   };
 
   const openRouteTarget = (route: DocsIntentRoute) => {
+    if (route.target === "research") {
+      setSidebarOpen(false);
+      onOpenResearchWorkbench(route.researchTarget ?? {});
+      return;
+    }
     if (route.target === "studio") {
       if (selectedRow) {
         openStudioForRequirement(selectedRow.id, { contextOpen: false });
@@ -1808,9 +1835,20 @@ export function DocsWorkbench({
                   />
                   <div className="min-w-0 flex-1">
                     <p className="text-caption text-muted-foreground">
-                      {DOCS_COPY.shell.assistantLabel}
+                      {turn.boundary
+                        ? DOCS_COPY.shell.boundaryLabel
+                        : DOCS_COPY.shell.assistantLabel}
                     </p>
-                    {turn.unavailable ? (
+                    {turn.boundary ? (
+                      <p
+                        data-boundary-notice
+                        data-turn-timeline
+                        title={turn.boundary}
+                        className="line-clamp-1 break-words text-caption text-foreground"
+                      >
+                        {turn.boundary}
+                      </p>
+                    ) : turn.unavailable ? (
                       <p
                         role="alert"
                         data-turn-timeline
@@ -1836,9 +1874,18 @@ export function DocsWorkbench({
                   </span>
                   <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
                     <p className="text-caption text-muted-foreground">
-                      {DOCS_COPY.shell.assistantLabel}
+                      {turn.boundary
+                        ? DOCS_COPY.shell.boundaryLabel
+                        : DOCS_COPY.shell.assistantLabel}
                     </p>
-                    {turn.unavailable ? (
+                    {turn.boundary ? (
+                      <p
+                        data-boundary-notice
+                        className="mt-1 whitespace-pre-wrap break-words text-label text-foreground"
+                      >
+                        {turn.boundary}
+                      </p>
+                    ) : turn.unavailable ? (
                       <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
                         <p className="break-words">{turn.unavailable}</p>
                         {turn.retryText ? (

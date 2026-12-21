@@ -6049,3 +6049,99 @@ describe("ResearchWorkbench deep links from the docs workbench", () => {
     expect(await screen.findByText("已创建候选需求 MULT-102")).toBeTruthy();
   });
 });
+
+describe("MULT-218 research workbench cross-intent routing to docs", () => {
+  function assistantPanel() {
+    return screen.getByRole("region", { name: RESEARCH_COPY.agentRailTitle });
+  }
+
+  function askInPanel(panel: HTMLElement, text: string) {
+    fireEvent.change(within(panel).getByLabelText(RESEARCH_COPY.agentInputLabel), {
+      target: { value: text },
+    });
+    fireEvent.click(within(panel).getByRole("button", { name: RESEARCH_COPY.agentSend }));
+  }
+
+  function assistantCalls() {
+    return mocks.request.mock.calls.filter(([path]) => path === "/api/workbench/assistant");
+  }
+
+  it.each([
+    ["帮我生成 PRD", "spec-draft", "去文档工作台生成规格"],
+    ["签认 G3 门禁", "gate", "去文档工作台处理门禁"],
+    ["起草阶段交流材料", "stage-doc", "去文档工作台起草文档"],
+  ] as const)(
+    "routes %s to the docs workbench without calling the research assistant",
+    async (input, kind, action) => {
+      renderWorkbench();
+      await waitForCatalog();
+      const panel = assistantPanel();
+      const before = assistantCalls().length;
+      askInPanel(panel, input);
+
+      const redirect = await waitFor(() => {
+        const node = panel.querySelector('[data-assistant-redirect="docs"]') as HTMLElement | null;
+        if (!node) throw new Error("docs redirect missing");
+        return node;
+      });
+      expect(redirect.querySelector("[data-docs-redirect-notice]")?.textContent).toContain(
+        "文档工作台",
+      );
+      expect(
+        redirect.querySelector(`[data-docs-route-action="${kind}"]`)?.textContent,
+      ).toContain(action);
+      expect(assistantCalls()).toHaveLength(before);
+      expect(mocks.createDocComment).not.toHaveBeenCalled();
+      expect(mocks.knowledgeWrites).toHaveLength(0);
+
+      fireEvent.click(
+        redirect.querySelector(`[data-docs-route-action="${kind}"]`) as HTMLElement,
+      );
+      expect(mocks.push).toHaveBeenCalledWith("/acme/cockpit/docs?project=p1&req=MULT-101");
+    },
+  );
+
+  it("keeps normal research questions answering after a cross-intent redirect", async () => {
+    renderWorkbench();
+    await waitForCatalog();
+    const panel = assistantPanel();
+    askInPanel(panel, "签认 G3 门禁");
+    await waitFor(() =>
+      expect(panel.querySelector('[data-assistant-redirect="docs"]')).toBeTruthy(),
+    );
+
+    const before = assistantCalls().length;
+    askInPanel(panel, "退款规则是什么？");
+    await waitFor(() =>
+      expect(panel.querySelector("[data-assistant-reply]")?.textContent).toContain(
+        "客户希望支持导出（MAT-001）。",
+      ),
+    );
+    expect(assistantCalls()).toHaveLength(before + 1);
+    const lastCall = assistantCalls().at(-1)?.[1] as { method?: string; body?: string } | undefined;
+    expect(lastCall?.method).toBe("POST");
+    expect(JSON.parse(lastCall?.body ?? "{}")).toMatchObject({
+      projectId: "p1",
+      intent: "auto",
+      message: "退款规则是什么？",
+    });
+  });
+
+  it("opens the delivery dialog for the materials deep link", async () => {
+    mocks.search = "?project=p1&zone=materials";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    expect(await screen.findByRole("form", { name: RESEARCH_COPY.dropTitle })).toBeTruthy();
+  });
+
+  it("focuses pending knowledge for the knowledge deep link", async () => {
+    mocks.search = "?project=p1&zone=knowledge";
+    renderWorkbench({ selected: null });
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-filter="pending"]')?.getAttribute("aria-pressed")).toBe(
+        "true",
+      ),
+    );
+  });
+});

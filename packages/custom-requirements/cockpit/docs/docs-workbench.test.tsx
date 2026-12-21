@@ -8966,3 +8966,56 @@ describe("MULT-192 旧多栏工作台收敛为专注审阅模式", () => {
     expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 });
+
+describe("MULT-218 docs workbench cross-intent routing to research", () => {
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  it.each([
+    ["帮我上传这份客户访谈素材", "去调研工作台登记素材", { zone: "materials" }],
+    ["提炼这些素材里的知识", "去调研工作台处理知识", { zone: "knowledge" }],
+    ["确认 OQ-001 并写回", "去调研工作台处理 OQ", { categoryKey: "open_question" }],
+    ["新建候选需求", "去调研工作台新建候选需求", { zone: "output" }],
+  ] as const)(
+    "guides %s to the research workbench without calling the assistant",
+    async (input, action, target) => {
+      const { container } = renderWorkbench({}, { openContext: false });
+      const before = mocks.assistantRequests.length;
+      fireEvent.change(composerInput(container), { target: { value: input } });
+      fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+
+      const notice = await waitFor(() => {
+        const found = container.querySelector("[data-boundary-notice]") as HTMLElement | null;
+        if (!found) throw new Error("boundary notice missing");
+        return found;
+      });
+      expect(notice.textContent).toContain("调研工作台");
+      const routeCard = container.querySelector('[data-route-card="research"]') as HTMLElement | null;
+      expect(routeCard).toBeTruthy();
+      expect(routeCard?.textContent).toContain(action);
+      expect(mocks.assistantRequests).toHaveLength(before);
+      expect(mocks.updateDoc).not.toHaveBeenCalled();
+
+      fireEvent.click(container.querySelector('[data-route-action="research"]') as HTMLElement);
+      expect(mocks.onOpenResearchWorkbench).toHaveBeenLastCalledWith(target);
+    },
+  );
+
+  it("keeps normal docs intents calling the assistant after a boundary redirect", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.change(composerInput(container), { target: { value: "新建候选需求" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector('[data-route-card="research"]')).toBeTruthy());
+    expect(mocks.assistantRequests).toHaveLength(0);
+
+    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.change(composerInput(container), { target: { value: "生成接口契约" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+    expect(container.querySelector('[data-route-card="studio"]')).toBeTruthy();
+    expect(container.querySelector("[data-turn=\"assistant\"]")?.textContent).toContain(
+      "建议补充超期 >30 天禁用逻辑",
+    );
+  });
+});

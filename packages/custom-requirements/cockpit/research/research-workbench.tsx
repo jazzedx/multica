@@ -80,6 +80,11 @@ import {
   RESEARCH_COPY,
 } from "./copy";
 import {
+  detectResearchDocsBoundIntent,
+  researchDocsRedirect,
+  type ResearchDocsRedirect,
+} from "./routing";
+import {
   KNOWLEDGE_ENTRY_STATUSES,
   MAX_AUTO_ATTACHMENT_TEXT_CHARS,
   PRIORITY_OPTIONS,
@@ -1261,6 +1266,29 @@ export function ResearchWorkbench({
       setSelectedEntryId(null);
       return;
     }
+    if (zoneParam === "materials") {
+      setCanvasMode("research");
+      setView("cards");
+      setFocusMaterialId(null);
+      setFilter("all");
+      setNavQuery("");
+      setSelectedEntryId(null);
+      setDeliverMode("text");
+      setDeliverSeedNote("");
+      setDeliverOpen(true);
+      setFocusDropTick((tick) => tick + 1);
+      return;
+    }
+    if (zoneParam === "knowledge") {
+      setCanvasMode("research");
+      setView("cards");
+      setActiveDomain("all");
+      setFocusMaterialId(null);
+      setFilter("pending");
+      setNavQuery("");
+      setSelectedEntryId(null);
+      return;
+    }
     const category = catalog.knowledge.find((item) => item.key === categoryParam);
     const firstEntry = category?.entries[0];
     if (firstEntry) {
@@ -1646,6 +1674,7 @@ export function ResearchWorkbench({
             onLocateEntry={locateEntry}
             evidenceTarget={evidenceTarget}
             onCloseEvidence={() => setEvidenceTarget(null)}
+            onOpenDocs={() => goDocsAnalysis(selected?.id ?? null)}
             agentTimeouts={agentTimeouts}
           />
         </div>,
@@ -2981,6 +3010,7 @@ interface EvidencePanelProps {
   onLocateEntry: (entryId: string) => void;
   evidenceTarget: EvidenceTarget | null;
   onCloseEvidence: () => void;
+  onOpenDocs: () => void;
   agentTimeouts?: ResearchAgentTimeouts;
 }
 
@@ -3005,6 +3035,7 @@ function EvidencePanel({
   onLocateEntry,
   evidenceTarget,
   onCloseEvidence,
+  onOpenDocs,
   agentTimeouts,
 }: EvidencePanelProps) {
   const entryDocId = selectedRow
@@ -3071,6 +3102,7 @@ function EvidencePanel({
         pendingDrafts={pendingDrafts}
         setPendingDrafts={setPendingDrafts}
         onLocateEntry={onLocateEntry}
+        onOpenDocs={onOpenDocs}
         agentTimeouts={agentTimeouts}
       />
       {evidenceTarget ? (
@@ -3411,7 +3443,14 @@ type ConversationTurn =
       suggestedQuestions: SuggestedQuestion[];
     }
   | { id: string; role: "agent"; kind: "drafts"; draftIds: string[]; notice: string }
-  | { id: string; role: "agent"; kind: "gaps"; questions: GapQuestion[]; notice: string };
+  | { id: string; role: "agent"; kind: "gaps"; questions: GapQuestion[]; notice: string }
+  | {
+      id: string;
+      role: "agent";
+      kind: "docs-route";
+      text: string;
+      route: ResearchDocsRedirect;
+    };
 
 type DraftOutcome = { kind: "written"; entryId: string } | { kind: "ignored" };
 
@@ -3437,6 +3476,7 @@ function AssistantPanel({
   pendingDrafts,
   setPendingDrafts,
   onLocateEntry,
+  onOpenDocs,
   agentTimeouts,
 }: {
   wsId: string;
@@ -3461,6 +3501,7 @@ function AssistantPanel({
   pendingDrafts: DraftKnowledgeEntry[];
   setPendingDrafts: React.Dispatch<React.SetStateAction<DraftKnowledgeEntry[]>>;
   onLocateEntry: (entryId: string) => void;
+  onOpenDocs: () => void;
   agentTimeouts?: ResearchAgentTimeouts;
 }) {
   const queryClient = useQueryClient();
@@ -3833,6 +3874,32 @@ function AssistantPanel({
     options: { userText?: string; replaceTurnId?: string } = {},
   ) => {
     if (sending) return;
+    const docsBoundKind =
+      spec.intent === "auto" && spec.message ? detectResearchDocsBoundIntent(spec.message) : null;
+    if (docsBoundKind) {
+      const route = researchDocsRedirect(docsBoundKind);
+      const turn: ConversationTurn = {
+        id: options.replaceTurnId ?? nextId("agent"),
+        role: "agent",
+        kind: "docs-route",
+        text: route.description,
+        route,
+      };
+      setTurns((current) => {
+        if (options.replaceTurnId) {
+          return current.map((item) => (item.id === options.replaceTurnId ? turn : item));
+        }
+        const next: ConversationTurn[] = [...current];
+        if (options.userText) {
+          next.push({ id: nextId("user"), role: "user", text: options.userText });
+        }
+        next.push(turn);
+        return next;
+      });
+      setError(null);
+      setTraceError(null);
+      return;
+    }
     const turnId = options.replaceTurnId ?? nextId("agent");
     const loadingText =
       spec.intent === "extract_drafts"
@@ -5337,6 +5404,40 @@ function AssistantPanel({
       return (
         <div key={turn.id} data-agent-notice role="status" className="grid gap-1.5 rounded-lg border bg-muted/20 px-2.5 py-2 text-caption text-muted-foreground">
           <p className="break-words">{turn.text}</p>
+        </div>
+      );
+    }
+    if (turn.kind === "docs-route") {
+      return (
+        <div
+          key={turn.id}
+          data-assistant-redirect="docs"
+          role="status"
+          className="grid gap-1.5 rounded-lg border bg-muted/20 px-2.5 py-2"
+        >
+          <p className="text-caption font-medium text-muted-foreground">
+            {RESEARCH_COPY.docsBoundaryLabel}
+          </p>
+          <p
+            data-docs-redirect-notice
+            className="whitespace-pre-wrap break-words text-label text-foreground"
+          >
+            {turn.text}
+          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="min-w-0 break-words text-label font-medium text-foreground">
+              {turn.route.title}
+            </p>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-docs-route-action={turn.route.kind}
+              onClick={onOpenDocs}
+            >
+              {turn.route.nextStepAction}
+            </Button>
+          </div>
         </div>
       );
     }
