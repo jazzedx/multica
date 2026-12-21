@@ -583,8 +583,28 @@ func TestExperienceFeedbackFollowUpUploadFromSource(t *testing.T) {
 	if got := detail(testWorkspaceID, other); len(got) != 1 || got[0].CanRemove {
 		t.Fatalf("other member view: %+v", got)
 	}
-	if got := detail(hub, reviewer); len(got) != 1 || got[0].URL != "" || got[0].CanRemove {
+	if got := detail(hub, reviewer); len(got) != 1 || got[0].URL == "" || got[0].CanRemove {
 		t.Fatalf("hub view: %+v", got)
+	}
+	// A hub reviewer can read the file bound to the visible feedback through
+	// the same stable URL used by the inline image in the feedback body.
+	store := &mockStorage{}
+	origStorage, origCfg, origSigner := testHandler.Storage, testHandler.cfg, testHandler.CFSigner
+	testHandler.Storage = store
+	testHandler.cfg.AttachmentDownloadMode = "proxy"
+	testHandler.CFSigner = nil
+	t.Cleanup(func() {
+		testHandler.Storage = origStorage
+		testHandler.cfg = origCfg
+		testHandler.CFSigner = origSigner
+	})
+	store.put("/api/attachments/"+id+"/download", []byte("feedback image"))
+	downloadReq := httptest.NewRequest(http.MethodGet, "/api/attachments/"+id+"/download", nil)
+	downloadReq.Header.Set("X-User-ID", reviewer)
+	downloadResp := httptest.NewRecorder()
+	newDownloadRouter().ServeHTTP(downloadResp, downloadReq)
+	if downloadResp.Code != http.StatusOK || downloadResp.Body.String() != "feedback image" {
+		t.Fatalf("hub attachment download = %d %q, want 200 and feedback image", downloadResp.Code, downloadResp.Body.String())
 	}
 	remove := func(user string, code int) {
 		t.Helper()

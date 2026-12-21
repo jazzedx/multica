@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/featureflags"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -171,6 +172,39 @@ func (h *Handler) feedbackWorkspaceMember(r *http.Request, ws pgtype.UUID) bool 
 	}
 	member, err := h.getWorkspaceMember(r.Context(), requestUserID(r), id)
 	return err == nil && !projectaccess.IsGuestRole(member.Role)
+}
+
+// canReadFeedbackAttachmentFromHub grants a hub member access to an attachment
+// that is explicitly bound to a feedback row they can already read. It does
+// not grant access to arbitrary files in the source workspace, and it does not
+// apply to machine or workspace-bound credentials.
+func (h *Handler) canReadFeedbackAttachmentFromHub(r *http.Request, att db.Attachment, userID string) bool {
+	if !featureflags.ExperienceFeedbackV1Enabled(r.Context(), h.FeatureFlags) ||
+		!att.FeedbackID.Valid || userID == "" || isMachineCredentialActor(r) ||
+		patBoundToOtherWorkspace(r, uuidToString(att.WorkspaceID)) {
+		return false
+	}
+	// The feedback is stored in the hub, while the attachment remains in the
+	// workspace that accepted the upload. Resolve the hub instead of assuming
+	// both IDs are the same.
+	hub, ok, err := h.experienceFeedbackHubWorkspace(r.Context())
+	if err != nil || !ok {
+		return false
+	}
+	row, err := h.Queries.GetExperienceFeedbackByID(r.Context(), db.GetExperienceFeedbackByIDParams{
+		WorkspaceID: hub.ID,
+		ID:          att.FeedbackID,
+	})
+	if err != nil {
+		return false
+	}
+	acc, err := h.experienceFeedbackAccessFor(r, att.WorkspaceID, userID)
+	return err == nil && acc.hubEnabled && acc.isHubMember && acc.canSee(row)
+}
+
+func feedbackAttachmentVisibleFromHubAccess(acc experienceFeedbackAccess, row db.ExperienceFeedback, att db.Attachment) bool {
+	return acc.hubEnabled && acc.isHubMember && acc.canSee(row) &&
+		att.FeedbackID.Valid && att.FeedbackID == row.ID
 }
 
 // canManage reports whether the viewer may accept, assign, move, link or hand

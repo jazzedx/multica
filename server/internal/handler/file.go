@@ -988,6 +988,16 @@ func (h *Handler) loadAttachmentForDownload(w http.ResponseWriter, r *http.Reque
 	}
 	member, err := h.getWorkspaceMember(r.Context(), userID, workspaceID)
 	if err != nil {
+		// Feedback attachments may live in the submitting workspace while a
+		// hub member is viewing the feedback from the hub. Grant only the
+		// attachment explicitly bound to that visible feedback, never the
+		// source workspace as a whole.
+		if h.canReadFeedbackAttachmentFromHub(r, att, userID) {
+			if !h.requireAttachmentVisible(w, r, workspaceID, att) {
+				return db.Attachment{}, false
+			}
+			return att, true
+		}
 		writeError(w, http.StatusNotFound, "attachment not found")
 		return db.Attachment{}, false
 	}

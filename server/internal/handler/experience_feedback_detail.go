@@ -288,6 +288,9 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		if _, known := visible[a.WorkspaceID]; !known {
 			visible[a.WorkspaceID] = h.feedbackWorkspaceMember(r, a.WorkspaceID)
 		}
+		if !visible[a.WorkspaceID] && feedbackAttachmentVisibleFromHubAccess(acc, row, a) {
+			visible[a.WorkspaceID] = true
+		}
 		view := experienceFeedbackAttachmentView(a)
 		if !visible[a.WorkspaceID] {
 			view.URL = ""
