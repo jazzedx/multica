@@ -6,7 +6,8 @@ import type { DeliveryRow, DeliveryRowsResponse, IssueStatusCategory, UpdateDeli
 
 // Project events and visibility changes invalidate the whole project tree.
 // Local writes also refresh the list in case a realtime event is missed.
-// Issue events refresh row progress through invalidateProjectProgress.
+// Label events refresh row progress through invalidateProjectProgress; other
+// issue events refresh what they move through issues/board-refresh.ts.
 export const deliveryKeys = {
   all: (wsId: string) => [...projectKeys.all(wsId), "delivery"] as const,
   list: (wsId: string) => [...deliveryKeys.all(wsId), "list"] as const,

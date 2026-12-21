@@ -633,12 +633,14 @@ export function invalidateIssueDerivatives(
     statusOrProjectChanged: boolean;
     /** False when the caller refreshes the sidebar lists it can target. */
     refreshSidebar?: boolean;
+    /** False when the change is one the workbench does not read. */
+    refreshWorkbench?: boolean;
   },
 ) {
   qc.invalidateQueries({ queryKey: issueKeys.projectGanttAll(wsId) });
   if (opts.statusOrProjectChanged) {
     qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
-  } else {
+  } else if (opts.refreshWorkbench ?? true) {
     markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
   }
   if (opts.refreshSidebar ?? opts.statusOrProjectChanged) {

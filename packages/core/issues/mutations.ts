@@ -28,6 +28,7 @@ import {
   type IssueTableRowCache,
 } from "./cache-coordinator";
 import { issueChangedDims } from "./surface/membership";
+import { issueWriteMovesWorkbench } from "./board-refresh";
 import { addIssueToBuckets } from "./cache-helpers";
 import {
   cleanupDeletedIssueCaches,
@@ -543,6 +544,7 @@ export function useUpdateIssue() {
         statusOrProjectChanged:
           vars.status !== undefined ||
           Object.prototype.hasOwnProperty.call(vars, "project_id"),
+        refreshWorkbench: issueWriteMovesWorkbench(vars),
       });
       qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
       flushIssueProjectionRefresh(qc, wsId);
