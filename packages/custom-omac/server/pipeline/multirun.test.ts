@@ -3,19 +3,21 @@ import { defaultConfig } from "./config.ts";
 import {
   advanceState,
   appendNodeEvidence,
+  doctorPipeline,
   emptyState,
   ensureRunsLayout,
   gateNode,
   loadRunIndex,
   loadState,
   pipelineStateSchema,
+  resumeState,
   startRun,
   syncState,
 } from "./engine.ts";
 import { appendToChain, verifyEvidenceChain } from "./evidence-chain.ts";
 import type { EvidencePayload } from "./schemas.ts";
 import { MemoryStateStore } from "./state-branch.ts";
-import { makeDeps, makeIssue, readFixture } from "./test-support.ts";
+import { FIXTURES_DIR, makeDeps, makeIssue, readFixture } from "./test-support.ts";
 
 const NOW = "2026-12-20T10:00:00.000Z";
 const ZERO_HASH = "0".repeat(64);
@@ -233,5 +235,101 @@ describe("multi-run state branch layout", () => {
     const status = await advanceState(deps, { runId: "run-one" });
     expect(status.exitCode).toBe(0);
     expect((await loadRunIndex(store))?.active_run).toBe("run-two");
+  });
+
+  it("resumes an explicit run without moving active_run or re-dispatching sibling runs", async () => {
+    const { deps, multica, store } = makeDeps({
+      config: {
+        run_id: "run-alpha",
+        root_issue: "root-a",
+        agents: { "child-a": "agent-dev" },
+      },
+    });
+    multica.addIssue(makeIssue("root-a", { identifier: "MULT-201", title: "第一条运行" }));
+    multica.addIssue(
+      makeIssue("child-a", { identifier: "MULT-202", parent_issue_id: "root-a" }),
+      "root-a",
+    );
+    await syncState(deps);
+    await startRun(deps, { runId: "run-beta", rootIssue: "root-b", title: "第二条运行" });
+    const betaBefore = await store.readText("runs/run-beta/state.json");
+    expect((await loadRunIndex(store))?.active_run).toBe("run-beta");
+
+    const resumed = await resumeState(deps, { runId: "run-alpha" });
+    expect(resumed.exitCode).toBe(0);
+    expect(resumed.state.run).toBe("run-alpha");
+    expect(resumed.state.nodes["child-a"]?.status).toBe("dispatched");
+    expect(multica.assignCalls).toHaveLength(1);
+    expect(multica.assignCalls[0]).toMatchObject({ id: "child-a", agentId: "agent-dev" });
+    expect((await loadRunIndex(store))?.active_run).toBe("run-beta");
+    expect(await store.readText("runs/run-beta/state.json")).toBe(betaBefore);
+
+    const commits = store.commits;
+    const again = await resumeState(deps, { runId: "run-alpha" });
+    expect(again.changed).toBe(false);
+    expect(multica.assignCalls).toHaveLength(1);
+    expect(store.commits).toBe(commits);
+
+    await expect(resumeState(deps, { runId: "run-missing" })).rejects.toThrow("Unknown run: run-missing");
+  });
+
+  it("doctor reports the multi-run index and accepts legacy state layout", async () => {
+    const config = defaultConfig({
+      run_id: "run-alpha",
+      root_issue: "root-a",
+      evidence_schema_dir: FIXTURES_DIR,
+    });
+    const alpha = emptyState(config, "root-a", NOW, "run-alpha");
+    const beta = emptyState(config, "root-b", NOW, "run-beta");
+    const store = new MemoryStateStore({
+      "runs/index.json": JSON.stringify({
+        version: 1,
+        active_run: "run-beta",
+        updated_at: NOW,
+        runs: [
+          {
+            id: "run-alpha",
+            title: "第一条运行",
+            status: "in_progress",
+            root_issue: "root-a",
+            root_issue_identifier: "MULT-201",
+            project: "流水线定制",
+            workflow: "线性研发流水线",
+            created_at: NOW,
+            updated_at: NOW,
+            node_count: 0,
+            evidence_count: 0,
+          },
+          {
+            id: "run-beta",
+            title: "第二条运行",
+            status: "in_progress",
+            root_issue: "root-b",
+            root_issue_identifier: "MULT-202",
+            project: "流水线定制",
+            workflow: "线性研发流水线",
+            created_at: NOW,
+            updated_at: NOW,
+            node_count: 0,
+            evidence_count: 0,
+          },
+        ],
+      }),
+      "runs/run-alpha/state.json": JSON.stringify(alpha),
+      "runs/run-beta/state.json": JSON.stringify(beta),
+    });
+    const { deps } = makeDeps({ config, store });
+    const multi = await doctorPipeline(deps);
+    expect(multi.passed).toBe(true);
+    expect(multi.checks.find((check) => check.id === "state_branch")?.detail).toContain(
+      "runs/index.json readable (2 runs)",
+    );
+
+    const legacyStore = new MemoryStateStore({
+      "pipeline/state.json": JSON.stringify(alpha),
+    });
+    const legacy = await doctorPipeline({ ...deps, store: legacyStore });
+    expect(legacy.checks.find((check) => check.id === "state_branch")?.passed).toBe(true);
+    expect(legacy.checks.find((check) => check.id === "state_branch")?.detail).toContain("pipeline/state.json");
   });
 });
