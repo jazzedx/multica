@@ -528,11 +528,6 @@
     "columns": {
       "action": "Действия"
     },
-    "groups": {
-      "relation": "Пробуждение",
-      "source_ends": "Источник и срок",
-      "runs": "Недавние запуски"
-    },
     "state": {
       "waiting": "Ожидает",
       "running": "Выполняется",

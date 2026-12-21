@@ -1,10 +1,11 @@
 /** @vitest-environment jsdom */
 import "@testing-library/jest-dom/vitest";
-import { cleanup, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setApiInstance, type ApiClient } from "@multica/core/api";
+import { renderWithI18n } from "../../test/i18n";
 import type { Issue, Project } from "@multica/core/types";
 
 vi.mock("../i18n", async () => {
@@ -69,7 +70,7 @@ function page(count: number, total: number, from = 0) {
 function renderDrilldown(props: Partial<React.ComponentProps<typeof DeliveryDrilldown>> = {}) {
   setApiInstance({ listIssues, listIssueWorkflows } as unknown as ApiClient);
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  return renderWithI18n(
     <QueryClientProvider client={queryClient}>
       <DeliveryDrilldown project={project} index={null} onOpenIssue={() => {}} {...props} />
     </QueryClientProvider>,
@@ -173,5 +174,29 @@ describe("delivery drill-down without a project", () => {
     const row = await screen.findByRole("button", { name: /stuck task/ });
     expect(row).toHaveTextContent("Blocked");
     expect(row).toHaveTextContent("Overdue");
+  });
+});
+
+describe("delivery drill-down project order", () => {
+  it("marks the tasks pinned in the project and keeps the server order", async () => {
+    listIssueWorkflows.mockResolvedValue({ workflows: [workflow] });
+    listIssues.mockResolvedValue({
+      issues: [
+        { id: "i-pin", identifier: "MUL-2", title: "pinned task", status: "todo", pinned_rank: 1 },
+        { id: "i-plain", identifier: "MUL-1", title: "plain task", status: "todo", pinned_rank: null },
+      ],
+      total: 2,
+    });
+    renderDrilldown();
+
+    expect(await screen.findByRole("img", { name: "Pinned in project" })).toBeInTheDocument();
+    expect(listIssues).toHaveBeenCalledWith(
+      expect.objectContaining({ sort_by: "project_order", sort_direction: "asc" }),
+    );
+    const rows = screen.getAllByRole("button", { name: /MUL-/ });
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringContaining("pinned task"),
+      expect.stringContaining("plain task"),
+    ]);
   });
 });

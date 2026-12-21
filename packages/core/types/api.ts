@@ -273,6 +273,7 @@ export interface ListIssuesParams {
     | "last_activity"
     | "start_date"
     | "due_date"
+    | "project_order"
     | `property:${string}`;
   sort_direction?: "asc" | "desc";
 }
@@ -386,6 +387,10 @@ export type IssueTableSortField =
   | "last_activity"
   | "start_date"
   | "due_date"
+  /** Project-scoped order: pinned, then manual, then recently updated. Only
+   *  valid on a query scoped to one project; read through `projectSidebarRequest`
+   *  and `projectDeliveryIssuesOptions`. */
+  | "project_order"
   | `property:${string}`;
 
 export interface IssueTableQuerySpec {

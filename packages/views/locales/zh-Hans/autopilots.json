@@ -522,11 +522,6 @@
     "columns": {
       "action": "操作"
     },
-    "groups": {
-      "relation": "唤醒关系",
-      "source_ends": "来源与有效期",
-      "runs": "近期运行"
-    },
     "state": {
       "waiting": "待唤醒",
       "running": "执行中",

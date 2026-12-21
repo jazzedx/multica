@@ -28,7 +28,7 @@ it("fetches the last five of 55 project tasks, scoped to the same workspace", as
   expect(data.pages[0]?.total).toBe(55);
   expect(listIssues).toHaveBeenNthCalledWith(
     1,
-    expect.objectContaining({ offset: 0, limit: 50, sort_by: "updated_at", sort_direction: "desc" }),
+    expect.objectContaining({ offset: 0, limit: 50, sort_by: "project_order", sort_direction: "asc" }),
   );
   expect(listIssues).toHaveBeenLastCalledWith(
     expect.objectContaining({

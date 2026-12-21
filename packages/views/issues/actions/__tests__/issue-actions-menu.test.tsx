@@ -80,14 +80,18 @@ vi.mock("@multica/core/pins", () => ({
   useDeletePin: () => ({ mutate: vi.fn() }),
 }));
 
-const { cancelRunMock, updateIssueMock } = vi.hoisted(() => ({
+const { cancelRunMock, updateIssueMock, pinProjectMock, unpinProjectMock } = vi.hoisted(() => ({
   cancelRunMock: vi.fn(),
   updateIssueMock: vi.fn(),
+  pinProjectMock: vi.fn(),
+  unpinProjectMock: vi.fn(),
 }));
 
 vi.mock("@multica/core/issues/mutations", () => ({
   useUpdateIssue: () => ({ mutate: updateIssueMock, mutateAsync: updateIssueMock }),
   useCancelIssueRun: () => ({ mutateAsync: cancelRunMock }),
+  usePinProjectIssue: () => ({ mutateAsync: pinProjectMock }),
+  useUnpinProjectIssue: () => ({ mutateAsync: unpinProjectMock }),
 }));
 
 vi.mock("@multica/core/paths", async () => {
@@ -252,6 +256,10 @@ beforeEach(() => {
   cancelRunMock.mockReset();
   cancelRunMock.mockResolvedValue(undefined);
   updateIssueMock.mockReset().mockResolvedValue(mockIssue);
+  pinProjectMock.mockReset();
+  pinProjectMock.mockResolvedValue({ pinned_rank: 1 });
+  unpinProjectMock.mockReset();
+  unpinProjectMock.mockResolvedValue(undefined);
 });
 
 describe("IssueActionsDropdown", () => {
@@ -980,5 +988,42 @@ describe("Status in a workflow project (MUL-7420)", () => {
       identifier: "TES-1",
       status: "in_progress",
     });
+  });
+});
+
+describe("Project pin in the sidebar menu", () => {
+  function openSidebarMenu(issue: Issue) {
+    render(
+      wrap(
+        <IssueContextMenuProvider variant="sidebar">
+          <IssueActionsContextMenu issue={issue}>
+            <div data-testid="row">Row</div>
+          </IssueActionsContextMenu>
+        </IssueContextMenuProvider>,
+      ),
+    );
+    fireEvent.contextMenu(screen.getByTestId("row"));
+  }
+
+  it("pins a project's task inside its project", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1" } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pin in project" }));
+    await waitFor(() =>
+      expect(pinProjectMock).toHaveBeenCalledWith({ projectId: "p-1", issueId: "issue-1" }),
+    );
+  });
+
+  it("unpins a task that is already pinned in its project", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1", pinned_rank: 1 } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Unpin in project" }));
+    await waitFor(() =>
+      expect(unpinProjectMock).toHaveBeenCalledWith({ projectId: "p-1", issueId: "issue-1" }),
+    );
+  });
+
+  it("offers no project pin for a task outside every project", async () => {
+    openSidebarMenu(mockIssue);
+    await screen.findByRole("menu");
+    expect(screen.queryByRole("menuitem", { name: /in project/ })).not.toBeInTheDocument();
   });
 });

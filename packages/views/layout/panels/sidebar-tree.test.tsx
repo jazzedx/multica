@@ -92,6 +92,7 @@ function renderList({
   tasks = [],
   unread = [],
   wakeups = [],
+  pinned = [],
   onCollapse = vi.fn(),
 }: {
   total?: number;
@@ -99,10 +100,14 @@ function renderList({
   tasks?: Partial<AgentTask>[];
   unread?: IssueUnread[];
   wakeups?: Partial<IssueWakeupSummaryRow>[];
+  /** Issue ids the project order returns pinned. */
+  pinned?: string[];
   onCollapse?: () => void;
 } = {}) {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-  const all = issues(total);
+  const all = issues(total).map((issue) =>
+    pinned.includes(issue.id) ? ({ ...issue, pinned_rank: 1 } as Issue) : issue,
+  );
   for (const limit of [5, 15, 25]) {
     qc.setQueryData(issueKeys.sidebar("ws-1", SOURCE, PARAMS, limit), { issues: all.slice(0, limit), total });
   }
@@ -341,5 +346,15 @@ describe("sidebar title disclosure", () => {
     }
     expect(document.querySelector("[data-slot=tooltip-content]")).toBeNull();
     expect(link).toHaveAttribute("href", "/acme/issues/MUL-1");
+  });
+});
+
+describe("SidebarIssueList project pin", () => {
+  it("marks a task pinned in its project at the end of its row", () => {
+    renderList({ total: 3, pinned: ["issue-2"] });
+    const badge = screen.getByRole("img", { name: "Pinned in project" });
+    expect(badge.closest("a")).toBeNull();
+    expect(badge.parentElement).toContainElement(screen.getByRole("link", { name: "Issue 2" }));
+    expect(screen.getAllByRole("img", { name: "Pinned in project" })).toHaveLength(1);
   });
 });

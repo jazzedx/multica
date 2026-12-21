@@ -31,7 +31,7 @@ import {
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { projectMoveMayHandOff, resolveProjectWorkflow, useIssueWorkflows } from "@multica/core/issue-workflows";
-import { useUpdateIssue } from "@multica/core/issues/mutations";
+import { useMoveProjectIssue, useUpdateIssue } from "@multica/core/issues/mutations";
 import { issueKeys, issueTableFacetsOptions, sidebarIssuesOptions } from "@multica/core/issues/queries";
 import { filterDependencyState, statusCatalogSource } from "@multica/core/issues/surface/filter-dependency";
 import {
@@ -242,6 +242,7 @@ export function ProjectsSection({
   const { arm: armClickGuard, release: releaseClickGuard } = useDragClickGuard();
   const { workflows } = useIssueWorkflows(wsId);
   const { mutateAsync: updateIssue } = useUpdateIssue();
+  const { mutateAsync: moveProjectIssue } = useMoveProjectIssue();
   const [draggedIssue, setDraggedIssue] = useState<Issue | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [pendingMove, setPendingMove] = useState<PendingMove | null>(null);
@@ -255,13 +256,19 @@ export function ProjectsSection({
     const projectsCollision = projectCollisionDetection(placement, folders.canFile);
     return (args) => {
       if (!isIssueDragId(String(args.active.id))) return projectsCollision(args);
-      // An issue only lands on a project row (or "No project"): anywhere else
-      // the overlay shows it cannot be dropped here.
+      // An issue lands on a project row (or "No project") to change project,
+      // or on an unpinned issue row of its own project to take its place.
+      // Anywhere else the overlay shows it cannot be dropped here.
+      const dragged = args.active.data.current?.issue as Issue | undefined;
+      const draggedProjectId = dragged?.project_id ?? null;
       return pointerWithin({
         ...args,
         droppableContainers: args.droppableContainers.filter((container) => {
           const id = String(container.id);
-          return id === NO_PROJECT_ORDER_ID || placement.get(id)?.kind === "project";
+          if (id === NO_PROJECT_ORDER_ID || placement.get(id)?.kind === "project") return true;
+          if (!draggedProjectId || id === String(args.active.id) || !isIssueDragId(id)) return false;
+          if (container.disabled) return false;
+          return container.data.current?.projectId === draggedProjectId;
         }),
       });
     };
@@ -345,18 +352,66 @@ export function ProjectsSection({
   const dragTargetLabel = useMemo(() => {
     if (!draggedIssue || dragOverId === null) return null;
     if (dragOverId === NO_PROJECT_ORDER_ID) return t(($) => $.panels.work.issue_move_confirm_no_project);
+    if (isIssueDragId(dragOverId)) return t(($) => $.panels.work.issue_reorder);
     const project = projects.find((row) => row.id === dragOverId);
     return project ? t(($) => $.panels.work.issue_move_confirm, { project: project.title }) : null;
   }, [draggedIssue, dragOverId, projects, t]);
+
+  // Drops one project issue onto another: the moved issue takes the target's
+  // place, either above or below it. The list is updated first and rolled
+  // back if the server refuses (409 when the order changed meanwhile).
+  const reorderProjectIssue = useCallback(
+    (issueId: string, overIssueId: string) => {
+      const issue = findListedIssue(qc, wsId, issueId);
+      const overIssue = findListedIssue(qc, wsId, overIssueId);
+      if (!issue || !overIssue || issue.id === overIssue.id) return;
+      const projectId = issue.project_id;
+      if (!projectId || overIssue.project_id !== projectId) return;
+      // Pinned issues keep the order they were pinned in, and nothing drops
+      // onto them.
+      if (issue.pinned_rank != null || overIssue.pinned_rank != null) return;
+      const listKey = [...issueKeys.sidebarAll(wsId), projectSidebarSource(projectId)] as const;
+      let current: string[] = [];
+      for (const [, data] of qc.getQueriesData<ListIssuesResponse>({ queryKey: listKey })) {
+        const ids = data?.issues?.map((row) => row.id) ?? [];
+        if (ids.includes(issueId) && ids.includes(overIssueId)) {
+          current = ids;
+          break;
+        }
+      }
+      const from = current.indexOf(issueId);
+      const to = current.indexOf(overIssueId);
+      if (from < 0 || to < 0) return;
+      // Dragging down lands below the target, dragging up lands above it.
+      const anchor = from < to ? { after_issue_id: overIssueId } : { before_issue_id: overIssueId };
+      const snapshot = qc.getQueriesData<ListIssuesResponse>({ queryKey: listKey });
+      qc.setQueriesData<ListIssuesResponse>({ queryKey: listKey }, (data) => {
+        const ids = data?.issues?.map((row) => row.id) ?? [];
+        if (!ids.includes(issueId) || !ids.includes(overIssueId)) return data;
+        const byId = new Map(data!.issues.map((row) => [row.id, row]));
+        return { ...data!, issues: arrayMove(ids, from, to).map((id) => byId.get(id)!) };
+      });
+      void moveProjectIssue({ projectId, issueId, ...anchor }).catch(() => {
+        for (const [key, data] of snapshot) qc.setQueryData(key, data);
+        toast.error(t(($) => $.panels.work.issue_order_failed));
+      });
+    },
+    [qc, wsId, moveProjectIssue, t],
+  );
 
   const onDragEnd = useCallback(
     ({ active, over }: DragEndEvent) => {
       releaseClickGuard();
       const activeId = String(active.id);
       if (isIssueDragId(activeId)) {
-        finishIssueDrag();
         const issue = active.data.current?.issue as Issue | undefined;
-        dropIssue(issue?.id ?? issueIdFromDragId(activeId), over ? String(over.id) : null);
+        const overId = over ? String(over.id) : null;
+        finishIssueDrag();
+        if (overId && isIssueDragId(overId)) {
+          reorderProjectIssue(issue?.id ?? issueIdFromDragId(activeId), issueIdFromDragId(overId));
+          return;
+        }
+        dropIssue(issue?.id ?? issueIdFromDragId(activeId), overId);
         return;
       }
       setDraggedIssue(null);
@@ -388,7 +443,7 @@ export function ProjectsSection({
         projectSettings: { ordering: "manual" },
       });
     },
-    [rows, placement, projectOrder, releaseClickGuard, updatePrefs, canFile, moveProject, finishIssueDrag, dropIssue],
+    [rows, placement, projectOrder, releaseClickGuard, updatePrefs, canFile, moveProject, finishIssueDrag, dropIssue, reorderProjectIssue],
   );
 
   const isOpenProject = (project: Project) =>
@@ -1000,6 +1055,7 @@ function ProjectTreeItem({
           openIssueId={openIssueId}
           ownsOpen={(issue) => issue.project_id === project.id}
           draggable
+          reorderable
           onCollapse={() => {
             setExpanded(false);
             linkRef.current?.focus();

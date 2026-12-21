@@ -1816,3 +1816,58 @@ export function useReassignQueuedIssueRun(issueId: string) {
     },
   });
 }
+
+/** Invalidates the two lists that read the project-scoped order: the
+ *  workspace project tree and the delivery board drill-down. */
+function invalidateProjectOrderLists(qc: QueryClient, wsId: string) {
+  void qc.invalidateQueries({ queryKey: issueKeys.sidebarAll(wsId) });
+  void qc.invalidateQueries({ queryKey: deliveryOrderKeys(wsId) });
+}
+
+function deliveryOrderKeys(wsId: string): QueryKey {
+  return [...projectKeys.all(wsId), "delivery", "issues"] as const;
+}
+
+/** Pins an issue to the end of its project's pinned block. */
+export function usePinProjectIssue() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: ({ projectId, issueId }: { projectId: string; issueId: string }) =>
+      api.pinProjectIssue(projectId, issueId),
+    onSettled: () => invalidateProjectOrderLists(qc, wsId),
+  });
+}
+
+/** Clears an issue's pinned rank inside its project. */
+export function useUnpinProjectIssue() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: ({ projectId, issueId }: { projectId: string; issueId: string }) =>
+      api.unpinProjectIssue(projectId, issueId),
+    onSettled: () => invalidateProjectOrderLists(qc, wsId),
+  });
+}
+
+/** Moves an unpinned issue next to an anchor issue inside its project. */
+export function useMoveProjectIssue() {
+  const qc = useQueryClient();
+  const wsId = useWorkspaceId();
+  return useMutation({
+    mutationFn: ({
+      projectId,
+      issueId,
+      before_issue_id,
+      after_issue_id,
+    }: {
+      projectId: string;
+      issueId: string;
+      before_issue_id?: string;
+      after_issue_id?: string;
+    }) =>
+      api.moveProjectIssue(projectId, issueId, { before_issue_id, after_issue_id }),
+    onError: () => invalidateProjectOrderLists(qc, wsId),
+    onSettled: () => invalidateProjectOrderLists(qc, wsId),
+  });
+}

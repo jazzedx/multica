@@ -34,6 +34,7 @@ import { issueDragId } from "./issue-drag";
 
 const apiMock = vi.hoisted(() => ({ putIssueViewPreference: vi.fn(), previewWorkflowHandoff: vi.fn() }));
 const updateIssue = vi.hoisted(() => vi.fn());
+const moveProjectIssue = vi.hoisted(() => vi.fn());
 const toastError = vi.hoisted(() => vi.fn());
 const workflowState = vi.hoisted(() => ({ workflows: [] as IssueWorkflow[] }));
 const TODO_STATUS = vi.hoisted(() => ({
@@ -86,6 +87,7 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: toastError } }));
 vi.mock("@multica/core/issues/mutations", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/issues/mutations")>()),
   useUpdateIssue: () => ({ mutateAsync: updateIssue }),
+  useMoveProjectIssue: () => ({ mutateAsync: moveProjectIssue }),
 }));
 vi.mock("@multica/core/issue-workflows", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/issue-workflows")>()),
@@ -149,6 +151,7 @@ beforeEach(() => {
     .mockImplementation(async ({ prefs }: { prefs: Record<string, unknown> }) => savedPrefs(prefs));
   apiMock.previewWorkflowHandoff.mockReset();
   updateIssue.mockReset().mockResolvedValue(undefined);
+  moveProjectIssue.mockReset().mockResolvedValue(undefined);
   toastError.mockReset();
   workflowState.workflows = [];
 });
@@ -675,5 +678,66 @@ describe("ProjectsSection dragging a task to another project", () => {
 
     await new Promise((resolve) => setTimeout(resolve, 60));
     expect(fireEvent.click(link)).toBe(true);
+  });
+});
+
+const TASK_Z = { id: "issue-z", identifier: "MUL-13", title: "Task Z", status: "todo", project_id: "p1" } as Issue;
+// A task pinned inside its project; its rank comes with the project order.
+const TASK_PINNED = { ...TASK_X, id: "issue-p", identifier: "MUL-14", title: "Task P", pinned_rank: 1 } as Issue;
+
+describe("ProjectsSection reordering tasks inside one project", () => {
+  beforeEach(() => {
+    useSidebarTreeStore.setState({
+      expanded: [projectSidebarSource("p1"), projectSidebarSource("p2")],
+      projectsCollapsed: false,
+    });
+  });
+
+  it("moves a task below the one it is dropped on, inside the same project", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_X, issueDragId(TASK_Z.id));
+    await waitFor(() =>
+      expect(moveProjectIssue).toHaveBeenCalledWith({
+        projectId: "p1",
+        issueId: TASK_X.id,
+        after_issue_id: TASK_Z.id,
+      }),
+    );
+    expect(updateIssue).not.toHaveBeenCalled();
+  });
+
+  it("moves a task above the one it is dropped on when dragged up", async () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_Z, issueDragId(TASK_X.id));
+    await waitFor(() =>
+      expect(moveProjectIssue).toHaveBeenCalledWith({
+        projectId: "p1",
+        issueId: TASK_Z.id,
+        before_issue_id: TASK_X.id,
+      }),
+    );
+  });
+
+  it("labels a task row over another task row as a reorder", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    startIssueDrag(TASK_X);
+    act(() => dnd.onDragOver?.({ over: { id: issueDragId(TASK_Z.id) } } as DragOverEvent));
+    expect(screen.getByText("Reorder")).toBeInTheDocument();
+  });
+
+  it("rolls the list back and reports a failed reorder", async () => {
+    moveProjectIssue.mockRejectedValueOnce(new Error("order_conflict"));
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_X, issueDragId(TASK_Z.id));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith("Couldn't change the project order. Try again."));
+    const links = screen.getAllByRole("link", { name: /^Task / });
+    expect(links.map((link) => link.textContent)).toEqual(["Task X", "Task Z", "Task Y"]);
+  });
+
+  it("does not reorder a pinned task or drop onto a pinned task", () => {
+    renderSection(PROJECTS, {}, ["p9"], { p1: [TASK_PINNED, TASK_X, TASK_Z], p2: [TASK_Y] });
+    dropIssue(TASK_PINNED, issueDragId(TASK_X.id));
+    dropIssue(TASK_X, issueDragId(TASK_PINNED.id));
+    expect(moveProjectIssue).not.toHaveBeenCalled();
   });
 });
