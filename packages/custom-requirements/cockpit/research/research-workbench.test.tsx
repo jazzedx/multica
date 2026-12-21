@@ -30,6 +30,7 @@ const mocks = vi.hoisted(() => {
     createDocComment: vi.fn(),
     createIssue: vi.fn(),
     push: vi.fn(),
+    search: "project=p1",
     labels: [
       { id: "label-req", name: "需求" },
       { id: "label-src-用户反馈", name: "来源:用户反馈" },
@@ -143,7 +144,7 @@ vi.mock("@multica/views/navigation", async (importOriginal) => {
       push: mocks.push,
       replace: vi.fn(),
       pathname: "/acme/cockpit/research",
-      searchParams: new URLSearchParams("?project=p1"),
+      searchParams: new URLSearchParams(mocks.search),
       hash: "",
     }),
   };
@@ -574,6 +575,7 @@ function openDeliverPanel() {
 
 beforeEach(() => {
   localStorage.clear();
+  mocks.search = "project=p1";
   resetFixtures();
 });
 
@@ -5966,5 +5968,84 @@ describe("ResearchWorkbench PDF and original-attachment extraction", () => {
     await waitFor(() => expect(extractRequestBodies()).toHaveLength(1));
     expect(extractRequestBodies()[0]?.context?.materialIds).toEqual(["MAT-001"]);
     expect(within(panel).queryByText(RESEARCH_COPY.assistantDraftNoSearchableText)).toBeNull();
+  });
+});
+
+describe("ResearchWorkbench deep links from the docs workbench", () => {
+  it("locates and selects the requested knowledge entry on the research canvas", async () => {
+    mocks.search = "?project=p1&entry=BR-001";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-entry="BR-001"]')?.getAttribute("data-selected")).toBe(
+        "true",
+      ),
+    );
+    expect(document.querySelector('[data-entry="OQ-001"][data-selected="true"]')).toBeNull();
+  });
+
+  it("locates and selects an unresolved OQ entry from the deep link", async () => {
+    mocks.search = "?project=p1&entry=OQ-001";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-entry="OQ-001"]')?.getAttribute("data-selected")).toBe(
+        "true",
+      ),
+    );
+  });
+
+  it("focuses the category's first entry when the deep link carries only a category key", async () => {
+    mocks.search = "?project=p1&category=business_rule";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() =>
+      expect(document.querySelector('[data-entry="BR-001"]')?.getAttribute("data-selected")).toBe(
+        "true",
+      ),
+    );
+  });
+
+  it("does not fabricate a card when the deep-linked entry is missing", async () => {
+    mocks.search = "?project=p1&entry=BR-999";
+    renderWorkbench();
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector('[data-entry="BR-001"]')).toBeTruthy());
+    expect(document.querySelector('[data-entry="BR-999"]')).toBeNull();
+    expect(document.querySelector('[data-entry="BR-001"][data-selected="true"]')).toBeNull();
+  });
+
+  it("opens the output zone for the new-candidate deep link and creates a traced candidate", async () => {
+    mocks.search = "?project=p1&zone=output";
+    const { onChanged } = renderWorkbench({ selected: null });
+    await waitForCatalog();
+    await waitFor(() => expect(document.querySelector("[data-output-zone]")).toBeTruthy());
+
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.newCandidate }));
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.candidateTitleLabel), {
+      target: { value: "文档工作台跳转新建" },
+    });
+    fireEvent.change(screen.getByLabelText(RESEARCH_COPY.candidateDescriptionLabel), {
+      target: { value: "从文档工作台跳到需求产出区创建" },
+    });
+    const createForm = screen.getByRole("form", { name: RESEARCH_COPY.newCandidate });
+    fireEvent.click(await within(createForm).findByRole("checkbox", { name: /MAT-001/ }));
+    fireEvent.click(within(createForm).getByRole("checkbox", { name: /BR-001/ }));
+    fireEvent.click(screen.getByRole("button", { name: RESEARCH_COPY.candidateCreate }));
+
+    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
+    const created = mocks.createIssue.mock.calls[0]![0] as {
+      label_ids: string[];
+      properties: Record<string, string>;
+      description: string;
+    };
+    expect(created.label_ids).toEqual(["label-req", "label-src-客户"]);
+    expect(created.properties["prop-req-type"]).toBe("opt-standard");
+    expect(created.properties["prop-start"]).toBe("opt-research");
+    expect(created.description).toContain("## 来源追溯");
+    expect(created.description).toContain("- 素材：MAT-001");
+    expect(created.description).toContain("- 知识条目：BR-001");
+    expect(onChanged).toHaveBeenCalled();
+    expect(await screen.findByText("已创建候选需求 MULT-102")).toBeTruthy();
   });
 });

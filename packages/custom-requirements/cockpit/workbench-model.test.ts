@@ -59,13 +59,33 @@ function project(overrides: Partial<Project>): Project {
 }
 
 describe("workbench URLs and legacy redirects", () => {
-  it("builds workbench URLs with only shared project/req params", () => {
+  it("builds workbench URLs with project/req and optional research locate params", () => {
     expect(workbenchUrl("acme", "research")).toBe("/acme/cockpit/research");
     expect(workbenchUrl("acme", "docs", { project: "p1", req: "REQ-1" })).toBe(
       "/acme/cockpit/docs?project=p1&req=REQ-1",
     );
     expect(workbenchUrl("acme", "dev", { project: "p1", req: "" })).toBe(
       "/acme/cockpit/dev?project=p1",
+    );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        req: "REQ-1",
+        entry: "BR-005",
+        category: "business_rule",
+      }),
+    ).toBe(
+      "/acme/cockpit/research?project=p1&req=REQ-1&entry=BR-005&category=business_rule",
+    );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        req: "REQ-1",
+        zone: "output",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1&zone=output");
+    expect(workbenchUrl("acme", "research", { project: "p1", entry: " ", category: null })).toBe(
+      "/acme/cockpit/research?project=p1",
     );
   });
 

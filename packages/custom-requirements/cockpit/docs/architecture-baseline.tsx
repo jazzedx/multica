@@ -11,7 +11,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import type { WorkbenchRequirement } from "../workbench-model";
+import type { ResearchWorkbenchTarget, WorkbenchRequirement } from "../workbench-model";
 import { useAssistantAgent } from "../assistant-picker";
 import { askArchitectureAssistant } from "./api";
 import { DOCS_COPY } from "./copy";
@@ -19,7 +19,6 @@ import {
   ARCHITECTURE_CHAPTERS,
   ARCHITECTURE_DETAILS,
   ARCHITECTURE_SECTIONS,
-  applyArchitectureWriteback,
   architectureBaselineDocsFromCatalog,
   assembleArchitectureContext,
   buildArchitectureAssistantMessage,
@@ -57,6 +56,7 @@ export interface ArchitectureBaselinePanelProps {
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
 }
 
 type GenerateStep = "params" | "outline" | "body";
@@ -227,6 +227,7 @@ export function ArchitectureBaselinePanel({
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
+  onOpenResearchWorkbench,
 }: ArchitectureBaselinePanelProps) {
   const createDoc = useCreateDoc();
   const projectName = catalog.projectName || project.title;
@@ -424,6 +425,7 @@ export function ArchitectureBaselinePanel({
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
           onOpenStageDoc={onOpenStageDoc}
+          onOpenResearchWorkbench={onOpenResearchWorkbench}
           onBack={startNew}
         />
       </div>
@@ -750,6 +752,7 @@ function ReviewPanel({
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
+  onOpenResearchWorkbench,
   onBack,
 }: {
   wsId: string;
@@ -760,6 +763,7 @@ function ReviewPanel({
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   onBack: () => void;
 }) {
   const detail = useQuery({
@@ -786,8 +790,6 @@ function ReviewPanel({
   const [assistantNotice, setAssistantNotice] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [writebackBusy, setWritebackBusy] = useState(false);
-  const [writebackSelected, setWritebackSelected] = useState<string[]>([]);
 
   const meta = detail.data ? parseArchitectureDocMeta(detail.data.content) : null;
   const relatedSet = new Set((meta?.relatedRequirements ?? []).map((id) => id.toUpperCase()));
@@ -1041,53 +1043,6 @@ function ReviewPanel({
       }
     } finally {
       setUpdateBusy(false);
-    }
-  };
-
-  const toggleWriteback = (key: string) => {
-    setWritebackSelected((current) =>
-      current.includes(key) ? current.filter((entry) => entry !== key) : [...current, key],
-    );
-  };
-
-  const applyWritebacks = async () => {
-    if (writebackBusy) return;
-    const picked = suggestions.filter((item) => writebackSelected.includes(item.key));
-    if (picked.length === 0) {
-      setError(DOCS_COPY.architecture.writebackRequired);
-      return;
-    }
-    setWritebackBusy(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const byDoc = new Map<string, typeof picked>();
-      for (const suggestion of picked) {
-        const list = byDoc.get(suggestion.docId) ?? [];
-        list.push(suggestion);
-        byDoc.set(suggestion.docId, list);
-      }
-      for (const [targetDocId, group] of byDoc) {
-        const latest = await api.getDoc(targetDocId);
-        let content = latest.content;
-        for (const suggestion of group) {
-          content = applyArchitectureWriteback({ suggestion, currentContent: content });
-        }
-        await updateDoc.mutateAsync({
-          id: targetDocId,
-          baseRevision: latest.revision,
-          content,
-          message: `4A 架构基线知识回写 ${group.map((item) => item.entryId).join("、")}`,
-        });
-      }
-      setWritebackSelected([]);
-      setNotice(DOCS_COPY.architecture.writebackApplied(picked.length));
-      onRefreshCatalog();
-      onChanged();
-    } catch (writebackError) {
-      setError(`${DOCS_COPY.architecture.writebackFailed}${errorText(writebackError)}`);
-    } finally {
-      setWritebackBusy(false);
     }
   };
 
@@ -1416,7 +1371,7 @@ function ReviewPanel({
         ) : null}
       </section>
 
-      <section
+            <section
         aria-label={DOCS_COPY.architecture.writebackTitle}
         data-architecture-writeback
         className="grid gap-2 rounded-lg border bg-muted/20 p-3"
@@ -1432,88 +1387,72 @@ function ReviewPanel({
             {DOCS_COPY.architecture.writebackEmpty}
           </p>
         ) : (
-          <>
-            <ul className="grid gap-1.5">
-              {suggestions.map((suggestion) => {
-                const checked = writebackSelected.includes(suggestion.key);
-                return (
-                  <li
-                    key={suggestion.key}
-                    data-writeback-suggestion={suggestion.entryId}
-                    data-writeback-conflict={suggestion.conflict ? "true" : undefined}
-                    className={cn(
-                      "grid gap-1 rounded-lg border bg-background px-2.5 py-2 text-caption",
-                      suggestion.conflict ? "border-destructive/40" : "",
-                    )}
-                  >
-                    <label className="flex min-w-0 items-start gap-2">
-                      <input
-                        type="checkbox"
-                        aria-label={DOCS_COPY.architecture.writebackSelect(suggestion.entryId)}
-                        checked={checked}
-                        onChange={() => toggleWriteback(suggestion.key)}
-                      />
-                      <span className="min-w-0 grid gap-0.5">
-                        <span className="flex flex-wrap items-center gap-1.5">
-                          <span className="font-mono text-muted-foreground">
-                            {suggestion.entryId}
-                          </span>
-                          <span className="font-medium text-foreground">{suggestion.title}</span>
-                          <Badge variant="outline">
-                            {suggestion.kind === "oq"
-                              ? DOCS_COPY.architecture.writebackKindOq
-                              : suggestion.kind === "update"
-                                ? DOCS_COPY.architecture.writebackKindUpdate
-                                : DOCS_COPY.architecture.writebackKindNew}
-                          </Badge>
-                          <Badge variant="outline">{suggestion.categoryTitle}</Badge>
-                        </span>
-                        <span className="break-words text-muted-foreground">
-                          {suggestion.content}
-                        </span>
-                        <span className="break-words text-muted-foreground">
-                          {`来源：${suggestion.source}`}
-                        </span>
-                        {suggestion.existingStatus ? (
-                          <span className="text-muted-foreground">
-                            {DOCS_COPY.architecture.writebackExisting(suggestion.existingStatus)}
-                          </span>
-                        ) : null}
-                        {suggestion.conflict && suggestion.conflictReason ? (
-                          <span className="text-destructive">
-                            {DOCS_COPY.architecture.writebackConflict(suggestion.conflictReason)}
-                          </span>
-                        ) : null}
-                      </span>
-                    </label>
-                  </li>
-                );
-              })}
-            </ul>
-            <div className="flex flex-wrap items-center gap-2">
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                disabled={writebackBusy || writebackSelected.length === 0}
-                onClick={() => void applyWritebacks()}
+          <ul className="grid gap-1.5">
+            {suggestions.map((suggestion) => (
+              <li
+                key={suggestion.key}
+                data-writeback-suggestion={suggestion.entryId}
+                data-writeback-conflict={suggestion.conflict ? "true" : undefined}
+                className={cn(
+                  "grid gap-1 rounded-lg border bg-background px-2.5 py-2 text-caption",
+                  suggestion.conflict ? "border-destructive/40" : "",
+                )}
               >
-                {writebackBusy ? (
-                  <LoaderCircle
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {writebackBusy
-                  ? DOCS_COPY.architecture.writebackApplying
-                  : DOCS_COPY.architecture.writebackApply(writebackSelected.length)}
-              </Button>
-            </div>
-          </>
+                <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                  <span className="min-w-0 grid gap-0.5">
+                    <span className="flex flex-wrap items-center gap-1.5">
+                      <span className="font-mono text-muted-foreground">
+                        {suggestion.entryId}
+                      </span>
+                      <span className="font-medium text-foreground">{suggestion.title}</span>
+                      <Badge variant="outline">
+                        {suggestion.kind === "oq"
+                          ? DOCS_COPY.architecture.writebackKindOq
+                          : suggestion.kind === "update"
+                            ? DOCS_COPY.architecture.writebackKindUpdate
+                            : DOCS_COPY.architecture.writebackKindNew}
+                      </Badge>
+                      <Badge variant="outline">{suggestion.categoryTitle}</Badge>
+                    </span>
+                    <span className="break-words text-muted-foreground">
+                      {suggestion.content}
+                    </span>
+                    <span className="break-words text-muted-foreground">
+                      {"来源：" + suggestion.source}
+                    </span>
+                    {suggestion.existingStatus ? (
+                      <span className="text-muted-foreground">
+                        {DOCS_COPY.architecture.writebackExisting(suggestion.existingStatus)}
+                      </span>
+                    ) : null}
+                    {suggestion.conflict && suggestion.conflictReason ? (
+                      <span className="text-destructive">
+                        {DOCS_COPY.architecture.writebackConflict(suggestion.conflictReason)}
+                      </span>
+                    ) : null}
+                  </span>
+                  <Button
+                    type="button"
+                    size="xs"
+                    variant="outline"
+                    data-architecture-research={suggestion.entryId}
+                    onClick={() =>
+                      onOpenResearchWorkbench({
+                        entryId: suggestion.entryId,
+                        categoryKey: suggestion.categoryKey,
+                      })
+                    }
+                  >
+                    {DOCS_COPY.architecture.writebackOpenResearch}
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
         )}
       </section>
 
-      <section
+<section
         aria-label={DOCS_COPY.docEditorLabel}
         className="grid gap-2 rounded-lg border bg-muted/20 p-3"
       >

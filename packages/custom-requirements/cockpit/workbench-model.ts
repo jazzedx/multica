@@ -205,9 +205,21 @@ export function requirementOrigin(
 export interface WorkbenchUrlParams {
   project?: string | null;
   req?: string | null;
+  /** Research workbench deep-link: locate one knowledge/OQ entry. */
+  entry?: string | null;
+  /** Research workbench deep-link: focus one knowledge category when no entry is selected. */
+  category?: string | null;
+  /** Research workbench deep-link: open one canvas zone (e.g. "output" for new candidates). */
+  zone?: string | null;
 }
 
-/** Build a workbench URL with only the shared shell params. */
+export interface ResearchWorkbenchTarget {
+  entryId?: string | null;
+  categoryKey?: string | null;
+  zone?: string | null;
+}
+
+/** Build a workbench URL with the shared shell params and optional locate params. */
 export function workbenchUrl(
   slug: string,
   workbench: WorkbenchId,
@@ -217,8 +229,14 @@ export function workbenchUrl(
   const search = new URLSearchParams();
   const project = params.project?.trim();
   const req = params.req?.trim();
+  const entry = params.entry?.trim();
+  const category = params.category?.trim();
+  const zone = params.zone?.trim();
   if (project) search.set("project", project);
   if (req) search.set("req", req);
+  if (entry) search.set("entry", entry);
+  if (category) search.set("category", category);
+  if (zone) search.set("zone", zone);
   const qs = search.toString();
   return qs ? `${base}?${qs}` : base;
 }

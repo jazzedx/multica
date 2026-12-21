@@ -16,7 +16,10 @@ export {
   computeRecordHash,
   parseWorkflowYaml,
   normalizeSnapshot,
+  normalizeRunsSnapshot,
   type PipelineState,
+  type RunSnapshotInput,
+  type MultiSnapshotInput,
   type SnapshotInput,
 } from "./normalize";
 export {
@@ -49,3 +52,11 @@ export {
   defaultConfig,
   serializeConfigYaml,
 } from "@multica/custom-omac/server/pipeline/config";
+export {
+  buildWorkspaceEnvelope,
+  handlePipelineWorkspaceRequest,
+  parseWorkspaceInfo,
+  type BuildWorkspaceEnvelopeInput,
+  type PipelineWorkspaceHandlerOptions,
+  type PipelineWorkspaceHandlerResult,
+} from "./workspace";

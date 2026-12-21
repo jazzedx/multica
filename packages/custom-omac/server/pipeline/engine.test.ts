@@ -446,7 +446,9 @@ describe("pipeline engine: init and doctor", () => {
       expect(yaml).toContain("project: 流水线定制");
       expect(yaml).toContain("max_retries: 2");
       expect(await store.readText(config.workflow_file)).toContain("flow_review:");
-      expect(await store.readText(config.state_file)).toContain('"version": 1');
+      expect(await store.readText("runs/run-test/state.json")).toContain('"version": 1');
+      expect(await store.readText("runs/index.json")).toContain('"active_run": "run-test"');
+      expect(await store.readText(config.state_file)).toBeNull();
       const commits = store.commits;
 
       const second = await initPipeline(deps);

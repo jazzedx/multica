@@ -128,6 +128,221 @@ export const pipelineStateSchema = z.object({
 });
 export type PipelineState = z.infer<typeof pipelineStateSchema>;
 
+export const RUNS_DIR = "runs";
+export const RUNS_INDEX_FILE = "runs/index.json";
+const DEV_TEST_RUN_PREFIX = "run-01a292df-";
+
+export const runStatusSummarySchema = z.enum([
+  "in_progress",
+  "waiting_confirmation",
+  "escalated",
+  "delivered",
+  "cancelled",
+]);
+export type RunStatusSummary = z.infer<typeof runStatusSummarySchema>;
+
+export const runIndexEntrySchema = z.object({
+  id: z.string().min(1),
+  title: z.string().default(""),
+  status: runStatusSummarySchema.default("in_progress"),
+  root_issue: z.string().nullable().default(null),
+  root_issue_identifier: z.string().default(""),
+  project: z.string().default(""),
+  workflow: z.string().default(""),
+  created_at: z.string().default(""),
+  updated_at: z.string().default(""),
+  node_count: z.number().int().nonnegative().default(0),
+  evidence_count: z.number().int().nonnegative().default(0),
+});
+export type RunIndexEntry = z.infer<typeof runIndexEntrySchema>;
+
+export const runIndexSchema = z.object({
+  version: z.literal(1).default(1),
+  active_run: z.string().nullable().default(null),
+  updated_at: z.string().default(""),
+  runs: z.array(runIndexEntrySchema).default([]),
+});
+export type RunIndex = z.infer<typeof runIndexSchema>;
+
+export function isExcludedDevRun(runId: string): boolean {
+  return runId.startsWith(DEV_TEST_RUN_PREFIX);
+}
+
+export function runStateFile(runId: string): string {
+  return `${RUNS_DIR}/${runId}/state.json`;
+}
+
+export function assertRunId(runId: string): string {
+  const trimmed = runId.trim();
+  if (!/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(trimmed)) {
+    throw new PipelineError(`Invalid run id: ${runId}`);
+  }
+  if (isExcludedDevRun(trimmed)) {
+    throw new PipelineError(`Run id ${trimmed} is reserved for development test data`);
+  }
+  return trimmed;
+}
+
+function deriveSummaryStatus(state: PipelineState): RunStatusSummary {
+  const rootStatus = state.root_issue ? (state.issues[state.root_issue]?.status ?? "") : "";
+  const nodes = Object.values(state.nodes);
+  if (
+    rootStatus === "cancelled" ||
+    (nodes.length > 0 && nodes.every((node) => node.status === "cancelled"))
+  ) {
+    return "cancelled";
+  }
+  if (state.escalations.length > 0) return "escalated";
+  if (nodes.some((node) => node.status === "blocked")) return "waiting_confirmation";
+  if (nodes.length > 0 && nodes.every((node) => node.status === "passed")) return "delivered";
+  if (rootStatus === "done") return "delivered";
+  return "in_progress";
+}
+
+async function countRunEvidence(
+  store: StateStore,
+  config: PipelineConfig,
+  runId: string,
+): Promise<number> {
+  const prefix = `${config.evidence_dir}/${runId}/`;
+  const files = await store.listFiles(prefix);
+  let count = 0;
+  for (const file of files) {
+    const normalized = file.replace(/\\/g, "/");
+    if (!normalized.startsWith(prefix)) continue;
+    if (/^[^/]+\/\d+\.json$/.test(normalized.slice(prefix.length))) count += 1;
+  }
+  return count;
+}
+
+function buildRunEntry(
+  state: PipelineState,
+  evidenceCount: number,
+  previous?: RunIndexEntry,
+): RunIndexEntry {
+  const rootIssue = state.root_issue ? state.issues[state.root_issue] : undefined;
+  const title = rootIssue?.title?.trim() || previous?.title || state.run;
+  return runIndexEntrySchema.parse({
+    id: state.run,
+    title,
+    status: deriveSummaryStatus(state),
+    root_issue: state.root_issue ?? null,
+    root_issue_identifier: rootIssue?.identifier ?? "",
+    project: state.project,
+    workflow: state.workflow,
+    created_at: state.created_at,
+    updated_at: state.updated_at,
+    node_count: Object.keys(state.nodes).length,
+    evidence_count: evidenceCount,
+  });
+}
+
+function makeRunIndex(
+  entries: readonly RunIndexEntry[],
+  activeRun: string | null,
+  fallbackUpdatedAt: string,
+): RunIndex {
+  const sorted = [...entries].sort(
+    (left, right) => right.updated_at.localeCompare(left.updated_at) || left.id.localeCompare(right.id),
+  );
+  const latest = sorted.reduce(
+    (value, entry) => (entry.updated_at > value ? entry.updated_at : value),
+    "",
+  );
+  const active =
+    activeRun && sorted.some((entry) => entry.id === activeRun)
+      ? activeRun
+      : (sorted[0]?.id ?? null);
+  return runIndexSchema.parse({
+    version: 1,
+    active_run: active,
+    updated_at: latest || fallbackUpdatedAt,
+    runs: sorted,
+  });
+}
+
+export async function loadRunIndex(store: StateStore): Promise<RunIndex | null> {
+  const text = await store.readText(RUNS_INDEX_FILE);
+  if (text === null) return null;
+  try {
+    return runIndexSchema.parse(JSON.parse(text));
+  } catch (error) {
+    throw new PipelineError(
+      `Invalid ${RUNS_INDEX_FILE}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+}
+
+/**
+ * Ensures the runs/ layout exists. A legacy `pipeline/state.json` branch is
+ * migrated into `runs/<run>/state.json` + `runs/index.json` without touching
+ * any evidence file, and development-only test runs stay out of the index.
+ */
+export async function ensureRunsLayout(
+  store: StateStore,
+  config: PipelineConfig,
+  now: string,
+  message = "pipeline: migrate state to runs layout",
+): Promise<RunIndex | null> {
+  const existing = await loadRunIndex(store);
+  if (existing) return existing;
+
+  const runFiles = (await store.listFiles(`${RUNS_DIR}/`))
+    .map((file) => file.replace(/\\/g, "/"))
+    .filter((file) => /^runs\/[^/]+\/state\.json$/.test(file));
+  if (runFiles.length > 0) {
+    const entries: RunIndexEntry[] = [];
+    for (const file of runFiles) {
+      const text = await store.readText(file);
+      if (text === null) continue;
+      let state: PipelineState;
+      try {
+        state = pipelineStateSchema.parse(JSON.parse(text));
+      } catch {
+        continue;
+      }
+      if (isExcludedDevRun(state.run)) continue;
+      entries.push(buildRunEntry(state, await countRunEvidence(store, config, state.run)));
+    }
+    const index = makeRunIndex(entries, null, now);
+    await store.writeFiles(
+      [{ path: RUNS_INDEX_FILE, content: `${JSON.stringify(index, null, 2)}\n` }],
+      message,
+    );
+    return index;
+  }
+
+  const legacyText = await store.readText(config.state_file);
+  if (legacyText === null) return null;
+  let legacyState: PipelineState;
+  try {
+    legacyState = pipelineStateSchema.parse(JSON.parse(legacyText));
+  } catch (error) {
+    throw new PipelineError(
+      `Invalid ${config.state_file}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  if (isExcludedDevRun(legacyState.run)) return null;
+
+  const entry = buildRunEntry(
+    legacyState,
+    await countRunEvidence(store, config, legacyState.run),
+  );
+  const index = makeRunIndex([entry], legacyState.run, now);
+  const changes: Array<{ path: string; content: string | null }> = [
+    { path: runStateFile(legacyState.run), content: `${JSON.stringify(legacyState, null, 2)}\n` },
+    { path: RUNS_INDEX_FILE, content: `${JSON.stringify(index, null, 2)}\n` },
+  ];
+  if (
+    config.state_file !== RUNS_INDEX_FILE &&
+    config.state_file !== runStateFile(legacyState.run)
+  ) {
+    changes.push({ path: config.state_file, content: null });
+  }
+  await store.writeFiles(changes, message);
+  return index;
+}
+
 export interface PipelineDeps {
   store: StateStore;
   multica: MulticaPort;
@@ -170,8 +385,13 @@ function sameValue(left: unknown, right: unknown): boolean {
   return JSON.stringify(left ?? null) === JSON.stringify(right ?? null);
 }
 
-export function emptyState(config: PipelineConfig, rootIssueId: string | null, now: string): PipelineState {
-  const run = config.run_id ?? `run-${rootIssueId ?? "local"}`;
+export function emptyState(
+  config: PipelineConfig,
+  rootIssueId: string | null,
+  now: string,
+  runIdOverride?: string,
+): PipelineState {
+  const run = runIdOverride ?? config.run_id ?? `run-${rootIssueId ?? "local"}`;
   return pipelineStateSchema.parse({
     version: 1,
     run,
@@ -190,10 +410,43 @@ export function emptyState(config: PipelineConfig, rootIssueId: string | null, n
   });
 }
 
-export async function loadState(store: StateStore, config: PipelineConfig): Promise<PipelineState | null> {
+export async function loadStateByRun(
+  store: StateStore,
+  config: PipelineConfig,
+  runId: string,
+): Promise<PipelineState | null> {
+  const safeRun = assertRunId(runId);
+  const text = await store.readText(runStateFile(safeRun));
+  if (text !== null) return pipelineStateSchema.parse(JSON.parse(text));
+  const legacyText = await store.readText(config.state_file);
+  if (legacyText !== null) {
+    const legacy = pipelineStateSchema.parse(JSON.parse(legacyText));
+    if (legacy.run === safeRun && !isExcludedDevRun(legacy.run)) return legacy;
+    return null;
+  }
+  return null;
+}
+
+export async function loadState(
+  store: StateStore,
+  config: PipelineConfig,
+  runId?: string,
+): Promise<PipelineState | null> {
+  if (runId) return loadStateByRun(store, config, runId);
+  const index = await loadRunIndex(store);
+  if (index) {
+    const activeId =
+      index.active_run && index.runs.some((entry) => entry.id === index.active_run)
+        ? index.active_run
+        : (index.runs[0]?.id ?? null);
+    if (!activeId) return null;
+    return loadStateByRun(store, config, activeId);
+  }
   const text = await store.readText(config.state_file);
   if (text === null) return null;
-  return pipelineStateSchema.parse(JSON.parse(text));
+  const state = pipelineStateSchema.parse(JSON.parse(text));
+  if (isExcludedDevRun(state.run)) return null;
+  return state;
 }
 
 export async function saveState(
@@ -201,11 +454,68 @@ export async function saveState(
   config: PipelineConfig,
   state: PipelineState,
   message: string,
+  options: { activate?: boolean; title?: string } = {},
 ): Promise<WriteResult> {
+  if (isExcludedDevRun(state.run)) {
+    throw new PipelineError(`Run id ${state.run} is reserved for development test data`);
+  }
+  const currentIndex = await loadRunIndex(store);
+  const entries = [...(currentIndex?.runs ?? [])];
+  const existingPosition = entries.findIndex((entry) => entry.id === state.run);
+  const evidenceCount = await countRunEvidence(store, config, state.run);
+  const entry = buildRunEntry(
+    state,
+    evidenceCount,
+    existingPosition >= 0 ? entries[existingPosition] : undefined,
+  );
+  if (options.title && (!entry.title || entry.title === state.run)) {
+    entry.title = options.title;
+  }
+  if (existingPosition >= 0) entries[existingPosition] = entry;
+  else entries.push(entry);
+  let activeRun = options.activate ? state.run : (currentIndex?.active_run ?? null);
+  if (!activeRun || !entries.some((candidate) => candidate.id === activeRun)) {
+    activeRun = state.run;
+  }
+  const nextIndex = makeRunIndex(entries, activeRun, state.updated_at);
   return store.writeFiles(
-    [{ path: config.state_file, content: `${JSON.stringify(state, null, 2)}\n` }],
+    [
+      { path: runStateFile(state.run), content: `${JSON.stringify(state, null, 2)}\n` },
+      { path: RUNS_INDEX_FILE, content: `${JSON.stringify(nextIndex, null, 2)}\n` },
+    ],
     message,
   );
+}
+
+async function resolveTargetRun(
+  store: StateStore,
+  config: PipelineConfig,
+  explicitRun: string | undefined,
+  now: string,
+  rootIssueHint?: string | null,
+): Promise<{ runId: string; index: RunIndex | null; existing: PipelineState | null }> {
+  const index = await ensureRunsLayout(store, config, now);
+  if (explicitRun !== undefined && explicitRun.trim() !== "") {
+    const runId = assertRunId(explicitRun);
+    const existing = await loadStateByRun(store, config, runId);
+    if (!existing) throw new PipelineError(`Unknown run: ${runId}`);
+    return { runId, index, existing };
+  }
+  if (index) {
+    const activeId =
+      index.active_run && index.runs.some((entry) => entry.id === index.active_run)
+        ? index.active_run
+        : (index.runs[0]?.id ?? null);
+    if (activeId) {
+      const existing = await loadStateByRun(store, config, activeId);
+      if (!existing) throw new PipelineError(`State missing for active run: ${activeId}`);
+      return { runId: activeId, index, existing };
+    }
+  }
+  const fallbackRunId = config.run_id?.trim()
+    ? assertRunId(config.run_id)
+    : assertRunId(`run-${rootIssueHint ?? "local"}`);
+  return { runId: fallbackRunId, index, existing: null };
 }
 
 export function resolveRootIssue(config: PipelineConfig, explicit?: string): string {
@@ -258,10 +568,25 @@ export interface SyncResult {
  * Aligns local state with `multica issue get/children/list` facts and records
  * drift. A second sync with unchanged facts performs no write.
  */
-export async function syncState(deps: PipelineDeps, rootIssueArg?: string): Promise<SyncResult> {
+export async function syncState(
+  deps: PipelineDeps,
+  rootIssueArg?: string,
+  runIdArg?: string,
+): Promise<SyncResult> {
   const now = (deps.now ?? defaultNow)();
   const { store, multica, config } = deps;
-  const rootIssueId = resolveRootIssue(config, rootIssueArg);
+  const target = await resolveTargetRun(
+    store,
+    config,
+    runIdArg,
+    now,
+    rootIssueArg?.trim() || config.root_issue?.trim() || null,
+  );
+  const rootIssueId =
+    rootIssueArg?.trim() || target.existing?.root_issue?.trim() || config.root_issue?.trim();
+  if (!rootIssueId) {
+    throw new PipelineError("Root issue is required: set root_issue in .pipeline/config.yaml or pass --issue");
+  }
   const root = await multica.issueGet(rootIssueId);
   const children = await multica.issueChildren(root.id);
   // The children summary omits blocked_by relations in the live API; refresh
@@ -276,8 +601,8 @@ export async function syncState(deps: PipelineDeps, rootIssueArg?: string): Prom
     }),
   );
   const facts: MulticaIssue[] = [root, ...detailedChildren];
-  const existing = await loadState(store, config);
-  const state = existing ?? emptyState(config, root.id, now);
+  const existing = target.existing;
+  const state = existing ?? emptyState(config, root.id, now, target.runId);
 
   const newDrift: DriftEntry[] = [];
   let changed = existing === null;
@@ -505,6 +830,7 @@ export interface GateCommandOptions {
   node: string;
   ci?: CiConclusion | null;
   timestamp?: string;
+  runId?: string;
 }
 
 /** Collects node evidence, runs the GateEngine and persists a `gate` record. */
@@ -514,7 +840,8 @@ export async function gateNode(
 ): Promise<GateRunResult> {
   const now = (deps.now ?? defaultNow)();
   const { store, config } = deps;
-  let state = await loadState(store, config);
+  const target = await resolveTargetRun(store, config, options.runId, now);
+  let state = target.existing;
   if (!state) {
     const rootIssueId = resolveRootIssue(config);
     const synced = await syncState(deps, rootIssueId);
@@ -967,6 +1294,7 @@ export interface AdvanceOptions {
   ci?: CiConclusion | null;
   noStart?: boolean;
   timestamp?: string;
+  runId?: string;
 }
 
 /**
@@ -976,7 +1304,7 @@ export interface AdvanceOptions {
 export async function advanceState(deps: PipelineDeps, options: AdvanceOptions = {}): Promise<AdvanceResult> {
   const now = (deps.now ?? defaultNow)();
   const { store, multica, config } = deps;
-  const synced = await syncState(deps, options.rootIssue);
+  const synced = await syncState(deps, options.rootIssue, options.runId);
   let state = synced.state;
   const actions: AdvanceAction[] = [];
   let changed = false;
@@ -1121,6 +1449,7 @@ export interface MergeOptions {
   prUrl: string;
   mergedBy?: string;
   commitMessage?: string;
+  runId?: string;
 }
 
 export interface MergeResult {
@@ -1142,7 +1471,15 @@ export interface MergeResult {
 export async function mergeNode(deps: PipelineDeps, options: MergeOptions): Promise<MergeResult> {
   const now = (deps.now ?? defaultNow)();
   const { store, config } = deps;
-  const state = await loadState(store, config);
+  await ensureRunsLayout(store, config, now);
+  let state: PipelineState | null;
+  if (options.runId) {
+    const runId = assertRunId(options.runId);
+    state = await loadStateByRun(store, config, runId);
+    if (!state) throw new PipelineError(`Unknown run: ${runId}`);
+  } else {
+    state = await loadState(store, config);
+  }
   if (!state) throw new PipelineError("No pipeline state yet; run init and sync first");
   const node = resolveNode(state, options.node);
   if (!node) throw new PipelineError(`Unknown node: ${options.node}`);
@@ -1256,10 +1593,15 @@ export interface InitResult {
   configPath: string;
   configWritten: boolean;
   stateBranchChanged: boolean;
+  runId: string;
   state: PipelineState;
 }
 
-export async function initPipeline(deps: PipelineDeps, rootIssueArg?: string): Promise<InitResult> {
+export async function initPipeline(
+  deps: PipelineDeps,
+  rootIssueArg?: string,
+  options: { runId?: string } = {},
+): Promise<InitResult> {
   const now = (deps.now ?? defaultNow)();
   const { store, config } = deps;
   const cwd = deps.cwd ?? process.cwd();
@@ -1281,27 +1623,102 @@ export async function initPipeline(deps: PipelineDeps, rootIssueArg?: string): P
   }
 
   const rootIssueId = rootIssueArg?.trim() || config.root_issue?.trim() || null;
-  let state = await loadState(store, config);
-  let stateContent: string;
-  if (state) {
-    stateContent = `${JSON.stringify(state, null, 2)}\n`;
-  } else {
-    state = emptyState(config, rootIssueId, now);
-    stateContent = `${JSON.stringify(state, null, 2)}\n`;
-  }
+  const hadRunsLayout = (await loadRunIndex(store)) !== null;
+  const index = await ensureRunsLayout(store, config, now);
+  const migrated = !hadRunsLayout && index !== null;
+  const requestedRun = options.runId?.trim() ? assertRunId(options.runId) : undefined;
+  const activeRun = index?.active_run ?? index?.runs[0]?.id ?? null;
+  const runId =
+    requestedRun ??
+    activeRun ??
+    (config.run_id?.trim() ? assertRunId(config.run_id) : `run-${rootIssueId ?? "local"}`);
+  const existingState = await loadStateByRun(store, config, runId);
+  const state = existingState ?? emptyState(config, rootIssueId, now, runId);
+  const evidenceCount = await countRunEvidence(store, config, runId);
+  const entry = buildRunEntry(
+    state,
+    evidenceCount,
+    index?.runs.find((candidate) => candidate.id === runId),
+  );
+  const entries = [
+    ...(index?.runs ?? []).filter((candidate) => candidate.id !== runId),
+    entry,
+  ];
+  const nextIndex = makeRunIndex(entries, runId, now);
   const workflowContent = workflowMappingYaml();
   const write = await store.writeFiles(
     [
       { path: config.workflow_file, content: workflowContent },
-      { path: config.state_file, content: stateContent },
+      { path: runStateFile(runId), content: `${JSON.stringify(state, null, 2)}\n` },
+      { path: RUNS_INDEX_FILE, content: `${JSON.stringify(nextIndex, null, 2)}\n` },
     ],
     "pipeline: init state branch",
   );
   return {
     configPath,
     configWritten,
-    stateBranchChanged: write.changed,
+    stateBranchChanged: write.changed || migrated,
+    runId,
     state,
+  };
+}
+
+export interface StartRunResult {
+  runId: string;
+  created: boolean;
+  changed: boolean;
+  state: PipelineState;
+  index: RunIndex;
+}
+
+export async function startRun(
+  deps: PipelineDeps,
+  options: { runId?: string; rootIssue?: string | null; title?: string } = {},
+): Promise<StartRunResult> {
+  const now = (deps.now ?? defaultNow)();
+  const { store, config } = deps;
+  const rootIssueId = options.rootIssue?.trim() || config.root_issue?.trim() || null;
+  const runId = options.runId?.trim()
+    ? assertRunId(options.runId)
+    : config.run_id?.trim()
+      ? assertRunId(config.run_id)
+      : assertRunId(`run-${rootIssueId ?? "local"}`);
+  const index = await ensureRunsLayout(store, config, now);
+  const existingState = await loadStateByRun(store, config, runId);
+  if (existingState) {
+    const currentIndex =
+      index ?? (await loadRunIndex(store)) ?? makeRunIndex([], runId, now);
+    return {
+      runId,
+      created: false,
+      changed: false,
+      state: existingState,
+      index: currentIndex,
+    };
+  }
+  const state = emptyState(config, rootIssueId, now, runId);
+  const entry = buildRunEntry(state, 0);
+  if (options.title && (!entry.title || entry.title === runId)) {
+    entry.title = options.title;
+  }
+  const entries = [
+    ...(index?.runs ?? []).filter((candidate) => candidate.id !== runId),
+    entry,
+  ];
+  const nextIndex = makeRunIndex(entries, runId, now);
+  const write = await store.writeFiles(
+    [
+      { path: runStateFile(runId), content: `${JSON.stringify(state, null, 2)}\n` },
+      { path: RUNS_INDEX_FILE, content: `${JSON.stringify(nextIndex, null, 2)}\n` },
+    ],
+    `pipeline: start run ${runId}`,
+  );
+  return {
+    runId,
+    created: true,
+    changed: write.changed,
+    state,
+    index: nextIndex,
   };
 }
 
@@ -1371,21 +1788,46 @@ export async function doctorPipeline(
 
   // state branch
   try {
+    const statePresent = async (): Promise<{ ok: boolean; detail: string }> => {
+      const index = await loadRunIndex(store);
+      if (index) {
+        return {
+          ok: index.runs.length > 0,
+          detail:
+            index.runs.length > 0
+              ? `${RUNS_INDEX_FILE} readable (${index.runs.length} runs)`
+              : `${RUNS_INDEX_FILE} has no runs; run init/start`,
+        };
+      }
+      const runStates = await store.listFiles(`${RUNS_DIR}/`);
+      if (runStates.length > 0) {
+        return { ok: true, detail: `${RUNS_DIR}/ readable (${runStates.length} files)` };
+      }
+      const legacy = await store.readText(config.state_file);
+      if (legacy) {
+        return { ok: true, detail: `${config.state_file} readable (legacy)` };
+      }
+      return { ok: false, detail: "state files missing; run init" };
+    };
     if (store instanceof GitStateBranch) {
       const exists = await store.refExists();
-      checks.push({
-        id: "state_branch",
-        passed: exists,
-        detail: exists ? `${store.branch} readable` : `${store.branch} missing; run init`,
-      });
+      if (!exists) {
+        checks.push({
+          id: "state_branch",
+          passed: false,
+          detail: `${store.branch} missing; run init`,
+        });
+      } else {
+        const stateCheck = await statePresent();
+        checks.push({
+          id: "state_branch",
+          passed: stateCheck.ok,
+          detail: exists ? `${store.branch} readable; ${stateCheck.detail}` : `${store.branch} missing; run init`,
+        });
+      }
     } else {
-      const files = await store.listFiles();
-      const hasState = await store.readText(config.state_file);
-      checks.push({
-        id: "state_branch",
-        passed: Boolean(hasState) || files.length > 0,
-        detail: hasState ? `${config.state_file} readable` : "state file missing; run init",
-      });
+      const stateCheck = await statePresent();
+      checks.push({ id: "state_branch", passed: stateCheck.ok, detail: stateCheck.detail });
     }
   } catch (error) {
     checks.push({ id: "state_branch", passed: false, detail: error instanceof Error ? error.message : String(error) });

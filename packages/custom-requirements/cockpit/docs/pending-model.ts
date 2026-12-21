@@ -174,13 +174,17 @@ export interface PendingBatchPolicy {
  */
 export function pendingBatchPolicy(decision: PendingDecision): PendingBatchPolicy {
   if (decision.kind === "knowledge") {
-    return { batchable: true, highRisk: false, reason: null };
+    return {
+      batchable: false,
+      highRisk: false,
+      reason: "待确认知识请到调研工作台确认或修订，文档工作台只读",
+    };
   }
   if (decision.kind === "oq") {
     return {
       batchable: false,
       highRisk: false,
-      reason: "未决 OQ 需逐条回答或延期，不参与批量",
+      reason: "未决 OQ 需到调研工作台逐条回答或延期，不参与批量",
     };
   }
   if (decision.highRisk) {
@@ -330,12 +334,12 @@ export function suggestKnowledgeNextStep(
 ): string {
   const source = entry.source.trim();
   if (!source) {
-    return `条目 ${entry.id} 尚未填写来源，建议先修订补充来源后再确认写入 02 业务知识。`;
+    return `条目 ${entry.id} 尚未填写来源，建议到调研工作台修订补充来源后再确认写入 02 业务知识。`;
   }
   if (relatedRequirements.length > 0) {
-    return `来源「${source}」已记录并关联 ${relatedRequirements.join("、")}，建议核对内容后确认写入 02 业务知识。`;
+    return `来源「${source}」已记录并关联 ${relatedRequirements.join("、")}，请到调研工作台核对内容后确认或修订 02 业务知识。`;
   }
-  return `来源「${source}」已记录，建议核对内容后确认写入 02 业务知识。`;
+  return `来源「${source}」已记录，请到调研工作台核对内容后确认或修订 02 业务知识。`;
 }
 
 export function suggestOqNextStep(
@@ -343,9 +347,9 @@ export function suggestOqNextStep(
   relatedRequirements: readonly string[] = entry.relatedRequirements,
 ): string {
   if (relatedRequirements.length > 0) {
-    return `回答后将以「已确认」写回 02 业务知识，并关闭 ${entry.id} 对 ${relatedRequirements.join("、")} 的阻塞。`;
+    return `请到调研工作台回答 ${entry.id}，写回后将关闭对 ${relatedRequirements.join("、")} 的阻塞；暂无法回答可先延期留痕。`;
   }
-  return `回答后将以「已确认」写回 02 业务知识并关闭 ${entry.id}；暂无法回答可先延期留痕。`;
+  return `请到调研工作台回答 ${entry.id} 并写回 02 业务知识；暂无法回答可先延期留痕。`;
 }
 
 export function buildGateDecision(input: {

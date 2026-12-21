@@ -25,6 +25,7 @@ import { SettingsView } from "./settings-view";
 import { ConsoleSidebar } from "./sidebar";
 import { TraceView } from "./trace-view";
 import { WorkflowView } from "./workflow-view";
+import { WorkspaceView } from "./workspace-view";
 
 export interface PipelineConsolePageProps {
   initialRun?: string | null;
@@ -56,6 +57,7 @@ function readInitialDemo(initialDemo?: boolean): boolean {
 const VIEW_LABEL: Record<ConsoleView, string> = {
   overview: CONSOLE_COPY.navOverview,
   run: CONSOLE_COPY.navOverview,
+  workspace: CONSOLE_COPY.navWorkspace,
   inbox: CONSOLE_COPY.navInbox,
   trace: CONSOLE_COPY.navTrace,
   workflow: CONSOLE_COPY.navWorkflow,
@@ -247,7 +249,19 @@ export function PipelineConsolePage({
   }, [snapshot, location, initialRun]);
 
   let content: ReactNode;
-  if (query.isLoading) {
+  if (location.view === "workspace") {
+    content = (
+      <WorkspaceView
+        filters={{
+          q: location.q ?? null,
+          status: location.status ?? null,
+          project: location.project ?? null,
+          page: location.page ?? null,
+        }}
+        onFiltersChange={(patch) => go(patch)}
+      />
+    );
+  } else if (query.isLoading) {
     content = <LoadingState />;
   } else if (query.isError) {
     content = (
@@ -314,6 +328,7 @@ export function PipelineConsolePage({
     content = (
       <TraceView
         snapshot={snapshot}
+        runId={location.run ?? null}
         onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
         onOpenEvidence={() => go({ view: "evidence" })}
       />
@@ -322,8 +337,13 @@ export function PipelineConsolePage({
     content = (
       <EvidenceView
         snapshot={snapshot}
-        onOpenNode={(nodeId) =>
-          go({ view: "run", run: snapshot.runs[0]?.id ?? null, node: nodeId, tab: "dag" })
+        onOpenNode={(nodeId, runId) =>
+          go({
+            view: "run",
+            run: runId ?? location.run ?? snapshot.runs[0]?.id ?? null,
+            node: nodeId,
+            tab: "dag",
+          })
         }
         onOpenTrace={() => go({ view: "trace" })}
       />
@@ -342,7 +362,7 @@ export function PipelineConsolePage({
         onNavigate={(view) =>
           view === "overview"
             ? go({ view: "overview", run: null, node: null, tab: "dag" })
-            : go({ view })
+            : go({ view, run: null, node: null, tab: "dag" })
         }
       />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -355,12 +375,12 @@ export function PipelineConsolePage({
             <b className="truncate font-semibold text-[#0f172a]">{VIEW_LABEL[location.view]}</b>
           </div>
           <div className="flex items-center gap-2">
-            {snapshot?.source.mode === "demo" ? (
+            {snapshot?.source.mode === "demo" && location.view !== "workspace" ? (
               <TonePill tone="amber" className="px-2 text-[10.5px]">
                 {CONSOLE_COPY.demoBadge}
               </TonePill>
             ) : null}
-            {snapshot?.source.mode !== "demo" ? (
+            {snapshot?.source.mode !== "demo" && location.view !== "workspace" ? (
               <button
                 type="button"
                 onClick={() => setMode(true)}
@@ -371,7 +391,9 @@ export function PipelineConsolePage({
             ) : null}
           </div>
         </header>
-        {snapshot?.source.mode === "demo" ? <DemoBanner onSwitchLive={() => setMode(false)} /> : null}
+        {snapshot?.source.mode === "demo" && location.view !== "workspace" ? (
+          <DemoBanner onSwitchLive={() => setMode(false)} />
+        ) : null}
         <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 min-[1180px]:px-7 min-[1180px]:py-5">
           <div className="mx-auto w-full max-w-[1360px]">{content}</div>
         </main>

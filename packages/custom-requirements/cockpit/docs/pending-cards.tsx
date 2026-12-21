@@ -1,45 +1,19 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { api } from "@multica/core/api";
-import { useUpdateDoc } from "@multica/core/docs";
-import {
-  issueDetailOptions,
-  issueTimelineOptions,
-  useCreateComment,
-  useUpdateIssue,
-} from "@multica/core/issues";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useUpdateIssue } from "@multica/core/issues";
 import type { IssueStatus } from "@multica/core/types";
 import { AlertCircle, Check, ChevronDown, ChevronUp, LoaderCircle, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { ArtifactIndexChip } from "./artifact-index";
-import { parseAnalysisDecision } from "./analysis-model";
-import { fetchProjectKnowledgeBase, gateProblemsFromError, submitRequirementGate } from "./api";
+import { gateProblemsFromError, submitRequirementGate } from "./api";
 import { DOCS_COPY } from "./copy";
-import {
-  buildEvidenceWritebackDraft,
-  buildOqAnswerDraft,
-  buildOqDecisionComment,
-  findLockedSameTitleEntry,
-} from "./evidence-model";
-import {
-  KNOWLEDGE_ENTRY_STATUSES,
-  allKnowledgeEntries,
-  categoryDocForWriteback,
-  categoryForEntry,
-  hasKnowledgeEntry,
-  upsertKnowledgeEntry,
-  type DocsCatalog,
-  type DocsKnowledgeEntry,
-} from "./model";
+import type { DocsCatalog } from "./model";
 import {
   filterPendingDecisions,
-  pendingBatchPolicy,
   pendingFilterCounts,
   type PendingDecision,
   type PendingDecisionJump,
@@ -49,11 +23,7 @@ import {
   type PendingOqDecision,
   type PendingWaitFilter,
 } from "./pending-model";
-import { writebackRecordComment } from "./review-model";
-import {
-  buildPendingDecisionThreads,
-  type ArtifactIndexEntry,
-} from "./search-model";
+import { buildPendingDecisionThreads, type ArtifactIndexEntry } from "./search-model";
 import { formatG3RiskNote } from "./spec-workspace-model";
 
 function focusRing() {
@@ -126,22 +96,12 @@ function isForbidden(error: unknown): boolean {
   return status === 401 || status === 403;
 }
 
-function isRevisionConflict(error: unknown): boolean {
-  const record = error as { status?: unknown; body?: { code?: unknown } } | null;
-  if (record?.status === 409) return true;
-  const code = record?.body?.code;
-  return code === "revision_conflict" || code === "doc_merge_conflict";
-}
-
 function isInteractiveTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return Boolean(target.closest("button, a, input, textarea, select, label, form"));
 }
 
-function actionErrorMessage(error: unknown): string {
-  if (isForbidden(error)) return DOCS_COPY.pending.forbiddenAction;
-  return `${DOCS_COPY.pending.actionFailed}${errorText(error)}`;
-}
+type ResearchDecisionKind = "knowledge" | "oq";
 
 interface CardContextProps {
   wsId: string;
@@ -155,7 +115,12 @@ interface CardContextProps {
   onJump?: (jump: PendingDecisionJump) => void;
   onOpenRequirement?: (requirementId: string) => void;
   onOpenKnowledge?: (categoryKey: string | null) => void;
-  onOpenEntry?: (kind: "knowledge" | "oq", entryId: string) => void;
+  onOpenEntry?: (kind: ResearchDecisionKind, entryId: string) => void;
+  onOpenResearch?: (
+    kind: ResearchDecisionKind,
+    entryId: string,
+    categoryKey: string | null,
+  ) => void;
   onPrecheckBlocked?: (key: string, problems: readonly string[]) => void;
   registerAction?: (key: string, action: () => Promise<boolean>) => void;
   unregisterAction?: (key: string) => void;
@@ -166,8 +131,6 @@ interface CardViewProps {
   onToggleExpand?: () => void;
   selected?: boolean;
   onSelect?: () => void;
-  batchSelected?: boolean;
-  onBatchToggle?: () => void;
 }
 
 function usePrimaryActionRegistration(
@@ -486,109 +449,6 @@ function PendingGateCard({
   );
 }
 
-interface PersistEntryDeps {
-  projectId: string;
-  catalog: DocsCatalog | null;
-  updateDoc: { mutateAsync: (input: { id: string; baseRevision: number; content: string; message: string }) => Promise<unknown> };
-  createComment?: { mutateAsync: (input: { content: string }) => Promise<unknown> } | null;
-  requirementId?: string | null;
-}
-
-async function freshCatalog(projectId: string, fallback: DocsCatalog | null): Promise<DocsCatalog | null> {
-  try {
-    return await fetchProjectKnowledgeBase(projectId);
-  } catch {
-    return fallback;
-  }
-}
-
-async function persistKnowledgeDraft(
-  deps: PersistEntryDeps,
-  current: DocsKnowledgeEntry,
-  draft: Parameters<typeof upsertKnowledgeEntry>[1],
-  message: string,
-  fresh?: DocsCatalog | null,
-): Promise<void> {
-  const latestCatalog = fresh ?? (await freshCatalog(deps.projectId, deps.catalog));
-  const category = categoryForEntry(latestCatalog, current.id) ?? categoryForEntry(deps.catalog, current.id);
-  if (!category) throw new Error(DOCS_COPY.evidenceDocRequired);
-  let target: { id: string; content: string; revision: number } | null = null;
-  for (const summary of category.documents) {
-    const doc = (await api.getDoc(summary.id)) as { content?: string; revision?: number };
-    if (hasKnowledgeEntry(doc.content ?? "", current.id)) {
-      target = {
-        id: summary.id,
-        content: doc.content ?? "",
-        revision: doc.revision ?? summary.revision,
-      };
-      break;
-    }
-  }
-  if (!target) {
-    const fallback = categoryDocForWriteback(category);
-    if (!fallback) throw new Error(DOCS_COPY.evidenceDocRequired);
-    const doc = (await api.getDoc(fallback.id)) as { content?: string; revision?: number };
-    target = {
-      id: fallback.id,
-      content: doc.content ?? "",
-      revision: doc.revision ?? fallback.revision,
-    };
-  }
-  let updated: unknown;
-  try {
-    updated = await deps.updateDoc.mutateAsync({
-      id: target.id,
-      baseRevision: target.revision,
-      content: upsertKnowledgeEntry(target.content, draft),
-      message,
-    });
-  } catch (writeError) {
-    if (!isRevisionConflict(writeError)) throw writeError;
-    const latestDoc = (await api.getDoc(target.id)) as { content?: string; revision?: number };
-    updated = await deps.updateDoc.mutateAsync({
-      id: target.id,
-      baseRevision: latestDoc.revision ?? 0,
-      content: upsertKnowledgeEntry(latestDoc.content ?? "", draft),
-      message,
-    });
-  }
-  const revision =
-    typeof (updated as { revision?: unknown } | null)?.revision === "number"
-      ? (updated as { revision: number }).revision
-      : target.revision;
-  if (deps.requirementId && deps.createComment) {
-    await deps.createComment.mutateAsync({
-      content: writebackRecordComment({
-        requirementId: deps.requirementId,
-        entryId: current.id,
-        docId: target.id,
-        revision,
-        title: draft.title,
-        status: draft.status,
-        source: draft.source,
-      }),
-    });
-  }
-}
-
-async function assertKnowledgeWritable(
-  deps: PersistEntryDeps,
-  entry: DocsKnowledgeEntry,
-): Promise<DocsCatalog | null> {
-  const latest = await freshCatalog(deps.projectId, deps.catalog);
-  const freshSelf = allKnowledgeEntries(latest).find(
-    (item) => item.id.trim().toUpperCase() === entry.id.trim().toUpperCase(),
-  );
-  if (freshSelf && (freshSelf.status === "已确认" || freshSelf.status === "已废弃")) {
-    throw new Error(DOCS_COPY.evidenceAlreadyLocked(entry.id, freshSelf.status));
-  }
-  const locked = findLockedSameTitleEntry(latest, entry.id, entry.title);
-  if (locked) {
-    throw new Error(DOCS_COPY.evidenceConflictBlocked(entry.id, locked.id, locked.status));
-  }
-  return latest;
-}
-
 function PendingKnowledgeCard({
   decision,
   ...props
@@ -598,108 +458,17 @@ function PendingKnowledgeCard({
     onToggleExpand,
     selected,
     onSelect,
-    batchSelected,
-    onBatchToggle,
     registerAction,
     unregisterAction,
     ...ctx
   } = props;
-  const updateDoc = useUpdateDoc();
   const entry = decision.entry;
-  const requirement =
-    decision.relatedRequirements
-      .map((id) => ctx.requirements.find((row) => row.id.toUpperCase() === id.toUpperCase()) ?? null)
-      .find((row): row is WorkbenchRequirement => Boolean(row)) ?? null;
-  const createComment = useCreateComment(requirement?.issueId ?? requirement?.id ?? "");
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
-  const [editContent, setEditContent] = useState(entry.content);
-  const [editStatus, setEditStatus] = useState(entry.status || "待确认");
-  const [formError, setFormError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const deps: PersistEntryDeps = {
-    projectId: ctx.projectId,
-    catalog: ctx.catalog,
-    updateDoc,
-    createComment: requirement ? createComment : null,
-    requirementId: requirement?.id ?? entry.relatedRequirements[0] ?? null,
+  const openResearch = (): Promise<boolean> => {
+    if (!ctx.onOpenResearch) return Promise.resolve(false);
+    ctx.onOpenResearch("knowledge", entry.id, decision.categoryKey);
+    return Promise.resolve(true);
   };
-
-  const runWrite = async (input: {
-    actionKey: string;
-    patch: { content?: string; status?: string };
-    message: string;
-    successNotice: string;
-    checkLocked: boolean;
-  }): Promise<boolean> => {
-    if (busyKey) return false;
-    setBusyKey(input.actionKey);
-    setError(null);
-    setNotice(null);
-    setFormError(null);
-    try {
-      const fresh = input.checkLocked ? await assertKnowledgeWritable(deps, entry) : null;
-      const latestEntry =
-        allKnowledgeEntries(fresh).find(
-          (item) => item.id.trim().toUpperCase() === entry.id.trim().toUpperCase(),
-        ) ?? entry;
-      const draft = buildEvidenceWritebackDraft(
-        latestEntry,
-        input.patch,
-        requirement?.id ?? undefined,
-      );
-      await persistKnowledgeDraft(deps, latestEntry, draft, input.message, fresh);
-      setNotice(input.successNotice);
-      ctx.onRefreshCatalog();
-      ctx.onChanged();
-      if (draft.status !== "待确认") ctx.onHandled?.(decision.key);
-      if (editing && draft.status !== "待确认") setEditing(false);
-      return true;
-    } catch (writeError) {
-      setError(actionErrorMessage(writeError));
-      return false;
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const confirm = (): Promise<boolean> =>
-    runWrite({
-      actionKey: "confirm",
-      patch: { status: "已确认" },
-      message: `知识确认 ${entry.id}`,
-      successNotice: DOCS_COPY.pending.confirmedNotice(entry.id),
-      checkLocked: true,
-    });
-
-  const reject = (): Promise<boolean> =>
-    runWrite({
-      actionKey: "reject",
-      patch: { status: "已废弃" },
-      message: `知识驳回 ${entry.id}`,
-      successNotice: DOCS_COPY.pending.rejectedNotice(entry.id),
-      checkLocked: true,
-    });
-
-  const submitRevise = (event: FormEvent) => {
-    event.preventDefault();
-    if (!editContent.trim()) {
-      setFormError(DOCS_COPY.pending.contentRequired);
-      return;
-    }
-    void runWrite({
-      actionKey: "revise",
-      patch: { content: editContent, status: editStatus },
-      message: `知识修订 ${entry.id}`,
-      successNotice: DOCS_COPY.pending.revisedNotice(entry.id),
-      checkLocked: true,
-    });
-  };
-
-  const busy = busyKey !== null;
-  usePrimaryActionRegistration(decision.key, confirm, { registerAction, unregisterAction });
+  usePrimaryActionRegistration(decision.key, openResearch, { registerAction, unregisterAction });
 
   return (
     <article
@@ -710,7 +479,6 @@ function PendingKnowledgeCard({
       data-pending-variant={ctx.variant ?? "full"}
       data-pending-expanded={expanded ? "true" : "false"}
       data-pending-selected={selected ? "true" : undefined}
-      data-pending-batch-selected={batchSelected ? "true" : undefined}
       tabIndex={-1}
       className={cn(
         "grid min-w-0 gap-2 rounded-xl border bg-card p-3",
@@ -727,17 +495,6 @@ function PendingKnowledgeCard({
         }}
         className="flex min-w-0 flex-wrap items-center gap-1.5"
       >
-        {onBatchToggle ? (
-          <input
-            type="checkbox"
-            data-pending-batch-select={entry.id}
-            aria-label={DOCS_COPY.pending.batchSelectKnowledge(entry.id)}
-            checked={Boolean(batchSelected)}
-            onChange={() => onBatchToggle()}
-            onClick={(event) => event.stopPropagation()}
-            className={cn("size-3.5 shrink-0 accent-primary", focusRing())}
-          />
-        ) : null}
         <Badge variant="outline" className="shrink-0">
           {DOCS_COPY.pending.kindKnowledge}
         </Badge>
@@ -759,20 +516,14 @@ function PendingKnowledgeCard({
         <Button
           type="button"
           size="xs"
-          data-pending-action="confirm-knowledge"
+          data-pending-action="open-research"
           data-pending-id={entry.id}
-          disabled={busy}
           onClick={(event) => {
             event.stopPropagation();
-            void confirm();
+            void openResearch();
           }}
         >
-          {busyKey === "confirm" ? (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          ) : (
-            <Check aria-hidden="true" />
-          )}
-          {busyKey === "confirm" ? DOCS_COPY.pending.confirming : DOCS_COPY.pending.confirmKnowledge}
+          {DOCS_COPY.pending.openResearch}
         </Button>
         <ExpandToggle expanded={expanded} onToggleExpand={onToggleExpand} />
       </div>
@@ -795,84 +546,6 @@ function PendingKnowledgeCard({
 
           <SuggestionLine suggestion={decision.suggestion} />
 
-          {editing ? (
-            <form
-              aria-label={DOCS_COPY.pending.knowledgeReviseLabel(entry.id)}
-              data-pending-revise-form={entry.id}
-              onSubmit={submitRevise}
-              className="grid gap-2 rounded-lg border bg-background p-2.5"
-            >
-              <div className="grid gap-1">
-                <label
-                  htmlFor={`pending-revise-content-${entry.id}`}
-                  className="text-caption font-medium text-foreground"
-                >
-                  {DOCS_COPY.pending.knowledgeContentLabel}
-                </label>
-                <Textarea
-                  id={`pending-revise-content-${entry.id}`}
-                  value={editContent}
-                  onChange={(event) => {
-                    setEditContent(event.target.value);
-                    setFormError(null);
-                  }}
-                  rows={3}
-                  className="text-caption"
-                />
-              </div>
-              <div className="grid gap-1">
-                <label
-                  htmlFor={`pending-revise-status-${entry.id}`}
-                  className="text-caption font-medium text-foreground"
-                >
-                  {DOCS_COPY.pending.knowledgeStatusLabel}
-                </label>
-                <select
-                  id={`pending-revise-status-${entry.id}`}
-                  value={editStatus}
-                  onChange={(event) => setEditStatus(event.target.value)}
-                  className="h-8 w-full rounded-md border border-input bg-background px-2 text-caption"
-                >
-                  {KNOWLEDGE_ENTRY_STATUSES.map((value) => (
-                    <option key={value} value={value}>
-                      {value}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              {formError ? (
-                <p role="alert" className="text-caption text-destructive">
-                  {formError}
-                </p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button type="submit" size="xs" disabled={busy} data-pending-submit-revise={entry.id}>
-                  {busyKey === "revise" ? (
-                    <LoaderCircle
-                      className="animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  {busyKey === "revise"
-                    ? DOCS_COPY.pending.savingRevision
-                    : DOCS_COPY.pending.saveRevision}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setEditing(false);
-                    setFormError(null);
-                  }}
-                >
-                  {DOCS_COPY.pending.cancel}
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {ctx.onOpenEntry || ctx.onOpenKnowledge ? (
               <Button
@@ -890,59 +563,8 @@ function PendingKnowledgeCard({
               </Button>
             ) : null}
             <JumpButton jump={decision.jump} onJump={ctx.onJump} />
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-pending-action="revise-knowledge"
-              data-pending-id={entry.id}
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                if (!expanded) onToggleExpand?.();
-                setEditing(true);
-                setEditContent(entry.content);
-                setEditStatus(entry.status || "待确认");
-                setFormError(null);
-              }}
-            >
-              {DOCS_COPY.pending.reviseKnowledge}
-            </Button>
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-pending-action="reject-knowledge"
-              data-pending-id={entry.id}
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                void reject();
-              }}
-            >
-              {busyKey === "reject" ? (
-                <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              ) : null}
-              {busyKey === "reject" ? DOCS_COPY.pending.rejecting : DOCS_COPY.pending.rejectKnowledge}
-            </Button>
           </div>
         </div>
-      ) : null}
-
-      {notice ? (
-        <p role="status" data-pending-notice={decision.key} className="text-caption text-primary">
-          {notice}
-        </p>
-      ) : null}
-      {error ? (
-        <p
-          role="alert"
-          data-pending-error={decision.key}
-          className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
-        >
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{error}</span>
-        </p>
       ) : null}
     </article>
   );
@@ -961,140 +583,13 @@ function PendingOqCard({
     unregisterAction,
     ...ctx
   } = props;
-  const updateDoc = useUpdateDoc();
   const entry = decision.entry;
-  const requirement =
-    decision.relatedRequirementId === null
-      ? null
-      : (ctx.requirements.find(
-          (row) => row.id.toUpperCase() === decision.relatedRequirementId!.toUpperCase(),
-        ) ?? null);
-  const issueId = requirement?.issueId ?? requirement?.id ?? "";
-  const detail = useQuery({
-    ...issueDetailOptions(ctx.wsId, issueId),
-    enabled: Boolean(ctx.wsId && issueId),
-  });
-  const timeline = useQuery({
-    ...issueTimelineOptions(issueId),
-    enabled: Boolean(issueId),
-  });
-  const createComment = useCreateComment(issueId);
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [answering, setAnswering] = useState(false);
-  const [answerText, setAnswerText] = useState("");
-  const [answerError, setAnswerError] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const loadDecision = async () => {
-    if (!requirement || !issueId) return null;
-    const [detailRes, timelineRes] = await Promise.all([detail.refetch(), timeline.refetch()]);
-    if (detailRes.error || timelineRes.error) {
-      throw new Error(DOCS_COPY.pending.oqDecisionUnavailable);
-    }
-    const nextComments = (timelineRes.data ?? []).flatMap((item) =>
-      item.type === "comment" ? [{ content: item.content, created_at: item.created_at }] : [],
-    );
-    const description = (detailRes.data as { description?: string } | undefined)?.description ?? "";
-    return parseAnalysisDecision(nextComments, description);
-  };
-
-  const deps: PersistEntryDeps = {
-    projectId: ctx.projectId,
-    catalog: ctx.catalog,
-    updateDoc,
-    createComment: requirement ? createComment : null,
-    requirementId: requirement?.id ?? null,
-  };
-
-  const submitAnswer = async (event: FormEvent) => {
-    event.preventDefault();
-    if (busyKey) return;
-    const answer = answerText.trim();
-    if (!answer) {
-      setAnswerError(DOCS_COPY.pending.oqAnswerRequired);
-      return;
-    }
-    setBusyKey("answer");
-    setAnswerError(null);
-    setError(null);
-    setNotice(null);
-    try {
-      const decisionState = await loadDecision();
-      const draft = buildOqAnswerDraft(entry, answer);
-      await persistKnowledgeDraft(deps, entry, draft, `OQ 回答 ${entry.id}`);
-      if (decisionState && requirement) {
-        await createComment.mutateAsync({
-          content: buildOqDecisionComment({
-            requirementId: requirement.id,
-            decision: decisionState,
-            id: entry.id,
-            choice: "关闭",
-            note: `已回答：${answer}`,
-          }),
-        });
-      }
-      setNotice(DOCS_COPY.pending.oqAnsweredNotice(entry.id));
-      setAnswerText("");
-      setAnswering(false);
-      ctx.onHandled?.(decision.key);
-      ctx.onRefreshCatalog();
-      ctx.onChanged();
-    } catch (writeError) {
-      setAnswerError(actionErrorMessage(writeError));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const defer = async () => {
-    if (busyKey) return;
-    if (!requirement || !issueId) {
-      setError(DOCS_COPY.pending.oqDeferUnavailable);
-      return;
-    }
-    setBusyKey("defer");
-    setError(null);
-    setNotice(null);
-    try {
-      const decisionState = await loadDecision();
-      if (!decisionState) throw new Error(DOCS_COPY.pending.oqDecisionUnavailable);
-      const existing = decisionState.dispositions[entry.id.trim().toUpperCase()];
-      await createComment.mutateAsync({
-        content: buildOqDecisionComment({
-          requirementId: requirement.id,
-          decision: decisionState,
-          id: entry.id,
-          choice: "延后",
-          note: existing?.note || DOCS_COPY.evidenceDeferNote,
-        }),
-      });
-      setNotice(DOCS_COPY.pending.oqDeferredNotice(entry.id));
-      ctx.onRefreshCatalog();
-      ctx.onChanged();
-    } catch (deferError) {
-      setError(actionErrorMessage(deferError));
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const busy = busyKey !== null;
-
-  const openAnswer = (): Promise<boolean> => {
-    onSelect?.();
-    if (!expanded) onToggleExpand?.();
-    setAnswering(true);
-    setAnswerError(null);
-    setError(null);
-    setNotice(null);
+  const openResearch = (): Promise<boolean> => {
+    if (!ctx.onOpenResearch) return Promise.resolve(false);
+    ctx.onOpenResearch("oq", entry.id, decision.categoryKey);
     return Promise.resolve(true);
   };
-
-  usePrimaryActionRegistration(decision.key, openAnswer, {
-    registerAction,
-    unregisterAction,
-  });
+  usePrimaryActionRegistration(decision.key, openResearch, { registerAction, unregisterAction });
 
   return (
     <article
@@ -1142,15 +637,14 @@ function PendingOqCard({
         <Button
           type="button"
           size="xs"
-          data-pending-action="answer-oq"
+          data-pending-action="open-research"
           data-pending-id={entry.id}
-          disabled={busy}
           onClick={(event) => {
             event.stopPropagation();
-            void openAnswer();
+            void openResearch();
           }}
         >
-          {DOCS_COPY.pending.oqAnswerOpen}
+          {DOCS_COPY.pending.openResearch}
         </Button>
         <ExpandToggle expanded={expanded} onToggleExpand={onToggleExpand} />
       </div>
@@ -1174,63 +668,6 @@ function PendingOqCard({
 
           <SuggestionLine suggestion={decision.suggestion} />
 
-          {answering ? (
-            <form
-              aria-label={DOCS_COPY.evidenceAnswerFormLabel(entry.id)}
-              data-pending-answer-form={entry.id}
-              onSubmit={(event) => void submitAnswer(event)}
-              className="grid gap-2 rounded-lg border bg-background p-2.5"
-            >
-              <div className="grid gap-1">
-                <label
-                  htmlFor={`pending-answer-${entry.id}`}
-                  className="text-caption font-medium text-foreground"
-                >
-                  {DOCS_COPY.pending.oqAnswerLabel}
-                </label>
-                <Textarea
-                  id={`pending-answer-${entry.id}`}
-                  value={answerText}
-                  onChange={(event) => {
-                    setAnswerText(event.target.value);
-                    setAnswerError(null);
-                  }}
-                  placeholder={DOCS_COPY.pending.oqAnswerPlaceholder}
-                  rows={2}
-                  className="text-caption"
-                />
-              </div>
-              {answerError ? (
-                <p role="alert" className="text-caption text-destructive">
-                  {answerError}
-                </p>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-1.5">
-                <Button type="submit" size="xs" disabled={busy} data-pending-submit-answer={entry.id}>
-                  {busyKey === "answer" ? (
-                    <LoaderCircle
-                      className="animate-spin motion-reduce:animate-none"
-                      aria-hidden="true"
-                    />
-                  ) : null}
-                  {busyKey === "answer" ? DOCS_COPY.pending.oqAnswering : DOCS_COPY.pending.oqAnswer}
-                </Button>
-                <Button
-                  type="button"
-                  size="xs"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => {
-                    setAnswering(false);
-                    setAnswerError(null);
-                  }}
-                >
-                  {DOCS_COPY.pending.cancel}
-                </Button>
-              </div>
-            </form>
-          ) : null}
-
           <div className="flex flex-wrap items-center justify-end gap-1.5">
             {ctx.onOpenEntry || ctx.onOpenKnowledge ? (
               <Button
@@ -1248,41 +685,8 @@ function PendingOqCard({
               </Button>
             ) : null}
             <JumpButton jump={decision.jump} onJump={ctx.onJump} />
-            <Button
-              type="button"
-              size="xs"
-              variant="outline"
-              data-pending-action="defer-oq"
-              data-pending-id={entry.id}
-              disabled={busy}
-              onClick={(event) => {
-                event.stopPropagation();
-                void defer();
-              }}
-            >
-              {busyKey === "defer" ? (
-                <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-              ) : null}
-              {busyKey === "defer" ? DOCS_COPY.pending.oqDeferring : DOCS_COPY.pending.oqDefer}
-            </Button>
           </div>
         </div>
-      ) : null}
-
-      {notice ? (
-        <p role="status" data-pending-notice={decision.key} className="text-caption text-primary">
-          {notice}
-        </p>
-      ) : null}
-      {error ? (
-        <p
-          role="alert"
-          data-pending-error={decision.key}
-          className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
-        >
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{error}</span>
-        </p>
       ) : null}
     </article>
   );
@@ -1345,10 +749,6 @@ export function PendingDecisionBoard({
   const [waitFilter, setWaitFilter] = useState<PendingWaitFilter>("all");
   const [expandedKeys, setExpandedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
-  const [batchSelectedKeys, setBatchSelectedKeys] = useState<ReadonlySet<string>>(
-    () => new Set(),
-  );
-  const [batchBusy, setBatchBusy] = useState(false);
   const actionRegistry = useRef(new Map<string, () => Promise<boolean>>());
 
   const registerAction = useCallback((key: string, action: () => Promise<boolean>) => {
@@ -1374,10 +774,6 @@ export function PendingDecisionBoard({
   );
 
   const visibleKeySignature = orderedVisible.map((decision) => decision.key).join("|");
-  const visibleKnowledgeSignature = orderedVisible
-    .filter((decision) => decision.kind === "knowledge")
-    .map((decision) => decision.key)
-    .join("|");
 
   useEffect(() => {
     const keys = new Set(visibleKeySignature ? visibleKeySignature.split("|") : []);
@@ -1387,14 +783,6 @@ export function PendingDecisionBoard({
       return next.size === current.size ? current : next;
     });
   }, [visibleKeySignature]);
-
-  useEffect(() => {
-    const keys = new Set(visibleKnowledgeSignature ? visibleKnowledgeSignature.split("|") : []);
-    setBatchSelectedKeys((current) => {
-      const next = new Set([...current].filter((key) => keys.has(key)));
-      return next.size === current.size ? current : next;
-    });
-  }, [visibleKnowledgeSignature]);
 
   const orderedKeys = orderedVisible.map((decision) => decision.key);
   const orderedKeysRef = useRef(orderedKeys);
@@ -1461,21 +849,6 @@ export function PendingDecisionBoard({
     });
   }, []);
 
-  const toggleBatchSelected = useCallback((key: string) => {
-    setBatchSelectedKeys((current) => {
-      const next = new Set(current);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
-
-  const selectedKnowledge = orderedVisible.filter(
-    (decision): decision is PendingKnowledgeDecision =>
-      decision.kind === "knowledge" &&
-      pendingBatchPolicy(decision).batchable &&
-      batchSelectedKeys.has(decision.key),
-  );
   const highRiskGateCount = decisions.filter(
     (decision) => decision.kind === "gate" && decision.highRisk,
   ).length;
@@ -1483,28 +856,6 @@ export function PendingDecisionBoard({
     highRiskGateCount > 0
       ? DOCS_COPY.pending.batchGateReasonHighRisk(highRiskGateCount)
       : DOCS_COPY.pending.batchGateReasonManual;
-
-  const runBatch = async () => {
-    if (batchBusy || selectedKnowledge.length === 0) return;
-    const keys = selectedKnowledge.map((decision) => decision.key);
-    setBatchBusy(true);
-    const succeeded: string[] = [];
-    try {
-      for (const key of keys) {
-        const action = actionRegistry.current.get(key);
-        if (!action) continue;
-        const ok = await action();
-        if (ok) succeeded.push(key);
-      }
-    } finally {
-      setBatchSelectedKeys((current) => {
-        const next = new Set(current);
-        for (const key of succeeded) next.delete(key);
-        return next;
-      });
-      setBatchBusy(false);
-    }
-  };
 
   return (
     <section data-pending-board className="grid gap-3">
@@ -1608,18 +959,6 @@ export function PendingDecisionBoard({
             >
               {DOCS_COPY.pending.batchGateDisabled}
             </Button>
-            <Button
-              type="button"
-              size="xs"
-              data-pending-batch-knowledge
-              disabled={selectedKnowledge.length === 0 || batchBusy}
-              onClick={() => void runBatch()}
-              className={cn("shrink-0", focusRing())}
-            >
-              {batchBusy
-                ? DOCS_COPY.pending.batchKnowledgeRunning
-                : DOCS_COPY.pending.batchKnowledgeAction(selectedKnowledge.length)}
-            </Button>
           </div>
           <p
             data-pending-batch-gate-reason
@@ -1627,17 +966,9 @@ export function PendingDecisionBoard({
           >
             {gateBatchReason}
           </p>
-          {selectedKnowledge.length > 0 ? (
-            <p data-pending-batch-scope className="break-words text-caption text-foreground">
-              {DOCS_COPY.pending.batchKnowledgeScope(
-                selectedKnowledge.map((decision) => decision.id),
-              )}
-            </p>
-          ) : (
-            <p data-pending-batch-hint className="text-caption text-muted-foreground">
-              {DOCS_COPY.pending.batchKnowledgeHint}
-            </p>
-          )}
+          <p data-pending-batch-hint className="break-words text-caption text-muted-foreground">
+            {DOCS_COPY.pending.batchReadOnlyHint}
+          </p>
         </div>
       </div>
 
@@ -1706,16 +1037,6 @@ export function PendingDecisionBoard({
                     onToggleExpand={() => toggleExpanded(decision.key)}
                     selected={selectedKey === decision.key}
                     onSelect={() => setSelectedKey(decision.key)}
-                    batchSelected={
-                      decision.kind === "knowledge" &&
-                      pendingBatchPolicy(decision).batchable &&
-                      batchSelectedKeys.has(decision.key)
-                    }
-                    onBatchToggle={
-                      pendingBatchPolicy(decision).batchable
-                        ? () => toggleBatchSelected(decision.key)
-                        : undefined
-                    }
                   />
                 ))}
               </div>
