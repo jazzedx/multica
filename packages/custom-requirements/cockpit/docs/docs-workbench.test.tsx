@@ -1050,40 +1050,42 @@ describe("DocsWorkbench four zones", () => {
     expect(mocks.updateDoc).not.toHaveBeenCalled();
   });
 
-  it("creates a standard candidate requirement from 补充需求/来源", async () => {
+  it("replaces candidate creation with a jump to the research workbench output zone", async () => {
     const { container } = renderWorkbench();
+    expect(screen.queryByRole("form", { name: "补充需求/来源" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "补充需求/来源" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "创建候选需求" })).toBeNull();
+
+    const quick = container.querySelector('[data-quick-action="new-candidate"]') as HTMLElement;
+    expect(quick).toBeTruthy();
+    mocks.onSelectRequirement.mockClear();
+    fireEvent.click(quick);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
+
+    mocks.onOpenResearchWorkbench.mockClear();
     openStudio();
-    fireEvent.click(await screen.findByRole("button", { name: "补充需求/来源" }));
+    mocks.onSelectRequirement.mockClear();
+    fireEvent.click(container.querySelector('[data-action="new-candidate"]') as HTMLElement);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
 
-    const form = screen.getByRole("form", { name: "补充需求/来源" });
-    fireEvent.change(within(form).getByLabelText("需求标题"), {
-      target: { value: "新的标准需求" },
-    });
-    fireEvent.change(within(form).getByLabelText("需求描述"), {
-      target: { value: "补充说明" },
-    });
-    fireEvent.click(within(form).getByRole("button", { name: "创建候选需求" }));
+    expect(mocks.createIssue).not.toHaveBeenCalled();
+    expect(mocks.createdIssueInput).toBeNull();
+    expect(mocks.onSelectRequirement).not.toHaveBeenCalled();
+  });
 
-    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalledTimes(1));
-    const input = mocks.createdIssueInput as {
-      title: string;
-      status: string;
-      project_id: string;
-      label_ids: string[];
-      properties: Record<string, string>;
-      description: string;
-    };
-    expect(input.title).toBe("新的标准需求");
-    expect(input.status).toBe("station_1");
-    expect(input.project_id).toBe("p1");
-    expect(input.label_ids).toEqual(["label-req", "label-src-customer"]);
-    expect(input.properties).toEqual({ "prop-req-type": "opt-standard", "prop-start": "opt-research" });
-    expect(input.description).toContain("补充说明");
-    expect(input.description).toContain("## 来源追溯");
-    expect(await screen.findByText("已创建候选需求 REQ-0242，已进入项目需求池。")).toBeTruthy();
-    expect(mocks.onChanged).toHaveBeenCalled();
-    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
-    expect(container.querySelectorAll("[data-requirement]").length).toBeGreaterThanOrEqual(0);
+  it("offers a new-candidate jump in the requirement selection area when no requirement is selected", async () => {
+    const { container } = renderWorkbench({ requirements: [], selected: null });
+    openStageLibrary();
+    fireEvent.click(container.querySelector('[data-focus-review-work="studio"]') as HTMLElement);
+    const hint = await waitFor(() => {
+      const node = container.querySelector("[data-studio-choose-requirement]") as HTMLElement | null;
+      expect(node).toBeTruthy();
+      return node as HTMLElement;
+    });
+    expect(hint.textContent).toContain("新建候选需求");
+    fireEvent.click(hint.querySelector("[data-studio-new-candidate]") as HTMLElement);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
+    expect(mocks.createIssue).not.toHaveBeenCalled();
   });
 
   it("auto-creates the analysis session, renders the package and completes G2 through the confirmation card", async () => {
@@ -5251,7 +5253,7 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     );
   });
 
-  it("walks the document library path: stage doc edit, knowledge browse, artifact deep link and candidate creation", async () => {
+  it("walks the document library path: stage doc edit, knowledge browse, artifact deep link and candidate jump", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
     openStudio();
     openContext();
@@ -5287,14 +5289,13 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
       container.querySelector('[data-library-tab="stageDocs"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "补充需求/来源" }));
-    const form = await screen.findByRole("form", { name: "补充需求/来源" });
-    fireEvent.change(within(form).getByLabelText("需求标题"), {
-      target: { value: "收口补充需求" },
-    });
-    fireEvent.click(within(form).getByRole("button", { name: "创建候选需求" }));
-    await waitFor(() => expect(mocks.createIssue).toHaveBeenCalled());
-    expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0242");
+    expect(container.querySelector('[data-action="new-candidate"]')).toBeTruthy();
+    expect(screen.queryByRole("form", { name: "补充需求/来源" })).toBeNull();
+    mocks.onSelectRequirement.mockClear();
+    fireEvent.click(container.querySelector('[data-action="new-candidate"]') as HTMLElement);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
+    expect(mocks.createIssue).not.toHaveBeenCalled();
+    expect(mocks.onSelectRequirement).not.toHaveBeenCalled();
   });
 
   it("offers retry on every catalog failure surface and recovers after retry", async () => {

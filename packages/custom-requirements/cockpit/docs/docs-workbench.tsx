@@ -1,15 +1,11 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { issueTimelineOptions, useCreateIssue } from "@multica/core/issues";
-import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
-import { labelListOptions } from "@multica/core/labels/queries";
-import { propertyListOptions } from "@multica/core/properties/queries";
-import { projectDetailOptions } from "@multica/core/projects/queries";
-import type { IssuePriority, Project } from "@multica/core/types";
+import { issueTimelineOptions } from "@multica/core/issues";
+import type { Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle, Plus, Search, Send, Sparkles } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -19,25 +15,15 @@ import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
-import {
-  REQUIREMENT_SOURCES,
-  requirementPropertyValues,
-  resolveRequirementLabels,
-  resolveRequirementProperties,
-  withSourceTrace,
-  type RequirementSource,
-} from "../../model";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import { askDocsAssistant, askWorkshopAssistant } from "./api";
 import { EvidencePanel, type EvidenceLocateRequest } from "./evidence-panel";
 import {
-  PRIORITY_OPTIONS,
   STAGE_DOC_CATEGORIES,
   allKnowledgeEntries,
   buildStageDocContent,
-  candidateInitialStatus,
   categoryForEntry,
   docsCatalogSummary,
   filterStageDocs,
@@ -273,7 +259,7 @@ export interface DocsWorkbenchProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
-  /** Opens the research workbench (the only knowledge/OQ governance entry). */
+  /** Opens the research workbench (the only knowledge/OQ governance and candidate creation entry). */
   onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   /** Optional deep-link callback when a stage doc is opened. */
   onOpenStageDoc?: (docId: string) => void;
@@ -429,8 +415,6 @@ export function DocsWorkbench({
   const [stageCategory, setStageCategory] = useState<StageDocCategory | "全部">("全部");
   const [selectedDocId, setSelectedDocId] = useState<string | null>(null);
   const [knowledgeCategoryKey, setKnowledgeCategoryKey] = useState<string | null>(null);
-  const [showCreate, setShowCreate] = useState(false);
-  const [createdNotice, setCreatedNotice] = useState<string | null>(null);
   const [contextView, setContextView] = useState<ContextView>("evidence");
   const [locateRequest, setLocateRequest] = useState<EvidenceLocateRequest | null>(null);
   const [agentPrompt, setAgentPrompt] = useState<{ text: string; nonce: number } | null>(null);
@@ -993,6 +977,11 @@ export function DocsWorkbench({
     onOpenResearchWorkbench({ entryId, categoryKey });
   };
 
+  const openNewCandidate = () => {
+    setSidebarOpen(false);
+    onOpenResearchWorkbench({ zone: "output" });
+  };
+
   const openPendingEntry = (kind: "knowledge" | "oq", entryId: string) => {
     if (!selectedRow) {
       openKnowledgeWork(categoryForEntry(catalog, entryId)?.key ?? null);
@@ -1081,16 +1070,6 @@ export function DocsWorkbench({
     }
   }, [view]);
 
-  const toggleSupplement = () => {
-    setShowCreate((value) => !value);
-    setFocusReview(null);
-    setReviewRequirementId(null);
-    setView("home");
-    setActiveCategory(null);
-    setContextOpen(false);
-    setSidebarOpen(false);
-  };
-
   const startNewConversation = () => {
     setView("home");
     setFocusReview(null);
@@ -1105,7 +1084,6 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     setLocatedArtifact(null);
-    setShowCreate(false);
   };
 
   const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
@@ -2000,16 +1978,12 @@ export function DocsWorkbench({
           type="button"
           size="sm"
           variant="outline"
-          data-quick-action="supplement"
-          onClick={() => {
-            setView("studio");
-            setActiveCategory(null);
-            setShowCreate(true);
-            setContextOpen(false);
-          }}
+          data-quick-action="new-candidate"
+          title={DOCS_COPY.shell.newCandidateHint}
+          onClick={openNewCandidate}
         >
           <Plus className="size-3.5" aria-hidden="true" />
-          {DOCS_COPY.shell.quickSupplement}
+          {DOCS_COPY.shell.quickNewCandidate}
         </Button>
         <Button
           type="button"
@@ -2293,12 +2267,11 @@ export function DocsWorkbench({
                   type="button"
                   size="sm"
                   variant="outline"
-                  onClick={() => {
-                    setView("studio");
-                    setShowCreate(true);
-                  }}
+                  data-pending-empty-new-candidate
+                  title={DOCS_COPY.shell.newCandidateHint}
+                  onClick={openNewCandidate}
                 >
-                  {DOCS_COPY.shell.quickSupplement}
+                  {DOCS_COPY.shell.quickNewCandidate}
                 </Button>
                 <Button type="button" size="sm" variant="outline" onClick={openWorkshopWork}>
                   {DOCS_COPY.shell.quickWorkshop}
@@ -2359,16 +2332,6 @@ export function DocsWorkbench({
             studioMode={studioMode}
             onSelectStudioMode={setStudioMode}
             artifactRequest={artifactRequest}
-            showCreate={showCreate}
-            onCloseCreate={() => setShowCreate(false)}
-            createdNotice={createdNotice}
-            onCreated={(createdId) => {
-              setShowCreate(false);
-              setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
-              onChanged();
-              onSelectRequirement(createdId);
-              openStudioForRequirement(createdId);
-            }}
             onChanged={onChanged}
             onOpenWorkbench={onOpenWorkbench}
             onOpenResearchWorkbench={onOpenResearchWorkbench}
@@ -2378,13 +2341,24 @@ export function DocsWorkbench({
             agentPrompt={agentPrompt}
             analysisSelectionHint={
               focusSelectedRow ? null : (
-                <div data-studio-choose-requirement className="grid gap-2">
+                <div data-studio-choose-requirement className="grid justify-items-center gap-2">
                   <p className="text-label font-medium text-foreground">
                     {DOCS_COPY.shell.chooseRequirementTitle}
                   </p>
                   <p className="text-caption text-muted-foreground">
                     {DOCS_COPY.shell.chooseRequirementHint}
                   </p>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    data-studio-new-candidate
+                    title={DOCS_COPY.shell.newCandidateHint}
+                    onClick={() => onOpenResearchWorkbench({ zone: "output" })}
+                  >
+                    <Plus className="size-3.5" aria-hidden="true" />
+                    {DOCS_COPY.shell.quickNewCandidate}
+                  </Button>
                   {analysisRows.length > 0 ? (
                     <ul className="grid gap-1.5 sm:grid-cols-2">
                       {analysisRows.map((row) => (
@@ -2565,8 +2539,7 @@ export function DocsWorkbench({
           onSelectCategory={selectCategory}
           onNewConversation={startNewConversation}
           onOpenSearch={() => setSearchOpen(true)}
-          onToggleSupplement={toggleSupplement}
-          supplementOpen={showCreate}
+          onOpenNewCandidate={openNewCandidate}
           open={sidebarOpen}
           onClose={() => setSidebarOpen(false)}
           selectedRequirementId={selectedRowId}
@@ -2723,46 +2696,6 @@ export function DocsWorkbench({
                   onFocusReview={openArtifactFocusReview}
                 />
               </section>
-            ) : null}
-
-            {showCreate ? (
-              <section
-                aria-label={DOCS_COPY.shell.supplementAction}
-                data-supplement-view
-                className="mx-auto mb-4 grid w-full max-w-3xl gap-2"
-              >
-                <CatalogContent {...catalogState}>
-                  {(readyCatalog) => (
-                    <SupplementRequirementForm
-                      wsId={wsId}
-                      project={project}
-                      catalog={readyCatalog}
-                      onCancel={() => {
-                        setShowCreate(false);
-                        setCreatedNotice(null);
-                      }}
-                      onCreated={(createdId) => {
-                        setShowCreate(false);
-                        setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
-                        onChanged();
-                        onSelectRequirement(createdId);
-                        setLastSession({ kind: "studio", requirementId: createdId });
-                        setView("home");
-                      }}
-                    />
-                  )}
-                </CatalogContent>
-              </section>
-            ) : null}
-
-            {createdNotice && !showCreate ? (
-              <p
-                data-created-notice
-                role="status"
-                className="mx-auto mb-4 w-full max-w-3xl rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
-              >
-                {createdNotice}
-              </p>
             ) : null}
 
             {turns.length > 0 ? (
@@ -2973,8 +2906,7 @@ interface DocsCategorySidebarProps {
   onSelectCategory: (id: DocsCategoryId) => void;
   onNewConversation: () => void;
   onOpenSearch: () => void;
-  onToggleSupplement: () => void;
-  supplementOpen: boolean;
+  onOpenNewCandidate: () => void;
   open: boolean;
   onClose: () => void;
   selectedRequirementId: string | null;
@@ -2991,8 +2923,7 @@ function DocsCategorySidebar({
   onSelectCategory,
   onNewConversation,
   onOpenSearch,
-  onToggleSupplement,
-  supplementOpen,
+  onOpenNewCandidate,
   open,
   onClose,
   selectedRequirementId,
@@ -3093,11 +3024,12 @@ function DocsCategorySidebar({
           type="button"
           size="sm"
           variant="outline"
-          data-action="supplement"
-          aria-expanded={supplementOpen}
-          onClick={onToggleSupplement}
+          data-action="new-candidate"
+          title={DOCS_COPY.shell.newCandidateHint}
+          onClick={onOpenNewCandidate}
         >
-          {DOCS_COPY.shell.supplementAction}
+          <Plus aria-hidden="true" />
+          {DOCS_COPY.shell.newCandidateAction}
         </Button>
       </div>
     </aside>
@@ -3116,10 +3048,6 @@ interface StudioWorkspaceProps {
   studioMode: StudioMode;
   onSelectStudioMode: (mode: StudioMode) => void;
   artifactRequest: { requirementId: string; kind: "prd" | "ued"; nonce: number } | null;
-  showCreate: boolean;
-  onCloseCreate: () => void;
-  createdNotice: string | null;
-  onCreated: (createdId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
   onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
@@ -3142,10 +3070,6 @@ function StudioWorkspace({
   studioMode,
   onSelectStudioMode,
   artifactRequest,
-  showCreate,
-  onCloseCreate,
-  createdNotice,
-  onCreated,
   onChanged,
   onOpenWorkbench,
   onOpenResearchWorkbench,
@@ -3216,66 +3140,42 @@ function StudioWorkspace({
         </div>
       </header>
 
-      {createdNotice ? (
-        <p
-          role="status"
-          className="rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
-        >
-          {createdNotice}
-        </p>
-      ) : null}
-
-      {!selectedRow && !showCreate ? (
+      {!selectedRow ? (
         emptyState
       ) : (
         <CatalogContent {...catalogState}>
-          {(readyCatalog) => (
-            <>
-              {showCreate ? (
-                <SupplementRequirementForm
-                  wsId={wsId}
-                  project={project}
-                  catalog={readyCatalog}
-                  onCancel={onCloseCreate}
-                  onCreated={onCreated}
-                />
-              ) : null}
-              {selectedRow ? (
-                studioMode === "manual" ? (
-                  <SpecStudio
-                    wsId={wsId}
-                    project={project}
-                    catalog={readyCatalog}
-                    selectedRequirementId={selectedRow.id}
-                    parentRequirementId={parentRequirementId}
-                    onRefreshCatalog={catalogState.onRetry}
-                    onChanged={onChanged}
-                  />
-                ) : (
-                  <RequirementAnalysis
-                    key={selectedRow.id}
-                    wsId={wsId}
-                    project={project}
-                    requirement={selectedRow}
-                    parentRequirementId={parentRequirementId}
-                    artifactRequest={artifactRequest}
-                    catalog={readyCatalog}
-                    prd={prd}
-                    onChanged={onChanged}
-                    onRefreshCatalog={catalogState.onRetry}
-                    onOpenWorkbench={onOpenWorkbench}
-                    onOpenResearchWorkbench={onOpenResearchWorkbench}
-                    onOpenStageDoc={onOpenStageDoc}
-                    onOpenKnowledge={onOpenKnowledge}
-                    onOpenEvidenceTab={onOpenEvidenceTab}
-                    agentPrompt={agentPrompt}
-                  />
-                )
-              ) : (
-                emptyState
-              )}
-            </>
-          )}
+          {(readyCatalog) =>
+            studioMode === "manual" ? (
+              <SpecStudio
+                wsId={wsId}
+                project={project}
+                catalog={readyCatalog}
+                selectedRequirementId={selectedRow.id}
+                parentRequirementId={parentRequirementId}
+                onRefreshCatalog={catalogState.onRetry}
+                onChanged={onChanged}
+              />
+            ) : (
+              <RequirementAnalysis
+                key={selectedRow.id}
+                wsId={wsId}
+                project={project}
+                requirement={selectedRow}
+                parentRequirementId={parentRequirementId}
+                artifactRequest={artifactRequest}
+                catalog={readyCatalog}
+                prd={prd}
+                onChanged={onChanged}
+                onRefreshCatalog={catalogState.onRetry}
+                onOpenWorkbench={onOpenWorkbench}
+                onOpenResearchWorkbench={onOpenResearchWorkbench}
+                onOpenStageDoc={onOpenStageDoc}
+                onOpenKnowledge={onOpenKnowledge}
+                onOpenEvidenceTab={onOpenEvidenceTab}
+                agentPrompt={agentPrompt}
+              />
+            )
+          }
         </CatalogContent>
       )}
     </section>
@@ -3625,240 +3525,6 @@ function ContextPanel({
         </section>
       )}
     </section>
-  );
-}
-
-function SupplementRequirementForm({
-  wsId,
-  project,
-  catalog,
-  onCancel,
-  onCreated,
-}: {
-  wsId: string;
-  project: Project;
-  catalog: DocsCatalog;
-  onCancel: () => void;
-  onCreated: (createdId: string) => void;
-}) {
-  const createIssue = useCreateIssue();
-  const labels = useQuery(labelListOptions(wsId));
-  const properties = useQuery(propertyListOptions(wsId));
-  const workflows = useQuery(issueWorkflowListOptions(wsId));
-  const projectDetail = useQuery(projectDetailOptions(wsId, project.id));
-  const [title, setTitle] = useState("");
-  const [source, setSource] = useState<RequirementSource>("客户");
-  const [priority, setPriority] = useState<IssuePriority>("medium");
-  const [targetVersion, setTargetVersion] = useState("");
-  const [description, setDescription] = useState("");
-  const [traceKnowledge, setTraceKnowledge] = useState<string[]>([]);
-  const [traceMaterials, setTraceMaterials] = useState<string[]>([]);
-  const [feedback, setFeedback] = useState("");
-  const [note, setNote] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const knowledgeOptions = useMemo(() => allKnowledgeEntries(catalog), [catalog]);
-  const materialOptions = catalog.materials;
-
-  const toggle = (list: string[], value: string, update: (next: string[]) => void) => {
-    update(list.includes(value) ? list.filter((entry) => entry !== value) : [...list, value]);
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (creating) return;
-    if (!title.trim()) {
-      setError(DOCS_COPY.candidateTitleRequired);
-      return;
-    }
-    const labelIds = resolveRequirementLabels(labels.data ?? [], source);
-    if (!labelIds.requirement) {
-      setError(DOCS_COPY.candidateLabelMissing);
-      return;
-    }
-    setCreating(true);
-    setError(null);
-    try {
-      const workflow =
-        (workflows.data ?? []).find((entry) => entry.id === projectDetail.data?.workflow_id) ??
-        (workflows.data ?? []).find((entry) => entry.is_default) ??
-        null;
-      const status = candidateInitialStatus(workflow ? workflowMiddleKeys(workflow) : []);
-      const body = withSourceTrace(description, {
-        source,
-        materials: traceMaterials,
-        knowledge: traceKnowledge,
-        feedback,
-        note,
-      });
-      const propertyIds = resolveRequirementProperties(properties.data ?? [], source);
-      const created = await createIssue.mutateAsync({
-        title: title.trim(),
-        description: body,
-        status,
-        priority,
-        project_id: project.id,
-        label_ids: [labelIds.requirement, labelIds.source].filter(
-          (id): id is string => typeof id === "string",
-        ),
-        properties: requirementPropertyValues(propertyIds, targetVersion, {
-          requirementType: "标准",
-          startPhase: "调研",
-        }),
-      });
-      const createdId = created.identifier || created.id;
-      onCreated(createdId);
-    } catch (createError) {
-      setError(`${DOCS_COPY.candidateCreateFailed}${errorText(createError)}`);
-    } finally {
-      setCreating(false);
-    }
-  };
-
-  return (
-    <form
-      aria-label={DOCS_COPY.supplementRequirement}
-      onSubmit={submit}
-      className="grid gap-3 rounded-xl border bg-card p-4 sm:grid-cols-2"
-    >
-      <Field id="docs-candidate-title" label={DOCS_COPY.candidateTitleLabel}>
-        <input
-          id="docs-candidate-title"
-          value={title}
-          onChange={(event) => setTitle(event.target.value)}
-          className={inputClass}
-        />
-      </Field>
-      <Field id="docs-candidate-source" label={DOCS_COPY.candidateSourceLabel}>
-        <select
-          id="docs-candidate-source"
-          value={source}
-          onChange={(event) => setSource(event.target.value as RequirementSource)}
-          className={inputClass}
-        >
-          {REQUIREMENT_SOURCES.map((value) => (
-            <option key={value} value={value}>
-              {value}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field id="docs-candidate-priority" label={DOCS_COPY.candidatePriorityLabel}>
-        <select
-          id="docs-candidate-priority"
-          value={priority}
-          onChange={(event) => setPriority(event.target.value as IssuePriority)}
-          className={inputClass}
-        >
-          {PRIORITY_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>
-              {option.label}
-            </option>
-          ))}
-        </select>
-      </Field>
-      <Field id="docs-candidate-version" label={DOCS_COPY.candidateTargetVersionLabel}>
-        <input
-          id="docs-candidate-version"
-          value={targetVersion}
-          onChange={(event) => setTargetVersion(event.target.value)}
-          className={inputClass}
-        />
-      </Field>
-      <div className="sm:col-span-2">
-        <Field id="docs-candidate-description" label={DOCS_COPY.candidateDescriptionLabel}>
-          <Textarea
-            id="docs-candidate-description"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            rows={3}
-            className="text-caption"
-          />
-        </Field>
-      </div>
-
-      <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
-        <legend className="px-1 text-label font-medium">{DOCS_COPY.candidateTraceKnowledgeLabel}</legend>
-        {knowledgeOptions.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DOCS_COPY.knowledgeEmpty}</p>
-        ) : (
-          <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
-            {knowledgeOptions.map((entry) => (
-              <label key={entry.id} className="flex min-w-0 items-center gap-2 text-label">
-                <input
-                  type="checkbox"
-                  checked={traceKnowledge.includes(entry.id)}
-                  onChange={() => toggle(traceKnowledge, entry.id, setTraceKnowledge)}
-                />
-                <span className="min-w-0 break-words">
-                  <span className="mr-1 font-mono text-caption text-muted-foreground">{entry.id}</span>
-                  {entry.title}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-      </fieldset>
-
-      <fieldset className="grid gap-1.5 rounded-lg border p-3 sm:col-span-2">
-        <legend className="px-1 text-label font-medium">{DOCS_COPY.candidateTraceMaterialLabel}</legend>
-        {materialOptions.length === 0 ? (
-          <p className="text-caption text-muted-foreground">{DOCS_COPY.stageDocsEmpty}</p>
-        ) : (
-          <div className="grid max-h-36 gap-1 overflow-y-auto sm:grid-cols-2">
-            {materialOptions.map((material) => (
-              <label
-                key={material.materialId || material.docId || material.name}
-                className="flex min-w-0 items-center gap-2 text-label"
-              >
-                <input
-                  type="checkbox"
-                  checked={traceMaterials.includes(material.materialId)}
-                  onChange={() => toggle(traceMaterials, material.materialId, setTraceMaterials)}
-                />
-                <span className="min-w-0 break-words">
-                  <span className="mr-1 font-mono text-caption text-muted-foreground">
-                    {material.materialId}
-                  </span>
-                  {material.name}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-      </fieldset>
-
-      <Field id="docs-candidate-feedback" label={DOCS_COPY.candidateFeedbackLabel}>
-        <input
-          id="docs-candidate-feedback"
-          value={feedback}
-          onChange={(event) => setFeedback(event.target.value)}
-          className={inputClass}
-        />
-      </Field>
-      <Field id="docs-candidate-note" label={DOCS_COPY.candidateNoteLabel}>
-        <input
-          id="docs-candidate-note"
-          value={note}
-          onChange={(event) => setNote(event.target.value)}
-          className={inputClass}
-        />
-      </Field>
-
-      <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-        <Button type="submit" size="sm" disabled={creating}>
-          {creating ? (
-            <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-          ) : null}
-          {creating ? DOCS_COPY.candidateSubmitting : DOCS_COPY.candidateSubmit}
-        </Button>
-        <Button type="button" size="sm" variant="outline" disabled={creating} onClick={onCancel}>
-          {DOCS_COPY.cancel}
-        </Button>
-        {error ? <ErrorLine>{error}</ErrorLine> : null}
-      </div>
-    </form>
   );
 }
 

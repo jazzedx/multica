@@ -42,7 +42,11 @@ interface DocsProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
-  onOpenResearchWorkbench: (target: { entryId?: string | null; categoryKey?: string | null }) => void;
+  onOpenResearchWorkbench: (target: {
+    entryId?: string | null;
+    categoryKey?: string | null;
+    zone?: string | null;
+  }) => void;
 }
 
 interface ResearchProps {
@@ -233,6 +237,12 @@ vi.mock("./docs", () => ({
           }
         >
           去调研处理知识
+        </button>
+        <button
+          type="button"
+          onClick={() => props.onOpenResearchWorkbench({ zone: "output" })}
+        >
+          去调研新建候选需求
         </button>
       </div>
     );
@@ -745,6 +755,16 @@ describe("CockpitPage workbench shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "去调研处理知识" }));
     expect(mocks.push).toHaveBeenCalledWith(
       "/acme/cockpit/research?project=p1&req=REQ-0241&entry=BR-005&category=business_rule",
+    );
+  });
+
+  it("opens the research workbench output zone for new candidates from the docs workbench", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    fireEvent.click(screen.getByRole("button", { name: "去调研新建候选需求" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&zone=output",
     );
   });
 });

@@ -177,6 +177,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         req: reqParam,
         entry: target.entryId ?? null,
         category: target.categoryKey ?? null,
+        zone: target.zone ?? null,
       }),
     );
   };

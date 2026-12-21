@@ -77,6 +77,13 @@ describe("workbench URLs and legacy redirects", () => {
     ).toBe(
       "/acme/cockpit/research?project=p1&req=REQ-1&entry=BR-005&category=business_rule",
     );
+    expect(
+      workbenchUrl("acme", "research", {
+        project: "p1",
+        req: "REQ-1",
+        zone: "output",
+      }),
+    ).toBe("/acme/cockpit/research?project=p1&req=REQ-1&zone=output");
     expect(workbenchUrl("acme", "research", { project: "p1", entry: " ", category: null })).toBe(
       "/acme/cockpit/research?project=p1",
     );
