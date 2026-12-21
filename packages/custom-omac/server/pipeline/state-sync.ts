@@ -158,13 +158,21 @@ export class RemoteStateSync {
     );
     if (merge.exitCode !== 0) {
       await this.git(["merge", "--abort"]);
+      const stamp = new Date().toISOString().replace(/[^0-9A-Za-z]/g, "");
+      const backupRef = `refs/flowpilot-backup/${this.branch.replace(/\//g, "-")}/${local.slice(0, 12)}-${stamp}`;
+      const backup = await this.git(["update-ref", backupRef, local]);
       await this.gitOk(["update-ref", this.localRef(), remote, local]);
       await this.git(["reset", "--hard", remote]);
+      const backupNote =
+        backup.exitCode === 0
+          ? `local commit ${local} preserved at ${backupRef}`
+          : `local commit ${local} could not be saved to a backup ref`;
+      const mergeError = (merge.stderr || merge.stdout).trim().slice(0, 400);
       return {
         status: "conflict",
         local: remote,
         remote,
-        detail: (merge.stderr || merge.stdout).trim().slice(0, 500),
+        detail: `${backupNote}; ${mergeError}`,
       };
     }
     const merged = (await this.revParse(this.localRef())) ?? remote;

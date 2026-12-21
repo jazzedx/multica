@@ -11,7 +11,7 @@
    - 远端领先 → 本地快进；
    - 本地领先 → 保留本地，本轮结束后推送；
    - 双方分叉 → 以临时工作树做合并提交（保留双方提交）；
-   - 合并冲突 → **中止本轮**，本地重置为远端版本（保留远端），记录 `state_sync/conflict` 与 `tick/aborted_conflict`，不做任何写入。
+   - 合并冲突 → **中止本轮**，本地重置为远端版本（保留远端），冲突前把本地未推送提交保存到 `refs/flowpilot-backup/pipeline-state/<sha>-<time>` 并在 `state_sync/conflict` 的 `detail` 记录本地 SHA 与备份 ref；随后记录 `tick/aborted_conflict`，不做任何写入。
 3. **发现新任务**：`multica issue list --project 547ea1d9-...`，只接受 `project_id` 严格等于该项目的 Issue；跳过子 Issue（`parent_issue_id` 非空）、非 `todo` 状态、以及已有 run 的根 Issue。
 4. **启动 run**：对尚无 run 的根 Issue 调用 `startRun`：
    - run-id 规则：`run-<identifier 小写、非字母数字转连字符>`，例如 `MULT-220 → run-mult-220`；无 identifier 时为 `run-issue-<issue-uuid>`。同一 Issue 重复发现得到同一 run-id，`startRun` 幂等不会重复创建；
@@ -19,19 +19,21 @@
    - 运行态配置在内存中覆盖为 `project=线性研发流水线`、`workflow=线性研发流水线`、`workspace_id`，不回写 `config.yaml`。
 5. **逐 run 推进**（仅处理根 Issue 属于本项目、且未处于 `delivered`/`cancelled`/`escalated` 的 run；`run-m214-154`、`run-m1-196` 等其它项目的 run 不进入此循环）：
    - `syncState` 对齐 Issue 事实；
-   - 根 Issue 为 `flow_review`：不 gate、不 advance、不改状态，只幂等补建人工门禁 member wakeup（先 `issue wakeup list` 查同 member/同事件的有效 wakeup，缺失才 `issue wakeup create`，并在 state 记录 `wakeups["<issue>:flow_review"]`）；
+   - 根 Issue 为 `flow_review`：不 gate、不 advance、不改状态，只幂等补建人工门禁 member wakeup（先 `issue wakeup list` 查同 member/同事件的有效 wakeup，缺失才 `issue wakeup create`，并显式传 `--agent-id` 指向下一工位 Agent（`flow_review → FlowMerger`）；state 记录 `wakeups["<issue>:flow_review"]`）；
    - 根 Issue 为 `blocked`/`done`/`cancelled`：跳过；
-   - **gate**：节点证据链同时具备最新 `implementation` 与 `review`，且最近一条 `gate` 的 `evidence_hashes` 与当前两条证据 hash 不一致时才执行 `gateNode`（证据未齐不 gate，避免半成品证据触发返工）；证据只追加、哈希链由引擎校验；
-   - **advance**：调用 `advanceState`（内部再次 sync，无变化不写）；通过门禁后由引擎改状态/写评论/创建 wakeup/派发；退出码 `20` 记录 `advance/escalated` 后该 run 在索引中变为 `escalated`，后续 tick 跳过，不重复评论；
+   - **状态链进入**：`todo` 工位无 handler，驱动调用 `issue status <id> flow_design` 进入首个工位，由平台工作流按 step handler 自动指派 `FlowDesigner` 并带工位说明启动；若当前 agent 工位尚未指派给对应 handler，驱动按当前 `status` 对应工位补派并写工位说明评论（`station:<issue>:<status>` 幂等键）；严禁用 `config.agents.default` 跨工位派发；
+   - **独立评审**：工位要求 `review` 时，驱动按当前证据链判断最新 `implementation` 是否已被最近 gate 覆盖；新实现出现且其后没有独立 review（`reviewer != implementation.author` 且 `reviewer != review.author`）时，幂等派发独立评审 Agent（默认 `ReviewerQA`，`FLOWPILOT_REVIEWER_AGENT_ID` / `--reviewer-agent` 可覆盖），评论给出下一条证据序号、`prev_hash`、字段格式与只读约束；等 review 证据落盘后才进入 gate；
+   - **gate**：按当前 `status` 对应工位的 `evidence_required` 决定必需证据（`flow_design` 只要求 `implementation`，`station_7`/`stage_4` 要求 `implementation` + 独立 `review`，非 `review` 工位关闭 `independent_review` 规则）；必需证据齐全且最近一条 `gate` 的 `evidence_hashes` 与当前证据 hash 不一致时才执行 `gateNode`（证据未齐不 gate，避免半成品证据触发返工）；证据只追加、哈希链由引擎校验；
+   - **advance**：调用 `advanceState`（内部再次 sync，无变化不写，`stationChain: true` 保证中间工位 gate 通过时节点不提前标记 `passed`、run 不会提前 `delivered`）；通过门禁后由引擎改状态（平台工作流自动交接给下一工位 handler）/ 写评论 / 创建带 `agentId` 的 wakeup；退出码 `20` 记录 `advance/escalated` 后该 run 在索引中变为 `escalated`，后续 tick 跳过，不重复评论；
    - advance 后若根 Issue 进入 `flow_review`，再次幂等校验 wakeup；
    - 已由 Multica 工作流指派给阶段 Agent 的节点按引擎既有逻辑只记录 dispatch，不重复改派/评论；评论与派发均带 `pipeline:<run>:<node>:...` idempotency key。
 6. **推送状态**：`git push console refs/heads/pipeline/state:refs/heads/pipeline/state`，**绝不 `--force`**；推送被拒（远端在 tick 期间前进）记录 `state_sync/rejected`，下一轮先 fetch 合并再推。推送成功后把远端状态仓库属主修正为 `1001:1001`（与控制台容器运行用户一致，避免 root 新建对象/引用导致网页端签认无法写回）。
 
 ## 容错与日志
 
-- `multica` CLI 单次调用超时 30s（超时退出码 124）；单 run 异常按指数退避 30s → 60s → … → 15min（状态存 `/data/ps_harness/flowpilot-driver/driver-state.json`），退避期间跳过该 run，成功一轮后清零；发现/同步失败记录日志并返回非零退出码，不写状态。
+- `multica` CLI 单次调用超时 30s（超时退出码 124）；单 run 异常按指数退避 30s → 60s → … → 15min（状态存 `/data/ps_harness/flowpilot-driver/driver-state.json`），退避期间跳过该 run，成功一轮后清零；发现/同步失败记录日志并返回非零退出码，不写状态。单 run 异常、push rejected、chown 失败等会令该轮 `tick` 汇总日志 `result=error, exit_code=1` 且进程退出码为 1，systemd oneshot 可见失败信号（退出码 20 的升级仍返回 0，由日志与状态交给人工）。
 - 结构化日志 JSONL（同时输出到 stdout，由 journald 收集）写入 `/data/ps_harness/flowpilot-driver/driver.log`，字段固定包含：`time`、`run`、`action`、`result`、`exit_code`，以及 `detail`/`issue`/`node`/`seq`/`next_attempt_at` 等上下文。无变化的 tick 只记录一行 `tick/ok` 摘要，不逐 run 刷屏。
-- 常见 action：`tick`、`state_sync`、`discover`、`start`、`gate`、`advance`、`manual_gate`、`error`。
+- 常见 action：`tick`、`state_sync`、`discover`、`start`、`dispatch`、`review_dispatch`、`gate`、`advance`、`manual_gate`、`error`。
 
 ## 部署（dev-server `124.71.189.234`）
 
@@ -41,6 +43,8 @@
 # 1) 同步本次改动的代码文件到部署目录（示例，按实际改动文件列表）
 rsync -avR \
   packages/custom-omac/server/pipeline/driver.ts \
+  packages/custom-omac/server/pipeline/engine.ts \
+  packages/custom-omac/server/pipeline/workflow.ts \
   packages/custom-omac/server/pipeline/state-sync.ts \
   packages/custom-omac/server/pipeline/lock.ts \
   packages/custom-omac/server/pipeline/runner.ts \
@@ -98,6 +102,7 @@ git --git-dir=/data/ps_harness/ps-harness-platform/.pipeline-state log --oneline
 
 - 不修改 Mika 的 Instructions、4 个 Flow Agent 配置、`.pipeline-state/.pipeline/config.yaml` 与 `.env`。
 - 只处理项目「线性研发流水线」`547ea1d9-d4e3-4041-aa40-bd6db8275770` 的根 Issue；其它项目（含「流水线定制」）的 Issue 与既有 run（`run-m214-154`、`run-m1-196`）不读入推进循环、不重写其 state 与证据。
+- 阶段推进由平台工作流按状态 handler 交接；驱动只按当前工位 `evidence_required` 判定门禁，并在缺少独立 review 时触发独立评审 Agent（`ReviewerQA`），不伪造证据、不绕过门禁、不代签。
 - 人工门禁 `flow_review` 只等待 XHB（member `30dc0192-201a-4ca2-8435-622c1fd8ae24`）签认，不代签、不自动越过；证据只追加，不伪造、不绕过门禁。
 
 ## 验证

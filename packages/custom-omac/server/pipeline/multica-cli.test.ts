@@ -136,6 +136,26 @@ describe("MulticaCli", () => {
     expect(timeouts).toEqual([1234]);
   });
 
+  it("reads the wrapped wakeup list shape returned by newer CLI versions", async () => {
+    const { runner } = mockRunner(() =>
+      ok({
+        wakeups: [
+          {
+            id: "wakeup-2",
+            event_types: ["comment.created"],
+            filter_actor_type: "member",
+            filter_actor_id: "member-1",
+            enabled: true,
+          },
+        ],
+      }),
+    );
+    const cli = new MulticaCli({ runner });
+    const wakeups = await cli.issueWakeupList("issue-1");
+    expect(wakeups).toHaveLength(1);
+    expect(wakeups[0]).toMatchObject({ id: "wakeup-2", filter_actor_type: "member" });
+  });
+
   it("adds comments through stdin with parent and idempotency key", async () => {
     const { runner, invocations } = mockRunner(() => ok({ id: "comment-1" }));
     const cli = new MulticaCli({ runner });
@@ -168,6 +188,7 @@ describe("MulticaCli", () => {
       event: ["comment.created"],
       filterActorType: "member",
       filterActorId: "member-1",
+      agentId: "agent-wake",
       instruction: "sign off",
       parent: "comment-9",
       expiresIn: "72h",
@@ -202,6 +223,8 @@ describe("MulticaCli", () => {
       "member",
       "--filter-actor-id",
       "member-1",
+      "--agent-id",
+      "agent-wake",
       "--parent",
       "comment-9",
       "--instruction",
