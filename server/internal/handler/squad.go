@@ -1306,7 +1306,7 @@ func (h *Handler) RecordSquadLeaderEvaluation(w http.ResponseWriter, r *http.Req
 	// Cost of the conservative choice: a leader rotated away MID-run is refused
 	// here. That no longer means silence — the injected rules now tell a leader
 	// whose recording call failed to leave a short comment instead.
-	if actorID != uuidToString(squad.LeaderID) {
+	if !h.currentSquadLeaderTask(r.Context(), task, squad) {
 		writeError(w, http.StatusForbidden, "only the squad leader agent can record evaluations")
 		return
 	}
@@ -1405,7 +1405,7 @@ func commentMentionsAnyone(content string) bool {
 // paths go through computeCommentAgentTriggers so preview and create share the
 // same trigger set.
 // It reports whether a leader task was enqueued and, if not, why.
-func (h *Handler) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, authorType, authorID, handoffNote string, workflowHandoff bool) (DispatchStatus, DispatchReasonCode) {
+func (h *Handler) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, authorType, authorID, handoffNote string, trigger service.IssueRunTrigger) (DispatchStatus, DispatchReasonCode) {
 	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
 		ID:          issue.AssigneeID,
 		WorkspaceID: issue.WorkspaceID,
@@ -1430,11 +1430,23 @@ func (h *Handler) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, au
 	} else {
 		leaderOriginator = uuidToString(h.TaskService.OriginatorForIssueTask(ctx, issue, pgtype.UUID{}))
 	}
-	if !h.canEnqueueSquadLeader(ctx, squad.LeaderID, authorType, authorID, leaderOriginator, uuidToString(issue.WorkspaceID)) {
+	leaderID := squad.LeaderID
+	if trigger.WorkflowHandoff && trigger.AgentID != leaderID {
+		source, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: issue.WorkspaceID})
+		if err != nil || squad.ArchivedAt.Valid {
+			return DispatchBlocked, ReasonTargetUnavailable
+		}
+		worker, err := h.sharedLeaderExecutor(ctx, source, workflowRequester(issue), leaderOriginator)
+		if err != nil || worker.ID != trigger.AgentID {
+			return DispatchBlocked, ReasonInvocationNotAllowed
+		}
+		leaderID = worker.ID
+	}
+	if !h.canEnqueueSquadLeader(ctx, leaderID, authorType, authorID, leaderOriginator, uuidToString(issue.WorkspaceID)) {
 		return DispatchBlocked, ReasonInvocationNotAllowed
 	}
 
-	if !workflowHandoff {
+	if !trigger.WorkflowHandoff {
 		hasPending, err := h.Queries.HasPendingTaskForIssueAndAgent(ctx, db.HasPendingTaskForIssueAndAgentParams{
 			IssueID: issue.ID,
 			AgentID: squad.LeaderID,
@@ -1458,13 +1470,13 @@ func (h *Handler) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, au
 	// The member who performed the assign/promote is the accountable human for the
 	// leader run (MUL-4302 §4) — the same principal the gate above judged. An agent
 	// author is not a human, so only a member actor is threaded.
-	if workflowHandoff {
-		_, err = h.TaskService.EnqueueTaskForWorkflowSquadLeader(ctx, issue, squad.LeaderID, squad.ID, handoffNote, memberActorUserID(authorType, authorID))
+	if trigger.WorkflowHandoff {
+		_, err = h.TaskService.EnqueueTaskForWorkflowSquadLeader(ctx, issue, leaderID, squad.ID, handoffNote, memberActorUserID(authorType, authorID))
 	} else {
 		_, err = h.TaskService.EnqueueTaskForSquadLeaderWithHandoff(ctx, issue, squad.LeaderID, squad.ID, handoffNote, memberActorUserID(authorType, authorID))
 	}
 	if err != nil {
-		return issueEnqueueFailure(issue, squad.LeaderID, err)
+		return issueEnqueueFailure(issue, leaderID, err)
 	}
 	return DispatchQueued, ReasonQueued
 }

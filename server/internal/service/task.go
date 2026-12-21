@@ -1723,6 +1723,17 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		}
 	}
 	var definitionID pgtype.UUID
+	// A workflow may target the configured leader or its personal executor.
+	// Reject a changed binding instead of silently dropping its claim guard.
+	if workflowHandoff && isLeader {
+		squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: issue.WorkspaceID})
+		if err != nil || squad.ArchivedAt.Valid || (squad.LeaderID != agent.ID && squad.LeaderID != agent.DefinitionSourceID) {
+			return db.AgentTaskQueue{}, errors.New("workflow squad leader changed")
+		}
+		if squad.LeaderID == agent.DefinitionSourceID {
+			definitionID = squad.LeaderID
+		}
+	}
 	if !isLeader && squadID.Valid {
 		definitionID = agent.DefinitionSourceID
 		if !definitionID.Valid {

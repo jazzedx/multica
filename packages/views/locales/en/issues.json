@@ -2302,6 +2302,9 @@
     },
     "confirm": {
       "title": "Move {{issue}} to “{{status}}”?",
+      "squad_forbidden": "You don’t have permission to start this squad. Ask the issue requester to confirm or the squad owner to check leader access.",
+      "squad_setup": "Open the shared squad leader in Agents. Keep one active personal copy and bind it to your computer.",
+      "squad_offline": "Reconnect the computer bound to your copy of the squad leader, then try again.",
       "reassign_run": "The assignee changes from {{from}} to {{to}}, who starts working right away.",
       "reassign": "The assignee changes from {{from}} to {{to}}.",
       "same_handler_run": "{{to}} stays the assignee and starts on this step.",

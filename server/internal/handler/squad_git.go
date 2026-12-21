@@ -45,19 +45,11 @@ func (h *Handler) squadGitPrincipal(ctx context.Context, task db.AgentTaskQueue,
 			return poissonRun{}, false
 		}
 		if task.IsLeaderTask {
-			if task.SquadID != squad || task.AgentID != leader {
+			if !h.currentSquadLeaderTask(ctx, task, db.Squad{ID: squad, WorkspaceID: ws, LeaderID: leader}) {
 				return poissonRun{}, false
 			}
 		} else if service.SquadDefinitionSource(task).Valid {
-			agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: task.AgentID, WorkspaceID: ws})
-			if err != nil {
-				return poissonRun{}, false
-			}
-			runtime, err := h.Queries.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: task.RuntimeID, WorkspaceID: ws})
-			if err != nil {
-				return poissonRun{}, false
-			}
-			if _, ok := h.squadDefinitionClaimAllowed(ctx, task, agent, runtime.OwnerID); !ok {
+			if !h.currentSquadDefinition(ctx, task, ws) {
 				return poissonRun{}, false
 			}
 		} else if task.AgentID == leader ||

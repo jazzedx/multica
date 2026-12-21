@@ -3,6 +3,8 @@
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@multica/core/api/errors";
+import { issueWorkflowKeys } from "@multica/core/issue-workflows";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses";
 import type { WorkflowHandoffPreview } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
@@ -41,8 +43,11 @@ const handoff: WorkflowHandoffPreview = {
   brief: "This project's workflow — Delivery\nReview the PR.",
 };
 
-function renderDialog(onConfirm = vi.fn(), onCancel = vi.fn()) {
+function renderDialog(cached?: WorkflowHandoffPreview) {
+  const onConfirm = vi.fn();
+  const onCancel = vi.fn();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (cached) qc.setQueryData(issueWorkflowKeys.handoffPreview("ws-1", "issue-1", "code_review"), cached);
   renderWithI18n(
     <QueryClientProvider client={qc}>
       <WorkflowHandoffConfirmDialog
@@ -100,6 +105,26 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     expect(screen.getByText(/Cancel Forge’s queued run/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
     expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: true });
+  });
+
+  it.each([
+    ["workflow_squad_forbidden", 403, "permission to start this squad"],
+    ["workflow_squad_setup", 409, "one active personal copy"],
+    ["workflow_squad_offline", 409, "Reconnect the computer"],
+  ] as const)("blocks confirmation and explains %s", async (code, status, hint) => {
+    previewWorkflowHandoff.mockRejectedValue(new ApiError("Rejected", status, "", { code }));
+    const { onConfirm } = renderDialog();
+    expect((await screen.findByRole("alert")).textContent).toContain(hint);
+    fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
+    expect(onConfirm).not.toHaveBeenCalled();
+    expect(screen.queryByText(/who starts working right away/)).toBeNull();
+  });
+
+  it("does not auto-submit a cached no-handoff answer while rechecking access", async () => {
+    previewWorkflowHandoff.mockRejectedValue(new ApiError("Rejected", 403, "", { code: "workflow_squad_forbidden" }));
+    const { onConfirm } = renderDialog({ ...handoff, handoff: false, handler_type: null, handler_id: null });
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(onConfirm).not.toHaveBeenCalled();
   });
 
   it("applies without asking when the server finds no handoff", async () => {

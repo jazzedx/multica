@@ -60,7 +60,7 @@ func (s *TaskService) enqueueInitiator(ctx context.Context, issue db.Issue, acto
 // SquadDefinitionSource identifies a shared roster slot independently of
 // ordinary worker tasks that also carry a squad ID.
 func SquadDefinitionSource(task db.AgentTaskQueue) pgtype.UUID {
-	if task.IsLeaderTask || !task.SquadID.Valid {
+	if !task.SquadID.Valid {
 		return pgtype.UUID{}
 	}
 	var meta struct {

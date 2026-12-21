@@ -85,6 +85,8 @@ O quadro do projeto passa a seguir as colunas do fluxo de trabalho. O seletor de
 
 Altere o status de uma tarefa ou arraste o cartão dela para outra coluna. Se essa etapa tiver repasse, confira quem vai recebê-la e, no caso de um agente, as instruções que ele receberá.
 
+Se o líder compartilha sua definição, a tarefa continua atribuída ao squad. Quem solicitou a tarefa pode confirmar o repasse, e um agente que esteja trabalhando nessa tarefa em seu nome também pode iniciá-lo. O líder usa a cópia pessoal no computador de quem fez a solicitação. Se o repasse for bloqueado, verifique o acesso ao líder, mantenha uma única cópia ativa e conecte o computador vinculado.
+
 <WorkflowDemo />
 
 Quando você cria uma tarefa em um projeto sem escolher um responsável e o status dela tem um repasse, a tarefa vai direto para o responsável daquela etapa. Se for um agente, ele começa automaticamente quando o status permite e não há [bloqueios](/issues#relations) pendentes. A caixa de criação mostra para quem ela será repassada. Para criar sem iniciar nada ainda, escolha um status sem repasse (ou um status estacionado configurado em **Configurações → Fluxos de trabalho → Biblioteca de status**), ou passe `--no-start` na CLI.

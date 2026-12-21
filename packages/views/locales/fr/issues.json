@@ -2302,6 +2302,9 @@
     },
     "confirm": {
       "title": "Déplacer {{issue}} vers « {{status}} » ?",
+      "squad_forbidden": "Vous ne pouvez pas lancer ce squad. Demandez au demandeur de confirmer ou au responsable du squad de vérifier l’accès au chef.",
+      "squad_setup": "Dans Agents, ouvrez le chef de squad partagé. Gardez une seule copie personnelle active et associez-la à votre ordinateur.",
+      "squad_offline": "Reconnectez l’ordinateur associé à votre copie du chef de squad, puis réessayez.",
       "reassign_run": "L’assigné passe de {{from}} à {{to}}, qui commence aussitôt.",
       "reassign": "L’assigné passe de {{from}} à {{to}}.",
       "same_handler_run": "{{to}} reste assigné et commence cette étape.",

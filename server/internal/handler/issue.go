@@ -4741,7 +4741,7 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 	// An agent's run may only move the issue from the step it works on.
 	callerType, _ := h.resolveActor(r, userID, workspaceID)
 	callerRun := h.agentRunOnIssue(r, callerType, prevIssue)
-	handoff, err := h.applyIssueWorkflow(r.Context(), prevIssue, &params, req.Status != nil, touchedType || touchedID, req.EnterWorkflowStep, callerRun)
+	handoff, err := h.applyIssueWorkflow(r, prevIssue, &params, req.Status != nil, touchedType || touchedID, req.EnterWorkflowStep, callerRun)
 	if err != nil {
 		if writeIssueWorkflowError(w, err) {
 			return
@@ -4754,14 +4754,15 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 		// A project move remapped the status; guard the key actually written.
 		statusKeyForGuard = params.Status.String
 	}
+	checkType, checkID := handoff.executionTarget(params)
 	if touchedType || touchedID || handoff != nil {
-		if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, params.AssigneeType, params.AssigneeID); status != 0 {
+		if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, checkType, checkID); status != 0 {
 			writeError(w, status, msg)
 			return
 		}
 	}
 	if _, projectTouched := rawFields["project_id"]; touchedType || touchedID || handoff != nil || projectTouched {
-		if !h.requireAssigneeCanAccessProject(w, r, prevIssue.WorkspaceID, params.AssigneeType, params.AssigneeID, params.ProjectID) {
+		if !h.requireAssigneeCanAccessProject(w, r, prevIssue.WorkspaceID, checkType, checkID, params.ProjectID) {
 			return
 		}
 	}
@@ -4802,7 +4803,7 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 
 	// The agent this write hands the issue to gets the change as its own run,
 	// not also through its event wakeups.
-	writeCtx := withWakeupHandedTo(r.Context(), h.handedToAgent(r.Context(), prevIssue, params, handoff != nil))
+	writeCtx := withWakeupHandedTo(r.Context(), h.handedToAgent(r.Context(), prevIssue, params, handoff))
 	var issue db.Issue
 	attachmentsChanged := false
 	if req.Description != nil || req.TitleBase != nil || req.DescriptionBase != nil || len(attachmentIDs) > 0 || issueBlockerGraphTouched(rawFields) {
@@ -4901,11 +4902,12 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 	}
 	trigger, willRun := h.IssueService.WillEnqueueRun(r.Context(),
 		service.IssueTriggerInput{
-			Issue:              issue,
-			PrevStatus:         prevIssue.Status,
-			AssigneeChanged:    assigneeChanged || handoff != nil,
-			StatusChanged:      statusChanged,
-			EnteredHandoffStep: handoff != nil,
+			Issue:                 issue,
+			PrevStatus:            prevIssue.Status,
+			AssigneeChanged:       assigneeChanged || handoff != nil,
+			StatusChanged:         statusChanged,
+			EnteredHandoffStep:    handoff != nil,
+			WorkflowSquadExecutor: handoff.leaderCopy(),
 		},
 		h.issueTriggerWriteProbe(r, actorType, actorID, workspaceID, issue),
 	)
@@ -5761,7 +5763,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			// entering a handoff step reassigns this issue to the step's handler.
 			callerType, _ := h.resolveActor(r, userID, workspaceID)
 			callerRun = h.agentRunOnIssue(r, callerType, prevIssue)
-			handoff, err = h.applyIssueWorkflow(r.Context(), prevIssue, &params, req.Updates.Status != nil, batchTouchedType || batchTouchedID, false, callerRun)
+			handoff, err = h.applyIssueWorkflow(r, prevIssue, &params, req.Updates.Status != nil, batchTouchedType || batchTouchedID, false, callerRun)
 			if err != nil {
 				skip(issueID, identifier, "workflow_rejected", err.Error())
 				continue
@@ -5770,7 +5772,8 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 				issueStatusGuard = params.Status.String
 			}
 			if batchTouchedType || batchTouchedID || handoff != nil {
-				if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, params.AssigneeType, params.AssigneeID); status != 0 {
+				checkType, checkID := handoff.executionTarget(params)
+				if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, checkType, checkID); status != 0 {
 					skip(issueID, identifier, "assignee_not_allowed", msg)
 					continue
 				}
@@ -5784,7 +5787,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 
 		writeCtx := r.Context()
 		if hasFieldUpdate {
-			writeCtx = withWakeupHandedTo(writeCtx, h.handedToAgent(r.Context(), prevIssue, params, handoff != nil))
+			writeCtx = withWakeupHandedTo(writeCtx, h.handedToAgent(r.Context(), prevIssue, params, handoff))
 		}
 		var issue db.Issue
 		labelsChanged, propertiesChanged := false, false
@@ -5877,11 +5880,12 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			}
 			trigger, willRun := h.IssueService.WillEnqueueRun(r.Context(),
 				service.IssueTriggerInput{
-					Issue:              issue,
-					PrevStatus:         prevIssue.Status,
-					AssigneeChanged:    assigneeChanged || handoff != nil,
-					StatusChanged:      statusChanged,
-					EnteredHandoffStep: handoff != nil,
+					Issue:                 issue,
+					PrevStatus:            prevIssue.Status,
+					AssigneeChanged:       assigneeChanged || handoff != nil,
+					StatusChanged:         statusChanged,
+					EnteredHandoffStep:    handoff != nil,
+					WorkflowSquadExecutor: handoff.leaderCopy(),
 				},
 				h.issueTriggerWriteProbe(r, actorType, actorID, workspaceID, issue),
 			)
