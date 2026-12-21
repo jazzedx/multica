@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import {
+  Building2,
   FileText,
   GitBranch,
   Inbox,
@@ -97,6 +98,14 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("overview")}
             icon={<LayoutDashboard className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navOverview}
+          />
+        </div>
+        <div className="min-w-[140px] min-[1180px]:min-w-0">
+          <NavButton
+            active={view === "workspace"}
+            onClick={() => onNavigate("workspace")}
+            icon={<Building2 className="size-[15px]" aria-hidden="true" />}
+            label={CONSOLE_COPY.navWorkspace}
           />
         </div>
         <div className="min-w-[140px] min-[1180px]:min-w-0">

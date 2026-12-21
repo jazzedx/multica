@@ -1,5 +1,35 @@
 export { PipelineConsolePage, type PipelineConsolePageProps } from "./console-page";
 export { CONSOLE_COPY } from "./copy";
+export { WorkspaceView, type WorkspaceViewProps } from "./workspace-view";
+export {
+  normalizeWorkspaceFilters,
+  parseWorkspaceEnvelope,
+  WORKSPACE_BUILTIN_STATUS_LABEL,
+  WORKSPACE_ENDPOINT,
+  WORKSPACE_PAGE_SIZE,
+  WORKSPACE_PAGE_SIZE_MAX,
+  WORKSPACE_QUERY_MAX_LENGTH,
+  WORKSPACE_STATUS_CATEGORY_LABEL,
+  WORKSPACE_STATUS_FILTERS,
+  WORKSPACE_STATUS_TONE,
+  workspaceAssigneeLabel,
+  workspaceProjectLabel,
+  workspaceStatusLabel,
+  workspaceStatusTone,
+  type WorkspaceEnvelope,
+  type WorkspaceEnvelopeAvailable,
+  type WorkspaceEnvelopeUnavailable,
+  type WorkspaceFilterInput,
+  type WorkspaceFilterPatch,
+  type WorkspaceFilters,
+  type WorkspaceInfo,
+  type WorkspaceListPage,
+  type WorkspaceMetrics,
+  type WorkspaceProjectSummary,
+  type WorkspaceStatusCategory,
+  type WorkspaceStatusFilter,
+  type WorkspaceWorkItem,
+} from "./workspace-model";
 export { layoutDag, type DagLayout, type DagLayoutEdge, type DagLayoutNode } from "./dag-layout";
 export {
   buildConsoleHash,
