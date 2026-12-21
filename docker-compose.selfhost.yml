@@ -315,9 +315,12 @@ services:
       GOOGLE_ANALYTICS_ID: ${GOOGLE_ANALYTICS_ID:-}
       PIPELINE_CONSOLE_REPO_PATH: ${PIPELINE_CONSOLE_REPO_PATH:-/pipeline-state}
       PIPELINE_CONSOLE_STATE_BRANCH: ${PIPELINE_CONSOLE_STATE_BRANCH:-pipeline/state}
+      PIPELINE_CONSOLE_PRODUCT_REPO_PATH: ${PIPELINE_CONSOLE_PRODUCT_REPO_PATH:-}
     volumes:
       # Pipeline console state repo (pipeline/state branch), provisioned on the host.
       - ./.pipeline-state:/pipeline-state
+      # Product repo for artifact previews at evidence commits, provisioned on the host.
+      - ./pipeline-product-repo:/pipeline-product-repo:ro
     restart: unless-stopped
 
 volumes:
