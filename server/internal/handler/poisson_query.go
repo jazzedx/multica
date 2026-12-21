@@ -95,6 +95,16 @@ func (h *Handler) relayTaskPrincipal(ctx context.Context, taskID string) (poisso
 // daemon claim. It reuses relayTaskPrincipal and accepts dispatch skew via the
 // live relay binding; see relayPersonalPrincipalMatches.
 func (h *Handler) relayTaskPrincipalForClaim(ctx context.Context, task db.AgentTaskQueue, bound poissonRun) (poissonRun, bool) {
+	// Squad issue tasks use the same live assignment and comment-chain checks
+	// for personal MCP resources as they do for Git. Keep both claim paths on
+	// one authorization decision so an automatic handoff cannot lose the
+	// member's workspace-scoped credentials between tools.
+	if task.SquadID.Valid ||
+		(task.UsageSquadID.Valid && (task.OriginatorSource.String == "delegation" || task.OriginatorSource.String == "comment_source")) {
+		if run, ok := h.squadGitPrincipal(ctx, task, bound); ok {
+			return run, true
+		}
+	}
 	if run, ok := h.relayTaskPrincipal(ctx, bound.Task); ok && relayPersonalPrincipalMatches(task, bound, run) {
 		return run, true
 	}
