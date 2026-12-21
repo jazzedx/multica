@@ -272,6 +272,84 @@
         "hash"
       ],
       "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "const": "merge"
+        },
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "merged_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "strategy": {
+          "type": "string",
+          "enum": [
+            "squash",
+            "merge",
+            "rebase"
+          ]
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{7,40}$"
+        },
+        "source_branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "target_branch": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "pr_url": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "changed_files": {
+          "default": [],
+          "maxItems": 500,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "prev_hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "hash": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        }
+      },
+      "required": [
+        "type",
+        "node_id",
+        "merged_by",
+        "strategy",
+        "commit",
+        "source_branch",
+        "target_branch",
+        "pr_url",
+        "changed_files",
+        "prev_hash",
+        "hash"
+      ],
+      "additionalProperties": false
     }
   ]
 }

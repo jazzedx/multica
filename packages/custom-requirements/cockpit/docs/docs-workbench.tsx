@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { useCreateIssue } from "@multica/core/issues";
+import { issueTimelineOptions, useCreateIssue } from "@multica/core/issues";
 import { issueWorkflowListOptions, workflowMiddleKeys } from "@multica/core/issue-workflows";
 import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties/queries";
@@ -16,8 +16,8 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
-import { ArtifactIndexChip, CategoryIndexView } from "./artifact-index";
+import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
+import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
 import {
   REQUIREMENT_SOURCES,
@@ -89,21 +89,30 @@ import {
   type LastSession,
 } from "./shell-model";
 import { InlineArtifactPreview, InlineArtifactStream } from "./inline-artifact";
+import {
+  DEFAULT_AUTO_ADVANCE_PREFERENCE,
+  autoAdvanceStorageKey,
+  deriveAutoAdvanceState,
+  readAutoAdvancePreference,
+  writeAutoAdvancePreference,
+  type AutoAdvancePreference,
+} from "./auto-advance-model";
+import { summarizeTurnForTimeline } from "./reading-model";
 import type { InlineArtifactRef } from "./inline-artifact-model";
 import {
   buildArtifactIndex,
   buildDocsIndexCounts,
   buildDocsSearchIndex,
   buildMixedListThreads,
-  buildPendingDecisionThreads,
   type ArtifactIndexEntry,
   type DocsSearchResult,
   type MixedListThread,
   type StageDocDetailSnapshot,
 } from "./search-model";
-import { PendingDecisionList } from "./pending-cards";
+import { PendingDecisionBoard } from "./pending-cards";
 import {
   buildPendingDecisions,
+  deriveGateWaitingSince,
   pendingDecisionCounts,
   type PendingDecisionJump,
 } from "./pending-model";
@@ -166,6 +175,14 @@ function categoryIdForStage(category: StageDocCategory | "全部"): DocsCategory
 
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
+}
+
+function isAbortError(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { name?: unknown }).name === "AbortError"
+  );
 }
 
 function errorStatus(error: unknown): number | null {
@@ -399,7 +416,13 @@ export function DocsWorkbench({
   onOpenKnowledge,
 }: DocsWorkbenchProps) {
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
-  const [view, setView] = useState<DocsShellView>(() => (selected ? "studio" : "home"));
+  const [view, setView] = useState<DocsShellView>("home");
+  const [focusReview, setFocusReview] = useState<{
+    returnView: DocsShellView;
+    entryKey: string | null;
+    nonce: number;
+  } | null>(null);
+  const [reviewRequirementId, setReviewRequirementId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<DocsCategoryId | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
@@ -425,6 +448,7 @@ export function DocsWorkbench({
   } | null>(null);
   const allRequirements = projectRequirements ?? requirements;
   const [turns, setTurns] = useState<DocsShellTurn[]>([]);
+  const [onlyArtifacts, setOnlyArtifacts] = useState(false);
   const [composerText, setComposerText] = useState("");
   const [composerError, setComposerError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -434,6 +458,12 @@ export function DocsWorkbench({
   const [handledPendingKeys, setHandledPendingKeys] = useState<ReadonlySet<string>>(
     () => new Set(),
   );
+  const [pendingPrecheckFailures, setPendingPrecheckFailures] = useState<
+    Readonly<Record<string, readonly string[]>>
+  >({});
+  const [knowledgeDocUpdatedAt, setKnowledgeDocUpdatedAt] = useState<
+    Record<string, string | null>
+  >({});
   const [locatedJump, setLocatedJump] = useState<PendingDecisionJump | null>(null);
   const [lastSession, setLastSession] = useState<LastSession | null>(() =>
     selected ? { kind: "studio", requirementId: selected.id } : null,
@@ -450,8 +480,34 @@ export function DocsWorkbench({
   const [docErrors, setDocErrors] = useState<string[]>([]);
   const [docDetailsLoading, setDocDetailsLoading] = useState(false);
   const [docDetailsReload, setDocDetailsReload] = useState(0);
+  const autoAdvanceKey = autoAdvanceStorageKey(wsId, project.id);
+  const [autoAdvancePreference, setAutoAdvancePreference] = useState<AutoAdvancePreference>(
+    () =>
+      typeof window !== "undefined"
+        ? readAutoAdvancePreference(window.localStorage, autoAdvanceKey)
+        : { ...DEFAULT_AUTO_ADVANCE_PREFERENCE },
+  );
+  const [autoAdvanceLocalApprovals, setAutoAdvanceLocalApprovals] = useState<
+    readonly AnalysisGateId[]
+  >([]);
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
+  const requestAbortRef = useRef<AbortController | null>(null);
   const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
+
+  useEffect(() => {
+    setAutoAdvancePreference(
+      typeof window !== "undefined"
+        ? readAutoAdvancePreference(window.localStorage, autoAdvanceKey)
+        : { ...DEFAULT_AUTO_ADVANCE_PREFERENCE },
+    );
+  }, [autoAdvanceKey]);
+
+  const updateAutoAdvancePreference = (next: AutoAdvancePreference) => {
+    setAutoAdvancePreference(next);
+    if (typeof window !== "undefined") {
+      writeAutoAdvancePreference(window.localStorage, autoAdvanceKey, next);
+    }
+  };
 
   const catalog = knowledgeBase.catalog;
   const catalogLoading = knowledgeBase.isLoading || (!catalog && !knowledgeBase.isError);
@@ -535,6 +591,49 @@ export function DocsWorkbench({
         null)
       : null;
   const selectedRowId = selectedRow?.id ?? null;
+  const focusSelectedRow = reviewRequirementId
+    ? (allRequirements.find((row) => row.id === reviewRequirementId) ?? selectedRow ?? null)
+    : selectedRow;
+  const autoAdvanceRequirement = useMemo(() => {
+    if (selectedRow) return selectedRow;
+    for (let index = turns.length - 1; index >= 0; index -= 1) {
+      const wanted = turns[index]?.artifactQuery?.requirementId;
+      if (!wanted) continue;
+      const found = allRequirements.find(
+        (row) => row.id.toUpperCase() === wanted.toUpperCase(),
+      );
+      if (found) return found;
+    }
+    return null;
+  }, [selectedRow, turns, allRequirements]);
+  const autoAdvanceIssueId = autoAdvanceRequirement?.issueId ?? null;
+  const autoAdvanceBaseApprovedGates = useMemo<readonly string[]>(() => {
+    if (!autoAdvanceRequirement) return [];
+    const nextGate = nextGateForStatus(autoAdvanceRequirement.statusKey);
+    if (!nextGate) return [...ANALYSIS_GATE_SEQUENCE];
+    const index = ANALYSIS_GATE_SEQUENCE.indexOf(nextGate);
+    return index > 0 ? [...ANALYSIS_GATE_SEQUENCE.slice(0, index)] : [];
+  }, [autoAdvanceRequirement]);
+  const autoAdvanceApprovedGates = useMemo(
+    () =>
+      Array.from(
+        new Set<string>([...autoAdvanceBaseApprovedGates, ...autoAdvanceLocalApprovals]),
+      ),
+    [autoAdvanceBaseApprovedGates, autoAdvanceLocalApprovals],
+  );
+  const autoAdvanceState = useMemo(
+    () =>
+      deriveAutoAdvanceState({
+        preference: autoAdvancePreference,
+        hasRequirement: Boolean(autoAdvanceRequirement),
+        timelineStatus: "ready",
+        approvedGates: autoAdvanceApprovedGates,
+      }),
+    [autoAdvancePreference, autoAdvanceRequirement, autoAdvanceApprovedGates],
+  );
+  useEffect(() => {
+    setAutoAdvanceLocalApprovals([]);
+  }, [selectedRowId, autoAdvanceIssueId]);
   const splitTrees = useMemo(
     () => buildSplitTrees(allRequirements, catalog),
     [allRequirements, catalog],
@@ -553,7 +652,6 @@ export function DocsWorkbench({
   useEffect(() => {
     const nextId = selected?.id ?? null;
     if (nextId && nextId !== prevSelectedRef.current) {
-      setView("studio");
       setActiveCategory(null);
       setLastSession({ kind: "studio", requirementId: nextId });
       setSidebarOpen(false);
@@ -565,6 +663,127 @@ export function DocsWorkbench({
   const pendingKnowledge = useMemo(() => pendingKnowledgeQueue(catalog), [catalog]);
   const unresolvedOq = useMemo(() => unresolvedQuestionQueue(catalog), [catalog]);
   const summary = useMemo(() => docsCatalogSummary(catalog), [catalog]);
+
+  const knowledgeDocIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          (catalog?.knowledge ?? []).flatMap((category) =>
+            category.documents.map((doc) => doc.id),
+          ),
+        ),
+      ),
+    [catalog],
+  );
+  useEffect(() => {
+    if (view !== "pending") return;
+    if (knowledgeDocIds.length === 0) {
+      setKnowledgeDocUpdatedAt((current) =>
+        Object.keys(current).length === 0 ? current : {},
+      );
+      return;
+    }
+    let cancelled = false;
+    void Promise.all(
+      knowledgeDocIds.map(async (docId) => {
+        try {
+          const detail = (await api.getDoc(docId)) as {
+            updatedAt?: unknown;
+            updated_at?: unknown;
+          };
+          const updatedAt =
+            typeof detail?.updatedAt === "string"
+              ? detail.updatedAt
+              : typeof detail?.updated_at === "string"
+                ? detail.updated_at
+                : null;
+          return [docId, updatedAt] as const;
+        } catch {
+          return [docId, null] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setKnowledgeDocUpdatedAt((current) => {
+        let changed = Object.keys(current).length !== entries.length;
+        for (const [docId, updatedAt] of entries) {
+          if (current[docId] !== updatedAt) changed = true;
+        }
+        if (!changed) return current;
+        return Object.fromEntries(entries);
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [knowledgeDocIds, view]);
+
+  const knowledgeWaitingSince = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    if (!catalog) return map;
+    for (const category of catalog.knowledge) {
+      let latest: string | null = null;
+      for (const doc of category.documents) {
+        const value = knowledgeDocUpdatedAt[doc.id];
+        if (
+          typeof value === "string" &&
+          Number.isFinite(Date.parse(value)) &&
+          (!latest || Date.parse(value) > Date.parse(latest))
+        ) {
+          latest = value;
+        }
+      }
+      for (const entry of category.entries) map[entry.id] = latest;
+    }
+    return map;
+  }, [catalog, knowledgeDocUpdatedAt]);
+
+  const gateTimelineTargets = useMemo(
+    () =>
+      gateTodos.map((todo) => {
+        const requirement = allRequirements.find(
+          (row) => row.id.toUpperCase() === todo.id.toUpperCase(),
+        );
+        return { todo, issueId: requirement?.issueId ?? null };
+      }),
+    [gateTodos, allRequirements],
+  );
+  const gateTimelineIssueIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const target of gateTimelineTargets) {
+      if (target.issueId) ids.add(target.issueId);
+    }
+    return Array.from(ids);
+  }, [gateTimelineTargets]);
+  const gateTimelineQueries = useQueries({
+    queries:
+      view === "pending"
+        ? gateTimelineIssueIds.map((issueId) => ({
+            ...issueTimelineOptions(issueId),
+            enabled: true,
+          }))
+        : [],
+  });
+  const gateTimelineData = gateTimelineQueries.map((query) => query.data);
+  const gateWaitingSince = useMemo(() => {
+    const map: Record<string, string | null> = {};
+    const commentsByIssue = new Map<string, readonly { content?: string | null; created_at?: string | null }[]>();
+    gateTimelineIssueIds.forEach((issueId, index) => {
+      commentsByIssue.set(
+        issueId,
+        (gateTimelineData[index] ?? []) as {
+          content?: string | null;
+          created_at?: string | null;
+        }[],
+      );
+    });
+    gateTimelineTargets.forEach(({ todo, issueId }) => {
+      const comments = issueId ? (commentsByIssue.get(issueId) ?? []) : [];
+      map[todo.id] = deriveGateWaitingSince(todo.gate, comments);
+    });
+    return map;
+  }, [gateTimelineIssueIds, gateTimelineTargets, gateTimelineData]);
+
   const pendingDecisions = useMemo(
     () =>
       buildPendingDecisions({
@@ -574,8 +793,21 @@ export function DocsWorkbench({
         pendingKnowledge,
         unresolvedOq,
         dismissed: handledPendingKeys,
+        gateWaitingSince,
+        knowledgeWaitingSince,
+        precheckProblems: pendingPrecheckFailures,
       }),
-    [catalog, allRequirements, gateTodos, pendingKnowledge, unresolvedOq, handledPendingKeys],
+    [
+      catalog,
+      allRequirements,
+      gateTodos,
+      pendingKnowledge,
+      unresolvedOq,
+      handledPendingKeys,
+      gateWaitingSince,
+      knowledgeWaitingSince,
+      pendingPrecheckFailures,
+    ],
   );
   const pendingCounts = useMemo(
     () => pendingDecisionCounts(pendingDecisions),
@@ -606,10 +838,6 @@ export function DocsWorkbench({
           })
         : null,
     [catalog, allRequirements, docDetails],
-  );
-  const pendingThreads = useMemo(
-    () => buildPendingDecisionThreads(pendingDecisions, artifactIndex),
-    [pendingDecisions, artifactIndex],
   );
   const workshopDocs = useMemo(() => workshopDocsFromCatalog(catalog), [catalog]);
   const docMetas = useWorkshopDocMetas(workshopDocs);
@@ -678,12 +906,26 @@ export function DocsWorkbench({
     });
   }, [lastSession, selected, projectRequirements, requirements, catalog, workshopItems]);
 
-  const openStudioForRequirement = (requirementId: string) => {
+  const shellViewOutsideReview = (): DocsShellView =>
+    view === "studio" || view === "workshop" || view === "library" ? "home" : view;
+
+  const ensureFocusReview = (entryKey: string | null = null) => {
+    setFocusReview((current) =>
+      current ?? { returnView: shellViewOutsideReview(), entryKey, nonce: 1 },
+    );
+  };
+
+  const openStudioForRequirement = (
+    requirementId: string,
+    options: { contextOpen?: boolean } = {},
+  ) => {
+    ensureFocusReview();
+    setReviewRequirementId(requirementId);
     setStudioMode("analysis");
     setContextView("evidence");
     setView("studio");
     setActiveCategory(null);
-    setContextOpen(false);
+    setContextOpen(options.contextOpen ?? false);
     setSidebarOpen(false);
     setLastSession({ kind: "studio", requirementId });
   };
@@ -702,8 +944,11 @@ export function DocsWorkbench({
     onSelectRequirement(node.requirement.id);
     setStudioMode("analysis");
     setContextView("evidence");
+    ensureFocusReview();
+    setReviewRequirementId(node.requirement.id);
     setView("studio");
     setActiveCategory(null);
+    setContextOpen(true);
     setArtifactRequest((previous) => ({
       requirementId: node.requirement.id,
       kind,
@@ -716,6 +961,7 @@ export function DocsWorkbench({
   };
 
   const openStageWork = (category: StageDocCategory | "全部", activeId?: DocsCategoryId) => {
+    ensureFocusReview();
     setStageCategory(category);
     setLibraryTab("stageDocs");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -730,6 +976,7 @@ export function DocsWorkbench({
     categoryKey?: string | null,
     activeId: DocsCategoryId | null = "knowledge",
   ) => {
+    ensureFocusReview();
     setKnowledgeCategoryKey(categoryKey ?? null);
     setLibraryTab("knowledge");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -746,6 +993,8 @@ export function DocsWorkbench({
       openKnowledgeWork(categoryForEntry(catalog, entryId)?.key ?? null);
       return;
     }
+    ensureFocusReview();
+    setReviewRequirementId(selectedRow.id);
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -760,6 +1009,8 @@ export function DocsWorkbench({
   };
 
   const askAgentFromEvidence = (text: string) => {
+    if (selectedRow) setReviewRequirementId(selectedRow.id);
+    ensureFocusReview();
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -769,6 +1020,8 @@ export function DocsWorkbench({
   };
 
   const openEvidenceTab = () => {
+    if (selectedRow) setReviewRequirementId(selectedRow.id);
+    ensureFocusReview();
     setStudioMode("analysis");
     setView("studio");
     setActiveCategory(null);
@@ -777,6 +1030,7 @@ export function DocsWorkbench({
   };
 
   const openStageDoc = (docId: string) => {
+    ensureFocusReview();
     setSelectedDocId(docId);
     setLibraryTab("stageDocs");
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
@@ -789,6 +1043,7 @@ export function DocsWorkbench({
   };
 
   const openWorkshopWork = () => {
+    ensureFocusReview();
     setView("workshop");
     setActiveCategory(null);
     setContextOpen(false);
@@ -800,6 +1055,7 @@ export function DocsWorkbench({
     category: StageDocCategory | "全部",
     requirementId: string | null,
   ) => {
+    ensureFocusReview();
     setView("workshop");
     setActiveCategory(null);
     setContextOpen(false);
@@ -822,7 +1078,9 @@ export function DocsWorkbench({
 
   const toggleSupplement = () => {
     setShowCreate((value) => !value);
-    setView("studio");
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setView("home");
     setActiveCategory(null);
     setContextOpen(false);
     setSidebarOpen(false);
@@ -830,8 +1088,11 @@ export function DocsWorkbench({
 
   const startNewConversation = () => {
     setView("home");
+    setFocusReview(null);
+    setReviewRequirementId(null);
     setActiveCategory(null);
     setTurns([]);
+    setOnlyArtifacts(false);
     setComposerText("");
     setComposerError(null);
     setReferences([]);
@@ -839,6 +1100,7 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     setLocatedArtifact(null);
+    setShowCreate(false);
   };
 
   const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
@@ -854,6 +1116,8 @@ export function DocsWorkbench({
 
   const selectCategory = (id: DocsCategoryId) => {
     if (view === "studio" || view === "workshop") setLibraryReturnWork(view);
+    setFocusReview(null);
+    setReviewRequirementId(null);
     setContextOpen(false);
     setSidebarOpen(false);
     setActiveCategory(id);
@@ -905,16 +1169,20 @@ export function DocsWorkbench({
   const openIndexEntry = (entry: ArtifactIndexEntry) => {
     if (entry.requirementId) {
       onSelectRequirement(entry.requirementId);
-      openStudioForRequirement(entry.requirementId);
-    } else {
-      setView("home");
-      setActiveCategory(null);
+      setLastSession({ kind: "studio", requirementId: entry.requirementId });
     }
+    setView("home");
+    setActiveCategory(null);
     locateArtifact(entry.ref, null);
   };
 
   const openIndexThread = (thread: MixedListThread) => {
-    if (thread.requirementId) selectRequirementForStudio(thread.requirementId);
+    if (thread.requirementId) {
+      onSelectRequirement(thread.requirementId);
+      setLastSession({ kind: "studio", requirementId: thread.requirementId });
+    }
+    setView("home");
+    setActiveCategory(null);
     setSearchOpen(false);
     setSidebarOpen(false);
   };
@@ -922,13 +1190,118 @@ export function DocsWorkbench({
   const openSearchResult = (result: DocsSearchResult) => {
     if (result.requirementId) {
       onSelectRequirement(result.requirementId);
-      openStudioForRequirement(result.requirementId);
-    } else {
-      setView("home");
-      setActiveCategory(null);
+      setLastSession({ kind: "studio", requirementId: result.requirementId });
     }
+    setView("home");
+    setActiveCategory(null);
     locateArtifact(result.ref, result.locateId);
   };
+
+  const openArtifactFocusReview = (ref: InlineArtifactRef) => {
+    const returnView = shellViewOutsideReview();
+    setSidebarOpen(false);
+    setActiveCategory(null);
+    if (ref.kind === "knowledge") {
+      const categoryKey = ref.entryId
+        ? (categoryForEntry(catalog, ref.entryId)?.key ?? null)
+        : null;
+      const requirementId =
+        ref.relatedRequirements.find((id) =>
+          allRequirements.some((row) => row.id === id),
+        ) ?? null;
+      setFocusReview((current) => ({
+        returnView,
+        entryKey: ref.key,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
+      setReviewRequirementId(requirementId);
+      setKnowledgeCategoryKey(categoryKey);
+      setLibraryTab("knowledge");
+      setView("library");
+      setContextOpen(false);
+      setLastSession({ kind: "library" });
+      return;
+    }
+    if (ref.kind === "stage-doc") {
+      const category = (STAGE_DOC_CATEGORIES as readonly string[]).includes(ref.category)
+        ? (ref.category as StageDocCategory)
+        : "全部";
+      const requirementId =
+        ref.relatedRequirements.find((id) =>
+          allRequirements.some((row) => row.id === id),
+        ) ?? null;
+      setFocusReview((current) => ({
+        returnView,
+        entryKey: ref.key,
+        nonce: (current?.nonce ?? 0) + 1,
+      }));
+      setReviewRequirementId(requirementId);
+      setStageCategory(category);
+      setSelectedDocId(ref.docId);
+      setLibraryTab("stageDocs");
+      setView("library");
+      setContextOpen(false);
+      setLastSession({ kind: "library" });
+      if (ref.docId) onOpenStageDoc?.(ref.docId);
+      return;
+    }
+    const requirementId =
+      ref.relatedRequirements.find((id) =>
+        allRequirements.some((row) => row.id === id),
+      ) ??
+      selectedRow?.id ??
+      null;
+    setFocusReview((current) => ({
+      returnView,
+      entryKey: ref.key,
+      nonce: (current?.nonce ?? 0) + 1,
+    }));
+    setReviewRequirementId(requirementId);
+    setStudioMode("analysis");
+    setContextView("evidence");
+    setView("studio");
+    setContextOpen(true);
+    if (requirementId) setLastSession({ kind: "studio", requirementId });
+  };
+
+  const exitFocusReview = () => {
+    const back = focusReview?.returnView ?? "home";
+    setFocusReview(null);
+    setReviewRequirementId(null);
+    setContextOpen(false);
+    setView(back === "studio" || back === "workshop" || back === "library" ? "home" : back);
+  };
+
+  const switchReviewWork = (work: DocsWorkType) => {
+    setView(work);
+    setActiveCategory(null);
+    if (work === "studio") {
+      if (!reviewRequirementId && selectedRow) setReviewRequirementId(selectedRow.id);
+      setStudioMode("analysis");
+      setContextView("evidence");
+      setContextOpen(true);
+    } else if (work === "workshop") {
+      setWorkshopContextView("preview");
+      setContextOpen(true);
+    } else {
+      setContextOpen(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!focusReview) return;
+    const handleEscape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      const back = focusReview.returnView;
+      setFocusReview(null);
+      setReviewRequirementId(null);
+      setContextOpen(false);
+      setView(back === "studio" || back === "workshop" || back === "library" ? "home" : back);
+    };
+    window.addEventListener("keydown", handleEscape);
+    return () => window.removeEventListener("keydown", handleEscape);
+  }, [focusReview]);
 
   const selectLibraryTab = (tab: LibraryTab) => {
     setLibraryTab(tab);
@@ -982,17 +1355,45 @@ export function DocsWorkbench({
     intent: DocsIntent,
     route: DocsIntentRoute,
   ) => {
+    const controller = new AbortController();
+    requestAbortRef.current = controller;
     setSending(true);
     const artifactQuery = {
       requirementId: requirementIdForMessage(message),
       intent,
       message,
     };
+    const appendInterrupted = () => {
+      setTurns((previous) => [
+        ...previous,
+        {
+          id: nextShellTurnId(),
+          role: "assistant",
+          text: "",
+          unavailable: DOCS_COPY.autoAdvance.interruptedNotice,
+          route,
+          intent,
+          retryText: message,
+        },
+      ]);
+    };
     try {
       const reply =
         intent === "workshop"
-          ? await askWorkshopAssistant({ projectId: project.id, message })
-          : await askDocsAssistant({ projectId: project.id, message });
+          ? await askWorkshopAssistant({
+              projectId: project.id,
+              message,
+              signal: controller.signal,
+            })
+          : await askDocsAssistant({
+              projectId: project.id,
+              message,
+              signal: controller.signal,
+            });
+      if (controller.signal.aborted) {
+        appendInterrupted();
+        return;
+      }
       if (reply.available) {
         setTurns((previous) => [
           ...previous,
@@ -1013,6 +1414,10 @@ export function DocsWorkbench({
         ]);
       }
     } catch (error) {
+      if (controller.signal.aborted || isAbortError(error)) {
+        appendInterrupted();
+        return;
+      }
       setTurns((previous) => [
         ...previous,
         {
@@ -1026,6 +1431,7 @@ export function DocsWorkbench({
         },
       ]);
     } finally {
+      if (requestAbortRef.current === controller) requestAbortRef.current = null;
       setSending(false);
     }
   };
@@ -1066,12 +1472,17 @@ export function DocsWorkbench({
 
   const openRouteTarget = (route: DocsIntentRoute) => {
     if (route.target === "studio") {
-      setView("studio");
-      setActiveCategory(null);
-      setContextOpen(false);
-      setSidebarOpen(false);
       if (selectedRow) {
-        setLastSession({ kind: "studio", requirementId: selectedRow.id });
+        openStudioForRequirement(selectedRow.id, { contextOpen: false });
+      } else {
+        ensureFocusReview();
+        setReviewRequirementId(null);
+        setStudioMode("analysis");
+        setContextView("evidence");
+        setView("studio");
+        setActiveCategory(null);
+        setContextOpen(false);
+        setSidebarOpen(false);
       }
     } else if (route.target === "workshop") {
       openWorkshopWork();
@@ -1094,6 +1505,204 @@ export function DocsWorkbench({
     }
   };
 
+  const pauseAutoAdvance = () => {
+    updateAutoAdvancePreference({ ...autoAdvancePreference, paused: true });
+    const controller = requestAbortRef.current;
+    if (controller) {
+      requestAbortRef.current = null;
+      controller.abort();
+    }
+  };
+
+  const resumeAutoAdvance = () => {
+    updateAutoAdvancePreference({ ...autoAdvancePreference, paused: false });
+  };
+
+  const toggleAutoAdvance = () => {
+    updateAutoAdvancePreference({
+      ...autoAdvancePreference,
+      enabled: !autoAdvancePreference.enabled,
+    });
+  };
+
+  const openPendingFromAutoAdvance = () => {
+    setView("pending");
+    setActiveCategory("pending");
+    setContextOpen(false);
+    setSidebarOpen(false);
+  };
+
+  const renderAutoAdvanceBar = () => {
+    const { phase, stopGate, gateTitle } = autoAdvanceState;
+    const stateTitle =
+      phase === "paused"
+        ? DOCS_COPY.autoAdvance.pausedTitle
+        : phase === "disabled"
+          ? DOCS_COPY.autoAdvance.disabledTitle
+          : phase === "completed"
+            ? DOCS_COPY.autoAdvance.completedTitle
+            : phase === "waiting_human" && gateTitle
+              ? DOCS_COPY.autoAdvance.waitingTitle(gateTitle)
+              : DOCS_COPY.autoAdvance.heading;
+    const detail =
+      phase === "idle"
+        ? DOCS_COPY.autoAdvance.idleDetail
+        : phase === "loading"
+          ? DOCS_COPY.autoAdvance.loadingDetail
+          : phase === "unavailable"
+            ? DOCS_COPY.autoAdvance.unavailableFallback
+            : phase === "completed"
+              ? DOCS_COPY.autoAdvance.completedDetail
+              : phase === "paused"
+                ? gateTitle
+                  ? DOCS_COPY.autoAdvance.pausedDetail(gateTitle)
+                  : DOCS_COPY.autoAdvance.pausedNoGate
+                : phase === "disabled"
+                  ? gateTitle
+                    ? DOCS_COPY.autoAdvance.disabledDetail(gateTitle)
+                    : DOCS_COPY.autoAdvance.disabledNoGate
+                  : gateTitle
+                    ? DOCS_COPY.autoAdvance.preparingDetail(gateTitle)
+                    : DOCS_COPY.autoAdvance.idleDetail;
+    return (
+      <section
+        aria-label={DOCS_COPY.autoAdvance.barLabel}
+        data-auto-advance-bar
+        data-auto-advance-phase={phase}
+        data-auto-advance-stop-gate={stopGate ?? undefined}
+        data-auto-advance-enabled={autoAdvancePreference.enabled ? "true" : "false"}
+        data-auto-advance-paused={autoAdvancePreference.paused ? "true" : "false"}
+        className="shrink-0 border-t bg-muted/20 px-4 py-2 sm:px-6"
+      >
+        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-wrap items-start justify-between gap-2">
+          <div className="grid min-w-0 flex-1 gap-0.5">
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {phase === "loading" ? (
+                <LoaderCircle
+                  className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
+                  aria-hidden="true"
+                />
+              ) : phase === "unavailable" ? (
+                <AlertCircle
+                  className="size-3.5 shrink-0 text-destructive"
+                  aria-hidden="true"
+                />
+              ) : (
+                <Sparkles className="size-3.5 shrink-0 text-primary" aria-hidden="true" />
+              )}
+              <p
+                data-auto-advance-title
+                className="min-w-0 break-words text-caption font-medium text-foreground"
+              >
+                {DOCS_COPY.autoAdvance.heading}
+              </p>
+              <Badge
+                variant="outline"
+                data-auto-advance-status
+                className="shrink-0 text-caption"
+              >
+                {autoAdvancePreference.enabled
+                  ? DOCS_COPY.autoAdvance.statusOn
+                  : DOCS_COPY.autoAdvance.statusOff}
+              </Badge>
+            </div>
+            <p
+              data-auto-advance-state
+              className={cn(
+                "break-words text-caption font-medium",
+                phase === "unavailable" ? "text-destructive" : "text-foreground",
+              )}
+            >
+              {stateTitle}
+            </p>
+            <p
+              data-auto-advance-detail
+              role={phase === "unavailable" ? "alert" : undefined}
+              className={cn(
+                "break-words text-caption",
+                phase === "unavailable" ? "text-destructive" : "text-muted-foreground",
+              )}
+            >
+              {detail}
+            </p>
+            {autoAdvanceState.stopGate ? (
+              <p
+                data-auto-advance-human-gate
+                className="break-words text-caption text-muted-foreground"
+              >
+                {DOCS_COPY.autoAdvance.humanGateNotice}
+              </p>
+            ) : null}
+          </div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {stopGate ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-auto-advance-pending-entry
+                aria-label={DOCS_COPY.autoAdvance.pendingEntryAria}
+                onClick={openPendingFromAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.pendingEntry}
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              size="xs"
+              variant={autoAdvancePreference.enabled ? "brand" : "outline"}
+              role="switch"
+              aria-checked={autoAdvancePreference.enabled}
+              aria-label={DOCS_COPY.autoAdvance.toggleAria}
+              data-auto-advance-toggle
+              onClick={toggleAutoAdvance}
+              className={focusRing()}
+            >
+              {autoAdvancePreference.enabled
+                ? DOCS_COPY.autoAdvance.statusOn
+                : DOCS_COPY.autoAdvance.statusOff}
+            </Button>
+            {sending ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="destructive"
+                data-auto-advance-interrupt
+                onClick={pauseAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.interruptAction}
+              </Button>
+            ) : autoAdvancePreference.paused ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="brand"
+                data-auto-advance-resume
+                onClick={resumeAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.resumeAction}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                size="xs"
+                variant="brand"
+                data-auto-advance-pause
+                onClick={pauseAutoAdvance}
+                className={focusRing()}
+              >
+                {DOCS_COPY.autoAdvance.pauseAction}
+              </Button>
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  };
+
   const catalogState = {
     catalog,
     loading: catalogLoading,
@@ -1109,24 +1718,14 @@ export function DocsWorkbench({
         ? DOCS_COPY.shell.viewPending
         : view === "index"
           ? DOCS_CATEGORY_LABELS[activeCategory ?? "all"]
-          : view === "studio"
-            ? DOCS_COPY.shell.viewStudio
-            : view === "workshop"
-              ? DOCS_COPY.shell.viewWorkshop
-              : DOCS_COPY.shell.viewLibrary;
+          : DOCS_COPY.focusReview.title;
 
   const composerPlaceholder =
     view === "home"
       ? DOCS_COPY.shell.homeComposerPlaceholder
       : view === "pending"
         ? DOCS_COPY.shell.pendingComposerPlaceholder
-        : view === "index"
-          ? DOCS_COPY.shell.indexComposerPlaceholder
-          : view === "studio"
-            ? DOCS_COPY.shell.studioComposerPlaceholder
-            : view === "workshop"
-              ? DOCS_COPY.shell.workshopComposerPlaceholder
-              : DOCS_COPY.shell.libraryComposerPlaceholder;
+        : DOCS_COPY.shell.indexComposerPlaceholder;
 
   const renderConversationTurns = () =>
     turns.length > 0 ? (
@@ -1135,55 +1734,153 @@ export function DocsWorkbench({
         aria-label="对话流"
         className="mx-auto grid w-full max-w-3xl gap-3"
       >
+        <div
+          data-conversation-toolbar
+          className="flex min-w-0 flex-wrap items-center justify-between gap-2"
+        >
+          <p className="min-w-0 break-words text-caption text-muted-foreground">
+            {onlyArtifacts
+              ? DOCS_COPY.shell.onlyArtifactsCollapsed(turns.length)
+              : DOCS_COPY.shell.onlyArtifactsHint}
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            variant={onlyArtifacts ? "brand" : "outline"}
+            data-only-artifacts-toggle
+            aria-pressed={onlyArtifacts}
+            aria-label={
+              onlyArtifacts ? DOCS_COPY.shell.timelineCollapse : DOCS_COPY.shell.timelineExpand
+            }
+            onClick={() => setOnlyArtifacts((value) => !value)}
+            className={cn(focusRing())}
+          >
+            {DOCS_COPY.shell.onlyArtifacts}
+          </Button>
+        </div>
         {turns.map((turn) =>
           turn.role === "user" ? (
-            <div key={turn.id} data-turn="user" className="flex justify-end">
-              <div className="max-w-[90%] rounded-xl border bg-muted/40 px-3 py-2">
-                <p className="whitespace-pre-wrap break-words text-label text-foreground">
-                  {turn.text}
-                </p>
-                {turn.references && turn.references.length > 0 ? (
-                  <p className="mt-1 break-words text-caption text-muted-foreground">
-                    {DOCS_COPY.shell.referencesLine(turn.references)}
+            <div
+              key={turn.id}
+              data-turn="user"
+              {...(onlyArtifacts ? { "data-turn-compact": "true" } : {})}
+              className={
+                onlyArtifacts
+                  ? "flex min-w-0 items-start gap-2 rounded-lg border border-dashed bg-muted/20 px-2.5 py-1.5"
+                  : "flex justify-end"
+              }
+            >
+              {onlyArtifacts ? (
+                <>
+                  <span
+                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.userLabel}
+                    </p>
+                    <p
+                      data-turn-timeline
+                      title={turn.text}
+                      className="line-clamp-1 break-words text-caption text-foreground"
+                    >
+                      {summarizeTurnForTimeline(turn.text)}
+                    </p>
+                    {turn.references && turn.references.length > 0 ? (
+                      <p
+                        data-turn-refs
+                        className="mt-0.5 truncate text-caption text-muted-foreground"
+                      >
+                        {DOCS_COPY.shell.referencesLine(turn.references)}
+                      </p>
+                    ) : null}
+                  </div>
+                </>
+              ) : (
+                <div className="max-w-[90%] rounded-xl border bg-muted/40 px-3 py-2">
+                  <p className="whitespace-pre-wrap break-words text-label text-foreground">
+                    {turn.text}
                   </p>
-                ) : null}
-              </div>
+                  {turn.references && turn.references.length > 0 ? (
+                    <p className="mt-1 break-words text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.referencesLine(turn.references)}
+                    </p>
+                  ) : null}
+                </div>
+              )}
             </div>
           ) : (
-            <div key={turn.id} data-turn="assistant" className="grid gap-2">
-              <div className="flex items-start gap-2">
-                <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-                  <Sparkles className="size-3.5" aria-hidden="true" />
-                </span>
-                <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
-                  <p className="text-caption text-muted-foreground">
-                    {DOCS_COPY.shell.assistantLabel}
-                  </p>
-                  {turn.unavailable ? (
-                    <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
-                      <p className="break-words">{turn.unavailable}</p>
-                      {turn.retryText ? (
-                        <div>
-                          <Button
-                            type="button"
-                            size="xs"
-                            variant="outline"
-                            disabled={sending}
-                            data-retry-assistant
-                            onClick={() => void retryAssistant(turn.retryText!)}
-                          >
-                            {DOCS_COPY.shell.assistantRetry}
-                          </Button>
-                        </div>
-                      ) : null}
-                    </div>
-                  ) : (
-                    <p className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">
-                      {turn.text}
+            <div
+              key={turn.id}
+              data-turn="assistant"
+              {...(onlyArtifacts ? { "data-turn-compact": "true" } : {})}
+              className="grid min-w-0 gap-2"
+            >
+              {onlyArtifacts ? (
+                <div className="flex min-w-0 items-start gap-2 rounded-lg border border-dashed bg-muted/20 px-2.5 py-1.5">
+                  <span
+                    className="mt-1.5 size-1.5 shrink-0 rounded-full bg-primary"
+                    aria-hidden="true"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.assistantLabel}
                     </p>
-                  )}
+                    {turn.unavailable ? (
+                      <p
+                        role="alert"
+                        data-turn-timeline
+                        className="break-words text-caption text-destructive"
+                      >
+                        {turn.unavailable}
+                      </p>
+                    ) : (
+                      <p
+                        data-turn-timeline
+                        title={turn.text}
+                        className="line-clamp-1 break-words text-caption text-foreground"
+                      >
+                        {summarizeTurnForTimeline(turn.text)}
+                      </p>
+                    )}
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div className="flex items-start gap-2">
+                  <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  </span>
+                  <div className="min-w-0 flex-1 rounded-xl border bg-card px-3 py-2">
+                    <p className="text-caption text-muted-foreground">
+                      {DOCS_COPY.shell.assistantLabel}
+                    </p>
+                    {turn.unavailable ? (
+                      <div role="alert" className="mt-1 grid gap-1.5 text-caption text-destructive">
+                        <p className="break-words">{turn.unavailable}</p>
+                        {turn.retryText ? (
+                          <div>
+                            <Button
+                              type="button"
+                              size="xs"
+                              variant="outline"
+                              disabled={sending}
+                              data-retry-assistant
+                              onClick={() => void retryAssistant(turn.retryText!)}
+                            >
+                              {DOCS_COPY.shell.assistantRetry}
+                            </Button>
+                          </div>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <p className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">
+                        {turn.text}
+                      </p>
+                    )}
+                  </div>
+                </div>
+              )}
               {turn.route ? (
                 <div
                   data-route-card={turn.route.target}
@@ -1220,6 +1917,12 @@ export function DocsWorkbench({
                   intent={turn.artifactQuery.intent}
                   message={turn.artifactQuery.message}
                   onChanged={onChanged}
+                  onFocusReview={openArtifactFocusReview}
+                  onGateApproved={(gateId) =>
+                    setAutoAdvanceLocalApprovals((current) =>
+                      current.includes(gateId) ? current : [...current, gateId],
+                    )
+                  }
                 />
               ) : null}
             </div>
@@ -1449,6 +2152,20 @@ export function DocsWorkbench({
     });
   };
 
+  const rememberPendingPrecheckBlocked = (key: string, problems: readonly string[]) => {
+    setPendingPrecheckFailures((current) => {
+      const existing = current[key];
+      if (
+        existing &&
+        existing.length === problems.length &&
+        existing.every((value, index) => value === problems[index])
+      ) {
+        return current;
+      }
+      return { ...current, [key]: [...problems] };
+    });
+  };
+
   const renderPending = () => (
     <section
       aria-label={DOCS_COPY.shell.pendingTitle}
@@ -1459,7 +2176,7 @@ export function DocsWorkbench({
         <h2 className="font-heading text-title-sm font-semibold">
           {DOCS_COPY.pending.headerTitle}
           <span
-            data-pending-count
+            data-pending-total
             className="ml-2 text-caption text-muted-foreground"
           >
             {DOCS_COPY.shell.pendingCountLabel(pendingCounts.total)}
@@ -1515,6 +2232,7 @@ export function DocsWorkbench({
             locateId={locatedJump.locateId}
             onChanged={onChanged}
             onRefreshCatalog={knowledgeBase.refresh}
+            onFocusReview={openArtifactFocusReview}
           />
         </section>
       ) : null}
@@ -1538,54 +2256,23 @@ export function DocsWorkbench({
       ) : (
         <>
           {pendingDecisions.length > 0 ? (
-            <section aria-label={DOCS_COPY.shell.pendingTitle} className="grid gap-3">
-              {pendingThreads.map((thread) => (
-                <section
-                  key={thread.key}
-                  data-pending-thread={thread.key}
-                  aria-label={`${DOCS_COPY.shell.indexThreadLabel} ${thread.title}`}
-                  className="grid gap-2 rounded-xl border bg-background p-3"
-                >
-                  <div className="min-w-0">
-                    <p className="break-words text-label font-semibold text-foreground">
-                      {thread.title}
-                    </p>
-                    <p className="text-caption text-muted-foreground">
-                      {DOCS_COPY.shell.pendingCountLabel(thread.decisions.length)}
-                    </p>
-                  </div>
-                  {thread.artifacts.length > 0 ? (
-                    <ul
-                      aria-label={DOCS_COPY.shell.indexPendingArtifactsLabel}
-                      data-mixed-thread-artifacts
-                      className="grid gap-1.5 sm:grid-cols-2"
-                    >
-                      {thread.artifacts.map((entry) => (
-                        <ArtifactIndexChip
-                          key={entry.key}
-                          entry={entry}
-                          onOpen={openIndexEntry}
-                        />
-                      ))}
-                    </ul>
-                  ) : null}
-                  <PendingDecisionList
-                    decisions={thread.decisions}
-                    wsId={wsId}
-                    projectId={project.id}
-                    catalog={catalog}
-                    requirements={allRequirements}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onHandled={rememberHandledPending}
-                    onJump={setLocatedJump}
-                    onOpenRequirement={selectRequirementForStudio}
-                    onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
-                    onOpenEntry={openPendingEntry}
-                  />
-                </section>
-              ))}
-            </section>
+            <PendingDecisionBoard
+              decisions={pendingDecisions}
+              artifactIndex={artifactIndex}
+              onOpenArtifact={openIndexEntry}
+              wsId={wsId}
+              projectId={project.id}
+              catalog={catalog}
+              requirements={allRequirements}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onHandled={rememberHandledPending}
+              onJump={setLocatedJump}
+              onOpenRequirement={selectRequirementForStudio}
+              onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
+              onOpenEntry={openPendingEntry}
+              onPrecheckBlocked={rememberPendingPrecheckBlocked}
+            />
           ) : (
             <div
               data-pending-empty
@@ -1650,6 +2337,201 @@ export function DocsWorkbench({
     );
   };
 
+  const renderReviewWorkspaces = () => (
+    <>
+      {view === "studio" ? (
+        <div className="grid gap-4">
+          <StudioWorkspace
+            wsId={wsId}
+            project={project}
+            catalogState={catalogState}
+            selectedRow={focusSelectedRow}
+            parentRequirementId={parentRequirementId}
+            hasSelection={Boolean(focusSelectedRow)}
+            analysisRows={analysisRows}
+            prd={prd}
+            studioMode={studioMode}
+            onSelectStudioMode={setStudioMode}
+            artifactRequest={artifactRequest}
+            showCreate={showCreate}
+            onCloseCreate={() => setShowCreate(false)}
+            createdNotice={createdNotice}
+            onCreated={(createdId) => {
+              setShowCreate(false);
+              setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
+              onChanged();
+              onSelectRequirement(createdId);
+              openStudioForRequirement(createdId);
+            }}
+            onChanged={onChanged}
+            onOpenWorkbench={onOpenWorkbench}
+            onOpenStageDoc={openStageDoc}
+            onOpenKnowledge={openKnowledgeWork}
+            onOpenEvidenceTab={openEvidenceTab}
+            agentPrompt={agentPrompt}
+            analysisSelectionHint={
+              focusSelectedRow ? null : (
+                <div data-studio-choose-requirement className="grid gap-2">
+                  <p className="text-label font-medium text-foreground">
+                    {DOCS_COPY.shell.chooseRequirementTitle}
+                  </p>
+                  <p className="text-caption text-muted-foreground">
+                    {DOCS_COPY.shell.chooseRequirementHint}
+                  </p>
+                  {analysisRows.length > 0 ? (
+                    <ul className="grid gap-1.5 sm:grid-cols-2">
+                      {analysisRows.map((row) => (
+                        <li key={row.id}>
+                          <button
+                            type="button"
+                            data-studio-requirement={row.id}
+                            onClick={() => selectRequirementForStudio(row.id)}
+                            className={cn(
+                              "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label",
+                              "hover:bg-muted/40",
+                              focusRing(),
+                              "motion-reduce:transition-none",
+                            )}
+                          >
+                            <span className="break-words font-medium">
+                              <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                {row.id}
+                              </span>
+                              {row.title}
+                            </span>
+                            <span className="text-caption text-muted-foreground">
+                              {workbenchSliceLabel("docs", row)}
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                </div>
+              )
+            }
+          />
+          {contextOpen ? (
+            <ContextPanel
+              wsId={wsId}
+              projectId={project.id}
+              work="studio"
+              selectedRow={focusSelectedRow}
+              summary={summary}
+              workshopTotal={workshopDocs.length}
+              workshopUnfinalized={workshopItems.length}
+              pendingKnowledgeCount={pendingKnowledge.length}
+              unresolvedQuestionCount={unresolvedOq.length}
+              catalog={catalog}
+              catalogLoading={catalogLoading}
+              catalogError={knowledgeBase.isError}
+              catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onOpenStageDoc={openStageDoc}
+              onOpenKnowledge={openKnowledgeWork}
+              onAskAgent={askAgentFromEvidence}
+              locateRequest={locateRequest}
+              contextView={contextView}
+              onSelectContextView={setContextView}
+              workshopSnapshot={workshopSnapshot}
+              workshopContextView={workshopContextView}
+              onSelectWorkshopContextView={setWorkshopContextView}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "workshop" ? (
+        <div className="grid gap-4">
+          <section
+            aria-label={DOCS_COPY.workTypes.workshop}
+            data-work-workspace="workshop"
+            className="flex min-w-0 flex-col gap-3"
+          >
+            <CatalogContent {...catalogState}>
+              {(readyCatalog) => (
+                <WorkshopZone
+                  wsId={wsId}
+                  project={project}
+                  catalog={readyCatalog}
+                  requirements={requirements}
+                  projectRequirements={projectRequirements}
+                  contracts={contracts}
+                  onRefreshCatalog={knowledgeBase.refresh}
+                  onChanged={onChanged}
+                  onOpenStageDoc={openStageDoc}
+                  initialSession={workshopSnapshot}
+                  entryRequest={workshopEntryRequest}
+                  onWorkspaceStateChange={setWorkshopSnapshot}
+                />
+              )}
+            </CatalogContent>
+          </section>
+          {contextOpen ? (
+            <ContextPanel
+              wsId={wsId}
+              projectId={project.id}
+              work="workshop"
+              selectedRow={focusSelectedRow}
+              summary={summary}
+              workshopTotal={workshopDocs.length}
+              workshopUnfinalized={workshopItems.length}
+              pendingKnowledgeCount={pendingKnowledge.length}
+              unresolvedQuestionCount={unresolvedOq.length}
+              catalog={catalog}
+              catalogLoading={catalogLoading}
+              catalogError={knowledgeBase.isError}
+              catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
+              onRefreshCatalog={knowledgeBase.refresh}
+              onChanged={onChanged}
+              onOpenStageDoc={openStageDoc}
+              onOpenKnowledge={openKnowledgeWork}
+              onAskAgent={askAgentFromEvidence}
+              locateRequest={locateRequest}
+              contextView={contextView}
+              onSelectContextView={setContextView}
+              workshopSnapshot={workshopSnapshot}
+              workshopContextView={workshopContextView}
+              onSelectWorkshopContextView={setWorkshopContextView}
+            />
+          ) : null}
+        </div>
+      ) : null}
+
+      {view === "library" ? (
+        <LibraryWorkspace
+          wsId={wsId}
+          project={project}
+          catalogState={catalogState}
+          libraryTab={libraryTab}
+          onSelectLibraryTab={selectLibraryTab}
+          returnWork={libraryReturnWork}
+          onReturnToWork={() => {
+            if (libraryReturnWork === "studio") {
+              setView("studio");
+              setActiveCategory(null);
+            } else if (libraryReturnWork === "workshop") {
+              openWorkshopWork();
+            }
+          }}
+          onOpenWorkshop={() =>
+            openWorkshopFromLibrary(stageCategory, focusSelectedRow?.id ?? null)
+          }
+          stageCategory={stageCategory}
+          onSelectStageCategory={selectStageCategory}
+          selectedDocId={selectedDocId}
+          onSelectDocId={setSelectedDocId}
+          knowledgeCategoryKey={knowledgeCategoryKey}
+          onSelectKnowledgeCategoryKey={selectKnowledgeCategoryKey}
+          onRefreshCatalog={knowledgeBase.refresh}
+          onChanged={onChanged}
+          onOpenRequirement={selectRequirementForStudio}
+        />
+      ) : null}
+    </>
+  );
+
   return (
     <div
       data-docs-workbench
@@ -1682,8 +2564,70 @@ export function DocsWorkbench({
           onOpenSplitTrace={openSplitTrace}
         />
 
-        <main className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-          <header
+        <main
+          data-focus-review={focusReview ? "true" : undefined}
+          data-focus-review-work={focusReview ? view : undefined}
+          className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden"
+        >
+          {focusReview ? (
+            <header
+              data-focus-review-header
+              className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2.5 sm:px-6"
+            >
+              <div className="grid min-w-0 flex-1 gap-0.5">
+                <p
+                  data-focus-review-title
+                  className="break-words text-label font-semibold text-foreground"
+                >
+                  {DOCS_COPY.focusReview.title}
+                </p>
+                <p className="break-words text-caption text-muted-foreground">
+                  {DOCS_COPY.focusReview.hint}
+                </p>
+              </div>
+              <div
+                role="group"
+                aria-label={DOCS_COPY.focusReview.workTabsLabel}
+                className="flex min-w-0 flex-wrap items-center gap-1.5"
+              >
+                {(["studio", "workshop", "library"] as const).map((work) => (
+                  <Button
+                    key={work}
+                    type="button"
+                    size="xs"
+                    variant={view === work ? "brand" : "outline"}
+                    data-focus-review-work={work}
+                    aria-pressed={view === work}
+                    onClick={() => switchReviewWork(work)}
+                  >
+                    {DOCS_COPY.workTypes[work]}
+                  </Button>
+                ))}
+              </div>
+              {view === "studio" || view === "workshop" ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-context-toggle
+                  aria-expanded={contextOpen}
+                  onClick={() => setContextOpen((value) => !value)}
+                >
+                  {DOCS_COPY.shell.contextToggle}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-focus-review-exit
+                onClick={exitFocusReview}
+              >
+                {DOCS_COPY.focusReview.exit}
+              </Button>
+            </header>
+          ) : (
+            <header
             data-shell-toolbar
             className="flex shrink-0 flex-wrap items-center gap-2 border-b bg-background px-4 py-2.5 sm:px-6"
           >
@@ -1707,29 +2651,24 @@ export function DocsWorkbench({
               size="sm"
               variant="outline"
               data-open-search
-              onClick={() => setSearchOpen(true)}
-            >
+            onClick={() => setSearchOpen(true)}
+          >
               <Search aria-hidden="true" />
               {DOCS_COPY.shell.quickSearch}
             </Button>
-            {view === "studio" || view === "workshop" ? (
-              <Button
-                type="button"
-                size="sm"
-                variant="outline"
-                data-context-toggle
-                aria-expanded={contextOpen}
-                onClick={() => setContextOpen((value) => !value)}
-              >
-                {DOCS_COPY.shell.contextToggle}
-              </Button>
-            ) : null}
           </header>
+          )}
 
           <div
             data-main-scroll
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
           >
+            {focusReview ? (
+              <div data-focus-review-content className="mx-auto grid w-full max-w-5xl gap-4">
+                {renderReviewWorkspaces()}
+              </div>
+            ) : (
+            <>
             {locatedArtifact && catalog ? (
               <section
                 data-conversation-locate={locatedArtifact.ref.key}
@@ -1768,8 +2707,49 @@ export function DocsWorkbench({
                   locateId={locatedArtifact.locateId}
                   onChanged={onChanged}
                   onRefreshCatalog={knowledgeBase.refresh}
+                  onFocusReview={openArtifactFocusReview}
                 />
               </section>
+            ) : null}
+
+            {showCreate ? (
+              <section
+                aria-label={DOCS_COPY.shell.supplementAction}
+                data-supplement-view
+                className="mx-auto mb-4 grid w-full max-w-3xl gap-2"
+              >
+                <CatalogContent {...catalogState}>
+                  {(readyCatalog) => (
+                    <SupplementRequirementForm
+                      wsId={wsId}
+                      project={project}
+                      catalog={readyCatalog}
+                      onCancel={() => {
+                        setShowCreate(false);
+                        setCreatedNotice(null);
+                      }}
+                      onCreated={(createdId) => {
+                        setShowCreate(false);
+                        setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
+                        onChanged();
+                        onSelectRequirement(createdId);
+                        setLastSession({ kind: "studio", requirementId: createdId });
+                        setView("home");
+                      }}
+                    />
+                  )}
+                </CatalogContent>
+              </section>
+            ) : null}
+
+            {createdNotice && !showCreate ? (
+              <p
+                data-created-notice
+                role="status"
+                className="mx-auto mb-4 w-full max-w-3xl rounded-lg border bg-muted/30 px-3 py-2 text-caption text-muted-foreground"
+              >
+                {createdNotice}
+              </p>
             ) : null}
 
             {turns.length > 0 ? (
@@ -1780,197 +2760,13 @@ export function DocsWorkbench({
             {view === "pending" ? renderPending() : null}
             {view === "index" ? renderIndex() : null}
 
-            {view === "studio" ? (
-              <div className="grid gap-4">
-                <StudioWorkspace
-                  wsId={wsId}
-                  project={project}
-                  catalogState={catalogState}
-                  selectedRow={selectedRow}
-                  parentRequirementId={parentRequirementId}
-                  hasSelection={Boolean(selected)}
-                  analysisRows={analysisRows}
-                  prd={prd}
-                  studioMode={studioMode}
-                  onSelectStudioMode={setStudioMode}
-                  artifactRequest={artifactRequest}
-                  showCreate={showCreate}
-                  onCloseCreate={() => setShowCreate(false)}
-                  createdNotice={createdNotice}
-                  onCreated={(createdId) => {
-                    setShowCreate(false);
-                    setCreatedNotice(DOCS_COPY.candidateCreated(createdId));
-                    onChanged();
-                    onSelectRequirement(createdId);
-                    openStudioForRequirement(createdId);
-                  }}
-                  onChanged={onChanged}
-                  onOpenWorkbench={onOpenWorkbench}
-                  onOpenStageDoc={openStageDoc}
-                  onOpenKnowledge={openKnowledgeWork}
-                  onOpenEvidenceTab={openEvidenceTab}
-                  agentPrompt={agentPrompt}
-                  analysisSelectionHint={
-                    selectedRow ? null : (
-                      <div data-studio-choose-requirement className="grid gap-2">
-                        <p className="text-label font-medium text-foreground">
-                          {DOCS_COPY.shell.chooseRequirementTitle}
-                        </p>
-                        <p className="text-caption text-muted-foreground">
-                          {DOCS_COPY.shell.chooseRequirementHint}
-                        </p>
-                        {analysisRows.length > 0 ? (
-                          <ul className="grid gap-1.5 sm:grid-cols-2">
-                            {analysisRows.map((row) => (
-                              <li key={row.id}>
-                                <button
-                                  type="button"
-                                  data-studio-requirement={row.id}
-                                  onClick={() => selectRequirementForStudio(row.id)}
-                                  className={cn(
-                                    "flex w-full min-w-0 flex-col gap-0.5 rounded-lg border bg-card px-3 py-2 text-left text-label",
-                                    "hover:bg-muted/40",
-                                    focusRing(),
-                                    "motion-reduce:transition-none",
-                                  )}
-                                >
-                                  <span className="break-words font-medium">
-                                    <span className="mr-1 font-mono text-caption text-muted-foreground">
-                                      {row.id}
-                                    </span>
-                                    {row.title}
-                                  </span>
-                                  <span className="text-caption text-muted-foreground">
-                                    {workbenchSliceLabel("docs", row)}
-                                  </span>
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        ) : null}
-                      </div>
-                    )
-                  }
-                />
-                {contextOpen ? (
-                  <ContextPanel
-                    wsId={wsId}
-                    projectId={project.id}
-                    work="studio"
-                    selectedRow={selectedRow}
-                    summary={summary}
-                    workshopTotal={workshopDocs.length}
-                    workshopUnfinalized={workshopItems.length}
-                    pendingKnowledgeCount={pendingKnowledge.length}
-                    unresolvedQuestionCount={unresolvedOq.length}
-                    catalog={catalog}
-                    catalogLoading={catalogLoading}
-                    catalogError={knowledgeBase.isError}
-                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onOpenStageDoc={openStageDoc}
-                    onOpenKnowledge={openKnowledgeWork}
-                    onAskAgent={askAgentFromEvidence}
-                    locateRequest={locateRequest}
-                    contextView={contextView}
-                    onSelectContextView={setContextView}
-                    workshopSnapshot={workshopSnapshot}
-                    workshopContextView={workshopContextView}
-                    onSelectWorkshopContextView={setWorkshopContextView}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {view === "workshop" ? (
-              <div className="grid gap-4">
-                <section
-                  aria-label={DOCS_COPY.workTypes.workshop}
-                  data-work-workspace="workshop"
-                  className="flex min-w-0 flex-col gap-3"
-                >
-                  <CatalogContent {...catalogState}>
-                    {(readyCatalog) => (
-                      <WorkshopZone
-                        wsId={wsId}
-                        project={project}
-                        catalog={readyCatalog}
-                        requirements={requirements}
-                        projectRequirements={projectRequirements}
-                        contracts={contracts}
-                        onRefreshCatalog={knowledgeBase.refresh}
-                        onChanged={onChanged}
-                        onOpenStageDoc={openStageDoc}
-                        initialSession={workshopSnapshot}
-                        entryRequest={workshopEntryRequest}
-                        onWorkspaceStateChange={setWorkshopSnapshot}
-                      />
-                    )}
-                  </CatalogContent>
-                </section>
-                {contextOpen ? (
-                  <ContextPanel
-                    wsId={wsId}
-                    projectId={project.id}
-                    work="workshop"
-                    selectedRow={selectedRow}
-                    summary={summary}
-                    workshopTotal={workshopDocs.length}
-                    workshopUnfinalized={workshopItems.length}
-                    pendingKnowledgeCount={pendingKnowledge.length}
-                    unresolvedQuestionCount={unresolvedOq.length}
-                    catalog={catalog}
-                    catalogLoading={catalogLoading}
-                    catalogError={knowledgeBase.isError}
-                    catalogReady={Boolean(catalog) && !catalogLoading && !knowledgeBase.isError}
-                    onRefreshCatalog={knowledgeBase.refresh}
-                    onChanged={onChanged}
-                    onOpenStageDoc={openStageDoc}
-                    onOpenKnowledge={openKnowledgeWork}
-                    onAskAgent={askAgentFromEvidence}
-                    locateRequest={locateRequest}
-                    contextView={contextView}
-                    onSelectContextView={setContextView}
-                    workshopSnapshot={workshopSnapshot}
-                    workshopContextView={workshopContextView}
-                    onSelectWorkshopContextView={setWorkshopContextView}
-                  />
-                ) : null}
-              </div>
-            ) : null}
-
-            {view === "library" ? (
-              <LibraryWorkspace
-                wsId={wsId}
-                project={project}
-                catalogState={catalogState}
-                libraryTab={libraryTab}
-                onSelectLibraryTab={selectLibraryTab}
-                returnWork={libraryReturnWork}
-                onReturnToWork={() => {
-                  if (libraryReturnWork === "studio") {
-                    setView("studio");
-                    setActiveCategory(null);
-                  } else if (libraryReturnWork === "workshop") {
-                    openWorkshopWork();
-                  }
-                }}
-                onOpenWorkshop={() =>
-                  openWorkshopFromLibrary(stageCategory, selectedRow?.id ?? null)
-                }
-                stageCategory={stageCategory}
-                onSelectStageCategory={selectStageCategory}
-                selectedDocId={selectedDocId}
-                onSelectDocId={setSelectedDocId}
-                knowledgeCategoryKey={knowledgeCategoryKey}
-                onSelectKnowledgeCategoryKey={selectKnowledgeCategoryKey}
-                onRefreshCatalog={knowledgeBase.refresh}
-                onChanged={onChanged}
-                onOpenRequirement={selectRequirementForStudio}
-              />
-            ) : null}
+            </>
+            )}
           </div>
+
+          {!focusReview ? (
+            <>
+          {renderAutoAdvanceBar()}
 
           <form
             aria-label={DOCS_COPY.shell.composerLabel}
@@ -2117,6 +2913,8 @@ export function DocsWorkbench({
               </div>
             </div>
           </form>
+            </>
+          ) : null}
         </main>
       </div>
       <GlobalSearchDialog

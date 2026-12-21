@@ -48,6 +48,11 @@ import {
 import { deriveSignOffState, type SignOffState } from "./ledger-model";
 import { InlinePendingDecisions } from "./pending-cards";
 import {
+  artifactReadingProgress,
+  buildArtifactReadingSections,
+  shouldShowArtifactToc,
+} from "./reading-model";
+import {
   buildInlinePendingDecisions,
   gateRelatedDoc,
   suggestGateNextStep,
@@ -336,6 +341,8 @@ interface InlineArtifactCardProps {
   gate?: InlineGateContext;
   onChanged?: () => void;
   onRefreshCatalog?: () => void;
+  /** Enter the low-frequency focused review mode from the artifact header. */
+  onFocusReview?: (ref: InlineArtifactRef) => void;
   /** Section heading or rule id located from global search / pending jumps. */
   highlightId?: string | null;
 }
@@ -365,10 +372,14 @@ function InlineArtifactCard({
   gate,
   onChanged,
   onRefreshCatalog,
+  onFocusReview,
   highlightId,
 }: InlineArtifactCardProps) {
   const [activeTab, setActiveTab] = useState<"body" | "diff" | "sources" | "comments">("body");
   const [expanded, setExpanded] = useState(false);
+  const [activeSectionId, setActiveSectionId] = useState<string | null>(null);
+  const [pendingAnchor, setPendingAnchor] = useState<{ id: string; nonce: number } | null>(null);
+  const articleRef = useRef<HTMLElement | null>(null);
   const [wireframeOpen, setWireframeOpen] = useState(false);
   const [compareOn, setCompareOn] = useState(true);
   const [locatedId, setLocatedId] = useState<string | null>(null);
@@ -465,6 +476,85 @@ function InlineArtifactCard({
     if (ref.kind === "ued") setWireframeOpen(true);
   }, [normalizedHighlight, ref.kind]);
   const view = useMemo(() => buildInlineDocumentView(ref.kind, content), [ref.kind, content]);
+  const sections = useMemo(() => buildArtifactReadingSections(content), [content]);
+  const showToc = shouldShowArtifactToc(sections);
+  const sectionByLine = useMemo(
+    () => new Map(sections.map((section) => [section.lineIndex, section])),
+    [sections],
+  );
+  const activeSectionIndex = Math.max(
+    0,
+    sections.findIndex((section) => section.id === activeSectionId),
+  );
+  const activeSection = sections[activeSectionIndex] ?? null;
+  const readingProgress = artifactReadingProgress(activeSectionIndex, sections.length);
+
+  useEffect(() => {
+    if (sections.length === 0) {
+      if (activeSectionId !== null) setActiveSectionId(null);
+      return;
+    }
+    if (!activeSectionId || !sections.some((section) => section.id === activeSectionId)) {
+      setActiveSectionId(sections[0]!.id);
+    }
+  }, [sections, activeSectionId]);
+
+  useEffect(() => {
+    if (!pendingAnchor || !expanded) return;
+    const root = articleRef.current;
+    if (!root) return;
+    const target = root.querySelector(
+      `[data-artifact-section-anchor="${pendingAnchor.id}"]`,
+    ) as HTMLElement | null;
+    if (target && typeof target.scrollIntoView === "function") {
+      target.scrollIntoView({ block: "start" });
+    }
+    setPendingAnchor(null);
+  }, [pendingAnchor, expanded, content]);
+
+  useEffect(() => {
+    if (!showToc || !expanded) return;
+    const root = articleRef.current;
+    if (!root) return;
+    const scrollParent = root.closest("[data-main-scroll]");
+    const fulltext = root.querySelector("[data-artifact-fulltext]") as HTMLElement | null;
+    const onScroll = () => {
+      const anchors: { sectionId: string; node: HTMLElement }[] = [];
+      for (const section of sections) {
+        const node = root.querySelector(
+          `[data-artifact-section-anchor="${section.id}"]`,
+        ) as HTMLElement | null;
+        if (node) anchors.push({ sectionId: section.id, node });
+      }
+      if (anchors.length === 0) return;
+      let measured = false;
+      let currentId = anchors[0]!.sectionId;
+      for (const anchor of anchors) {
+        const rect = anchor.node.getBoundingClientRect();
+        if (rect.width === 0 && rect.height === 0 && rect.top === 0) continue;
+        measured = true;
+        const container = fulltext && fulltext.contains(anchor.node) ? fulltext : scrollParent;
+        const containerTop = container ? container.getBoundingClientRect().top : 0;
+        if (rect.top <= containerTop + 72) currentId = anchor.sectionId;
+        else break;
+      }
+      if (measured) setActiveSectionId(currentId);
+    };
+    const eventTarget: EventTarget = scrollParent ?? window;
+    eventTarget.addEventListener("scroll", onScroll, { passive: true });
+    fulltext?.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      eventTarget.removeEventListener("scroll", onScroll);
+      fulltext?.removeEventListener("scroll", onScroll);
+    };
+  }, [sections, showToc, expanded]);
+
+  const jumpToSection = (sectionId: string) => {
+    setActiveTab("body");
+    setActiveSectionId(sectionId);
+    if (!expanded) setExpanded(true);
+    setPendingAnchor((current) => ({ id: sectionId, nonce: (current?.nonce ?? 0) + 1 }));
+  };
   const sources = useMemo(
     () => buildInlineSources({ ref, catalog, content }),
     [ref, catalog, content],
@@ -866,19 +956,34 @@ function InlineArtifactCard({
           </p>
         ) : null}
 
-        <div>
-          <Button
+        <div
+          role="group"
+          aria-label={DOCS_COPY.inlineArtifact.readingModeLabel}
+          data-artifact-reading-mode={expanded ? "full" : "summary"}
+          className="flex min-w-0 flex-wrap items-center gap-1.5"
+        >
+          <button
             type="button"
-            size="xs"
-            variant="outline"
+            data-artifact-mode="summary"
+            aria-pressed={!expanded}
+            onClick={() => setExpanded(false)}
+            className={tabButtonClass(!expanded)}
+          >
+            {DOCS_COPY.inlineArtifact.readingModeSummary}
+          </button>
+          <button
+            type="button"
+            data-artifact-mode="full"
             data-artifact-expand
-            aria-expanded={expanded}
+            aria-pressed={expanded}
+            aria-label={DOCS_COPY.inlineArtifact.readingModeFull}
             onClick={() => setExpanded((value) => !value)}
+            className={tabButtonClass(expanded)}
           >
             {expanded
               ? DOCS_COPY.inlineArtifact.collapseFull
               : DOCS_COPY.inlineArtifact.expandFull}
-          </Button>
+          </button>
         </div>
         {expanded ? (
           <pre
@@ -887,11 +992,18 @@ function InlineArtifactCard({
           >
             {content.split("\n").map((line, index) => {
               const lineMatch = highlightMatches(line);
+              const section = sectionByLine.get(index);
               return (
                 <span
                   key={`${index}-${line}`}
                   {...(lineMatch ? { "data-artifact-locate-match": highlightId ?? undefined } : {})}
-                  className={cn("block", lineMatch && "bg-primary/10")}
+                  {...(section
+                    ? {
+                        "data-artifact-section-anchor": section.id,
+                        "data-artifact-section-heading": "true",
+                      }
+                    : {})}
+                  className={cn("block", section && "scroll-mt-28", lineMatch && "bg-primary/10")}
                 >
                   {line}
                   {"\n"}
@@ -1212,13 +1324,66 @@ function InlineArtifactCard({
 
   return (
     <article
+      ref={articleRef}
       aria-label={`${ref.kindLabel} ${ref.title}`}
       data-inline-artifact={ref.key}
       data-artifact-kind={ref.kind}
       data-artifact-status={status}
+      data-artifact-reading-mode={expanded ? "full" : "summary"}
       data-artifact-highlight={highlightId ?? undefined}
       className="grid gap-2 rounded-xl border bg-card p-3"
     >
+      {showToc && activeSection ? (
+        <nav
+          aria-label={DOCS_COPY.inlineArtifact.tocLabel}
+          data-artifact-toc
+          className="sticky top-0 z-20 -mx-3 -mt-3 mb-1 grid min-w-0 gap-1.5 rounded-t-xl border-b bg-card/95 px-3 py-2 backdrop-blur"
+        >
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 text-caption text-muted-foreground">
+            <span data-artifact-progress-label>
+              {DOCS_COPY.inlineArtifact.tocProgress(activeSectionIndex + 1, sections.length)}
+            </span>
+          </div>
+          <div
+            role="progressbar"
+            aria-label={DOCS_COPY.inlineArtifact.tocProgressLabel}
+            aria-valuemin={1}
+            aria-valuemax={sections.length}
+            aria-valuenow={activeSectionIndex + 1}
+            data-artifact-progress
+            className="h-1 w-full overflow-hidden rounded-full bg-muted"
+          >
+            <div
+              className="h-full rounded-full bg-primary"
+              style={{ width: `${readingProgress}%` }}
+            />
+          </div>
+          <div className="flex min-w-0 flex-wrap gap-1">
+            {sections.map((section) => {
+              const active = section.id === activeSection.id;
+              return (
+                <button
+                  key={section.id}
+                  type="button"
+                  data-artifact-toc-item={section.id}
+                  aria-current={active ? "true" : undefined}
+                  title={DOCS_COPY.inlineArtifact.tocJump(section.title)}
+                  onClick={() => jumpToSection(section.id)}
+                  className={cn(
+                    "min-w-0 max-w-full break-words rounded-md border px-2 py-0.5 text-left text-caption",
+                    active
+                      ? "border-primary bg-primary/5 text-foreground"
+                      : "border-transparent bg-muted/30 text-muted-foreground hover:bg-muted/50",
+                    focusRing(),
+                  )}
+                >
+                  {section.title}
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+      ) : null}
       <header className="flex min-w-0 items-start gap-2">
         <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
           <FileText className="size-3.5" aria-hidden="true" />
@@ -1256,7 +1421,19 @@ function InlineArtifactCard({
           >
             {DOCS_COPY.inlineArtifact.sourceLine(sourceSummary)}
           </p>
-          <div>
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+            {onFocusReview ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-artifact-focus-review
+                aria-label={DOCS_COPY.inlineArtifact.focusReviewAria(ref.title)}
+                onClick={() => onFocusReview(ref)}
+              >
+                {DOCS_COPY.inlineArtifact.focusReview}
+              </Button>
+            ) : null}
             <Button
               type="button"
               size="xs"
@@ -1641,6 +1818,7 @@ export interface InlineArtifactPreviewProps {
   locateId?: string | null;
   onChanged?: () => void;
   onRefreshCatalog?: () => void;
+  onFocusReview?: (ref: InlineArtifactRef) => void;
 }
 
 /** Standalone inline artifact card used by pending-card jump targets. */
@@ -1653,6 +1831,7 @@ export function InlineArtifactPreview({
   locateId,
   onChanged,
   onRefreshCatalog,
+  onFocusReview,
 }: InlineArtifactPreviewProps) {
   const rootRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => {
@@ -1681,6 +1860,7 @@ export function InlineArtifactPreview({
         requirements={requirements}
         onChanged={onChanged}
         onRefreshCatalog={onRefreshCatalog}
+        onFocusReview={onFocusReview}
         highlightId={locateId}
       />
     </div>
@@ -1700,6 +1880,8 @@ export interface InlineArtifactStreamProps {
   intent: DocsIntent;
   message: string;
   onChanged: () => void;
+  onGateApproved?: (gateId: AnalysisGateId) => void;
+  onFocusReview?: (ref: InlineArtifactRef) => void;
 }
 
 export function InlineArtifactStream({
@@ -1715,6 +1897,8 @@ export function InlineArtifactStream({
   intent,
   message,
   onChanged,
+  onGateApproved,
+  onFocusReview,
 }: InlineArtifactStreamProps) {
   const updateIssue = useUpdateIssue();
   const [localApprovals, setLocalApprovals] = useState<{
@@ -1882,6 +2066,7 @@ export function InlineArtifactStream({
         // comment itself is still recorded and drives the lifecycle.
       }
       await timeline.refetch();
+      onGateApproved?.(gateId);
       onChanged();
     } catch (error) {
       const forbidden = errorStatus(error) === 403 || errorStatus(error) === 401;
@@ -2161,6 +2346,7 @@ export function InlineArtifactStream({
             gate={gateContext}
             onChanged={onChanged}
             onRefreshCatalog={onRetryCatalog}
+            onFocusReview={onFocusReview}
           />
         ))
       )}

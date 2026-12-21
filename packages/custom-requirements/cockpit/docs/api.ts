@@ -81,19 +81,24 @@ export async function askDocsAssistant(input: {
   message: string;
   contextRefs?: readonly string[];
   agentId?: string;
+  signal?: AbortSignal;
 }): Promise<AssistantReply> {
   const contextLine = input.contextRefs?.length
     ? `\n已挂载上下文：${input.contextRefs.join("、")}`
     : "";
-  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
-    method: "POST",
-    body: JSON.stringify({
-      projectId: input.projectId,
-      stageId: DOCS_ASSISTANT_STAGE,
-      message: `${input.message.trim()}${contextLine}`,
-      ...(input.agentId ? { agentId: input.agentId } : {}),
-    }),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    "/api/workbench/assistant",
+    {
+      method: "POST",
+      body: JSON.stringify({
+        projectId: input.projectId,
+        stageId: DOCS_ASSISTANT_STAGE,
+        message: `${input.message.trim()}${contextLine}`,
+        ...(input.agentId ? { agentId: input.agentId } : {}),
+      }),
+    },
+    input.signal ? { signal: input.signal } : undefined,
+  );
   return parseAssistantReply(raw);
 }
 
@@ -287,6 +292,7 @@ export async function askWorkshopAssistant(input: {
   message: string;
   materialIds?: readonly string[];
   agentId?: string;
+  signal?: AbortSignal;
 }): Promise<WorkshopAssistantReply> {
   const materialIds = normalizeMaterialIdList(input.materialIds);
   const body: Record<string, unknown> = {
@@ -296,10 +302,14 @@ export async function askWorkshopAssistant(input: {
   };
   if (materialIds.length > 0) body.materialIds = materialIds;
   if (input.agentId) body.agentId = input.agentId;
-  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    "/api/workbench/assistant",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+    input.signal ? { signal: input.signal } : undefined,
+  );
   return parseWorkshopReply(raw);
 }
 

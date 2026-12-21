@@ -1,0 +1,1049 @@
+/**
+ * FlowPilot console snapshot contract and pure view-model helpers.
+ *
+ * The server normalizes the read-only `pipeline/state` branch into this shape;
+ * the demo fixture uses the same normalizer from bundled `run-m1-196` evidence.
+ * Parsing is defensive so an older server or a partial payload degrades to an
+ * explicit unavailable state instead of a blank page.
+ */
+
+export type RunStatus =
+  | "in_progress"
+  | "waiting_confirmation"
+  | "escalated"
+  | "delivered"
+  | "cancelled";
+
+export type NodeStatus =
+  | "passed"
+  | "failed"
+  | "blocked"
+  | "running"
+  | "pending"
+  | "cancelled";
+
+export type EvidenceType = "implementation" | "review" | "gate" | "merge";
+export type StationState = "done" | "current" | "wait" | "fail" | "pending";
+export type Tone = "green" | "red" | "amber" | "indigo" | "purple" | "gray";
+
+export interface ConsoleStation {
+  status_key: string;
+  name: string;
+  handler_type: string;
+  handler_id?: string;
+  manual_gate: boolean;
+  next_status_key?: string;
+  back_status_key?: string;
+  evidence_required: string[];
+}
+
+export interface WorkflowInfo {
+  id: string;
+  name: string;
+  project: string;
+  merge_strategy: string;
+  stations: ConsoleStation[];
+}
+
+export interface ConsoleSource {
+  mode: "live" | "demo";
+  repo: string;
+  state_branch: string;
+  revision: string;
+  revision_short: string;
+  synced_at: string | null;
+  generated_at: string;
+  workflow_file: string;
+}
+
+export interface IssueRef {
+  id: string;
+  identifier: string;
+  title: string;
+  status: string;
+  assignee: string | null;
+  updated_at: string | null;
+}
+
+export interface StationProgress {
+  status_key: string;
+  name: string;
+  state: StationState;
+  gate: string;
+  detail: string;
+}
+
+export interface RunSummary {
+  id: string;
+  title: string;
+  root_issue: IssueRef;
+  project: string;
+  workflow: string;
+  repo: string;
+  branch: string;
+  merge_strategy: string;
+  status: RunStatus;
+  status_reason: string;
+  created_at: string;
+  updated_at: string;
+  duration_seconds: number | null;
+  initiator: string;
+  station_index: number;
+  stations: StationProgress[];
+  node_ids: string[];
+  evidence_ids: string[];
+  rework_count: number;
+  retry_count: number;
+  retry_limit_exceeded: boolean;
+  acceptance: string[];
+  metrics: {
+    total_nodes: number;
+    done_nodes: number;
+    active_nodes: number;
+    failed_nodes: number;
+    attempts: number;
+  };
+}
+
+export interface GateCheck {
+  id: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface GateFinding {
+  id?: string;
+  severity: string;
+  message: string;
+  file?: string;
+  line?: number;
+}
+
+export interface AttemptSummary {
+  attempt: number;
+  verdict: string;
+  reason: string;
+  evidence_path: string;
+  evidence_id: string;
+  fix_node_id: string | null;
+  at: string;
+}
+
+export interface GateReport {
+  id: string;
+  node_id: string;
+  verdict: "pass" | "fail";
+  checks: GateCheck[];
+  evidence_hashes: string[];
+  timestamp: string;
+  hash: string;
+  reason: string;
+  findings: GateFinding[];
+}
+
+export interface NodeCheck {
+  label: string;
+  ok: boolean | null;
+  detail: string;
+}
+
+export interface ConsoleNode {
+  id: string;
+  key: string;
+  identifier: string;
+  title: string;
+  kind: "task" | "fix";
+  fix_of: string | null;
+  status: NodeStatus;
+  status_label: string;
+  station_key: string;
+  station_name: string;
+  issue_status: string;
+  assignee: string | null;
+  deps: string[];
+  fix_node_ids: string[];
+  retries: number;
+  max_retries: number;
+  attempts: AttemptSummary[];
+  evidence_ids: string[];
+  gate: GateReport | null;
+  checks: NodeCheck[];
+  findings: GateFinding[];
+  merge_commit: string | null;
+  merge_pr_url: string | null;
+  dispatched_at: string | null;
+  updated_at: string;
+  acs: string[];
+}
+
+export interface ConsoleEdge {
+  id: string;
+  from: string;
+  to: string;
+  kind: "dep" | "rework";
+  state: "done" | "active" | "pending" | "rework";
+}
+
+export interface EvidenceFact {
+  label: string;
+  value: string;
+}
+
+export interface EvidenceDetail {
+  id: string;
+  seq: number;
+  type: EvidenceType;
+  type_label: string;
+  node_id: string;
+  node_identifier: string;
+  run_id: string;
+  verdict: string;
+  status_label: string;
+  tone: Tone;
+  hash: string;
+  prev_hash: string;
+  chain_ok: boolean;
+  chain_error: string | null;
+  created_at: string;
+  path: string;
+  summary: string;
+  facts: EvidenceFact[];
+  payload: Record<string, unknown>;
+}
+
+export interface ConsoleTimelineItem {
+  id: string;
+  at: string;
+  tone: Tone;
+  title: string;
+  detail: string;
+  run_id: string;
+  node_id: string | null;
+  evidence_id: string | null;
+}
+
+export interface PassRate7d {
+  first_pass: number;
+  rework_pass: number;
+  manual: number;
+  failed: number;
+}
+
+export interface ConsoleMetrics {
+  active_runs: number;
+  waiting_confirmation: number;
+  avg_wait_seconds: number | null;
+  delivered_this_week: number;
+  auto_pass_rate: number | null;
+  avg_delivery_seconds: number | null;
+  rework_rate: number | null;
+  pass_rate_7d: PassRate7d;
+}
+
+export interface ConsoleHealth {
+  status_branch_present: boolean;
+  workflow_loaded: boolean;
+  last_sync_at: string | null;
+  control_loop: "running" | "waiting" | "error";
+  control_loop_label: string;
+  hash_chain_ok: boolean;
+  hash_chain_verified: number;
+  hash_chain_total: number;
+  unresolved_escalations: number;
+  drift_count: number;
+}
+
+export type DecisionKind = "signoff" | "escalation";
+
+export interface DecisionCondition {
+  label: string;
+  checked: boolean;
+}
+
+export interface DecisionRecord {
+  id: string;
+  run_id: string;
+  kind: DecisionKind;
+  node_id: string;
+  node_identifier: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  choice: string;
+  choice_label: string;
+  actor: string;
+  comment: string;
+  auto_advance: boolean;
+  status_from: string;
+  status_to: string | null;
+  conditions: DecisionCondition[];
+  at: string;
+  path: string;
+}
+
+export interface InboxCondition {
+  id: string;
+  label: string;
+  detail: string;
+  checked: boolean;
+}
+
+export interface InboxChangedFile {
+  path: string;
+  note: string;
+}
+
+export interface InboxSignoff {
+  id: string;
+  node_id: string;
+  node_identifier: string;
+  node_title: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  station_key: string;
+  status_key: string;
+  status_name: string;
+  next_status_key: string | null;
+  back_status_key: string | null;
+  waiting_since: string;
+  conditions: InboxCondition[];
+  changed_files: InboxChangedFile[];
+  evidence_path: string | null;
+  gate_hash: string | null;
+}
+
+export interface InboxEscalation {
+  id: string;
+  node_id: string;
+  node_identifier: string;
+  node_title: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  station_key: string;
+  reason: string;
+  waiting_since: string;
+  max_retries: number;
+  attempts: AttemptSummary[];
+  evidence_path: string | null;
+  gate_hash: string | null;
+}
+
+export interface InboxSnapshot {
+  waiting_signoffs: InboxSignoff[];
+  escalations: InboxEscalation[];
+}
+
+export interface ConsoleSnapshot {
+  version: number;
+  source: ConsoleSource;
+  workflow: WorkflowInfo;
+  runs: RunSummary[];
+  nodes: ConsoleNode[];
+  edges: ConsoleEdge[];
+  evidence: EvidenceDetail[];
+  gate_reports: GateReport[];
+  timeline: ConsoleTimelineItem[];
+  metrics: ConsoleMetrics;
+  health: ConsoleHealth;
+  decisions: DecisionRecord[];
+  inbox: InboxSnapshot;
+}
+
+export type SnapshotEnvelope =
+  | { available: true; snapshot: ConsoleSnapshot }
+  | { available: false; code: string; message: string };
+
+// Served by the web app's own route handler; kept outside `/api/*` because
+// the runtime proxy forwards every `/api/*` request to the Go backend.
+export const SNAPSHOT_ENDPOINT = "/pipeline-console/snapshot";
+export const WORKFLOW_ENDPOINT = "/pipeline-console/workflow";
+export const CONFIG_ENDPOINT = "/pipeline-console/config";
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const asString = (value: unknown, fallback = ""): string =>
+  typeof value === "string" ? value : fallback;
+
+const asNumber = (value: unknown, fallback = 0): number =>
+  typeof value === "number" && Number.isFinite(value) ? value : fallback;
+
+const asNullableNumber = (value: unknown): number | null =>
+  typeof value === "number" && Number.isFinite(value) ? value : null;
+
+const asNullableString = (value: unknown): string | null =>
+  typeof value === "string" && value.length > 0 ? value : null;
+
+const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+
+function parseIssueRef(raw: unknown): IssueRef {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    identifier: asString(record.identifier),
+    title: asString(record.title),
+    status: asString(record.status),
+    assignee: asNullableString(record.assignee),
+    updated_at: asNullableString(record.updated_at),
+  };
+}
+
+function parseStations(raw: unknown): ConsoleStation[] {
+  return asArray(raw)
+    .filter(isRecord)
+    .map((record) => ({
+      status_key: asString(record.status_key),
+      name: asString(record.name),
+      handler_type: asString(record.handler_type, "none"),
+      handler_id: asNullableString(record.handler_id) ?? undefined,
+      manual_gate: record.manual_gate === true,
+      next_status_key: asNullableString(record.next_status_key) ?? undefined,
+      back_status_key: asNullableString(record.back_status_key) ?? undefined,
+      evidence_required: asArray(record.evidence_required).filter(
+        (item): item is string => typeof item === "string",
+      ),
+    }));
+}
+
+function parseStationProgress(raw: unknown): StationProgress {
+  const record = isRecord(raw) ? raw : {};
+  const state = asString(record.state, "pending");
+  return {
+    status_key: asString(record.status_key),
+    name: asString(record.name),
+    state:
+      state === "done" || state === "current" || state === "wait" || state === "fail"
+        ? state
+        : "pending",
+    gate: asString(record.gate),
+    detail: asString(record.detail),
+  };
+}
+
+function parseRun(raw: unknown): RunSummary {
+  const record = isRecord(raw) ? raw : {};
+  const status = asString(record.status, "in_progress");
+  const metrics = isRecord(record.metrics) ? record.metrics : {};
+  return {
+    id: asString(record.id),
+    title: asString(record.title),
+    root_issue: parseIssueRef(record.root_issue),
+    project: asString(record.project),
+    workflow: asString(record.workflow),
+    repo: asString(record.repo),
+    branch: asString(record.branch),
+    merge_strategy: asString(record.merge_strategy, "squash"),
+    status:
+      status === "waiting_confirmation" ||
+      status === "escalated" ||
+      status === "delivered" ||
+      status === "cancelled"
+        ? status
+        : "in_progress",
+    status_reason: asString(record.status_reason),
+    created_at: asString(record.created_at),
+    updated_at: asString(record.updated_at),
+    duration_seconds: asNullableNumber(record.duration_seconds),
+    initiator: asString(record.initiator),
+    station_index: asNumber(record.station_index),
+    stations: asArray(record.stations).map(parseStationProgress),
+    node_ids: asArray(record.node_ids).filter((item): item is string => typeof item === "string"),
+    evidence_ids: asArray(record.evidence_ids).filter(
+      (item): item is string => typeof item === "string",
+    ),
+    rework_count: asNumber(record.rework_count),
+    retry_count: asNumber(record.retry_count),
+    retry_limit_exceeded: record.retry_limit_exceeded === true,
+    acceptance: asArray(record.acceptance).filter((item): item is string => typeof item === "string"),
+    metrics: {
+      total_nodes: asNumber(metrics.total_nodes),
+      done_nodes: asNumber(metrics.done_nodes),
+      active_nodes: asNumber(metrics.active_nodes),
+      failed_nodes: asNumber(metrics.failed_nodes),
+      attempts: asNumber(metrics.attempts),
+    },
+  };
+}
+
+function parseGateReport(raw: unknown): GateReport {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    node_id: asString(record.node_id),
+    verdict: record.verdict === "pass" ? "pass" : "fail",
+    checks: asArray(record.checks)
+      .filter(isRecord)
+      .map((check) => ({
+        id: asString(check.id),
+        passed: check.passed === true,
+        detail: asString(check.detail),
+      })),
+    evidence_hashes: asArray(record.evidence_hashes).filter(
+      (item): item is string => typeof item === "string",
+    ),
+    timestamp: asString(record.timestamp),
+    hash: asString(record.hash),
+    reason: asString(record.reason),
+    findings: asArray(record.findings)
+      .filter(isRecord)
+      .map((finding) => ({
+        id: asNullableString(finding.id) ?? undefined,
+        severity: asString(finding.severity, "info"),
+        message: asString(finding.message),
+        file: asNullableString(finding.file) ?? undefined,
+        line: typeof finding.line === "number" ? finding.line : undefined,
+      })),
+  };
+}
+
+function parseAttempt(raw: unknown): AttemptSummary {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    attempt: asNumber(record.attempt),
+    verdict: asString(record.verdict),
+    reason: asString(record.reason),
+    evidence_path: asString(record.evidence_path),
+    evidence_id: asString(record.evidence_id, asString(record.evidence_path)),
+    fix_node_id: asNullableString(record.fix_node_id),
+    at: asString(record.at),
+  };
+}
+
+function parseNode(raw: unknown): ConsoleNode {
+  const record = isRecord(raw) ? raw : {};
+  const status = asString(record.status, "pending");
+  return {
+    id: asString(record.id),
+    key: asString(record.key, asString(record.id)),
+    identifier: asString(record.identifier),
+    title: asString(record.title),
+    kind: record.kind === "fix" ? "fix" : "task",
+    fix_of: asNullableString(record.fix_of),
+    status:
+      status === "passed" ||
+      status === "failed" ||
+      status === "blocked" ||
+      status === "running" ||
+      status === "cancelled"
+        ? status
+        : "pending",
+    status_label: asString(record.status_label),
+    station_key: asString(record.station_key),
+    station_name: asString(record.station_name),
+    issue_status: asString(record.issue_status),
+    assignee: asNullableString(record.assignee),
+    deps: asArray(record.deps).filter((item): item is string => typeof item === "string"),
+    fix_node_ids: asArray(record.fix_node_ids).filter(
+      (item): item is string => typeof item === "string",
+    ),
+    retries: asNumber(record.retries),
+    max_retries: asNumber(record.max_retries, 2),
+    attempts: asArray(record.attempts).map(parseAttempt),
+    evidence_ids: asArray(record.evidence_ids).filter(
+      (item): item is string => typeof item === "string",
+    ),
+    gate: isRecord(record.gate) ? parseGateReport(record.gate) : null,
+    checks: asArray(record.checks)
+      .filter(isRecord)
+      .map((check) => ({
+        label: asString(check.label),
+        ok: typeof check.ok === "boolean" ? check.ok : null,
+        detail: asString(check.detail),
+      })),
+    findings: asArray(record.findings)
+      .filter(isRecord)
+      .map((finding) => ({
+        id: asNullableString(finding.id) ?? undefined,
+        severity: asString(finding.severity, "info"),
+        message: asString(finding.message),
+        file: asNullableString(finding.file) ?? undefined,
+        line: typeof finding.line === "number" ? finding.line : undefined,
+      })),
+    merge_commit: asNullableString(record.merge_commit),
+    merge_pr_url: asNullableString(record.merge_pr_url),
+    dispatched_at: asNullableString(record.dispatched_at),
+    updated_at: asString(record.updated_at),
+    acs: asArray(record.acs).filter((item): item is string => typeof item === "string"),
+  };
+}
+
+function parseTone(value: unknown): Tone {
+  return value === "green" ||
+    value === "red" ||
+    value === "amber" ||
+    value === "indigo" ||
+    value === "purple"
+    ? value
+    : "gray";
+}
+
+function parseEvidence(raw: unknown): EvidenceDetail {
+  const record = isRecord(raw) ? raw : {};
+  const type = asString(record.type, "implementation");
+  return {
+    id: asString(record.id),
+    seq: asNumber(record.seq),
+    type:
+      type === "review" || type === "gate" || type === "merge" ? type : "implementation",
+    type_label: asString(record.type_label),
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    run_id: asString(record.run_id),
+    verdict: asString(record.verdict),
+    status_label: asString(record.status_label),
+    tone: parseTone(record.tone),
+    hash: asString(record.hash),
+    prev_hash: asString(record.prev_hash),
+    chain_ok: record.chain_ok !== false,
+    chain_error: asNullableString(record.chain_error),
+    created_at: asString(record.created_at),
+    path: asString(record.path, asString(record.id)),
+    summary: asString(record.summary),
+    facts: asArray(record.facts)
+      .filter(isRecord)
+      .map((fact) => ({ label: asString(fact.label), value: asString(fact.value) })),
+    payload: isRecord(record.payload) ? record.payload : {},
+  };
+}
+
+function parseEdge(raw: unknown): ConsoleEdge {
+  const record = isRecord(raw) ? raw : {};
+  const kind = record.kind === "rework" ? "rework" : "dep";
+  const state = asString(record.state, "pending");
+  return {
+    id: asString(record.id),
+    from: asString(record.from),
+    to: asString(record.to),
+    kind,
+    state:
+      state === "done" || state === "active" || state === "rework" ? state : "pending",
+  };
+}
+
+function parseTimeline(raw: unknown): ConsoleTimelineItem {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    at: asString(record.at),
+    tone: parseTone(record.tone),
+    title: asString(record.title),
+    detail: asString(record.detail),
+    run_id: asString(record.run_id),
+    node_id: asNullableString(record.node_id),
+    evidence_id: asNullableString(record.evidence_id),
+  };
+}
+
+function parseInboxCondition(raw: unknown): InboxCondition {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    label: asString(record.label),
+    detail: asString(record.detail),
+    checked: record.checked === true,
+  };
+}
+
+function parseInboxSignoff(raw: unknown): InboxSignoff {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    node_title: asString(record.node_title),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    station_key: asString(record.station_key),
+    status_key: asString(record.status_key),
+    status_name: asString(record.status_name),
+    next_status_key: asNullableString(record.next_status_key),
+    back_status_key: asNullableString(record.back_status_key),
+    waiting_since: asString(record.waiting_since),
+    conditions: asArray(record.conditions).map(parseInboxCondition),
+    changed_files: asArray(record.changed_files)
+      .filter(isRecord)
+      .map((file) => ({ path: asString(file.path), note: asString(file.note) })),
+    evidence_path: asNullableString(record.evidence_path),
+    gate_hash: asNullableString(record.gate_hash),
+  };
+}
+
+function parseInboxEscalation(raw: unknown): InboxEscalation {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    node_title: asString(record.node_title),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    station_key: asString(record.station_key),
+    reason: asString(record.reason),
+    waiting_since: asString(record.waiting_since),
+    max_retries: asNumber(record.max_retries, 2),
+    attempts: asArray(record.attempts).map(parseAttempt),
+    evidence_path: asNullableString(record.evidence_path),
+    gate_hash: asNullableString(record.gate_hash),
+  };
+}
+
+function parseDecision(raw: unknown): DecisionRecord {
+  const record = isRecord(raw) ? raw : {};
+  return {
+    id: asString(record.id),
+    run_id: asString(record.run_id),
+    kind: record.kind === "escalation" ? "escalation" : "signoff",
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    choice: asString(record.choice),
+    choice_label: asString(record.choice_label),
+    actor: asString(record.actor),
+    comment: asString(record.comment),
+    auto_advance: record.auto_advance === true,
+    status_from: asString(record.status_from),
+    status_to: asNullableString(record.status_to),
+    conditions: asArray(record.conditions)
+      .filter(isRecord)
+      .map((condition) => ({ label: asString(condition.label), checked: condition.checked === true })),
+    at: asString(record.at),
+    path: asString(record.path),
+  };
+}
+
+export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
+  if (!isRecord(raw)) return null;
+  if (raw.available === false) {
+    return {
+      available: false,
+      code: asString(raw.code, "unavailable"),
+      message: asString(raw.message, "数据暂不可用"),
+    };
+  }
+  if (raw.available !== true || !isRecord(raw.snapshot)) return null;
+  const snapshot = raw.snapshot;
+  const source = isRecord(snapshot.source) ? snapshot.source : {};
+  const workflow = isRecord(snapshot.workflow) ? snapshot.workflow : {};
+  const metrics = isRecord(snapshot.metrics) ? snapshot.metrics : {};
+  const passRate = isRecord(metrics.pass_rate_7d) ? metrics.pass_rate_7d : {};
+  const health = isRecord(snapshot.health) ? snapshot.health : {};
+  const loop = asString(health.control_loop, "error");
+  return {
+    available: true,
+    snapshot: {
+      version: asNumber(snapshot.version, 1),
+      source: {
+        mode: source.mode === "demo" ? "demo" : "live",
+        repo: asString(source.repo),
+        state_branch: asString(source.state_branch, "pipeline/state"),
+        revision: asString(source.revision),
+        revision_short: asString(source.revision_short),
+        synced_at: asNullableString(source.synced_at),
+        generated_at: asString(source.generated_at),
+        workflow_file: asString(source.workflow_file, "pipeline/workflow.yaml"),
+      },
+      workflow: {
+        id: asString(workflow.id),
+        name: asString(workflow.name),
+        project: asString(workflow.project),
+        merge_strategy: asString(workflow.merge_strategy, "squash"),
+        stations: parseStations(workflow.stations),
+      },
+      runs: asArray(snapshot.runs).map(parseRun),
+      nodes: asArray(snapshot.nodes).map(parseNode),
+      edges: asArray(snapshot.edges).map(parseEdge),
+      evidence: asArray(snapshot.evidence).map(parseEvidence),
+      gate_reports: asArray(snapshot.gate_reports).map(parseGateReport),
+      timeline: asArray(snapshot.timeline).map(parseTimeline),
+      decisions: asArray(snapshot.decisions).map(parseDecision),
+      inbox: (() => {
+        const inbox = isRecord(snapshot.inbox) ? snapshot.inbox : {};
+        return {
+          waiting_signoffs: asArray(inbox.waiting_signoffs).map(parseInboxSignoff),
+          escalations: asArray(inbox.escalations).map(parseInboxEscalation),
+        };
+      })(),
+      metrics: {
+        active_runs: asNumber(metrics.active_runs),
+        waiting_confirmation: asNumber(metrics.waiting_confirmation),
+        avg_wait_seconds: asNullableNumber(metrics.avg_wait_seconds),
+        delivered_this_week: asNumber(metrics.delivered_this_week),
+        auto_pass_rate: asNullableNumber(metrics.auto_pass_rate),
+        avg_delivery_seconds: asNullableNumber(metrics.avg_delivery_seconds),
+        rework_rate: asNullableNumber(metrics.rework_rate),
+        pass_rate_7d: {
+          first_pass: asNumber(passRate.first_pass),
+          rework_pass: asNumber(passRate.rework_pass),
+          manual: asNumber(passRate.manual),
+          failed: asNumber(passRate.failed),
+        },
+      },
+      health: {
+        status_branch_present: health.status_branch_present !== false,
+        workflow_loaded: health.workflow_loaded !== false,
+        last_sync_at: asNullableString(health.last_sync_at),
+        control_loop: loop === "running" || loop === "waiting" ? loop : "error",
+        control_loop_label: asString(health.control_loop_label),
+        hash_chain_ok: health.hash_chain_ok !== false,
+        hash_chain_verified: asNumber(health.hash_chain_verified),
+        hash_chain_total: asNumber(health.hash_chain_total),
+        unresolved_escalations: asNumber(health.unresolved_escalations),
+        drift_count: asNumber(health.drift_count),
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Copy labels and presentation helpers
+// ---------------------------------------------------------------------------
+
+export const RUN_STATUS_LABEL: Record<RunStatus, string> = {
+  in_progress: "执行中",
+  waiting_confirmation: "待我确认",
+  escalated: "已升级",
+  delivered: "已交付",
+  cancelled: "已取消",
+};
+
+export const RUN_STATUS_TONE: Record<RunStatus, Tone> = {
+  in_progress: "indigo",
+  waiting_confirmation: "amber",
+  escalated: "red",
+  delivered: "green",
+  cancelled: "gray",
+};
+
+export const NODE_STATUS_LABEL: Record<NodeStatus, string> = {
+  passed: "已完成",
+  failed: "门禁失败",
+  blocked: "已升级",
+  running: "进行中",
+  pending: "待开始",
+  cancelled: "已取消",
+};
+
+export const NODE_STATUS_TONE: Record<NodeStatus, Tone> = {
+  passed: "green",
+  failed: "red",
+  blocked: "amber",
+  running: "indigo",
+  pending: "gray",
+  cancelled: "gray",
+};
+
+export const EVIDENCE_TYPE_LABEL: Record<EvidenceType, string> = {
+  implementation: "实现证据",
+  review: "独立评审",
+  gate: "门禁报告",
+  merge: "合并证据",
+};
+
+export function formatDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return "—";
+  }
+  const whole = Math.round(seconds);
+  const hours = Math.floor(whole / 3600);
+  const minutes = Math.floor((whole % 3600) / 60);
+  const secs = whole % 60;
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  if (minutes > 0) return `${minutes}m`;
+  return `${secs}s`;
+}
+
+export function formatClock(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return "—";
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  const hour = String(date.getHours()).padStart(2, "0");
+  const minute = String(date.getMinutes()).padStart(2, "0");
+  return `${month}-${day} ${hour}:${minute}`;
+}
+
+export function formatRelative(iso: string | null | undefined, now = Date.now()): string {
+  if (!iso) return "—";
+  const time = Date.parse(iso);
+  if (Number.isNaN(time)) return "—";
+  const delta = Math.max(0, Math.round((now - time) / 1000));
+  if (delta < 60) return "刚刚";
+  if (delta < 3600) return `${Math.floor(delta / 60)} 分钟前`;
+  if (delta < 86400) return `${Math.floor(delta / 3600)} 小时前`;
+  return `${Math.floor(delta / 86400)} 天前`;
+}
+
+export function formatPercent(value: number | null | undefined): string {
+  if (value === null || value === undefined || !Number.isFinite(value)) return "—";
+  return `${Math.round(value)}%`;
+}
+
+export function shortHash(value: string, head = 7): string {
+  if (!value) return "—";
+  return value.length > head ? `${value.slice(0, head)}` : value;
+}
+
+export function filterRuns(runs: readonly RunSummary[], filter: RunStatus | "all"): RunSummary[] {
+  return filter === "all" ? [...runs] : runs.filter((run) => run.status === filter);
+}
+
+export function runCounts(runs: readonly RunSummary[]): Record<RunStatus | "all", number> {
+  const counts: Record<RunStatus | "all", number> = {
+    all: runs.length,
+    in_progress: 0,
+    waiting_confirmation: 0,
+    escalated: 0,
+    delivered: 0,
+    cancelled: 0,
+  };
+  for (const run of runs) counts[run.status] += 1;
+  return counts;
+}
+
+export function nodeById(snapshot: ConsoleSnapshot, id: string | null | undefined): ConsoleNode | null {
+  if (!id) return null;
+  return snapshot.nodes.find((node) => node.id === id) ?? null;
+}
+
+export function evidenceById(
+  snapshot: ConsoleSnapshot,
+  id: string | null | undefined,
+): EvidenceDetail | null {
+  if (!id) return null;
+  return snapshot.evidence.find((item) => item.id === id || item.path === id) ?? null;
+}
+
+export function evidenceForNode(snapshot: ConsoleSnapshot, nodeId: string): EvidenceDetail[] {
+  return snapshot.evidence.filter((item) => item.node_id === nodeId);
+}
+
+export function contractRefsForNode(snapshot: ConsoleSnapshot, nodeId: string): string[] {
+  const refs = new Set<string>();
+  for (const item of snapshot.evidence) {
+    if (item.node_id !== nodeId) continue;
+    const raw = item.payload.contract_refs;
+    if (!Array.isArray(raw)) continue;
+    for (const ref of raw) {
+      if (typeof ref === "string" && ref) refs.add(ref);
+    }
+  }
+  return [...refs];
+}
+
+export function passRateDistribution(passRate: PassRate7d): {
+  firstPass: number;
+  reworkPass: number;
+  manual: number;
+  failed: number;
+} {
+  const total = passRate.first_pass + passRate.rework_pass + passRate.manual + passRate.failed;
+  if (total <= 0) return { firstPass: 0, reworkPass: 0, manual: 0, failed: 0 };
+  return {
+    firstPass: (passRate.first_pass / total) * 100,
+    reworkPass: (passRate.rework_pass / total) * 100,
+    manual: (passRate.manual / total) * 100,
+    failed: (passRate.failed / total) * 100,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings|workspace
+// ---------------------------------------------------------------------------
+
+export type ConsoleView =
+  | "overview"
+  | "run"
+  | "inbox"
+  | "trace"
+  | "workflow"
+  | "evidence"
+  | "settings"
+  | "workspace";
+export type RunTab = "dag" | "nodes" | "evidence" | "timeline";
+
+export interface ConsoleLocation {
+  view: ConsoleView;
+  run: string | null;
+  node: string | null;
+  tab: RunTab;
+  q?: string;
+  status?: string;
+  project?: string;
+  page?: number;
+}
+
+const VIEWS: readonly ConsoleView[] = [
+  "overview",
+  "run",
+  "inbox",
+  "trace",
+  "workflow",
+  "evidence",
+  "settings",
+  "workspace",
+];
+
+const TABS: readonly RunTab[] = ["dag", "nodes", "evidence", "timeline"];
+
+export function parseConsoleHash(hash: string): ConsoleLocation {
+  const raw = hash.startsWith("#") ? hash.slice(1) : hash;
+  const params = new URLSearchParams(raw);
+  const viewParam = params.get("view");
+  const run = params.get("run") || null;
+  const tabParam = params.get("tab");
+  const view = VIEWS.includes(viewParam as ConsoleView)
+    ? (viewParam as ConsoleView)
+    : !viewParam && run
+      ? "run"
+      : "overview";
+  const location: ConsoleLocation = {
+    view,
+    run,
+    node: params.get("node") || null,
+    tab: TABS.includes(tabParam as RunTab) ? (tabParam as RunTab) : "dag",
+  };
+  if (view === "workspace") {
+    const q = params.get("q")?.trim();
+    if (q) location.q = q;
+    const status = params.get("status")?.trim();
+    if (status && status !== "all") location.status = status;
+    const project = params.get("project")?.trim();
+    if (project && project !== "all") location.project = project;
+    const page = Number.parseInt(params.get("page") ?? "", 10);
+    if (Number.isFinite(page) && page > 1) location.page = page;
+  }
+  return location;
+}
+
+export function buildConsoleHash(location: Partial<ConsoleLocation>): string {
+  const params = new URLSearchParams();
+  params.set("view", location.view ?? "overview");
+  if (location.run) params.set("run", location.run);
+  if (location.node) params.set("node", location.node);
+  if (location.tab && location.tab !== "dag") params.set("tab", location.tab);
+  if (location.view === "workspace") {
+    const q = location.q?.trim();
+    if (q) params.set("q", q);
+    if (location.status && location.status !== "all") params.set("status", location.status);
+    if (location.project && location.project !== "all") {
+      params.set("project", location.project);
+    }
+    if (location.page && location.page > 1) params.set("page", String(location.page));
+  }
+  return `#${params.toString()}`;
+}
+
+export function resolveInitialLocation(hash: string, initialRun?: string | null): ConsoleLocation {
+  const parsed = parseConsoleHash(hash);
+  if (parsed.view === "overview" && initialRun) {
+    return { ...parsed, view: "run", run: initialRun };
+  }
+  return parsed;
+}

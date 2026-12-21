@@ -5,6 +5,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Project } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { autoAdvanceStorageKey } from "./auto-advance-model";
 import { DocsWorkbench, type DocsWorkbenchProps } from "./docs-workbench";
 
 interface DocRecord {
@@ -430,10 +431,13 @@ function baseDocs(): Record<string, DocRecord> {
   };
 }
 
+let lastRenderedSelectedId: string | null = null;
+
 function renderWorkbench(
   overrides: Partial<DocsWorkbenchProps> = {},
   options: { openContext?: boolean } = {},
 ) {
+  lastRenderedSelectedId = overrides.selected?.id ?? null;
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
   });
@@ -487,7 +491,10 @@ function openWorkshop() {
 function openStudio() {
   if (document.querySelector('[data-work-workspace="studio"]')) return;
   openHome();
-  const row = document.querySelector("[data-progress-requirement]") as HTMLElement | null;
+  const preferred = lastRenderedSelectedId
+    ? (document.querySelector(`[data-progress-requirement="${lastRenderedSelectedId}"]`) as HTMLElement | null)
+    : null;
+  const row = preferred ?? (document.querySelector("[data-progress-requirement]") as HTMLElement | null);
   if (row) {
     fireEvent.click(row);
   } else {
@@ -510,6 +517,7 @@ function openKnowledgeLibrary() {
 }
 
 function openManualStudio() {
+  if (!document.querySelector('[data-work-workspace="studio"]')) openStudio();
   fireEvent.click(document.querySelector('[data-studio-mode="manual"]') as HTMLElement);
 }
 
@@ -796,16 +804,21 @@ describe("DocsWorkbench four zones", () => {
     ) as HTMLElement;
     expect(gateTodo.textContent).toContain("G2");
     expect(gateTodo.textContent).toContain("REQ-0241");
+    expect(gateTodo.textContent).not.toContain("需求调研");
+    fireEvent.click(gateTodo.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(gateTodo.textContent).toContain("需求调研");
-    expect(
-      container.querySelector('[data-pending-knowledge="BIZ-001"]')?.textContent,
-    ).toContain("素材：M-001");
+    const bizPendingCard = container.querySelector(
+      '[data-pending-knowledge="BIZ-001"]',
+    ) as HTMLElement;
+    expect(bizPendingCard.textContent).not.toContain("素材：M-001");
+    fireEvent.click(bizPendingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    expect(bizPendingCard.textContent).toContain("素材：M-001");
     expect(container.querySelectorAll("[data-unresolved-oq]")).toHaveLength(1);
     expect(
       container.querySelector('[data-unresolved-oq="OQ-001"]')?.textContent,
     ).toContain("支付方式？");
 
-    fireEvent.click(container.querySelector('[data-gate-todo="gate_2"]')!);
+    fireEvent.click(gateTodo.querySelector('[data-pending-open="gate"]') as HTMLElement);
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(
@@ -816,7 +829,11 @@ describe("DocsWorkbench four zones", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BIZ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BIZ-001"]') as HTMLElement);
+    const bizCardAgain = container.querySelector(
+      '[data-pending-knowledge="BIZ-001"]',
+    ) as HTMLElement;
+    fireEvent.click(bizCardAgain.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(bizCardAgain.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
     await waitFor(() =>
       expect(
@@ -831,7 +848,11 @@ describe("DocsWorkbench four zones", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement);
+    const oqCardAgain = container.querySelector(
+      '[data-unresolved-oq="OQ-001"]',
+    ) as HTMLElement;
+    fireEvent.click(oqCardAgain.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(oqCardAgain.querySelector('[data-pending-open="oq"]') as HTMLElement);
     await waitFor(() =>
       expect(
         container.querySelector('[data-knowledge-category="oq"]')?.getAttribute("aria-pressed"),
@@ -2202,6 +2223,8 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -2249,6 +2272,8 @@ describe("Spec & UED Studio", () => {
     mocks.catalogRaw = studioCatalogRaw();
     mocks.docs = studioDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -2327,6 +2352,8 @@ describe("Spec & UED Studio", () => {
       },
     };
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openManualStudio();
 
     await waitFor(() =>
@@ -3678,6 +3705,8 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
 
   it("lands on the selected requirement's studio and switches between Agent session and the legacy manual studio", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(
@@ -4009,6 +4038,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("groups real catalog evidence without auto-confirming or mixing pending into confirmed", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
@@ -4056,6 +4087,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("confirms a pending entry on click, writes back to 02 业务知识 and updates catalog and sidebar", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4103,6 +4136,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("revises content and status through the inline form and persists after refresh", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4139,6 +4174,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
     );
@@ -4165,6 +4202,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     });
     const before = mocks.docs["doc-br"]!.content;
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4208,6 +4247,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       },
     ];
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
     );
@@ -4261,6 +4302,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("defers an open question through the decision comment and keeps the disposition after refresh", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-oq="OQ-001"]')).toBeTruthy(),
     );
@@ -4286,6 +4329,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-oq="OQ-001"]')?.textContent).toContain(
         "处置：延后",
@@ -4298,6 +4343,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("prefills and focuses the analysis session input for 问 Agent without sending or fabricating a reply", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4332,6 +4379,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       return original(input);
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4365,6 +4414,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
   it("jumps from 待你拍板 items to the studio evidence view and locates the entry", async () => {
     setupEvidence();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
     );
@@ -4373,7 +4424,9 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BR-005"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-005"]') as HTMLElement);
+    const brCard = container.querySelector('[data-pending-knowledge="BR-005"]') as HTMLElement;
+    fireEvent.click(brCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(brCard.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy(),
     );
@@ -4388,7 +4441,9 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-unresolved-oq="OQ-001"]')).toBeTruthy(),
     );
-    fireEvent.click(container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement);
+    const oqPendingCard = container.querySelector('[data-unresolved-oq="OQ-001"]') as HTMLElement;
+    fireEvent.click(oqPendingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(oqPendingCard.querySelector('[data-pending-open="oq"]') as HTMLElement);
     await waitFor(() =>
       expect(
         container.querySelector('[data-evidence-oq="OQ-001"][data-evidence-located="true"]'),
@@ -4414,12 +4469,18 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       status: "待确认",
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openPending();
     await waitFor(() =>
       expect(container.querySelector('[data-pending-knowledge="BR-007"]')).toBeTruthy(),
     );
 
-    fireEvent.click(container.querySelector('[data-pending-knowledge="BR-007"]') as HTMLElement);
+    const missingCard = container.querySelector(
+      '[data-pending-knowledge="BR-007"]',
+    ) as HTMLElement;
+    fireEvent.click(missingCard.querySelector("[data-pending-toggle]") as HTMLElement);
+    fireEvent.click(missingCard.querySelector('[data-pending-open="knowledge"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-locate-missing="BR-007"]')).toBeTruthy(),
     );
@@ -4459,6 +4520,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
       ].join("\n"),
     };
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-stale-kind="ued"]')).toBeTruthy(),
     );
@@ -4486,6 +4549,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
     mocks.docs = baseDocs();
     mocks.issueDescription = "无来源追溯的需求";
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(container.querySelector('[data-evidence-panel]')).toBeTruthy(),
     );
@@ -4508,6 +4573,8 @@ describe("MULT-132 evidence panel and left queue linkage", () => {
 describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/versions", () => {
   it("shows the studio work head, real G2–G5 steps, context capsules and switches capsules to evidence", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector("[data-studio-head]")).toBeTruthy(),
@@ -4580,6 +4647,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
   it("keeps the session and confirmation card first, and keeps secondary artifact/review panels reachable", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const session = await screen.findByRole("region", { name: "分析会话" });
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     expect(
@@ -4599,6 +4668,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     mocks.docs = { ...baseDocs(), "doc-prd": g3StageDocDoc(2, G3_VALID_PRD) };
     mocks.issueDescription = G3_DESCRIPTION;
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     const approve = await within(card).findByRole("button", {
@@ -4633,6 +4704,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const refreshed = await waitFor(() => {
       const found = second.container.querySelector("[data-g3-risk-record]") as HTMLElement | null;
       expect(found).toBeTruthy();
@@ -4671,6 +4744,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       "- 导入",
     ].join("\n");
     renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     const approve = await within(card).findByRole("button", { name: "通过 G3" });
     expect(within(card).queryByRole("button", { name: /记录 .* 项风险/ })).toBeNull();
@@ -4690,6 +4765,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       },
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     fireEvent.click(
       await within(card).findByRole("button", { name: "通过 G3，记录 2 项风险" }),
@@ -4726,6 +4803,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       updatedAt: "2026-12-16T09:00:00Z",
     };
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     fireEvent.click(first.container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
     await waitFor(() =>
@@ -4749,6 +4828,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(second.container.querySelector('[data-context-view="versions"]') as HTMLElement);
     await waitFor(() =>
       expect(second.container.querySelector('[data-studio-version-item="doc-prd:2"]')).toBeTruthy(),
@@ -4774,6 +4855,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     mocks.catalogRaw = { ...baseCatalogRaw(), stage_docs: [] };
     mocks.docs = baseDocs();
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector("[data-studio-artifacts-empty]")).toBeTruthy(),
@@ -5076,6 +5159,8 @@ describe("MULT-133 conversational workshop workspace and right rail", () => {
 
   it("enters from the library with category and optional requirement context and restores the session across work switches", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     fireEvent.click(container.querySelector('[data-category="ued"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-index-open-library="ued"]')).toBeTruthy(),
@@ -5158,6 +5243,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     mocks.issueDescription = G4_DESCRIPTION;
     mocks.persistGateComment = true;
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(container.querySelector('[data-g3-risk-record="2"]')).toBeTruthy(),
@@ -5205,6 +5292,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
   it("walks the evidence path: confirm pending knowledge, write back 02 业务知识, update the left queue and keep the source", async () => {
     setupEvidence();
     const first = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
 
     await waitFor(() =>
       expect(first.container.querySelector('[data-evidence-pending="BR-005"]')).toBeTruthy(),
@@ -5244,6 +5333,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
     first.unmount();
     const second = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     await waitFor(() =>
       expect(second.container.querySelector('[data-evidence-confirmed="BR-005"]')).toBeTruthy(),
     );
@@ -5336,6 +5427,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
   it("walks the document library path: stage doc edit, knowledge browse, artifact deep link and candidate creation", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     openStageLibrary();
     await waitFor(() => expect(container.querySelector('[data-doc="doc-prd"]')).toBeTruthy());
 
@@ -5453,6 +5546,8 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
   it("shows timeline loading/failure states with retry in the studio and evidence panels, and recovers", async () => {
     mocks.timelineError = new Error("时间线读取失败");
     const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+    openContext();
     const studio = container.querySelector('[data-work-workspace="studio"]') as HTMLElement;
     const studioError = await waitFor(() => {
       const found = container.querySelector('[data-studio-timeline-state="error"]') as HTMLElement | null;
@@ -5538,25 +5633,31 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 
   it("uses semantic landmarks and pressed buttons without legacy zone tab roles, and keeps visible focus styles", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    openStudio();
+    const toggle = container.querySelector(
+      "[data-focus-review-header] [data-context-toggle]",
+    ) as HTMLElement;
+    if (container.querySelector("[data-context-panel]")) fireEvent.click(toggle);
     await screen.findByRole("region", { name: "逐需求分析" });
 
     expect(container.querySelectorAll('[role="tab"]')).toHaveLength(0);
     expect(container.querySelectorAll('[role="tablist"]')).toHaveLength(0);
     expect(screen.getByRole("complementary", { name: "文档分类" })).toBeTruthy();
     expect(container.querySelector('[data-work-type="studio"]')).toBeNull();
-    expect(container.querySelector('[data-context-panel]')).toBeNull();
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
 
     for (const selector of [
       '[data-category="pending"]',
       '[data-new-conversation]',
-      "[data-composer-send]",
+      "[data-focus-review-exit]",
     ]) {
       const control = container.querySelector(selector) as HTMLElement | null;
       expect(control).toBeTruthy();
       expect(control?.className).toMatch(/focus-visible:(outline|ring)/);
     }
     for (const button of container.querySelectorAll(
-      "[data-category-sidebar] button, [data-ai-composer] button",
+      "[data-category-sidebar] button, [data-focus-review-header] button",
     )) {
       const label =
         (button.textContent ?? "").trim() ||
@@ -5570,6 +5671,10 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
 describe("MULT-183 docs workbench v2 shell and AI entry", () => {
   function composerInput(container: HTMLElement): HTMLTextAreaElement {
     return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  function composerInputOrNull(container: HTMLElement): HTMLTextAreaElement | null {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement | null;
   }
 
   it("opens on the AI home and routes a typed requirement into the conversation stream", async () => {
@@ -5675,7 +5780,9 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
 
   it("shows continue last with a real artifact row after leaving a conversation and resumes it", async () => {
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
-    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(screen.getByRole("heading", { name: "想推进哪份文档？直接说。" })).toBeTruthy();
 
     fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
     const card = await waitFor(() => {
@@ -5685,11 +5792,17 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
     });
     expect(card.textContent).toContain("继续上次");
     expect(card.textContent).toContain("REQ-0241 跨端消息已读同步");
-    const artifact = card.querySelector("[data-continue-artifact]") as HTMLElement;
-    expect(artifact.textContent).toContain("REQ-0241 PRD");
-    expect(artifact.textContent).toContain("PRD · revision 2");
+    await waitFor(() =>
+      expect(
+        container.querySelector("[data-continue-artifact]")?.textContent,
+      ).toContain("REQ-0241 PRD"),
+    );
+    expect(
+      container.querySelector("[data-continue-artifact]")?.textContent,
+    ).toContain("PRD · revision 2");
 
     fireEvent.click(card.querySelector("[data-continue-action]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
     expect(await screen.findByRole("region", { name: "逐需求分析" })).toBeTruthy();
   });
@@ -5754,7 +5867,12 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
       container.querySelector('[data-index-open-library="doc:doc-prd"]') as HTMLElement,
     );
     expect(onOpenStageDoc).toHaveBeenCalledWith("doc-prd");
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    expect(composerInputOrNull(container)).toBeNull();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
 
     fireEvent.click(container.querySelector('[data-category="knowledge"]') as HTMLElement);
     await waitFor(() =>
@@ -5764,10 +5882,10 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
       container.querySelector('[data-index-open-library="knowledge"]') as HTMLElement,
     );
     expect(onOpenKnowledge).toHaveBeenCalledWith(null);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
     expect(
       container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
     ).toBe("true");
-    expect(composerInput(container).placeholder).toBe("输入要查阅、新建或修改的文档…");
   });
 });
 
@@ -5861,6 +5979,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L0,
     });
+    openStudio();
+    openContext();
     const sidebar = screen.getByRole("complementary", { name: "文档分类" });
     const tree = within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
     expect(tree.querySelector('[data-split-root="REQ-0241"]')).toBeTruthy();
@@ -5917,6 +6037,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -5973,6 +6095,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -6035,6 +6159,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const tree = screen.getByRole("region", { name: "L0→L1 拆分树" });
     await waitFor(() =>
       expect(
@@ -6097,6 +6223,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L1,
     });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     await waitFor(() =>
       expect(
@@ -6149,6 +6277,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       projectRequirements: SPLIT_ROWS,
       selected: SPLIT_L0,
     });
+    openStudio();
+    openContext();
     const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
     fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
@@ -6851,6 +6981,8 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     );
 
     const gate = container.querySelector('[data-pending-key="gate:REQ-0239:gate_3"]') as HTMLElement;
+    expect(gate.querySelector("[data-pending-suggestion]")).toBeNull();
+    fireEvent.click(gate.querySelector("[data-pending-toggle]") as HTMLElement);
     const gateSuggestion = gate.querySelector("[data-pending-suggestion]")?.textContent ?? "";
     expect(gateSuggestion).toContain("AI 建议的下一步");
     expect(gateSuggestion).toContain("G3");
@@ -6859,6 +6991,8 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       '[data-pending-key="knowledge:BR-005"]',
     ) as HTMLElement;
     expect(knowledge.textContent).toContain("业务知识");
+    expect(knowledge.textContent).not.toContain("来源：素材：M-001");
+    fireEvent.click(knowledge.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(knowledge.textContent).toContain("来源：素材：M-001");
     expect(knowledge.querySelector("[data-pending-suggestion]")?.textContent).toContain(
       "素材：M-001",
@@ -6869,6 +7003,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
 
     const oq = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
     expect(oq.textContent).toContain("未决 OQ");
+    fireEvent.click(oq.querySelector("[data-pending-toggle]") as HTMLElement);
     expect(oq.querySelector("[data-pending-suggestion]")?.textContent).toContain("REQ-0241");
     expect(oq.querySelector('[data-pending-action="answer-oq"]')).toBeTruthy();
     expect(oq.querySelector('[data-pending-action="defer-oq"]')).toBeTruthy();
@@ -6927,6 +7062,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       return found as HTMLElement;
     });
 
+    fireEvent.click(card.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(
       card.querySelector('[data-pending-action="revise-knowledge"]') as HTMLElement,
     );
@@ -7003,8 +7139,10 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
       expect(container.querySelector('[data-pending-key="oq:OQ-001"]')).toBeTruthy(),
     );
 
+    const oqCard = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    fireEvent.click(oqCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(
-      container.querySelector('[data-pending-action="defer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
+      oqCard.querySelector('[data-pending-action="defer-oq"][data-pending-id="OQ-001"]') as HTMLElement,
     );
     await waitFor(() =>
       expect(
@@ -7084,6 +7222,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     const knowledgeCard = container.querySelector(
       '[data-pending-key="knowledge:BR-005"]',
     ) as HTMLElement;
+    fireEvent.click(knowledgeCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(knowledgeCard.querySelector("[data-pending-jump]") as HTMLElement);
     const preview = await waitFor(() => {
       const found = container.querySelector(
@@ -7097,6 +7236,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(container.querySelector("[data-pending-locate]")).toBeNull();
 
     const oqCard = container.querySelector('[data-pending-key="oq:OQ-001"]') as HTMLElement;
+    fireEvent.click(oqCard.querySelector("[data-pending-toggle]") as HTMLElement);
     fireEvent.click(oqCard.querySelector("[data-pending-jump]") as HTMLElement);
     await waitFor(() =>
       expect(
@@ -7167,6 +7307,227 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     expect(container.querySelector("[data-pending-empty-ai]")?.textContent).toBe("让 AI 生成");
     fireEvent.click(container.querySelector("[data-pending-empty-ai]") as HTMLElement);
     expect(container.querySelector("[data-home-view]")).toBeTruthy();
+  });
+});
+
+describe("MULT-189 待我拍板紧凑模式、筛选、键盘与批量保护", () => {
+  function pendingCard(container: HTMLElement, key: string): HTMLElement {
+    return container.querySelector(`[data-pending-key="${key}"]`) as HTMLElement;
+  }
+
+  function expandCard(container: HTMLElement, key: string) {
+    const card = pendingCard(container, key);
+    fireEvent.click(card.querySelector("[data-pending-toggle]") as HTMLElement);
+  }
+
+  function seedWaitingTimestamps() {
+    mocks.timelineComments = [
+      {
+        type: "comment",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->",
+        created_at: new Date(Date.now() - 3 * 24 * 3600 * 1000).toISOString(),
+      },
+    ];
+    mocks.docs["doc-br"] = {
+      ...mocks.docs["doc-br"]!,
+      updatedAt: new Date(Date.now() - 20 * 60 * 1000).toISOString(),
+    };
+    delete mocks.docs["doc-oq"]!.updatedAt;
+  }
+
+  it("defaults to compact rows, expands to source/risk details and shows only real waiting durations", async () => {
+    setupEvidence();
+    seedWaitingTimestamps();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
+    );
+
+    const gateCard = pendingCard(container, "gate:REQ-0239:gate_3");
+    expect(gateCard.getAttribute("data-pending-expanded")).toBe("false");
+    expect(gateCard.querySelector("[data-pending-details]")).toBeNull();
+    expect(gateCard.querySelector("[data-pending-suggestion]")).toBeNull();
+    expect(gateCard.querySelector("[data-pending-action='sign-gate']")).toBeTruthy();
+    expect(gateCard.querySelector("[data-pending-wait='over24h']")?.textContent).toContain(
+      "等待 3 天",
+    );
+    expect(gateCard.getAttribute("data-pending-high-risk")).toBe("true");
+
+    const gate2Card = pendingCard(container, "gate:REQ-0241:gate_2");
+    expect(gate2Card.querySelector("[data-pending-wait]")).toBeNull();
+
+    const knowledgeCard = pendingCard(container, "knowledge:BR-005");
+    expect(knowledgeCard.getAttribute("data-pending-expanded")).toBe("false");
+    expect(knowledgeCard.textContent).not.toContain("来源：素材：M-001");
+    expect(knowledgeCard.querySelector("[data-pending-wait='under1h']")?.textContent).toMatch(
+      /等待 \d+ 分钟/,
+    );
+    expect(knowledgeCard.querySelector("[data-pending-action='confirm-knowledge']")).toBeTruthy();
+    expect(knowledgeCard.querySelector("[data-pending-action='revise-knowledge']")).toBeNull();
+
+    const oqCard = pendingCard(container, "oq:OQ-001");
+    expect(oqCard.querySelector("[data-pending-wait]")).toBeNull();
+
+    expandCard(container, "knowledge:BR-005");
+    expect(pendingCard(container, "knowledge:BR-005").getAttribute("data-pending-expanded")).toBe(
+      "true",
+    );
+    expect(
+      pendingCard(container, "knowledge:BR-005").querySelector("[data-pending-details]")?.textContent,
+    ).toContain("来源：素材：M-001");
+    expect(
+      pendingCard(container, "knowledge:BR-005").querySelector("[data-pending-action='revise-knowledge']"),
+    ).toBeTruthy();
+
+    expandCard(container, "gate:REQ-0239:gate_3");
+    const gateDetails = pendingCard(container, "gate:REQ-0239:gate_3").querySelector(
+      "[data-pending-details]",
+    );
+    expect(gateDetails?.textContent).toContain("AI 建议的下一步");
+    expect(gateDetails?.querySelector("[data-pending-high-risk-reason]")?.textContent).toContain(
+      "禁止批量通过",
+    );
+
+    expandCard(container, "gate:REQ-0241:gate_2");
+    const gate2Details = pendingCard(container, "gate:REQ-0241:gate_2").querySelector(
+      "[data-pending-details]",
+    );
+    expect(gate2Details?.textContent).toContain("关联产物：");
+  });
+
+  it("filters by kind and wait duration with matching counts and a reset empty state", async () => {
+    setupEvidence();
+    seedWaitingTimestamps();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+
+    await waitFor(() =>
+      expect(container.querySelector("[data-pending-decision]")).toBeTruthy(),
+    );
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("4 项");
+    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+
+    fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
+    expect(container.querySelector('[data-category-count="pending"]')?.textContent).toBe("4");
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(0);
+    expect(container.querySelector("[data-pending-filter-empty]")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("0 项");
+    fireEvent.click(container.querySelector("[data-pending-filter-reset]") as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(4);
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="over24h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='gate:REQ-0239:gate_3']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("1 项");
+    expect(
+      container.querySelector('[data-pending-wait-filter="over24h"] [data-pending-filter-count]')
+        ?.textContent,
+    ).toBe("1");
+
+    fireEvent.click(container.querySelector('[data-pending-wait-filter="under1h"]') as HTMLElement);
+    expect(container.querySelectorAll("[data-pending-decision]")).toHaveLength(1);
+    expect(container.querySelector("[data-pending-key='knowledge:BR-005']")).toBeTruthy();
+  });
+
+  it("moves selection with J/K, expands then runs the primary action on Enter, and ignores focused inputs", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy(),
+    );
+
+    fireEvent.click(container.querySelector('[data-pending-kind-filter="knowledge"]') as HTMLElement);
+    fireEvent.keyDown(window, { key: "j" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe("knowledge:BR-005");
+    expect(container.querySelector("[data-pending-selected='true']")?.className).toMatch(
+      /focus-visible:(outline|ring)/,
+    );
+
+    const composerInput = container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+    composerInput.focus();
+    fireEvent.keyDown(composerInput, { key: "k" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe("knowledge:BR-005");
+    composerInput.blur();
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    expect(pendingCard(container, "knowledge:BR-005").getAttribute("data-pending-expanded")).toBe(
+      "true",
+    );
+    expect(mocks.updateDoc).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(window, { key: "Enter" });
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+
+    fireEvent.click(container.querySelector("[data-pending-filter-reset]") as HTMLElement);
+    fireEvent.keyDown(window, { key: "j" });
+    const firstSelected = container
+      .querySelector("[data-pending-selected='true']")
+      ?.getAttribute("data-pending-key");
+    fireEvent.keyDown(window, { key: "j" });
+    const secondSelected = container
+      .querySelector("[data-pending-selected='true']")
+      ?.getAttribute("data-pending-key");
+    expect(secondSelected).not.toBe(firstSelected);
+    fireEvent.keyDown(window, { key: "k" });
+    expect(
+      container.querySelector("[data-pending-selected='true']")?.getAttribute("data-pending-key"),
+    ).toBe(firstSelected);
+  });
+
+  it("disables batch gate approval with a high-risk reason and batches only selected knowledge with an explicit scope", async () => {
+    setupEvidence();
+    const { container } = renderWorkbench({ requirements: ROWS }, { openContext: false });
+    openPending();
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeTruthy(),
+    );
+
+    const batchGate = container.querySelector("[data-pending-batch-gate]") as HTMLButtonElement;
+    expect(batchGate.disabled).toBe(true);
+    expect(container.querySelector("[data-pending-batch-gate-reason]")?.textContent).toContain(
+      "高风险门禁禁止批量通过",
+    );
+    expect(
+      pendingCard(container, "gate:REQ-0239:gate_3").querySelector("[data-pending-batch-select]"),
+    ).toBeNull();
+
+    const knowledgeCard = pendingCard(container, "knowledge:BR-005");
+    const checkbox = knowledgeCard.querySelector(
+      "[data-pending-batch-select='BR-005']",
+    ) as HTMLInputElement;
+    expect(checkbox).toBeTruthy();
+    expect(container.querySelector("[data-pending-batch-scope]")).toBeNull();
+
+    fireEvent.click(checkbox);
+    const scope = container.querySelector("[data-pending-batch-scope]");
+    expect(scope?.textContent).toContain("BR-005");
+    expect(scope?.textContent).toContain("仅确认");
+    expect(
+      (container.querySelector("[data-pending-batch-knowledge]") as HTMLButtonElement).disabled,
+    ).toBe(false);
+
+    fireEvent.click(container.querySelector("[data-pending-batch-knowledge]") as HTMLElement);
+    await waitFor(() => expect(mocks.updateDoc).toHaveBeenCalled());
+    expect(mocks.docs["doc-br"]!.content).toContain("- 状态：已确认");
+    await waitFor(() =>
+      expect(container.querySelector('[data-pending-key="knowledge:BR-005"]')).toBeNull(),
+    );
+    expect(container.querySelector("[data-pending-count]")?.textContent).toBe("3 项");
+    expect(container.querySelector("[data-pending-key='oq:OQ-001']")).toBeTruthy();
+    expect(container.querySelector("[data-pending-key='gate:REQ-0239:gate_3']")).toBeTruthy();
   });
 });
 
@@ -7515,9 +7876,11 @@ describe("MULT-187 版本与签认账本", () => {
     });
     if (options.openLedger !== false) {
       fireEvent.click(card.querySelector("[data-artifact-ledger-toggle]") as HTMLElement);
-      await waitFor(() =>
-        expect(card.querySelector("[data-artifact-ledger]")).toBeTruthy(),
-      );
+      await waitFor(() => {
+        expect(card.querySelector("[data-artifact-ledger]")).toBeTruthy();
+        expect(card.querySelector('[data-ledger-versions-state="loading"]')).toBeNull();
+        expect(card.querySelector('[data-ledger-signoff-state="loading"]')).toBeNull();
+      });
     }
     return card;
   }
@@ -7854,7 +8217,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
     mocks.catalogRaw = stage6CatalogRaw();
     mocks.docs = stage6Docs();
     const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
-    await screen.findByRole("region", { name: "逐需求分析" });
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
     fireEvent.click(container.querySelector('[data-category="all"]') as HTMLElement);
     await waitFor(() =>
       expect(container.querySelector('[data-mixed-artifact-open="doc:doc-prd"]')).toBeTruthy(),
@@ -7867,7 +8231,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
       expect(container.querySelector('[data-conversation-locate="doc:doc-prd"]')).toBeTruthy(),
     );
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
-    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
     const locate = container.querySelector(
       '[data-conversation-locate="doc:doc-prd"]',
     ) as HTMLElement;
@@ -7888,7 +8253,8 @@ describe("MULT-188 产物索引与全局搜索", () => {
       container.querySelector('[data-mixed-thread-open="req:REQ-0241"]') as HTMLElement,
     );
     expect(mocks.onSelectRequirement).toHaveBeenCalledWith("REQ-0241");
-    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 
   it("opens global search with Ctrl+K / ⌘K and locates a rule id and a section with keyboard navigation", async () => {
@@ -8149,5 +8515,666 @@ describe("MULT-188 产物索引与全局搜索", () => {
     await waitFor(() =>
       expect(partialDialog.querySelector('[data-search-result-type="section"]')).toBeTruthy(),
     );
+  });
+});
+
+describe("MULT-190 长文档阅读优化：吸顶目录、仅看产物与摘要/全文", () => {
+  const LONG_PRD = [
+    "- 项目：项目一",
+    "- 关联需求：REQ-0241",
+    "- 文档类型：PRD",
+    "- 状态/版本说明：v3",
+    "- 来源知识条目：BIZ-001",
+    "",
+    "## 正文",
+    "",
+    "### REQ-001 超期退货特批申请",
+    "- 优先级：P0",
+    "- 业务规则：新规则：退款金额超限自动拒绝",
+    "- 验收标准：输入 6000 元时按钮置灰",
+    "",
+    "### REQ-002 导出限额",
+    "- 优先级：P1",
+    "- 业务规则：超过 5000 行时提示分批导出",
+    "",
+    "### REQ-003 验收口径",
+    "- 验收标准：导出按钮在超限时禁用",
+    "",
+  ].join("\n");
+
+  function setLongPrd() {
+    mocks.docs["doc-prd"] = {
+      ...mocks.docs["doc-prd"]!,
+      revision: 3,
+      content: LONG_PRD,
+    };
+  }
+
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  async function sendMessage(container: HTMLElement, text: string) {
+    fireEvent.change(composerInput(container), { target: { value: text } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector("[data-inline-artifacts]")).toBeTruthy(),
+    );
+  }
+
+  function prdCard(container: HTMLElement): HTMLElement {
+    const found = container.querySelector(
+      '[data-inline-artifact="doc:doc-prd"]',
+    ) as HTMLElement | null;
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  }
+
+  it("shows a sticky chapter directory with progress, jumps to a chapter and omits it without real sections", async () => {
+    setLongPrd();
+    const scrollSpy = vi.fn();
+    const originalScrollIntoView = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = scrollSpy;
+    try {
+      const { container } = renderWorkbench({ selected: ROWS[0]! });
+      await sendMessage(container, "查看 REQ-0241 的产物");
+      const prd = await waitFor(() => {
+        const card = prdCard(container);
+        expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+        return card;
+      });
+
+      const toc = prd.querySelector("[data-artifact-toc]") as HTMLElement | null;
+      expect(toc).toBeTruthy();
+      expect(toc?.className).toMatch(/sticky/);
+      expect(toc?.className).toMatch(/top-0/);
+      expect(toc?.className).toMatch(/min-w-0/);
+      const items = Array.from(toc!.querySelectorAll("[data-artifact-toc-item]"));
+      expect(items.map((item) => item.textContent)).toEqual([
+        "REQ-001 超期退货特批申请",
+        "REQ-002 导出限额",
+        "REQ-003 验收口径",
+      ]);
+      for (const item of items) {
+        expect(item.tagName).toBe("BUTTON");
+        expect(item.getAttribute("type")).toBe("button");
+        expect(item.className).toMatch(/focus-visible:(outline|ring)/);
+      }
+      const progress = toc!.querySelector('[role="progressbar"]') as HTMLElement;
+      expect(progress.getAttribute("aria-valuemin")).toBe("1");
+      expect(progress.getAttribute("aria-valuemax")).toBe("3");
+      expect(progress.getAttribute("aria-valuenow")).toBe("1");
+      expect(toc!.textContent).toContain("第 1 / 3 节");
+      expect(items[0]?.getAttribute("aria-current")).toBe("true");
+
+      const second = toc!.querySelector('[data-artifact-toc-item="section-2"]') as HTMLElement;
+      fireEvent.click(second);
+      await waitFor(() =>
+        expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full"),
+      );
+      const fulltext = prd.querySelector("[data-artifact-fulltext]") as HTMLElement;
+      expect(fulltext).toBeTruthy();
+      const anchor = fulltext.querySelector('[data-artifact-section-anchor="section-2"]');
+      expect(anchor?.textContent).toContain("REQ-002 导出限额");
+      expect(second.getAttribute("aria-current")).toBe("true");
+      expect(
+        prd.querySelector('[role="progressbar"]')?.getAttribute("aria-valuenow"),
+      ).toBe("2");
+      expect(prd.querySelector("[data-artifact-toc]")?.textContent).toContain("第 2 / 3 节");
+      await waitFor(() => expect(scrollSpy).toHaveBeenCalled());
+
+      const ued = container.querySelector(
+        '[data-inline-artifact="doc:doc-ued"]',
+      ) as HTMLElement | null;
+      expect(ued).toBeTruthy();
+      expect(ued!.querySelector("[data-artifact-toc]")).toBeNull();
+    } finally {
+      HTMLElement.prototype.scrollIntoView = originalScrollIntoView;
+    }
+
+    cleanup();
+    mocks.catalogRaw = baseCatalogRaw();
+    mocks.docs = baseDocs();
+    mocks.docs["doc-prd"] = {
+      ...mocks.docs["doc-prd"]!,
+      content: "- 项目：项目一\n- 关联需求：REQ-0241\n- 文档类型：PRD\n\n## 正文\n\n没有章节结构的纯文本说明。\n",
+    };
+    const plain = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(plain.container, "查看 REQ-0241 的产物");
+    const plainPrd = await waitFor(() => {
+      const card = prdCard(plain.container);
+      expect(card.textContent).toContain("没有章节结构的纯文本说明");
+      return card;
+    });
+    expect(plainPrd.querySelector("[data-artifact-toc]")).toBeNull();
+  });
+
+  it("switches artifact cards between summary and full text and keeps the reading position", async () => {
+    setLongPrd();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const prd = await waitFor(() => {
+      const card = prdCard(container);
+      expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+      return card;
+    });
+
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("summary");
+    expect(prd.querySelector("[data-artifact-summary]")).toBeTruthy();
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+    const summaryButton = prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement;
+    const expandButton = prd.querySelector("[data-artifact-expand]") as HTMLElement;
+    expect(summaryButton.textContent).toBe("摘要");
+    expect(summaryButton.getAttribute("aria-pressed")).toBe("true");
+    expect(expandButton.textContent).toBe("展开全文");
+    expect(expandButton.getAttribute("aria-pressed")).toBe("false");
+    expect(summaryButton.className).toMatch(/focus-visible:(outline|ring)/);
+
+    fireEvent.click(prd.querySelector('[data-artifact-toc-item="section-2"]') as HTMLElement);
+    await waitFor(() => expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full"));
+    fireEvent.click(prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement);
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("summary");
+    expect(prd.querySelector("[data-artifact-fulltext]")).toBeNull();
+    expect(
+      prd.querySelector('[data-artifact-toc-item="section-2"]')?.getAttribute("aria-current"),
+    ).toBe("true");
+
+    fireEvent.click(prd.querySelector("[data-artifact-expand]") as HTMLElement);
+    expect(prd.getAttribute("data-artifact-reading-mode")).toBe("full");
+    expect(prd.querySelector("[data-artifact-fulltext]")?.textContent).toContain(
+      "REQ-003 验收口径",
+    );
+    expect(prd.querySelector("[data-artifact-expand]")?.textContent).toBe("收起全文");
+    expect(
+      prd.querySelector('[data-artifact-toc-item="section-2"]')?.getAttribute("aria-current"),
+    ).toBe("true");
+    fireEvent.click(prd.querySelector('[data-artifact-mode="summary"]') as HTMLElement);
+    expect(prd.querySelector("[data-artifact-expand]")?.textContent).toBe("展开全文");
+  });
+
+  it("collapses conversation bubbles into a timeline for 仅看产物, keeps artifacts mounted and persists across turns", async () => {
+    setLongPrd();
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    await sendMessage(container, "查看 REQ-0241 的产物");
+    const cardBefore = await waitFor(() => {
+      const card = prdCard(container);
+      expect(card.textContent).toContain("REQ-001 超期退货特批申请");
+      return card;
+    });
+    const toggle = container.querySelector("[data-only-artifacts-toggle]") as HTMLElement;
+    expect(toggle).toBeTruthy();
+    expect(toggle.getAttribute("aria-pressed")).toBe("false");
+    expect(toggle.textContent).toContain("仅看产物");
+    expect(toggle.className).toMatch(/focus-visible:(outline|ring)/);
+    expect(container.querySelector('[data-turn="user"]')?.getAttribute("data-turn-compact")).toBeNull();
+    expect(
+      container.querySelector('[data-turn="assistant"] [data-turn-timeline]'),
+    ).toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-pressed")).toBe("true");
+    const userTurn = container.querySelector('[data-turn="user"]') as HTMLElement;
+    const assistantTurn = container.querySelector('[data-turn="assistant"]') as HTMLElement;
+    expect(userTurn.getAttribute("data-turn-compact")).toBe("true");
+    expect(assistantTurn.getAttribute("data-turn-compact")).toBe("true");
+    expect(userTurn.querySelector("[data-turn-timeline]")?.textContent).toContain(
+      "查看 REQ-0241 的产物",
+    );
+    expect(assistantTurn.querySelector("[data-turn-timeline]")?.textContent).toContain(
+      "建议补充超期 >30 天禁用逻辑",
+    );
+    expect(prdCard(container)).toBe(cardBefore);
+    expect(assistantTurn.querySelector("[data-inline-artifacts]")).toBeTruthy();
+
+    await sendMessage(container, "继续查看 REQ-0241 的产物");
+    expect(container.querySelector("[data-only-artifacts-toggle]")?.getAttribute("aria-pressed")).toBe(
+      "true",
+    );
+    expect(container.querySelectorAll('[data-turn="user"][data-turn-compact="true"]').length).toBe(2);
+    expect(container.querySelectorAll("[data-turn-timeline]").length).toBeGreaterThanOrEqual(4);
+
+    fireEvent.click(container.querySelector("[data-only-artifacts-toggle]") as HTMLElement);
+    expect(container.querySelector("[data-only-artifacts-toggle]")?.getAttribute("aria-pressed")).toBe(
+      "false",
+    );
+    expect(container.querySelector('[data-turn="user"] [data-turn-timeline]')).toBeNull();
+    expect(container.querySelector('[data-turn="user"]')?.textContent).toContain(
+      "查看 REQ-0241 的产物",
+    );
+  });
+});
+
+describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", () => {
+  const STORAGE_KEY = autoAdvanceStorageKey("ws-1", "p1");
+  const ROW_AFTER_GATE2: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_2",
+    status: "G2 已通过",
+  };
+  const ROW_AFTER_GATE4: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_4",
+    status: "G4 已通过",
+  };
+  const ROW_ALL_GATES_PASSED: WorkbenchRequirement = {
+    ...ROWS[0]!,
+    statusKey: "gate_5",
+    status: "已定稿",
+  };
+
+  function renderWithRow(row: WorkbenchRequirement) {
+    return renderWorkbench(
+      { selected: row, requirements: [row, ...ROWS.slice(1)] },
+      { openContext: false },
+    );
+  }
+
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  function autoBar(container: HTMLElement): HTMLElement {
+    const found = container.querySelector("[data-auto-advance-bar]") as HTMLElement | null;
+    expect(found).toBeTruthy();
+    return found as HTMLElement;
+  }
+
+  async function waitForPhase(
+    container: HTMLElement,
+    phase: string,
+    stopGate?: string | null,
+  ): Promise<HTMLElement> {
+    return waitFor(() => {
+      const bar = autoBar(container);
+      expect(bar.getAttribute("data-auto-advance-phase")).toBe(phase);
+      if (stopGate !== undefined) {
+        expect(bar.getAttribute("data-auto-advance-stop-gate")).toBe(stopGate);
+      }
+      return bar;
+    });
+  }
+
+  beforeEach(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+  });
+
+  afterEach(() => {
+    window.localStorage.removeItem(STORAGE_KEY);
+  });
+
+  it("shows auto-advance above the composer, default on, stops at the next real human gate and opens 待我拍板", async () => {
+    const { container } = renderWithRow(ROW_AFTER_GATE2);
+    const bar = await waitForPhase(container, "waiting_human", "gate_3");
+    const composer = container.querySelector("[data-ai-composer]") as HTMLElement;
+    expect(bar.compareDocumentPosition(composer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(bar.querySelector("[data-auto-advance-title]")?.textContent).toBe(
+      "自动推进到下一门禁前停下",
+    );
+    const toggle = bar.querySelector("[data-auto-advance-toggle]") as HTMLElement;
+    expect(toggle.getAttribute("role")).toBe("switch");
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(toggle.textContent).toContain("已开启");
+    expect(toggle.className).toMatch(/focus-visible:(outline|ring)/);
+    const detail = bar.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
+    expect(detail).toContain("G3 PRD 确认");
+    expect(detail).toContain("不会自动签认");
+    expect(detail).toContain("等待你拍板");
+    expect(bar.querySelector("[data-auto-advance-human-gate]")?.textContent).toContain(
+      "AI 不能代签",
+    );
+    expect(mocks.gateRequest).toBeNull();
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+
+    fireEvent.click(bar.querySelector("[data-auto-advance-pending-entry]") as HTMLElement);
+    expect(container.querySelector("[data-pending-view]")).toBeTruthy();
+
+    cleanup();
+    const home = renderWorkbench({ selected: null }, { openContext: false });
+    const homeBar = await waitForPhase(home.container, "idle", null);
+    expect(homeBar.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    expect(homeBar.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "等待你描述要推进的文档",
+    );
+    expect(homeBar.querySelector("[data-auto-advance-pending-entry]")).toBeNull();
+  });
+
+  it("stops before each human gate, advances only after human sign-off, and restores real gate state after refresh", async () => {
+    mocks.timelineComments = [];
+    mocks.persistGateComment = true;
+    const first = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    await waitForPhase(first.container, "waiting_human", "gate_2");
+
+    fireEvent.change(composerInput(first.container), {
+      target: { value: "查看 REQ-0241 的产物" },
+    });
+    fireEvent.click(first.container.querySelector("[data-composer-send]") as HTMLElement);
+    const gate2 = await waitFor(() => {
+      const button = first.container.querySelector('[data-gate-sign="gate_2"]') as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(mocks.gateRequest).toBeNull();
+    expect(mocks.updateIssue).not.toHaveBeenCalled();
+
+    fireEvent.click(gate2);
+    await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_2"));
+    const advanced = await waitForPhase(first.container, "waiting_human", "gate_3");
+    expect(advanced.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G3 PRD 确认前停下",
+    );
+    expect(advanced.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "AI 当前准备：G3 PRD 确认",
+    );
+    expect(mocks.gateRequest?.gateId).toBe("gate_2");
+    expect(
+      first.container.querySelector('[data-inline-gate="gate_3"][data-gate-state="pending"]'),
+    ).toBeTruthy();
+    expect(mocks.updateIssue).not.toHaveBeenCalledWith(
+      expect.objectContaining({ status: "gate_3" }),
+    );
+
+    first.unmount();
+    const second = renderWithRow(ROW_AFTER_GATE2);
+    const refreshed = await waitForPhase(second.container, "waiting_human", "gate_3");
+    expect(refreshed.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "G3 PRD 确认",
+    );
+  });
+
+  it("pauses, persists across refresh, resumes and toggles the default-on switch", async () => {
+    const first = renderWithRow(ROW_AFTER_GATE2);
+    const bar = await waitForPhase(first.container, "waiting_human", "gate_3");
+    fireEvent.click(bar.querySelector("[data-auto-advance-pause]") as HTMLElement);
+
+    const paused = await waitForPhase(first.container, "paused", "gate_3");
+    expect(paused.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已暂停自动推进",
+    );
+    const pausedDetail = paused.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
+    expect(pausedDetail).toContain("已停在 G3 PRD 确认前");
+    expect(pausedDetail).toContain("可手动恢复");
+    expect(paused.querySelector("[data-auto-advance-pause]")).toBeNull();
+    expect(paused.querySelector("[data-auto-advance-resume]")).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: true,
+      paused: true,
+    });
+    expect(mocks.gateRequest).toBeNull();
+
+    first.unmount();
+    const second = renderWithRow(ROW_AFTER_GATE2);
+    const restored = await waitForPhase(second.container, "paused", "gate_3");
+    expect(restored.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "G3 PRD 确认",
+    );
+    fireEvent.click(restored.querySelector("[data-auto-advance-resume]") as HTMLElement);
+    const resumed = await waitForPhase(second.container, "waiting_human", "gate_3");
+    expect(resumed.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G3 PRD 确认前停下",
+    );
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: true,
+      paused: false,
+    });
+
+    const toggle = resumed.querySelector("[data-auto-advance-toggle]") as HTMLElement;
+    fireEvent.click(toggle);
+    const disabled = await waitForPhase(second.container, "disabled", "gate_3");
+    expect(
+      disabled.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked"),
+    ).toBe("false");
+    expect(disabled.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已关闭自动推进",
+    );
+    expect(disabled.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "不会自动继续",
+    );
+    expect(disabled.querySelector("[data-auto-advance-toggle]")?.textContent).toContain("已关闭");
+    expect(disabled.querySelector("[data-auto-advance-pending-entry]")).toBeTruthy();
+    expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
+      enabled: false,
+      paused: false,
+    });
+  });
+
+  it("derives the real stop gate from requirement status, shows completed after G5 and never fabricates a gate", async () => {
+    const beforeLast = renderWithRow(ROW_AFTER_GATE4);
+    const gate5 = await waitForPhase(beforeLast.container, "waiting_human", "gate_5");
+    expect(gate5.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "到达 G5 契约确认前停下",
+    );
+    expect(
+      gate5.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked"),
+    ).toBe("true");
+    expect(gate5.querySelector("[data-auto-advance-pending-entry]")).toBeTruthy();
+
+    cleanup();
+    const completed = renderWithRow(ROW_ALL_GATES_PASSED);
+    const done = await waitForPhase(completed.container, "completed", null);
+    expect(done.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "G2–G5 已全部通过",
+    );
+    expect(done.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
+      "自动推进已按边界完成",
+    );
+    expect(done.querySelector("[data-auto-advance-pending-entry]")).toBeNull();
+    expect(done.querySelector("[data-auto-advance-pause]")).toBeTruthy();
+  });
+
+  it("interrupts an in-flight generation via real AbortSignal, shows no fake reply, and allows resuming", async () => {
+    const originalImpl = mocks.request.getMockImplementation();
+    expect(originalImpl).toBeTruthy();
+    const { container } = renderWithRow(ROW_AFTER_GATE2);
+    await waitForPhase(container, "waiting_human", "gate_3");
+
+    let capturedSignal: AbortSignal | undefined;
+    mocks.request.mockImplementation(
+      async (path: string, init?: { method?: string; body?: string; signal?: AbortSignal }) => {
+        if (path === "/api/workbench/assistant") {
+          capturedSignal = init?.signal;
+          return new Promise((_resolve, reject) => {
+            const abort = () => {
+              const error = new Error("Aborted");
+              error.name = "AbortError";
+              reject(error);
+            };
+            if (init?.signal?.aborted) abort();
+            else init?.signal?.addEventListener("abort", abort, { once: true });
+          });
+        }
+        return originalImpl!(path, init);
+      },
+    );
+
+    fireEvent.change(composerInput(container), {
+      target: { value: "继续推进当前需求" },
+    });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    const interrupt = await waitFor(() => {
+      const button = container.querySelector("[data-auto-advance-interrupt]") as HTMLElement | null;
+      expect(button).toBeTruthy();
+      return button as HTMLElement;
+    });
+    expect(interrupt.textContent).toContain("中断生成");
+    expect(container.querySelector("[data-assistant-sending]")).toBeTruthy();
+    await waitFor(() => expect(capturedSignal).toBeInstanceOf(AbortSignal));
+    expect(capturedSignal?.aborted).toBe(false);
+
+    fireEvent.click(interrupt);
+    await waitFor(() => expect(capturedSignal?.aborted).toBe(true));
+    const interrupted = await waitFor(() => {
+      const alert = container.querySelector(
+        '[data-turn="assistant"] [role="alert"]',
+      ) as HTMLElement | null;
+      expect(alert?.textContent).toContain("已中断当前生成，未产生回复。");
+      return alert as HTMLElement;
+    });
+    expect(container.textContent).not.toContain("建议补充超期 >30 天禁用逻辑");
+    expect(container.querySelector("[data-assistant-sending]")).toBeNull();
+    expect(interrupted.querySelector("[data-retry-assistant]")).toBeTruthy();
+    const paused = await waitForPhase(container, "paused", "gate_3");
+    expect(paused.querySelector("[data-auto-advance-state]")?.textContent).toBe(
+      "已暂停自动推进",
+    );
+    expect(paused.querySelector("[data-auto-advance-resume]")).toBeTruthy();
+
+    mocks.request.mockImplementation(originalImpl!);
+    fireEvent.click(paused.querySelector("[data-auto-advance-resume]") as HTMLElement);
+    await waitForPhase(container, "waiting_human", "gate_3");
+    fireEvent.change(composerInput(container), {
+      target: { value: "重新推进当前需求" },
+    });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    expect(await screen.findByText("建议补充超期 >30 天禁用逻辑")).toBeTruthy();
+    await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
+  });
+});
+
+describe("MULT-192 旧多栏工作台收敛为专注审阅模式", () => {
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  async function openArtifactCard(container: HTMLElement, message: string, key: string) {
+    mocks.assistantReply = { available: true, reply: "已展示相关产物" };
+    fireEvent.change(composerInput(container), { target: { value: message } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    return waitFor(() => {
+      const card = container.querySelector(
+        `[data-inline-artifact="${key}"]`,
+      ) as HTMLElement | null;
+      expect(card).toBeTruthy();
+      expect(card?.querySelector("[data-artifact-body]")).toBeTruthy();
+      return card as HTMLElement;
+    });
+  }
+
+  it("keeps the conversation shell as default even with a selected requirement and enters focus review only from the artifact header", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! }, { openContext: false });
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+
+    const card = await openArtifactCard(container, "查看 REQ-0241 的产物", "doc:doc-prd");
+    const entry = card.querySelector("[data-artifact-focus-review]") as HTMLElement;
+    expect(entry).toBeTruthy();
+    expect(entry.textContent).toBe("专注审阅");
+    expect(entry.closest("header")).toBeTruthy();
+    expect(entry.className).toMatch(/focus-visible:(outline|ring)/);
+
+    fireEvent.click(entry);
+    expect(container.querySelector('[data-focus-review="true"]')).toBeTruthy();
+    expect(container.querySelector("[data-focus-review-title]")?.textContent).toBe(
+      "专注审阅模式",
+    );
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+    expect(await screen.findByRole("region", { name: "逐需求分析" })).toBeTruthy();
+    await waitFor(() => expect(container.querySelector("[data-context-panel]")).toBeTruthy());
+    expect(container.querySelector("[data-ai-composer]")).toBeNull();
+
+    const toggle = container.querySelector("[data-focus-review-header] [data-context-toggle]") as
+      | HTMLElement
+      | null;
+    expect(toggle).toBeTruthy();
+    fireEvent.click(toggle!);
+    expect(container.querySelector("[data-context-panel]")).toBeNull();
+    fireEvent.click(toggle!);
+    expect(container.querySelector("[data-context-panel]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector("[data-ai-composer]")).toBeTruthy();
+    expect(container.querySelector('[data-inline-artifact="doc:doc-prd"]')).toBeTruthy();
+  });
+
+  it("opens the matching legacy workspace for knowledge artifacts and exits with Escape", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const card = await openArtifactCard(container, "查看 BIZ-001 业务知识", "entry:BIZ-001");
+    fireEvent.click(card.querySelector("[data-artifact-focus-review]") as HTMLElement);
+
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    expect(
+      container.querySelector('[data-library-tab="knowledge"]')?.getAttribute("aria-pressed"),
+    ).toBe("true");
+    await waitFor(() =>
+      expect(
+        container.querySelector('[data-knowledge-category="biz"]')?.getAttribute("aria-pressed"),
+      ).toBe("true"),
+    );
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+  });
+
+  it("keeps legacy entries compatible by entering focus review mode and returning to the conversation shell", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.click(container.querySelector('[data-quick-action="workshop"]') as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    expect(container.querySelector("[data-focus-review-exit]")).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+
+    fireEvent.click(container.querySelector('[data-category="stage-docs"]') as HTMLElement);
+    const enter = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-index-open-library="stage-docs"]',
+      ) as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    });
+    fireEvent.click(enter);
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-index-category]")).toBeTruthy();
+  });
+
+  it("keeps every legacy work surface reachable through focus review tabs and preserves callbacks", async () => {
+    const onOpenStageDoc = vi.fn();
+    const { container } = renderWorkbench({ selected: ROWS[0]!, onOpenStageDoc });
+    const card = await openArtifactCard(container, "查看 REQ-0241 的产物", "doc:doc-prd");
+    fireEvent.click(card.querySelector("[data-artifact-focus-review]") as HTMLElement);
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    const tabs = container.querySelectorAll("[data-focus-review-header] [data-focus-review-work]");
+    expect(tabs).toHaveLength(3);
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="workshop"]') as HTMLElement,
+    );
+    expect(container.querySelector('[data-focus-review]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
+    await waitFor(() =>
+      expect(container.querySelectorAll("[data-workshop-template]").length).toBeGreaterThan(0),
+    );
+
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="library"]') as HTMLElement,
+    );
+    expect(container.querySelector('[data-focus-review]')).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="library"]')).toBeTruthy();
+
+    fireEvent.click(
+      container.querySelector('[data-focus-review-header] [data-focus-review-work="studio"]') as HTMLElement,
+    );
+    expect(container.querySelector("[data-focus-review]")).toBeTruthy();
+    expect(container.querySelector('[data-work-workspace="studio"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-focus-review-exit]") as HTMLElement);
+    expect(container.querySelector("[data-focus-review]")).toBeNull();
+    expect(container.querySelector("[data-work-workspace]")).toBeNull();
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
   });
 });

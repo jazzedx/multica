@@ -69,16 +69,32 @@ export const gateEvidenceSchema = z
   })
   .strict();
 
+export const mergeEvidenceSchema = z
+  .object({
+    type: z.literal("merge"),
+    node_id: z.string().trim().min(1).max(200),
+    merged_by: z.string().trim().min(1).max(200),
+    strategy: z.enum(["squash", "merge", "rebase"]),
+    commit: z.string().trim().regex(/^[0-9a-f]{7,40}$/, "expected a git commit sha"),
+    source_branch: z.string().trim().min(1).max(500),
+    target_branch: z.string().trim().min(1).max(500),
+    pr_url: z.string().trim().min(1).max(2000),
+    changed_files: z.array(z.string().trim().min(1).max(500)).max(500).default([]),
+  })
+  .strict();
+
 export const evidencePayloadSchema = z.discriminatedUnion("type", [
   implementationEvidenceSchema,
   reviewEvidenceSchema,
   gateEvidenceSchema,
+  mergeEvidenceSchema,
 ]);
 
 export type EvidencePayload = z.infer<typeof evidencePayloadSchema>;
 export type ImplementationEvidence = z.infer<typeof implementationEvidenceSchema>;
 export type ReviewEvidence = z.infer<typeof reviewEvidenceSchema>;
 export type GateEvidence = z.infer<typeof gateEvidenceSchema>;
+export type MergeEvidence = z.infer<typeof mergeEvidenceSchema>;
 export type GateCheck = z.infer<typeof gateCheckSchema>;
 export type EvidenceCommand = z.infer<typeof commandEvidenceSchema>;
 
@@ -90,23 +106,27 @@ const chainFields = {
 export const implementationRecordSchema = implementationEvidenceSchema.extend(chainFields);
 export const reviewRecordSchema = reviewEvidenceSchema.extend(chainFields);
 export const gateRecordSchema = gateEvidenceSchema.extend(chainFields);
+export const mergeRecordSchema = mergeEvidenceSchema.extend(chainFields);
 
 export const evidenceRecordSchema = z.discriminatedUnion("type", [
   implementationRecordSchema,
   reviewRecordSchema,
   gateRecordSchema,
+  mergeRecordSchema,
 ]);
 
 export type EvidenceRecord = z.infer<typeof evidenceRecordSchema>;
 export type ImplementationRecord = z.infer<typeof implementationRecordSchema>;
 export type ReviewRecord = z.infer<typeof reviewRecordSchema>;
 export type GateRecord = z.infer<typeof gateRecordSchema>;
+export type MergeRecord = z.infer<typeof mergeRecordSchema>;
 
 export function exportJsonSchemas(): Record<string, unknown> {
   return {
     implementation: z.toJSONSchema(implementationEvidenceSchema),
     review: z.toJSONSchema(reviewEvidenceSchema),
     gate: z.toJSONSchema(gateEvidenceSchema),
+    merge: z.toJSONSchema(mergeEvidenceSchema),
     evidence_record: z.toJSONSchema(evidenceRecordSchema),
   };
 }

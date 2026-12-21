@@ -1,0 +1,260 @@
+// @vitest-environment jsdom
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { loadDemoEnvelope } from "../server/pipeline-console/git";
+import { PipelineConsolePage } from "./console-page";
+import { CONSOLE_COPY } from "./copy";
+import type { ConsoleSnapshot, InboxSignoff, SnapshotEnvelope } from "./model";
+
+const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
+
+const apiMock = vi.hoisted(() => ({
+  request: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
+}));
+
+vi.mock("@multica/core/api", () => ({
+  api: { request: apiMock.request },
+}));
+
+let envelope: SnapshotEnvelope = demoEnvelope;
+
+function renderPage(props: Parameters<typeof PipelineConsolePage>[0] = {}) {
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, gcTime: 0 } },
+  });
+  return render(
+    <QueryClientProvider client={client}>
+      <PipelineConsolePage {...props} />
+    </QueryClientProvider>,
+  );
+}
+
+function demoSnapshot(): ConsoleSnapshot {
+  if (!demoEnvelope.available) throw new Error("demo unavailable");
+  return demoEnvelope.snapshot;
+}
+
+function signoffItem(): InboxSignoff {
+  return {
+    id: "signoff:node-sign:flow_review",
+    node_id: "node-sign",
+    node_identifier: "MULT-220",
+    node_title: "契约确认节点",
+    issue_id: "issue-sign",
+    issue_identifier: "MULT-220",
+    gate_name: "G5 人工审核",
+    station_key: "flow_review",
+    status_key: "flow_review",
+    status_name: "人工审核",
+    next_status_key: "flow_merge",
+    back_status_key: "stage_4",
+    waiting_since: "2026-12-20T11:40:00.000Z",
+    conditions: [
+      { id: "independent_review", label: "独立评审", detail: "reviewer approve", checked: true },
+      { id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true },
+    ],
+    changed_files: [{ path: "contracts/billing.openapi.yaml", note: "变更文件" }],
+    evidence_path: "evidence/run-m1-196/node-sign/3.json",
+    gate_hash: "a".repeat(64),
+  };
+}
+
+function withSignoffEnvelope(): SnapshotEnvelope {
+  const base = demoSnapshot();
+  const snapshot: ConsoleSnapshot = {
+    ...base,
+    inbox: { ...base.inbox, waiting_signoffs: [signoffItem()] },
+  };
+  return { available: true, snapshot };
+}
+
+beforeEach(() => {
+  envelope = demoEnvelope;
+  apiMock.request.mockReset();
+  apiMock.request.mockImplementation(async (url: unknown, init?: unknown) => {
+    const raw = String(url);
+    if (raw.includes("/pipeline-console/decision")) {
+      return { ok: true, status_updated: null };
+    }
+    if (raw.includes("mode=demo") || raw.includes("mode=live")) return envelope;
+    if (init) return { ok: false, error: "unexpected" };
+    return { available: false, code: "unexpected", message: "unexpected url" };
+  });
+  window.history.replaceState(null, "", "/acme/cockpit/pipeline");
+});
+
+afterEach(() => {
+  cleanup();
+  window.history.replaceState(null, "", "/");
+});
+
+async function openView(name: RegExp) {
+  renderPage({ initialDemo: true });
+  await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+describe("Stage 2 inbox view", () => {
+  it("shows derived escalation card, confirms and submits a decision", async () => {
+    await openView(/^待我确认/);
+    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
+    expect(screen.getByText(/MULT-201「M1 演练节点：重试超限退出码 20 升级（不改真实代码）」3 次尝试未通过/)).toBeTruthy();
+    expect(screen.getAllByText(/independent_review: reviewer reviewer-qa is independent; verdict=reject/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText("历史尝试").length).toBe(1);
+    expect(screen.getByText(/追加一次重试/)).toBeTruthy();
+
+    const radio = screen.getByRole("radio", { name: new RegExp(CONSOLE_COPY.inboxEscOptionCManualLabel) });
+    fireEvent.click(radio);
+    fireEvent.change(screen.getByLabelText("决策说明"), { target: { value: "人工接管处理" } });
+
+    const submit = screen.getByRole("button", { name: CONSOLE_COPY.inboxSubmitDecision });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(submit);
+    expect(screen.getByText(CONSOLE_COPY.inboxConfirmTitle)).toBeTruthy();
+    expect(screen.getAllByText(/人工接管/).length).toBeGreaterThan(0);
+
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      if (String(url).includes("/pipeline-console/decision")) {
+        return { ok: false, error: "状态分支只读，无法写入决策" };
+      }
+      return envelope;
+    });
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    expect(await screen.findByText("状态分支只读，无法写入决策")).toBeTruthy();
+
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      if (String(url).includes("/pipeline-console/decision")) return { ok: true };
+      return envelope;
+    });
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
+    });
+    const decisionCall = apiMock.request.mock.calls.find((call) => String(call[0]).includes("/pipeline-console/decision"));
+    expect(decisionCall?.[1]).toMatchObject({ method: "POST" });
+    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body.kind).toBe("escalation");
+    expect(body.choice).toBe("manual_takeover");
+    expect(body.actor).toBe("XHB");
+    expect(body.issue_id).toBe("01a29313-cb4a-7168-97f8-1e65d7c1269a");
+    expect(body.attempts).toHaveLength(3);
+    expect(body.comment).toBe("人工接管处理");
+  });
+
+  it("renders a sign-off card, requires all conditions, and writes back approve", async () => {
+    envelope = withSignoffEnvelope();
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-220 契约确认节点/)).toBeTruthy();
+    expect(screen.getByText("G5 人工审核")).toBeTruthy();
+    expect(screen.getByText("contracts/billing.openapi.yaml")).toBeTruthy();
+
+    const checkboxes = screen.getAllByRole("checkbox");
+    // First two checkboxes are the gate conditions; the last is auto-advance.
+    fireEvent.click(checkboxes[0]!);
+    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    fireEvent.click(checkboxes[0]!);
+    expect(approve.disabled).toBe(false);
+
+    fireEvent.change(screen.getByLabelText("签认意见"), { target: { value: "同意冻结契约" } });
+    fireEvent.click(approve);
+    expect(screen.getByText(new RegExp("通过签认"))).toBeTruthy();
+    expect(screen.getByText(/写回状态分支 pipeline\/state/)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
+    });
+    const decisionCall = apiMock.request.mock.calls.find((call) => String(call[0]).includes("/pipeline-console/decision"));
+    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      kind: "signoff",
+      node_id: "node-sign",
+      issue_id: "issue-sign",
+      choice: "approve",
+      auto_advance: true,
+      next_status_key: "flow_merge",
+      back_status_key: "stage_4",
+      actor: "XHB",
+      comment: "同意冻结契约",
+    });
+    expect(body.conditions).toEqual([
+      { label: "独立评审", checked: true },
+      { label: "证据哈希链", checked: true },
+    ]);
+  });
+});
+
+describe("Stage 2 evidence view", () => {
+  it("filters evidence, shows the detail drawer, and jumps to trace", async () => {
+    await openView(/^证据库/);
+    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.evidenceTitle })).toBeTruthy();
+    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(14);
+    expect(screen.getByText(CONSOLE_COPY.evidenceDetailPayload)).toBeTruthy();
+    expect(screen.getAllByText(/sha256:/).length).toBeGreaterThan(0);
+
+    fireEvent.click(screen.getByRole("button", { name: "独立评审" }));
+    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(5);
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.evidenceFilterAll}$`) }));
+    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "MULT-201" } });
+    expect(document.querySelectorAll("[data-evidence-id]")).toHaveLength(7);
+
+    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "no-such-evidence" } });
+    expect(screen.getByText(CONSOLE_COPY.evidenceEmptyFiltered)).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.evidenceSearchPlaceholder), { target: { value: "MULT-202" } });
+    const rows = document.querySelectorAll<HTMLElement>("[data-evidence-id]");
+    expect(rows.length).toBeGreaterThan(0);
+    fireEvent.click(rows[0]!);
+    expect(window.location.hash).not.toContain("view=run");
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.evidenceOpenTrace }));
+    await waitFor(() => {
+      expect(window.location.hash).toContain("view=trace");
+    });
+  });
+
+  it("shows broken-chain warning state for tampered evidence", async () => {
+    const base = demoSnapshot();
+    const brokenEvidence = base.evidence.map((item, index) =>
+      index === 0 ? { ...item, chain_ok: false, chain_error: "记录内容与 hash 不一致" } : item,
+    );
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        evidence: brokenEvidence,
+        health: { ...base.health, hash_chain_ok: false, hash_chain_verified: 13 },
+      },
+    };
+    await openView(/^证据库/);
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.evidenceBrokenBanner)).toBeTruthy();
+    expect(screen.getByText("断链")).toBeTruthy();
+    expect(screen.getAllByText("未通过").length).toBeGreaterThan(0);
+    fireEvent.click(document.querySelector<HTMLElement>(`[data-evidence-id="${brokenEvidence[0]?.id}"]`)!);
+    expect(screen.getByText("记录内容与 hash 不一致")).toBeTruthy();
+  });
+});
+
+describe("Stage 2 trace view", () => {
+  it("renders the nine-step audit chain, integrity banner and metadata actions", async () => {
+    await openView(/^追溯链/);
+    expect((await screen.findAllByRole("heading", { name: /追溯链/ })).length).toBeGreaterThan(0);
+    expect(document.querySelectorAll("[data-trace-step]")).toHaveLength(9);
+    expect(screen.getByText(CONSOLE_COPY.traceIntegrityOk)).toBeTruthy();
+    expect(screen.getByText("14 / 14 证据哈希与状态分支一致")).toBeTruthy();
+    expect(screen.getAllByText(/MULT-196/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/MULT-201/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/MULT-203/)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.traceOpenBranch }));
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp(CONSOLE_COPY.traceBranchCopied))).toBeTruthy();
+    });
+    expect(window.location.hash).toContain("view=trace");
+  });
+});

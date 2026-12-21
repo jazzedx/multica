@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseYaml, stringifyYaml, type YamlValue } from "./yaml-lite.ts";
+import { parseYaml, stringifyYaml, type YamlValue } from "./yaml-lite";
 
 export const DEFAULT_STATE_BRANCH = "pipeline/state";
 export const DEFAULT_STATE_FILE = "pipeline/state.json";

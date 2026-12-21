@@ -102,6 +102,22 @@ export interface WakeupOptions {
   stage?: number;
 }
 
+export interface IssueCreateOptions {
+  title: string;
+  description?: string;
+  parent?: string;
+  blockedBy?: string[];
+  project?: string;
+  status?: string;
+  assigneeId?: string;
+}
+
+export interface IssueUpdateOptions {
+  addBlockedBy?: string[];
+  removeBlockedBy?: string[];
+  noStart?: boolean;
+}
+
 const childrenResponseSchema = z
   .object({
     stages: z
@@ -212,6 +228,26 @@ export class MulticaCli {
     if (options.stage !== undefined) args.push("--stage", String(options.stage));
     return this.runJson(args);
   }
+
+  async issueCreate(options: IssueCreateOptions): Promise<MulticaIssue> {
+    const args = ["issue", "create", "--title", options.title];
+    if (options.description !== undefined) args.push("--description-stdin");
+    if (options.parent) args.push("--parent", options.parent);
+    for (const dep of options.blockedBy ?? []) args.push("--blocked-by", dep);
+    if (options.project) args.push("--project", options.project);
+    if (options.status) args.push("--status", options.status);
+    if (options.assigneeId) args.push("--assignee-id", options.assigneeId);
+    const raw = await this.runJson(args, options.description);
+    return normalizeMulticaIssue(raw);
+  }
+
+  async issueUpdate(id: string, options: IssueUpdateOptions): Promise<unknown> {
+    const args = ["issue", "update", id];
+    for (const dep of options.addBlockedBy ?? []) args.push("--blocked-by", dep);
+    for (const dep of options.removeBlockedBy ?? []) args.push("--remove-blocked-by", dep);
+    if (options.noStart) args.push("--no-start");
+    return this.runJson(args);
+  }
 }
 
 export interface MulticaPort {
@@ -223,4 +259,6 @@ export interface MulticaPort {
   issueAssign(id: string, agentId: string, options?: { noStart?: boolean }): Promise<unknown>;
   issueCommentAdd(id: string, content: string, options?: CommentOptions): Promise<unknown>;
   issueWakeupCreate(issueId: string, options: WakeupOptions): Promise<unknown>;
+  issueCreate(options: IssueCreateOptions): Promise<MulticaIssue>;
+  issueUpdate(id: string, options: IssueUpdateOptions): Promise<unknown>;
 }

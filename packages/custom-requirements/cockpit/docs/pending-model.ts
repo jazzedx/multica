@@ -1,5 +1,5 @@
 import type { AnalysisGateId } from "../../lifecycle";
-import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
+import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
 import type { GateQueueItem } from "./queue-model";
 import {
@@ -26,6 +26,15 @@ import {
 
 export type PendingDecisionKind = "gate" | "knowledge" | "oq";
 
+export type PendingKindFilter = "all" | PendingDecisionKind;
+export type PendingWaitBucket = "under1h" | "1to24h" | "over24h";
+export type PendingWaitFilter = "all" | PendingWaitBucket;
+
+export interface PendingWaitInfo {
+  bucket: PendingWaitBucket;
+  minutes: number;
+}
+
 export interface PendingDecisionJump {
   ref: InlineArtifactRef;
   label: string;
@@ -39,6 +48,9 @@ export interface PendingDecisionBase {
   title: string;
   suggestion: string;
   jump: PendingDecisionJump | null;
+  /** Real ISO timestamp the item started waiting; null when no timestamp exists. */
+  waitingSince: string | null;
+  wait: PendingWaitInfo | null;
 }
 
 export interface PendingGateDecision extends PendingDecisionBase {
@@ -51,6 +63,9 @@ export interface PendingGateDecision extends PendingDecisionBase {
   gateTitle: string;
   risks: string[];
   relatedDoc: DocsStageDoc | null;
+  /** Hard problems, soft risks or full artifact review block batch approval. */
+  highRisk: boolean;
+  highRiskReason: string | null;
 }
 
 export interface PendingKnowledgeDecision extends PendingDecisionBase {
@@ -80,6 +95,127 @@ export interface PendingDecisionCounts {
   gate: number;
   knowledge: number;
   oq: number;
+}
+
+export function pendingWaitInfo(
+  waitingSince: string | null | undefined,
+  now: number,
+): PendingWaitInfo | null {
+  if (!waitingSince || !Number.isFinite(now)) return null;
+  const since = Date.parse(waitingSince);
+  if (!Number.isFinite(since)) return null;
+  const elapsed = Math.max(0, now - since);
+  const minutes = Math.floor(elapsed / 60000);
+  const bucket: PendingWaitBucket =
+    elapsed < 3600000 ? "under1h" : elapsed < 86400000 ? "1to24h" : "over24h";
+  return { bucket, minutes };
+}
+
+export interface PendingFilterState {
+  kind: PendingKindFilter;
+  wait: PendingWaitFilter;
+}
+
+export interface PendingFilterCounts {
+  kinds: Readonly<Record<PendingKindFilter, number>>;
+  waits: Readonly<Record<PendingWaitFilter, number>>;
+}
+
+export function pendingFilterCounts(
+  decisions: readonly PendingDecision[],
+  filter: PendingFilterState,
+): PendingFilterCounts {
+  const kinds: Record<PendingKindFilter, number> = {
+    all: 0,
+    gate: 0,
+    knowledge: 0,
+    oq: 0,
+  };
+  const waits: Record<PendingWaitFilter, number> = {
+    all: 0,
+    under1h: 0,
+    "1to24h": 0,
+    over24h: 0,
+  };
+  for (const decision of decisions) {
+    if (filter.wait === "all" || decision.wait?.bucket === filter.wait) {
+      kinds.all += 1;
+      kinds[decision.kind] += 1;
+    }
+    if (filter.kind === "all" || decision.kind === filter.kind) {
+      waits.all += 1;
+      if (decision.wait) waits[decision.wait.bucket] += 1;
+    }
+  }
+  return { kinds, waits };
+}
+
+export function filterPendingDecisions(
+  decisions: readonly PendingDecision[],
+  filter: PendingFilterState,
+): PendingDecision[] {
+  return decisions.filter(
+    (decision) =>
+      (filter.kind === "all" || decision.kind === filter.kind) &&
+      (filter.wait === "all" || decision.wait?.bucket === filter.wait),
+  );
+}
+
+export interface PendingBatchPolicy {
+  batchable: boolean;
+  highRisk: boolean;
+  reason: string | null;
+}
+
+/**
+ * Batch handling policy: only knowledge confirmation is batchable. Gate
+ * sign-offs always stay manual per-item prechecked actions, and high-risk
+ * gates explicitly block any batch path with a visible reason.
+ */
+export function pendingBatchPolicy(decision: PendingDecision): PendingBatchPolicy {
+  if (decision.kind === "knowledge") {
+    return { batchable: true, highRisk: false, reason: null };
+  }
+  if (decision.kind === "oq") {
+    return {
+      batchable: false,
+      highRisk: false,
+      reason: "未决 OQ 需逐条回答或延期，不参与批量",
+    };
+  }
+  if (decision.highRisk) {
+    return {
+      batchable: false,
+      highRisk: true,
+      reason: `高风险门禁禁止批量通过：${decision.highRiskReason ?? "需要完整审阅"}`,
+    };
+  }
+  return {
+    batchable: false,
+    highRisk: false,
+    reason: "门禁签认需逐条人工点击并通过预检",
+  };
+}
+
+export function deriveGateWaitingSince(
+  gateId: AnalysisGateId,
+  comments: readonly { content?: string | null; created_at?: string | null }[],
+): string | null {
+  const index = ANALYSIS_GATE_SEQUENCE.indexOf(gateId);
+  if (index <= 0) return null;
+  const previousGate = ANALYSIS_GATE_SEQUENCE[index - 1];
+  if (!previousGate) return null;
+  const marker = new RegExp(`<!--\\s*pipeline:gate\\s+gate=${previousGate}\\s*-->`);
+  const timestamps = comments
+    .filter(
+      (comment) =>
+        typeof comment.created_at === "string" &&
+        Number.isFinite(Date.parse(comment.created_at)) &&
+        marker.test(comment.content ?? ""),
+    )
+    .map((comment) => comment.created_at as string)
+    .sort((left, right) => left.localeCompare(right));
+  return timestamps.length > 0 ? timestamps[timestamps.length - 1]! : null;
 }
 
 export function pendingDecisionCounts(
@@ -216,6 +352,9 @@ export function buildGateDecision(input: {
   todo: GateQueueItem;
   requirements: readonly WorkbenchRequirement[];
   catalog: DocsCatalog | null;
+  waitingSince?: string | null;
+  precheckProblems?: readonly string[];
+  now?: number;
 }): PendingGateDecision {
   const requirement =
     input.requirements.find((row) => row.id.toUpperCase() === input.todo.id.toUpperCase()) ?? null;
@@ -224,6 +363,16 @@ export function buildGateDecision(input: {
       ? buildG3SoftRisks({ catalog: input.catalog, requirementId: input.todo.id })
       : [];
   const relatedDoc = gateRelatedDoc(input.catalog, input.todo.id, input.todo.gate);
+  const precheckProblems = input.precheckProblems ?? [];
+  const highRiskReason =
+    precheckProblems.length > 0
+      ? `预检未通过（${precheckProblems.length} 项硬问题）`
+      : risks.length > 0
+        ? `存在 ${risks.length} 项软风险`
+        : input.todo.gate !== "gate_2"
+          ? "需要完整审阅产物"
+          : null;
+  const waitingSince = input.waitingSince ?? null;
   return {
     key: `gate:${input.todo.id}:${input.todo.gate}`,
     kind: "gate",
@@ -238,6 +387,8 @@ export function buildGateDecision(input: {
     jump: relatedDoc?.docId
       ? jumpForStageDoc(relatedDoc, input.todo.id)
       : null,
+    waitingSince,
+    wait: pendingWaitInfo(waitingSince, input.now ?? Date.now()),
     requirementId: input.todo.id,
     requirementTitle: requirement?.title ?? input.todo.title,
     status: input.todo.status,
@@ -246,6 +397,8 @@ export function buildGateDecision(input: {
     gateTitle: ANALYSIS_GATE_TITLES[input.todo.gate] ?? input.todo.gateTitle,
     risks,
     relatedDoc,
+    highRisk: highRiskReason !== null,
+    highRiskReason,
   };
 }
 
@@ -259,10 +412,12 @@ function entryCategory(
 export function buildKnowledgeDecision(
   entry: DocsKnowledgeEntry,
   catalog: DocsCatalog | null,
+  options: { waitingSince?: string | null; now?: number } = {},
 ): PendingKnowledgeDecision {
   const category = entryCategory(catalog, entry);
   const related = [...entry.relatedRequirements];
   const doc = findStageDocForEntry(catalog, entry, related, ["PRD", "契约与决策", "UED"]);
+  const waitingSince = options.waitingSince ?? null;
   return {
     key: `knowledge:${entry.id}`,
     kind: "knowledge",
@@ -270,6 +425,8 @@ export function buildKnowledgeDecision(
     title: entry.title,
     suggestion: suggestKnowledgeNextStep(entry, related),
     jump: doc?.docId ? jumpForStageDoc(doc, entry.id) : null,
+    waitingSince,
+    wait: pendingWaitInfo(waitingSince, options.now ?? Date.now()),
     entry,
     categoryKey: category?.key ?? null,
     categoryTitle: category?.title ?? "",
@@ -282,6 +439,7 @@ export function buildOqDecision(
   entry: DocsKnowledgeEntry,
   catalog: DocsCatalog | null,
   requirements: readonly WorkbenchRequirement[] = [],
+  options: { waitingSince?: string | null; now?: number } = {},
 ): PendingOqDecision {
   const category = entryCategory(catalog, entry);
   const related = [...entry.relatedRequirements];
@@ -292,6 +450,7 @@ export function buildOqDecision(
         requirements.find((row) => row.id.toUpperCase() === normalizeId(id)) ?? null,
       )
       .find((row): row is WorkbenchRequirement => Boolean(row)) ?? null;
+  const waitingSince = options.waitingSince ?? null;
   return {
     key: `oq:${entry.id}`,
     kind: "oq",
@@ -299,6 +458,8 @@ export function buildOqDecision(
     title: entry.title,
     suggestion: suggestOqNextStep(entry, related),
     jump: doc?.docId ? jumpForStageDoc(doc, entry.id) : null,
+    waitingSince,
+    wait: pendingWaitInfo(waitingSince, options.now ?? Date.now()),
     entry,
     categoryKey: category?.key ?? null,
     categoryTitle: category?.title ?? "",
@@ -307,6 +468,31 @@ export function buildOqDecision(
     relatedRequirementId: matchedRequirement?.id ?? related[0] ?? null,
     relatedRequirementTitle: matchedRequirement?.title ?? null,
   };
+}
+
+function lookupString(
+  map: Readonly<Record<string, string | null>> | undefined,
+  id: string,
+): string | null {
+  if (!map) return null;
+  const normalized = normalizeId(id);
+  for (const [key, value] of Object.entries(map)) {
+    if (normalizeId(key) === normalized && value) return value;
+  }
+  return null;
+}
+
+function lookupProblems(
+  map: Readonly<Record<string, readonly string[]>> | undefined,
+  key: string,
+): readonly string[] {
+  if (!map) return [];
+  if (map[key]) return map[key];
+  const normalized = key.toUpperCase();
+  for (const [candidate, value] of Object.entries(map)) {
+    if (candidate.toUpperCase() === normalized) return value;
+  }
+  return [];
 }
 
 /**
@@ -321,14 +507,35 @@ export function buildPendingDecisions(input: {
   pendingKnowledge: readonly DocsKnowledgeEntry[];
   unresolvedOq: readonly DocsKnowledgeEntry[];
   dismissed?: ReadonlySet<string>;
+  now?: number;
+  gateWaitingSince?: Readonly<Record<string, string | null>>;
+  knowledgeWaitingSince?: Readonly<Record<string, string | null>>;
+  precheckProblems?: Readonly<Record<string, readonly string[]>>;
 }): PendingDecision[] {
+  const now = input.now ?? Date.now();
   const decisions: PendingDecision[] = [
-    ...input.gateTodos.map((todo) =>
-      buildGateDecision({ todo, requirements: input.requirements, catalog: input.catalog }),
+    ...input.gateTodos.map((todo) => {
+      const key = `gate:${todo.id}:${todo.gate}`;
+      return buildGateDecision({
+        todo,
+        requirements: input.requirements,
+        catalog: input.catalog,
+        waitingSince: lookupString(input.gateWaitingSince, todo.id),
+        precheckProblems: lookupProblems(input.precheckProblems, key),
+        now,
+      });
+    }),
+    ...input.pendingKnowledge.map((entry) =>
+      buildKnowledgeDecision(entry, input.catalog, {
+        waitingSince: lookupString(input.knowledgeWaitingSince, entry.id),
+        now,
+      }),
     ),
-    ...input.pendingKnowledge.map((entry) => buildKnowledgeDecision(entry, input.catalog)),
     ...input.unresolvedOq.map((entry) =>
-      buildOqDecision(entry, input.catalog, input.requirements),
+      buildOqDecision(entry, input.catalog, input.requirements, {
+        waitingSince: lookupString(input.knowledgeWaitingSince, entry.id),
+        now,
+      }),
     ),
   ];
   if (!input.dismissed || input.dismissed.size === 0) return decisions;
