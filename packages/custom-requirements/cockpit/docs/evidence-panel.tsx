@@ -1,14 +1,12 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { api } from "@multica/core/api";
-import { docDetailOptions, useUpdateDoc } from "@multica/core/docs";
-import { issueDetailOptions, issueTimelineOptions, useCreateComment } from "@multica/core/issues";
+import { docDetailOptions } from "@multica/core/docs";
+import { issueDetailOptions, issueTimelineOptions } from "@multica/core/issues";
 import { AlertCircle, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import { analysisArtifacts } from "../../lifecycle";
 import { readRootMarkers } from "../../dispatch/markers";
@@ -17,36 +15,23 @@ import { buildAnalysisPackage, type AnalysisDisposition } from "./analysis-model
 import { DOCS_COPY } from "./copy";
 import {
   buildEvidenceView,
-  buildEvidenceWritebackDraft,
-  buildOqAnswerDraft,
-  buildOqDecisionComment,
   evidenceAgentQuestion,
-  findLockedSameTitleEntry,
   type EvidenceKnowledgeItem,
   type EvidenceOqItem,
 } from "./evidence-model";
 import {
-  KNOWLEDGE_ENTRY_STATUSES,
-  allKnowledgeEntries,
-  categoryDocForWriteback,
   categoryForEntry,
-  hasKnowledgeEntry,
   stageDocForRequirement,
   stageDocsForCategory,
-  upsertKnowledgeEntry,
   type AnalysisArtifactKind,
   type DocsCatalog,
-  type DocsKnowledgeCategory,
-  type DocsKnowledgeEntry,
 } from "./model";
 import {
   detectStaleArtifacts,
   staleReviewMessage,
-  writebackRecordComment,
   type ReviewDocSnapshot,
   type ReviewStaleRef,
 } from "./review-model";
-import { fetchProjectKnowledgeBase } from "./api";
 import { useDocsKnowledgeChanges } from "./use-knowledge-base";
 
 const ARTIFACT_KINDS: readonly AnalysisArtifactKind[] = [
@@ -71,24 +56,17 @@ export interface EvidencePanelProps {
   onChanged: () => void;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
+  onOpenResearch?: (
+    kind: "knowledge" | "oq",
+    entryId: string,
+    categoryKey: string | null,
+  ) => void;
   onAskAgent: (prompt: string) => void;
   locate?: EvidenceLocateRequest | null;
 }
 
-interface DocPayload {
-  content?: string;
-  revision?: number;
-}
-
 function errorText(error: unknown): string {
   return error instanceof Error && error.message ? error.message : String(error);
-}
-
-function isRevisionConflict(error: unknown): boolean {
-  const record = error as { status?: unknown; body?: { code?: unknown } } | null;
-  if (record?.status === 409) return true;
-  const code = record?.body?.code;
-  return code === "revision_conflict" || code === "doc_merge_conflict";
 }
 
 function dispositionText(disposition: AnalysisDisposition | null): string {
@@ -113,6 +91,7 @@ export function EvidencePanel({
   onChanged,
   onOpenStageDoc,
   onOpenKnowledge,
+  onOpenResearch,
   onAskAgent,
   locate,
 }: EvidencePanelProps) {
@@ -122,8 +101,6 @@ export function EvidencePanel({
     ...issueDetailOptions(wsId, issueId),
     enabled: Boolean(wsId && issueId),
   });
-  const createComment = useCreateComment(issueId);
-  const updateDoc = useUpdateDoc();
   const description = issueDetail.data?.description ?? "";
   const comments = useMemo(
     () =>
@@ -229,26 +206,7 @@ export function EvidencePanel({
     [pkg, catalog, stale.map((item) => `${item.artifactKind}:${item.upstreamDocId}:${item.currentRevision}`).join("|")],
   );
 
-  const [busyKey, setBusyKey] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editContent, setEditContent] = useState("");
-  const [editStatus, setEditStatus] = useState("待确认");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [answeringId, setAnsweringId] = useState<string | null>(null);
-  const [answerText, setAnswerText] = useState("");
-  const [answerError, setAnswerError] = useState<string | null>(null);
   const rootRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    setEditingId(null);
-    setAnsweringId(null);
-    setNotice(null);
-    setError(null);
-    setEditError(null);
-    setAnswerError(null);
-  }, [requirement.id]);
 
   const locatedKey = [
     view.confirmed.map((item) => `k:${item.id}`).join(","),
@@ -265,284 +223,6 @@ export function EvidencePanel({
     match.focus?.();
   }, [locate, locatedKey]);
 
-  const findEntry = (entryId: string): DocsKnowledgeEntry | null =>
-    allKnowledgeEntries(catalog).find(
-      (entry) => entry.id.trim().toUpperCase() === entryId.trim().toUpperCase(),
-    ) ?? null;
-
-  const resolveTargetDoc = async (
-    entryId: string,
-    category: DocsKnowledgeCategory | null,
-  ): Promise<{ id: string; content: string; revision: number }> => {
-    if (!category) throw new Error(DOCS_COPY.evidenceDocRequired);
-    for (const summary of category.documents) {
-      const doc = (await api.getDoc(summary.id)) as DocPayload;
-      if (hasKnowledgeEntry(doc.content ?? "", entryId)) {
-        return {
-          id: summary.id,
-          content: doc.content ?? "",
-          revision: doc.revision ?? summary.revision,
-        };
-      }
-    }
-    const fallback = categoryDocForWriteback(category);
-    if (!fallback) throw new Error(DOCS_COPY.evidenceDocRequired);
-    const doc = (await api.getDoc(fallback.id)) as DocPayload;
-    return {
-      id: fallback.id,
-      content: doc.content ?? "",
-      revision: doc.revision ?? fallback.revision,
-    };
-  };
-
-  const persistEntry = async (input: {
-    entryId: string;
-    title: string;
-    status: string;
-    source: string;
-    draft: Parameters<typeof upsertKnowledgeEntry>[1];
-    category: DocsKnowledgeCategory | null;
-    message: string;
-  }): Promise<{ docId: string; revision: number | null }> => {
-    const target = await resolveTargetDoc(input.entryId, input.category);
-    let updated: unknown;
-    try {
-      updated = await updateDoc.mutateAsync({
-        id: target.id,
-        baseRevision: target.revision,
-        content: upsertKnowledgeEntry(target.content, input.draft),
-        message: input.message,
-      });
-    } catch (writeError) {
-      if (!isRevisionConflict(writeError)) throw writeError;
-      const latest = (await api.getDoc(target.id)) as DocPayload;
-      updated = await updateDoc.mutateAsync({
-        id: target.id,
-        baseRevision: latest.revision ?? 0,
-        content: upsertKnowledgeEntry(latest.content ?? "", input.draft),
-        message: input.message,
-      });
-    }
-    const revision =
-      typeof (updated as { revision?: unknown } | null)?.revision === "number"
-        ? (updated as { revision: number }).revision
-        : target.revision;
-    await createComment.mutateAsync({
-      content: writebackRecordComment({
-        requirementId: requirement.id,
-        entryId: input.entryId,
-        docId: target.id,
-        revision,
-        title: input.title,
-        status: input.status,
-        source: input.source,
-      }),
-    });
-    return { docId: target.id, revision };
-  };
-
-  const refreshAfterWrite = async () => {
-    await timeline.refetch();
-    onRefreshCatalog();
-    onChanged();
-  };
-
-  const freshCatalog = async (): Promise<DocsCatalog> => {
-    try {
-      return await fetchProjectKnowledgeBase(projectId);
-    } catch {
-      return catalog;
-    }
-  };
-
-  const checkWritable = async (
-    entry: DocsKnowledgeEntry,
-    title: string,
-  ): Promise<{ blocked: string | null; latest: DocsCatalog }> => {
-    const latest = await freshCatalog();
-    const freshSelf = allKnowledgeEntries(latest).find(
-      (item) => item.id.trim().toUpperCase() === entry.id.trim().toUpperCase(),
-    );
-    if (freshSelf && (freshSelf.status === "已确认" || freshSelf.status === "已废弃")) {
-      return {
-        blocked: DOCS_COPY.evidenceAlreadyLocked(entry.id, freshSelf.status),
-        latest,
-      };
-    }
-    const locked = findLockedSameTitleEntry(latest, entry.id, title);
-    if (locked) {
-      return {
-        blocked: DOCS_COPY.evidenceConflictBlocked(entry.id, locked.id, locked.status),
-        latest,
-      };
-    }
-    return { blocked: null, latest };
-  };
-
-  const handleConfirm = async (item: EvidenceKnowledgeItem) => {
-    if (busyKey) return;
-    const entry = findEntry(item.id);
-    if (!entry) return;
-    setBusyKey(`confirm:${entry.id}`);
-    setNotice(null);
-    setError(null);
-    try {
-      const { blocked } = await checkWritable(entry, entry.title);
-      if (blocked) {
-        setError(blocked);
-        onRefreshCatalog();
-        return;
-      }
-      const draft = buildEvidenceWritebackDraft(entry, { status: "已确认" }, requirement.id);
-      await persistEntry({
-        entryId: entry.id,
-        title: draft.title,
-        status: draft.status,
-        source: draft.source,
-        draft,
-        category: categoryForEntry(catalog, entry.id),
-        message: `证据确认 ${entry.id}`,
-      });
-      await refreshAfterWrite();
-      setNotice(DOCS_COPY.evidenceConfirmedNotice(entry.id));
-    } catch (actionError) {
-      setError(`${DOCS_COPY.evidenceActionFailed}${errorText(actionError)}`);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const startRevise = (item: EvidenceKnowledgeItem) => {
-    setEditingId(item.id);
-    setEditContent(item.content);
-    setEditStatus(item.status || "待确认");
-    setEditError(null);
-    setNotice(null);
-    setError(null);
-  };
-
-  const submitRevise = async (event: FormEvent, item: EvidenceKnowledgeItem) => {
-    event.preventDefault();
-    if (busyKey) return;
-    if (!editContent.trim()) {
-      setEditError(DOCS_COPY.evidenceEditContentRequired);
-      return;
-    }
-    const entry = findEntry(item.id);
-    if (!entry) return;
-    setBusyKey(`revise:${entry.id}`);
-    setEditError(null);
-    setError(null);
-    setNotice(null);
-    try {
-      const { blocked } = await checkWritable(entry, entry.title);
-      if (blocked) {
-        setError(blocked);
-        onRefreshCatalog();
-        return;
-      }
-      const draft = buildEvidenceWritebackDraft(
-        entry,
-        { content: editContent, status: editStatus },
-        requirement.id,
-      );
-      await persistEntry({
-        entryId: entry.id,
-        title: draft.title,
-        status: draft.status,
-        source: draft.source,
-        draft,
-        category: categoryForEntry(catalog, entry.id),
-        message: `证据修订 ${entry.id}`,
-      });
-      setEditingId(null);
-      await refreshAfterWrite();
-      setNotice(DOCS_COPY.evidenceEditedNotice(entry.id));
-    } catch (actionError) {
-      setEditError(`${DOCS_COPY.evidenceActionFailed}${errorText(actionError)}`);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const startAnswer = (item: EvidenceOqItem) => {
-    setAnsweringId(item.id);
-    setAnswerText("");
-    setAnswerError(null);
-    setNotice(null);
-    setError(null);
-  };
-
-  const submitAnswer = async (event: FormEvent, item: EvidenceOqItem) => {
-    event.preventDefault();
-    if (busyKey) return;
-    const answer = answerText.trim();
-    if (!answer) {
-      setAnswerError(DOCS_COPY.evidenceAnswerRequired);
-      return;
-    }
-    const entry = findEntry(item.id);
-    if (!entry) return;
-    setBusyKey(`answer:${entry.id}`);
-    setAnswerError(null);
-    setError(null);
-    setNotice(null);
-    try {
-      const draft = buildOqAnswerDraft(entry, answer);
-      await persistEntry({
-        entryId: entry.id,
-        title: draft.title,
-        status: draft.status,
-        source: draft.source,
-        draft,
-        category: categoryForEntry(catalog, entry.id),
-        message: `OQ 回答 ${entry.id}`,
-      });
-      await createComment.mutateAsync({
-        content: buildOqDecisionComment({
-          requirementId: requirement.id,
-          decision: pkg.scope,
-          id: entry.id,
-          choice: "关闭",
-          note: `已回答：${answer}`,
-        }),
-      });
-      setAnsweringId(null);
-      await refreshAfterWrite();
-      setNotice(DOCS_COPY.evidenceAnsweredNotice(entry.id));
-    } catch (actionError) {
-      setAnswerError(`${DOCS_COPY.evidenceActionFailed}${errorText(actionError)}`);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const handleDefer = async (item: EvidenceOqItem) => {
-    if (busyKey) return;
-    setBusyKey(`defer:${item.id}`);
-    setError(null);
-    setNotice(null);
-    try {
-      const existing = pkg.scope.dispositions[item.id.trim().toUpperCase()];
-      await createComment.mutateAsync({
-        content: buildOqDecisionComment({
-          requirementId: requirement.id,
-          decision: pkg.scope,
-          id: item.id,
-          choice: "延后",
-          note: existing?.note || DOCS_COPY.evidenceDeferNote,
-        }),
-      });
-      await refreshAfterWrite();
-      setNotice(DOCS_COPY.evidenceDeferredNotice(item.id));
-    } catch (actionError) {
-      setError(`${DOCS_COPY.evidenceActionFailed}${errorText(actionError)}`);
-    } finally {
-      setBusyKey(null);
-    }
-  };
-
-  const busy = busyKey !== null;
   const locatedPending = locate?.kind === "knowledge" ? locate.id.toUpperCase() : null;
   const locatedOq = locate?.kind === "oq" ? locate.id.toUpperCase() : null;
   const locateMissing =
@@ -557,9 +237,7 @@ export function EvidencePanel({
     group: "confirmed" | "pending",
   ) => {
     const located = isLocated(locate, "knowledge", item.id);
-    const confirming = busyKey === `confirm:${item.id}`;
-    const editing = editingId === item.id;
-    const revising = busyKey === `revise:${item.id}`;
+    const categoryKey = item.categoryKey ?? categoryForEntry(catalog, item.id)?.key ?? null;
     return (
       <li
         key={item.id}
@@ -594,144 +272,48 @@ export function EvidencePanel({
         ) : null}
         <div className="flex flex-wrap items-center gap-1.5">
           {group === "pending" ? (
-            <>
-              <Button
-                type="button"
-                size="xs"
-                data-evidence-action="confirm"
-                data-evidence-id={item.id}
-                disabled={busy}
-                onClick={() => void handleConfirm(item)}
-              >
-                {confirming ? (
-                  <LoaderCircle
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {confirming ? DOCS_COPY.evidenceConfirming : DOCS_COPY.evidenceConfirm}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-evidence-action="revise"
-                data-evidence-id={item.id}
-                disabled={busy}
-                onClick={() => startRevise(item)}
-              >
-                {DOCS_COPY.evidenceRevise}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-evidence-action="ask-agent"
-                data-evidence-id={item.id}
-                disabled={busy}
-                onClick={() => onAskAgent(evidenceAgentQuestion(item, requirement.id))}
-              >
-                {DOCS_COPY.evidenceAskAgent}
-              </Button>
-            </>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-evidence-action="ask-agent"
+              data-evidence-id={item.id}
+              onClick={() => onAskAgent(evidenceAgentQuestion(item, requirement.id))}
+            >
+              {DOCS_COPY.evidenceAskAgent}
+            </Button>
           ) : null}
-          {item.categoryKey && onOpenKnowledge ? (
+          {categoryKey && onOpenKnowledge ? (
             <Button
               type="button"
               size="xs"
               variant="outline"
               data-evidence-action="open"
               data-evidence-id={item.id}
-              onClick={() => onOpenKnowledge(item.categoryKey)}
+              onClick={() => onOpenKnowledge(categoryKey)}
             >
               {DOCS_COPY.evidenceOpenEntry}
             </Button>
           ) : null}
+          {onOpenResearch ? (
+            <Button
+              type="button"
+              size="xs"
+              data-evidence-action="open-research"
+              data-evidence-id={item.id}
+              onClick={() => onOpenResearch("knowledge", item.id, categoryKey)}
+            >
+              {DOCS_COPY.evidenceOpenResearch}
+            </Button>
+          ) : null}
         </div>
-        {editing ? (
-          <form
-            aria-label={DOCS_COPY.evidenceEditTitle(item.id)}
-            data-evidence-revise-form={item.id}
-            onSubmit={(event) => void submitRevise(event, item)}
-            className="grid gap-2 rounded-md border bg-card p-2.5"
-          >
-            <div className="grid gap-1">
-              <label
-                htmlFor={`evidence-revise-content-${item.id}`}
-                className="text-caption font-medium text-foreground"
-              >
-                {DOCS_COPY.evidenceEditContentLabel}
-              </label>
-              <Textarea
-                id={`evidence-revise-content-${item.id}`}
-                value={editContent}
-                onChange={(event) => {
-                  setEditContent(event.target.value);
-                  setEditError(null);
-                }}
-                rows={3}
-                className="text-caption"
-              />
-            </div>
-            <div className="grid gap-1">
-              <label
-                htmlFor={`evidence-revise-status-${item.id}`}
-                className="text-caption font-medium text-foreground"
-              >
-                {DOCS_COPY.evidenceEditStatusLabel}
-              </label>
-              <select
-                id={`evidence-revise-status-${item.id}`}
-                value={editStatus}
-                onChange={(event) => setEditStatus(event.target.value)}
-                className="h-8 w-full rounded-md border border-input bg-background px-2 text-caption"
-              >
-                {KNOWLEDGE_ENTRY_STATUSES.map((value) => (
-                  <option key={value} value={value}>
-                    {value}
-                  </option>
-                ))}
-              </select>
-            </div>
-            {editError ? (
-              <p role="alert" className="text-caption text-destructive">
-                {editError}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button type="submit" size="xs" disabled={busy}>
-                {revising ? (
-                  <LoaderCircle
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {revising ? DOCS_COPY.evidenceSaving : DOCS_COPY.evidenceEditSave}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setEditingId(null);
-                  setEditError(null);
-                }}
-              >
-                {DOCS_COPY.evidenceCancel}
-              </Button>
-            </div>
-          </form>
-        ) : null}
       </li>
     );
   };
 
   const renderOqItem = (item: EvidenceOqItem) => {
     const located = isLocated(locate, "oq", item.id);
-    const answering = answeringId === item.id;
-    const submitting = busyKey === `answer:${item.id}`;
-    const deferring = busyKey === `defer:${item.id}`;
+    const categoryKey = item.categoryKey ?? categoryForEntry(catalog, item.id)?.key ?? null;
     return (
       <li
         key={item.id}
@@ -762,102 +344,30 @@ export function EvidencePanel({
           {dispositionText(item.disposition)}
         </p>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            type="button"
-            size="xs"
-            data-evidence-action="answer"
-            data-evidence-id={item.id}
-            disabled={busy}
-            onClick={() => startAnswer(item)}
-          >
-            {DOCS_COPY.evidenceAnswer}
-          </Button>
-          <Button
-            type="button"
-            size="xs"
-            variant="outline"
-            data-evidence-action="defer"
-            data-evidence-id={item.id}
-            disabled={busy}
-            onClick={() => void handleDefer(item)}
-          >
-            {deferring ? (
-              <LoaderCircle
-                className="animate-spin motion-reduce:animate-none"
-                aria-hidden="true"
-              />
-            ) : null}
-            {deferring ? DOCS_COPY.evidenceDeferring : DOCS_COPY.evidenceDefer}
-          </Button>
-          {item.categoryKey && onOpenKnowledge ? (
+          {categoryKey && onOpenKnowledge ? (
             <Button
               type="button"
               size="xs"
               variant="outline"
               data-evidence-action="open"
               data-evidence-id={item.id}
-              onClick={() => onOpenKnowledge(item.categoryKey)}
+              onClick={() => onOpenKnowledge(categoryKey)}
             >
               {DOCS_COPY.evidenceOpenEntry}
             </Button>
           ) : null}
+          {onOpenResearch ? (
+            <Button
+              type="button"
+              size="xs"
+              data-evidence-action="open-research"
+              data-evidence-id={item.id}
+              onClick={() => onOpenResearch("oq", item.id, categoryKey)}
+            >
+              {DOCS_COPY.evidenceOpenResearch}
+            </Button>
+          ) : null}
         </div>
-        {answering ? (
-          <form
-            aria-label={DOCS_COPY.evidenceAnswerFormLabel(item.id)}
-            data-evidence-answer-form={item.id}
-            onSubmit={(event) => void submitAnswer(event, item)}
-            className="grid gap-2 rounded-md border bg-card p-2.5"
-          >
-            <div className="grid gap-1">
-              <label
-                htmlFor={`evidence-answer-${item.id}`}
-                className="text-caption font-medium text-foreground"
-              >
-                {DOCS_COPY.evidenceAnswerLabel}
-              </label>
-              <Textarea
-                id={`evidence-answer-${item.id}`}
-                value={answerText}
-                onChange={(event) => {
-                  setAnswerText(event.target.value);
-                  setAnswerError(null);
-                }}
-                placeholder={DOCS_COPY.evidenceAnswerPlaceholder}
-                rows={2}
-                className="text-caption"
-              />
-            </div>
-            {answerError ? (
-              <p role="alert" className="text-caption text-destructive">
-                {answerError}
-              </p>
-            ) : null}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <Button type="submit" size="xs" disabled={busy}>
-                {submitting ? (
-                  <LoaderCircle
-                    className="animate-spin motion-reduce:animate-none"
-                    aria-hidden="true"
-                  />
-                ) : null}
-                {submitting ? DOCS_COPY.evidenceAnswering : DOCS_COPY.evidenceAnswerSubmit}
-              </Button>
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                disabled={busy}
-                onClick={() => {
-                  setAnsweringId(null);
-                  setAnswerError(null);
-                }}
-              >
-                {DOCS_COPY.evidenceCancel}
-              </Button>
-            </div>
-          </form>
-        ) : null}
       </li>
     );
   };
@@ -917,6 +427,8 @@ export function EvidencePanel({
             onClick={() => {
               void timeline.refetch();
               void issueDetail.refetch();
+              onRefreshCatalog();
+              onChanged();
             }}
           >
             {DOCS_COPY.retry}
@@ -936,31 +448,14 @@ export function EvidencePanel({
         </p>
       ) : null}
 
-      {notice ? (
-        <p
-          role="status"
-          className="rounded-md border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
-        >
-          {notice}
-        </p>
-      ) : null}
-      {error ? (
-        <p
-          role="alert"
-          className="flex items-start gap-1.5 rounded-md border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive"
-        >
-          <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span className="min-w-0 break-words">{error}</span>
-        </p>
-      ) : null}
       {locateMissing && locate ? (
         <div
           data-evidence-locate-missing={locate.id}
           className="grid gap-1.5 rounded-md border border-dashed px-2.5 py-1.5 text-caption text-muted-foreground"
         >
           <p className="break-words">{DOCS_COPY.evidenceLocateMissing(locate.id)}</p>
-          {onOpenKnowledge ? (
-            <div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onOpenKnowledge ? (
               <Button
                 type="button"
                 size="xs"
@@ -971,8 +466,20 @@ export function EvidencePanel({
               >
                 {DOCS_COPY.evidenceLocateOpenLibrary}
               </Button>
-            </div>
-          ) : null}
+            ) : null}
+            {onOpenResearch ? (
+              <Button
+                type="button"
+                size="xs"
+                variant="outline"
+                data-evidence-action="open-research"
+                data-evidence-id={locate.id}
+                onClick={() => onOpenResearch(locate.kind, locate.id, missingCategoryKey)}
+              >
+                {DOCS_COPY.evidenceOpenResearch}
+              </Button>
+            ) : null}
+          </div>
         </div>
       ) : null}
 

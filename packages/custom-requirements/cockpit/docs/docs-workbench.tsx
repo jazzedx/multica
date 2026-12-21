@@ -28,35 +28,29 @@ import {
   type RequirementSource,
 } from "../../model";
 import type { RequirementPrdSource } from "../requirement-context";
-import { workbenchSliceLabel, type WorkbenchRequirement } from "../workbench-model";
+import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
 import { askDocsAssistant, askWorkshopAssistant } from "./api";
 import { EvidencePanel, type EvidenceLocateRequest } from "./evidence-panel";
 import {
-  KNOWLEDGE_ENTRY_STATUSES,
   PRIORITY_OPTIONS,
   STAGE_DOC_CATEGORIES,
   allKnowledgeEntries,
   buildStageDocContent,
   candidateInitialStatus,
-  categoryDocForWriteback,
   categoryForEntry,
   docsCatalogSummary,
   filterStageDocs,
-  hasKnowledgeEntry,
   isOpenQuestion,
-  nextEntryIdForCategory,
   nextGateForStatus,
   openQuestions,
   splitIdList,
   stageCategoryCounts,
   stageDocMatchesRequirement,
-  upsertKnowledgeEntry,
   withStageDocSourceKnowledgeRef,
   type DocsCatalog,
   type DocsCatalogSummary,
   type DocsKnowledgeCategory,
-  type DocsKnowledgeEntry,
   type DocsStageDoc,
   type StageDocCategory,
 } from "./model";
@@ -279,6 +273,8 @@ export interface DocsWorkbenchProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  /** Opens the research workbench (the only knowledge/OQ governance entry). */
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   /** Optional deep-link callback when a stage doc is opened. */
   onOpenStageDoc?: (docId: string) => void;
   /** Optional deep-link callback when a knowledge category is opened. */
@@ -412,6 +408,7 @@ export function DocsWorkbench({
   onSelectRequirement,
   onChanged,
   onOpenWorkbench,
+  onOpenResearchWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
 }: DocsWorkbenchProps) {
@@ -986,6 +983,14 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     onOpenKnowledge?.(categoryKey ?? null);
+  };
+
+  const openResearchEntry = (
+    _kind: "knowledge" | "oq",
+    entryId: string,
+    categoryKey: string | null,
+  ) => {
+    onOpenResearchWorkbench({ entryId, categoryKey });
   };
 
   const openPendingEntry = (kind: "knowledge" | "oq", entryId: string) => {
@@ -2271,6 +2276,7 @@ export function DocsWorkbench({
               onOpenRequirement={selectRequirementForStudio}
               onOpenKnowledge={(categoryKey) => openKnowledgeWork(categoryKey)}
               onOpenEntry={openPendingEntry}
+              onOpenResearch={openResearchEntry}
               onPrecheckBlocked={rememberPendingPrecheckBlocked}
             />
           ) : (
@@ -2365,6 +2371,7 @@ export function DocsWorkbench({
             }}
             onChanged={onChanged}
             onOpenWorkbench={onOpenWorkbench}
+            onOpenResearchWorkbench={onOpenResearchWorkbench}
             onOpenStageDoc={openStageDoc}
             onOpenKnowledge={openKnowledgeWork}
             onOpenEvidenceTab={openEvidenceTab}
@@ -2430,6 +2437,7 @@ export function DocsWorkbench({
               onChanged={onChanged}
               onOpenStageDoc={openStageDoc}
               onOpenKnowledge={openKnowledgeWork}
+              onOpenResearch={openResearchEntry}
               onAskAgent={askAgentFromEvidence}
               locateRequest={locateRequest}
               contextView={contextView}
@@ -2461,6 +2469,7 @@ export function DocsWorkbench({
                   onRefreshCatalog={knowledgeBase.refresh}
                   onChanged={onChanged}
                   onOpenStageDoc={openStageDoc}
+                  onOpenResearchWorkbench={onOpenResearchWorkbench}
                   initialSession={workshopSnapshot}
                   entryRequest={workshopEntryRequest}
                   onWorkspaceStateChange={setWorkshopSnapshot}
@@ -2487,6 +2496,7 @@ export function DocsWorkbench({
               onChanged={onChanged}
               onOpenStageDoc={openStageDoc}
               onOpenKnowledge={openKnowledgeWork}
+              onOpenResearch={openResearchEntry}
               onAskAgent={askAgentFromEvidence}
               locateRequest={locateRequest}
               contextView={contextView}
@@ -2527,6 +2537,9 @@ export function DocsWorkbench({
           onRefreshCatalog={knowledgeBase.refresh}
           onChanged={onChanged}
           onOpenRequirement={selectRequirementForStudio}
+          onOpenResearch={(categoryKey, entryId) =>
+            onOpenResearchWorkbench({ categoryKey, entryId })
+          }
         />
       ) : null}
     </>
@@ -3109,6 +3122,7 @@ interface StudioWorkspaceProps {
   onCreated: (createdId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   onOpenStageDoc: (docId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
   onOpenEvidenceTab: () => void;
@@ -3134,6 +3148,7 @@ function StudioWorkspace({
   onCreated,
   onChanged,
   onOpenWorkbench,
+  onOpenResearchWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
   onOpenEvidenceTab,
@@ -3249,6 +3264,7 @@ function StudioWorkspace({
                     onChanged={onChanged}
                     onRefreshCatalog={catalogState.onRetry}
                     onOpenWorkbench={onOpenWorkbench}
+                    onOpenResearchWorkbench={onOpenResearchWorkbench}
                     onOpenStageDoc={onOpenStageDoc}
                     onOpenKnowledge={onOpenKnowledge}
                     onOpenEvidenceTab={onOpenEvidenceTab}
@@ -3284,6 +3300,7 @@ interface LibraryWorkspaceProps {
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenRequirement: (requirementId: string) => void;
+  onOpenResearch: (categoryKey: string | null, entryId?: string | null) => void;
 }
 
 function LibraryWorkspace({
@@ -3304,6 +3321,7 @@ function LibraryWorkspace({
   onRefreshCatalog,
   onChanged,
   onOpenRequirement,
+  onOpenResearch,
 }: LibraryWorkspaceProps) {
   return (
     <section
@@ -3373,7 +3391,7 @@ function LibraryWorkspace({
               catalog={readyCatalog}
               categoryKey={knowledgeCategoryKey}
               onSelectCategoryKey={onSelectKnowledgeCategoryKey}
-              onRefreshCatalog={onRefreshCatalog}
+              onOpenResearch={onOpenResearch}
             />
           )
         }
@@ -3400,6 +3418,11 @@ interface ContextPanelProps {
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
   onOpenKnowledge: (categoryKey?: string | null) => void;
+  onOpenResearch: (
+    kind: "knowledge" | "oq",
+    entryId: string,
+    categoryKey: string | null,
+  ) => void;
   onAskAgent: (prompt: string) => void;
   locateRequest: EvidenceLocateRequest | null;
   contextView: ContextView;
@@ -3427,6 +3450,7 @@ function ContextPanel({
   onChanged,
   onOpenStageDoc,
   onOpenKnowledge,
+  onOpenResearch,
   onAskAgent,
   locateRequest,
   contextView,
@@ -3568,6 +3592,7 @@ function ContextPanel({
             onChanged={onChanged}
             onOpenStageDoc={onOpenStageDoc}
             onOpenKnowledge={onOpenKnowledge}
+            onOpenResearch={onOpenResearch}
             onAskAgent={onAskAgent}
             locate={locateRequest}
           />
@@ -4305,132 +4330,34 @@ function KnowledgeZone({
   catalog,
   categoryKey,
   onSelectCategoryKey,
-  onRefreshCatalog,
+  onOpenResearch,
 }: {
   catalog: DocsCatalog;
   categoryKey: string | null;
   onSelectCategoryKey: (key: string) => void;
-  onRefreshCatalog: () => void;
+  onOpenResearch: (categoryKey: string | null, entryId?: string | null) => void;
 }) {
-  const updateDoc = useUpdateDoc();
   const categories = catalog.knowledge;
   const active: DocsKnowledgeCategory | null =
     categories.find((category) => category.key === categoryKey) ?? categories[0] ?? null;
   const questions = useMemo(() => openQuestions(catalog), [catalog]);
-  const [editing, setEditing] = useState<
-    | { mode: "create"; categoryKey: string }
-    | { mode: "edit"; categoryKey: string; entry: DocsKnowledgeEntry }
-    | null
-  >(null);
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [source, setSource] = useState("");
-  const [related, setRelated] = useState("");
-  const [status, setStatus] = useState<string>("待确认");
-  const [saving, setSaving] = useState(false);
-  const [formError, setFormError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-
-  const editingCategory = editing ? categories.find((category) => category.key === editing.categoryKey) ?? null : null;
-  const entryId = editing
-    ? editing.mode === "edit"
-      ? editing.entry.id
-      : editingCategory
-        ? nextEntryIdForCategory(catalog, editingCategory)
-        : ""
-    : "";
-
-  const startCreate = (category: DocsKnowledgeCategory) => {
-    setEditing({ mode: "create", categoryKey: category.key });
-    setTitle("");
-    setContent("");
-    setSource("");
-    setRelated("");
-    setStatus("待确认");
-    setFormError(null);
-    setNotice(null);
-  };
-
-  const startEdit = (entry: DocsKnowledgeEntry, ownerKey: string) => {
-    setEditing({ mode: "edit", categoryKey: ownerKey, entry });
-    setTitle(entry.title);
-    setContent(entry.content);
-    setSource(entry.source);
-    setRelated(entry.relatedRequirements.join("、"));
-    setStatus(entry.status || "待确认");
-    setFormError(null);
-    setNotice(null);
-  };
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!editing || saving) return;
-    const category = editingCategory;
-    if (!category) {
-      setFormError(DOCS_COPY.knowledgeNoDoc);
-      return;
-    }
-    if (!title.trim()) {
-      setFormError(DOCS_COPY.knowledgeTitleRequired);
-      return;
-    }
-    if (!content.trim()) {
-      setFormError(DOCS_COPY.knowledgeContentRequired);
-      return;
-    }
-    setSaving(true);
-    setFormError(null);
-    setNotice(null);
-    try {
-      let target: { id: string; content: string; revision: number } | null = null;
-      if (editing.mode === "edit") {
-        for (const summary of category.documents) {
-          const doc = await api.getDoc(summary.id);
-          if (hasKnowledgeEntry(doc.content, entryId)) {
-            target = { id: doc.id, content: doc.content, revision: doc.revision };
-            break;
-          }
-        }
-      }
-      if (!target) {
-        const summary = categoryDocForWriteback(category);
-        if (!summary) {
-          setFormError(DOCS_COPY.knowledgeNoDoc);
-          setSaving(false);
-          return;
-        }
-        const doc = await api.getDoc(summary.id);
-        target = { id: doc.id, content: doc.content, revision: doc.revision };
-      }
-      const nextContent = upsertKnowledgeEntry(target.content, {
-        id: entryId,
-        title: title.trim(),
-        content: content.trim(),
-        source: source.trim(),
-        relatedRequirements: splitIdList(related),
-        status,
-      });
-      await updateDoc.mutateAsync({
-        id: target.id,
-        baseRevision: target.revision,
-        content: nextContent,
-        message: `${editing.mode === "edit" ? "编辑" : "新增"}知识条目 ${entryId}`,
-      });
-      setNotice(DOCS_COPY.knowledgeSaved);
-      setEditing(null);
-      onRefreshCatalog();
-    } catch (saveError) {
-      setFormError(`${DOCS_COPY.knowledgeSaveFailed}${errorText(saveError)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <div className="grid gap-4">
-      <div>
-        <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.knowledgeTitle}</h2>
-        <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.knowledgeHint}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h2 className="font-heading text-title-sm font-semibold">{DOCS_COPY.knowledgeTitle}</h2>
+          <p className="mt-1 text-caption text-muted-foreground">{DOCS_COPY.knowledgeHint}</p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-knowledge-open-research
+          onClick={() => onOpenResearch(active?.key ?? null, null)}
+        >
+          {DOCS_COPY.knowledgeOpenResearch}
+        </Button>
       </div>
 
       <section aria-label={DOCS_COPY.knowledgeOpenTitle} className="rounded-xl border bg-card p-4">
@@ -4476,12 +4403,6 @@ function KnowledgeZone({
         )}
       </section>
 
-      {notice ? (
-        <p role="status" className="rounded-md border bg-muted/30 px-3 py-2 text-caption text-muted-foreground">
-          {notice}
-        </p>
-      ) : null}
-
       {categories.length === 0 ? (
         <p className="rounded-lg border border-dashed bg-muted/20 px-3 py-4 text-caption text-muted-foreground">
           {DOCS_COPY.knowledgeEmpty}
@@ -4501,10 +4422,7 @@ function KnowledgeZone({
                   type="button"
                   data-knowledge-category={category.key}
                   aria-pressed={activeCategory}
-                  onClick={() => {
-                    onSelectCategoryKey(category.key);
-                    setEditing(null);
-                  }}
+                  onClick={() => onSelectCategoryKey(category.key)}
                   className={cn(
                     "flex min-w-0 items-center justify-between gap-2 rounded-lg border px-3 py-2 text-left text-label transition-colors duration-150",
                     "hover:bg-muted/40",
@@ -4546,130 +4464,12 @@ function KnowledgeZone({
                     type="button"
                     size="sm"
                     variant="outline"
-                    onClick={() => startCreate(active)}
+                    data-knowledge-category-research={active.key}
+                    onClick={() => onOpenResearch(active.key, null)}
                   >
-                    {DOCS_COPY.knowledgeAdd}
+                    {DOCS_COPY.knowledgeCategoryResearch}
                   </Button>
                 </div>
-
-                {editing ? (
-                  <form
-                    aria-label={DOCS_COPY.knowledgeFormLabel}
-                    onSubmit={submit}
-                    className="grid gap-3 rounded-lg border bg-background p-3 sm:grid-cols-2"
-                  >
-                    <p className="text-label font-semibold sm:col-span-2">
-                      {editing.mode === "edit" ? DOCS_COPY.knowledgeEdit : DOCS_COPY.knowledgeAdd}
-                    </p>
-                    <Field id="knowledge-entry-id" label={DOCS_COPY.knowledgeIdLabel}>
-                      <input
-                        id="knowledge-entry-id"
-                        readOnly
-                        value={entryId}
-                        className={inputClass}
-                      />
-                    </Field>
-                    {editing.mode === "create" ? (
-                      <Field id="knowledge-entry-category" label={DOCS_COPY.knowledgeCategoryLabel}>
-                        <select
-                          id="knowledge-entry-category"
-                          value={editing.categoryKey}
-                          onChange={(event) =>
-                            setEditing({ mode: "create", categoryKey: event.target.value })
-                          }
-                          className={inputClass}
-                        >
-                          {categories.map((category) => (
-                            <option key={category.key} value={category.key}>
-                              {category.title}
-                            </option>
-                          ))}
-                        </select>
-                      </Field>
-                    ) : null}
-                    <Field id="knowledge-entry-title" label={DOCS_COPY.knowledgeTitleLabel}>
-                      <input
-                        id="knowledge-entry-title"
-                        value={title}
-                        onChange={(event) => setTitle(event.target.value)}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <div className="sm:col-span-2">
-                      <Field id="knowledge-entry-content" label={DOCS_COPY.knowledgeContentLabel}>
-                        <Textarea
-                          id="knowledge-entry-content"
-                          value={content}
-                          onChange={(event) => setContent(event.target.value)}
-                          rows={3}
-                          className="text-caption"
-                        />
-                      </Field>
-                    </div>
-                    <div className="sm:col-span-2">
-                      <Field
-                        id="knowledge-entry-source"
-                        label={DOCS_COPY.knowledgeSourceLabel}
-                        hint={DOCS_COPY.knowledgeSourceLabelHint}
-                      >
-                        <input
-                          id="knowledge-entry-source"
-                          value={source}
-                          onChange={(event) => setSource(event.target.value)}
-                          className={inputClass}
-                        />
-                      </Field>
-                    </div>
-                    <Field id="knowledge-entry-requirements" label={DOCS_COPY.knowledgeRequirementsLabel}>
-                      <input
-                        id="knowledge-entry-requirements"
-                        value={related}
-                        onChange={(event) => setRelated(event.target.value)}
-                        className={inputClass}
-                      />
-                    </Field>
-                    <Field
-                      id="knowledge-entry-status"
-                      label={DOCS_COPY.knowledgeStatusLabel}
-                      hint={DOCS_COPY.knowledgeStatusHint}
-                    >
-                      <select
-                        id="knowledge-entry-status"
-                        value={status}
-                        onChange={(event) => setStatus(event.target.value)}
-                        className={inputClass}
-                      >
-                        {KNOWLEDGE_ENTRY_STATUSES.map((value) => (
-                          <option key={value} value={value}>
-                            {value}
-                          </option>
-                        ))}
-                      </select>
-                    </Field>
-                    {formError ? (
-                      <div className="sm:col-span-2">
-                        <ErrorLine>{formError}</ErrorLine>
-                      </div>
-                    ) : null}
-                    <div className="flex flex-wrap items-center gap-2 sm:col-span-2">
-                      <Button type="submit" size="sm" disabled={saving}>
-                        {saving ? DOCS_COPY.knowledgeSaving : DOCS_COPY.knowledgeSave}
-                      </Button>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        disabled={saving}
-                        onClick={() => {
-                          setEditing(null);
-                          setFormError(null);
-                        }}
-                      >
-                        {DOCS_COPY.cancel}
-                      </Button>
-                    </div>
-                  </form>
-                ) : null}
 
                 {active.entries.length === 0 ? (
                   <p className="rounded-lg border border-dashed bg-muted/20 px-3 py-4 text-caption text-muted-foreground">
@@ -4731,10 +4531,11 @@ function KnowledgeZone({
                               type="button"
                               size="xs"
                               variant="outline"
-                              aria-label={`${DOCS_COPY.knowledgeEdit} ${entry.id}`}
-                              onClick={() => startEdit(entry, active.key)}
+                              data-knowledge-research={entry.id}
+                              aria-label={`${DOCS_COPY.knowledgeOpenResearch} ${entry.id}`}
+                              onClick={() => onOpenResearch(active.key, entry.id)}
                             >
-                              {DOCS_COPY.knowledgeEdit}
+                              {DOCS_COPY.knowledgeOpenResearch}
                             </Button>
                           </div>
                         </li>

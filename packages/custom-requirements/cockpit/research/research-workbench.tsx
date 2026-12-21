@@ -99,6 +99,7 @@ import {
   constraintMetaForEntry,
   deriveMaterialName,
   domainEntries,
+  domainForCategoryKey,
   entryEvidenceQuote,
   entryReviewState,
   entrySourceCapsule,
@@ -1237,6 +1238,39 @@ export function ResearchWorkbench({
       setPreviewMaterialId(evidence[0]?.docId ?? null);
     }
   };
+
+  const entryParam = navigation?.searchParams.get("entry")?.trim() || "";
+  const categoryParam = navigation?.searchParams.get("category")?.trim() || "";
+  const locateSignature = `${entryParam}|${categoryParam}`;
+  const lastLocateRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!catalog || !locateSignature || locateSignature === "|") return;
+    if (lastLocateRef.current === locateSignature) return;
+    lastLocateRef.current = locateSignature;
+    if (entryParam) {
+      locateEntry(entryParam);
+      return;
+    }
+    const category = catalog.knowledge.find((item) => item.key === categoryParam);
+    const firstEntry = category?.entries[0];
+    if (firstEntry) {
+      locateEntry(firstEntry.id);
+      return;
+    }
+    setCanvasMode("research");
+    setView("cards");
+    setActiveDomain(
+      categoryParam === "oq" || categoryParam === "open_question"
+        ? "all"
+        : domainForCategoryKey(categoryParam),
+    );
+    setFocusMaterialId(null);
+    setFilter("all");
+    setNavQuery("");
+    setSelectedEntryId(null);
+    // Locate only when the deep-link signature changes, not on every catalog refresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [catalog, locateSignature, entryParam, categoryParam]);
 
   const handleMaterialCreated = (materialId: string) => {
     setFocusMaterialId(materialId);

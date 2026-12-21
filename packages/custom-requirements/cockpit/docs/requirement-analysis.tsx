@@ -20,7 +20,7 @@ import {
   nextAnalysisGate,
   type AnalysisGateId,
 } from "../../lifecycle";
-import type { WorkbenchRequirement } from "../workbench-model";
+import type { ResearchWorkbenchTarget, WorkbenchRequirement } from "../workbench-model";
 import {
   analysisChatComment,
   analysisSessionTurns,
@@ -86,24 +86,16 @@ import {
 import {
   ANALYSIS_ARTIFACT_CONFIGS,
   allKnowledgeEntries,
-  analysisSourceRefs,
   artifactConfig,
   artifactRegistrationComment,
   buildStageDocContent,
-  categoryDocForWriteback,
   categoryForEntry,
   knowledgeLinkedToRequirement,
-  mergeKnowledgeSource,
-  nextEntryIdForCategory,
-  splitIdList,
   stageDocForRequirement,
   stageDocsForCategory,
   uedSlotsFromContent,
-  upsertKnowledgeEntry,
   type AnalysisArtifactKind,
   type DocsCatalog,
-  type DocsKnowledgeCategory,
-  type DocsKnowledgeEntry,
   type StageDocCategory,
 } from "./model";
 import { StageDocEditor, inputClass } from "./stage-doc-editor";
@@ -117,16 +109,14 @@ import { useDocsKnowledgeChanges } from "./use-knowledge-base";
 import {
   buildAnalysisReview,
   buildStaleRevisionDraft,
-  buildWritebackItems,
   analysisReturnComment,
   staleReviewMessage,
-  writebackRecordComment,
   planOverallApproval,
   type ReviewMode,
   type ReviewDocSnapshot,
   type StaleRevisionDraft,
 } from "./review-model";
-import { AnalysisReviewPanel, type WritebackSelection } from "./analysis-review";
+import { AnalysisReviewPanel } from "./analysis-review";
 import { GatePrecheckPanel } from "../p3";
 import type { RequirementPrdSource } from "../requirement-context";
 
@@ -156,6 +146,7 @@ export interface RequirementAnalysisProps {
   onChanged: () => void;
   onRefreshCatalog: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
   onOpenEvidenceTab?: () => void;
@@ -623,147 +614,43 @@ function ArtifactCard({
   );
 }
 
-interface KnowledgeWritebackProps {
+interface KnowledgeReferenceProps {
   requirement: WorkbenchRequirement;
   catalog: DocsCatalog;
-  prd: RequirementPrdSource | null;
-  onRefreshCatalog: () => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
 }
 
-function KnowledgeWriteback({
+function KnowledgeReference({
   requirement,
   catalog,
-  prd,
-  onRefreshCatalog,
-}: KnowledgeWritebackProps) {
-  const updateDoc = useUpdateDoc();
-  const categories = catalog.knowledge;
+  onOpenResearchWorkbench,
+}: KnowledgeReferenceProps) {
   const linked = useMemo(
     () => knowledgeLinkedToRequirement(catalog, requirement.id),
     [catalog, requirement.id],
   );
-  const [selectedEntryId, setSelectedEntryId] = useState("");
-  const [categoryKey, setCategoryKey] = useState(categories[0]?.key ?? "");
-  const [title, setTitle] = useState("");
-  const [content, setContent] = useState("");
-  const [source, setSource] = useState("");
-  const [requirements, setRequirements] = useState(requirement.id);
-  const [status, setStatus] = useState<string>("待确认");
-  const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    resetNew(categories[0]?.key ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [requirement.id]);
-
-  const category = categories.find((entry) => entry.key === categoryKey) ?? categories[0] ?? null;
-  const editing = Boolean(selectedEntryId);
-  const entryId = editing
-    ? selectedEntryId
-    : category
-      ? nextEntryIdForCategory(catalog, category)
-      : "";
-
-  function resetNew(nextCategoryKey: string) {
-    setSelectedEntryId("");
-    setCategoryKey(nextCategoryKey);
-    setTitle("");
-    setContent("");
-    setSource(analysisSourceRefs(requirement.id, prd).join("；"));
-    setRequirements(requirement.id);
-    setStatus("待确认");
-    setNotice(null);
-    setError(null);
-  }
-
-  const startEdit = (entry: DocsKnowledgeEntry) => {
-    const owner: DocsKnowledgeCategory | null = categoryForEntry(catalog, entry.id);
-    setSelectedEntryId(entry.id);
-    setCategoryKey(owner?.key ?? categoryKey);
-    setTitle(entry.title);
-    setContent(entry.content);
-    setSource(entry.source || analysisSourceRefs(requirement.id, prd).join("；"));
-    setRequirements(
-      entry.relatedRequirements.length > 0
-        ? entry.relatedRequirements.join("、")
-        : requirement.id,
-    );
-    setStatus(entry.status || "待确认");
-    setNotice(null);
-    setError(null);
-  };
-
-  const selectExisting = (entryIdValue: string) => {
-    if (!entryIdValue) {
-      resetNew(categoryKey);
-      return;
-    }
-    const entry = allKnowledgeEntries(catalog).find((item) => item.id === entryIdValue);
-    if (entry) startEdit(entry);
-  };
-
-  const save = async (event: FormEvent) => {
-    event.preventDefault();
-    if (saving) return;
-    if (!title.trim()) {
-      setError(DOCS_COPY.writebackTitleRequired);
-      return;
-    }
-    if (!content.trim()) {
-      setError(DOCS_COPY.writebackContentRequired);
-      return;
-    }
-    if (!category) {
-      setError(DOCS_COPY.writebackNoDoc);
-      return;
-    }
-    const docSummary = categoryDocForWriteback(category);
-    if (!docSummary) {
-      setError(DOCS_COPY.writebackNoDoc);
-      return;
-    }
-    setSaving(true);
-    setError(null);
-    setNotice(null);
-    try {
-      const current = await api.getDoc(docSummary.id);
-      const refs = analysisSourceRefs(requirement.id, prd);
-      const mergedSource = mergeKnowledgeSource(source, refs);
-      const nextContent = upsertKnowledgeEntry(current.content, {
-        id: entryId,
-        title: title.trim(),
-        content: content.trim(),
-        source: mergedSource,
-        relatedRequirements: splitIdList(requirements),
-        status,
-      });
-      await updateDoc.mutateAsync({
-        id: current.id,
-        baseRevision: current.revision,
-        content: nextContent,
-        message: `知识条目 ${entryId} 写回`,
-      });
-      setNotice(DOCS_COPY.writebackSaved);
-      onRefreshCatalog();
-    } catch (saveError) {
-      setError(`${DOCS_COPY.writebackFailed}${errorText(saveError)}`);
-    } finally {
-      setSaving(false);
-    }
-  };
 
   return (
     <section
       aria-label={DOCS_COPY.analysisKnowledgeTitle}
       className="grid gap-3 rounded-xl border bg-card p-3"
     >
-      <div>
-        <h4 className="text-label font-semibold">{DOCS_COPY.analysisKnowledgeTitle}</h4>
-        <p className="mt-0.5 text-caption text-muted-foreground">
-          {DOCS_COPY.analysisKnowledgeHint}
-        </p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h4 className="text-label font-semibold">{DOCS_COPY.analysisKnowledgeTitle}</h4>
+          <p className="mt-0.5 text-caption text-muted-foreground">
+            {DOCS_COPY.analysisKnowledgeHint}
+          </p>
+        </div>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          data-knowledge-research-category
+          onClick={() => onOpenResearchWorkbench({ categoryKey: null })}
+        >
+          {DOCS_COPY.analysisKnowledgeOpenResearch}
+        </Button>
       </div>
 
       <div className="grid gap-1.5">
@@ -778,139 +665,25 @@ function KnowledgeWriteback({
                   <span className="mr-1.5 font-mono text-muted-foreground">{entry.id}</span>
                   {entry.title}
                 </span>
-                <Button type="button" size="xs" variant="outline" onClick={() => startEdit(entry)}>
-                  {DOCS_COPY.knowledgeEdit}
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-knowledge-research={entry.id}
+                  onClick={() =>
+                    onOpenResearchWorkbench({
+                      entryId: entry.id,
+                      categoryKey: categoryForEntry(catalog, entry.id)?.key ?? null,
+                    })
+                  }
+                >
+                  {DOCS_COPY.analysisKnowledgeOpenResearch}
                 </Button>
               </li>
             ))}
           </ul>
         )}
       </div>
-
-      <form
-        aria-label={DOCS_COPY.writebackTitle}
-        onSubmit={save}
-        className="grid gap-2 rounded-lg border bg-muted/10 p-3"
-      >
-        <p className="text-caption font-medium text-foreground">{DOCS_COPY.writebackTitle}</p>
-        <label className="grid gap-1">
-          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackExistingLabel}</span>
-          <select
-            aria-label={DOCS_COPY.writebackExistingLabel}
-            value={selectedEntryId}
-            onChange={(event) => selectExisting(event.target.value)}
-            className={inputClass}
-          >
-            <option value="">{DOCS_COPY.writebackNewEntry}</option>
-            {allKnowledgeEntries(catalog).map((entry) => (
-              <option key={entry.id} value={entry.id}>
-                {entry.id} {entry.title}
-              </option>
-            ))}
-          </select>
-        </label>
-        {!editing ? (
-          <label className="grid gap-1">
-            <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackCategoryLabel}</span>
-            <select
-              aria-label={DOCS_COPY.writebackCategoryLabel}
-              value={categoryKey}
-              onChange={(event) => setCategoryKey(event.target.value)}
-              className={inputClass}
-            >
-              {categories.map((entry) => (
-                <option key={entry.key} value={entry.key}>
-                  {entry.title}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-        <div className="grid gap-1">
-          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackIdLabel}</span>
-          <input readOnly value={entryId} className={inputClass} aria-label={DOCS_COPY.writebackIdLabel} />
-        </div>
-        <div className="grid gap-1">
-          <label htmlFor="writeback-title" className="text-caption text-muted-foreground">
-            {DOCS_COPY.writebackTitleLabel}
-          </label>
-          <input
-            id="writeback-title"
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div className="grid gap-1">
-          <label htmlFor="writeback-content" className="text-caption text-muted-foreground">
-            {DOCS_COPY.writebackContentLabel}
-          </label>
-          <Textarea
-            id="writeback-content"
-            value={content}
-            onChange={(event) => setContent(event.target.value)}
-            rows={3}
-            className="text-caption"
-          />
-        </div>
-        <div className="grid gap-1">
-          <label htmlFor="writeback-source" className="text-caption text-muted-foreground">
-            {DOCS_COPY.writebackSourceLabel}
-          </label>
-          <input
-            id="writeback-source"
-            value={source}
-            onChange={(event) => setSource(event.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <div className="grid gap-1">
-          <label htmlFor="writeback-requirements" className="text-caption text-muted-foreground">
-            {DOCS_COPY.writebackRequirementsLabel}
-          </label>
-          <input
-            id="writeback-requirements"
-            value={requirements}
-            onChange={(event) => setRequirements(event.target.value)}
-            className={inputClass}
-          />
-        </div>
-        <label className="grid gap-1">
-          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackStatusLabel}</span>
-          <select
-            aria-label={DOCS_COPY.writebackStatusLabel}
-            value={status}
-            onChange={(event) => setStatus(event.target.value)}
-            className={inputClass}
-          >
-            {(["待确认", "已确认", "已废弃"] as const).map((value) => (
-              <option key={value} value={value}>
-                {value}
-              </option>
-            ))}
-          </select>
-          <span className="text-caption text-muted-foreground">{DOCS_COPY.writebackStatusHint}</span>
-        </label>
-        {notice ? (
-          <p role="status" className="text-caption text-muted-foreground">
-            {notice}
-          </p>
-        ) : null}
-        {error ? (
-          <p role="alert" className="flex items-start gap-1.5 text-caption text-destructive">
-            <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-            <span className="min-w-0 break-words">{error}</span>
-          </p>
-        ) : null}
-        <div>
-          <Button type="submit" size="sm" disabled={saving}>
-            {saving ? (
-              <LoaderCircle className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
-            ) : null}
-            {saving ? DOCS_COPY.writebackSaving : DOCS_COPY.writebackSubmit}
-          </Button>
-        </div>
-      </form>
     </section>
   );
 }
@@ -926,6 +699,7 @@ export function RequirementAnalysis({
   onChanged,
   onRefreshCatalog,
   onOpenWorkbench,
+  onOpenResearchWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
   onOpenEvidenceTab,
@@ -1232,9 +1006,6 @@ export function RequirementAnalysis({
   const [staleNotice, setStaleNotice] = useState<string | null>(null);
   const [staleError, setStaleError] = useState<string | null>(null);
   const [staleConflict, setStaleConflict] = useState(false);
-  const [writebackBusy, setWritebackBusy] = useState(false);
-  const [writebackNotice, setWritebackNotice] = useState<string | null>(null);
-  const [writebackError, setWritebackError] = useState<string | null>(null);
   const archRevision =
     archDetail.data?.revision ?? autoArchDoc?.revision ?? projectArchDoc?.revision ?? null;
   const archTitle =
@@ -1487,9 +1258,6 @@ export function RequirementAnalysis({
     setStaleNotice(null);
     setStaleError(null);
     setStaleConflict(false);
-    setWritebackBusy(false);
-    setWritebackNotice(null);
-    setWritebackError(null);
     setAutoContractDoc(null);
     setAutoContractBusy(false);
     setAutoContractError(null);
@@ -2724,92 +2492,6 @@ export function RequirementAnalysis({
     }
   };
 
-  const writebackItems = useMemo(
-    () =>
-      buildWritebackItems({
-        suggestions: assistantSuggestions?.knowledgeSuggestions ?? [],
-        catalog,
-        requirementId: requirement.id,
-        prd: docsSnapshots.prd ?? null,
-      }),
-    [assistantSuggestions, catalog, docsSnapshots.prd, requirement.id],
-  );
-
-  const applyWritebackSelections = async (selections: readonly WritebackSelection[]) => {
-    if (writebackBusy || selections.length === 0) return;
-    setWritebackBusy(true);
-    setWritebackError(null);
-    setWritebackNotice(null);
-    const written: string[] = [];
-    try {
-      for (const { item, status: chosenStatus, ack } of selections) {
-        if (item.conflict && !ack) {
-          throw new Error(`建议 ${item.entryId} 与已确认知识冲突，需显式确认覆盖`);
-        }
-        const draft = {
-          id: item.entryId,
-          title: item.title,
-          content: item.content,
-          source: item.source,
-          relatedRequirements: item.relatedRequirements,
-          status: chosenStatus,
-        };
-        const latest = (await api.getDoc(item.docId)) as {
-          content?: string;
-          revision?: number;
-        };
-        const nextContent = upsertKnowledgeEntry(latest.content ?? "", draft);
-        let updated: unknown;
-        try {
-          updated = await updateDoc.mutateAsync({
-            id: item.docId,
-            baseRevision: latest.revision ?? 0,
-            content: nextContent,
-            message: `知识回写 ${item.entryId}`,
-          });
-        } catch (error) {
-          if (!isRevisionConflict(error)) throw error;
-          const latestAgain = (await api.getDoc(item.docId)) as {
-            content?: string;
-            revision?: number;
-          };
-          updated = await updateDoc.mutateAsync({
-            id: item.docId,
-            baseRevision: latestAgain.revision ?? 0,
-            content: upsertKnowledgeEntry(latestAgain.content ?? "", draft),
-            message: `知识回写 ${item.entryId}`,
-          });
-        }
-        const revision =
-          typeof (updated as { revision?: unknown } | null)?.revision === "number"
-            ? (updated as { revision: number }).revision
-            : latest.revision ?? null;
-        await createComment.mutateAsync({
-          content: writebackRecordComment({
-            requirementId: requirement.id,
-            entryId: item.entryId,
-            docId: item.docId,
-            revision,
-            title: item.title,
-            status: chosenStatus,
-            source: item.source,
-          }),
-        });
-        written.push(item.entryId);
-      }
-      await timeline.refetch();
-      onRefreshCatalog();
-      onChanged();
-      if (written.length > 0) {
-        setWritebackNotice(`已写回 ${written.length} 条知识条目：${written.join("、")}`);
-      }
-    } catch (error) {
-      setWritebackError(`知识回写失败：${errorText(error)}`);
-    } finally {
-      setWritebackBusy(false);
-    }
-  };
-
   const prdPrecheckForCard = useMemo(() => {
     const extra = review.stages.gate_3.stale.map(staleReviewMessage);
     if (extra.length === 0) return prdPrecheck;
@@ -3480,13 +3162,7 @@ export function RequirementAnalysis({
             setStaleDraft(null);
             setStaleConflict(false);
           }}
-          writebackItems={writebackItems}
-          writebackBusy={writebackBusy}
-          writebackNotice={writebackNotice}
-          writebackError={writebackError}
-          onWriteback={applyWritebackSelections}
           onOpenStageDoc={onOpenStageDoc}
-          onOpenKnowledge={onOpenKnowledge}
         />
       ) : null}
 
@@ -3519,11 +3195,10 @@ export function RequirementAnalysis({
         </div>
       </section>
 
-      <KnowledgeWriteback
+      <KnowledgeReference
         requirement={requirement}
         catalog={catalog}
-        prd={prd}
-        onRefreshCatalog={onRefreshCatalog}
+        onOpenResearchWorkbench={onOpenResearchWorkbench}
       />
     </section>
   );

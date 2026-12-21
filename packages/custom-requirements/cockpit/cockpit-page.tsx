@@ -42,6 +42,7 @@ import {
   workbenchUrl,
   writeLastProjectId,
   type CockpitProjectState,
+  type ResearchWorkbenchTarget,
   type WorkbenchId,
   type WorkbenchRequirement,
 } from "./workbench-model";
@@ -166,6 +167,18 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
 
   const openHref = (href: string | undefined) => {
     if (href) navigation?.push(href);
+  };
+
+  const openResearchWorkbench = (target: ResearchWorkbenchTarget) => {
+    if (!navigation) return;
+    navigation.push(
+      workbenchUrl(slug, "research", {
+        project: selectedProject?.id ?? projectParam,
+        req: reqParam,
+        entry: target.entryId ?? null,
+        category: target.categoryKey ?? null,
+      }),
+    );
   };
 
   const selectedOutsideSlice =
@@ -342,6 +355,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                 onSelectRequirement={selectRequirement}
                 onChanged={requirementsState.refresh}
                 onOpenWorkbench={openHref}
+                onOpenResearchWorkbench={openResearchWorkbench}
               />
             </>
           ) : workbench === "research" ? (

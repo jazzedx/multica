@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { AlertCircle, Check, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
@@ -13,18 +13,10 @@ import {
   type ReviewMode,
   type ReviewStage,
   type StaleRevisionDraft,
-  type WritebackItemState,
   planOverallApproval,
   staleReviewMessage,
 } from "./review-model";
 import { DOCS_COPY } from "./copy";
-import { inputClass } from "./stage-doc-editor";
-
-export interface WritebackSelection {
-  item: WritebackItemState;
-  status: string;
-  ack: boolean;
-}
 
 export interface AnalysisReviewPanelProps {
   review: AnalysisReview;
@@ -44,11 +36,6 @@ export interface AnalysisReviewPanelProps {
   onGenerateStaleDraft: (kind: AnalysisArtifactKind) => Promise<void>;
   onApplyStaleDraft: () => Promise<void>;
   onDiscardStaleDraft: () => void;
-  writebackItems: readonly WritebackItemState[];
-  writebackBusy: boolean;
-  writebackNotice: string | null;
-  writebackError: string | null;
-  onWriteback: (selections: readonly WritebackSelection[]) => Promise<void>;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
 }
@@ -81,25 +68,6 @@ const COPY = {
   applyDraft: "应用修订并更新依据 revision",
   applyingDraft: "正在应用修订…",
   discardDraft: "放弃修订",
-  writebackTitle: "知识 / OQ 回写",
-  writebackHint:
-    "AI 在分析会话中发现的新规则、术语、流程或矛盾会作为建议列出；由人逐条或批量确认后才写回 02 业务知识，保留原有来源。「已确认」仅由人显式选择。",
-  finalSource: (item: { source: string; docTitle: string; docId: string }) =>
-    `最终来源：${item.source} · 目标文档：${item.docTitle}（${item.docId}）`,
-  conflictAck: (entryId: string) => `确认覆盖已确认条目 ${entryId}`,
-  statusLabel: "写回状态",
-  statusPending: "待确认",
-  statusConfirmed: "已确认（人工确认）",
-  confirmWriteOne: (entryId: string) => `确认写回 ${entryId}`,
-  writebackBusy: "正在写回…",
-  writebackRecords: "回写记录",
-  writebackRecordText: (record: {
-    title: string;
-    docId: string;
-    revision: number | null;
-    status: string;
-  }) =>
-    ` ${record.title} · ${record.docId} revision ${record.revision ?? "未知"} · ${record.status}`,
   reviewTitle: "分析评审单",
   reviewHint:
     "集中查看 G2–G5 阶段状态、文档 revision、覆盖/一致性问题与待确认 OQ/知识；整体通过按顺序调用人工门禁，任一阶段不满足时阻止并显示 problems。",
@@ -482,208 +450,10 @@ function StaleReviewSection({
   );
 }
 
-function WritebackSection({
-  review,
-  items,
-  busy,
-  notice,
-  error,
-  onWriteback,
-  onOpenKnowledge,
-}: {
-  review: AnalysisReview;
-  items: readonly WritebackItemState[];
-  busy: boolean;
-  notice: string | null;
-  error: string | null;
-  onWriteback: (selections: readonly WritebackSelection[]) => Promise<void>;
-  onOpenKnowledge?: (categoryKey?: string | null) => void;
-}) {
-  const signature = items.map((item) => item.key).join("|");
-  const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [acked, setAcked] = useState<Set<string>>(new Set());
-  const [statuses, setStatuses] = useState<Record<string, string>>({});
-  const [localError, setLocalError] = useState<string | null>(null);
-
-  useEffect(() => {
-    setSelected(new Set(items.map((item) => item.key)));
-    setAcked(new Set());
-    setStatuses({});
-    setLocalError(null);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [signature]);
-
-  if (items.length === 0 && review.writebacks.length === 0) return null;
-
-  const statusOf = (item: WritebackItemState) => statuses[item.key] ?? "待确认";
-  const toggle = (set: Set<string>, key: string) => {
-    const next = new Set(set);
-    if (next.has(key)) next.delete(key);
-    else next.add(key);
-    return next;
-  };
-  const selectionFor = (item: WritebackItemState): WritebackSelection => ({
-    item,
-    status: statusOf(item),
-    ack: acked.has(item.key),
-  });
-  const writeOne = async (item: WritebackItemState) => {
-    if (busy) return;
-    if (item.conflict && !acked.has(item.key)) {
-      setLocalError("该建议与已确认知识冲突，请先勾选「确认覆盖已确认条目」。");
-      return;
-    }
-    setLocalError(null);
-    await onWriteback([selectionFor(item)]);
-  };
-  const writeBatch = async () => {
-    if (busy) return;
-    const chosen = items.filter((item) => selected.has(item.key));
-    if (chosen.length === 0) {
-      setLocalError("请至少选择一条回写建议。");
-      return;
-    }
-    const blocked = chosen.find((item) => item.conflict && !acked.has(item.key));
-    if (blocked) {
-      setLocalError(`建议 ${blocked.entryId} 与已确认知识冲突，请先勾选显式覆盖确认或取消选择。`);
-      return;
-    }
-    setLocalError(null);
-    await onWriteback(chosen.map(selectionFor));
-  };
-
-  return (
-    <section
-      aria-label="知识 / OQ 回写建议"
-      data-review-writeback-section
-      className="grid gap-2 rounded-xl border bg-card p-3"
-    >
-      <div>
-        <h5 className="text-label font-semibold">{COPY.writebackTitle}</h5>
-        <p className="mt-0.5 text-caption text-muted-foreground">{COPY.writebackHint}</p>
-      </div>
-
-      {items.length > 0 ? (
-        <ul className="grid gap-2">
-          {items.map((item) => (
-            <li
-              key={item.key}
-              data-writeback-suggestion={item.entryId}
-              className={cn(
-                "grid gap-1.5 rounded-lg border bg-muted/10 p-2.5 text-caption",
-                item.conflict ? "border-destructive/40" : undefined,
-              )}
-            >
-              <div className="flex flex-wrap items-start gap-2">
-                <label className="flex items-center gap-1.5">
-                  <input
-                    type="checkbox"
-                    aria-label={`选择回写建议 ${item.entryId}`}
-                    checked={selected.has(item.key)}
-                    onChange={() => setSelected((current) => toggle(current, item.key))}
-                  />
-                  <span className="font-mono text-muted-foreground">{item.entryId}</span>
-                </label>
-                <span className="min-w-0 flex-1 break-words font-medium text-foreground">
-                  {item.title}
-                </span>
-                <Badge variant="outline">
-                  {item.kind === "oq" ? "OQ" : item.existingStatus ? `更新 · ${item.existingStatus}` : "新增"}
-                </Badge>
-              </div>
-              {item.content ? <p className="break-words text-muted-foreground">{item.content}</p> : null}
-              <p className="break-words text-muted-foreground">{COPY.finalSource(item)}</p>
-              {item.conflict ? (
-                <div className="grid gap-1 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-destructive">
-                  <p className="break-words">{item.conflictReason}</p>
-                  <label className="flex items-center gap-1.5">
-                    <input
-                      type="checkbox"
-                      aria-label={`确认覆盖已确认条目 ${item.entryId}`}
-                      checked={acked.has(item.key)}
-                      onChange={() => setAcked((current) => toggle(current, item.key))}
-                    />
-                    {COPY.conflictAck(item.entryId)}
-                  </label>
-                </div>
-              ) : null}
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="flex items-center gap-1.5">
-                  <span className="text-muted-foreground">{COPY.statusLabel}</span>
-                  <select
-                    aria-label={`${item.entryId} 写回状态`}
-                    value={statusOf(item)}
-                    onChange={(event) =>
-                      setStatuses((current) => ({ ...current, [item.key]: event.target.value }))
-                    }
-                    className={inputClass}
-                  >
-                    <option value="待确认">{COPY.statusPending}</option>
-                    <option value="已确认">{COPY.statusConfirmed}</option>
-                  </select>
-                </label>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={busy || (item.conflict && !acked.has(item.key))}
-                  onClick={() => void writeOne(item)}
-                >
-                  {COPY.confirmWriteOne(item.entryId)}
-                </Button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-
-      {items.length > 0 ? (
-        <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" disabled={busy} onClick={() => void writeBatch()}>
-            {busy ? COPY.writebackBusy : `批量确认写回（${selected.size} 条）`}
-          </Button>
-        </div>
-      ) : null}
-
-      {localError ? (
-        <p className="break-words text-caption text-destructive">{localError}</p>
-      ) : null}
-      {notice ? (
-        <p role="status" className="text-caption text-muted-foreground">
-          {notice}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="break-words text-caption text-destructive">{error}</p>
-      ) : null}
-
-      {review.writebacks.length > 0 ? (
-        <div className="grid gap-1">
-          <p className="text-caption font-medium text-foreground">{COPY.writebackRecords}</p>
-          <ul data-review-writeback-records className="grid gap-1 text-caption text-muted-foreground">
-            {review.writebacks.map((record, index) => (
-              <li key={`${record.entryId}-${index}`} className="break-words">
-                <button
-                  type="button"
-                  onClick={() => onOpenKnowledge?.()}
-                  className="font-mono text-primary underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                >
-                  {record.entryId}
-                </button>
-                {COPY.writebackRecordText(record)}
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-    </section>
-  );
-}
-
 /**
  * Consolidated analysis review sheet: G2–G5 evidence in one place, sequential
- * whole-approval, stale upstream re-review and human-confirmed knowledge
- * write-back.
+ * whole-approval and stale upstream re-review. Knowledge/OQ governance lives
+ * in the research workbench.
  */
 export function AnalysisReviewPanel({
   review,
@@ -703,11 +473,6 @@ export function AnalysisReviewPanel({
   onGenerateStaleDraft,
   onApplyStaleDraft,
   onDiscardStaleDraft,
-  writebackItems,
-  writebackBusy,
-  writebackNotice,
-  writebackError,
-  onWriteback,
   onOpenStageDoc,
   onOpenKnowledge,
 }: AnalysisReviewPanelProps) {
@@ -802,16 +567,6 @@ export function AnalysisReviewPanel({
         onGenerate={onGenerateStaleDraft}
         onApply={onApplyStaleDraft}
         onDiscard={onDiscardStaleDraft}
-      />
-
-      <WritebackSection
-        review={review}
-        items={writebackItems}
-        busy={writebackBusy}
-        notice={writebackNotice}
-        error={writebackError}
-        onWriteback={onWriteback}
-        onOpenKnowledge={onOpenKnowledge}
       />
     </section>
   );

@@ -374,7 +374,7 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
     ).toEqual([]);
   });
 
-  it("marks high-risk gates as non-batchable while knowledge confirmation stays batchable", () => {
+  it("marks high-risk gates and knowledge/OQ as non-batchable while keeping gate protection", () => {
     const cat = catalog();
     const decisions = buildPendingDecisions({
       catalog: cat,
@@ -402,7 +402,8 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
     }
     expect(pendingBatchPolicy(gate!)).toMatchObject({ batchable: false, highRisk: true });
     expect(pendingBatchPolicy(gate!).reason).toContain("高风险门禁禁止批量通过");
-    expect(pendingBatchPolicy(knowledge!)).toMatchObject({ batchable: true, highRisk: false });
+    expect(pendingBatchPolicy(knowledge!)).toMatchObject({ batchable: false, highRisk: false });
+    expect(pendingBatchPolicy(knowledge!).reason).toContain("调研工作台");
     expect(pendingBatchPolicy(oq!)).toMatchObject({ batchable: false, highRisk: false });
     expect(pendingBatchPolicy(oq!).reason).toContain("逐条");
 

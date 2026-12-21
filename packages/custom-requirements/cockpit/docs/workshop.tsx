@@ -11,7 +11,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
-import type { WorkbenchRequirement } from "../workbench-model";
+import type { ResearchWorkbenchTarget, WorkbenchRequirement } from "../workbench-model";
 import { useAssistantAgent } from "../assistant-picker";
 import { askWorkshopAssistant } from "./api";
 import { ArchitectureBaselinePanel } from "./architecture-baseline";
@@ -78,6 +78,7 @@ export interface WorkshopZoneProps {
   onRefreshCatalog: () => void;
   onChanged: () => void;
   onOpenStageDoc: (docId: string) => void;
+  onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   /** Restores a previously opened workshop session when the workspace remounts. */
   initialSession?: WorkshopSessionSeed | null;
   /** Entry context from the library "让 AI 生成一份" action. */
@@ -416,6 +417,7 @@ export function WorkshopZone({
   onRefreshCatalog,
   onChanged,
   onOpenStageDoc,
+  onOpenResearchWorkbench,
   initialSession,
   entryRequest,
   onWorkspaceStateChange,
@@ -880,6 +882,7 @@ export function WorkshopZone({
           onRefreshCatalog={onRefreshCatalog}
           onChanged={onChanged}
           onOpenStageDoc={onOpenStageDoc}
+          onOpenResearchWorkbench={onOpenResearchWorkbench}
         />
       </div>
     );

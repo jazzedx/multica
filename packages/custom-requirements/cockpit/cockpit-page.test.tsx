@@ -42,6 +42,7 @@ interface DocsProps {
   onSelectRequirement: (requirementId: string) => void;
   onChanged: () => void;
   onOpenWorkbench: (href: string | undefined) => void;
+  onOpenResearchWorkbench: (target: { entryId?: string | null; categoryKey?: string | null }) => void;
 }
 
 interface ResearchProps {
@@ -224,6 +225,14 @@ vi.mock("./docs", () => ({
         </button>
         <button type="button" onClick={props.onChanged}>
           刷新文档
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            props.onOpenResearchWorkbench({ entryId: "BR-005", categoryKey: "business_rule" })
+          }
+        >
+          去调研处理知识
         </button>
       </div>
     );
@@ -727,5 +736,15 @@ describe("CockpitPage workbench shell", () => {
     await screen.findByRole("region", { name: "调研工作台" });
     expect(screen.queryByRole("button", { name: "助手配置" })).toBeNull();
     expect(mocks.push).not.toHaveBeenCalledWith("/acme/cockpit/assistants");
+  });
+
+  it("opens the research workbench deep link for knowledge/OQ entries from the docs workbench", async () => {
+    mocks.search = "?project=p1&req=REQ-0241";
+    renderPage("docs");
+    await screen.findByRole("region", { name: "文档工作台" });
+    fireEvent.click(screen.getByRole("button", { name: "去调研处理知识" }));
+    expect(mocks.push).toHaveBeenCalledWith(
+      "/acme/cockpit/research?project=p1&req=REQ-0241&entry=BR-005&category=business_rule",
+    );
   });
 });
