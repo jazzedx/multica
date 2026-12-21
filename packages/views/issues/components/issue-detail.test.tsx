@@ -5811,6 +5811,169 @@ describe("IssueDetail (shared)", () => {
     expect(container.querySelector("[data-process-group]")).toBeNull();
   });
 
+  describe("opening a running issue", () => {
+    const liveTask = (overrides: Partial<AgentTask> = {}): AgentTask => ({
+      id: "task-live", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "running", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: "2026-01-17T00:00:01Z",
+      started_at: "2026-01-17T00:00:02Z", completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+      ...overrides,
+    });
+
+    // Give the timeline container and the live run slots stable geometry that
+    // moves with scrollTop, like a browser's.
+    function mockRunGeometry(positions: Record<string, number>) {
+      return vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this.hasAttribute("data-tab-scroll-root")) return new DOMRect(0, 0, 400, 200);
+        const slot = this.getAttribute("data-run-slot-id");
+        if (slot && slot in positions) {
+          const scroller = this.closest<HTMLElement>("[data-tab-scroll-root]");
+          return new DOMRect(0, positions[slot]! - (scroller?.scrollTop ?? 0), 400, 100);
+        }
+        return new DOMRect(0, 0, 0, 0);
+      });
+    }
+
+    it("lands on the latest live run block instead of the previous reading position", async () => {
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      mockApiObj.listTasksByIssue.mockResolvedValue([liveTask()]);
+      const adapter: ScrollRestorationAdapter = {
+        get: (key) => (key === "main:issue-1" ? { top: 300, height: 2000 } : undefined),
+      };
+      const rect = mockRunGeometry({ "task-live": 900 });
+      try {
+        const { container } = render(
+          <I18nProvider locale="en" resources={TEST_RESOURCES}>
+            <QueryClientProvider client={createTestQueryClient()}>
+              <ScrollRestorationProvider adapter={adapter}>
+                <IssueDetail issueId="issue-1" />
+              </ScrollRestorationProvider>
+            </QueryClientProvider>
+          </I18nProvider>,
+        );
+        await waitFor(() => expect(container.querySelector('[data-run-slot-id="task-live"]')).not.toBeNull());
+        const scroller = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        await waitFor(() => expect(scroller.scrollTop).toBe(884));
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it("picks the bottom-most live run when several are active", async () => {
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      mockApiObj.listTasksByIssue.mockResolvedValue([
+        liveTask({ id: "task-older", created_at: "2026-01-17T00:00:00Z" }),
+        liveTask({ id: "task-newer", created_at: "2026-01-17T01:00:00Z" }),
+      ]);
+      const rect = mockRunGeometry({ "task-older": 500, "task-newer": 900 });
+      try {
+        const { container } = renderIssueDetail();
+        await waitFor(() => expect(container.querySelector('[data-run-slot-id="task-newer"]')).not.toBeNull());
+        const scroller = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        await waitFor(() => expect(scroller.scrollTop).toBe(884));
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it("leaves a finished issue on its restored position", async () => {
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      mockApiObj.listTasksByIssue.mockResolvedValue([
+        liveTask({ status: "completed", completed_at: "2026-01-17T00:01:00Z" }),
+      ]);
+      const adapter: ScrollRestorationAdapter = {
+        get: (key) => (key === "main:issue-1" ? { top: 300, height: 2000 } : undefined),
+      };
+      const rect = mockRunGeometry({ "task-live": 900 });
+      try {
+        const { container } = render(
+          <I18nProvider locale="en" resources={TEST_RESOURCES}>
+            <QueryClientProvider client={createTestQueryClient()}>
+              <ScrollRestorationProvider adapter={adapter}>
+                <IssueDetail issueId="issue-1" />
+              </ScrollRestorationProvider>
+            </QueryClientProvider>
+          </I18nProvider>,
+        );
+        await screen.findByText("Started working on this");
+        await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 200)); });
+        const scroller = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        expect(scroller.scrollTop).toBe(300);
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it("keeps a deep link to a comment over the live run", async () => {
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      mockApiObj.listTasksByIssue.mockResolvedValue([liveTask()]);
+      const rect = mockRunGeometry({ "task-live": 900 });
+      try {
+        renderIssueDetailWithHighlight("comment-1");
+        await waitFor(() => expect(hasHighlightedCommentBackground(
+          document.getElementById("comment-comment-1"),
+        )).toBe(true));
+        await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 120)); });
+        const scroller = document.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        expect(scroller.scrollTop).not.toBe(884);
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it("yields when the reader scrolls before the opening jump lands", async () => {
+      let finishTasks!: (tasks: AgentTask[]) => void;
+      mockApiObj.listTimeline.mockResolvedValue(mockTimeline);
+      mockApiObj.listTasksByIssue.mockReturnValue(new Promise<AgentTask[]>((resolve) => { finishTasks = resolve; }));
+      const rect = mockRunGeometry({ "task-live": 900 });
+      try {
+        const { container } = renderIssueDetail();
+        await screen.findByText("Started working on this");
+        const scroller = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        fireEvent.wheel(scroller);
+        await act(async () => { finishTasks([liveTask()]); });
+        await waitFor(() => expect(container.querySelector('[data-run-slot-id="task-live"]')).not.toBeNull());
+        await act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 120)); });
+        expect(scroller.scrollTop).not.toBe(884);
+      } finally {
+        rect.mockRestore();
+      }
+    });
+
+    it("falls back to the end of the timeline when the live run row is not rendered", async () => {
+      mockApiObj.listTimeline.mockResolvedValue([mockTimeline[0]]);
+      // The run answers a comment this timeline does not carry, so it has no
+      // row to land on.
+      mockApiObj.listTasksByIssue.mockResolvedValue([liveTask({ delivered_comment_ids: ["missing-comment"] })]);
+      const rect = mockRunGeometry({ "task-live": 900 });
+      const height = vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-tab-scroll-root") ? 200 : 0;
+      });
+      const scrollHeight = vi.spyOn(HTMLElement.prototype, "scrollHeight", "get").mockImplementation(function (this: HTMLElement) {
+        return this.hasAttribute("data-tab-scroll-root") ? 1000 : 0;
+      });
+      const scrollTopDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollTop");
+      const tops = new WeakMap<Element, number>();
+      Object.defineProperty(HTMLElement.prototype, "scrollTop", {
+        configurable: true,
+        get(this: Element) { return tops.get(this) ?? 0; },
+        set(this: Element, value: number) { tops.set(this, value); },
+      });
+      try {
+        const { container } = renderIssueDetail();
+        await waitFor(() => expect(container.querySelector("[data-tab-scroll-root]")).not.toBeNull());
+        const scroller = container.querySelector<HTMLElement>("[data-tab-scroll-root]")!;
+        await waitFor(() => expect(scroller.scrollTop).toBe(800));
+      } finally {
+        if (scrollTopDescriptor) Object.defineProperty(HTMLElement.prototype, "scrollTop", scrollTopDescriptor);
+        rect.mockRestore();
+        height.mockRestore();
+        scrollHeight.mockRestore();
+      }
+    });
+  });
+
   it("shows a floating processing hint while an agent run is active and clears it when done", async () => {
     const runningTask: AgentTask = {
       id: "run-wait", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",

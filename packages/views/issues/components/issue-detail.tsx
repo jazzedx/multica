@@ -2332,11 +2332,41 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
   const pendingHighlight = !!highlightCommentId && !highlightConsumed && !highlightMissing;
+  // A running issue opens on its current work status instead of the reader's
+  // previous position: once the timeline and its runs load, land on the
+  // latest live run block (or the end of the timeline when that row is not
+  // rendered). A deep link to a comment still wins. The decision is taken
+  // once per issue open, so a run that starts or ends later never moves the
+  // reader.
+  const autoJumpRunTaskId = useMemo(() => {
+    if (pendingHighlight || activeWaitingTasks.length === 0) return null;
+    for (let index = items.length - 1; index >= 0; index--) {
+      const item = items[index]!;
+      if (item.kind === "run" && isActiveCommentRun(item.run.task)) return item.run.task.id;
+      if (item.kind === "comment") {
+        const active = commentRuns.get(item.id)?.findLast((run) => isActiveCommentRun(run.task));
+        if (active) return active.task.id;
+      }
+    }
+    const latest = [...activeWaitingTasks].sort(
+      (a, b) => a.created_at.localeCompare(b.created_at) || a.id.localeCompare(b.id),
+    ).at(-1);
+    return latest?.id ?? null;
+  }, [items, commentRuns, activeWaitingTasks, pendingHighlight]);
+  const autoJumpDecisionRef = useRef<{ issueId: string; taskId: string | null } | null>(null);
+  if (autoJumpDecisionRef.current?.issueId !== id) autoJumpDecisionRef.current = null;
+  if (!autoJumpDecisionRef.current && timelineReady) {
+    autoJumpDecisionRef.current = { issueId: id, taskId: autoJumpRunTaskId };
+  }
+  const autoJumpDecided = autoJumpDecisionRef.current?.issueId === id;
+  const autoJumpTaskId = autoJumpDecided ? autoJumpDecisionRef.current!.taskId : null;
+  const [autoJumpSettledIssueId, setAutoJumpSettledIssueId] = useState<string | null>(null);
+  const autoJumpPending = autoJumpDecided && !!autoJumpTaskId && autoJumpSettledIssueId !== id;
   const { pending: readingAnchor, complete: completeAnchorRestore } = useIssueTimelineAnchor({
     containerKey: scrollContainerKey,
     container: scrollContainerEl,
     ready: timelineReady,
-    skipRestore: isPeek || pendingHighlight,
+    skipRestore: isPeek || pendingHighlight || autoJumpPending,
   });
   // On a plain tab open release after the first paint. Saved anchors
   // instead wait for the virtual row, just like a fresh notification.
@@ -2391,7 +2421,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // When a deep-link landing or semantic reading anchor owns scroll, disable
   // pixel scroll restoration so its settle-window hold cannot yank the scroll
   // container back to a stale pixel offset while virtualized rows measure.
-  const ownsTimelineScroll = isPeek || landingAtMount || pendingHighlight || !!readingAnchor;
+  const ownsTimelineScroll = isPeek || landingAtMount || pendingHighlight || !!readingAnchor
+    || !autoJumpDecided || autoJumpPending;
   const restoreScrollRef = useRestoredScrollRef(scrollContainerKey, {
     disabled: ownsTimelineScroll,
   });
@@ -2654,24 +2685,27 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     rootId: string;
     flashId: string;
     scrollItemId?: string;
+    /** Off for the opening jump, which lands on a live block rather than a comment. */
+    flash?: boolean;
   } | null>(null);
   const jumpToRun = useCallback(
-    (taskId: string) => {
+    (taskId: string, options?: { flash?: boolean }): boolean => {
+      const flash = options?.flash ?? true;
       const groupId = processRowByTask.get(taskId);
       if (groupId) {
         expandActivityBlock(groupId);
         if (!isTimelineItemVisible(groupId)) {
           setTimelineFilter("all");
           setMentionsOnly(false);
-          setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, scrollItemId: groupId });
-          return;
+          setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, scrollItemId: groupId, flash });
+          return true;
         }
         const groupIndex = items.findIndex((it) => it.id === groupId);
         if (groupIndex >= 0) {
           virtuosoRef.current?.scrollToIndex({ index: groupIndex, align: "start", offset: -16 });
         }
-        setPendingRunJump({ taskId, rootId: taskId, flashId: taskId });
-        return;
+        setPendingRunJump({ taskId, rootId: taskId, flashId: taskId, flash });
+        return true;
       }
 
       let rootItem = allItems.find((it) => it.kind === "run" && it.run.task.id === taskId);
@@ -2685,7 +2719,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           }
         }
       }
-      if (!run || !rootItem) return;
+      if (!run || !rootItem) return false;
 
       const root = "entry" in rootItem ? rootItem.entry : undefined;
       const headsThread = run.hasReply && run.commentId === rootItem.id;
@@ -2703,14 +2737,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       if (!isFullCommentVisible(rootItem.id)) {
         setTimelineFilter("all");
         setMentionsOnly(false);
-        setPendingRunJump({ taskId, rootId: rootItem.id, flashId, scrollItemId: rootItem.id });
-        return;
+        setPendingRunJump({ taskId, rootId: rootItem.id, flashId, scrollItemId: rootItem.id, flash });
+        return true;
       }
       const index = items.findIndex((it) => it.id === rootItem.id);
       if (index >= 0) {
         virtuosoRef.current?.scrollToIndex({ index, align: "start", offset: -16 });
       }
-      setPendingRunJump({ taskId, rootId: rootItem.id, flashId });
+      setPendingRunJump({ taskId, rootId: rootItem.id, flashId, flash });
+      return true;
     },
     [id, items, allItems, commentRuns, processRowByTask, isTimelineItemVisible, isFullCommentVisible, expandActivityBlock, expandedResolved, timelineView.threadReplies, toggleResolvedExpand],
   );
@@ -2719,7 +2754,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   useEffect(() => {
     const container = scrollContainerEl;
     if (!pendingRunJump || !container) return;
-    const { taskId, rootId, flashId, scrollItemId } = pendingRunJump;
+    const { taskId, rootId, flashId, scrollItemId, flash = true } = pendingRunJump;
     if (scrollItemId) {
       const idx = items.findIndex((it) => it.id === scrollItemId);
       if (idx < 0) return;
@@ -2728,6 +2763,19 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     let rafId = 0;
     let frames = 0;
     let last = -1;
+    let stopInput: (() => void) | undefined;
+    if (!flash) {
+      // The opening jump yields as soon as the reader scrolls themselves.
+      const doc = container.ownerDocument;
+      const cancel = () => setPendingRunJump(null);
+      const inputs = ["wheel", "touchstart", "pointerdown"] as const;
+      for (const type of inputs) container.addEventListener(type, cancel, { passive: true });
+      doc.addEventListener("keydown", cancel, { capture: true, passive: true });
+      stopInput = () => {
+        for (const type of inputs) container.removeEventListener(type, cancel);
+        doc.removeEventListener("keydown", cancel, true);
+      };
+    }
     const align = () => {
       const el = container.querySelector<HTMLElement>(`[data-run-slot-id="${taskId}"]`)
         ?? container.querySelector<HTMLElement>(`[data-run-id="${taskId}"]`)?.closest<HTMLElement>("[id^='comment-']");
@@ -2751,12 +2799,40 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         rafId = requestAnimationFrame(align);
         return;
       }
-      flashJumpTarget(flashId);
+      if (flash) flashJumpTarget(flashId);
       setPendingRunJump(null);
     };
     rafId = requestAnimationFrame(align);
-    return () => cancelAnimationFrame(rafId);
+    return () => {
+      cancelAnimationFrame(rafId);
+      stopInput?.();
+    };
   }, [pendingRunJump, items, scrollContainerEl, flashJumpTarget]);
+
+  // The reader taking over before the opening jump lands cancels it, even
+  // while the timeline is still loading and the decision is not made yet.
+  const autoJumpArmed = autoJumpDecided ? autoJumpPending : autoJumpSettledIssueId !== id;
+  useEffect(() => {
+    const container = scrollContainerEl;
+    if (!autoJumpArmed || !container) return;
+    const cancel = () => setAutoJumpSettledIssueId(id);
+    const inputs = ["wheel", "touchstart", "pointerdown"] as const;
+    for (const type of inputs) container.addEventListener(type, cancel, { passive: true, once: true });
+    const doc = container.ownerDocument;
+    doc.addEventListener("keydown", cancel, { capture: true, passive: true, once: true });
+    return () => {
+      for (const type of inputs) container.removeEventListener(type, cancel);
+      doc.removeEventListener("keydown", cancel, true);
+    };
+  }, [autoJumpArmed, scrollContainerEl, id]);
+
+  // Opening a running issue lands on the current work status: the latest live
+  // run block, or the end of the timeline when that row is not rendered.
+  useEffect(() => {
+    if (!autoJumpPending || !timelineReady || !scrollContainerEl || !autoJumpTaskId) return;
+    setAutoJumpSettledIssueId(id);
+    if (!jumpToRun(autoJumpTaskId, { flash: false })) jumpLatest();
+  }, [autoJumpPending, autoJumpTaskId, timelineReady, scrollContainerEl, id, jumpToRun, jumpLatest]);
 
   const {
     reactions: issueReactions,
@@ -3451,12 +3527,15 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   useIssueDetailScrollRestore({
     restoreKey: `${wsId}:${id}`,
     scrollContainerEl,
-    ready: !!issue && !loading && !timelineLoading,
-    // Comment landings and semantic reading anchors own their scroll. Pixel
-    // restoration still covers positions outside the discussion (description,
-    // sub-issues) and adapters without a saved timeline anchor.
+    // Wait for the issue's runs too: whether this open lands on live work is
+    // decided from them, and restoring first would fight that landing.
+    ready: !!issue && !loading && !timelineLoading && !commentTasksLoading,
+    // Comment landings, semantic reading anchors and the opening jump of a
+    // running issue own their scroll. Pixel restoration still covers positions
+    // outside the discussion (description, sub-issues) and adapters without a
+    // saved timeline anchor.
     // A peek always opens at the top: it is a glance, not a place to return to.
-    disabled: isPeek || pendingHighlight || !!readingAnchor,
+    disabled: isPeek || pendingHighlight || !!readingAnchor || autoJumpPending,
     // The tab memento's offset, when the platform serves one. It must win
     // over this hook's module-level map — see the parameter doc.
     overrideTop: restoredScrollTop,
