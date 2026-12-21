@@ -190,6 +190,32 @@ describe("pipeline engine: gate and advance", () => {
     expect(result.report.checks.find((check) => check.id === "independent_review")?.passed).toBe(false);
   });
 
+  it("supports station-scoped required evidence without demanding an independent review", async () => {
+    const { deps, multica, store } = makeDeps();
+    multica.addIssue(makeIssue("root", { identifier: "MULT-1" }));
+    await syncState(deps);
+    const implementation = {
+      ...((await readFixture("implementation")) as EvidencePayload),
+      node_id: "root",
+    } as EvidencePayload;
+    const first = appendToChain([], implementation);
+    await store.writeFiles([
+      { path: "evidence/run-test/root/1.json", content: `${JSON.stringify(first, null, 2)}\n` },
+    ]);
+
+    const strict = await gateNode(deps, { node: "root" });
+    expect(strict.passed).toBe(false);
+    expect(strict.report.checks.find((check) => check.id === "required_evidence")?.passed).toBe(false);
+
+    const station = await gateNode(deps, {
+      node: "root",
+      requiredEvidence: ["implementation"],
+      rules: { independent_review: false },
+    });
+    expect(station.passed).toBe(true);
+    expect(station.report.verdict).toBe("pass");
+  });
+
   it("advances issue status once on a passing gate (todo -> flow_design) and is idempotent", async () => {
     const { deps, multica, store } = makeDeps();
     multica.addIssue(makeIssue("root", { identifier: "MULT-1" }));
@@ -251,6 +277,7 @@ describe("pipeline engine: gate and advance", () => {
       event: ["comment.created"],
       filterActorType: "member",
       filterActorId: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+      agentId: "6b120b93-056f-461a-8c0d-ee0b1d1a694f",
     });
     expect(multica.comments.some((comment) => comment.content.includes("门禁通过"))).toBe(true);
 

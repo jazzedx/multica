@@ -170,6 +170,14 @@ export function nextStatusFor(status: string): string | undefined {
   return stationForStatus(status)?.next_status_key;
 }
 
+/** Agent that owns the station after `status`; used as the wakeup target at a manual gate. */
+export function nextStationAgentForStatus(status: string): string | undefined {
+  const nextKey = stationForStatus(status)?.next_status_key;
+  if (!nextKey) return undefined;
+  const next = stationForStatus(nextKey);
+  return next?.handler.type === "agent" ? next.handler.id : undefined;
+}
+
 export function backStatusFor(status: string): string | undefined {
   return stationForStatus(status)?.back_status_key;
 }

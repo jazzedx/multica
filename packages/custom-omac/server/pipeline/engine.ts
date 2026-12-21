@@ -11,7 +11,7 @@ import {
   appendToChain,
   verifyEvidenceChain,
 } from "./evidence-chain.ts";
-import { runGate, type CiConclusion, type GateResult } from "./gate.ts";
+import { runGate, type CiConclusion, type GateResult, type GateRuleId } from "./gate.ts";
 import type { MulticaIssue, MulticaPort } from "./multica-cli.ts";
 import {
   evidenceRecordSchema,
@@ -25,7 +25,7 @@ import {
 } from "./schemas.ts";
 import { spawnRunner } from "./runner.ts";
 import { GitStateBranch, type StateStore, type WriteResult } from "./state-branch.ts";
-import { nextStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
+import { nextStationAgentForStatus, nextStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
 
 export class PipelineError extends Error {
   constructor(message: string) {
@@ -831,6 +831,8 @@ export interface GateCommandOptions {
   ci?: CiConclusion | null;
   timestamp?: string;
   runId?: string;
+  requiredEvidence?: Array<"implementation" | "review">;
+  rules?: Partial<Record<GateRuleId, boolean>>;
 }
 
 /** Collects node evidence, runs the GateEngine and persists a `gate` record. */
@@ -855,8 +857,8 @@ export async function gateNode(
     records: evidence.raw,
     options: {
       allowlist: config.gate.path_allowlist,
-      rules: config.gate.rules,
-      requiredEvidence: config.gate.required_evidence,
+      rules: options.rules ? { ...config.gate.rules, ...options.rules } : config.gate.rules,
+      requiredEvidence: options.requiredEvidence ?? config.gate.required_evidence,
       ci: options.ci ?? null,
       ...(options.timestamp ? { timestamp: options.timestamp } : {}),
     },
@@ -964,6 +966,7 @@ async function handleGateVerdict(
   now: string,
   noStart: boolean,
   actions: AdvanceAction[],
+  stationChain = false,
 ): Promise<{ state: PipelineState; exitCode: number; changed: boolean }> {
   const { multica, config } = deps;
   const issue = state.issues[node.issue_id];
@@ -971,8 +974,7 @@ async function handleGateVerdict(
     const currentStatus = issue?.status ?? "";
     const nextStatus = nextStatusFor(currentStatus);
     let nextIssues = state.issues;
-    if (issue && nextStatus && nextStatus !== currentStatus) {
-      try {
+    if (issue && nextStatus && nextStatus !== currentStatus) {      try {
         await multica.issueStatus(node.issue_id, nextStatus, { noStart });
         actions.push({
           type: "status_changed",
@@ -988,10 +990,12 @@ async function handleGateVerdict(
         const wakeupKey = `${node.node_id}:${nextStatus}`;
         if (targetStation?.manual_gate && !state.wakeups[wakeupKey]) {
           const memberId = targetStation.handler.id;
+          const wakeupAgentId = nextStationAgentForStatus(nextStatus);
           await multica.issueWakeupCreate(node.issue_id, {
             event: ["comment.created"],
             filterActorType: "member",
             ...(memberId ? { filterActorId: memberId } : {}),
+            ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
             instruction: `人工门禁签认：${targetStation.instructions}`,
           });
           actions.push({
@@ -1026,9 +1030,15 @@ async function handleGateVerdict(
       issue_id: node.issue_id,
       detail: commentKey,
     });
+    const passedStatus: PipelineNode["status"] =
+      stationChain && nextStatus && nextStatus !== "done" && stationForStatus(nextStatus)
+        ? node.status === "passed"
+          ? "dispatched"
+          : node.status
+        : "passed";
     const updatedNode: PipelineNode = {
       ...node,
-      status: "passed",
+      status: passedStatus,
       last_gate_hash: gate.hash,
       last_gate_verdict: "pass",
       handled_gate_hash: gate.hash,
@@ -1295,6 +1305,8 @@ export interface AdvanceOptions {
   noStart?: boolean;
   timestamp?: string;
   runId?: string;
+  /** Multi-station runs: keep the node out of "passed" until the final station. */
+  stationChain?: boolean;
 }
 
 /**
@@ -1343,6 +1355,7 @@ export async function advanceState(deps: PipelineDeps, options: AdvanceOptions =
       now,
       options.noStart ?? false,
       actions,
+      options.stationChain ?? false,
     );
     state = handled.state;
     changed = changed || handled.changed;

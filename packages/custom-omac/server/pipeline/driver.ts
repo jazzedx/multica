@@ -23,12 +23,20 @@ import { acquireFileLock } from "./lock.ts";
 import type { MulticaIssue, MulticaPort, WakeupRecord } from "./multica-cli.ts";
 import { spawnRunner, type ProcessRunner } from "./runner.ts";
 import { evidenceRecordSchema, type EvidenceRecord } from "./schemas.ts";
+import type { GateRuleId } from "./gate.ts";
 import { RemoteStateSync } from "./state-sync.ts";
 import type { StateStore } from "./state-branch.ts";
-import { LINEAR_PROJECT_ID, LINEAR_PROJECT_NAME, LINEAR_WORKFLOW_NAME, stationForStatus } from "./workflow.ts";
+import {
+  LINEAR_PROJECT_ID,
+  LINEAR_PROJECT_NAME,
+  LINEAR_WORKFLOW_NAME,
+  nextStationAgentForStatus,
+  stationForStatus,
+} from "./workflow.ts";
 
 export const DEFAULT_WORKSPACE_ID = "205fddf1-bedc-4fec-8a8f-96666ebf896a";
 export const DEFAULT_REVIEW_MEMBER_ID = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
+export const DEFAULT_INDEPENDENT_REVIEWER_AGENT_ID = "b02e3027-cd1a-412b-804e-dafd82fd8825";
 export const DEFAULT_BACKOFF_MS = 30_000;
 export const DEFAULT_MAX_BACKOFF_MS = 15 * 60_000;
 const MANUAL_GATE_WAIT_STATUSES = new Set(["flow_review"]);
@@ -97,6 +105,7 @@ export interface DriverOptions {
   pid?: number;
   remoteOwner?: string | null;
   remotePath?: string;
+  reviewerAgentId?: string | null;
   runner?: ProcessRunner;
 }
 
@@ -138,15 +147,59 @@ async function saveDriverState(filePath: string | undefined, state: DriverStateF
   await rename(temp, filePath);
 }
 
-function lastRecordOfType<T extends EvidenceRecord["type"]>(
-  records: readonly EvidenceRecord[],
-  type: T,
-): Extract<EvidenceRecord, { type: T }> | undefined {
-  for (let index = records.length - 1; index >= 0; index -= 1) {
-    const record = records[index]!;
-    if (record.type === type) return record as Extract<EvidenceRecord, { type: T }>;
+type RequiredEvidenceType = "implementation" | "review";
+
+function stationRequiredEvidence(status: string, config: PipelineConfig): RequiredEvidenceType[] {
+  const station = stationForStatus(status);
+  const raw = station ? station.evidence_required : config.gate.required_evidence;
+  return raw.filter((item): item is RequiredEvidenceType => item === "implementation" || item === "review");
+}
+
+function summarizeNodeEvidence(raw: readonly unknown[]): {
+  records: EvidenceRecord[];
+  implementation?: { record: Extract<EvidenceRecord, { type: "implementation" }>; index: number };
+  review?: { record: Extract<EvidenceRecord, { type: "review" }>; index: number };
+  independentReview?: { record: Extract<EvidenceRecord, { type: "review" }>; index: number };
+  gate?: Extract<EvidenceRecord, { type: "gate" }>;
+} {
+  const records: EvidenceRecord[] = [];
+  for (const item of raw) {
+    const parsed = evidenceRecordSchema.safeParse(item);
+    if (parsed.success) records.push(parsed.data);
   }
-  return undefined;
+  let implementation: { record: Extract<EvidenceRecord, { type: "implementation" }>; index: number } | undefined;
+  let review: { record: Extract<EvidenceRecord, { type: "review" }>; index: number } | undefined;
+  let gate: Extract<EvidenceRecord, { type: "gate" }> | undefined;
+  const reviews: Array<{ record: Extract<EvidenceRecord, { type: "review" }>; index: number }> = [];
+  records.forEach((record, index) => {
+    if (record.type === "implementation") {
+      implementation = { record, index };
+    } else if (record.type === "review") {
+      review = { record, index };
+      reviews.push({ record, index });
+    } else if (record.type === "gate") {
+      gate = record;
+    }
+  });
+  let independentReview: { record: Extract<EvidenceRecord, { type: "review" }>; index: number } | undefined;
+  if (implementation) {
+    const author = implementation.record.author;
+    const implIndex = implementation.index;
+    for (let index = reviews.length - 1; index >= 0; index -= 1) {
+      const candidate = reviews[index]!;
+      if (candidate.index <= implIndex) continue;
+      if (candidate.record.reviewer === author || candidate.record.reviewer === candidate.record.author) continue;
+      independentReview = candidate;
+      break;
+    }
+  }
+  return {
+    records,
+    ...(implementation ? { implementation } : {}),
+    ...(review ? { review } : {}),
+    ...(independentReview ? { independentReview } : {}),
+    ...(gate ? { gate } : {}),
+  };
 }
 
 function sameHashes(left: readonly string[], right: readonly string[]): boolean {
@@ -199,10 +252,12 @@ async function ensureManualGateWakeup(
   } else if (state.wakeups[wakeupKey]) {
     return { state, created: false };
   }
+  const wakeupAgentId = nextStationAgentForStatus(status);
   await deps.multica.issueWakeupCreate(issueId, {
     event: ["comment.created"],
     filterActorType: "member",
     filterActorId: memberId,
+    ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
     instruction: `人工门禁签认：${station.instructions}`,
   });
   const nextState = pipelineStateSchemaWithWakeup(state, wakeupKey, issueId, status, now);
@@ -237,22 +292,31 @@ async function gateReadyNodes(
     (left.identifier ?? left.node_id).localeCompare(right.identifier ?? right.node_id),
   );
   for (const node of nodes) {
+    const issue = state.issues[node.issue_id];
+    const status = issue?.status ?? "";
+    const station = stationForStatus(status);
+    if (!station) continue;
+    const required = stationRequiredEvidence(status, deps.config);
+    if (required.length === 0) continue;
     const evidence = await readNodeEvidence(deps.store, deps.config, state.run, node.node_id);
     if (evidence.raw.length === 0) continue;
-    const records: EvidenceRecord[] = [];
-    for (const raw of evidence.raw) {
-      const parsed = evidenceRecordSchema.safeParse(raw);
-      if (parsed.success) records.push(parsed.data);
-    }
-    const implementation = lastRecordOfType(records, "implementation");
-    const review = lastRecordOfType(records, "review");
-    if (!implementation || !review) continue;
-    const gate = lastRecordOfType(records, "gate");
-    if (gate && sameHashes(gate.evidence_hashes, [implementation.hash, review.hash])) continue;
+    const summary = summarizeNodeEvidence(evidence.raw);
+    if (required.includes("implementation") && !summary.implementation) continue;
+    if (required.includes("review") && !summary.independentReview) continue;
+    const currentHashes: string[] = [];
+    if (summary.implementation) currentHashes.push(summary.implementation.record.hash);
+    if (summary.review) currentHashes.push(summary.review.record.hash);
+    if (summary.gate && sameHashes(summary.gate.evidence_hashes, currentHashes)) continue;
+    const rules: Partial<Record<GateRuleId, boolean>> = {
+      ...deps.config.gate.rules,
+      ...(required.includes("review") ? {} : { independent_review: false }),
+    };
     const result = await gateNode(deps, {
       node: node.node_id,
       runId: state.run,
       timestamp: now,
+      requiredEvidence: required,
+      rules,
     });
     emit({
       run: state.run,
@@ -266,16 +330,160 @@ async function gateReadyNodes(
   }
 }
 
+async function ensureStationAgent(
+  deps: PipelineDeps,
+  state: PipelineState,
+  issueId: string,
+  now: string,
+  emit: (record: DriverLogInput) => void,
+): Promise<{ state: PipelineState; changed: boolean; actions: number }> {
+  const issue = state.issues[issueId];
+  if (!issue) return { state, changed: false, actions: 0 };
+  const station = stationForStatus(issue.status);
+  if (!station || station.handler.type !== "agent" || !station.handler.id) {
+    return { state, changed: false, actions: 0 };
+  }
+  const agentId = station.handler.id;
+  if (issue.assignee_type === "agent" && issue.assignee_id === agentId) {
+    return { state, changed: false, actions: 0 };
+  }
+  const dispatchKey = `station:${issue.id}:${issue.status}`;
+  if (state.dispatch[dispatchKey]) return { state, changed: false, actions: 0 };
+  const key = `pipeline:${state.run}:${issue.id}:dispatch:${issue.status}`;
+  await deps.multica.issueAssign(issue.id, agentId, { noStart: false });
+  const required = stationRequiredEvidence(issue.status, deps.config);
+  const comment = [
+    "## 流水线派发 / Pipeline dispatch",
+    `- Node: ${issue.identifier ?? issue.id}`,
+    `- Station: ${issue.status} (${station.station})`,
+    `- Agent: ${agentId}`,
+    `- 必需证据: ${required.length > 0 ? required.join(", ") : "无"}`,
+    `- 证据写入 \`${deps.config.evidence_dir}/${state.run}/${issue.id}/<seq>.json\`（pipeline/state 分支，只追加并带 prev_hash/hash 哈希链）`,
+    "### 工位要求",
+    station.instructions,
+  ].join("\n");
+  await deps.multica.issueCommentAdd(issue.id, comment, { idempotencyKey: key });
+  const nextState: PipelineState = {
+    ...state,
+    updated_at: now,
+    issues: {
+      ...state.issues,
+      [issue.id]: { ...issue, assignee_id: agentId, assignee_type: "agent" },
+    },
+    dispatch: {
+      ...state.dispatch,
+      [dispatchKey]: {
+        issue_id: issue.id,
+        agent_id: agentId,
+        at: now,
+        idempotency_key: key,
+      },
+    },
+  };
+  await saveState(
+    deps.store,
+    deps.config,
+    nextState,
+    `pipeline: dispatch ${issue.identifier ?? issue.id} to ${issue.status}`,
+  );
+  emit({
+    run: state.run,
+    action: "dispatch",
+    result: "assigned",
+    exit_code: 0,
+    issue: issue.identifier ?? issue.id,
+    node: issue.id,
+    detail: `station ${issue.status} -> agent ${agentId}`,
+  });
+  return { state: nextState, changed: true, actions: 1 };
+}
+
+async function ensureIndependentReview(
+  deps: PipelineDeps,
+  state: PipelineState,
+  issueId: string,
+  now: string,
+  reviewerAgentId: string | null | undefined,
+  emit: (record: DriverLogInput) => void,
+): Promise<{ state: PipelineState; changed: boolean; pending: boolean; requested: boolean }> {
+  const issue = state.issues[issueId];
+  if (!issue) return { state, changed: false, pending: false, requested: false };
+  const nodeId =
+    Object.values(state.nodes).find((node) => node.issue_id === issueId)?.node_id ?? issueId;
+  const evidence = await readNodeEvidence(deps.store, deps.config, state.run, nodeId);
+  if (evidence.raw.length === 0) return { state, changed: false, pending: false, requested: false };
+  const summary = summarizeNodeEvidence(evidence.raw);
+  if (!summary.implementation) return { state, changed: false, pending: false, requested: false };
+  const implementation = summary.implementation.record;
+  const gated = summary.gate ? summary.gate.evidence_hashes.includes(implementation.hash) : false;
+  if (gated) return { state, changed: false, pending: false, requested: false };
+  if (summary.independentReview) return { state, changed: false, pending: false, requested: false };
+  const dispatchKey = `review:${nodeId}:${implementation.hash}`;
+  if (state.dispatch[dispatchKey]) return { state, changed: false, pending: true, requested: false };
+  const reviewerId = reviewerAgentId?.trim();
+  if (!reviewerId) return { state, changed: false, pending: true, requested: false };
+  const key = `pipeline:${state.run}:${nodeId}:review:${implementation.hash}`;
+  const prevHash = summary.records.at(-1)?.hash ?? "0".repeat(64);
+  const station = stationForStatus(issue.status);
+  const comment = [
+    "## 独立评审派发 / Independent review dispatch",
+    `- Node: ${issue.identifier ?? issue.id} (${nodeId})`,
+    `- Station: ${issue.status}${station ? ` (${station.station})` : ""}`,
+    `- Implementation author: ${implementation.author}`,
+    `- Implementation hash: ${implementation.hash}`,
+    "- 请以独立评审 Agent 身份评审上述实现，并仅向 `pipeline/state` 分支追加一条 `review` 证据：",
+    `  - 路径：\`${deps.config.evidence_dir}/${state.run}/${nodeId}/${evidence.nextSeq}.json\``,
+    `  - 字段：\`type: "review"\`、\`node_id: "${nodeId}"\`、\`reviewer: "<评审人名称>"\`、\`author: "${implementation.author}"\`、\`verdict: "approve" | "reject"\`、\`findings: [...]\`、\`prev_hash: "${prevHash}"\`，以及 \`hash\`（不含该字段的 canonical JSON sha256）；参考 \`packages/custom-omac/server/pipeline/fixtures/review.json\` 与 \`evidence-chain.ts\`。`,
+    "- 不要修改 issue 状态与 Assignee，不要改写或删除既有证据；完成后在 Issue 评论中给出评审结论、证据路径与 hash。",
+  ].join("\n");
+  await deps.multica.issueAssign(issue.id, reviewerId, { noStart: false });
+  await deps.multica.issueCommentAdd(issue.id, comment, { idempotencyKey: key });
+  const nextState: PipelineState = {
+    ...state,
+    updated_at: now,
+    issues: {
+      ...state.issues,
+      [issue.id]: { ...issue, assignee_id: reviewerId, assignee_type: "agent" },
+    },
+    dispatch: {
+      ...state.dispatch,
+      [dispatchKey]: {
+        issue_id: issue.id,
+        agent_id: reviewerId,
+        at: now,
+        idempotency_key: key,
+      },
+    },
+  };
+  await saveState(
+    deps.store,
+    deps.config,
+    nextState,
+    `pipeline: review dispatch ${issue.identifier ?? issue.id}`,
+  );
+  emit({
+    run: state.run,
+    action: "review_dispatch",
+    result: "assigned",
+    exit_code: 0,
+    issue: issue.identifier ?? issue.id,
+    node: nodeId,
+    detail: `independent reviewer ${reviewerId} for implementation ${implementation.hash.slice(0, 12)}`,
+  });
+  return { state: nextState, changed: true, pending: false, requested: true };
+}
+
 async function processRun(
   deps: PipelineDeps,
   rootIssue: MulticaIssue,
   runId: string,
   now: string,
   emit: (record: DriverLogInput) => void,
+  reviewerAgentId: string | null | undefined,
 ): Promise<DriverRunOutcome> {
   const synced = await syncState(deps, rootIssue.id, runId);
   let state = synced.state;
-  const issue = state.issues[rootIssue.id] ?? rootIssue;
+  let issue = state.issues[rootIssue.id] ?? rootIssue;
   if (MANUAL_GATE_WAIT_STATUSES.has(issue.status)) {
     const ensured = await ensureManualGateWakeup(deps, state, rootIssue.id, now);
     state = ensured.state;
@@ -292,8 +500,67 @@ async function processRun(
     return { runId, exitCode: 0, changed: false, actions: 0, skipped: issue.status };
   }
 
+  let changed = false;
+  let actions = 0;
+
+  // The todo station has no handler: entering the workflow moves the issue to its next station.
+  if (issue.status === "todo") {
+    const nextStatus = stationForStatus("todo")?.next_status_key;
+    if (nextStatus) {
+      await deps.multica.issueStatus(rootIssue.id, nextStatus, { noStart: false });
+      emit({
+        run: runId,
+        action: "advance",
+        result: "changed",
+        exit_code: 0,
+        issue: issue.identifier ?? issue.id,
+        detail: `status: todo -> ${nextStatus}`,
+      });
+      changed = true;
+      actions += 1;
+      const resynced = await syncState(deps, rootIssue.id, runId);
+      state = resynced.state;
+      issue = state.issues[rootIssue.id] ?? issue;
+      if (MANUAL_GATE_WAIT_STATUSES.has(issue.status) || SKIPPED_ISSUE_STATUSES.has(issue.status)) {
+        return { runId, exitCode: 0, changed, actions, skipped: issue.status };
+      }
+    }
+  }
+
+  const required = stationRequiredEvidence(issue.status, deps.config);
+  const nodeId =
+    Object.values(state.nodes).find((node) => node.issue_id === rootIssue.id)?.node_id ?? rootIssue.id;
+  const evidenceBefore = await readNodeEvidence(deps.store, deps.config, state.run, nodeId);
+  const summaryBefore = summarizeNodeEvidence(evidenceBefore.raw);
+  const implementationIsNew = Boolean(
+    summaryBefore.implementation &&
+      !(summaryBefore.gate?.evidence_hashes.includes(summaryBefore.implementation.record.hash) ?? false),
+  );
+
+  if (required.includes("review")) {
+    const review = await ensureIndependentReview(deps, state, rootIssue.id, now, reviewerAgentId, emit);
+    state = review.state;
+    if (review.changed) {
+      changed = true;
+      actions += 1;
+      return { runId, exitCode: 0, changed, actions };
+    }
+    if (review.pending) {
+      return { runId, exitCode: 0, changed, actions, skipped: "review_pending" };
+    }
+  }
+
+  if (!implementationIsNew) {
+    const dispatched = await ensureStationAgent(deps, state, rootIssue.id, now, emit);
+    state = dispatched.state;
+    if (dispatched.changed) {
+      changed = true;
+      actions += dispatched.actions;
+    }
+  }
+
   await gateReadyNodes(deps, state, now, emit);
-  const advanced = await advanceState(deps, { rootIssue: rootIssue.id, runId });
+  const advanced = await advanceState(deps, { rootIssue: rootIssue.id, runId, stationChain: true });
   const actionSummary = advanced.actions
     .map((action) => `${action.type}${action.detail ? `:${action.detail}` : ""}`)
     .join("; ")
@@ -307,6 +574,8 @@ async function processRun(
       ...(actionSummary ? { detail: actionSummary } : {}),
     });
   }
+  changed = changed || advanced.changed;
+  actions += advanced.actions.length;
 
   const latest = await loadStateByRun(deps.store, deps.config, runId);
   const latestIssue = latest?.issues[rootIssue.id];
@@ -320,13 +589,15 @@ async function processRun(
         exit_code: 0,
         issue: latestIssue.identifier ?? latestIssue.id,
       });
+      changed = true;
+      actions += 1;
     }
   }
   return {
     runId,
     exitCode: advanced.exitCode,
-    changed: advanced.changed,
-    actions: advanced.actions.length,
+    changed,
+    actions,
   };
 }
 
@@ -467,7 +738,14 @@ export async function runDriverTick(options: DriverOptions): Promise<DriverTickR
       const failure = driverState.failures[entry.id];
       if (failure && failure.next_at > currentNow) continue;
       try {
-        const outcome = await processRun(deps, rootIssue, entry.id, currentNow, emit);
+        const outcome = await processRun(
+          deps,
+          rootIssue,
+          entry.id,
+          currentNow,
+          emit,
+          options.reviewerAgentId ?? DEFAULT_INDEPENDENT_REVIEWER_AGENT_ID,
+        );
         runs.push(outcome);
         if (failure) {
           delete driverState.failures[entry.id];
@@ -532,16 +810,17 @@ export async function runDriverTick(options: DriverOptions): Promise<DriverTickR
       }
     }
 
+    const failed = logs.some((record) => record.exit_code === 1);
     emit({
       run: null,
       action: "tick",
-      result: "ok",
-      exit_code: 0,
+      result: failed ? "error" : "ok",
+      exit_code: failed ? 1 : 0,
       started: started.length,
       processed: runs.length,
       changed: runs.filter((run) => run.changed).length,
     });
-    return { exitCode: 0, locked: false, started, runs, logs };
+    return { exitCode: failed ? 1 : 0, locked: false, started, runs, logs };
   };
 
   if (!options.lockPath) return tickLocked();
@@ -579,6 +858,7 @@ Options:
   --multica-bin <path>    multica executable (default $MULTICA_CLI_PATH or multica)
   --project <id>          Project id to drive (default $FLOWPILOT_PROJECT_ID or ${LINEAR_PROJECT_ID})
   --remote-owner <uid:gid> Owner applied to remote state repo after push (default $FLOWPILOT_STATE_OWNER or 1001:1001)
+  --reviewer-agent <id>   Independent review agent for review-required stations (default $FLOWPILOT_REVIEWER_AGENT_ID or ${DEFAULT_INDEPENDENT_REVIEWER_AGENT_ID})
   --help                  Show this help
 `;
 
@@ -626,6 +906,10 @@ export async function runDriverMain(argv: readonly string[]): Promise<number> {
   const projectId = flags.project ?? env.FLOWPILOT_PROJECT_ID ?? LINEAR_PROJECT_ID;
   const remoteOwner =
     flags["remote-owner"] ?? env.FLOWPILOT_STATE_OWNER ?? "1001:1001";
+  const reviewerAgentId =
+    flags["reviewer-agent"] ??
+    env.FLOWPILOT_REVIEWER_AGENT_ID ??
+    DEFAULT_INDEPENDENT_REVIEWER_AGENT_ID;
 
   const rawConfig = parseConfigYaml(await readFile(configPath, "utf8"));
   const {
@@ -663,6 +947,7 @@ export async function runDriverMain(argv: readonly string[]): Promise<number> {
     projectId,
     remoteOwner,
     remotePath,
+    reviewerAgentId,
     onLog: (record) => {
       process.stdout.write(`${JSON.stringify(record)}\n`);
     },

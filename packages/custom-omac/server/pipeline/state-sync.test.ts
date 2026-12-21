@@ -123,7 +123,8 @@ describe("RemoteStateSync", () => {
     await sync.pullAndMerge();
 
     const store = new GitStateBranch({ cwd: repoDir, branch: "pipeline/state" });
-    await store.writeFiles([{ path: "runs-index.json", content: '{"runs":["local"]}\n' }]);
+    const localWrite = await store.writeFiles([{ path: "runs-index.json", content: '{"runs":["local"]}\n' }]);
+    const localSha = localWrite.commit;
 
     await writeFile(path.join(seed, "runs-index.json"), '{"runs":["remote"]}\n', "utf8");
     await git(seed, ["add", "runs-index.json"]);
@@ -134,8 +135,13 @@ describe("RemoteStateSync", () => {
     const result = await sync.pullAndMerge();
     expect(result.status).toBe("conflict");
     expect(result.local).toBe(remoteSha);
+    expect(result.detail).toContain(localSha);
+    expect(result.detail).toContain("refs/flowpilot-backup/");
     expect(await git(repoDir, ["rev-parse", "refs/heads/pipeline/state"])).toBe(remoteSha);
     expect(await showFile(repoDir, "runs-index.json")).toBe('{"runs":["remote"]}');
+    // The unpushed local commit is preserved in a backup ref before the reset.
+    const backupRefs = await git(repoDir, ["for-each-ref", "--format=%(objectname) %(refname)", "refs/flowpilot-backup/"]);
+    expect(backupRefs.split(/\r?\n/).some((line) => line.startsWith(`${localSha} `))).toBe(true);
     expect((await sync.push()).status).toBe("up_to_date");
     },
     60_000,

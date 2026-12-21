@@ -4,8 +4,12 @@ import path from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { defaultConfig, type PipelineConfig } from "./config.ts";
 import { driverRunId, runDriverTick, type DriverLogRecord, type DriverOptions } from "./driver.ts";
-import { createPipelineDeps, startRun, type PipelineDeps } from "./engine.ts";
-import { appendToChain, verifyEvidenceChain } from "./evidence-chain.ts";
+import {
+  appendNodeEvidence,
+  createPipelineDeps,
+  startRun,
+  type PipelineDeps,
+} from "./engine.ts";
 import { acquireFileLock } from "./lock.ts";
 import type { EvidencePayload } from "./schemas.ts";
 import { MemoryStateStore } from "./state-branch.ts";
@@ -18,6 +22,12 @@ import {
 import { LINEAR_PROJECT_ID, LINEAR_PROJECT_NAME, LINEAR_WORKFLOW_NAME } from "./workflow.ts";
 
 const OTHER_PROJECT_ID = "9398930c-ee7e-4b6e-929c-afcc2c77140c";
+const FLOW_DESIGNER_ID = "b7cf74dd-afb8-434f-82db-0afc77308232";
+const FLOW_DEVELOPER_ID = "abe90ca8-bc70-4190-9d54-b7c21f5c9c21";
+const FLOW_TESTER_ID = "284b9e93-92da-4216-8018-7d953ec1fe55";
+const FLOW_MERGER_ID = "6b120b93-056f-461a-8c0d-ee0b1d1a694f";
+const REVIEWER_QA_ID = "b02e3027-cd1a-412b-804e-dafd82fd8825";
+const REVIEW_MEMBER_ID = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
 const NOW = "2026-12-21T06:00:00.000Z";
 const tempDirs: string[] = [];
 
@@ -79,23 +89,42 @@ function makeDriverHarness(overrides: Partial<DriverOptions> = {}) {
   };
 }
 
-async function evidencePair(
+async function appendImplementation(
+  deps: PipelineDeps,
+  runId: string,
   nodeId: string,
-  options: { reviewVerdict?: "approve" | "reject"; includeReview?: boolean } = {},
-): Promise<string[]> {
-  const implementation = {
+  options: {
+    author: string;
+    commit: string;
+    changedFiles?: string[];
+  },
+): Promise<EvidencePayload> {
+  const payload = {
     ...((await readFixture("implementation")) as EvidencePayload),
     node_id: nodeId,
+    author: options.author,
+    commit: options.commit,
+    ...(options.changedFiles ? { changed_files: options.changedFiles } : {}),
   } as EvidencePayload;
-  const first = appendToChain([], implementation);
-  if (options.includeReview === false) return [`${JSON.stringify(first, null, 2)}\n`];
-  const review = {
+  await appendNodeEvidence(deps, runId, nodeId, payload);
+  return payload;
+}
+
+async function appendReview(
+  deps: PipelineDeps,
+  runId: string,
+  nodeId: string,
+  options: { reviewer: string; author: string; verdict?: "approve" | "reject" },
+): Promise<EvidencePayload> {
+  const payload = {
     ...((await readFixture("review")) as EvidencePayload),
     node_id: nodeId,
-    ...(options.reviewVerdict ? { verdict: options.reviewVerdict } : {}),
+    reviewer: options.reviewer,
+    author: options.author,
+    ...(options.verdict ? { verdict: options.verdict } : {}),
   } as EvidencePayload;
-  const second = appendToChain([first], review);
-  return [`${JSON.stringify(first, null, 2)}\n`, `${JSON.stringify(second, null, 2)}\n`];
+  await appendNodeEvidence(deps, runId, nodeId, payload);
+  return payload;
 }
 
 describe("flowpilot driver", () => {
@@ -107,7 +136,7 @@ describe("flowpilot driver", () => {
     expect(driverRunId({ id: "AbC-123" })).toBe("run-issue-abc-123");
   });
 
-  it("discovers project todo issues, starts one run, dispatches once, and ignores other projects/children", async () => {
+  it("discovers todo issues, enters flow_design with FlowDesigner once, and ignores other projects/children", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(
       makeIssue("issue-1", {
@@ -160,10 +189,22 @@ describe("flowpilot driver", () => {
     });
     expect(await harness.store.readText("runs/run-mult-900/state.json")).toBeNull();
     expect(await harness.store.readText("runs/run-mult-221/state.json")).toBeNull();
-    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toEqual([
-      { id: "issue-1", agentId: "agent-dev", options: { noStart: false } },
+    // The todo station has no handler; the driver moves it into flow_design and hands off to FlowDesigner,
+    // never to the config default (FlowDeveloper).
+    expect(harness.multica.statusCalls.filter((call) => call.id === "issue-1")).toEqual([
+      { id: "issue-1", status: "flow_design", options: { noStart: false } },
     ]);
-    expect(harness.multica.comments.filter((comment) => comment.id === "issue-1")).toHaveLength(1);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toEqual([
+      { id: "issue-1", agentId: FLOW_DESIGNER_ID, options: { noStart: false } },
+    ]);
+    const dispatchComments = harness.multica.comments.filter((comment) => comment.id === "issue-1");
+    expect(dispatchComments).toHaveLength(1);
+    expect(dispatchComments[0]?.content).toContain("flow_design");
+    expect(dispatchComments[0]?.content).toContain("implementation");
+    const state = JSON.parse((await harness.store.readText("runs/run-mult-220/state.json")) ?? "null") as {
+      issues: Record<string, { status: string; assignee_id?: string }>;
+    };
+    expect(state.issues["issue-1"]).toMatchObject({ status: "flow_design", assignee_id: FLOW_DESIGNER_ID });
     expect(harness.logs.some((log) => log.action === "start" && log.result === "created")).toBe(true);
     for (const log of harness.logs) {
       expect(typeof log.time).toBe("string");
@@ -180,62 +221,169 @@ describe("flowpilot driver", () => {
     expect(harness.store.commits).toBe(commitsAfterFirst);
     expect(harness.multica.assignCalls.filter((call) => call.id === "issue-1")).toHaveLength(1);
     expect(harness.multica.comments.filter((comment) => comment.id === "issue-1")).toHaveLength(1);
+    expect(harness.multica.statusCalls.filter((call) => call.id === "issue-1")).toHaveLength(1);
   });
 
-  it("waits for complete evidence before gating, then gates once and advances status", async () => {
+  it("advances flow_design -> station_7 -> stage_4 -> flow_review using per-station evidence and independent review", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(
       makeIssue("issue-1", {
         identifier: "MULT-220",
-        title: "门禁推进",
+        title: "端到端推进",
         status: "todo",
         project_id: LINEAR_PROJECT_ID,
       }),
     );
+    const nodeId = "issue-1";
+    const runId = "run-mult-220";
+
+    // Tick 1: todo -> flow_design, assigned to FlowDesigner.
     await runDriverTick(harness.options);
 
-    const [implementationText] = await evidencePair("issue-1", { includeReview: false });
-    await harness.store.writeFiles([
-      { path: "evidence/run-mult-220/issue-1/1.json", content: implementationText! },
-    ]);
-    const commitsBeforePartial = harness.store.commits;
-    const partial = await runDriverTick(harness.options);
-    expect(partial.exitCode).toBe(0);
-    expect(await harness.store.readText("evidence/run-mult-220/issue-1/3.json")).toBeNull();
-    expect(harness.store.commits).toBe(commitsBeforePartial);
-    expect(harness.multica.createCalls).toHaveLength(0);
-    expect(harness.multica.statusCalls).toHaveLength(0);
+    // flow_design only requires implementation: a single implementation gates and moves to station_7.
+    await appendImplementation(harness.deps, runId, nodeId, {
+      author: "FlowDesigner",
+      commit: "74f0447",
+    });
+    const designGate = await runDriverTick(harness.options);
+    expect(designGate.exitCode).toBe(0);
+    expect(designGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "station_7",
+    });
+    // The design station did not require review, so no reviewer is involved.
+    expect(harness.multica.assignCalls.some((call) => call.agentId === REVIEWER_QA_ID)).toBe(false);
 
-    const [implText, reviewText] = await evidencePair("issue-1");
-    await harness.store.writeFiles([
-      { path: "evidence/run-mult-220/issue-1/1.json", content: implText! },
-      { path: "evidence/run-mult-220/issue-1/2.json", content: reviewText! },
-    ]);
-    const gated = await runDriverTick(harness.options);
-    expect(gated.exitCode).toBe(0);
-    const gateRaw = await harness.store.readText("evidence/run-mult-220/issue-1/3.json");
-    expect(gateRaw).toContain('"type": "gate"');
-    expect(gateRaw).toContain('"verdict": "pass"');
-    const chain = [
-      JSON.parse((await harness.store.readText("evidence/run-mult-220/issue-1/1.json")) ?? "null"),
-      JSON.parse((await harness.store.readText("evidence/run-mult-220/issue-1/2.json")) ?? "null"),
-      JSON.parse(gateRaw ?? "null"),
-    ];
-    expect(verifyEvidenceChain(chain).valid).toBe(true);
-    expect(harness.multica.statusCalls).toEqual([
-      { id: "issue-1", status: "flow_design", options: { noStart: false } },
-    ]);
-    expect(gated.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    // station_7: ensure FlowDeveloper is assigned, then wait for its implementation.
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      agentId: FLOW_DEVELOPER_ID,
+    });
 
-    const commitsAfterGate = harness.store.commits;
-    const repeat = await runDriverTick(harness.options);
-    expect(repeat.exitCode).toBe(0);
-    expect(harness.store.commits).toBe(commitsAfterGate);
-    expect(harness.multica.statusCalls).toHaveLength(1);
-    expect(await harness.store.readText("evidence/run-mult-220/issue-1/4.json")).toBeNull();
+    await appendImplementation(harness.deps, runId, nodeId, {
+      author: "FlowDeveloper",
+      commit: "74f0448",
+    });
+    const reviewDispatch = await runDriverTick(harness.options);
+    expect(reviewDispatch.exitCode).toBe(0);
+    expect(reviewDispatch.logs.some((log) => log.action === "review_dispatch")).toBe(true);
+    expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      agentId: REVIEWER_QA_ID,
+    });
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "station_7",
+    });
+
+    // While the reviewer is working the tick is a no-op (no duplicate dispatch/comment/commit).
+    const commitsWhileReviewing = harness.store.commits;
+    const assignsWhileReviewing = harness.multica.assignCalls.length;
+    const commentsWhileReviewing = harness.multica.comments.length;
+    const pending = await runDriverTick(harness.options);
+    expect(pending.exitCode).toBe(0);
+    expect(pending.runs[0]?.skipped).toBe("review_pending");
+    expect(harness.store.commits).toBe(commitsWhileReviewing);
+    expect(harness.multica.assignCalls).toHaveLength(assignsWhileReviewing);
+    expect(harness.multica.comments).toHaveLength(commentsWhileReviewing);
+
+    await appendReview(harness.deps, runId, nodeId, {
+      reviewer: "ReviewerQA",
+      author: "FlowDeveloper",
+      verdict: "approve",
+    });
+    const devGate = await runDriverTick(harness.options);
+    expect(devGate.exitCode).toBe(0);
+    expect(devGate.logs.some((log) => log.action === "gate" && log.result === "pass")).toBe(true);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "stage_4",
+    });
+
+    // stage_4: FlowTester implementation, independent review, then gate reaches flow_review.
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      agentId: FLOW_TESTER_ID,
+    });
+    await appendImplementation(harness.deps, runId, nodeId, {
+      author: "FlowTester",
+      commit: "74f0449",
+    });
+    await runDriverTick(harness.options);
+    expect(harness.multica.assignCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      agentId: REVIEWER_QA_ID,
+    });
+    await appendReview(harness.deps, runId, nodeId, {
+      reviewer: "ReviewerQA",
+      author: "FlowTester",
+      verdict: "approve",
+    });
+    const testGate = await runDriverTick(harness.options);
+    expect(testGate.exitCode).toBe(0);
+    expect(harness.multica.statusCalls.filter((call) => call.id === nodeId).at(-1)).toMatchObject({
+      status: "flow_review",
+    });
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.multica.wakeups[0]?.options).toMatchObject({
+      event: ["comment.created"],
+      filterActorType: "member",
+      filterActorId: REVIEW_MEMBER_ID,
+      agentId: FLOW_MERGER_ID,
+    });
+    const gateRecord = JSON.parse(
+      (await harness.store.readText(`evidence/${runId}/${nodeId}/1.json`)) ?? "null",
+    ) as { type: string };
+    expect(gateRecord.type).toBe("implementation");
+    const index = JSON.parse((await harness.store.readText("runs/index.json")) ?? "null") as {
+      runs: Array<{ id: string; status: string }>;
+    };
+    expect(index.runs.find((entry) => entry.id === runId)?.status).toBe("in_progress");
+
+    // flow_review is a manual gate: stop and stay idempotent.
+    const statusCallsAtReview = harness.multica.statusCalls.length;
+    const commitsAtReview = harness.store.commits;
+    const again = await runDriverTick(harness.options);
+    expect(again.exitCode).toBe(0);
+    expect(again.runs[0]?.skipped).toBe("flow_review");
+    expect(harness.multica.statusCalls).toHaveLength(statusCallsAtReview);
+    expect(harness.multica.wakeups).toHaveLength(1);
+    expect(harness.store.commits).toBe(commitsAtReview);
   });
 
-  it("stops at flow_review and idempotently ensures a member wakeup without signing off", async () => {
+  it("requests an independent reviewer when only a self review exists", async () => {
+    const harness = makeDriverHarness();
+    harness.multica.addIssue(
+      makeIssue("issue-2", {
+        identifier: "MULT-222",
+        title: "自评审",
+        status: "station_7",
+        project_id: LINEAR_PROJECT_ID,
+        assignee_id: FLOW_DEVELOPER_ID,
+        assignee_type: "agent",
+      }),
+    );
+    await startRun(harness.deps, {
+      runId: "run-mult-222",
+      rootIssue: "issue-2",
+      title: "自评审",
+    });
+    await appendImplementation(harness.deps, "run-mult-222", "issue-2", {
+      author: "FlowDeveloper",
+      commit: "74f0447",
+    });
+    await appendReview(harness.deps, "run-mult-222", "issue-2", {
+      reviewer: "FlowDeveloper",
+      author: "FlowDeveloper",
+      verdict: "approve",
+    });
+
+    const tick = await runDriverTick(harness.options);
+    expect(tick.exitCode).toBe(0);
+    expect(tick.logs.some((log) => log.action === "review_dispatch")).toBe(true);
+    expect(harness.multica.assignCalls.filter((call) => call.id === "issue-2")).toEqual([
+      { id: "issue-2", agentId: REVIEWER_QA_ID, options: { noStart: false } },
+    ]);
+    expect(harness.multica.statusCalls).toHaveLength(0);
+  });
+
+  it("stops at flow_review and idempotently ensures a member wakeup with an explicit agent target", async () => {
     const harness = makeDriverHarness();
     harness.multica.addIssue(
       makeIssue("issue-2", {
@@ -257,7 +405,8 @@ describe("flowpilot driver", () => {
     expect(harness.multica.wakeups[0]?.options).toMatchObject({
       event: ["comment.created"],
       filterActorType: "member",
-      filterActorId: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+      filterActorId: REVIEW_MEMBER_ID,
+      agentId: FLOW_MERGER_ID,
     });
     expect(harness.multica.statusCalls).toHaveLength(0);
     expect(harness.multica.comments).toHaveLength(0);
@@ -286,11 +435,12 @@ describe("flowpilot driver", () => {
       }),
     );
     await runDriverTick(harness.options);
-    const [implText, reviewText] = await evidencePair("issue-3", { reviewVerdict: "reject" });
-    await harness.store.writeFiles([
-      { path: "evidence/run-mult-223/issue-3/1.json", content: implText! },
-      { path: "evidence/run-mult-223/issue-3/2.json", content: reviewText! },
-    ]);
+    // An implementation outside the path allowlist fails the flow_design gate and escalates.
+    await appendImplementation(harness.deps, "run-mult-223", "issue-3", {
+      author: "FlowDesigner",
+      commit: "74f0447",
+      changedFiles: ["README.md"],
+    });
 
     const escalated = await runDriverTick(harness.options);
     expect(escalated.exitCode).toBe(0);
@@ -314,7 +464,7 @@ describe("flowpilot driver", () => {
     expect(harness.store.commits).toBe(commitsAfterEscalation);
   });
 
-  it("backs off failing runs and retries after the backoff window", async () => {
+  it("backs off failing runs, reports a failed tick, and retries after the backoff window", async () => {
     const dir = await tempDir();
     const driverStatePath = path.join(dir, "driver-state.json");
     const harness = makeDriverHarness({ driverStatePath, baseBackoffMs: 1000, maxBackoffMs: 8000 });
@@ -336,9 +486,10 @@ describe("flowpilot driver", () => {
     };
 
     const failed = await runDriverTick(harness.options);
-    expect(failed.exitCode).toBe(0);
+    expect(failed.exitCode).toBe(1);
     expect(failed.runs[0]?.error).toContain("timed out");
     expect(failed.logs.some((log) => log.action === "error" && log.exit_code === 1)).toBe(true);
+    expect(failed.logs.at(-1)).toMatchObject({ action: "tick", result: "error", exit_code: 1 });
     const state = JSON.parse(await readFile(driverStatePath, "utf8")) as {
       failures: Record<string, { count: number; next_at: string }>;
     };
@@ -394,7 +545,7 @@ describe("flowpilot driver", () => {
     expect(reclaimed.started).toEqual(["run-mult-225"]);
   });
 
-  it("aborts the round on remote state conflict and pushes after a successful round", async () => {
+  it("aborts the round on remote state conflict, reports rejected pushes, and pushes after a successful round", async () => {
     const conflictHarness = makeDriverHarness({
       sync: {
         pullAndMerge: async () => ({
@@ -414,6 +565,28 @@ describe("flowpilot driver", () => {
     expect(conflictHarness.multica.calls).toHaveLength(0);
     expect(aborted.logs.some((log) => log.action === "state_sync" && log.result === "conflict")).toBe(true);
     expect(aborted.logs.some((log) => log.action === "tick" && log.result === "aborted_conflict")).toBe(true);
+
+    const rejectedHarness = makeDriverHarness({
+      sync: {
+        pullAndMerge: async () => ({ status: "up_to_date", local: "sha", remote: "sha" }),
+        push: async () => ({ status: "rejected", detail: "non-fast-forward" }),
+      },
+    });
+    rejectedHarness.multica.addIssue(
+      makeIssue("issue-rejected", {
+        identifier: "MULT-227",
+        status: "todo",
+        project_id: LINEAR_PROJECT_ID,
+      }),
+    );
+    const rejected = await runDriverTick(rejectedHarness.options);
+    expect(rejected.exitCode).toBe(1);
+    expect(
+      rejected.logs.some(
+        (log) => log.action === "state_sync" && log.result === "rejected" && log.exit_code === 1,
+      ),
+    ).toBe(true);
+    expect(rejected.logs.at(-1)).toMatchObject({ action: "tick", result: "error", exit_code: 1 });
 
     let pushCalls = 0;
     const okHarness = makeDriverHarness({
