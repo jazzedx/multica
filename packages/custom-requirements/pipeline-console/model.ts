@@ -954,10 +954,18 @@ export function passRateDistribution(passRate: PassRate7d): {
 }
 
 // ---------------------------------------------------------------------------
-// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings
+// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings|workspace
 // ---------------------------------------------------------------------------
 
-export type ConsoleView = "overview" | "run" | "inbox" | "trace" | "workflow" | "evidence" | "settings";
+export type ConsoleView =
+  | "overview"
+  | "run"
+  | "inbox"
+  | "trace"
+  | "workflow"
+  | "evidence"
+  | "settings"
+  | "workspace";
 export type RunTab = "dag" | "nodes" | "evidence" | "timeline";
 
 export interface ConsoleLocation {
@@ -965,6 +973,10 @@ export interface ConsoleLocation {
   run: string | null;
   node: string | null;
   tab: RunTab;
+  q?: string;
+  status?: string;
+  project?: string;
+  page?: number;
 }
 
 const VIEWS: readonly ConsoleView[] = [
@@ -975,6 +987,7 @@ const VIEWS: readonly ConsoleView[] = [
   "workflow",
   "evidence",
   "settings",
+  "workspace",
 ];
 
 const TABS: readonly RunTab[] = ["dag", "nodes", "evidence", "timeline"];
@@ -990,12 +1003,23 @@ export function parseConsoleHash(hash: string): ConsoleLocation {
     : !viewParam && run
       ? "run"
       : "overview";
-  return {
+  const location: ConsoleLocation = {
     view,
     run,
     node: params.get("node") || null,
     tab: TABS.includes(tabParam as RunTab) ? (tabParam as RunTab) : "dag",
   };
+  if (view === "workspace") {
+    const q = params.get("q")?.trim();
+    if (q) location.q = q;
+    const status = params.get("status")?.trim();
+    if (status && status !== "all") location.status = status;
+    const project = params.get("project")?.trim();
+    if (project && project !== "all") location.project = project;
+    const page = Number.parseInt(params.get("page") ?? "", 10);
+    if (Number.isFinite(page) && page > 1) location.page = page;
+  }
+  return location;
 }
 
 export function buildConsoleHash(location: Partial<ConsoleLocation>): string {
@@ -1004,6 +1028,15 @@ export function buildConsoleHash(location: Partial<ConsoleLocation>): string {
   if (location.run) params.set("run", location.run);
   if (location.node) params.set("node", location.node);
   if (location.tab && location.tab !== "dag") params.set("tab", location.tab);
+  if (location.view === "workspace") {
+    const q = location.q?.trim();
+    if (q) params.set("q", q);
+    if (location.status && location.status !== "all") params.set("status", location.status);
+    if (location.project && location.project !== "all") {
+      params.set("project", location.project);
+    }
+    if (location.page && location.page > 1) params.set("page", String(location.page));
+  }
   return `#${params.toString()}`;
 }
 
