@@ -11,6 +11,7 @@ import {
   useSidebarTreeStore,
 } from "@multica/core/issues/stores/sidebar-tree-store";
 import { projectListOptions } from "@multica/core/projects/queries";
+import { spaceForPath, type AppSpaceId } from "@multica/core/paths";
 import type { Project } from "@multica/core/types";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { useShowInSidebar } from "./show-in-sidebar";
@@ -34,7 +35,7 @@ vi.mock("@multica/core/auth", async (importOriginal) => {
 });
 
 const layout = vi.hoisted(() => ({
-  shell: null as { navCollapsed: boolean; toggleNav: () => void } | null,
+  shell: null as { space: AppSpaceId | null; navCollapsed: boolean; toggleNav: () => void } | null,
   sidebar: null as { isCompact: boolean; setOpenMobile: (open: boolean) => void } | null,
 }));
 vi.mock("../app-shell-context", () => ({ useAppShell: () => layout.shell }));
@@ -82,7 +83,7 @@ describe("useShowInSidebar", () => {
   });
 
   it("opens a collapsed space panel", () => {
-    layout.shell = { navCollapsed: true, toggleNav: vi.fn() };
+    layout.shell = { space: "work", navCollapsed: true, toggleNav: vi.fn() };
     layout.sidebar = { isCompact: false, setOpenMobile: vi.fn() };
     render(`/acme/issues/${ISSUE_ID}`, PROJECT.id).current?.();
     expect(layout.shell.toggleNav).toHaveBeenCalledOnce();
@@ -90,7 +91,7 @@ describe("useShowInSidebar", () => {
   });
 
   it("opens the nav sheet in the compact layout", () => {
-    layout.shell = { navCollapsed: false, toggleNav: vi.fn() };
+    layout.shell = { space: "work", navCollapsed: false, toggleNav: vi.fn() };
     layout.sidebar = { isCompact: true, setOpenMobile: vi.fn() };
     render(`/acme/issues/${ISSUE_ID}`, PROJECT.id).current?.();
     expect(layout.sidebar.setOpenMobile).toHaveBeenCalledWith(true);
@@ -108,6 +109,15 @@ describe("useShowInSidebar", () => {
     render(`/acme/issues/${ISSUE_ID}`, null).current?.();
     expect(useSidebarTreeStore.getState().locate).toEqual({ issueId: ISSUE_ID, source: NO_PROJECT_SIDEBAR_SOURCE });
   });
+
+  it.each(["/acme/boards/workbench", "/acme/boards/tasks", "/acme/boards/delivery"])(
+    "is not offered in a drawer on %s, whose panel is not the Work panel",
+    (path) => {
+      layout.shell = { space: spaceForPath(path), navCollapsed: false, toggleNav: vi.fn() };
+      expect(render(path, PROJECT.id).current).toBeNull();
+      expect(render(path, null).current).toBeNull();
+    },
+  );
 
   it("is not offered for an issue whose row the sidebar leaves out", () => {
     expect(render(`/acme/issues/${ISSUE_ID}`, DONE_PROJECT.id).current).toBeNull();

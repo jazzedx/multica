@@ -830,8 +830,43 @@ describe("WorkPanel and the open issue's project", () => {
     });
     await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
     // The located row stays listed after the request settles instead of
-    // vanishing when the first page does not contain it.
-    expect(within(list).getByRole("link", { name: ISSUE.title })).toBeInTheDocument();
+    // vanishing when the first page does not contain it, and stays marked: the
+    // Inbox row is the current page, so this one is not.
+    const link = within(list).getByRole("link", { name: ISSUE.title });
+    expect(link.closest("[data-located]")).not.toBeNull();
+    expect(link).not.toHaveAttribute("aria-current");
+    expect(projectLocated()).toBe(false);
+
+    // Closing the project moves the mark to its row.
+    act(() => useSidebarTreeStore.getState().setExpanded(PROJECT_SOURCE, false));
+    expect(projectLocated()).toBe(true);
+    act(() => useSidebarTreeStore.getState().setExpanded(PROJECT_SOURCE, true));
+    expect(projectLocated()).toBe(false);
+
+    fireEvent.click(screen.getByRole("button", { name: "Open archived issue" }));
+    await settle();
+    expect(document.querySelector("[data-located]")).not.toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Return to issue" }));
+    await settle();
+    expect(document.querySelector(`[data-sidebar-list="${PROJECT_SOURCE}"] [data-located]`)).toBeNull();
+  });
+
+  it("marks a located issue without a project under No project", async () => {
+    const qc = renderPanel("/acme/inbox", [], [PROJECT]);
+    act(() => {
+      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, ISSUE);
+    });
+    act(() => {
+      useSidebarTreeStore.getState().requestLocate({ issueId: ISSUE.id, source: NO_PROJECT_SIDEBAR_SOURCE });
+    });
+    await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
+    const row = document.querySelector(`[data-sidebar-list="${NO_PROJECT_SIDEBAR_SOURCE}"] [data-located]`) as HTMLElement;
+    expect(within(row).getByRole("link", { name: ISSUE.title })).not.toHaveAttribute("aria-current");
+
+    // Another page ends the mark, and coming back does not restore it.
+    fireEvent.click(screen.getByRole("button", { name: "Open archived issue" }));
+    await settle();
+    expect(document.querySelector("[data-located]")).toBeNull();
   });
 
   it("scrolls to the issue only once its project has finished opening", async () => {

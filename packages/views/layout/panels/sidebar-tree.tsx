@@ -311,7 +311,8 @@ export function useKeptActiveItem<T extends { id: string }>(
  * `undefined` that they are still resolving, or — with `paramsError` — that
  * they could not resolve, which `onRetry` tries again. `activeIssueId` is the
  * row that lights; the open issue `openIssueId` names is listed last when
- * `ownsOpen` claims it and no loaded page has it, lit or not.
+ * `ownsOpen` claims it and no loaded page has it, lit or not. So is the issue
+ * "Show in sidebar" found, `locatedIssueId`, whose row is marked, not lit.
  */
 export function SidebarIssueList({
   id,
@@ -322,6 +323,7 @@ export function SidebarIssueList({
   onRetry,
   activeIssueId,
   openIssueId = activeIssueId,
+  locatedIssueId = null,
   ownsOpen,
   onCollapse,
   draggable = false,
@@ -335,6 +337,7 @@ export function SidebarIssueList({
   onRetry?: () => void;
   activeIssueId: string | null;
   openIssueId?: string | null;
+  locatedIssueId?: string | null;
   ownsOpen?: (issue: Issue) => boolean;
   onCollapse: () => void;
   /** Rows can be picked up and dropped on a project row. Only the project tree makes them draggable. */
@@ -363,16 +366,14 @@ export function SidebarIssueList({
     enabled: false,
   });
   const kept = useKeptActiveItem(source, listed, activeIssueId, openIssue);
-  const issues =
-    openIssue &&
-    openIssue.id === openId &&
-    ownsOpen?.(openIssue) &&
-    !kept.some((issue) => issue.id === openIssue.id)
-      ? [...kept, openIssue]
-      : kept;
-  const locating = useSidebarTreeStore(
-    (s) => !!activeIssueId && s.locate?.source === source && s.locate.issueId === activeIssueId,
-  );
+  const { data: locatedIssue } = useQuery({
+    ...issueDetailOptions(wsId, locatedIssueId ?? ""),
+    enabled: false,
+  });
+  const withOwned = (list: readonly Issue[], issue: Issue | undefined, id: string | null) =>
+    issue && issue.id === id && ownsOpen?.(issue) && !list.some((row) => row.id === id) ? [...list, issue] : list;
+  const issues = withOwned(withOwned(kept, openIssue, openId), locatedIssue, locatedIssueId);
+  const locatingId = useSidebarTreeStore((s) => (s.locate?.source === source ? s.locate.issueId : null));
   const settled = usePanelDisclosureSettled();
 
   const onKeyDown = (event: React.KeyboardEvent) => {
@@ -426,7 +427,8 @@ export function SidebarIssueList({
                 issue={issue}
                 href={p.issueDetail(issueRouteRef(issue))}
                 active={issue.id === activeIssueId}
-                locating={locating && settled && issue.id === activeIssueId}
+                located={issue.id === locatedIssueId}
+                locating={settled && issue.id === locatingId}
                 statusColor={statusCatalog.colorOf(issue.status)}
                 statusIcon={statusCatalog.iconOf(issue.status)}
                 statusLabel={statusLabel(issue.status)}
@@ -647,6 +649,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   issue,
   href,
   active,
+  located,
   locating,
   statusColor,
   statusIcon,
@@ -659,6 +662,8 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
   issue: Issue;
   href: string;
   active: boolean;
+  /** "Show in sidebar" found this row: it stays marked while the page does. */
+  located: boolean;
   /** "Show in sidebar" asked for this row: scroll to it once. */
   locating: boolean;
   statusColor: string | null;
@@ -706,9 +711,11 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
         {...panelRowAnchor(active)}
         {...(draggable ? listeners : undefined)}
         ref={setRowRef}
+        data-located={located && !active ? "" : undefined}
         className={cn(
           TREE_CHILD_ROW_CLASS,
           panelRowStateClass(active),
+          TREE_ROW_LOCATED_CLASS,
           issueRowMenuOpenClass(active),
           "relative",
           isDragging && "opacity-30",

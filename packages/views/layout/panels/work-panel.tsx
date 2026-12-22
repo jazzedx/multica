@@ -10,7 +10,7 @@ import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { NO_PROJECT_SIDEBAR_SOURCE, projectSidebarSource, sidebarProjects } from "@multica/core/issues/sidebar-list";
 import { useSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
-import { useSidebarTreeStore } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useSidebarTreeStore, type SidebarLocateRequest } from "@multica/core/issues/stores/sidebar-tree-store";
 import { useShowsProjectActivity } from "@multica/core/projects";
 import { projectListOptions } from "@multica/core/projects/queries";
 import type { Project } from "@multica/core/types";
@@ -145,6 +145,11 @@ export function WorkPanel() {
   const treeClaimsIssue = clickedList !== undefined && clickedList !== PINS_LIST;
   const pins = usePanelPins(wsId, userId, pathname, treeClaimsIssue ? null : currentIssueId);
   const requestLocate = useSidebarTreeStore((s) => s.requestLocate);
+  // The row "Show in sidebar" last found, listed and marked until the page
+  // changes. Apart from the store's request, which ends once scrolled to.
+  const [located, setLocated] = useState<(SidebarLocateRequest & { page: string }) | null>(null);
+  const page = `${pathname}?${searchParams.get("issue") ?? ""}`;
+  if (located && located.page !== page) setLocated(null);
   const rememberClickedIssue = (event: React.MouseEvent) => {
     // A middle click opens a tab; other buttons open nothing.
     if (event.type === "auxclick" && event.button !== 1) return;
@@ -164,6 +169,7 @@ export function WorkPanel() {
     // page and its records where they are.
     if (resolveClickIntent(event) !== "push" || (event.shiftKey && !openInNewTab)) return;
     requestLocate(null);
+    setLocated(null);
     // An Inbox row opens the Inbox page, not an issue page.
     setClickedIssue(segment && list !== INBOX_LIST ? { segment, list } : null);
   };
@@ -223,23 +229,16 @@ export function WorkPanel() {
   const locate = useSidebarTreeStore((s) => s.locate);
   const setExpanded = useSidebarTreeStore((s) => s.setExpanded);
   const setProjectsCollapsed = useSidebarTreeStore((s) => s.setProjectsCollapsed);
-  // The issue a recent locate request named, kept listed in its expanded
-  // project even off an issue route (Inbox detail, workbench drawer). Cleared
-  // once the page changes so an old locate never lingers in the tree.
-  const [locatedIssueId, setLocatedIssueId] = useState<string | null>(null);
   useEffect(() => {
     if (!locate) return;
-    setLocatedIssueId(locate.issueId);
+    setLocated({ ...locate, page });
     setProjectsCollapsed(false);
     setExpanded(locate.source, true);
     if (locate.issueId === currentIssueId) {
       setClickedIssue({ segment: locate.issueId, list: locate.source });
     }
-  }, [locate, currentIssueId, setExpanded, setProjectsCollapsed]);
-  useEffect(() => {
-    setLocatedIssueId(null);
-  }, [pathname, currentIssueId, inboxOpenKey]);
-  const openIssueId = currentIssueId ?? locatedIssueId ?? inboxOpenIssueId;
+  }, [locate, page, currentIssueId, setExpanded, setProjectsCollapsed]);
+  const openIssueId = currentIssueId ?? inboxOpenIssueId;
 
   return (
     <>
@@ -283,6 +282,7 @@ export function WorkPanel() {
               openIssueId={openIssueId}
               litSource={litSource}
               locatedSource={locatedSource}
+              located={located}
             />
           )}
         </PanelBody>

@@ -13,9 +13,10 @@ import { useAppShell } from "../app-shell-context";
 
 /**
  * Opens the issue's project row, or "No project", in the Work panel and
- * scrolls to the issue. Returns `null` when the panel does not show that row.
- * Works from any surface showing the issue (issue page, Inbox detail, a
- * workbench preview drawer), so leaving a mention always has a way back.
+ * scrolls to the issue. Returns `null` when the panel does not show that row,
+ * and on pages of other spaces (a board's drawer), whose panel is not the Work
+ * panel: nothing on screen could answer, and the request would sit until the
+ * reader next came back to Work.
  */
 export function useShowInSidebar(issue: Pick<Issue, "id" | "project_id"> | null | undefined): (() => void) | null {
   const wsId = useWorkspaceId();
@@ -25,7 +26,7 @@ export function useShowInSidebar(issue: Pick<Issue, "id" | "project_id"> | null 
   const { data: projects } = useQuery({ ...projectListOptions(wsId), enabled: !!issue?.project_id });
   const { projectSettings, projectOrder } = useSidebarProjectPrefs(wsId);
   const projectId = issue?.project_id;
-  if (!issue) return null;
+  if (!issue || (shell && shell.space !== "work")) return null;
   let source: string;
   if (projectId) {
     if (!projects) return null;

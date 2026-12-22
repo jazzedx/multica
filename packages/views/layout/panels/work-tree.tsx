@@ -48,7 +48,7 @@ import {
 import { useSidebarProjectPrefs, useUpdateSidebarProjectPrefs } from "@multica/core/issues/sidebar-project-prefs";
 import { openCreateIssueWithPreference } from "@multica/core/issues/stores/create-mode-store";
 import { useSidebarKeptStore } from "@multica/core/issues/stores/sidebar-kept-store";
-import { useSidebarTreeStore, type SidebarIssueSettings } from "@multica/core/issues/stores/sidebar-tree-store";
+import { useSidebarTreeStore, type SidebarIssueSettings, type SidebarLocateRequest } from "@multica/core/issues/stores/sidebar-tree-store";
 import { useModalStore } from "@multica/core/modals";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
@@ -216,6 +216,8 @@ interface ProjectsSectionProps {
   litSource: string | null;
   /** The row, a project's or "No project", that marks the open issue no list shows. */
   locatedSource: string | null;
+  /** What "Show in sidebar" last found on this page: marked in its list, not lit. */
+  located?: SidebarLocateRequest | null;
 }
 
 export function ProjectsSection({
@@ -229,6 +231,7 @@ export function ProjectsSection({
   openIssueId,
   litSource,
   locatedSource,
+  located = null,
 }: ProjectsSectionProps) {
   const { t } = useT("layout");
   const p = useWorkspacePaths();
@@ -450,13 +453,12 @@ export function ProjectsSection({
   );
 
   const isOpenProject = (project: Project) =>
-    project.id === activeProjectId || locatedSource === projectSidebarSource(project.id);
+    project.id === activeProjectId ||
+    locatedSource === projectSidebarSource(project.id) ||
+    located?.source === projectSidebarSource(project.id);
 
   const renderProject = (project: Project) => {
     const source = projectSidebarSource(project.id);
-    // A locate request can name an issue off its own route (Inbox detail,
-    // workbench drawer): mark and scroll to it in the project it belongs to.
-    const locating = locate?.source === source ? locate.issueId : null;
     return (
     <ProjectTreeItem
       key={project.id}
@@ -467,9 +469,10 @@ export function ProjectsSection({
       showCount={projectSettings.showCount}
       minimalIcon={projectSettings.minimalIcons}
       issueSettings={issueSettings}
-      activeIssueId={locating ?? (litSource === source ? activeIssueId : null)}
-      openIssueId={locating ?? openIssueId}
-      located={locatedSource === source || locating !== null}
+      activeIssueId={litSource === source ? activeIssueId : null}
+      openIssueId={openIssueId}
+      locatedIssueId={located?.source === source ? located.issueId : null}
+      located={locatedSource === source}
       dropTarget={draggedIssue !== null && dragOverId === project.id}
     />
     );
@@ -537,17 +540,10 @@ export function ProjectsSection({
                   userId={userId}
                   showCount={projectSettings.showCount}
                   issueSettings={issueSettings}
-                  activeIssueId={
-                    locate?.source === NO_PROJECT_SIDEBAR_SOURCE
-                      ? locate.issueId
-                      : litSource === NO_PROJECT_SIDEBAR_SOURCE
-                        ? activeIssueId
-                        : null
-                  }
-                  openIssueId={
-                    locate?.source === NO_PROJECT_SIDEBAR_SOURCE ? locate.issueId : openIssueId
-                  }
-                  located={locatedSource === NO_PROJECT_SIDEBAR_SOURCE || locate?.source === NO_PROJECT_SIDEBAR_SOURCE}
+                  activeIssueId={litSource === NO_PROJECT_SIDEBAR_SOURCE ? activeIssueId : null}
+                  openIssueId={openIssueId}
+                  locatedIssueId={located?.source === NO_PROJECT_SIDEBAR_SOURCE ? located.issueId : null}
+                  located={locatedSource === NO_PROJECT_SIDEBAR_SOURCE}
                   dropTarget={draggedIssue !== null && dragOverId === NO_PROJECT_ORDER_ID}
                 />
               ) : row.kind === "folder" ? (
@@ -851,6 +847,7 @@ function NoProjectTreeItem({
   issueSettings,
   activeIssueId,
   openIssueId,
+  locatedIssueId,
   located,
   dropTarget,
 }: {
@@ -860,6 +857,8 @@ function NoProjectTreeItem({
   issueSettings: SidebarIssueSettings;
   activeIssueId: string | null;
   openIssueId: string | null;
+  /** The issue "Show in sidebar" found here: its row is marked, or this one while closed. */
+  locatedIssueId: string | null;
   located: boolean;
   /** A dragged issue hovers this row: it is the drop target. */
   dropTarget: boolean;
@@ -897,7 +896,7 @@ function NoProjectTreeItem({
         {...listeners}
         label={label}
         icon={<FolderMinus className="size-4 shrink-0" />}
-        located={located}
+        located={located || (!expanded && locatedIssueId !== null)}
         expanded={expanded}
         onExpandedChange={setExpanded}
         listId={listId}
@@ -934,6 +933,7 @@ function NoProjectTreeItem({
           onRetry={catalogDependency.retry}
           activeIssueId={activeIssueId}
           openIssueId={openIssueId}
+          locatedIssueId={locatedIssueId}
           ownsOpen={(issue) => !issue.project_id}
           draggable
           onCollapse={() => {
@@ -956,6 +956,7 @@ function ProjectTreeItem({
   issueSettings,
   activeIssueId,
   openIssueId,
+  locatedIssueId,
   located,
   dropTarget,
 }: {
@@ -968,6 +969,8 @@ function ProjectTreeItem({
   issueSettings: SidebarIssueSettings;
   activeIssueId: string | null;
   openIssueId: string | null;
+  /** The issue "Show in sidebar" found here: its row is marked, or this one while closed. */
+  locatedIssueId: string | null;
   located: boolean;
   /** A dragged issue hovers this row: it is the drop target. */
   dropTarget: boolean;
@@ -1014,7 +1017,7 @@ function ProjectTreeItem({
           )
         }
         active={active}
-        located={located}
+        located={located || (!expanded && locatedIssueId !== null)}
         expanded={expanded}
         onExpandedChange={setExpanded}
         listId={listId}
@@ -1070,6 +1073,7 @@ function ProjectTreeItem({
           onRetry={catalogDependency.retry}
           activeIssueId={activeIssueId}
           openIssueId={openIssueId}
+          locatedIssueId={locatedIssueId}
           ownsOpen={(issue) => issue.project_id === project.id}
           draggable
           reorderable
