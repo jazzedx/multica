@@ -551,11 +551,18 @@ func siteToolSlug(appSlug, remoteName string) string {
 	return strings.ToUpper(appSlug) + "_" + sanitize(remoteName)
 }
 
+// siteToolTags passes the adapter's MCP annotations on in the form Classify
+// reads. Destructive comes first so that a contradictory pair stays restricted.
+// A tool without annotations gets no tag and is classified by its name.
 func siteToolTags(annotations map[string]any) []string {
-	if v, ok := annotations["readOnlyHint"].(bool); ok && v {
-		return []string{"read"}
+	var tags []string
+	if v, ok := annotations["destructiveHint"].(bool); ok && v {
+		tags = append(tags, "destructiveHint")
 	}
-	return []string{"write"}
+	if v, ok := annotations["readOnlyHint"].(bool); ok && v {
+		tags = append(tags, "readOnlyHint")
+	}
+	return tags
 }
 
 func siteToolCacheKey(id pgtype.UUID, authVersion int64, relayID pgtype.UUID) string {

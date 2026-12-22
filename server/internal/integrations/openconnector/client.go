@@ -671,9 +671,11 @@ func actionInfoToTool(m toolkitMapping, a actionInfo) sdk.Tool {
 	if desc == "" {
 		desc = a.Name
 	}
+	// The classifier reads MCP hints, not operation types. Only the exact value
+	// "read" is trusted to make a tool available to read-only agents.
 	tags := []string{}
-	if a.OperationType != "" {
-		tags = append(tags, a.OperationType)
+	if a.OperationType == "read" {
+		tags = append(tags, "readOnlyHint")
 	}
 	return sdk.Tool{
 		Slug:            toolSlugFor(m.Slug, a.Name),

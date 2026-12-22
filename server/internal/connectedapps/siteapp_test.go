@@ -1,6 +1,7 @@
 package connectedapps
 
 import (
+	"slices"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -98,14 +99,49 @@ func TestSiteToolSlug(t *testing.T) {
 }
 
 func TestSiteToolTags(t *testing.T) {
-	if got := siteToolTags(map[string]any{"readOnlyHint": true}); len(got) != 1 || got[0] != "read" {
-		t.Errorf("read-only tags = %v", got)
+	for _, tc := range []struct {
+		annotations map[string]any
+		want        []string
+	}{
+		{map[string]any{"readOnlyHint": true}, []string{"readOnlyHint"}},
+		{map[string]any{"destructiveHint": true, "readOnlyHint": false}, []string{"destructiveHint"}},
+		{map[string]any{"destructiveHint": true, "readOnlyHint": true}, []string{"destructiveHint", "readOnlyHint"}},
+		{map[string]any{"readOnlyHint": false}, nil},
+		{map[string]any{"readOnlyHint": "true"}, nil},
+		{nil, nil},
+	} {
+		if got := siteToolTags(tc.annotations); !slices.Equal(got, tc.want) {
+			t.Errorf("siteToolTags(%v) = %v, want %v", tc.annotations, got, tc.want)
+		}
 	}
-	if got := siteToolTags(map[string]any{"readOnlyHint": false}); len(got) != 1 || got[0] != "write" {
-		t.Errorf("write tags = %v", got)
-	}
-	if got := siteToolTags(nil); len(got) != 1 || got[0] != "write" {
-		t.Errorf("default tags = %v", got)
+}
+
+// Tools whose names carry no known verb rely on the adapter's annotations to
+// stay usable by an agent limited to reading.
+func TestSiteToolsAtReadLevel(t *testing.T) {
+	readOnly, writes := map[string]any{"readOnlyHint": true}, map[string]any{"readOnlyHint": false}
+	for _, tc := range []struct {
+		app, tool   string
+		annotations map[string]any
+		class       string
+		policy      string
+	}{
+		{"ones", "wiki_tool_info", readOnly, ClassRead, PolicyAllow},
+		{"ones", "wiki_operation_status", readOnly, ClassRead, PolicyAllow},
+		{"confluence", "confluence_sync_pages", readOnly, ClassRead, PolicyAllow},
+		{"ones", "wiki_read_page", readOnly, ClassRead, PolicyAllow},
+		{"ones", "wiki_edit_page", writes, ClassWrite, PolicyBlock},
+		{"rbt", "reviewboard_ship_it", writes, ClassSend, PolicyBlock},
+		{"ones", "unannotated_thing", nil, ClassSend, PolicyBlock},
+		{"ones", "wiki_reset", map[string]any{"destructiveHint": true}, ClassDelete, PolicyBlock},
+	} {
+		class := Classify(tc.app, siteToolSlug(tc.app, tc.tool), siteToolTags(tc.annotations))
+		if class != tc.class {
+			t.Errorf("%s class = %q, want %q", tc.tool, class, tc.class)
+		}
+		if got := Decide(tc.app, LevelRead, class, ""); got != tc.policy {
+			t.Errorf("%s at read level = %q, want %q", tc.tool, got, tc.policy)
+		}
 	}
 }
 
