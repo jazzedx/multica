@@ -29,6 +29,10 @@ export function deploymentStatusClass(status: BuildDeployment["status"]): string
 type Props = {
   /** In-scope commits in the window: the ratio's denominator and the list's count. */
   commits: number;
+  /** Show the version card; hidden when one non-multica repository is selected. */
+  showVersion?: boolean;
+  /** Heading of the version card; defaults to the generic "Current version". */
+  versionTitle?: string;
   /** Newest deployment that is live, or the one still building; null when none is reported. */
   current: BuildDeployment | null;
   /** Deploy (or finish) time of `current`, already formatted for the workspace calendar. */
@@ -46,7 +50,15 @@ const figure = "text-[1.5rem] font-medium tabular-nums leading-none";
  * share of commits produced through Multica. Every other figure lives on the
  * block it belongs to.
  */
-export function PipelineSummaryStrip({ commits, current, currentVersionSub, share, onVersionFocus }: Props) {
+export function PipelineSummaryStrip({
+  commits,
+  showVersion = true,
+  versionTitle,
+  current,
+  currentVersionSub,
+  share,
+  onVersionFocus,
+}: Props) {
   const { t } = useBoardsT();
   const items: Array<{
     key: string;
@@ -63,14 +75,18 @@ export function PipelineSummaryStrip({ commits, current, currentVersionSub, shar
       value: <NumberFlow value={commits} />,
       sub: t(($) => $.pipeline.commits_sub_window),
     },
-    {
-      key: "version",
-      icon: <Rocket className="size-3.5 shrink-0" aria-hidden />,
-      title: t(($) => $.pipeline.current_version),
-      value: <span className={figure}>{current ? current.version : "—"}</span>,
-      sub: currentVersionSub ?? "—",
-      onClick: onVersionFocus,
-    },
+    ...(!showVersion
+      ? []
+      : [
+          {
+            key: "version",
+            icon: <Rocket className="size-3.5 shrink-0" aria-hidden />,
+            title: versionTitle ?? t(($) => $.pipeline.current_version),
+            value: <span className={figure}>{current ? current.version : "—"}</span>,
+            sub: currentVersionSub ?? "—",
+            onClick: onVersionFocus,
+          },
+        ]),
     {
       key: "agent-ratio",
       icon: <Bot className="size-3.5 shrink-0" aria-hidden />,
@@ -82,7 +98,12 @@ export function PipelineSummaryStrip({ commits, current, currentVersionSub, shar
   ];
 
   return (
-    <dl className="grid grid-cols-1 overflow-hidden rounded-xl border bg-card sm:grid-cols-3 sm:divide-x sm:divide-border">
+    <dl
+      className={cn(
+        "grid grid-cols-1 overflow-hidden rounded-xl border bg-card sm:divide-x sm:divide-border",
+        showVersion ? "sm:grid-cols-3" : "sm:grid-cols-2",
+      )}
+    >
       {items.map((item, index) => {
         const inner = (
           <>

@@ -3,6 +3,29 @@
 import type { OriginTotals, Repository, RepositoryActivity } from "@multica/core/resources";
 
 export const PIPELINE_AGGREGATE_REPO_NAMES = ["ps-vertex-solution"];
+
+/** Repository names containing `multica` (case-insensitive) are Vertex Multica's own repo. */
+export function isMulticaRepo(name: string): boolean {
+  return name.toLowerCase().includes("multica");
+}
+
+/**
+ * The overview's version card is about the Multica deployment. With all
+ * repositories selected it shows when the workspace has the multica repo, and
+ * is called after the product then; with one repository selected it shows only
+ * for the multica repo itself (another repository has no deployments).
+ */
+export function versionCardState(
+  repositories: ReadonlyArray<{ id: string; name: string }>,
+  repositoryId: string | null,
+): { show: boolean; multicaTitle: boolean } {
+  const selected = repositories.find((repo) => repo.id === repositoryId) ?? null;
+  const hasMulticaRepo = repositories.some((repo) => isMulticaRepo(repo.name));
+  return {
+    show: !selected || isMulticaRepo(selected.name),
+    multicaTitle: selected ? isMulticaRepo(selected.name) : hasMulticaRepo,
+  };
+}
 export const SLOW_MERGE_HOURS = 72;
 const TASK_ID_RE = /\b[a-z][a-z0-9]{0,9}-\d+\b/gi;
 

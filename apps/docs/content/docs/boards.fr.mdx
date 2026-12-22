@@ -94,6 +94,8 @@ Un déploiement en file dont le commit a déjà été mis en ligne par un build 
 
 Le tableau affiche 10 builds par page (il demande jusqu'à 100 enregistrements au serveur). Chaque aide du panneau — les icônes `?`, la pastille **Express** et **+N commits** — s'ouvre au survol dans une infobulle sombre, avec un titre en gras et une puce par règle.
 
+La carte de version de l'en-tête parle du déploiement Multica : elle s'intitule **Version actuelle de Vertex Multica** quand tous les dépôts sont sélectionnés et que l'espace de travail contient le dépôt multica, ou quand le dépôt multica est sélectionné seul. Sélectionner un seul autre dépôt masque la carte et n'en laisse que deux. Sans aucun build rapporté, le bloc CI/CD indique que le script de déploiement rapporte les builds et, pour un administrateur, propose un bouton **Copier l'ID de l'espace de travail** dont le survol nomme l'ID de l'espace de travail, l'URL du serveur et `MULTICA_BUILD_REPORT_TOKEN` ; un membre ne voit que la note indiquant qu'un administrateur le configure.
+
 Les lignes montrent l'état (construction avec pulsation, en file, fusionné, échec), une pastille **Express** expliquant comment le build express a été déclenché, et une ligne de bus à côté du titre : combien de déploiements attendent, ce que le build en cours emporte, ou — au repos — un rappel que 【加急】 existe pour les corrections urgentes. Les durées ne comptent que les builds réussis et précisent combien sont passés par la voie express. Le panneau ne déclenche jamais de déploiement ; il affiche seulement ce que le processus de déploiement rapporte.
 
 ## Voir aussi

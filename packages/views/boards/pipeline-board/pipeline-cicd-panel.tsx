@@ -7,6 +7,11 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Copy, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -500,12 +505,20 @@ function NoBuildsState() {
       icon={Rocket}
       title={t(($) => $.pipeline.cicd_empty)}
       description={t(($) => $.pipeline.cicd_empty_desc)}
-      adminNote={t(($) => $.pipeline.cicd_empty_admin)}
       adminAction={
-        <Button variant="outline" size="sm" onClick={copyWorkspaceId}>
-          <Copy aria-hidden="true" />
-          {t(($) => $.pipeline.cicd_copy_workspace_id)}
-        </Button>
+        <Tooltip disableHoverablePopup={false}>
+          <TooltipTrigger
+            render={
+              <Button variant="outline" size="sm" onClick={copyWorkspaceId}>
+                <Copy aria-hidden="true" />
+                {t(($) => $.pipeline.cicd_copy_workspace_id)}
+              </Button>
+            }
+          />
+          <TooltipContent side="top" className="max-w-xs">
+            {t(($) => $.pipeline.cicd_empty_admin_tip)}
+          </TooltipContent>
+        </Tooltip>
       }
       memberNote={t(($) => $.pipeline.cicd_empty_member)}
     />

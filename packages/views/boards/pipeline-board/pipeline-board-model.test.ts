@@ -9,6 +9,7 @@ import {
   extractTaskId,
   groupCommitsByAuthor,
   isMergeCommit,
+  isMulticaRepo,
   listableCommits,
   mapMergeRow,
   mergeRowsFromActivity,
@@ -18,6 +19,7 @@ import {
   pipelineGroupPage,
   pipelinePage,
   resolveTaskId,
+  versionCardState,
 } from "./pipeline-board-model";
 
 const totals = (scope: number, multica: number, multicaInferred = 0, aiOutside = 0): OriginTotals => ({
@@ -261,5 +263,37 @@ describe("groupCommitsByAuthor", () => {
     const unknown = groupCommitsByAuthor(rowsOf("new", "4"), new Map())[0];
     expect(unknown?.origin).toBeNull();
     expect(unknown?.share).toEqual({ pct: null, confirmedPct: null });
+  });
+});
+
+describe("isMulticaRepo and the version card states", () => {
+  const repos = [
+    { id: "m", name: "Vertex-Harness/multica" },
+    { id: "o", name: "yf25006/oppofix" },
+  ];
+
+  it("recognizes the multica repository by name, ignoring case", () => {
+    expect(isMulticaRepo("multica")).toBe(true);
+    expect(isMulticaRepo("Vertex/MULTICA-web")).toBe(true);
+    expect(isMulticaRepo("oppofix")).toBe(false);
+  });
+
+  it("shows the Multica-titled card when every repository is selected and one is multica", () => {
+    expect(versionCardState(repos, null)).toEqual({ show: true, multicaTitle: true });
+  });
+
+  it("shows the Multica-titled card when the multica repository is selected", () => {
+    expect(versionCardState(repos, "m")).toEqual({ show: true, multicaTitle: true });
+  });
+
+  it("hides the version card when another repository alone is selected", () => {
+    expect(versionCardState(repos, "o")).toEqual({ show: false, multicaTitle: false });
+  });
+
+  it("keeps the generic version title when the workspace has no multica repository", () => {
+    expect(versionCardState([{ id: "o", name: "yf25006/oppofix" }], null)).toEqual({
+      show: true,
+      multicaTitle: false,
+    });
   });
 });

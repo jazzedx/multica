@@ -446,6 +446,7 @@
     "no_ready_title": "No connected repository yet",
     "no_ready_desc": "Code pipeline shows commits and merges from connected repositories. Their activity appears here once a repository is connected.",
     "current_version": "Current version",
+    "current_version_multica": "Current Vertex Multica version",
     "agent_commit_ratio": "Multica agent commit share",
     "agent_commit_ratio_sub": "{{agent}} / {{total}} commits",
     "agent_commit_ratio_confirmed": "Confirmed {{confirmed}}% · incl. inferred",
@@ -487,8 +488,8 @@
       "queued": "Queued",
       "superseded": "Merged"
     },
-    "cicd_empty_desc": "Each build appears here with its version, source commit, image and environment once the deploy process reports it with scripts/build-report.sh.",
-    "cicd_empty_admin": "Prerequisite: the server sets MULTICA_BUILD_REPORT_TOKEN, and the deploy environment passes the same token, this server's URL and this workspace's ID to the script.",
+    "cicd_empty_desc": "Once the deploy script reports builds, each build's version, commit and result will show up here.",
+    "cicd_empty_admin_tip": "The deploy script needs the workspace ID, the server URL and MULTICA_BUILD_REPORT_TOKEN.",
     "cicd_empty_member": "A workspace owner or admin sets up build reporting in the deploy process.",
     "cicd_copy_workspace_id": "Copy workspace ID",
     "cicd_workspace_id_copied": "Workspace ID copied",

@@ -21,7 +21,7 @@ import {
   DEFAULT_PIPELINE_PAGE_SIZE,
   PIPELINE_PAGE_SIZES,
 } from "./pipeline-page-size";
-import { pipelinePage } from "./pipeline-board-model";
+import { pipelinePage, versionCardState } from "./pipeline-board-model";
 import { usePipelineFilters } from "./pipeline-filters";
 import { usePipelineActivity } from "./use-pipeline-activity";
 import type { BoardHeaderSyncState } from "../board-header-sync";
@@ -179,6 +179,14 @@ export function PipelineBoardView({
   // commits, so upstream open-source contributors are not filter options.
   const memberAuthors = [...new Set(activity.commits.map((row) => row.author))].sort((a, b) => a.localeCompare(b));
 
+  // The version card is about the Multica deployment: name it after the
+  // product when the selection covers the multica repository, and hide it when
+  // another repository alone is selected (that repository has no deployments).
+  const versionCard = versionCardState(activity.readyRepos, activity.repositoryId);
+  const versionTitle = versionCard.multicaTitle
+    ? t(($) => $.pipeline.current_version_multica)
+    : t(($) => $.pipeline.current_version);
+
   const mergeTable = pipelinePage(activity.merges, filters.page, filters.perPage);
   const changePageSize = (size: number) =>
     filters.update({ per_page: size === DEFAULT_PIPELINE_PAGE_SIZE ? null : String(size) });
@@ -212,6 +220,8 @@ export function PipelineBoardView({
 
       <PipelineSummaryStrip
         commits={activity.origin?.scope ?? activity.commits.length}
+        showVersion={versionCard.show}
+        versionTitle={versionTitle}
         current={currentDeployment}
         currentVersionSub={currentVersionSub}
         share={activity.share}

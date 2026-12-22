@@ -94,6 +94,8 @@ Uma implantação na fila cujo commit um build mais recente já colocou no ar é
 
 A tabela mostra 10 builds por página (pede até 100 registros ao servidor). Todas as ajudas do painel — os ícones `?`, o selo **Express** e **+N commits** — abrem ao passar o mouse uma dica escura, com título em negrito e uma marca por regra.
 
+A carta de versão do resumo fala da implantação do Multica: mostra **Versão atual do Vertex Multica** quando todos os repositórios estão selecionados e o espaço de trabalho contém o repositório multica, ou quando só o repositório multica está selecionado. Selecionar outro repositório sozinho oculta a carta e deixa duas. Sem builds reportados, o bloco CI/CD explica que o script de implantação reporta builds e, para um administrador, oferece o botão **Copiar ID do espaço de trabalho** cujo hover informa que o script precisa do ID do espaço de trabalho, da URL do servidor e de `MULTICA_BUILD_REPORT_TOKEN`; os membros veem apenas a nota de que um administrador configura isso.
+
 As linhas mostram o estado (construindo com pulsação, na fila, mesclado, falhou), um selo **Express** explicando como o build expresso foi acionado, e uma linha de ônibus ao lado do título: quantas implantações esperam, o que o build em execução carrega ou — sem nada em andamento — uma dica de que 【加急】 existe para correções urgentes. As figuras de duração contam apenas builds bem-sucedidos e indicam quantas amostras vieram pela via expressa. O painel nunca dispara uma implantação; ele apenas mostra o que o processo de implantação reporta.
 
 ## Relacionado
