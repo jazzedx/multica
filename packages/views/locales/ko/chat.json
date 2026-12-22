@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "태스크",
+    "title": "이 채팅에서 만든 태스크",
+    "empty": "이 채팅에서 만든 태스크가 없습니다",
+    "error": "태스크를 불러오지 못했습니다"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

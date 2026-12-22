@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "Issues",
+    "title": "Issues created in this chat",
+    "empty": "No issues created in this chat yet",
+    "error": "Couldn’t load issues"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

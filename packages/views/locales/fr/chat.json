@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "Tâches",
+    "title": "Tâches créées dans cette discussion",
+    "empty": "Aucune tâche créée dans cette discussion",
+    "error": "Chargement des tâches impossible"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

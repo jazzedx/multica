@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "任務",
+    "title": "這次聊天建立的任務",
+    "empty": "這次聊天尚未建立任務",
+    "error": "無法載入任務"
+  },
   "usage": {
     "label": "這次聊天的用量",
     "runs": "執行次數",

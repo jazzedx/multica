@@ -3100,6 +3100,17 @@ const ChatChannelSourceSchema = z.object({
   route_revision: z.number().default(0),
 }).loose();
 
+const ChatCreatedIssueSchema = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  title: z.string(),
+  status: z.string().catch(""),
+});
+export type ChatCreatedIssue = z.infer<typeof ChatCreatedIssueSchema>;
+export const ChatCreatedIssuesSchema = z
+  .array(ChatCreatedIssueSchema.nullable().catch(null))
+  .transform((rows) => rows.filter((row) => row !== null));
+
 export const ChatSessionSchema: z.ZodType<ChatSession> = z.object({
   id: z.string(),
   workspace_id: z.string().default(""),

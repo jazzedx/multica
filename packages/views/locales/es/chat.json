@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "Tareas",
+    "title": "Tareas creadas en este chat",
+    "empty": "No se han creado tareas en este chat",
+    "error": "No se pudieron cargar las tareas"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

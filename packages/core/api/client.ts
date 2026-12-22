@@ -430,6 +430,8 @@ import {
   AdminChatSessionListSchema,
   AdminChatTranscriptSchema,
   ChatSessionListSchema,
+  ChatCreatedIssuesSchema,
+  type ChatCreatedIssue,
   PrioritizeQueuedChatTaskResponseSchema,
   SendChatMessageResponseSchema,
   StartMikaOnboardingResponseSchema,
@@ -4328,6 +4330,13 @@ export class ApiClient {
     const raw = await this.fetch<unknown>(`/api/issues/${issueId}/task-runs${query}`);
     return parseWithFallback<AgentTask[]>(raw, AgentTaskListSchema, [], {
       endpoint: "GET /api/issues/:id/task-runs",
+    });
+  }
+
+  async listChatCreatedIssues(sessionId: string): Promise<ChatCreatedIssue[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${encodeURIComponent(sessionId)}/issues`);
+    return parseWithFallback<ChatCreatedIssue[]>(raw, ChatCreatedIssuesSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/issues",
     });
   }
 

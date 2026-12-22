@@ -49,6 +49,8 @@ export interface IssueSortParam {
 
 export const issueKeys = {
   all: (wsId: string) => ["issues", wsId] as const,
+  chatCreatedAll: (wsId: string) => [...issueKeys.all(wsId), "chat-created"] as const,
+  chatCreated: (wsId: string, sessionId: string) => [...issueKeys.chatCreatedAll(wsId), sessionId] as const,
   /** PREFIX for invalidation — no sort. */
   list: (wsId: string) => [...issueKeys.all(wsId), "list"] as const,
   /** FULL KEY for queryOptions — includes sort. */
@@ -530,6 +532,17 @@ export function issueIdentifierOptions(wsId: string, identifier: string) {
     // Identifier→issue mapping is effectively immutable; avoid refetch churn
     // when the same key renders across many comments/messages.
     staleTime: 5 * 60_000,
+  });
+}
+
+export function chatCreatedIssuesOptions(wsId: string, sessionId: string) {
+  return queryOptions({
+    queryKey: issueKeys.chatCreated(wsId, sessionId),
+    queryFn: () => api.listChatCreatedIssues(sessionId),
+    enabled: !!wsId && !!sessionId,
+    // The list is private to its chat. Recheck access on every open.
+    staleTime: 0,
+    gcTime: 0,
   });
 }
 

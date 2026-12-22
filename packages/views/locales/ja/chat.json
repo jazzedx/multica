@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "タスク",
+    "title": "このチャットで作成したタスク",
+    "empty": "このチャットで作成したタスクはまだありません",
+    "error": "タスクを読み込めませんでした"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

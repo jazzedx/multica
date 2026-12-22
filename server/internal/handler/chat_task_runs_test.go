@@ -16,6 +16,50 @@ func listChatSessionTaskRunsAs(t *testing.T, userID, sessionID string) *testutil
 	return testutil.Call(t, testHandler.ListChatSessionTaskRuns, req)
 }
 
+func TestListChatCreatedIssues(t *testing.T) {
+	owner := createPlainMember(t, "chat-issues-owner@example.test")
+	agent := createHandlerTestAgent(t, "Chat issue creator", nil)
+	runtimeID := handlerTestRuntimeID(t)
+	makeChat := func() string {
+		return dbfx.ChatSession(t, agent, testutil.Cols{"creator_id": owner, "explicitly_created_at": testutil.Raw("now()")})
+	}
+	session, other := makeChat(), makeChat()
+	run := func(source, id string) string {
+		return dbfx.Task(t, agent, testutil.Cols{"runtime_id": runtimeID, source: id, "status": "completed"})
+	}
+	create := func(origin string, project any) string {
+		return dbfx.Issue(t, "Created in a conversation", testutil.Cols{
+			"origin_type": "agent_create", "origin_id": origin, "project_id": project,
+			"creator_type": "agent", "creator_id": agent,
+		})
+	}
+	list := func(user, sessionID string) *testutil.Response {
+		req := withURLParam(newRequestAs(user, http.MethodGet, "/api/chat/sessions/"+sessionID+"/issues", nil), "sessionId", sessionID)
+		req = req.WithContext(middleware.SetMemberContext(req.Context(), testWorkspaceID, db.Member{}))
+		return testutil.Call(t, testHandler.ListChatCreatedIssues, req)
+	}
+	var empty []IssueRefResponse
+	list(owner, session).Want(http.StatusOK).JSON(&empty)
+	if empty == nil || len(empty) != 0 {
+		t.Fatal("an empty conversation should return an empty list")
+	}
+	origin := run("chat_session_id", session)
+	first := create(origin, nil)
+	second := create(run("issue_id", first), nil)
+	create(run("chat_session_id", other), nil)
+	hidden := create(origin, dbfx.Project(t, "Hidden", testutil.Cols{"visibility": "private"}))
+	create(run("issue_id", hidden), nil)
+	var issues []IssueRefResponse
+	list(owner, session).Want(http.StatusOK).JSON(&issues)
+	if len(issues) != 2 || issues[0].ID != second || issues[1].ID != first || issues[0].Identifier == "" || issues[1].Status != "todo" {
+		t.Fatalf("unexpected chat issues: %+v", issues)
+	}
+	list(testUserID, session).Want(http.StatusForbidden)
+	dbfx.Exec(t, `UPDATE agent SET visibility = 'private', permission_mode = 'private' WHERE id = $1`, agent)
+	dbfx.Exec(t, `DELETE FROM agent_invocation_target WHERE agent_id = $1`, agent)
+	list(owner, session).Want(http.StatusForbidden)
+}
+
 func TestListChatSessionTaskRuns(t *testing.T) {
 	if testHandler == nil {
 		t.Skip("database not available")
