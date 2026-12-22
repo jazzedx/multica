@@ -411,6 +411,28 @@ export interface WorkloadStatusSplit {
 }
 
 /**
+ * The KPI card lines that say how the two period counts are measured: created
+ * tasks by creation time, completed tasks by completion time, with the number
+ * of tasks created earlier when there are any.
+ */
+export function workloadCreatedHint(
+  createdCap: string,
+  doneLabel: string,
+  summary: Pick<WorkloadSummary, "issues_done">,
+): string {
+  return `${createdCap} · ${doneLabel} ${summary.issues_done}`;
+}
+
+export function workloadCompletedHint(
+  completedCap: string,
+  summary: Pick<WorkloadSummary, "issues_carried">,
+  carriedLabel: (total: number) => string,
+): string {
+  const carried = summary.issues_carried;
+  return carried && carried > 0 ? `${completedCap} · ${carriedLabel(carried)}` : completedCap;
+}
+
+/**
  * Folds created tasks into done / active / everything else. The remainder is
  * derived from `created` rather than counted per status so the three parts
  * always add back to the created total the KPI shows.

@@ -4,6 +4,7 @@ import {
   indexGraph,
   activitySummary,
   activityWindow,
+  distinctTasks,
   linkCount,
   networkStats,
   teamRecords,
@@ -54,4 +55,14 @@ it("never treats an agent's membership as attribution for a squad", () => {
   expect(a.stream).toHaveLength(2);
   expect(b.stream).toHaveLength(0);
   expect(assignedOrHandled(graph.tasks, "t2", b.ids).map((t) => t.id)).toEqual(["2"]);
+});
+it("counts the distinct tasks each participant touched and the tasks each lens covers", () => {
+  const stats = networkStats(index, graph.events);
+  // Issue 1 appears in three of i's events and issue 2 in the return; both count once.
+  expect(stats.activity.get("i")).toMatchObject({ events: 4, tasks: 2 });
+  expect(stats.activity.get("j")).toMatchObject({ events: 3, tasks: 2 });
+  expect(stats.activity.get("k")?.tasks).toBe(0);
+  expect(distinctTasks(graph.events)).toBe(2);
+  expect(distinctTasks(graph.events.filter((e) => e.kind === "delegated"))).toBe(2);
+  expect(distinctTasks(graph.events.filter((e) => e.kind === "assigned"))).toBe(1);
 });

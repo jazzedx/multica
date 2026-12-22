@@ -380,6 +380,37 @@ func collaborationIssueStages(
 	return out
 }
 
+// collaborationIssueCompletedAt is the last time an issue entered a status of
+// the done category, or nil when its recorded history never did. Cancelled and
+// closed statuses are not completion; an issue created already done has no
+// recorded move and so no completion time.
+func collaborationIssueCompletedAt(
+	ctx context.Context,
+	queries *db.Queries,
+	resolver *issuestatus.Resolver,
+	moves []db.ListStatusMovesByIssuesRow,
+) *string {
+	var latest time.Time
+	var found bool
+	for _, move := range moves {
+		if move.ToStatus == "" || resolver.Category(ctx, queries, move.ToStatus) != issuestatus.CategoryDone {
+			continue
+		}
+		if !move.CreatedAt.Valid {
+			continue
+		}
+		if !found || move.CreatedAt.Time.After(latest) {
+			latest = move.CreatedAt.Time
+			found = true
+		}
+	}
+	if !found {
+		return nil
+	}
+	at := latest.UTC().Format(time.RFC3339)
+	return &at
+}
+
 func (h *Handler) collaborationIssueDurations(
 	ctx context.Context,
 	workspaceID pgtype.UUID,
@@ -387,9 +418,9 @@ func (h *Handler) collaborationIssueDurations(
 	runs []db.ListCollaborationRunsRow,
 	visible map[pgtype.UUID]int,
 	now time.Time,
-) (map[string]CollaborationIssueDuration, map[string][]CollaborationIssueStage, error) {
+) (map[string]CollaborationIssueDuration, map[string][]CollaborationIssueStage, map[string]*string, error) {
 	if len(visible) == 0 {
-		return map[string]CollaborationIssueDuration{}, map[string][]CollaborationIssueStage{}, nil
+		return map[string]CollaborationIssueDuration{}, map[string][]CollaborationIssueStage{}, map[string]*string{}, nil
 	}
 	visibleIDs := make([]pgtype.UUID, 0, len(visible))
 	for id := range visible {
@@ -398,7 +429,7 @@ func (h *Handler) collaborationIssueDurations(
 
 	moves, err := h.Queries.ListStatusMovesByIssues(ctx, visibleIDs)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	movesByIssue := map[pgtype.UUID][]db.ListStatusMovesByIssuesRow{}
 	for _, move := range moves {
@@ -416,6 +447,7 @@ func (h *Handler) collaborationIssueDurations(
 	resolver := issuestatus.NewResolver(workspaceID)
 	durations := make(map[string]CollaborationIssueDuration, len(visible))
 	stages := make(map[string][]CollaborationIssueStage, len(visible))
+	completed := make(map[string]*string, len(visible))
 	for _, issue := range issues {
 		if _, ok := visible[issue.ID]; !ok {
 			continue
@@ -435,6 +467,7 @@ func (h *Handler) collaborationIssueDurations(
 		key := uuidToString(id)
 		durations[key] = duration
 		stages[key] = collaborationIssueStages(ctx, h.Queries, resolver, issue.CreatedAt, issue.Status, movesByIssue[id], runsByIssue[id], now)
+		completed[key] = collaborationIssueCompletedAt(ctx, h.Queries, resolver, movesByIssue[id])
 	}
-	return durations, stages, nil
+	return durations, stages, completed, nil
 }

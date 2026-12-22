@@ -14,7 +14,7 @@ import {
   stageTone,
   valueTone,
 } from "./task-stage-data";
-import { buildDeliveryTrendBuckets } from "./task-stats-data";
+import { buildTaskTrendBuckets } from "./task-stats-data";
 import { trendLinePoints } from "./task-stats-trend-chart";
 
 const now = "2026-12-15T16:30:00Z";
@@ -294,7 +294,7 @@ describe("median", () => {
   });
 });
 
-describe("buildDeliveryTrendBuckets all time", () => {
+describe("buildTaskTrendBuckets all time", () => {
   it("draws the requested days even when window_hours is 0", () => {
     const index = indexCollaboration(
       snapshot({
@@ -327,7 +327,7 @@ describe("buildDeliveryTrendBuckets all time", () => {
         ],
       }),
     );
-    const buckets = buildDeliveryTrendBuckets(index, 30, undefined, (instant) =>
+    const buckets = buildTaskTrendBuckets(index, 30, undefined, (instant) =>
       new Date(instant).toISOString().slice(0, 10),
     );
     expect(buckets).toHaveLength(30);
@@ -337,8 +337,8 @@ describe("buildDeliveryTrendBuckets all time", () => {
 describe("trendLinePoints", () => {
   it("puts a point on the top of each bar at the same scale", () => {
     const buckets = [
-      { date: "2026-12-14", completed: 1, failed: 1 },
-      { date: "2026-12-15", completed: 4, failed: 0 },
+      { date: "2026-12-14", created: 2, completed: 1 },
+      { date: "2026-12-15", created: 4, completed: 0 },
     ];
     const points = trendLinePoints(buckets, 4);
     expect(points[0]?.value).toBe(2);

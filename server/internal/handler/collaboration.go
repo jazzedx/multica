@@ -76,6 +76,9 @@ type CollaborationIssue struct {
 	BlockedCount int      `json:"blocked_count"`
 	CreatedAt    string   `json:"created_at"`
 	UpdatedAt    string   `json:"updated_at"`
+	// CompletedAt is the last time the issue entered a done-category status;
+	// null when its recorded history never did (cancelled is not done).
+	CompletedAt *string `json:"completed_at"`
 }
 
 type CollaborationRun struct {
@@ -456,13 +459,18 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if len(visibleIDs) > 0 {
-		durations, stages, err := h.collaborationIssueDurations(r.Context(), wsUUID, issues, drawn, visibleIssue, now)
+		durations, stages, completed, err := h.collaborationIssueDurations(r.Context(), wsUUID, issues, drawn, visibleIssue, now)
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to build issue durations")
 			return
 		}
 		resp.IssueDurations = durations
 		resp.IssueStages = stages
+		for id, at := range completed {
+			if index, ok := visibleIssue[parseUUID(id)]; ok {
+				resp.Issues[index].CompletedAt = at
+			}
+		}
 	}
 
 	resp.Truncated = truncated

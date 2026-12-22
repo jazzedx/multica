@@ -15,6 +15,8 @@ import {
   sortWorkloadRows,
   workloadCodeNote,
   workloadCodeVisible,
+  workloadCompletedHint,
+  workloadCreatedHint,
   type WorkloadRow,
   type WorkloadSummary,
 } from "./workload-model";
@@ -223,16 +225,15 @@ export function WorkloadPlot({
       key: "issues_created",
       title: t(($) => $.wl_created),
       icon: <Layers />,
-      hint: t(($) => $.wl_done) + " " + summary.issues_done,
+      hint: workloadCreatedHint(t(($) => $.wl_created_cap), t(($) => $.wl_done), summary),
     },
     {
       key: "issues_completed",
       title: t(($) => $.wl_completed),
       icon: <CheckCheck />,
-      hint:
-        summary.issues_carried === undefined
-          ? "—"
-          : t(($) => $.wl_carried, { total: summary.issues_carried }),
+      hint: workloadCompletedHint(t(($) => $.wl_completed_cap), summary, (total) =>
+        t(($) => $.wl_carried, { total }),
+      ),
     },
     {
       key: "runs",

@@ -1,25 +1,30 @@
 import { calendarInZone, shiftCalendarDay } from "@multica/core/calendar";
 import type { GraphEvent, GraphTeam } from "../../graph-data";
-import { isRun, type GraphIndex } from "./activity-series";
+import { eventIds, includeEvent, isRun, type GraphIndex } from "./activity-series";
 
-type SquadMetric = "runs" | "delegations";
-
-/** Run and handoff counts per squad, archived squads last, then by `metric`, largest first. */
-export function teamSummary(index: GraphIndex, events: GraphEvent[], metric: SquadMetric = "runs") {
-  const byId = new Map(index.graph.teams.map((team) => [team.id, { team, runs: 0, delegations: 0 }]));
-  for (const e of events) {
-    if (!e.squad || !isRun(e)) continue;
-    const row = byId.get(e.squad);
-    if (row) {
-      row.runs++;
-      if (e.kind === "delegated") row.delegations++;
+/**
+ * Distinct tasks each squad owns or worked on, with those of them already
+ * completed and the members on its seats. Archived squads go last, then the
+ * most tasks first, then the most completed.
+ */
+export function teamSummary(index: GraphIndex, events: GraphEvent[]) {
+  const rows = index.graph.teams.map((team) => {
+    const stream = events.filter((e) => e.squad === team.id || includeEvent(e, team.id));
+    const taskIds = new Set<string>(stream.map((e) => e.issue));
+    for (const task of index.graph.tasks) {
+      if (task.owner === team.id) taskIds.add(task.id);
     }
-  }
-  return [...byId.values()].sort(
+    let completed = 0;
+    for (const id of taskIds) {
+      if (index.tasks.get(id)?.statusCategory === "done") completed++;
+    }
+    return { team, tasks: taskIds.size, completed, members: seatsFor(index, team, stream).length };
+  });
+  return rows.sort(
     (a, b) =>
       Number(index.actors.get(a.team.id)?.archived) - Number(index.actors.get(b.team.id)?.archived) ||
-      b[metric] - a[metric] ||
-      b.runs - a.runs,
+      b.tasks - a.tasks ||
+      b.completed - a.completed,
   );
 }
 
@@ -67,35 +72,59 @@ export function sameSeat(a: Selection | null, b: Selection | null) {
   return a?.actor === b?.actor && a?.column === b?.column;
 }
 
-export function runMatrix(events: GraphEvent[], grid: ReturnType<typeof squadCalendar>) {
+export function taskMatrix(events: GraphEvent[], grid: ReturnType<typeof squadCalendar>) {
   const rows = new Map<string, number[]>();
+  const cellIds = new Map<string, Set<string>>();
+  const totalIds = new Map<string, Set<string>>();
   let peak = 0;
   for (const e of events) {
     const i = grid.buckets.get(e);
-    if (!e.to || i === undefined || i < 0 || i >= grid.periods.length || !isRun(e)) continue;
-    let row = rows.get(e.to);
-    if (!row) {
-      row = grid.periods.map(() => 0);
-      rows.set(e.to, row);
+    if (i === undefined || i < 0 || i >= grid.periods.length) continue;
+    for (const actor of eventIds(e)) {
+      let row = rows.get(actor);
+      if (!row) {
+        row = grid.periods.map(() => 0);
+        rows.set(actor, row);
+      }
+      let total = totalIds.get(actor);
+      if (!total) {
+        total = new Set();
+        totalIds.set(actor, total);
+      }
+      total.add(e.issue);
+      const key = actor + "/" + i;
+      let ids = cellIds.get(key);
+      if (!ids) {
+        ids = new Set();
+        cellIds.set(key, ids);
+      }
+      ids.add(e.issue);
+      row[i] = ids.size;
+      peak = Math.max(peak, row[i]!);
     }
-    row[i] = row[i]! + 1;
-    peak = Math.max(peak, row[i]!);
   }
-  return { rows, peak };
+  const totals = new Map<string, number>();
+  for (const [actor, ids] of totalIds) totals.set(actor, ids.size);
+  return { rows, peak: Math.max(1, peak), totals };
 }
 
-export function cellEvents(
+/** Distinct tasks one member touched inside the selected period (or all periods). */
+export function cellTasks(
   events: GraphEvent[],
   selection: Selection | null,
   grid: ReturnType<typeof squadCalendar>,
 ) {
-  if (!selection) return events;
-  return events.filter(
-    (e) =>
-      isRun(e) &&
-      e.to === selection.actor &&
-      (selection.column == null || grid.buckets.get(e) === selection.column),
-  );
+  const ids = new Set<string>();
+  for (const e of events) {
+    if (!selection) {
+      ids.add(e.issue);
+      continue;
+    }
+    if (!includeEvent(e, selection.actor)) continue;
+    if (selection.column != null && grid.buckets.get(e) !== selection.column) continue;
+    ids.add(e.issue);
+  }
+  return [...ids];
 }
 
 /**

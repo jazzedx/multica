@@ -26,6 +26,7 @@ const CollaborationIssueSchema = z
     blocked_count: z.number().default(0),
     created_at: z.string().default(""),
     updated_at: z.string().default(""),
+    completed_at: nullable(z.string()),
   })
   .loose()
   // An older server that names no root makes every issue the top of its own tree.
@@ -149,6 +150,11 @@ export interface CollaborationIssue {
   blocked_count: number;
   created_at: string;
   updated_at: string;
+  /**
+   * The last time the issue entered a done-category status; null when its
+   * recorded history never did. Absent from an older server, which parses as null.
+   */
+  completed_at?: string | null;
 }
 
 /** One run that caused another. */

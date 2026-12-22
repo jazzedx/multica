@@ -20,7 +20,6 @@ import type { GraphEvent } from "../../graph-data";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import {
-  ActivityPlayback,
   EventFeed,
   LensDetails,
   LensStrip,
@@ -32,7 +31,6 @@ import {
   type SceneData,
 } from "./activity-content";
 import { activitySummary } from "./activity-series";
-import { usePlayback } from "./playback";
 import { TimeTracks, sameMoment, type Moment } from "./time-tracks";
 import {
   buildTimeline,
@@ -43,7 +41,6 @@ import {
   timelineCounts,
   timelinePage,
   viewRange,
-  throughCursor,
   type TimelineMode,
   type TimeRange,
 } from "./task-timeline";
@@ -145,22 +142,15 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
   const { t } = useT("overview");
   const { label, stamp } = useActivityText(timeZone);
   const { detail, stream, tracks, positions } = model;
-  const play = usePlayback(stream.length, 920);
   const [pinned, pin] = useState<Moment | null>(null);
   const [hover, setHover] = useState<Moment | null>(null);
   const [window, setWindow] = useState<TimeRange | null>(null);
   const steps = useMemo(() => new Map(stream.map((e, i) => [e, i])), [stream]);
-  const shown = useMemo(
-    () => (play.index === null ? stream : stream.slice(0, play.index + 1)),
-    [play.index, stream],
-  );
-  const current = play.index == null ? undefined : stream[play.index];
-  const summary = useMemo(() => activitySummary(shown), [shown]);
-  const follow: Moment | null = current ? { track: detail ? current.kind : current.issue } : null;
+  const summary = useMemo(() => activitySummary(stream), [stream]);
   // Hover and focus only light up the chart; the side panel changes on a
-  // click (a pin) or with playback, so it does not flicker under the pointer.
-  const active = pinned ?? hover ?? follow;
-  const chosen = pinned ?? follow;
+  // click (a pin), so it does not flicker under the pointer.
+  const active = pinned ?? hover;
+  const chosen = pinned;
   const fit = useTrackFit();
   const perPage = detail
     ? kinds.length
@@ -169,7 +159,7 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
       : PAGE;
   const { page, pages, start, end } = detail
     ? timelinePage(tracks.length, perPage, 0)
-    : timelinePage(tracks.length, perPage, firstRow, follow ? positions.get(follow.track) : undefined);
+    : timelinePage(tracks.length, perPage, firstRow);
   const rows = useMemo(() => tracks.slice(start, end), [tracks, start, end]);
   const bounds = useMemo(
     () =>
@@ -188,16 +178,15 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
     setWindow(next && factor > 1.0001 ? viewRange(bounds, factor, (next.from + next.to) / 2) : null);
     setHover(null);
     pin(null);
-    if (play.playing) play.seek(play.index);
   };
   const hit = chosen ? tracks[positions.get(chosen.track) ?? -1] : null;
   const task = detail ?? hit?.task;
-  const relevant = chosen?.items ?? (hit ? throughCursor(hit, steps, play.index) : shown);
+  const relevant = chosen?.items ?? (hit ? hit.items : stream);
   // The footer readout follows the pointer like the chart does.
   const first = active?.items?.[0];
   const from = chosen?.items?.[0],
     to = chosen?.items?.at(-1);
-  const anchor = from && to ? (from.at + to.at) / 2 : (current?.at ?? (range.from + range.to) / 2);
+  const anchor = from && to ? (from.at + to.at) / 2 : (range.from + range.to) / 2;
   const jump = (factor: number) => zoom(viewRange(bounds, factor, anchor));
   const focus = () => {
     const extent = rangeFor(relevant);
@@ -212,17 +201,10 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
     const next = sameMoment(pinned, value) ? null : value;
     pin(next);
     setHover(null);
-    if (play.playing) play.seek(play.index);
-  };
-  const seek = (e: GraphEvent) => {
-    clear();
-    setWindow(null);
-    play.seek(steps.get(e) ?? null);
   };
   const reset = () => {
     clear();
     setWindow(null);
-    play.seek(null);
   };
   const zoomControls = (
     <div className="viz-row gap-1">
@@ -265,7 +247,7 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
         target={strip}
         stats={[
           detail
-            ? { label: t(($) => $.viz_record_count), value: shown.length }
+            ? { label: t(($) => $.viz_record_count), value: stream.length }
             : { label: t(($) => $.tasks), value: summary.tasks },
         ]}
         extras={
@@ -282,7 +264,7 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
       <div
         className="viz-stage viz-history-stage"
         onKeyDown={(e) => {
-          if (e.key === "Escape" && (pinned || window || current)) {
+          if (e.key === "Escape" && (pinned || window)) {
             e.preventDefault();
             e.stopPropagation();
             reset();
@@ -296,8 +278,7 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
                 tracks={rows}
                 range={range}
                 timeZone={timeZone}
-                current={current}
-                cursor={play.index}
+                cursor={null}
                 positions={steps}
                 picked={pinned}
                 active={active}
@@ -322,7 +303,6 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
                   onPage={(p) => {
                     clear();
                     onFirstRow(p * perPage);
-                    play.seek(null);
                   }}
                 />
               )}
@@ -377,21 +357,10 @@ function Timeline({ data, model, firstRow, onFirstRow, expand, strip }: Props) {
             index={index}
             timeZone={timeZone}
             events={relevant}
-            focus={current}
-            onPick={seek}
             showTask={!task}
           />
         </aside>
       </div>
-      <ActivityPlayback
-        state={play}
-        events={stream}
-        timeZone={timeZone}
-        onStart={() => {
-          clear();
-          setWindow(null);
-        }}
-      />
     </>
   );
 }

@@ -10,7 +10,7 @@ import { NavigationProvider, type NavigationAdapter } from "@multica/views/navig
 import { boardGraphSchema } from "../../graph-data";
 import { indexGraph } from "./activity-series";
 import { SquadGrid } from "./squad-grid";
-import { runMatrix, seatRise, seatRow, seatsFor, squadCalendar } from "./squad-series";
+import { taskMatrix, seatRise, seatRow, seatsFor, squadCalendar } from "./squad-series";
 import { SquadsPlot } from "./squads-plot";
 
 vi.mock("@multica/core/hooks", async (importOriginal) => ({
@@ -44,8 +44,8 @@ const graph = boardGraphSchema.parse({
   ],
   teams: [{ id: "sq-1", leader: "a1", seats: ["a1", "a2"] }],
   tasks: [
-    { id: "t1", identifier: "ACME-1", title: "Ship it", status: "todo" },
-    { id: "t2", identifier: "ACME-2", title: "Check it", status: "done" },
+    { id: "t1", identifier: "ACME-1", title: "Ship it", status: "todo", statusCategory: "started" },
+    { id: "t2", identifier: "ACME-2", title: "Check it", status: "done", statusCategory: "done" },
   ],
   projects: [],
   events: [
@@ -145,7 +145,7 @@ describe("SquadsPlot", () => {
     const before = panel();
     expect(before).toEqual({ records: "Activity · 2", tasks: "Tasks · 2", profile: null, rows: 2 });
 
-    const bar = screen.getByRole("button", { name: "Builder · 2026-03-08 · Runs 1" });
+    const bar = screen.getByRole("button", { name: "Builder · 2026-03-08 · 1 participated" });
     const caption = document.querySelector(".viz-grid-caption")!;
     fireEvent.pointerEnter(bar);
     expect(caption.textContent).toContain("Builder");
@@ -185,7 +185,18 @@ describe("SquadsPlot", () => {
     expect(document.querySelectorAll('.viz-bar[tabindex="0"]')).toHaveLength(1);
   });
 
-  it("keeps the shown squad when the lens or the range re-ranks the picker", () => {
+  it("shows task stats and no replay or lens switch", () => {
+    renderPlot();
+    const stats = document.querySelector(".viz-lens-stats");
+    expect(stats?.textContent).toBe("Tasks2Completed tasks1Members2");
+    expect(document.querySelector(".viz-lens-tabs")).toBeNull();
+    expect(document.querySelector(".viz-playback")).toBeNull();
+    expect(screen.getByRole("button", { name: "Builder" }).getAttribute("title")).toBe(
+      "Builder · Leader · 1 participated",
+    );
+  });
+
+  it("keeps the shown squad when the range re-ranks the picker", () => {
     const index = indexGraph(rivals);
     const scene = { index, events: rivals.events, tasks: rivals.tasks, focusedSquad: undefined };
     const view = render(plot(scene));
@@ -196,18 +207,13 @@ describe("SquadsPlot", () => {
         .filter((b) => b.getAttribute("aria-pressed") === "true")
         .map((b) => b.getAttribute("aria-label"));
     expect(pressed()).toEqual(["Alpha"]);
-    const lenses = screen.getByRole("group", { name: "View" });
-    fireEvent.click(within(lenses).getByRole("button", { name: /Agent handoffs/ }));
-    // Bravo now ranks first, but the board still shows Alpha.
-    expect(within(picker).getAllByRole("button")[0]!.getAttribute("aria-label")).toBe("Bravo");
-    expect(pressed()).toEqual(["Alpha"]);
-    expect(document.querySelector(".viz-grid-title h3")?.textContent).toBe("Alpha");
-    // A narrower range where Bravo leads on runs as well.
-    fireEvent.click(within(lenses).getByRole("button", { name: /Runs/ }));
+    // A narrower range where Bravo leads on tasks: the board still shows Alpha.
     view.rerender(
       plot({ ...scene, events: rivals.events.filter((e) => e.at >= at("2026-03-09")), resetKey: "7" }),
     );
+    expect(within(picker).getAllByRole("button")[0]!.getAttribute("aria-label")).toBe("Bravo");
     expect(pressed()).toEqual(["Alpha"]);
+    expect(document.querySelector(".viz-grid-title h3")?.textContent).toBe("Alpha");
   });
 
   it("puts the record pager on the tab row and no second title above the list", () => {
@@ -239,7 +245,7 @@ describe("SquadsPlot", () => {
     const index = indexGraph(graph);
     const seats = seatsFor(index, graph.teams[0]!, graph.events);
     const grid = squadCalendar(graph.events, "UTC", "2026-03-04", "2026-03-10", 7);
-    const matrix = runMatrix(graph.events, grid);
+    const matrix = taskMatrix(graph.events, grid);
     const surface = (rows?: number) => {
       const view = render(
         <I18nProvider locale="en" resources={resources}>
@@ -254,7 +260,7 @@ describe("SquadsPlot", () => {
             pinned={null}
             choose={() => {}}
             hover={() => {}}
-            metric="Runs"
+            metric="Tasks"
           />
         </I18nProvider>,
       );

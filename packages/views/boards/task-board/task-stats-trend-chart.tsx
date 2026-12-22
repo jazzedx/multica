@@ -5,18 +5,18 @@ import { useLocale } from "../../i18n/use-locale";
 import { formatActivityChartDay } from "../../resources/activity-time";
 import { useBoardsT } from "../i18n";
 import { barHeight, monotonePath } from "../pipeline-board/pipeline-daily-chart";
-import type { DeliveryDayBucket } from "./task-stats-data";
+import type { TaskDayBucket } from "./task-stats-data";
 
 /** Bar area height in px; matches the pipeline board's daily chart. */
 const BAR_AREA = 96;
 
 type LinePoint = { x: number; y: number; value: number };
 
-export function trendLinePoints(buckets: DeliveryDayBucket[], max: number): LinePoint[] {
+export function trendLinePoints(buckets: TaskDayBucket[], max: number): LinePoint[] {
   const count = buckets.length;
   if (count === 0) return [];
   return buckets.map((bucket, index) => {
-    const value = bucket.completed + bucket.failed;
+    const value = bucket.created;
     return {
       x: ((index + 0.5) / count) * 100,
       y: BAR_AREA - barHeight(value, max),
@@ -29,15 +29,16 @@ export function TaskStatsTrendChart({
   buckets,
   allTime,
 }: {
-  buckets: DeliveryDayBucket[];
+  buckets: TaskDayBucket[];
   /** The board covers the whole history; the chart still draws only its latest days. */
   allTime: boolean;
 }) {
   const { t } = useBoardsT();
   const locale = useLocale();
-  const maxTotal = Math.max(1, ...buckets.map((b) => b.completed + b.failed));
+  const maxTotal = Math.max(1, ...buckets.map((b) => Math.max(b.completed, b.created)));
   const line = trendLinePoints(buckets, maxTotal);
   const step = buckets.length > 16 ? 5 : 1;
+  const empty = buckets.length === 0 || buckets.every((b) => b.completed === 0 && b.created === 0);
 
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
@@ -49,9 +50,9 @@ export function TaskStatsTrendChart({
             : t(($) => $.task.stats.trend_cap)}
         </p>
       </div>
-      {buckets.length === 0 ? (
+      {empty ? (
         <p className="px-4 pb-6 pt-3 text-center text-caption text-muted-foreground">
-          {t(($) => $.task.empty)}
+          {t(($) => $.task.stats.trend_empty)}
         </p>
       ) : (
         <>
@@ -92,15 +93,12 @@ export function TaskStatsTrendChart({
                 style={{ gridTemplateColumns: `repeat(${buckets.length}, minmax(0, 1fr))` }}
               >
                 {buckets.map((bucket, index) => {
-                  const total = bucket.completed + bucket.failed;
-                  const totalH = barHeight(total, maxTotal);
-                  const badH = total > 0 ? (totalH * bucket.failed) / total : 0;
-                  const okH = totalH - badH;
+                  const totalH = barHeight(bucket.completed, maxTotal);
                   const label = formatActivityChartDay(bucket.date, locale);
                   const showLabel = index % step === 0 || index === buckets.length - 1;
                   const tip = t(($) => $.task.stats.trend_day_tip, {
                     completed: bucket.completed,
-                    failed: bucket.failed,
+                    created: bucket.created,
                   });
                   return (
                     <div
@@ -109,7 +107,7 @@ export function TaskStatsTrendChart({
                     >
                       <div className="flex h-24 w-full flex-col items-center justify-end">
                         <span className="mb-0.5 font-mono text-caption font-medium leading-none tabular-nums text-muted-foreground">
-                          {total > 0 ? total : ""}
+                          {bucket.completed > 0 ? bucket.completed : ""}
                         </span>
                         <div
                           className="flex w-[64%] max-w-5 flex-col justify-end overflow-hidden rounded-t-md bg-muted"
@@ -119,8 +117,9 @@ export function TaskStatsTrendChart({
                           title={tip}
                           style={{ height: totalH > 0 ? totalH : 2 }}
                         >
-                          {badH > 0 ? <span className="w-full bg-destructive" style={{ height: badH }} /> : null}
-                          {okH > 0 ? <span className="w-full bg-brand" style={{ height: okH }} /> : null}
+                          {bucket.completed > 0 ? (
+                            <span className="w-full bg-brand" style={{ height: totalH }} />
+                          ) : null}
                         </div>
                       </div>
                       <span
@@ -143,12 +142,8 @@ export function TaskStatsTrendChart({
               {t(($) => $.task.stats.legend_completed)}
             </li>
             <li className="inline-flex items-center gap-1.5">
-              <span className="inline-block size-2.5 rounded-xs bg-destructive" />
-              {t(($) => $.task.stats.legend_failed)}
-            </li>
-            <li className="inline-flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-3 rounded-full bg-foreground" />
-              {t(($) => $.task.stats.legend_total)}
+              {t(($) => $.task.stats.legend_created)}
             </li>
           </ul>
         </>
