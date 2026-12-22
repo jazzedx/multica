@@ -1119,16 +1119,19 @@ describe("ApiClient label response schemas", () => {
 
 describe("ApiClient agent editors", () => {
   it("fails closed for malformed permissions and accepts a member-only response", async () => {
-    const fetchEditors = vi.fn()
+    const fetchEditors = vi.fn<typeof fetch>()
       .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: "true" })))
       .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: true })));
     vi.stubGlobal("fetch", fetchEditors);
     const client = new ApiClient("https://api.example.test");
     await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: false, editor_ids: [], history: [] });
     await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: true, editor_ids: [], history: [] });
-    const headers = new Headers(fetchEditors.mock.calls[0][1].headers);
-    expect(headers.get("X-Workspace-ID")).toBe("w");
-    expect(headers.get("X-Workspace-Slug")).toBeFalsy();
+    expect(fetchEditors).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchEditors.mock.calls) {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("X-Workspace-ID")).toBe("w");
+      expect(headers.get("X-Workspace-Slug")).toBe("");
+    }
   });
 });
 
