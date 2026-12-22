@@ -224,6 +224,59 @@ func TestUnsharedLeaderCheckIn(t *testing.T) {
 			}
 		})
 	}
+	// The agent may become private after the check-in was set.
+	state := func(t *testing.T, m *sharedAgentMatrix) (on, pending bool, lastError string) {
+		dbfx.QueryRow(t, `SELECT enabled, EXISTS(SELECT 1 FROM issue_wakeup_receipt r WHERE r.wakeup_id=w.id AND r.processed_at IS NULL), COALESCE(last_error,'')
+			FROM issue_wakeup w WHERE issue_id=$1 AND agent_id=$2`, m.issue, m.source).Scan(&on, &pending, &lastError)
+		return on, pending, lastError
+	}
+	t.Run(definitionMadePrivate.name, func(t *testing.T) {
+		m := setup(t, definitionUnshared)
+		definitionMadePrivate.apply(t, m, m.source, m.leader)
+		m.tickWakeups(t)
+		m.tickWakeups(t)
+		on, pending, lastError := state(t, m)
+		if runs := m.runs(t); len(runs) != 0 || m.refusedWakes(t) != 1 || on || pending || lastError != "" {
+			t.Fatalf("runs %+v, %d entries, enabled=%v, input pending=%v, last error %q; want it over with one entry", runs, m.refusedWakes(t), on, pending, lastError)
+		}
+	})
+	t.Run(definitionMadePrivate.name+"/recurring with a run waiting", func(t *testing.T) {
+		m := setup(t, unsharedNoCopy)
+		dbfx.Exec(t, "UPDATE issue_wakeup SET kind='every', mode='continuous', interval_seconds=60 WHERE issue_id=$1 AND agent_id=$2", m.issue, m.source)
+		m.tickWakeups(t)
+		dbfx.Agent(t, "Late copy", m.device, testutil.Cols{"owner_id": m.user, "definition_source_id": m.source})
+		definitionMadePrivate.apply(t, m, m.source, m.leader)
+		dbfx.Exec(t, "UPDATE issue_wakeup SET next_fire_at=now()-interval '1 second' WHERE issue_id=$1 AND agent_id=$2", m.issue, m.source)
+		m.tickWakeups(t)
+		on, pending, _ := state(t, m)
+		runs := m.newRuns(t, nil)
+		if len(runs) != 1 || runs[0].status != "cancelled" || m.refusedWakes(t) != 1 || !on || pending {
+			t.Fatalf("runs %+v, %d entries, enabled=%v, input pending=%v; want the waiting run withdrawn, one entry and the schedule on", runs, m.refusedWakes(t), on, pending)
+		}
+	})
+	// Any other reason the member may not run the agent still ends the check-in.
+	for name, change := range map[string]func(t *testing.T, m *sharedAgentMatrix){
+		"member has no copy": func(t *testing.T, m *sharedAgentMatrix) { noCopy.apply(t, m, m.source, m.leader) },
+		"member is a guest":  func(t *testing.T, m *sharedAgentMatrix) { initiatorGuest.apply(t, m, m.source, m.leader) },
+		"agent is archived":  func(t *testing.T, m *sharedAgentMatrix) { definitionArchived.apply(t, m, m.source, m.leader) },
+		"member lost the project": func(t *testing.T, m *sharedAgentMatrix) {
+			dbfx.Exec(t, "DELETE FROM project_member WHERE user_id=$1", m.user)
+		},
+		"issue left the squad": func(t *testing.T, m *sharedAgentMatrix) {
+			dbfx.Exec(t, "UPDATE issue SET assignee_type='member', assignee_id=$2 WHERE id=$1", m.issue, m.user)
+		},
+	} {
+		t.Run(definitionMadePrivate.name+"/"+name, func(t *testing.T) {
+			m := setup(t, definitionUnshared)
+			definitionMadePrivate.apply(t, m, m.source, m.leader)
+			change(t, m)
+			m.tickWakeups(t)
+			on, pending, lastError := state(t, m)
+			if len(m.runs(t)) != 0 || m.refusedWakes(t) != 0 || on || pending || lastError == "" {
+				t.Fatalf("runs %+v, %d entries, enabled=%v, input pending=%v, last error %q; want it switched off", m.runs(t), m.refusedWakes(t), on, pending, lastError)
+			}
+		})
+	}
 	// On an issue the squad does not hold, the agent is woken outside the role.
 	t.Run("issue is not the squad's", func(t *testing.T) {
 		m := setup(t, definitionUnshared)
@@ -392,6 +445,58 @@ func TestUnsharedLeaderAutopilot(t *testing.T) {
 			}
 		})
 	}
+	// The process stopped after it had created the issue and before it queued
+	// the task.
+	t.Run("create_issue/refused during crash repair", func(t *testing.T) {
+		m, ap, trigger := setup(t, unsharedNoCopy, "create_issue")
+		delivery := parseUUID(dbfx.Insert(t, "webhook_delivery", testutil.Cols{"workspace_id": testWorkspaceID, "autopilot_id": uuidToString(ap.ID), "trigger_id": uuidToString(trigger), "provider": "generic", "status": "queued", "raw_body": []byte("{}"), "selected_headers": "{}"}))
+		dispatch := func() (*db.AutopilotRun, error) {
+			return testHandler.AutopilotService.DispatchAutopilotForWebhookDelivery(t.Context(), ap, trigger, []byte("{}"), delivery)
+		}
+		if run, err := dispatch(); err != nil || run.Status != "issue_created" {
+			t.Fatalf("dispatch: %+v, %v", run, err)
+		}
+		dbfx.Exec(t, "DELETE FROM agent_task_queue WHERE agent_id=$1", m.source)
+		late := dbfx.Agent(t, "Late copy", m.device, testutil.Cols{"owner_id": m.user, "definition_source_id": m.source})
+		check := func() {
+			t.Helper()
+			run, err := dispatch()
+			if err != nil || run.Status != "skipped" || run.ReasonCode.String != string(ReasonSharedAgentUnavailable) {
+				t.Fatalf("repair returned %+v, %v; want a skipped run", run, err)
+			}
+			status, code := lastRun(t, ap)
+			reasons := dbfx.Count(t, "SELECT count(*) FROM autopilot_run WHERE autopilot_id=$1 AND failure_reason <> ''", uuidToString(ap.ID))
+			if len(m.runs(t)) != 0 || issues(t, uuidToString(ap.ID)) != 1 || status != "skipped" || code != string(ReasonSharedAgentUnavailable) || reasons != 1 {
+				t.Fatalf("runs %+v, autopilot run %s (%q), %d reasons; want it skipped as unavailable", m.runs(t), status, code, reasons)
+			}
+		}
+		check()
+		// A replay of the delivery does not take the decision back.
+		dbfx.Exec(t, "DELETE FROM agent WHERE id=$1", late)
+		check()
+	})
+	// A run that had already ended keeps what it ended with.
+	t.Run("create_issue/crash repair leaves an ended run alone", func(t *testing.T) {
+		m, ap, trigger := setup(t, unsharedNoCopy, "create_issue")
+		delivery := parseUUID(dbfx.Insert(t, "webhook_delivery", testutil.Cols{"workspace_id": testWorkspaceID, "autopilot_id": uuidToString(ap.ID), "trigger_id": uuidToString(trigger), "provider": "generic", "status": "queued", "raw_body": []byte("{}"), "selected_headers": "{}"}))
+		dispatch := func() (*db.AutopilotRun, error) {
+			return testHandler.AutopilotService.DispatchAutopilotForWebhookDelivery(t.Context(), ap, trigger, []byte("{}"), delivery)
+		}
+		if run, err := dispatch(); err != nil || run.Status != "issue_created" {
+			t.Fatalf("dispatch: %+v, %v", run, err)
+		}
+		dbfx.Exec(t, "DELETE FROM agent_task_queue WHERE agent_id=$1", m.source)
+		dbfx.Exec(t, "UPDATE autopilot_run SET status='failed', failure_reason='earlier', completed_at=now() WHERE autopilot_id=$1", uuidToString(ap.ID))
+		dbfx.Agent(t, "Late copy", m.device, testutil.Cols{"owner_id": m.user, "definition_source_id": m.source})
+		if run, err := dispatch(); err == nil {
+			t.Fatalf("repair returned %+v without an error", run)
+		}
+		status, code := lastRun(t, ap)
+		kept := dbfx.Count(t, "SELECT count(*) FROM autopilot_run WHERE autopilot_id=$1 AND failure_reason='earlier'", uuidToString(ap.ID))
+		if len(m.runs(t)) != 0 || status != "failed" || code != "" || kept != 1 {
+			t.Fatalf("runs %+v, autopilot run %s (%q), %d kept; want the failed run unchanged", m.runs(t), status, code, kept)
+		}
+	})
 	// The leader of a squad led by a personal copy is judged as before.
 	t.Run("squad led by a personal copy", func(t *testing.T) {
 		m := newSharedAgentMatrix(t)

@@ -366,6 +366,21 @@ func TestSquadLedByPersonalCopy(t *testing.T) {
 			t.Fatalf("the waiting run is %s, want it kept", got.status)
 		}
 	})
+	// The shared agent on the roster is another role: a colleague's copy of it
+	// does not continue the named leader's thread.
+	t.Run("colleague replies after the issue left", func(t *testing.T) {
+		m := led(t)
+		m.assignToSquad(t)
+		root := m.comment(t, agentMention("My lead", m.leader)+" begin", "")
+		m.finishRun(t, m.startRun(t))
+		dbfx.Exec(t, "UPDATE issue SET assignee_type='member', assignee_id=$2 WHERE id=$1", m.issue, m.user)
+		before := m.runs(t)
+		req := withURLParam(newRequestAs(testUserID, http.MethodPost, "/api/issues/"+m.issue+"/comments", map[string]any{"content": "And also this", "parent_id": root.ID}), "id", m.issue)
+		reply := m.send(t, testHandler.CreateComment, req)
+		if runs := m.newRuns(t, before); len(runs) != 0 || len(reply.Triggers) != 0 {
+			t.Fatalf("runs = %+v, outcomes %+v; want nothing started", runs, reply.Triggers)
+		}
+	})
 	for _, entry := range []matrixEntry{plainComment, assignSquad, createForSquad} {
 		t.Run(entry.name+"/two copies", func(t *testing.T) {
 			m := led(t)
