@@ -170,23 +170,19 @@ describe("McpTab", () => {
     expect(screen.getByLabelText(label)).toHaveAttribute("placeholder", example);
   });
 
-  it("requires an online site for an installed adapter and preserves the write-only config during a route edit", async () => {
+  it("no longer offers the preinstalled adapter transport when adding a server", async () => {
     const user = userEvent.setup();
     render(<McpTab />, { wrapper: Wrapper });
     await user.click(screen.getByRole("button", { name: /Add server/ }));
-    await user.type(screen.getByRole("textbox", { name: "Server name" }), "docs");
-    await user.click(screen.getByRole("button", { name: "Installed adapter" }));
-    const select = screen.getByRole("combobox", { name: "Installed adapter" });
-    expect(Array.from((select as HTMLSelectElement).options, (o) => o.text)).toEqual(["ONES", "ONES Wiki", "Confluence", "SonarQube", "DevOps", "RBT", "Nexus"]);
-    await user.selectOptions(select, "confluence");
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Choose an online relay");
-    expect(mockCreate).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("combobox", { name: "Relay" }));
-    await user.click(await screen.findByRole("option", { name: /Workshop/ }));
-    await user.click(screen.getByRole("radio", { name: /Poisson/ }));
-    await user.click(screen.getByRole("button", { name: "Add" }));
-    expect(mockCreate).toHaveBeenCalledWith({ name: "docs", config: { type: "relay-adapter", adapter: "confluence" }, relay_id: "r1", personal_auth: true });
+    expect(screen.getByRole("button", { name: /^STDIO/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^Streamable HTTP/ })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Installed adapter" })).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "Installed adapter" })).toBeNull();
+  });
+
+  it("preserves the write-only config during a route edit", async () => {
+    const user = userEvent.setup();
+    render(<McpTab />, { wrapper: Wrapper });
     await user.click(screen.getByRole("button", { name: "Access settings linear" }));
     await user.click(screen.getByRole("combobox", { name: "Relay" }));
     await user.click(await screen.findByRole("option", { name: /Workshop/ }));

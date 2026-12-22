@@ -186,7 +186,7 @@
     "gitlab_help": "Indica la URL del grupo GitLab conectado. Puedes añadir los repositorios o también descargarlos en un equipo.",
     "gitlab_invalid": "Revisa la URL HTTPS y el puerto del grupo GitLab conectado.",
     "gitlab_empty": "No hay repositorios visibles.",
-    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Code repositories → Code hosting.",
     "gitlab_unavailable": "Revisa la URL, los permisos y la conexión.",
     "gitlab_search": "Buscar nombre o ruta",
     "gitlab_branch": "Rama común opcional",

@@ -168,10 +168,6 @@
       "purpose": "Change the password you sign in with.",
       "keywords": "change password, password"
     },
-    "settings_poisson_account": {
-      "purpose": "Bind your own accounts and tokens; agents use them only for work you start.",
-      "keywords": "connected accounts, identity, credentials, code host token, gitlab token, token, poisson, domain account"
-    },
     "settings_tokens": {
       "purpose": "Create API tokens for scripts and command-line tools.",
       "keywords": "api tokens, access token, token, cli"

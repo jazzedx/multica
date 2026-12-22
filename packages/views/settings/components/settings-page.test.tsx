@@ -460,7 +460,6 @@ describe("SettingsPage information architecture", () => {
       "Relays",
       "Server connections",
     ]);
-    expect(within(personal).getByRole("link", { name: "Connected accounts" })).toBeInTheDocument();
   });
 
   it("keeps retired pages out of navigation", () => {
@@ -691,9 +690,6 @@ describe("SettingsPage search", () => {
     ["服务账号", "self-hosted"],
     ["gitlab", "code"],
     ["代码", "code"],
-    ["Identity", "poisson-account"],
-    ["身份管理", "poisson-account"],
-    ["令牌", "poisson-account"],
     ["令牌", "tokens"],
   ])("finds the page by the word %s", (query, tab) => {
     // Opens every result in turn, so use the width that keeps the list open.

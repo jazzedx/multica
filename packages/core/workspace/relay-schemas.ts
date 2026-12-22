@@ -118,6 +118,13 @@ export const VcsConnectionListSchema = z.object({
   can_manage: z.boolean().catch(false),
   available: z.boolean().optional(),
 });
+export const VcsRepositoriesSchema = z.object({
+  repositories: z.array(z.object({
+    id: z.string().optional().catch(undefined),
+    path_with_namespace: z.string().min(1),
+    web_url: z.string().optional().catch(undefined),
+  })),
+});
 export const VcsWebhookSchema = VcsConnectionSchema.extend({
   webhook_secret: z.string().min(1),
 });

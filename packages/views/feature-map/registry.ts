@@ -29,7 +29,6 @@ import {
   Keyboard,
   KeyRound,
   Layers,
-  Link2,
   LayoutDashboard,
   ListChecks,
   ListPlus,
@@ -277,7 +276,6 @@ export type FeatureId =
   | "settings_shortcuts"
   | "settings_voice_input"
   | "settings_change_password"
-  | "settings_poisson_account"
   | "settings_tokens"
   | "settings_workspace"
   | "settings_members"
@@ -464,14 +462,6 @@ export const FEATURE_ENTRIES: readonly FeatureEntry[] = [
     Lock,
     label("auth", ($) => $.member.change),
     { guest: true, requires: "password-auth" },
-  ),
-  entry(
-    "settings_poisson_account",
-    "settings_personal",
-    settingsTab("poisson-account"),
-    Link2,
-    label("settings", ($) => $.identity.title),
-    { guest: true },
   ),
   entry("settings_tokens", "settings_personal", settingsTab("tokens"), KeyRound, label("settings", ($) => $.page.tabs.tokens), {
     guest: true,

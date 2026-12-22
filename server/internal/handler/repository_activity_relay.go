@@ -44,7 +44,7 @@ func (h *Handler) activityRelayAccess(r *http.Request, member db.Member, source 
 			return nil
 		}
 	case "fixed":
-		if h.isVCSConfigured() && conn.AccessTokenEncrypted != "" {
+		if h.isVCSConfigured() && (conn.BoardTokenEncrypted != "" || conn.AccessTokenEncrypted != "") {
 			return nil
 		}
 	}

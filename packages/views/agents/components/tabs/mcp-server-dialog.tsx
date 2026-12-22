@@ -38,18 +38,11 @@ import { useT } from "../../../i18n";
 import type { ManagedMcpServer } from "./mcp-config-model";
 import { isRecord, mcpTransport } from "./mcp-config-model";
 
-import { adapterLabels } from "../../../common/mcp-transport";
-type Adapter = keyof typeof adapterLabels;
-function isAdapter(value: unknown): value is Adapter {
-  return typeof value === "string" && Object.hasOwn(adapterLabels, value);
-}
-
 type EditorMode = "form" | "json";
-type FormTransport = "stdio" | "http" | "relay-adapter";
+type FormTransport = "stdio" | "http";
 type KeyValue = { key: string; value: string };
 type McpFormState = {
   transport: FormTransport;
-  adapter: Adapter;
   command: string;
   args: string[];
   env: KeyValue[];
@@ -60,7 +53,6 @@ type McpFormState = {
 
 const emptyForm = (): McpFormState => ({
   transport: "stdio",
-  adapter: "ones",
   command: "",
   args: [],
   env: [],
@@ -108,8 +100,7 @@ function formFromConfig(config: Record<string, unknown>): McpFormState {
   }
 
   return {
-    transport: config.type === "relay-adapter" && isAdapter(config.adapter) ? "relay-adapter" : transport,
-    adapter: isAdapter(config.adapter) ? config.adapter : "ones",
+    transport,
     command,
     args,
     env: pairsFromRecord(config.env ?? config.environment),
@@ -170,7 +161,6 @@ function formCanExpressConfig(config: Record<string, unknown>): boolean {
 }
 
 function configFromForm(form: McpFormState): Record<string, unknown> {
-  if (form.transport === "relay-adapter") return { type: "relay-adapter", adapter: form.adapter };
   const config = { ...form.extras };
   if (form.transport === "stdio") {
     config.command = form.command.trim();
@@ -186,16 +176,12 @@ function configFromForm(form: McpFormState): Record<string, unknown> {
   return config;
 }
 
-function parseServerJson(text: string, allowAdapters: boolean):
+function parseServerJson(text: string):
   | { ok: true; value: Record<string, unknown> }
   | { ok: false; error: string } {
   try {
     const value = JSON.parse(text);
     if (!isRecord(value)) return { ok: false, error: "not_object" };
-    if (allowAdapters && value.type === "relay-adapter") {
-      return isAdapter(value.adapter) && Object.keys(value).every((k) => k === "type" || k === "adapter")
-        ? { ok: true, value } : { ok: false, error: "missing_target" };
-    }
     if (!value.command && !value.url) return { ok: false, error: "missing_target" };
     return { ok: true, value };
   } catch (error) {
@@ -231,9 +217,7 @@ export function McpServerDialog({
   onOpenChange,
   onSave,
   additionalFields,
-  allowAdapters = false,
 }: {
-  allowAdapters?: boolean;
   additionalFields?: (config: Record<string, unknown>, saving: boolean) => ReactNode;
   open: boolean;
   server: ManagedMcpServer | null;
@@ -299,7 +283,7 @@ export function McpServerDialog({
   // represent, so switching to it cannot rewrite them either.
   const formAvailable = replacementMode || !server || formSupportsServer(server);
 
-  const jsonResult = useMemo(() => parseServerJson(jsonText, allowAdapters), [jsonText, allowAdapters]);
+  const jsonResult = useMemo(() => parseServerJson(jsonText), [jsonText]);
   // Existing entries can originate from a runtime or API with a broader name
   // grammar. Configuration edits must retain that identity verbatim; only
   // newly entered names go through the create/rename validation below.
@@ -493,7 +477,7 @@ export function McpServerDialog({
                           {t(($) => $.tab_body.mcp_config.dialog_type_label)}
                         </legend>
                         <div className="grid gap-3 sm:grid-cols-2">
-                          {((allowAdapters ? ["stdio", "http", "relay-adapter"] : ["stdio", "http"]) as FormTransport[]).map((transport) => {
+                          {(["stdio", "http"] as FormTransport[]).map((transport) => {
                             const selected = form.transport === transport;
                             const Icon = transport === "stdio" ? SquareTerminal : Globe2;
                             return (
@@ -520,12 +504,12 @@ export function McpServerDialog({
                                   <span className="block text-body font-medium text-foreground">
                                     {transport === "stdio"
                                       ? t(($) => $.tab_body.mcp_config.dialog_type_stdio)
-                                      : transport === "relay-adapter" ? ts(($) => $.relays.adapter) : t(($) => $.tab_body.mcp_config.dialog_type_http)}
+                                      : t(($) => $.tab_body.mcp_config.dialog_type_http)}
                                   </span>
                                   <span className="mt-0.5 block text-caption font-normal text-muted-foreground">
                                     {transport === "stdio"
                                       ? t(($) => $.tab_body.mcp_config.dialog_type_stdio_hint)
-                                      : transport === "relay-adapter" ? null : t(($) => $.tab_body.mcp_config.dialog_type_http_hint)}
+                                      : t(($) => $.tab_body.mcp_config.dialog_type_http_hint)}
                                   </span>
                                 </span>
                               </button>
@@ -534,13 +518,7 @@ export function McpServerDialog({
                         </div>
                       </fieldset>
 
-                      {form.transport === "relay-adapter" ? (
-                        <Field><FieldLabel htmlFor={`${fieldId}-adapter`}>{ts(($) => $.relays.adapter)}</FieldLabel>
-                          <select id={`${fieldId}-adapter`} className="h-9 rounded-md border bg-background px-3 text-body" value={form.adapter} onChange={(event) => { const adapter = event.target.value; if (isAdapter(adapter)) setForm((current) => ({ ...current, adapter })); }}>
-                            {Object.entries(adapterLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-                          </select>
-                        </Field>
-                      ) : form.transport === "stdio" ? (
+                      {form.transport === "stdio" ? (
                         <FieldGroup className="gap-7">
                           <Field>
                             <FieldLabel htmlFor="mcp-server-command">

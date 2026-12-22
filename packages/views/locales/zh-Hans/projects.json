@@ -182,7 +182,7 @@
     "gitlab_help": "输入已连接的 GitLab 群组地址。可只添加仓库，也可选择电脑同时拉取代码。",
     "gitlab_invalid": "请填写工作区已连接的 GitLab 群组 HTTPS 地址，注意端口号。",
     "gitlab_empty": "群组里没有可见的仓库。",
-    "gitlab_auth": "请在\"设置 → 账号绑定\"中为该 GitLab 绑定有读取权限的个人令牌。",
+    "gitlab_auth": "请在\"设置 → 代码仓库 → 代码托管\"中为该 GitLab 绑定有读取权限的个人令牌。",
     "gitlab_unavailable": "无法读取群组，请检查地址、访问权限和连接。",
     "gitlab_search": "按仓库名称或路径搜索",
     "gitlab_branch": "统一分支，留空沿用原分支",

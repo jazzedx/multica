@@ -76,6 +76,17 @@ vi.mock("./use-connect-github", () => ({
 }));
 vi.mock("./repositories-section", () => ({ RepositoriesSection: () => null }));
 vi.mock("./code-vcs", () => ({ VCSConnectionRows: () => <div>VCS rows</div> }));
+vi.mock("../../navigation", () => ({
+  useNavigation: () => ({
+    pathname: "/acme/settings",
+    searchParams: new URLSearchParams("tab=code"),
+    push: vi.fn(),
+    replace: vi.fn(),
+    back: vi.fn(),
+    hash: "",
+    getShareableUrl: (path: string) => path,
+  }),
+}));
 // The merge rule editor has its own test on the statuses it offers.
 vi.mock("./pr-merge-status-row", () => ({
   PRMergeStatusRow: ({ canManage }: { canManage: boolean }) => (

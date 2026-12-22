@@ -32,7 +32,6 @@ import type { WorkspaceMcpServer } from "@multica/core/types";
 import { AccessSettingsDialog, RelayAccessFields, AccessSummary, directAccess, useValidateRelay } from "./relay-access";
 import { McpServerDialog } from "../../agents/components/tabs/mcp-server-dialog";
 import type { ManagedMcpServer } from "../../agents/components/tabs/mcp-config-model";
-import { adapterLabels } from "../../common/mcp-transport";
 import { SettingsCopyButton } from "./settings-copy-button";
 import { McpServerRow } from "../../common/mcp-server-row";
 import { McpToolCountButton, McpToolsDialog } from "./mcp-tools-dialog";
@@ -63,7 +62,7 @@ import { settingsHref } from "./settings-navigation";
  *    the write-only entry.
  */
 function supportsRelay(config: Record<string, unknown>) {
-  return config.type === "relay-adapter" || (!config.command && typeof config.url === "string" && /^https:\/\//i.test(config.url));
+  return !config.command && typeof config.url === "string" && /^https:\/\//i.test(config.url);
 }
 
 export function McpTab() {
@@ -148,7 +147,6 @@ export function McpTab() {
       if (editingServer) {
         await updateServer.mutateAsync({ serverId: editingServer.id, config });
       } else {
-        if (config.type === "relay-adapter" && !access.relayId) throw new Error(t(($) => $.relays.choose));
         const relayId = supportsRelay(config) ? access.relayId : null;
         await validateRelay(relayId);
         await createServer.mutateAsync({
@@ -313,7 +311,7 @@ export function McpTab() {
                         {t(($) => $.resources.test_connection)}
                       </Button>
                     )}
-                    {canManage && (server.relay_id || ["http", "sse", "relay-adapter"].includes(server.transport)) && (
+                    {canManage && (server.relay_id || ["http", "sse"].includes(server.transport)) && (
                       <Button type="button" size="sm" variant="ghost" disabled={renamePending} aria-label={`${t(($) => $.relays.edit)} ${server.name}`} onClick={() => setRoutingServer(server)}>
                         {t(($) => $.relays.edit)}
                       </Button>
@@ -326,7 +324,6 @@ export function McpTab() {
                       serverName={server.name}
                       onOpen={() => setToolsServer(server)}
                     />
-                    {server.adapter && <span className="text-caption">{adapterLabels[server.adapter]}</span>}
                     <AccessSummary wsId={wsId} service="mcp" canManage={canManage} relayId={server.relay_id} personal={server.personal_auth === true} />
                     {server.enabled === false ? (
                       <Badge variant="secondary">
@@ -380,12 +377,11 @@ export function McpTab() {
 
       <McpToolsDialog wsId={wsId} server={toolsServer} onClose={() => setToolsServer(null)} />
 
-      {routingServer && canManage && <AccessSettingsDialog wsId={wsId} service="mcp" name={routingServer.name} requireRelay={routingServer.transport === "relay-adapter"}
+      {routingServer && canManage && <AccessSettingsDialog wsId={wsId} service="mcp" name={routingServer.name}
         initial={{ relayId: routingServer.relay_id ?? null, personal: routingServer.personal_auth === true }} onClose={() => setRoutingServer(null)}
         onSave={async (draft) => { await updateServer.mutateAsync({ serverId: routingServer.id, relay_id: draft.relayId, personal_auth: draft.personal }); }} />}
       <McpServerDialog
-        allowAdapters={!editingServer || editingServer.transport === "relay-adapter"}
-        additionalFields={!editingServer ? (config, saving) => supportsRelay(config) && <div className="mt-4"><RelayAccessFields wsId={wsId} service="mcp" requireRelay={config.type === "relay-adapter"} draft={access} onChange={setAccess} disabled={saving} /></div> : undefined}
+        additionalFields={!editingServer ? (config, saving) => supportsRelay(config) && <div className="mt-4"><RelayAccessFields wsId={wsId} service="mcp" draft={access} onChange={setAccess} disabled={saving} /></div> : undefined}
         open={editorOpen && canManage}
         server={dialogServer}
         existingNames={existingNames}

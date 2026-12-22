@@ -17,7 +17,7 @@ import (
 	"strings"
 )
 
-func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *string, prior string) (string, bool) {
+func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *string, prior string, team bool) (string, bool) {
 	switch mode {
 	case "personal":
 		if supplied != nil && *supplied != "" {
@@ -36,6 +36,11 @@ func (h *Handler) relayGitSecret(w http.ResponseWriter, mode string, supplied *s
 		}
 		if prior != "" {
 			return prior, true
+		}
+		if team {
+			// The workspace team account backs the fixed-token mode, so no
+			// separate fixed access token is needed.
+			return "", true
 		}
 		writeError(w, 400, "access_token required for fixed mode")
 	default:
@@ -92,7 +97,7 @@ func (h *Handler) createRelayVCS(w http.ResponseWriter, r *http.Request, workspa
 	if mode == "" {
 		mode = "fixed"
 	}
-	encrypted, ok := h.relayGitSecret(w, mode, &req.AccessToken, "")
+	encrypted, ok := h.relayGitSecret(w, mode, &req.AccessToken, "", false)
 	if !ok {
 		return
 	}
@@ -196,7 +201,7 @@ func (h *Handler) UpdateVCSRelay(w http.ResponseWriter, r *http.Request) {
 	if !checkRelayBinding(w, ctx, q, ws, relayID) {
 		return
 	}
-	secret, ok := h.relayGitSecret(w, mode, req.AccessToken, conn.AccessTokenEncrypted)
+	secret, ok := h.relayGitSecret(w, mode, req.AccessToken, conn.AccessTokenEncrypted, conn.BoardTokenEncrypted != "")
 	if !ok {
 		return
 	}

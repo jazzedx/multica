@@ -168,10 +168,6 @@
       "purpose": "修改登录密码。",
       "keywords": "修改密码, 密码"
     },
-    "settings_poisson_account": {
-      "purpose": "绑定你自己的账号和令牌，智能体只在你发起的工作里使用它们。",
-      "keywords": "账号绑定, 身份管理, 凭据, 令牌, GitLab 令牌, 泊松域账号, 域账号"
-    },
     "settings_tokens": {
       "purpose": "为脚本和命令行工具创建 API Token。",
       "keywords": "API Token, 令牌, 命令行"

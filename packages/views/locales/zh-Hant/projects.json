@@ -182,7 +182,7 @@
     "gitlab_help": "輸入已連線的 GitLab 群組網址。可只新增儲存庫，也可選擇電腦同時下載。",
     "gitlab_invalid": "請輸入已連線的 GitLab 群組 HTTPS 網址，並確認連接埠。",
     "gitlab_empty": "群組沒有可見的儲存庫。",
-    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Code repositories → Code hosting.",
     "gitlab_unavailable": "請檢查群組網址、權限及連線。",
     "gitlab_search": "搜尋名稱或路徑",
     "gitlab_branch": "共用分支，留空沿用原分支",

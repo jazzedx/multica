@@ -11,7 +11,6 @@ import {
   FolderGit2,
   Keyboard,
   KeyRound,
-  Link2,
   ListPlus,
   Lock,
   MessagesSquare,
@@ -50,7 +49,6 @@ import { ChangePasswordTab } from "./change-password-tab";
 import { AccountTab } from "./account-tab";
 import { PreferencesTab } from "./preferences-tab";
 import { AppearanceTab } from "./appearance-tab";
-import { IdentityTab } from "./identity-tab";
 import { TokensTab } from "./tokens-tab";
 import { WorkspaceTab } from "./workspace-tab";
 import { MembersTab } from "./members-tab";
@@ -205,7 +203,6 @@ export function SettingsPage({ extraDeviceTabs = [] }: SettingsPageProps = {}) {
               ? [entry("voice-input", t(($) => $.page.tabs.voice_input), Mic, <VoiceInputTab />)]
               : []),
             ...(passwordAuth ? [entry("change-password", authText(($) => $.member.change), Lock, <ChangePasswordTab />)] : []),
-            entry("poisson-account", t(($) => $.identity.title), Link2, <IdentityTab />),
             entry("tokens", t(($) => $.page.tabs.tokens), KeyRound, <TokensTab />),
           ],
         },

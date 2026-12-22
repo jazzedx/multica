@@ -85,6 +85,10 @@ export function resolveSettingsLocation(
       return { tab: "workspace", section: null, integration: null };
     case "github":
       return { tab: "code", section, integration: null };
+    case "poisson-account":
+      // The account-binding page is gone: credential tokens now live on each
+      // code host detail page and Poisson domain accounts are no longer set up.
+      return { tab: "code", section: null, integration: null };
     case "repositories":
       return { tab: "code", section: section ?? "repositories", integration: null };
     case "channels":
@@ -129,7 +133,7 @@ export function settingsHref(
   pathname: string,
   searchParams: URLSearchParams,
   tab: string,
-  detail: { section?: string; integration?: string; relay?: string } = {},
+  detail: { section?: string; integration?: string; relay?: string; connection?: string } = {},
 ) {
   const params = new URLSearchParams(searchParams);
   params.set("tab", tab);
@@ -139,7 +143,9 @@ export function settingsHref(
   params.delete("view");
   params.delete("comment");
   params.delete("relay");
+  params.delete("connection");
   if (detail.relay) params.set("relay", detail.relay);
+  if (detail.connection) params.set("connection", detail.connection);
   if (detail.section) params.set("section", detail.section);
   if (detail.integration) params.set("integration", detail.integration);
   return `${pathname.replace(/\/settings\/servers\/?$/, "/settings")}?${params.toString()}`;

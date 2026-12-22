@@ -3,7 +3,6 @@ package handler
 import (
 	"errors"
 	"net/http"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/multica-ai/multica/server/internal/integrations/vcs"
@@ -37,7 +36,22 @@ func (h *Handler) TestVCSConnection(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var token string
-	if conn.AuthMode == "personal" {
+	// `account=team` tests the workspace team account whatever the connection's
+	// access identity mode is: the account row on the detail page has its own
+	// test action. Without it the connection's acting credential is tested.
+	account := r.URL.Query().Get("account")
+	if account == "team" {
+		if !h.isVCSConfigured() {
+			writeError(w, http.StatusServiceUnavailable, "vcs credential key unavailable")
+			return
+		}
+		_, teamToken, ok := h.vcsTeamCredential(conn)
+		if !ok {
+			writeError(w, http.StatusBadRequest, "no team account token is configured for this code host")
+			return
+		}
+		token = teamToken
+	} else if account == "personal" || account == "" && conn.AuthMode == "personal" {
 		// Personal connections act as the member whose token is bound, so the
 		// test runs under that member's verified browser session.
 		userID, ok := h.codeHostIdentityUser(w, r)
@@ -58,11 +72,12 @@ func (h *Handler) TestVCSConnection(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusServiceUnavailable, "vcs credential key unavailable")
 			return
 		}
-		token, err = h.openVCSSecret(conn.AccessTokenEncrypted)
-		if err != nil || strings.TrimSpace(token) == "" {
+		_, teamToken, ok := h.vcsTeamCredential(conn)
+		if !ok {
 			writeError(w, http.StatusBadRequest, "no credential is stored for this code host")
 			return
 		}
+		token = teamToken
 	}
 
 	login, err := h.codeHostTokenLogin(r.Context(), conn, token)

@@ -116,6 +116,30 @@ func (h *Handler) openVCSSecret(enc string) (string, error) {
 	return string(plaintext), nil
 }
 
+// vcsTeamCredential returns the login and token of the workspace team
+// account stored on conn. The team account is the admin-configured credential
+// shared by every member: it backs the board service reads and the fixed-token
+// access identity mode. Newer connections store it as the board service token;
+// a connection whose token only lives in the fixed access-token column keeps
+// working through the fallback.
+func (h *Handler) vcsTeamCredential(conn db.VcsConnection) (login, token string, ok bool) {
+	if conn.BoardTokenEncrypted != "" {
+		if token, err := h.openVCSSecret(conn.BoardTokenEncrypted); err == nil && strings.TrimSpace(token) != "" {
+			login = strings.TrimSpace(conn.BoardAccountLogin)
+			if login == "" {
+				login = conn.AccountLogin
+			}
+			return login, strings.TrimSpace(token), true
+		}
+	}
+	if conn.AccessTokenEncrypted != "" {
+		if token, err := h.openVCSSecret(conn.AccessTokenEncrypted); err == nil && strings.TrimSpace(token) != "" {
+			return conn.AccountLogin, strings.TrimSpace(token), true
+		}
+	}
+	return "", "", false
+}
+
 // ── Handlers ────────────────────────────────────────────────────────────────
 
 // ListVCSConnections (GET /workspaces/{id}/vcs/connections) is member-visible;

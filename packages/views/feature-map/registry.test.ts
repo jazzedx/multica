@@ -156,7 +156,6 @@ describe("feature registry", () => {
       boards_ops: ["运维看板"],
       boards_servers: ["服务器"],
       chat_history: ["全部聊天记录", "All chat history"],
-      settings_poisson_account: ["身份管理", "Identity"],
       settings_code: ["代码", "Code"],
       settings_servers: ["服务器", "Servers"],
     };
@@ -294,13 +293,12 @@ describe("feature registry", () => {
   });
 
   it("names the renamed Settings tabs as agreed", () => {
-    const names = (["settings_code", "settings_servers", "settings_poisson_account", "settings_self_hosted"] as const).map(
+    const names = (["settings_code", "settings_servers", "settings_self_hosted"] as const).map(
       (id) => [id, resolve("en", featureEntry(id).label), resolve("zh-Hans", featureEntry(id).label)],
     );
     expect(names).toEqual([
       ["settings_code", "Code repositories", "代码仓库"],
       ["settings_servers", "Server connections", "服务器连接"],
-      ["settings_poisson_account", "Connected accounts", "账号绑定"],
       ["settings_self_hosted", "Self-hosted cloud", "自托管云端"],
     ]);
   });

@@ -72,6 +72,13 @@ export interface CodeHostIdentity {
   updated_at?: string;
 }
 
+/** One repository a code host account can reach (team or personal). */
+export interface VCSRepository {
+  id?: string;
+  path_with_namespace: string;
+  web_url?: string;
+}
+
 export interface ConnectVCSResponse extends VCSConnection {
   /** One-time plaintext webhook secret to paste into the provider (HMAC secret
    * for Forgejo/Gitea, X-Gitlab-Token value for GitLab). Not retrievable

@@ -1,11 +1,11 @@
 import {
   type GitLabGroupPage, GitLabGroupPageSchema, type GitLabProjects, GitLabProjectsSchema,
-  WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema,
+  WorkspaceRelaysSchema, RelayRegistrationSchema, VcsConnectionSchema, VcsConnectionListSchema, VcsRepositoriesSchema,
   VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration, RelayRoutingSchema,
   RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
 } from "../workspace/relay-schemas";
 import type { McpRouting } from "../types/workspace";
-import type { CodeHostIdentity, VCSConnection, VcsRoutingUpdate } from "../types/vcs";
+import type { CodeHostIdentity, VCSConnection, VCSRepository, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
 import type { AccountDeletionPreflight } from "../types/account-deletion";
 import { ListWeixinInstallationsSchema, WeixinLoginSchema, EMPTY_WEIXIN_INSTALLATIONS, INVALID_WEIXIN_LOGIN } from "../weixin/schema";
@@ -405,7 +405,6 @@ import {
 } from "../experience-feedback/types";
 import { z } from "zod";
 
-const poissonStatusSchema = z.object({ configured: z.boolean() });
 const codeHostIdentitiesSchema = z.object({
   identities: z.array(z.object({
     connection_id: z.string().optional(),
@@ -1804,12 +1803,6 @@ export class ApiClient {
     await this.passwordRequest("/api/me/password", { current_password: currentPassword, new_password: newPassword });
   }
 
-  // This request carries a password. Keep its body out of the dev recorder,
-  // avoid redirect replay, and use only the browser session and CSRF cookies.
-  private async poissonRequest(method: "GET" | "PUT" | "DELETE", account?: { username: string; password: string }) {
-    return this.personalSecretRequest(method, "/api/me/poisson-account", account);
-  }
-
   private async personalSecretRequest(method: "GET" | "PUT" | "POST" | "DELETE", path: string, body?: object) {
     const browserRequired = () => new ApiError("Secure browser session required", 0, "", { code: "secure_browser_required" });
     if (typeof window === "undefined" || window.location.protocol !== "https:") throw browserRequired();
@@ -1868,21 +1861,6 @@ export class ApiClient {
     return identityLogin(await (await this.personalSecretRequest("POST", endpoint)).json());
   }
 
-  async testPoissonAccount(): Promise<string> {
-    const raw: unknown = await (await this.personalSecretRequest("POST", "/api/me/poisson-account/test")).json();
-    return typeof raw === "object" && raw !== null && "url" in raw && typeof raw.url === "string" ? raw.url : "";
-  }
-
-  async poissonAccountConfigured(): Promise<boolean> {
-    const response = await this.poissonRequest("GET");
-    const raw: unknown = await response.json();
-    // The schema logger includes its input. Project the status flag before validation.
-    const status = { configured: typeof raw === "object" && raw !== null && "configured" in raw && typeof raw.configured === "boolean" ? raw.configured : undefined };
-    const parsed = parseWithFallback<{ configured: boolean } | null>(status, poissonStatusSchema, null, { endpoint: "GET /api/me/poisson-account" });
-    if (!parsed) throw new Error("Personal account status unavailable");
-    return parsed.configured;
-  }
-
   async personalOnesAuthorization(
     wsId: string,
     serverId: string,
@@ -1900,14 +1878,6 @@ export class ApiClient {
     const flag = method === "GET" ? status?.configured : status?.detail_verified;
     if (flag === undefined) throw new Error("Personal ONES authorization unavailable");
     return flag;
-  }
-
-  async savePoissonAccount(username: string, password: string): Promise<void> {
-    await this.poissonRequest("PUT", { username, password });
-  }
-
-  async removePoissonAccount(): Promise<void> {
-    await this.poissonRequest("DELETE");
   }
 
   async getMe(): Promise<User> {
@@ -7711,6 +7681,26 @@ export class ApiClient {
     return { projects: response.body, next: response.headers?.["X-Next-Page"] };
   }
 
+  // Repositories one account of a code host can reach: `team` reads with the
+  // workspace team account, `personal` with the caller's own bound token.
+  async listVCSRepositories(
+    wsId: string,
+    connectionId: string,
+    account: "team" | "personal",
+    query = "",
+  ): Promise<VCSRepository[]> {
+    const endpoint = `/api/workspaces/${encodeURIComponent(wsId)}/vcs/connections/${encodeURIComponent(connectionId)}/repositories`;
+    const params = new URLSearchParams({ account });
+    if (query) params.set("query", query);
+    const path = `${endpoint}?${params.toString()}`;
+    const raw: unknown = account === "personal"
+      ? await (await this.personalSecretRequest("GET", path)).json()
+      : await this.fetch<unknown>(path);
+    const parsed = parseWithFallback<{ repositories: VCSRepository[] } | null>(raw, VcsRepositoriesSchema, null, { endpoint, sensitive: true });
+    if (!parsed) throw new Error("Invalid repository list");
+    return parsed.repositories;
+  }
+
   async listGitLabProjects(wsId: string, connectionId: string, query = "") {
     const endpoint = `/api/workspaces/${wsId}/vcs/connections/${encodeURIComponent(connectionId)}/projects`;
     const params = query ? `?${new URLSearchParams({ query })}` : "";
@@ -7769,8 +7759,8 @@ export class ApiClient {
   // Re-checks a stored code host connection with the credential it acts with
   // (its saved token, or the calling member's bound token in personal mode)
   // and returns the account that credential authenticates as.
-  async testVCSConnection(workspaceId: string, connectionId: string): Promise<string> {
-    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/test`;
+  async testVCSConnection(workspaceId: string, connectionId: string, account?: "team"): Promise<string> {
+    const endpoint = `/api/workspaces/${workspaceId}/vcs/connections/${encodeURIComponent(connectionId)}/test${account ? `?account=${account}` : ""}`;
     const raw = await this.fetch<unknown>(endpoint, { method: "POST" });
     return typeof raw === "object" && raw !== null && "login" in raw && typeof raw.login === "string"
       ? raw.login

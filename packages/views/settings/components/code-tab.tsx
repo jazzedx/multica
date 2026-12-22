@@ -24,9 +24,11 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { useConfigStore } from "@multica/core/config";
+import { vcsConnectionsOptions } from "@multica/core/vcs";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
 import { useCurrentWorkspace } from "@multica/core/paths";
+import { useNavigation } from "../../navigation";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { deriveGitHubSettings, githubInstallationsOptions, type AgentGitIdentityMode } from "@multica/core/github";
 import { cn } from "@multica/ui/lib/utils";
@@ -42,6 +44,7 @@ import {
 } from "./settings-layout";
 import { GitHubMark } from "./github-mark";
 import { VCSConnectionRows } from "./code-vcs";
+import { VCSConnectionDetail } from "./code-vcs-detail";
 import { HostMark, HostStatus } from "./code-host";
 import { RepositoriesSection } from "./repositories-section";
 import { useConnectGitHub } from "./use-connect-github";
@@ -66,6 +69,15 @@ export function CodeTab() {
   const { role, member } = useCurrentMember(wsId);
   const isManager = role === "owner" || role === "admin";
   const vcsAvailable = useConfigStore((s) => s.vcsIntegrationAvailable);
+  const navigation = useNavigation();
+  const selectedConnectionId = navigation.searchParams.get("connection");
+  const { data: vcsData } = useQuery({
+    ...vcsConnectionsOptions(wsId),
+    enabled: !!wsId && vcsAvailable && !!selectedConnectionId,
+  });
+  const selectedConnection = selectedConnectionId
+    ? vcsData?.connections.find((connection) => connection.id === selectedConnectionId)
+    : undefined;
 
   // Every member can see the installation list (MUL-2413); connect and
   // disconnect follow the backend's `can_manage` so the UI never offers what
@@ -143,6 +155,16 @@ export function CodeTab() {
   }
 
   if (!workspace) return null;
+
+  if (selectedConnection) {
+    return (
+      <VCSConnectionDetail
+        connection={selectedConnection}
+        canManage={vcsData?.can_manage === true}
+        configured={vcsData?.configured === true}
+      />
+    );
+  }
 
   const githubStatus = !connected
     ? { tone: "muted" as const, label: t(($) => $.integrations.status_not_connected) }

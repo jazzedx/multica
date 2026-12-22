@@ -55,13 +55,13 @@ func (h *Handler) DaemonRepoGitCredential(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusNotFound, "no code host for repository")
 		return
 	}
-	token, err := h.openVCSSecret(conn.AccessTokenEncrypted)
-	if err != nil || strings.TrimSpace(token) == "" {
+	login, token, ok := h.vcsTeamCredential(conn)
+	if !ok {
 		writeError(w, http.StatusServiceUnavailable, "code host credential unavailable")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]string{
-		"authorization": gitAuthorizationValue(conn.Provider, conn.AccountLogin, strings.TrimSpace(token)),
+		"authorization": gitAuthorizationValue(conn.Provider, login, strings.TrimSpace(token)),
 	})
 }
 

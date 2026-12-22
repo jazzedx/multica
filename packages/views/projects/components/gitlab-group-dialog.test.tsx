@@ -68,9 +68,9 @@ describe("GitLabGroupDialog failure message", () => {
     open();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(strings.gitlab_auth);
-    expect(screen.getByRole("link", { name: settings.identity.title })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: settings.page.tabs.code })).toHaveAttribute(
       "href",
-      "/acme/settings?tab=poisson-account",
+      "/acme/settings?tab=code",
     );
   });
 
@@ -79,16 +79,16 @@ describe("GitLabGroupDialog failure message", () => {
     open();
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent(strings.gitlab_unavailable);
-    expect(screen.queryByRole("link", { name: settings.identity.title })).toBeNull();
+    expect(screen.queryByRole("link", { name: settings.page.tabs.code })).toBeNull();
   });
 
   it("drops the link when a later attempt fails for another reason", async () => {
     state.gitLabGroupPage.mockRejectedValueOnce(new ApiError("refused", 401, "refused"));
     open();
-    expect(await screen.findByRole("link", { name: settings.identity.title })).toBeVisible();
+    expect(await screen.findByRole("link", { name: settings.page.tabs.code })).toBeVisible();
     state.gitLabGroupPage.mockRejectedValueOnce(new Error("offline"));
     fireEvent.click(screen.getByRole("button", { name: strings.gitlab_group }));
     expect(await screen.findByText(strings.gitlab_unavailable)).toBeVisible();
-    expect(screen.queryByRole("link", { name: settings.identity.title })).toBeNull();
+    expect(screen.queryByRole("link", { name: settings.page.tabs.code })).toBeNull();
   });
 });

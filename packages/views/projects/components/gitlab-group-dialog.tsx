@@ -187,8 +187,8 @@ export function GitLabGroupDialog({ wsId, initial = "", existing, onImport, onCl
           <p role="alert" className="text-body text-destructive">
             {error}
             {failure.needsToken && (
-              <AppLink href={paths.settings() + "?tab=poisson-account"} className="ml-2 underline" onClick={onClose}>
-                {settings(($) => $.identity.title)}
+              <AppLink href={paths.settings() + "?tab=code"} className="ml-2 underline" onClick={onClose}>
+                {settings(($) => $.page.tabs.code)}
               </AppLink>
             )}
           </p>

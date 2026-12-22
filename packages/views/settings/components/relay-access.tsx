@@ -153,12 +153,14 @@ export function RelayRouteField({
   disabled,
   requireRelay,
   onChange,
+  label,
 }: {
   wsId: string;
   relayId: string | null;
   disabled?: boolean;
   requireRelay?: boolean;
   onChange: (relayId: string | null) => void;
+  label?: string;
 }) {
   const { t } = useT("settings");
   const query = useQuery(workspaceRelaysOptions(wsId));
@@ -187,7 +189,7 @@ export function RelayRouteField({
   }
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={id}>{t(($) => $.relays.route)}</Label>
+      <Label htmlFor={id}>{label ?? t(($) => $.relays.route)}</Label>
       <Select
         items={options}
         value={relayId ?? "direct"}
@@ -239,17 +241,20 @@ export function RelayAccessFields({
   onChange,
   disabled,
   requireRelay,
+  labels,
 }: AccessProps & {
   draft: AccessDraft;
   onChange: (draft: AccessDraft) => void;
   disabled?: boolean;
   requireRelay?: boolean;
+  /** Overrides the shared access labels, e.g. 连接模式 / 访问身份模式 on code hosts. */
+  labels?: { route?: string; identity?: string; personal?: string; fixed?: string };
 }) {
   const { t } = useT("settings");
   const id = useId();
   const vcs = service === "vcs";
   const fixedLabel = vcs
-    ? t(($) => $.relays.fixed)
+    ? (labels?.fixed ?? t(($) => $.relays.fixed))
     : t(($) => $.relays.service_identity);
   return (
     <fieldset disabled={disabled} className="space-y-3">
@@ -258,6 +263,7 @@ export function RelayAccessFields({
         relayId={draft.relayId}
         disabled={disabled}
         requireRelay={requireRelay}
+        label={labels?.route}
         onChange={(relayId) =>
           onChange(
             relayId || vcs ? { ...draft, relayId } : directAccess,
@@ -272,14 +278,14 @@ export function RelayAccessFields({
       {(vcs || draft.relayId || draft.personal || requireRelay) && (
         <fieldset className="space-y-1.5">
           <legend className="text-body font-medium">
-            {t(($) => $.relays.identity)}
+            {labels?.identity ?? t(($) => $.relays.identity)}
           </legend>
           {[
             { personal: false, label: fixedLabel },
             {
               personal: true,
               label: vcs
-                ? t(($) => $.relays.personal_token)
+                ? (labels?.personal ?? t(($) => $.relays.personal_token))
                 : t(($) => $.relays.personal),
             },
           ].map((o) => (

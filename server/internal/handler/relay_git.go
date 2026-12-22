@@ -225,8 +225,12 @@ func (h *Handler) relayGitAuth(ctx context.Context, conn db.VcsConnection, user 
 		}
 		auth.Username, auth.Secret, err = h.PoissonAccounts.Get(ctx, user)
 	case "fixed":
-		auth.Username = gitUsername(conn, conn.AccountLogin)
-		auth.Secret, err = h.openVCSSecret(conn.AccessTokenEncrypted)
+		login, token, ok := h.vcsTeamCredential(conn)
+		if !ok {
+			return relay.Auth{}, errors.New("credential unavailable")
+		}
+		auth.Username = gitUsername(conn, login)
+		auth.Secret = token
 	default:
 		return relay.Auth{}, errors.New("invalid authentication mode")
 	}

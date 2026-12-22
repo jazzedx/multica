@@ -92,9 +92,9 @@ func (h *Handler) ListCodeHostIdentities(w http.ResponseWriter, r *http.Request)
 	out := []CodeHostIdentityResponse{}
 	listed := map[string]bool{}
 	for _, conn := range conns {
-		if conn.AuthMode != "personal" {
-			continue
-		}
+		// Every connection carries the member's own token binding: in
+		// member-mode access settings it is the acting credential, and the
+		// detail page shows it beside the team account either way.
 		instance := vcs.NormalizeInstanceURL(conn.InstanceUrl)
 		item := CodeHostIdentityResponse{ConnectionID: conn.ID.String(), Provider: conn.Provider, InstanceURL: instance}
 		if conn.RelayID.Valid {

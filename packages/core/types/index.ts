@@ -336,6 +336,7 @@ export type {
   ConnectVCSRequest,
   ConnectVCSResponse,
   CodeHostIdentity,
+  VCSRepository,
 } from "./vcs";
 export type {
   LarkInstallation,

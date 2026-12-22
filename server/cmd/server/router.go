@@ -2286,6 +2286,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					// disconnect are admin-gated in the group below.
 					r.Get("/vcs/connections", h.ListVCSConnections)
 					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/projects", h.MemberRelayGit)
+					r.With(handler.RequireHumanActor).Get("/vcs/connections/{connectionId}/repositories", h.ListVCSConnectionRepositories)
 					r.With(handler.RequireHumanActor).Get("/vcs/identities", h.ListCodeHostIdentities)
 					r.With(handler.RequireHumanActor).Put("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)
 					r.With(handler.RequireHumanActor).Delete("/vcs/connections/{connectionId}/identity", h.CodeHostIdentity)

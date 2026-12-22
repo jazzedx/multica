@@ -182,7 +182,7 @@
     "gitlab_help": "接続済みの GitLab グループ URL を入力します。追加のみ、またはコンピューターへの取得を選べます。",
     "gitlab_invalid": "接続済み GitLab の HTTPS グループ URL とポートを確認してください。",
     "gitlab_empty": "表示可能なリポジトリがありません。",
-    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Connected accounts.",
+    "gitlab_auth": "Bind a personal GitLab token with read access in Settings → Code repositories → Code hosting.",
     "gitlab_unavailable": "アドレス、アクセス権、接続を確認してください。",
     "gitlab_search": "名前またはパスで検索",
     "gitlab_branch": "共通ブランチ（空欄で既定値）",

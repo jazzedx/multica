@@ -166,9 +166,9 @@ func (h *Handler) HandleVCSWebhook(w http.ResponseWriter, r *http.Request) {
 					break
 				}
 				if checker, ok := provider.(vcs.RepositoryAccessChecker); ok {
-					token, err := h.openVCSSecret(conn.AccessTokenEncrypted)
-					if err != nil || token == "" {
-						slog.Warn("vcs: open access token for system hook failed", "err", err)
+					_, token, has := h.vcsTeamCredential(conn)
+					if !has {
+						slog.Warn("vcs: open access token for system hook failed", "err", "no team credential")
 						writeError(w, http.StatusInternalServerError, "access token error")
 						return
 					}
@@ -216,8 +216,8 @@ func (h *Handler) fillVCSPullRequestStats(ctx context.Context, conn db.VcsConnec
 	if ev.RepoOwner == "" || ev.RepoName == "" || ev.Number == 0 {
 		return ev
 	}
-	token, err := h.openVCSSecret(conn.AccessTokenEncrypted)
-	if err != nil || token == "" {
+	_, token, has := h.vcsTeamCredential(conn)
+	if !has {
 		return ev
 	}
 	stats, err := fetcher.PullRequestStats(ctx, conn.InstanceUrl, ev.RepoOwner, ev.RepoName, ev.Number, token)
