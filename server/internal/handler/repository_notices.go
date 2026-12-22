@@ -38,6 +38,15 @@ func (h *Handler) RunRepositoryWatches(ctx context.Context) {
 	}
 }
 
+// watchLookback bounds one catch-up after a long outage. Without it a source
+// that could not be read for days would return as a burst of old notices.
+const watchLookback = 24 * time.Hour
+
+type watchJob struct {
+	repo  string
+	since time.Time
+}
+
 func (h *Handler) pollWatches(ctx context.Context) error {
 	rows, err := h.DB.Query(ctx, `SELECT w.workspace_id,w.repository_id,min(greatest(w.updated_at,w.checked_at-interval '12 minutes'))
  FROM repository_watch w JOIN member m ON m.id=w.member_id AND m.workspace_id=w.workspace_id
@@ -46,16 +55,49 @@ func (h *Handler) pollWatches(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	type job struct {
-		ws    pgtype.UUID
-		repo  string
-		since time.Time
-	}
-	jobs, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (job, error) {
-		var j job
-		err := r.Scan(&j.ws, &j.repo, &j.since)
-		return j, err
+	jobs := map[pgtype.UUID][]watchJob{}
+	var order []pgtype.UUID
+	var ws pgtype.UUID
+	var j watchJob
+	_, err = pgx.ForEachRow(rows, []any{&ws, &j.repo, &j.since}, func() error {
+		if _, ok := jobs[ws]; !ok {
+			order = append(order, ws)
+		}
+		jobs[ws] = append(jobs[ws], j)
+		return nil
 	})
+	if err != nil {
+		return err
+	}
+	var last error
+	for _, ws := range order {
+		if err := h.pollWorkspaceWatches(ctx, ws, jobs[ws]); err != nil {
+			last = err
+		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+	return last
+}
+
+// Task output is read once per workspace. Every repository then uses the time
+// of that read as its checkpoint, so output that arrives while earlier
+// repositories are still being polled stays inside the next window.
+func (h *Handler) pollWorkspaceWatches(ctx context.Context, ws pgtype.UUID, jobs []watchJob) error {
+	now := time.Now().UTC()
+	oldest := now
+	for i := range jobs {
+		if limit := now.Add(-watchLookback); jobs[i].since.Before(limit) {
+			jobs[i].since = limit
+		}
+		if jobs[i].since.Before(oldest) {
+			oldest = jobs[i].since
+		}
+	}
+	call, cancel := context.WithTimeout(ctx, 30*time.Second)
+	pushes, err := h.reportedPushes(call, ws, oldest, now)
+	cancel()
 	if err != nil {
 		return err
 	}
@@ -65,8 +107,7 @@ func (h *Handler) pollWatches(ctx context.Context) error {
 			return err
 		}
 		call, cancel := context.WithTimeout(ctx, 30*time.Second)
-		now := time.Now().UTC()
-		if err = h.pollRepository(call, j.ws, j.repo, j.since, now); err != nil {
+		if err := h.pollRepository(call, ws, j.repo, pushes, j.since, now); err != nil {
 			last = err
 		}
 		cancel()
@@ -74,7 +115,7 @@ func (h *Handler) pollWatches(ctx context.Context) error {
 	return last
 }
 
-func (h *Handler) pollRepository(ctx context.Context, ws pgtype.UUID, id string, since, now time.Time) error {
+func (h *Handler) pollRepository(ctx context.Context, ws pgtype.UUID, id string, pushes []watchPush, since, now time.Time) error {
 	sources, err := h.workspaceActivitySources(ctx, ws)
 	if err != nil {
 		return err
@@ -84,7 +125,7 @@ func (h *Handler) pollRepository(ctx context.Context, ws pgtype.UUID, id string,
 			continue
 		}
 		if s.Provider == "ssh" {
-			s.sshReport = repoactivity.LoadSSHReport(h.SSHActivityDir, id, now)
+			s.sshReport = repoactivity.LoadSSHReport(h.SSHActivityDir, id, time.Now().UTC())
 		} else if s.boardTokenCiphertext != "" && !h.openBoardToken(&s) {
 			return repoactivity.ErrDenied
 		}
@@ -92,12 +133,16 @@ func (h *Handler) pollRepository(ctx context.Context, ws pgtype.UUID, id string,
 			return nil
 		}
 		s.Status = "ready"
+		branches, err := h.followedBranches(ctx, ws, id)
+		if err != nil {
+			return err
+		}
 		client, closeClient, err := h.activityClient(ctx, s)
 		if err != nil {
 			return err
 		}
 		defer closeClient()
-		events, err := h.confirmedChanges(ctx, ws, s, client, since, now)
+		events, err := h.confirmedChanges(ctx, ws, s, client, pushes, branches, since, now)
 		if err != nil {
 			return err
 		}
@@ -106,15 +151,36 @@ func (h *Handler) pollRepository(ctx context.Context, ws pgtype.UUID, id string,
 	return nil
 }
 
+// followedBranches is the union of what this repository's active watchers
+// follow. A push to any other branch is not worth a provider request.
+func (h *Handler) followedBranches(ctx context.Context, ws pgtype.UUID, repo string) ([]string, error) {
+	rows, err := h.DB.Query(ctx, `SELECT DISTINCT b FROM repository_watch w
+ JOIN member m ON m.id=w.member_id AND m.workspace_id=w.workspace_id
+ CROSS JOIN LATERAL unnest(w.branches) b
+ WHERE w.workspace_id=$1 AND w.repository_id=$2 AND m.role IN ('member','admin','owner')
+ AND (w.preference='on' OR (w.preference='auto' AND w.is_owner))`, ws, repo)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
+func followsBranch(branches []string, branch string) bool {
+	return slices.Contains(branches, "*") || slices.Contains(branches, branch)
+}
+
 type repositoryChange struct {
 	issue       pgtype.UUID
 	at          time.Time
 	branch, sha string
 }
+
+// The remote is as the task printed it and may carry credentials. It is only
+// compared in memory, never logged or stored.
 type watchPush struct {
-	issue       pgtype.UUID
-	at          time.Time
-	tip, branch string
+	issue               pgtype.UUID
+	at                  time.Time
+	remote, tip, branch string
 }
 
 var watchPushLine = regexp.MustCompile(`^[ \t]*[0-9a-f]{7,64}\.\.([0-9a-f]{7,64})[ \t]+[^ \t]+[ \t]+->[ \t]+([^ \t]+)$`)
@@ -135,64 +201,93 @@ func sameWatchRemote(remote *url.URL, raw string) bool {
 	return (remote.Scheme == "ssh" || actual.Scheme == "ssh") && strings.Count(remote.Path, "/") > 1
 }
 
-// A tool result must name this exact remote and a successful ref update.
+// A tool result must name its remote and a successful ref update.
 // Never persist output, a remote URL or credentials in an inbox item.
-func watchPushes(remote *url.URL, output string, issue pgtype.UUID, at time.Time) []watchPush {
+func watchPushes(output string, issue pgtype.UUID, at time.Time) []watchPush {
 	var pushes []watchPush
-	match := false
+	remote := ""
 	for line := range strings.SplitSeq(output, "\n") {
 		line = strings.TrimSpace(line)
 		if raw, ok := strings.CutPrefix(line, "To "); ok {
-			match = sameWatchRemote(remote, raw)
+			remote = raw
 			continue
 		}
-		if !match {
+		if remote == "" {
 			continue
 		}
 		parts := watchPushLine.FindStringSubmatch(line)
 		if len(parts) == 3 && parts[2] != "*" && validWatchBranches([]string{parts[2]}) {
-			pushes = append(pushes, watchPush{issue, at, parts[1], parts[2]})
+			pushes = append(pushes, watchPush{issue, at, remote, parts[1], parts[2]})
 		}
 	}
 	return pushes
 }
 
-func (h *Handler) confirmedChanges(ctx context.Context, ws pgtype.UUID, s repositorySource, c repoactivity.Client, since, until time.Time) ([]repositoryChange, error) {
-	rows, err := h.DB.Query(ctx, `SELECT t.issue_id,m.created_at,right(m.output,16384)
- FROM task_message m JOIN agent_task_queue t ON t.id=m.task_id
- JOIN agent a ON a.id=t.agent_id AND a.workspace_id=$1
- JOIN issue i ON i.id=t.issue_id AND i.workspace_id=a.workspace_id
- WHERE t.started_at IS NOT NULL AND m.created_at >= t.started_at AND m.created_at >= $2 AND m.created_at < $3
- AND m.type='tool_result' AND m.output LIKE '%..%' AND m.output LIKE '%->%' AND m.output LIKE '%To %'
- ORDER BY m.created_at`, ws, since, until)
+// Runs that finished this long before the window may still have had their last
+// output uploaded inside it.
+const watchUploadMargin = time.Hour
+
+// The query picks the runs that can have written output in the window
+// first, because task_message has no index on time. The status lists are spelled
+// out so the partial indexes on active and on finished runs both apply, and
+// OFFSET 0 keeps the message filter inside each run's own index range.
+const reportedPushesSQL = `WITH runs AS (
+ SELECT t.id,t.agent_id,t.issue_id,t.started_at FROM agent_task_queue t
+ WHERE t.status IN ('dispatched','running','waiting_local_directory')
+ UNION ALL
+ SELECT t.id,t.agent_id,t.issue_id,t.started_at FROM agent_task_queue t
+ WHERE t.status IN ('completed','failed','cancelled') AND t.completed_at >= $4
+ UNION ALL
+ SELECT t.id,t.agent_id,t.issue_id,t.started_at FROM agent_task_queue t
+ WHERE t.status IN ('completed','failed','cancelled') AND t.completed_at IS NULL
+)
+SELECT r.issue_id,m.created_at,m.output FROM runs r
+ JOIN agent a ON a.id=r.agent_id AND a.workspace_id=$1
+ JOIN issue i ON i.id=r.issue_id AND i.workspace_id=a.workspace_id
+ CROSS JOIN LATERAL (
+  SELECT m.created_at,right(m.output,16384) AS output FROM task_message m
+  WHERE m.task_id=r.id AND m.created_at >= r.started_at AND m.created_at >= $2 AND m.created_at < $3
+  AND m.type='tool_result' AND m.output LIKE '%..%' AND m.output LIKE '%->%' AND m.output LIKE '%To %'
+  OFFSET 0
+ ) m
+ WHERE r.started_at IS NOT NULL
+ ORDER BY m.created_at`
+
+func (h *Handler) reportedPushes(ctx context.Context, ws pgtype.UUID, since, until time.Time) ([]watchPush, error) {
+	rows, err := h.DB.Query(ctx, reportedPushesSQL, ws, since, until, since.Add(-watchUploadMargin))
 	if err != nil {
 		return nil, err
 	}
 	var pushes []watchPush
-	defer rows.Close()
-	for rows.Next() {
-		var issue pgtype.UUID
-		var at time.Time
-		var output string
-		if err = rows.Scan(&issue, &at, &output); err != nil {
-			return nil, err
-		}
-		pushes = append(pushes, watchPushes(s.remote, output, issue, at)...)
-	}
-	if err = rows.Err(); err != nil {
-		return nil, err
-	}
+	var issue pgtype.UUID
+	var at time.Time
+	var output string
+	_, err = pgx.ForEachRow(rows, []any{&issue, &at, &output}, func() error {
+		pushes = append(pushes, watchPushes(output, issue, at)...)
+		return nil
+	})
+	return pushes, err
+}
+
+func (h *Handler) confirmedChanges(ctx context.Context, ws pgtype.UUID, s repositorySource, c repoactivity.Client, pushes []watchPush, branches []string, since, until time.Time) ([]repositoryChange, error) {
 	var changes []repositoryChange
 	pages := map[string][]repoactivity.Commit{}
 	for _, p := range pushes {
+		if p.at.Before(since) || !followsBranch(branches, p.branch) || !sameWatchRemote(s.remote, p.remote) {
+			continue
+		}
 		key := p.branch
 		if c.SSH != nil || c.ReadProject != nil {
 			key = ""
 		}
 		commits, ok := pages[key]
 		if !ok {
+			var err error
 			commits, err = c.WatchCommits(ctx, key, since.Add(-24*time.Hour), until.Add(time.Minute))
-			if err != nil {
+			// A named branch can be deleted between the push and this poll. That
+			// must not hold back the rest of the repository. Without a branch
+			// name the repository itself is unreadable, which stays an error.
+			if err != nil && (key == "" || !errors.Is(err, repoactivity.ErrMissing)) {
 				return nil, err
 			}
 			pages[key] = commits
@@ -280,7 +375,7 @@ func (h *Handler) sendRepositoryChanges(ctx context.Context, ws pgtype.UUID, s r
 		}
 		grouped := map[group][]string{}
 		for _, e := range changes {
-			if e.at.Before(w.since) || e.at.After(until) || !slices.Contains(w.branches, "*") && !slices.Contains(w.branches, e.branch) {
+			if e.at.Before(w.since) || e.at.After(until) || !followsBranch(w.branches, e.branch) {
 				continue
 			}
 			key := uuidToString(e.issue) + "/" + e.sha

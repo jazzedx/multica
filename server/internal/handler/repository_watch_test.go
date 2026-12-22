@@ -106,7 +106,7 @@ func TestRepositoryWatchDelivery(t *testing.T) {
 	}
 	poll := func() {
 		t.Helper()
-		if err := h.pollRepository(ctx, ws, id, now.Add(-time.Minute), time.Now().Add(time.Second)); err != nil {
+		if err := h.pollWorkspaceWatches(ctx, ws, []watchJob{{id, now.Add(-time.Minute)}}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -155,7 +155,7 @@ func TestRepositoryWatchMergesNeedUniqueTaskBranch(t *testing.T) {
 		data, _ := json.Marshal(records)
 		return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(string(data)))}, nil
 	}}
-	result, err := testHandler.confirmedChanges(t.Context(), parseUUID(f.workspaceID), repositorySource{}, client, now.Add(-time.Minute), now.Add(time.Second))
+	result, err := testHandler.confirmedChanges(t.Context(), parseUUID(f.workspaceID), repositorySource{}, client, nil, nil, now.Add(-time.Minute), now.Add(time.Second))
 	if err != nil || len(result) != 1 || result[0].issue != parseUUID(f.issueID) || result[0].branch != "release" || result[0].sha != sha {
 		t.Fatalf("merge verification: %v %v", result, err)
 	}
