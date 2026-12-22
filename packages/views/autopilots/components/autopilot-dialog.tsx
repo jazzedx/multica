@@ -72,6 +72,7 @@ import { useScheduleSubmitGate } from "./schedule-editor/validate";
 import { WebhookEventFilterSummary } from "./webhook-event-filter-section";
 import { EditWebhookTriggerDialog } from "./edit-webhook-trigger-dialog";
 import { WebhookUrlField } from "./webhook-url-field";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { formatSchedulePartialFailureToast } from "./autopilot-dialog-toast";
 
@@ -256,6 +257,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
   const createAutopilot = useCreateAutopilot();
   const createTrigger = useCreateAutopilotTrigger();
   const updateAutopilot = useUpdateAutopilot();
+  const sharedSaveError = useSharedSaveError();
   const updateTrigger = useUpdateAutopilotTrigger();
   const [submitting, setSubmitting] = useState(false);
 
@@ -421,11 +423,12 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
       }
     } catch (err) {
       toast.error(
-        err instanceof Error && err.message
-          ? err.message
-          : isCreate
-            ? t(($) => $.dialog.toast_create_failed)
-            : t(($) => $.dialog.toast_update_failed),
+        sharedSaveError(err) ??
+          (err instanceof Error && err.message
+            ? err.message
+            : isCreate
+              ? t(($) => $.dialog.toast_create_failed)
+              : t(($) => $.dialog.toast_update_failed)),
       );
     } finally {
       setSubmitting(false);

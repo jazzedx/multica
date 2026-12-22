@@ -105,6 +105,7 @@ import {
   ObjectSectionEmpty,
 } from "../../layout/object-page";
 import { CollectionPageState } from "../../layout/collection-page";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 
 const LAYOUT_ID = "multica_autopilot_detail_layout";
@@ -878,6 +879,7 @@ function AutopilotProperties({ autopilot, canWrite }: { autopilot: Autopilot; ca
   const wsPaths = useWorkspacePaths();
   const { getActorName } = useActorName();
   const updateAutopilot = useUpdateAutopilot();
+  const sharedSaveError = useSharedSaveError();
   const projectId = autopilot.project_id ?? null;
   const { data: project, isLoading: projectLoading } = useQuery({
     ...projectDetailOptions(wsId, projectId ?? ""),
@@ -887,7 +889,7 @@ function AutopilotProperties({ autopilot, canWrite }: { autopilot: Autopilot; ca
   const update = (fields: Omit<Parameters<typeof updateAutopilot.mutate>[0], "id">) =>
     updateAutopilot.mutate(
       { id: autopilot.id, ...fields },
-      { onError: () => toast.error(t(($) => $.dialog.toast_update_failed)) },
+      { onError: (err) => toast.error(sharedSaveError(err) ?? t(($) => $.dialog.toast_update_failed)) },
     );
 
   const mode = autopilot.execution_mode as AutopilotExecutionMode;

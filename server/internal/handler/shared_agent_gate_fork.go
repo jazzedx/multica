@@ -18,6 +18,8 @@ import (
 // prints the message.
 const (
 	codeQuickActionSharedAgent = "quick_action_shared_agent"
+	codeAutopilotSharedAgent   = "autopilot_shared_agent"
+	codeAutopilotSharedSquad   = "autopilot_shared_squad"
 )
 
 // quickActionTargetPublic reports whether every member may use the target of a
@@ -48,11 +50,19 @@ func quickActionBindingCheck(existing db.QuickAction, assigneeType string, assig
 	return retargeted || (visibility == "public" && existing.Visibility != "public") || next != existing.Status, visibility
 }
 
+// codeQuickActionSharedSquad refuses a public quick action on a squad whose
+// shared leader is not shared with the whole workspace.
+const codeQuickActionSharedSquad = "quick_action_shared_squad"
+
 // writeQuickActionNotPublic answers the refusal of a public quick action whose
 // target not every member may run.
 func writeQuickActionNotPublic(w http.ResponseWriter, target quickActionTarget) {
 	if target.MentionType == "agent" && target.Agent.ShareDefinition {
 		writeErrorCode(w, http.StatusBadRequest, codeQuickActionSharedAgent, "a shared agent runs directly only for its author, so a public quick action cannot use it; choose a squad it leads, or set this action to private and choose your own copy")
+		return
+	}
+	if target.MentionType == "squad" && target.Agent.ShareDefinition {
+		writeErrorCode(w, http.StatusBadRequest, codeQuickActionSharedSquad, "the shared agent leading this squad is not shared with the whole workspace, so a public quick action cannot use the squad; share the leader with the whole workspace, choose another squad, or set this action to private")
 		return
 	}
 	writeError(w, http.StatusBadRequest, "a public quick action must use an agent every workspace member can trigger; make the agent public or set this action to private")

@@ -48,6 +48,7 @@ import {
   DropdownMenuTrigger,
 } from "@multica/ui/components/ui/dropdown-menu";
 import { cn } from "@multica/ui/lib/utils";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useLocale, useT } from "../../i18n";
 import { SettingsTab } from "./settings-layout";
 import { CatalogHeader, CatalogRow, CatalogRows, CatalogTable } from "./catalog-table";
@@ -157,6 +158,7 @@ export function QuickActionsTab() {
   const [creating, setCreating] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<QuickAction | null>(null);
 
+  const sharedSaveError = useSharedSaveError();
   const createMutation = useCreateQuickAction();
   const updateMutation = useUpdateQuickAction();
   const deleteMutation = useDeleteQuickAction();
@@ -191,7 +193,7 @@ export function QuickActionsTab() {
     try {
       await updateMutation.mutateAsync({ id: action.id, status: next });
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(sharedSaveError(error) ?? (error instanceof Error ? error.message : String(error)));
     }
   };
 

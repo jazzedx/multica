@@ -14,6 +14,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { Label as FieldLabel } from "@multica/ui/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { cn } from "@multica/ui/lib/utils";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { AgentPicker } from "../../autopilots/components/pickers/agent-picker";
 import { useT } from "../../i18n";
 
@@ -59,6 +60,7 @@ export function QuickActionDialog({
 }) {
   const { t } = useT("settings");
   const { role } = useCurrentMember(useWorkspaceId());
+  const sharedSaveError = useSharedSaveError();
   const canPublish = role === "owner" || role === "admin";
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
@@ -107,7 +109,7 @@ export function QuickActionDialog({
       await onSubmit(form);
       if (session === dialogSession.current) onOpenChange(false);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(sharedSaveError(error) ?? (error instanceof Error ? error.message : String(error)));
     } finally {
       if (pendingEdit.current?.session === session) pendingEdit.current = null;
       if (session === dialogSession.current) setSaving(false);

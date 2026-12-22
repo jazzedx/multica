@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { ApiError } from "@multica/core/api";
+import { toast } from "sonner";
 import { renderWithI18n } from "../../test/i18n";
 
 // Regression cover for GitHub #6231: "Create Autopilot" was disabled whenever
@@ -192,5 +194,22 @@ describe("AutopilotDialog required-field feedback", () => {
       assignee_type: "agent",
       assignee_id: "agent-1",
     });
+  });
+
+  it("words the refusal of an agent shared after the form was opened", async () => {
+    const user = userEvent.setup();
+    mockCreateAutopilot.mockRejectedValue(
+      new ApiError("server text", 400, "Bad Request", { code: "autopilot_shared_agent" }),
+    );
+    renderCreateDialog();
+    await user.type(screen.getByLabelText("title"), "Daily digest");
+    await user.click(assigneeTrigger());
+    await user.click(await screen.findByRole("button", { name: /Scout/ }));
+    await user.click(createButton());
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        "A shared agent can't be used for automation directly. Choose your own copy or an agent that isn't shared.",
+      ),
+    );
   });
 });

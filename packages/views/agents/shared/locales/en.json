@@ -32,6 +32,12 @@
     "setup": "This step needs your personal copy of {{name}}. Keep one active copy and connect it to your own computer.",
     "open": "Open {{name}}"
   },
+  "save_error": {
+    "quick_action_shared_agent": "A shared agent runs directly only for its author, so a team quick action can't use it. Choose a squad it leads, or set it to Just me and choose your own copy.",
+    "quick_action_shared_squad": "The shared agent leading this squad isn't shared with the whole workspace, so a team quick action can't use the squad. Share the leader with the whole workspace, choose another squad, or set the action to Just me.",
+    "autopilot_shared_agent": "A shared agent can't be used for automation directly. Choose your own copy or an agent that isn't shared.",
+    "autopilot_shared_squad": "A squad led by a shared agent can't be used for automation. Choose another squad or an agent."
+  },
   "wakeup": {
     "shared_agent_unavailable": "Waiting for the agent to be shared again"
   }

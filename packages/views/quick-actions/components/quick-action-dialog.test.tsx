@@ -1,9 +1,12 @@
 import { useState } from "react";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ApiError } from "@multica/core/api";
+import { toast } from "sonner";
 import { renderWithI18n } from "../../test/i18n";
 
 const state = vi.hoisted(() => ({ role: "member" as string, create: vi.fn() }));
+vi.mock("sonner", () => ({ toast: { error: vi.fn() } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/permissions", () => ({ useCurrentMember: () => ({ role: state.role }) }));
 vi.mock("@multica/core/quick-actions", () => ({ useCreateQuickAction: () => ({ mutateAsync: state.create }) }));
@@ -17,6 +20,14 @@ describe("shared quick action creation", () => {
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Review" } });
     fireEvent.change(screen.getByLabelText("Prompt"), { target: { value: "Review this issue" } });
   }
+
+  it("words the refusal of a shared agent by its code", async () => {
+    state.create.mockRejectedValueOnce(new ApiError("server text", 400, "Bad Request", { code: "quick_action_shared_agent" }));
+    renderWithI18n(<CreateQuickActionDialog onClose={vi.fn()} />);
+    fill();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Choose a squad it leads/)));
+  });
 
   function deferred() {
     let resolve!: () => void;

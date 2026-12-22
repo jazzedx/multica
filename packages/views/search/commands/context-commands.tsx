@@ -36,6 +36,7 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { useRunAutopilotNow } from "../../autopilots/components/use-run-autopilot-now";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import type { PaletteCommand, PaletteCommandGroup } from "../types";
 import { ContextHeading } from "./context-heading";
 
@@ -208,6 +209,8 @@ export function useAutopilotCommandGroup(
   context: ContextOf<"autopilot"> | null,
 ): PaletteCommandGroup | null {
   const { t } = useT("search");
+  const { t: tAutopilots } = useT("autopilots");
+  const sharedSaveError = useSharedSaveError();
   const { runNow } = useRunAutopilotNow();
   const updateAutopilot = useUpdateAutopilot();
 
@@ -233,7 +236,13 @@ export function useAutopilotCommandGroup(
       icon: active ? Pause : Play,
       keywords: ["pause", "resume", "enable", "disable", "暂停", "启用"],
       run: () =>
-        updateAutopilot.mutate({ id: autopilot.id, status: active ? "paused" : "active" }),
+        // The palette unmounts this hook before the write settles, which would
+        // drop a per-call onError.
+        void updateAutopilot
+          .mutateAsync({ id: autopilot.id, status: active ? "paused" : "active" })
+          .catch((err: unknown) =>
+            toast.error(sharedSaveError(err) ?? tAutopilots(($) => $.dialog.toast_update_failed)),
+          ),
       primary: true,
     });
     return {
@@ -243,7 +252,7 @@ export function useAutopilotCommandGroup(
       ),
       commands,
     };
-  }, [context, runNow, t, updateAutopilot]);
+  }, [context, runNow, sharedSaveError, t, tAutopilots, updateAutopilot]);
 }
 
 export function useInboxCommandGroup(context: ContextOf<"inbox"> | null): PaletteCommandGroup | null {
