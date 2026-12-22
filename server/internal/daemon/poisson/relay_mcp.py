@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import query_tools
-from adapters import account as _account, confluence_mcp, devops as _devops, mcp_client, ones_official, ones_wiki, relay_wiki, sonar_tools
+from adapters import account as _account, confluence_mcp, devops as _devops, mcp_client, nexus_tools, ones_official, ones_wiki, relay_wiki, sonar_tools
 
 TOOLS = {
     'ones': {'ones_search_tasks'},
@@ -21,6 +21,7 @@ TOOLS = {
     'rbt': {'reviewboard_get_review', 'reviewboard_search_reviews', 'reviewboard_list_reviews',
             'reviewboard_create_review', 'reviewboard_update_review', 'reviewboard_add_comment',
             'reviewboard_ship_it'},
+    'nexus': set(),
 }
 # Built-in Confluence reads. Everything else on this adapter is proxied to
 # mcp-atlassian when it is installed; these stay local because the knowledge
@@ -153,6 +154,8 @@ def adapter_tools(adapter, username=None, secret=None):
     basic = basic_tools(adapter)
     if adapter == 'sonarqube':
         return basic + sonar_tools.TOOLS
+    if adapter == 'nexus':
+        return nexus_tools.TOOLS
     if adapter == 'ones-wiki':
         # The advertised nine are the ones-mcp-plus toolset. The built-in
         # implementations cover all nine; the Multica-only page creation and
@@ -284,6 +287,11 @@ def _provision_rbt(username, secret):
     return {}
 
 
+def _provision_nexus(username, secret):
+    nexus_tools.verify_login(username, secret)
+    return {}
+
+
 def _site_provision(adapter, username, secret, account):
     if adapter == 'ones':
         return _provision_ones(username, secret)
@@ -295,6 +303,8 @@ def _site_provision(adapter, username, secret, account):
         return _provision_devops(username, secret)
     if adapter == 'rbt':
         return _provision_rbt(username, secret)
+    if adapter == 'nexus':
+        return _provision_nexus(username, secret)
     raise ValueError('Unknown tool for this service')
 
 
@@ -352,13 +362,13 @@ def _dispatch(envelope, account):
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
         if name == 'site_provision':
-            if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt') or envelope.get('pat'):
+            if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt', 'nexus') or envelope.get('pat'):
                 return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
             try:
                 value = _site_provision(adapter, envelope['username'], envelope['secret'], account)
             except Exception as exc:
                 message = str(exc) or 'Sign-in failed'
-                if not isinstance(exc, (ValueError, sonar_tools.SonarError, ones_wiki.WikiError, mcp_client.UpstreamError)):
+                if not isinstance(exc, (ValueError, sonar_tools.SonarError, nexus_tools.NexusError, ones_wiki.WikiError, mcp_client.UpstreamError)):
                     message = 'Sign-in failed'
                 return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
             return {**reply, 'result': {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}}
@@ -368,6 +378,13 @@ def _dispatch(envelope, account):
             return {**reply, 'result': _upstream_status(adapter, envelope['username'], envelope['secret'])}
         if adapter in UPSTREAM and not _local(adapter, name):
             return _proxy(adapter, reply, name, arguments, envelope)
+        if adapter == 'nexus' and name in nexus_tools.NAMES:
+            try:
+                value = nexus_tools.call(name, arguments, account)
+                result = {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}
+            except nexus_tools.NexusError as exc:
+                result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
+            return {**reply, 'result': result}
         if adapter == 'sonarqube' and (name in sonar_tools.NAMES or name in TOOLS['sonarqube']):
             try:
                 if name in sonar_tools.NAMES:

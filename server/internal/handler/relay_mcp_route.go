@@ -37,6 +37,10 @@ var relayMCPReads = map[string][]string{
 	"rbt": {
 		"reviewboard_get_review", "reviewboard_search_reviews", "reviewboard_list_reviews",
 	},
+	"nexus": {
+		"list_repositories", "search_components", "search_assets", "get_npm_package",
+		"get_maven_metadata", "download_asset",
+	},
 }
 
 func (call mcpRelayCall) readOnly(adapter string) bool {

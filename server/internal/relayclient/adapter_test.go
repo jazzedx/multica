@@ -81,7 +81,7 @@ func TestPackagedAdapterDiscovery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for adapter, name := range map[string]string{"ones": "ones_search_tasks", "ones-wiki": "wiki_read_page", "confluence": "confluence_get_page", "sonarqube": "sonarqube_get_quality_gate"} {
+	for adapter, name := range map[string]string{"ones": "ones_search_tasks", "ones-wiki": "wiki_read_page", "confluence": "confluence_get_page", "sonarqube": "sonarqube_get_quality_gate", "nexus": "list_repositories"} {
 		t.Run(adapter, func(t *testing.T) {
 			r := resource{Kind: "mcp", Adapter: adapter, Python: python, BundleDir: bundle, Tools: []string{name}}
 			auth := relayprotocol.Auth{Mode: "personal", Username: "reader", Secret: rand.Text()}

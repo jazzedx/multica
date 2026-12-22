@@ -33,6 +33,9 @@ func TestMCPRelayReadOnly(t *testing.T) {
 		{"sonarqube", "tools/call", "search_sonar_issues_in_projects", true},
 		{"sonarqube", "tools/call", "change_sonar_issue_status", false},
 		{"sonarqube", "tools/call", "change_security_hotspot_status", false},
+		{"nexus", "tools/call", "search_components", true},
+		{"nexus", "tools/call", "download_asset", true},
+		{"nexus", "tools/call", "delete_asset", false},
 		{"ones", "tools/call", "wiki_read_page", false},
 	} {
 		call := mcpRelayCall{method: tc.method, tool: tc.tool}

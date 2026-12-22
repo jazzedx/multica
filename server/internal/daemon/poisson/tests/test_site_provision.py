@@ -69,6 +69,21 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'access_token': 'sonar-token'})
         self.assertEqual(issued, 'sonar-token')
 
+    def test_nexus_provision_verifies_login_without_issuing_tokens(self):
+        with patch.object(relay_mcp.nexus_tools, 'verify_login') as verify:
+            reply, issued = relay_mcp.respond(envelope('nexus'))
+        verify.assert_called_once_with('alice', 'pw')
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        self.assertIsNone(issued)
+
+    def test_nexus_provision_reports_sign_in_failure(self):
+        with patch.object(relay_mcp.nexus_tools, 'verify_login',
+                          side_effect=relay_mcp.nexus_tools.NexusError('Nexus rejected the sign-in. Check the account and its permissions.', 401)):
+            reply = relay_mcp.dispatch(envelope('nexus'))
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('Nexus rejected the sign-in', reply['result']['content'][0]['text'])
+
     def test_provision_rejects_unknown_adapter_and_pat(self):
         reply = relay_mcp.dispatch(envelope('ones-wiki'))
         self.assertEqual(reply['error']['code'], -32602)

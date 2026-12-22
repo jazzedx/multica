@@ -88,7 +88,7 @@ func checkRelayMCPConfig(w http.ResponseWriter, config json.RawMessage, id pgtyp
 		var adapter, typ string
 		if len(fields) == 2 && json.Unmarshal(fields["type"], &typ) == nil && typ == "relay-adapter" && json.Unmarshal(fields["adapter"], &adapter) == nil {
 			switch adapter {
-			case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt":
+			case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt", "nexus":
 				return true
 			}
 		}
