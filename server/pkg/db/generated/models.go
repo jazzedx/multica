@@ -2390,6 +2390,28 @@ type SeatCapacityOutbox struct {
 	UpdatedAt      pgtype.Timestamptz `json:"updated_at"`
 }
 
+type SiteAppConnection struct {
+	ID          pgtype.UUID        `json:"id"`
+	AppSlug     string             `json:"app_slug"`
+	Scope       string             `json:"scope"`
+	OwnerID     pgtype.UUID        `json:"owner_id"`
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	ConnectedBy pgtype.UUID        `json:"connected_by"`
+	SiteUrl     string             `json:"site_url"`
+	Username    string             `json:"username"`
+	Password    []byte             `json:"password"`
+	McpToken    []byte             `json:"mcp_token"`
+	ApiKey      []byte             `json:"api_key"`
+	AccessToken []byte             `json:"access_token"`
+	RelayID     pgtype.UUID        `json:"relay_id"`
+	Status      string             `json:"status"`
+	AuthVersion int64              `json:"auth_version"`
+	ConnectedAt pgtype.Timestamptz `json:"connected_at"`
+	LastUsedAt  pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt   pgtype.Timestamptz `json:"updated_at"`
+}
+
 type SiteCounter struct {
 	Name      string             `json:"name"`
 	Value     int64              `json:"value"`

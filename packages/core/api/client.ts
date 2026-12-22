@@ -295,6 +295,9 @@ import type {
   DingTalkAppInfoResponse,
   DingTalkAuthBeginResponse,
   DingTalkAuthPollResponse,
+  SiteAppInfoResponse,
+  SiteAppConnectRequest,
+  AppConnection,
   AppCatalogResponse,
   AppRule,
   AppToolCall,
@@ -7908,6 +7911,32 @@ export class ApiClient {
   }
 
   // Native DingTalk app connect flow (VTX-255).
+  async getSiteAppInfo(slug: string): Promise<SiteAppInfoResponse> {
+    const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/info`;
+    const raw = await this.fetch<unknown>(endpoint);
+    const parsed = raw as SiteAppInfoResponse | null;
+    if (!parsed || typeof parsed !== "object" || typeof parsed.slug !== "string") {
+      throw new Error(`Malformed response from ${endpoint}`);
+    }
+    return parsed;
+  }
+
+  async connectSiteApp(
+    slug: string,
+    body: SiteAppConnectRequest,
+  ): Promise<{ connection: AppConnection }> {
+    const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/connect`;
+    const raw = await this.fetch<unknown>(endpoint, {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+    const parsed = raw as { connection?: AppConnection } | null;
+    if (!parsed || typeof parsed !== "object" || !parsed.connection) {
+      throw new Error(`Malformed response from ${endpoint}`);
+    }
+    return { connection: parsed.connection };
+  }
+
   async getDingTalkAppInfo(): Promise<DingTalkAppInfoResponse> {
     const raw = await this.fetch<unknown>("/api/apps/dingtalk/info");
     return parseWithFallback<DingTalkAppInfoResponse>(raw, DingTalkAppInfoResponseSchema, EMPTY_DINGTALK_APP_INFO, {

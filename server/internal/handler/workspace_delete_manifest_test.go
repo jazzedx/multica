@@ -216,6 +216,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"remote_app_connection":              workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
 	"lark_app_connection":                workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
 	"dingtalk_app_connection":            workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
+	"site_app_connection":                workspaceDelete, // personal rows made in the workspace
 	"remote_app_oauth_client":            workspaceDeleteKeep,
 	"agent_app":                          workspaceDelete,
 	"app_action_rule":                    workspaceDelete,

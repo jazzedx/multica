@@ -2648,6 +2648,28 @@
       "team_coming_soon_hint": "O DingTalk atualmente suporta apenas contas pessoais.",
       "capabilities_note": "As ferramentas do DingTalk são executadas pelo gateway de apps do Multica com sua conta DingTalk, com regras de ação, aprovações e limites de taxa. As credenciais ficam no servidor.",
       "reauthorize": "Reautorizar"
+    },
+    "site_connect": {
+      "title": "Conectar {{app}}",
+      "description": "Entre com sua conta de domínio. O Multica cria automaticamente o token de serviço do app e o armazena criptografado no servidor.",
+      "site_url_label": "Endereço do site",
+      "username_label": "Usuário de domínio",
+      "username_placeholder": "Conta de domínio",
+      "password_label": "Senha",
+      "password_placeholder": "Senha de domínio",
+      "relay_toggle": "Encaminhar solicitações por uma estação de retransmissão",
+      "relay_hint": "O servidor não consegue acessar o site diretamente; as solicitações passam pela estação de retransmissão selecionada do espaço de trabalho.",
+      "relay_select_label": "Estação de retransmissão",
+      "relay_required": "Selecione uma estação de retransmissão.",
+      "relay_none": "Nenhuma estação de retransmissão está registrada neste espaço de trabalho. Registre uma em Configurações › Retransmissão ou desative o encaminhamento.",
+      "credentials_required": "Informe seu usuário e senha de domínio.",
+      "connect": "Conectar",
+      "reauthorize": "Reautorizar",
+      "relay_badge": "Via retransmissão",
+      "team_coming_soon_hint": "{{app}} atualmente suporta apenas contas pessoais.",
+      "capabilities_note": "As ferramentas do {{app}} são executadas pelo gateway de Apps do Multica com sua conta, portanto regras de ação, aprovações e limites de taxa se aplicam. As credenciais ficam no servidor.",
+      "toast_connected": "{{app}} conectado",
+      "toast_failed": "Não foi possível conectar"
     }
   },
   "voice_input": {

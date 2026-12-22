@@ -353,6 +353,11 @@ func (h *Handler) DeleteComposioConnection(w http.ResponseWriter, r *http.Reques
 		// Personal native DingTalk app accounts are removed here too.
 		_, err = h.ConnectedApps.DisconnectDingTalk(r.Context(), connUUID, connectedapps.ScopePersonal, userUUID)
 	}
+	if errors.Is(err, composio.ErrConnectionNotFound) && h.ConnectedApps != nil {
+		// Personal native site app accounts (Ones / Confluence / SonarQube)
+		// are removed here too.
+		_, err = h.ConnectedApps.DisconnectSiteApp(r.Context(), connUUID, connectedapps.ScopePersonal, userUUID)
+	}
 	if err != nil {
 		if errors.Is(err, composio.ErrConnectionNotFound) {
 			writeError(w, http.StatusNotFound, "composio connection not found")

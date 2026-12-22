@@ -113,6 +113,10 @@ var Targets = []Target{
 	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "dingtalk_app_connection", KeyColumns: []string{"id"}, Column: "client_secret", Encoding: Raw},
 	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "dingtalk_app_connection", KeyColumns: []string{"id"}, Column: "access_token", Encoding: Raw},
 	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "dingtalk_app_connection", KeyColumns: []string{"id"}, Column: "refresh_token", Encoding: Raw},
+	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "site_app_connection", KeyColumns: []string{"id"}, Column: "password", Encoding: Raw},
+	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "site_app_connection", KeyColumns: []string{"id"}, Column: "mcp_token", Encoding: Raw},
+	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "site_app_connection", KeyColumns: []string{"id"}, Column: "api_key", Encoding: Raw},
+	{KeyEnv: "MULTICA_APPS_SECRET_KEY", Table: "site_app_connection", KeyColumns: []string{"id"}, Column: "access_token", Encoding: Raw},
 
 	// VCS and cloud agents
 	{KeyEnv: "MULTICA_VCS_SECRET_KEY", Table: "vcs_connection", KeyColumns: []string{"id"}, Column: "access_token_encrypted", Encoding: Base64},

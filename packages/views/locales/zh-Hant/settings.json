@@ -2625,6 +2625,28 @@
       "team_coming_soon_hint": "釘釘目前僅支援個人帳號。",
       "capabilities_note": "釘釘工具透過 Multica 應用閘道以你的釘釘帳號執行，受動作規則、審批與速率限制約束；憑證僅保存在伺服器。",
       "reauthorize": "重新授權"
+    },
+    "site_connect": {
+      "title": "連接 {{app}}",
+      "description": "使用網域帳號登入。Multica 會自動建立應用程式的存取權杖並加密儲存在伺服器上。",
+      "site_url_label": "站點網址",
+      "username_label": "網域帳號",
+      "username_placeholder": "網域帳號",
+      "password_label": "密碼",
+      "password_placeholder": "網域帳號密碼",
+      "relay_toggle": "透過中繼站轉發請求",
+      "relay_hint": "伺服器無法直接存取站點，請求將透過所選的工作區中繼站轉發。",
+      "relay_select_label": "中繼站",
+      "relay_required": "請選擇中繼站。",
+      "relay_none": "目前工作區尚未註冊中繼站。請在「設定 › 中繼站」註冊，或關閉中繼站轉發。",
+      "credentials_required": "請填寫網域帳號和密碼。",
+      "connect": "連接",
+      "reauthorize": "重新授權",
+      "relay_badge": "經中繼站",
+      "team_coming_soon_hint": "{{app}} 目前僅支援個人帳號。",
+      "capabilities_note": "{{app}} 工具透過 Multica 應用閘道以你的帳號執行，受操作規則、審核與頻率限制約束。憑據儲存在伺服器上。",
+      "toast_connected": "已連接 {{app}}",
+      "toast_failed": "連接失敗"
     }
   },
   "voice_input": {

@@ -1,0 +1,1 @@
+DROP INDEX CONCURRENTLY IF EXISTS idx_site_app_connection_workspace;

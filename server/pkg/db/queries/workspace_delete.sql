@@ -586,6 +586,10 @@ deleted_dingtalk_app_connections AS (
     DELETE FROM dingtalk_app_connection
     WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
 ),
+deleted_site_app_connections AS (
+    DELETE FROM site_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
 deleted_personal_composio_connections AS (
     DELETE FROM user_composio_connection WHERE workspace_id = $1
 ),

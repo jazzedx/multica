@@ -2625,6 +2625,28 @@
       "team_coming_soon_hint": "钉钉目前仅支持个人账号。",
       "capabilities_note": "钉钉工具通过 Multica 应用网关以你的钉钉账号执行，受动作规则、审批与速率限制约束；凭证仅保存在服务端。",
       "reauthorize": "重新授权"
+    },
+    "site_connect": {
+      "title": "连接 {{app}}",
+      "description": "使用域账号登录。Multica 会自动创建应用的访问令牌并加密保存在服务器上。",
+      "site_url_label": "站点地址",
+      "username_label": "域账号",
+      "username_placeholder": "域账号",
+      "password_label": "密码",
+      "password_placeholder": "域账号密码",
+      "relay_toggle": "通过中转站转发请求",
+      "relay_hint": "服务器无法直接访问站点，请求将通过所选的工作区中转站转发。",
+      "relay_select_label": "中转站",
+      "relay_required": "请选择中转站。",
+      "relay_none": "当前工作区还没有注册中转站。请在「设置 › 中转站」注册，或关闭中转站转发。",
+      "credentials_required": "请填写域账号和密码。",
+      "connect": "连接",
+      "reauthorize": "重新授权",
+      "relay_badge": "经中转站",
+      "team_coming_soon_hint": "{{app}} 目前仅支持个人账号。",
+      "capabilities_note": "{{app}} 工具通过 Multica 应用网关以你的账号运行，受操作规则、审批和频率限制约束。凭据保存在服务器上。",
+      "toast_connected": "已连接 {{app}}",
+      "toast_failed": "连接失败"
     }
   },
   "voice_input": {

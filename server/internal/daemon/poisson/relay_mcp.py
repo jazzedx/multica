@@ -207,6 +207,66 @@ def _proxy(adapter, reply, name, arguments, envelope):
     return {**reply, 'error': {'code': code, 'message': str(error.get('message') or 'Upstream MCP error')[:500]}}
 
 
+def _provision_confluence(username, secret):
+    """Create a personal access token with the domain account's Basic login."""
+    import base64
+    import urllib.error
+    import urllib.request
+    from adapters import confluence as _confluence
+    auth = base64.b64encode(f'{username}:{secret}'.encode('utf-8')).decode('ascii')
+    body = json.dumps({'name': 'multica-app', 'expirationDuration': 365}).encode('utf-8')
+    request = urllib.request.Request('https://' + _confluence.HOST + '/rest/pat/latest/tokens', data=body, method='POST',
+                                     headers={'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json',
+                                              'Accept': 'application/json'})
+    try:
+        with urllib.request.urlopen(request, timeout=30) as response:
+            payload = json.loads(response.read(65536))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        raise ValueError('Confluence refused to create a personal access token. Check the account and its permissions.') from None
+    except (OSError, ValueError):
+        raise ValueError('Confluence is unreachable from the relay station.') from None
+    token = payload.get('rawToken') if isinstance(payload, dict) else None
+    if type(token) is not str or not token:
+        raise ValueError('Confluence did not return a personal access token.')
+    return {'access_token': token}
+
+
+def _provision_sonarqube(username, secret, account):
+    login = sonar_tools.Session(username, secret)
+    try:
+        try:
+            login.post('/api/user_tokens/revoke', {'name': sonar_tools.TOKEN_NAME})
+        except sonar_tools.SonarError:
+            pass
+        token = login.post('/api/user_tokens/generate', {'name': sonar_tools.TOKEN_NAME}).get('token')
+    finally:
+        login.close()
+    if not _account.valid_token(token):
+        raise ValueError('SonarQube did not issue a user token for the account.')
+    account.issue(token)
+    return {'access_token': token}
+
+
+def _provision_ones(username, secret):
+    client, bearer, member, team = ones_official._login(username, secret)
+    with ones_official._store(client.org_uuid, member) as store:
+        mcp_token = ones_official._token(client, bearer, store, team, renew=True)
+    with ones_wiki._member_store(client.org_uuid, member) as store:
+        api_key = ones_wiki._api_key(client, bearer, store, team)
+    return {'mcp_token': mcp_token, 'api_key': api_key}
+
+
+def _site_provision(adapter, username, secret, account):
+    if adapter == 'ones':
+        return _provision_ones(username, secret)
+    if adapter == 'confluence':
+        return _provision_confluence(username, secret)
+    if adapter == 'sonarqube':
+        return _provision_sonarqube(username, secret, account)
+    raise ValueError('Unknown tool for this service')
+
+
 def dispatch(envelope):
     return respond(envelope)[0]
 
@@ -260,6 +320,17 @@ def _dispatch(envelope, account):
         arguments = params.get('arguments', {})
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+        if name == 'site_provision':
+            if adapter not in ('ones', 'confluence', 'sonarqube') or envelope.get('pat'):
+                return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
+            try:
+                value = _site_provision(adapter, envelope['username'], envelope['secret'], account)
+            except Exception as exc:
+                message = str(exc) or 'Sign-in failed'
+                if not isinstance(exc, (ValueError, sonar_tools.SonarError, ones_wiki.WikiError, mcp_client.UpstreamError)):
+                    message = 'Sign-in failed'
+                return {**reply, 'result': {'isError': True, 'content': [{'type': 'text', 'text': message[:500]}]}}
+            return {**reply, 'result': {'content': [{'type': 'text', 'text': json.dumps(value, ensure_ascii=False)}]}}
         if adapter == 'ones' and envelope.get('pat'):
             return _proxy(adapter, reply, name, arguments, envelope)
         if adapter in STATUS and name == STATUS[adapter]:

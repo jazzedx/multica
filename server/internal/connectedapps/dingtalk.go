@@ -578,15 +578,16 @@ func (s *Service) IsDingTalkApp(slug string) bool {
 
 // NativeApps lists the enabled native apps in catalog order.
 func (s *Service) NativeApps() []NativeApp {
-	if s.dingtalk == nil {
-		return nil
+	out := s.siteAppList()
+	if s.dingtalk != nil {
+		out = append([]NativeApp{{
+			Slug:     DingTalkAppSlug,
+			Name:     DingTalkAppName,
+			Category: DingTalkAppCategory,
+			Provider: NativeProvider,
+		}}, out...)
 	}
-	return []NativeApp{{
-		Slug:     DingTalkAppSlug,
-		Name:     DingTalkAppName,
-		Category: DingTalkAppCategory,
-		Provider: NativeProvider,
-	}}
+	return out
 }
 
 func (s *Service) dingtalkPublicClientID(ctx context.Context) (string, error) {

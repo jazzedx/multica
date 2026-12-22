@@ -22,6 +22,7 @@ import type { AppAccountScope, AppActionClass } from "@multica/core/types";
 import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { ConnectLarkAppDialog } from "./connect-lark-app-dialog";
 import { ConnectDingTalkAppDialog } from "./connect-dingtalk-app-dialog";
+import { ConnectSiteAppDialog } from "./connect-site-app-dialog";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
 import { usePaidFeatureErrorMessage } from "../billing";
 import { useT } from "../i18n";
@@ -29,6 +30,7 @@ import { currentPath, useNavigation } from "../navigation";
 import { isDesktopShell, openExternal } from "../platform";
 
 const CLASSES: readonly AppActionClass[] = ["read", "write", "send", "delete", "share"];
+const SITE_APP_SLUGS = new Set(["ones", "confluence", "sonarqube"]);
 
 /**
  * Says what agents will be able to do with an account before the hosted
@@ -79,6 +81,16 @@ export function ConnectAppDialog({
         scope={scope}
         name={name}
         initialStep={initialStep}
+      />
+    );
+  }
+  if (SITE_APP_SLUGS.has(slug.trim().toLowerCase())) {
+    return (
+      <ConnectSiteAppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        slug={slug.trim().toLowerCase()}
+        name={name}
       />
     );
   }

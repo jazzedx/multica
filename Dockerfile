@@ -57,7 +57,7 @@ FROM alpine:3.24
 
 ARG ALPINE_MIRROR
 RUN sed -i "s#https\?://dl-cdn.alpinelinux.org#${ALPINE_MIRROR}#g" /etc/apk/repositories
-RUN apk add --no-cache ca-certificates tzdata
+RUN apk add --no-cache ca-certificates tzdata python3
 
 WORKDIR /app
 

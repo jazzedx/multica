@@ -11,6 +11,7 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
   const { t } = useT("settings");
   const isLarkCLI = slug?.trim().toLowerCase() === "feishu";
   const isDingTalk = slug?.trim().toLowerCase() === "dingtalk";
+  const isSiteApp = ["ones", "confluence", "sonarqube"].includes(slug?.trim().toLowerCase() ?? "");
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">
@@ -29,7 +30,9 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
           ? t(($) => $.connected_apps.lark_connect.capabilities_note)
           : isDingTalk
             ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
-            : t(($) => $.connected_apps.app_page.capabilities_note)}
+            : isSiteApp
+              ? t(($) => $.connected_apps.site_connect.capabilities_note, { app: slug ?? "" })
+              : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>
     </ObjectPanelSection>
   );

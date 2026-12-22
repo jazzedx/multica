@@ -2625,6 +2625,28 @@
       "team_coming_soon_hint": "DingTalk는 현재 개인 계정만 지원합니다.",
       "capabilities_note": "DingTalk 도구는 사용자의 DingTalk 계정으로 Multica 앱 게이트웨이를 통해 실행되며 작업 규칙, 승인, 속도 제한이 적용됩니다. 자격 증명은 서버에만 저장됩니다.",
       "reauthorize": "다시 승인"
+    },
+    "site_connect": {
+      "title": "{{app}} 연결",
+      "description": "도메인 계정으로 로그인하세요. Multica가 앱의 서비스 토큰을 자동으로 생성해 서버에 암호화하여 저장합니다.",
+      "site_url_label": "사이트 주소",
+      "username_label": "도메인 사용자 이름",
+      "username_placeholder": "도메인 계정",
+      "password_label": "비밀번호",
+      "password_placeholder": "도메인 비밀번호",
+      "relay_toggle": "릴레이 스테이션을 통해 요청 전달",
+      "relay_hint": "서버가 사이트에 직접 접근할 수 없어 선택한 워크스페이스 릴레이 스테이션을 통해 요청을 전달합니다.",
+      "relay_select_label": "릴레이 스테이션",
+      "relay_required": "릴레이 스테이션을 선택하세요.",
+      "relay_none": "이 워크스페이스에 등록된 릴레이 스테이션이 없습니다. 설정 › 릴레이에서 등록하거나 릴레이 전달을 끄세요.",
+      "credentials_required": "도메인 사용자 이름과 비밀번호를 입력하세요.",
+      "connect": "연결",
+      "reauthorize": "다시 인증",
+      "relay_badge": "릴레이 경유",
+      "team_coming_soon_hint": "{{app}}은(는) 현재 개인 계정만 지원합니다.",
+      "capabilities_note": "{{app}} 도구는 내 계정으로 Multica 앱 게이트웨이를 통해 실행되며 작업 규칙, 승인, 속도 제한이 적용됩니다. 자격 증명은 서버에 저장됩니다.",
+      "toast_connected": "{{app}} 연결됨",
+      "toast_failed": "연결하지 못했습니다"
     }
   },
   "voice_input": {

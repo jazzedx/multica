@@ -1558,6 +1558,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 							TokenSecret:   connectedapps.DeriveTokenSecret(stateSecret),
 							PublicBaseURL: callbackBase,
 							Bus:           bus,
+							RelaySessions: h.RelaySessions,
 						}
 						// Monthly app calls (MUL-10047) are metered only
 						// while Multica Cloud is connected.
@@ -3345,6 +3346,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/dingtalk/manual-app", h.SaveDingTalkManualApp)
 				r.Post("/dingtalk/auth/begin", h.BeginDingTalkAppAuth)
 				r.Post("/dingtalk/auth/poll", h.PollDingTalkAppAuth)
+				// Native site apps (VTX-282): Ones, Confluence, SonarQube.
+				r.Get("/site/{slug}/info", h.GetSiteAppInfo)
+				r.Post("/site/{slug}/connect", h.ConnectSiteApp)
 			})
 			r.With(handler.RequireHumanActor).Get("/api/app-calls", h.ListIssueAppCalls)
 			r.Route("/api/app-requests", func(r chi.Router) {

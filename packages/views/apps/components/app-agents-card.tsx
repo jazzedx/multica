@@ -45,7 +45,8 @@ export function AppAgentsCard({
   const { t } = useT("settings");
   const wsId = useWorkspaceId();
   const agents = useQuery(agentListOptions(wsId));
-  const isLarkCLI = entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk";
+  const isSiteApp = ["ones", "confluence", "sonarqube"].includes(slug);
+  const isLarkCLI = !isSiteApp && (entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk");
   const runtimes = useQuery({ ...runtimeListOptions(wsId), enabled: isLarkCLI });
   const runtimeById = new Map((runtimes.data ?? []).map((rt) => [rt.id, rt]));
   const currentUserId = useAuthStore((s) => s.user?.id ?? null);
@@ -115,7 +116,7 @@ function AgentAppRow({
   const update = useUpdateAgentApps(agent.id);
   const teamAccess = useTeamAppAccess(overview);
   const paidFeatureError = usePaidFeatureErrorMessage();
-  const isCLI = entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk";
+  const isCLI = !["ones", "confluence", "sonarqube"].includes(slug) && (entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk");
   const current = overview.agent_apps.find((a) => a.agent_id === agent.id && a.toolkit_slug === slug);
   const teamLocked = current?.account_scope === "team" && !overview.can_manage;
   const disabled = !canEdit || update.isPending || teamLocked;

@@ -2648,6 +2648,28 @@
       "team_coming_soon_hint": "DingTalk ne prend en charge que les comptes personnels pour le moment.",
       "capabilities_note": "Les outils DingTalk s'exécutent via la passerelle d'apps de Multica avec votre compte DingTalk, avec règles d'action, approbations et limites de débit. Les identifiants restent sur le serveur.",
       "reauthorize": "Réautoriser"
+    },
+    "site_connect": {
+      "title": "Connecter {{app}}",
+      "description": "Connectez-vous avec votre compte de domaine. Multica crée automatiquement le jeton de service de l'application et le stocke chiffré sur le serveur.",
+      "site_url_label": "Adresse du site",
+      "username_label": "Identifiant de domaine",
+      "username_placeholder": "Compte de domaine",
+      "password_label": "Mot de passe",
+      "password_placeholder": "Mot de passe de domaine",
+      "relay_toggle": "Transmettre les requêtes via une station relais",
+      "relay_hint": "Le serveur ne peut pas joindre le site directement ; les requêtes passent par la station relais sélectionnée de l'espace de travail.",
+      "relay_select_label": "Station relais",
+      "relay_required": "Sélectionnez une station relais.",
+      "relay_none": "Aucune station relais n'est enregistrée dans cet espace de travail. Enregistrez-en une dans Paramètres › Relais ou désactivez la transmission.",
+      "credentials_required": "Saisissez votre identifiant et votre mot de passe de domaine.",
+      "connect": "Connecter",
+      "reauthorize": "Réautoriser",
+      "relay_badge": "Via relais",
+      "team_coming_soon_hint": "{{app}} ne prend en charge que les comptes personnels pour le moment.",
+      "capabilities_note": "Les outils {{app}} s'exécutent via la passerelle Apps de Multica avec votre compte ; les règles d'action, approbations et limites de débit s'appliquent. Les identifiants restent sur le serveur.",
+      "toast_connected": "{{app}} connecté",
+      "toast_failed": "Impossible de connecter"
     }
   },
   "voice_input": {

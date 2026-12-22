@@ -2625,6 +2625,28 @@
       "team_coming_soon_hint": "DingTalk は現在個人アカウントのみ対応しています。",
       "capabilities_note": "DingTalk ツールはあなたの DingTalk アカウントで Multica アプリゲートウェイ経由で実行され、アクションルール・承認・レート制限が適用されます。認証情報はサーバーにのみ保管されます。",
       "reauthorize": "再認可"
+    },
+    "site_connect": {
+      "title": "{{app}} を接続",
+      "description": "ドメインアカウントでサインインします。Multica がアプリのサービストークンを自動作成し、サーバー上で暗号化して保存します。",
+      "site_url_label": "サイトアドレス",
+      "username_label": "ドメインユーザー名",
+      "username_placeholder": "ドメインアカウント",
+      "password_label": "パスワード",
+      "password_placeholder": "ドメインパスワード",
+      "relay_toggle": "リレーステーション経由でリクエストを転送する",
+      "relay_hint": "サーバーはサイトに直接接続できないため、選択したワークスペースのリレーステーション経由でリクエストを送ります。",
+      "relay_select_label": "リレーステーション",
+      "relay_required": "リレーステーションを選択してください。",
+      "relay_none": "このワークスペースにはリレーステーションが登録されていません。「設定 › リレー」で登録するか、リレー転送をオフにしてください。",
+      "credentials_required": "ドメインユーザー名とパスワードを入力してください。",
+      "connect": "接続",
+      "reauthorize": "再認証",
+      "relay_badge": "リレー経由",
+      "team_coming_soon_hint": "{{app}} は現在個人アカウントのみ対応しています。",
+      "capabilities_note": "{{app}} のツールはあなたのアカウントで Multica のアプリゲートウェイを通じて実行され、操作ルール、承認、レート制限が適用されます。認証情報はサーバーに保存されます。",
+      "toast_connected": "{{app}} を接続しました",
+      "toast_failed": "接続できませんでした"
     }
   },
   "voice_input": {

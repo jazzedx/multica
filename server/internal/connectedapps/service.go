@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	composiointeg "github.com/multica-ai/multica/server/internal/integrations/composio"
+	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
 	sdk "github.com/multica-ai/multica/server/pkg/composio"
@@ -115,6 +116,11 @@ type Config struct {
 	LarkUpstream     LarkUpstream
 	DingTalkUpstream DingTalkUpstream
 	DingTalkServers  []DingTalkServer
+	// RelaySessions forwards native site app (Ones / Confluence / SonarQube)
+	// requests through a workspace relay station.
+	RelaySessions *relay.Sessions
+	// SiteAdapterRunner overrides the local adapter runner in tests.
+	SiteAdapterRunner SiteAdapterRunner
 }
 
 // Service is the connected-apps runtime: overlay, gateway, and confirmations.
@@ -132,6 +138,7 @@ type Service struct {
 	remote     *remoteSupport
 	lark       *larkSupport
 	dingtalk   *dingtalkSupport
+	site       *siteAppSupport
 }
 
 // New returns a Service, or an error when a required dependency is missing.
@@ -167,6 +174,7 @@ func New(cfg Config) (*Service, error) {
 		remote:     newRemoteSupport(cfg, base),
 		lark:       newLarkSupport(cfg, base),
 		dingtalk:   newDingTalkSupport(cfg, base),
+		site:       newSiteAppSupport(cfg),
 	}, nil
 }
 
@@ -308,6 +316,11 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 			if _, _, err := s.resolveDingTalkAccount(ctx, agent.WorkspaceID, originatorUserID, app.AccountScope); err == nil {
 				status = "connected"
 			}
+		} else if s.IsSiteApp(slug) {
+			name = s.SiteAppName(slug)
+			if _, _, err := s.resolveSiteAppConnection(ctx, agent.WorkspaceID, originatorUserID, slug, app.AccountScope); err == nil {
+				status = "connected"
+			}
 		} else if app.AccountScope == ScopeTeam {
 			if _, ok := team[app.ToolkitSlug]; ok {
 				status = "connected"
@@ -437,6 +450,8 @@ type account struct {
 	cli bool
 	// dingtalk marks a native DingTalk account (dingtalk_app_connection).
 	dingtalk bool
+	// site marks a native site app account (site_app_connection).
+	site bool
 }
 
 // resolveAccount finds the account an app acts as for a run: the workspace's
@@ -451,6 +466,10 @@ func (s *Service) resolveAccount(ctx context.Context, workspaceID, triggeredBy p
 	}
 	if s.IsDingTalkApp(slug) {
 		acct, _, err := s.resolveDingTalkAccount(ctx, workspaceID, triggeredBy, scope)
+		return acct, err
+	}
+	if s.IsSiteApp(slug) {
+		acct, _, err := s.resolveSiteAppConnection(ctx, workspaceID, triggeredBy, NormalizeSlug(slug), scope)
 		return acct, err
 	}
 	if scope == ScopeTeam {
@@ -507,6 +526,10 @@ func (s *Service) touch(ctx context.Context, workspaceID pgtype.UUID, acct accou
 	}
 	if acct.dingtalk {
 		_ = s.q.TouchDingTalkAppConnection(ctx, acct.connectionID)
+		return
+	}
+	if acct.site {
+		_ = s.q.TouchSiteAppConnection(ctx, acct.connectionID)
 		return
 	}
 	if acct.scope == ScopeTeam {

@@ -1,0 +1,144 @@
+package connectedapps
+
+import (
+	"testing"
+
+	"github.com/jackc/pgx/v5/pgtype"
+)
+
+func TestSiteAppCatalog(t *testing.T) {
+	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube} {
+		spec, ok := siteAppBySlug(slug)
+		if !ok {
+			t.Fatalf("siteAppBySlug(%q) not found", slug)
+		}
+		if spec.Name == "" || spec.Host == "" || len(spec.Adapters) == 0 {
+			t.Errorf("site app %q is incomplete: %+v", slug, spec)
+		}
+		if got := SiteAppDefaultSite(slug); got != "https://"+spec.Host {
+			t.Errorf("SiteAppDefaultSite(%q) = %q", slug, got)
+		}
+	}
+	if _, ok := siteAppBySlug("not-an-app"); ok {
+		t.Fatal("unknown slug accepted")
+	}
+	ones, _ := siteAppBySlug(SiteAppOnes)
+	if len(ones.Adapters) != 2 || ones.Adapters[0] != "ones" || ones.Adapters[1] != "ones-wiki" {
+		t.Errorf("ones adapters = %v, want [ones ones-wiki]", ones.Adapters)
+	}
+	if _, ok := Curated("sonarqube"); !ok {
+		t.Error("sonarqube should be curated so it appears in popular apps")
+	}
+	if _, ok := Curated("jira"); ok {
+		t.Error("jira should not be curated so it is hidden from popular apps")
+	}
+}
+
+func TestNormalizeSiteURL(t *testing.T) {
+	ones, _ := siteAppBySlug(SiteAppOnes)
+	cases := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{"", "https://ones.poissonsoft.com", false},
+		{"https://ones.poissonsoft.com/", "https://ones.poissonsoft.com", false},
+		{"https://ONES.poissonsoft.com", "https://ones.poissonsoft.com", false},
+		{"http://ones.poissonsoft.com", "", true},
+		{"https://evil.example.com", "", true},
+		{"https://ones.poissonsoft.com/path?x=1", "", true},
+		{"https://user:pass@ones.poissonsoft.com", "", true},
+	}
+	for _, tc := range cases {
+		got, err := normalizeSiteURL(ones, tc.raw)
+		if (err != nil) != tc.wantErr {
+			t.Errorf("normalizeSiteURL(%q) error = %v, wantErr %v", tc.raw, err, tc.wantErr)
+			continue
+		}
+		if got != tc.want {
+			t.Errorf("normalizeSiteURL(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+}
+
+func TestSiteToolSlug(t *testing.T) {
+	cases := []struct {
+		app, tool, want string
+	}{
+		{"ones", "who_am_i", "ONES_WHO_AM_I"},
+		{"ones", "wiki-read-page", "ONES_WIKI_READ_PAGE"},
+		{"confluence", "confluence_get_page", "CONFLUENCE_CONFLUENCE_GET_PAGE"},
+		{"sonarqube", "search_sonar_issues_in_projects", "SONARQUBE_SEARCH_SONAR_ISSUES_IN_PROJECTS"},
+	}
+	for _, tc := range cases {
+		if got := siteToolSlug(tc.app, tc.tool); got != tc.want {
+			t.Errorf("siteToolSlug(%q, %q) = %q, want %q", tc.app, tc.tool, got, tc.want)
+		}
+	}
+}
+
+func TestSiteToolTags(t *testing.T) {
+	if got := siteToolTags(map[string]any{"readOnlyHint": true}); len(got) != 1 || got[0] != "read" {
+		t.Errorf("read-only tags = %v", got)
+	}
+	if got := siteToolTags(map[string]any{"readOnlyHint": false}); len(got) != 1 || got[0] != "write" {
+		t.Errorf("write tags = %v", got)
+	}
+	if got := siteToolTags(nil); len(got) != 1 || got[0] != "write" {
+		t.Errorf("default tags = %v", got)
+	}
+}
+
+func TestSiteAdapterAuth(t *testing.T) {
+	conn := siteAppConnection{Username: "alice", Password: "pw", McpToken: "mcp-token", AccessToken: "sonar-token"}
+	if auth := siteAdapterAuth(conn, "ones"); auth.Mode != "personal" || auth.PAT != "mcp-token" || auth.Username != "" || auth.Secret != "" {
+		t.Errorf("ones auth = %+v, want PAT only", auth)
+	}
+	if auth := siteAdapterAuth(conn, "ones-wiki"); auth.Mode != "personal" || auth.PAT != "" || auth.Username != "alice" || auth.Secret != "pw" {
+		t.Errorf("ones-wiki auth = %+v, want basic login", auth)
+	}
+	if auth := siteAdapterAuth(conn, "confluence"); auth.Username != "alice" || auth.Secret != "pw" || auth.PAT != "" {
+		t.Errorf("confluence auth = %+v, want basic login", auth)
+	}
+	if auth := siteAdapterAuth(conn, "sonarqube"); auth.Username != "alice" || auth.Secret != "pw" || auth.Token != "sonar-token" {
+		t.Errorf("sonarqube auth = %+v, want basic login plus cached token", auth)
+	}
+	// Without an MCP token, Ones falls back to the domain login.
+	conn.McpToken = ""
+	if auth := siteAdapterAuth(conn, "ones"); auth.PAT != "" || auth.Username != "alice" {
+		t.Errorf("ones fallback auth = %+v", auth)
+	}
+}
+
+func TestSiteAdapterAllowed(t *testing.T) {
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "")
+	relay := "11111111-1111-1111-1111-111111111111"
+	if !siteAdapterAllowed(relay, "ones") {
+		t.Error("built-in adapter should be allowed by default")
+	}
+	if siteAdapterAllowed(relay, "custom") {
+		t.Error("unknown adapter must not be allowed")
+	}
+	if siteAdapterAllowed("not-a-uuid", "ones") {
+		t.Error("invalid relay id must not be allowed")
+	}
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+relay+`":[]}`)
+	if siteAdapterAllowed(relay, "ones") {
+		t.Error("explicitly empty station binding must opt out")
+	}
+	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"*":["adapter:ones"]}`)
+	if !siteAdapterAllowed("22222222-2222-2222-2222-222222222222", "ones") {
+		t.Error("wildcard binding should allow ones")
+	}
+}
+
+func TestSiteToolCacheKey(t *testing.T) {
+	id := pgtype.UUID{Bytes: [16]byte{1}, Valid: true}
+	relay := pgtype.UUID{Bytes: [16]byte{2}, Valid: true}
+	a := siteToolCacheKey(id, 1, relay)
+	b := siteToolCacheKey(id, 2, relay)
+	c := siteToolCacheKey(id, 1, pgtype.UUID{})
+	if a == b || a == c {
+		t.Errorf("cache keys collide: %q %q %q", a, b, c)
+	}
+}

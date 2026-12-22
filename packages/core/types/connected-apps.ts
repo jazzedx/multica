@@ -27,6 +27,9 @@ export interface AppConnectionMetadata {
   granted_scopes?: string[];
   auth_mode?: "mcp_cli" | "manual_app" | string;
   corp_name?: string;
+  /** Site address and relay binding of a native site app (Ones / Confluence / SonarQube). */
+  site_url?: string;
+  relay_id?: string;
 }
 
 export interface AppConnection {
@@ -166,6 +169,21 @@ export interface DingTalkExistingAppInfo {
   status: string;
   account_name?: string;
   corp_name?: string;
+}
+
+export interface SiteAppInfoResponse {
+  slug: string;
+  name: string;
+  default_site: string;
+  existing?: AppConnection | null;
+}
+
+export interface SiteAppConnectRequest {
+  site_url: string;
+  username: string;
+  password: string;
+  use_relay: boolean;
+  relay_id?: string;
 }
 
 export interface DingTalkAppInfoResponse {

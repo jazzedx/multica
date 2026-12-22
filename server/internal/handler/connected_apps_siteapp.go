@@ -1,0 +1,174 @@
+package handler
+
+import (
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net/http"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/connectedapps"
+	"github.com/multica-ai/multica/server/internal/logger"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
+
+// Native site app handlers (VTX-282): Ones, Confluence and SonarQube.
+
+func connectionFromSiteApp(row db.SiteAppConnection) AppConnectionResponse {
+	conn := AppConnectionResponse{
+		ID:          uuidToString(row.ID),
+		ToolkitSlug: row.AppSlug,
+		Status:      row.Status,
+		ConnectedAt: timestampToString(row.ConnectedAt),
+		LastUsedAt:  timestampToPtr(row.LastUsedAt),
+		Metadata: &AppConnectionMetadata{
+			Brand:       row.AppSlug,
+			AccountName: row.Username,
+			SiteURL:     row.SiteUrl,
+			AuthMode:    "site_login",
+		},
+	}
+	if row.RelayID.Valid {
+		conn.Metadata.RelayID = uuidToString(row.RelayID)
+	}
+	return conn
+}
+
+func (h *Handler) siteAppConnections(r *http.Request, scope string, workspaceID, owner pgtype.UUID) ([]db.SiteAppConnection, error) {
+	if h.ConnectedApps == nil || !h.ConnectedApps.SiteAppEnabled() {
+		return nil, nil
+	}
+	return h.Queries.ListSiteAppConnectionsForOwner(r.Context(), db.ListSiteAppConnectionsForOwnerParams{
+		Scope: scope, OwnerID: owner, WorkspaceID: workspaceID,
+	})
+}
+
+// GetSiteAppInfo (GET /api/apps/site/{slug}/info) returns what the connect
+// dialog needs: the app name, the site address it prefills and whether the
+// caller already connected an account.
+func (h *Handler) GetSiteAppInfo(w http.ResponseWriter, r *http.Request) {
+	if !h.appsReady(w, r) {
+		return
+	}
+	member, workspaceID, _, ok := h.appsMember(w, r)
+	if !ok {
+		return
+	}
+	slug := connectedapps.NormalizeSlug(chi.URLParam(r, "slug"))
+	if !h.ConnectedApps.IsSiteApp(slug) {
+		writeError(w, http.StatusNotFound, "unknown app")
+		return
+	}
+	var existing *AppConnectionResponse
+	if row, err := h.Queries.GetSiteAppConnectionForScope(r.Context(), db.GetSiteAppConnectionForScopeParams{
+		AppSlug: slug, Scope: connectedapps.ScopePersonal, OwnerID: member.UserID, WorkspaceID: workspaceID,
+	}); err == nil && row.Status != "revoked" {
+		conn := connectionFromSiteApp(row)
+		existing = &conn
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"slug":         slug,
+		"name":         h.ConnectedApps.SiteAppName(slug),
+		"default_site": connectedapps.SiteAppDefaultSite(slug),
+		"existing":     existing,
+	})
+}
+
+// ConnectSiteApp (POST /api/apps/site/{slug}/connect) signs in to the app with
+// the caller's domain account, creates its service tokens and stores the
+// connection. When use_relay is set the workspace relay station forwards the
+// requests; relay_id names that station.
+func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
+	if !h.appsReady(w, r) {
+		return
+	}
+	member, workspaceID, _, ok := h.appsMember(w, r)
+	if !ok {
+		return
+	}
+	slug := connectedapps.NormalizeSlug(chi.URLParam(r, "slug"))
+	if !h.ConnectedApps.IsSiteApp(slug) {
+		writeError(w, http.StatusNotFound, "unknown app")
+		return
+	}
+	if !h.ConnectedApps.Catalog(r.Context(), workspaceID).Allows(slug) {
+		writeError(w, http.StatusForbidden, "this workspace does not allow this app")
+		return
+	}
+	var req struct {
+		SiteURL  string `json:"site_url"`
+		Username string `json:"username"`
+		Password string `json:"password"`
+		UseRelay bool   `json:"use_relay"`
+		RelayID  string `json:"relay_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	var relayID pgtype.UUID
+	if req.UseRelay {
+		if strings.TrimSpace(req.RelayID) == "" {
+			writeError(w, http.StatusBadRequest, "relay_id is required when relay forwarding is enabled")
+			return
+		}
+		id, ok := parseUUIDOrBadRequest(w, req.RelayID, "relay_id")
+		if !ok {
+			return
+		}
+		relayID = id
+	}
+	row, err := h.ConnectedApps.ConnectSiteApp(r.Context(), slug, workspaceID, member.UserID, member.UserID, req.SiteURL, req.Username, req.Password, relayID)
+	if err != nil {
+		writeSiteAppConnectError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"connection": connectionFromSiteApp(row)})
+}
+
+func writeSiteAppConnectError(w http.ResponseWriter, r *http.Request, err error) {
+	msg := err.Error()
+	switch {
+	case errors.Is(err, connectedapps.ErrSiteAppUnsupported):
+		writeError(w, http.StatusNotFound, "unknown app")
+	case errors.Is(err, connectedapps.ErrSiteAppRelayUnavailable):
+		writeError(w, http.StatusForbidden, "this relay cannot forward the app requests")
+	case strings.Contains(msg, "site address") || strings.Contains(msg, "username is required") ||
+		strings.Contains(msg, "password is required") || strings.Contains(msg, "relay is unavailable"):
+		writeError(w, http.StatusBadRequest, msg)
+	default:
+		slog.Warn("site app connect failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusBadGateway, msg)
+	}
+}
+
+// listSiteAppTools returns the connected site app account's tools with the
+// workspace's class overrides applied.
+func (h *Handler) listSiteAppTools(w http.ResponseWriter, r *http.Request, workspaceID, userID pgtype.UUID, slug string) {
+	tools, err := h.ConnectedApps.ListSiteAppTools(r.Context(), workspaceID, userID, slug, connectedapps.ScopePersonal)
+	if err != nil {
+		if errors.Is(err, connectedapps.ErrAccountMissing) {
+			writeJSON(w, http.StatusOK, map[string]any{"tools": []AppToolResponse{}})
+			return
+		}
+		slog.Warn("site app tools failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusBadGateway, "failed to load tools")
+		return
+	}
+	overrides := h.ConnectedApps.ClassOverrides(r.Context(), workspaceID, slug)
+	out := make([]AppToolResponse, 0, len(tools))
+	for _, t := range tools {
+		auto := connectedapps.Classify(slug, t.Slug, t.Tags)
+		class, overridden := overrides[strings.ToUpper(t.Slug)]
+		if !overridden {
+			class = auto
+		}
+		out = append(out, AppToolResponse{
+			Slug: t.Slug, Name: t.Name, Description: t.Description,
+			AutoClass: auto, Class: class, Overridden: overridden,
+		})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tools": out})
+}

@@ -367,6 +367,8 @@ export type {
   DingTalkAppInfoResponse,
   DingTalkAuthBeginResponse,
   DingTalkAuthPollResponse,
+  SiteAppInfoResponse,
+  SiteAppConnectRequest,
   AgentApp,
   AppsOverview,
   AppCatalogEntry,

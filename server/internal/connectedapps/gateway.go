@@ -425,6 +425,8 @@ func (s *Service) toolListApps(ctx context.Context, rn *run) map[string]any {
 			view.Name, view.Server = LarkAppName, "lark-cli"
 		} else if s.IsDingTalkApp(slug) {
 			view.Name = DingTalkAppName
+		} else if s.IsSiteApp(slug) {
+			view.Name = s.SiteAppName(slug)
 		}
 		out = append(out, view)
 	}
@@ -476,6 +478,11 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 	var err error
 	if s.IsDingTalkApp(slug) {
 		tools, err = s.ListDingTalkTools(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope)
+		if err != nil && errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
+		}
+	} else if s.IsSiteApp(slug) {
+		tools, err = s.ListSiteAppTools(ctx, rn.workspaceID, rn.triggeredBy, slug, app.AccountScope)
 		if err != nil && errors.Is(err, ErrAccountMissing) {
 			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
 		}
@@ -551,6 +558,13 @@ func (s *Service) toolGet(ctx context.Context, rn *run, toolSlug string) map[str
 		if errors.Is(err, ErrAccountMissing) {
 			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, app.ToolkitSlug, toolRequestConnection), true)
 		}
+	} else if s.IsSiteApp(app.ToolkitSlug) {
+		var st sdk.Tool
+		st, err = s.SiteAppTool(ctx, rn.workspaceID, rn.triggeredBy, NormalizeSlug(app.ToolkitSlug), app.AccountScope, toolSlug)
+		tool = &st
+		if errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, app.ToolkitSlug, toolRequestConnection), true)
+		}
 	} else {
 		tool, err = s.composio.GetTool(ctx, app.ToolkitSlug, toolSlug)
 	}
@@ -589,6 +603,13 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 		var dt sdk.Tool
 		dt, err = s.DingTalkTool(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope, toolSlug)
 		tool = &dt
+		if errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
+		}
+	} else if s.IsSiteApp(slug) {
+		var st sdk.Tool
+		st, err = s.SiteAppTool(ctx, rn.workspaceID, rn.triggeredBy, slug, app.AccountScope, toolSlug)
+		tool = &st
 		if errors.Is(err, ErrAccountMissing) {
 			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
 		}
@@ -640,6 +661,19 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 		if err := json.Unmarshal(raw, &data); err != nil {
 			data = string(raw)
 		}
+		return jsonResult(data)
+	}
+	if s.IsSiteApp(slug) {
+		data, callErr := s.CallSiteAppTool(ctx, acct, slug, tool.Slug, args)
+		s.touch(ctx, rn.workspaceID, acct)
+		if callErr != nil {
+			call.outcome, call.err = "error", truncate(callErr.Error(), 500)
+			logExecutionFailure(ctx, call, "request_failed")
+			s.recordCall(ctx, call)
+			return textResult("the app call failed: "+truncate(callErr.Error(), 500), true)
+		}
+		call.outcome = "ok"
+		s.recordCall(ctx, call)
 		return jsonResult(data)
 	}
 	resp, err := s.composio.ExecuteTool(ctx, acct.connectedAccountID, acct.composioUserID, *tool, args)
@@ -792,7 +826,7 @@ func (s *Service) requestNewApp(ctx context.Context, rn *run, slug, summary stri
 // knownToolkit reports whether slug names a real app: a curated one, or one
 // the provider lists tools for.
 func (s *Service) knownToolkit(ctx context.Context, slug string) (bool, error) {
-	if s.IsCLIApp(slug) || s.IsDingTalkApp(slug) {
+	if s.IsCLIApp(slug) || s.IsDingTalkApp(slug) || s.IsSiteApp(slug) {
 		return true, nil
 	}
 	if _, ok := Curated(slug); ok {

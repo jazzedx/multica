@@ -270,6 +270,11 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to list personal accounts")
 		return
 	}
+	sitePersonal, err := h.siteAppConnections(r, connectedapps.ScopePersonal, workspaceID, member.UserID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to list personal accounts")
+		return
+	}
 	agentApps, err := h.Queries.ListAgentAppsInWorkspace(ctx, workspaceID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list agent apps")
@@ -282,7 +287,7 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	teamRows := make([]AppConnectionResponse, 0, len(team)+len(remoteTeam))
 	for _, row := range team {
-		if h.ConnectedApps.IsDingTalkApp(row.ToolkitSlug) {
+		if h.ConnectedApps.IsDingTalkApp(row.ToolkitSlug) || h.ConnectedApps.IsSiteApp(row.ToolkitSlug) {
 			continue
 		}
 		teamRows = append(teamRows, connectionFromTeam(row))
@@ -290,9 +295,9 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 	for _, row := range remoteTeam {
 		teamRows = append(teamRows, connectionFromRemote(row))
 	}
-	personalRows := make([]AppConnectionResponse, 0, len(personal)+len(remotePersonal)+len(larkPersonal)+len(dingtalkPersonal))
+	personalRows := make([]AppConnectionResponse, 0, len(personal)+len(remotePersonal)+len(larkPersonal)+len(dingtalkPersonal)+len(sitePersonal))
 	for _, row := range personal {
-		if h.ConnectedApps.IsDingTalkApp(row.ToolkitSlug) {
+		if h.ConnectedApps.IsDingTalkApp(row.ToolkitSlug) || h.ConnectedApps.IsSiteApp(row.ToolkitSlug) {
 			continue
 		}
 		personalRows = append(personalRows, connectionFromPersonal(row))
@@ -305,6 +310,9 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, row := range dingtalkPersonal {
 		personalRows = append(personalRows, connectionFromDingTalk(row))
+	}
+	for _, row := range sitePersonal {
+		personalRows = append(personalRows, connectionFromSiteApp(row))
 	}
 	slugs := make([]string, 0, len(teamRows)+len(personalRows))
 	for _, row := range teamRows {
@@ -385,7 +393,7 @@ func uniqueStrings(in []string) []string {
 var openConnectorCommonApps = map[string]bool{
 	"ones":       true,
 	"confluence": true,
-	"jira":       true,
+	"sonarqube":  true,
 	"dingtalk":   true,
 	"feishu":     true,
 }
@@ -465,7 +473,7 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 		if _, remote := h.ConnectedApps.RemoteApp(slug); remote {
 			continue
 		}
-		if h.ConnectedApps.IsCLIApp(slug) || h.ConnectedApps.IsDingTalkApp(slug) {
+		if h.ConnectedApps.IsCLIApp(slug) || h.ConnectedApps.IsDingTalkApp(slug) || h.ConnectedApps.IsSiteApp(slug) {
 			continue
 		}
 		allowed := catalog.Allows(slug)
@@ -567,6 +575,10 @@ func (h *Handler) ConnectTeamApp(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, connectedapps.ErrDingTalkScopeUnsupported.Error())
 		return
 	}
+	if h.ConnectedApps.IsSiteApp(req.ToolkitSlug) {
+		writeError(w, http.StatusBadRequest, "this app connects a personal account through /api/apps/site/*")
+		return
+	}
 	var url string
 	var err error
 	if _, remote := h.ConnectedApps.RemoteApp(req.ToolkitSlug); remote {
@@ -601,6 +613,10 @@ func (h *Handler) ConnectPersonalApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.ConnectedApps.IsDingTalkApp(req.ToolkitSlug) {
 		writeError(w, http.StatusBadRequest, "DingTalk connects through the /api/apps/dingtalk/* device flow")
+		return
+	}
+	if h.ConnectedApps.IsSiteApp(req.ToolkitSlug) {
+		writeError(w, http.StatusBadRequest, "this app connects through /api/apps/site/{slug}/connect")
 		return
 	}
 	var url string
@@ -1090,6 +1106,10 @@ func (h *Handler) ListAppTools(w http.ResponseWriter, r *http.Request) {
 		h.listDingTalkAppTools(w, r, workspaceID, member.UserID, slug)
 		return
 	}
+	if h.ConnectedApps.IsSiteApp(slug) {
+		h.listSiteAppTools(w, r, workspaceID, member.UserID, slug)
+		return
+	}
 	tools, err := h.Composio.ListToolkitTools(r.Context(), slug)
 	if err != nil {
 		slog.Warn("apps tools failed", append(logger.RequestAttrs(r), "error", err)...)
@@ -1280,6 +1300,10 @@ func (h *Handler) UpdateAgentApps(w http.ResponseWriter, r *http.Request) {
 		}
 		if h.ConnectedApps.IsDingTalkApp(slug) && app.AccountScope == connectedapps.ScopeTeam {
 			writeError(w, http.StatusBadRequest, connectedapps.ErrDingTalkScopeUnsupported.Error())
+			return
+		}
+		if h.ConnectedApps.IsSiteApp(slug) && app.AccountScope == connectedapps.ScopeTeam {
+			writeError(w, http.StatusBadRequest, "this app supports personal accounts only")
 			return
 		}
 		seen[slug] = true
