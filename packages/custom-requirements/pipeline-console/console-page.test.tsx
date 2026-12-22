@@ -13,6 +13,7 @@ import {
   parseConsoleHash,
   parseSnapshotEnvelope,
   runCounts,
+  RUN_STATUS_LABEL,
   SNAPSHOT_ENDPOINT,
   type SnapshotEnvelope,
 } from "./model";
@@ -349,6 +350,57 @@ describe("PipelineConsolePage", () => {
     expect(window.location.hash).toContain("view=run");
     expect(window.location.hash).toContain("run=run-second");
     expect(screen.getByText("run-second")).toBeTruthy();
+  });
+
+  it("keeps overview and run detail on one shared snapshot so a refresh updates both", async () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const base = demoEnvelope.snapshot;
+    const firstRun = base.runs[0]!;
+    const waitingRun = {
+      ...firstRun,
+      status: "waiting_confirmation" as const,
+      status_reason: "等待人工签认",
+    };
+    const waitingEnvelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        runs: [waitingRun],
+        metrics: { ...base.metrics, waiting_confirmation: 1 },
+      },
+    };
+    const advancedEnvelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        runs: [{ ...waitingRun, status: "in_progress", status_reason: "控制循环推进中" }],
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
+      },
+    };
+    let calls = 0;
+    apiMock.request.mockImplementation(async () => {
+      calls += 1;
+      return calls === 1 ? waitingEnvelope : advancedEnvelope;
+    });
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.getAllByText(RUN_STATUS_LABEL.waiting_confirmation).length).toBeGreaterThan(0);
+    expect(calls).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+    expect(calls).toBe(1);
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.refreshReconcile }));
+    await waitFor(() => {
+      expect(screen.getAllByText(RUN_STATUS_LABEL.in_progress).length).toBeGreaterThan(0);
+    });
+    expect(calls).toBe(2);
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.backOverview }));
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.getAllByText(RUN_STATUS_LABEL.in_progress).length).toBeGreaterThan(0);
+    expect(calls).toBe(2);
   });
 
   it("filters the snapshot by run query parameter", async () => {

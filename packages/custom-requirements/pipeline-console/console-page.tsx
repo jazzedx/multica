@@ -230,10 +230,14 @@ export function PipelineConsolePage({
     }
   }, []);
 
-  const runParam = location.view === "run" ? (location.run ?? initialRun ?? null) : null;
   const query = useQuery({
-    queryKey: ["custom-pipeline-console", "snapshot", demoMode ? "demo" : "live", runParam, initialIssue],
-    queryFn: () => fetchEnvelope({ demo: demoMode, run: runParam, issue: initialIssue ?? null }),
+    // One shared snapshot cache for every console view. Keying it by the
+    // selected run created separate Infinity-stale caches, so signing off in
+    // run detail left the overview list and sidebar badge showing older state.
+    queryKey: ["custom-pipeline-console", "snapshot", demoMode ? "demo" : "live", initialIssue],
+    queryFn: () => fetchEnvelope({ demo: demoMode, run: null, issue: initialIssue ?? null }),
+    staleTime: 0,
+    refetchOnWindowFocus: true,
     retry: false,
   });
 
