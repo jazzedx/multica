@@ -506,6 +506,8 @@ type BuildDeployment struct {
 	QueuedAt          pgtype.Timestamptz `json:"queued_at"`
 	BatchHeadSha      string             `json:"batch_head_sha"`
 	BatchCommitCount  int32              `json:"batch_commit_count"`
+	FailureReason     pgtype.Text        `json:"failure_reason"`
+	BatchCommits      []byte             `json:"batch_commits"`
 }
 
 type ChannelBindingToken struct {
