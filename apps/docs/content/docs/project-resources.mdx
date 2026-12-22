@@ -20,7 +20,7 @@ Two resource types are supported today:
 
 From a repository’s **Change alerts**, admins can select owners. You can follow or mute it, choose exact branches (or `*` for all), and opt into Feishu or registered email. The inbox links confirmed agent pushes and merges to the task and changes you may view. This requires shared read access and a verified task link.
 
-Alerts cover pushes from task runs that update an existing branch, including force pushes, and merges of task branches. They do not cover the first push of a new branch, pushes from chats that have no issue, a push printed after about 8 KB of output from the same command, or a branch deleted before the next check. For repositories read through a relay or an SSH report, only the default history is checked. After a long interruption, alerts catch up on the last 24 hours at most.
+Alerts cover pushes from task runs that update an existing branch, including force pushes, and merges of task branches. They do not cover the first push of a new branch, pushes from chats that have no issue, a push printed after about 8 KB of output from the same command, or a branch deleted before the next check. For repositories read through a relay or an SSH report, only the default history is checked. After a long interruption, alerts catch up on the last 24 hours at most. Muting **Agent activity** under **Settings → Notifications** stops change alerts too, email and Feishu included.
 
 ## How resources enter a run
 

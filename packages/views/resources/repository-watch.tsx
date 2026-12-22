@@ -3,6 +3,9 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { saveWatch, watchOptions, type RepositoryWatch } from "@multica/core/resources";
+import { notificationPreferenceValue } from "@multica/core/notification-preferences/patch";
+import { notificationPreferenceOptions } from "@multica/core/notification-preferences/queries";
+import { useWorkspacePaths } from "@multica/core/paths";
 import { memberListOptions } from "@multica/core/workspace/queries";
 import { humanMembers } from "@multica/core/workspace/members";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -10,6 +13,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
+import { AppLink } from "../navigation";
 import { useWatchT } from "./i18n";
 import { selectClass } from "./shared";
 
@@ -52,6 +56,11 @@ function WatchForm({ ws, id, settings, close }: Target & { settings: RepositoryW
   const [lark, setLark] = useState(initial.lark);
   const [owners, setOwners] = useState(initial.owners);
   const members = useQuery(memberListOptions(ws));
+  const paths = useWorkspacePaths();
+  // The server drops change alerts together with the agent activity group.
+  const { data: notifications } = useQuery(notificationPreferenceOptions(ws));
+  const muted = !!notifications &&
+    notificationPreferenceValue(notifications.preferences, "agent_activity") === "muted";
   const people = humanMembers(members.data ?? []).filter((m) => m.role !== "guest");
   const available = initial.available;
   const updatingOwners = initial.can_manage && available &&
@@ -72,6 +81,15 @@ function WatchForm({ ws, id, settings, close }: Target & { settings: RepositoryW
   });
   return (
     <form className="grid gap-4 text-body" onSubmit={(event) => { event.preventDefault(); save.mutate(); }}>
+      {muted && (
+        <p role="status">
+          {watch(($) => $.muted)}{" "}
+          <AppLink className="text-brand hover:underline" onClick={close}
+            href={`${paths.settings()}?tab=notifications&section=agent_activity`}>
+            {watch(($) => $.muted_link)}
+          </AppLink>
+        </p>
+      )}
       <fieldset disabled={!available || save.isPending} className="grid gap-3">
         <legend className="mb-2 font-medium">{t(($) => $.watch.owners)}</legend>
         {initial.can_manage ? (
