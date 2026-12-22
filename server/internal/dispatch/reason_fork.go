@@ -8,4 +8,8 @@ const (
 	// of the person the run is for. It points at the calling code, not at the
 	// member: nothing the member sets up can fix it.
 	ReasonSharedLeaderUnresolved ReasonCode = "shared_leader_unresolved"
+	// ReasonSharedAgentUnavailable: the target is the caller's own copy of a
+	// shared agent, and the shared agent is no longer shared with them, was
+	// archived or was made private. Only the copy's owner is told.
+	ReasonSharedAgentUnavailable ReasonCode = "shared_agent_unavailable"
 )

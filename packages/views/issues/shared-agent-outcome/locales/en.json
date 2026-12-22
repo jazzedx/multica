@@ -1,0 +1,7 @@
+{
+  "unavailable": "Your personal copy can't run: the shared agent behind it is no longer shared with you. Assign another agent, or ask its author.",
+  "unavailable_short": "No longer shared with you",
+  "setup": "This runs a shared agent, and you don't have one usable personal copy yet. Open the shared agent, choose your computer, and keep only one copy.",
+  "setup_short": "Choose your computer first",
+  "posted_not_started": "Comment posted, but no agent started. {{reason}}"
+}

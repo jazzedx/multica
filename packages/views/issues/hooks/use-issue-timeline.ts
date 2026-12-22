@@ -52,7 +52,7 @@ import {
 import { toast } from "sonner";
 import { useT } from "../../i18n";
 import { commentWriteErrorMessage } from "../comment-write-error";
-import { blockedShortReasonLabel } from "../blocked-trigger-copy";
+import { useBlockedOutcomeCopy } from "../shared-agent-outcome/use-blocked-outcome-copy";
 import { composerFocusFor, replyComposerFocusFor } from "../components/composer-focus";
 
 type TLCache = TimelineEntry[];
@@ -363,6 +363,7 @@ export function useIssueTimeline(issueId: string, userId?: string, focusCommentI
   // unknown/future status we must not assume succeeded). Warn instead of a
   // silent no-op (MUL-4525 §2): the comment IS posted, but N explicitly-named
   // targets were not triggered.
+  const { short: blockedShort, postedNotStarted } = useBlockedOutcomeCopy(t);
   const warnUnhandledTriggers = useCallback(
     (triggerOutcomes: unknown, content?: string) => {
       const unhandled = unhandledCommentTriggerOutcomes(triggerOutcomes);
@@ -372,16 +373,20 @@ export function useIssueTimeline(issueId: string, userId?: string, focusCommentI
       // enumeration-safety). Several refusals fall back to a count.
       if (unhandled.length === 1) {
         const outcome = unhandled[0]!;
-        const name = mentionLabelsByTarget(content ?? "").get(
-          `${outcome.target_type}:${outcome.target_id}`,
-        );
+        const labels = mentionLabelsByTarget(content ?? "");
+        const name = labels.get(`${outcome.target_type}:${outcome.target_id}`);
         if (name) {
           toast.warning(
             t(($) => $.comment.posted_partial_trigger_named, {
               name,
-              reason: blockedShortReasonLabel(outcome.reason_code, t),
+              reason: blockedShort(outcome, true),
             }),
           );
+          return;
+        }
+        // The comment named no agent or squad, so there is no mention to count.
+        if (![...labels.keys()].some((key) => /^(agent|squad):/.test(key))) {
+          toast.warning(postedNotStarted(outcome));
           return;
         }
       }
@@ -389,7 +394,7 @@ export function useIssueTimeline(issueId: string, userId?: string, focusCommentI
         t(($) => $.comment.posted_partial_trigger, { count: unhandled.length }),
       );
     },
-    [t],
+    [t, blockedShort, postedNotStarted],
   );
 
   const submitComment = useCallback(

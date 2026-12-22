@@ -27,6 +27,25 @@ var (
 		}
 	}}
 
+	commentOnOwnCopy = matrixEntry{"plain comment on own copy's issue", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		setIssueAssigneeDirect(t, m.issue, "agent", m.leader)
+		return func() dispatchReply { return m.comment(t, "Please begin", "") }
+	}}
+	followUpOnOwnCopy = matrixEntry{"follow-up in own thread on own copy's issue", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		setIssueAssigneeDirect(t, m.issue, "agent", m.leader)
+		root := m.comment(t, "Please begin", "")
+		m.finishRun(t, m.startRun(t))
+		return func() dispatchReply { return m.comment(t, "And also this", root.ID) }
+	}}
+	replyToOwnCopy = matrixEntry{"reply to own copy's comment", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		setIssueAssigneeDirect(t, m.issue, "agent", m.leader)
+		m.comment(t, "Please begin", "")
+		run := m.startRun(t)
+		answer := m.commentAsRun(t, m.leader, run, "Which one?", "")
+		m.finishRun(t, run)
+		return func() dispatchReply { return m.comment(t, "The first", answer.ID) }
+	}}
+
 	// The workspace owner opened the thread and holds their own copies.
 	followUpInOthersThread = matrixEntry{"follow-up in somebody else's thread", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
 		m.assignToSquad(t)
@@ -45,6 +64,13 @@ var (
 		m.othersComment(t, "Please begin")
 		run := m.finishQueuedRuns(t, m.personal)
 		answer := dbfx.Insert(t, "comment", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": m.issue, "author_type": "agent", "author_id": m.personal, "content": "Which one?", "type": "comment", "source_task_id": run})
+		return func() dispatchReply { return m.comment(t, "The first", answer) }
+	}}
+	replyToOthersWorker = matrixEntry{"reply to somebody else's worker copy", true, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		m.othersComment(t, agentMention("Web", m.workerSource)+" build it")
+		run := m.finishQueuedRuns(t, m.agents[4])
+		answer := dbfx.Insert(t, "comment", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": m.issue, "author_type": "agent", "author_id": m.agents[4], "content": "Which one?", "type": "comment", "source_task_id": run})
 		return func() dispatchReply { return m.comment(t, "The first", answer) }
 	}}
 )
@@ -74,34 +100,45 @@ func (m *sharedAgentMatrix) finishQueuedRuns(t *testing.T, agent string) string 
 
 func TestSharedAgentCommentDispatch(t *testing.T) {
 	asLeader := matrixWant{onLeader: true, leaderRole: true}
+	onLeader := matrixWant{onLeader: true}
 	onWorker := matrixWant{onWorker: true}
-	created := matrixWant{status: http.StatusCreated}
 	blocked := func(reason DispatchReasonCode) matrixWant {
 		return matrixWant{status: http.StatusCreated, outcome: DispatchBlocked, reason: reason}
 	}
 	setup := blocked(ReasonAgentRuntimeRequired)
+	unavailable := blocked(ReasonSharedAgentUnavailable)
 
 	runSharedAgentMatrix(t, []matrixRow{
 		{followUpPlain, copyReady, asLeader},
 		{followUpPlain, deviceOffline, asLeader},
-		{followUpPlain, copyUnbound, created},
-		{followUpPlain, twoCopies, created},
-		{followUpPlain, definitionUnshared, created},
-		{followUpPlain, grantRevoked, created},
+		{followUpPlain, copyUnbound, setup},
+		{followUpPlain, twoCopies, setup},
+		{followUpPlain, definitionUnshared, unavailable},
+		{followUpPlain, grantRevoked, unavailable},
 		{followUpLeaderMention, copyReady, asLeader},
 		{followUpLeaderMention, deviceOffline, asLeader},
-		{followUpLeaderMention, noCopy, created},
-		{followUpLeaderMention, grantRevoked, created},
+		{followUpLeaderMention, noCopy, setup},
+		{followUpLeaderMention, grantRevoked, unavailable},
+		{followUpLeaderMention, definitionArchived, unavailable},
 		{followUpWorkerMention, copyReady, onWorker},
 		{followUpWorkerMention, deviceOffline, onWorker},
-		{followUpWorkerMention, noCopy, created},
-		{followUpWorkerMention, grantRevoked, created},
+		{followUpWorkerMention, noCopy, setup},
+		{followUpWorkerMention, grantRevoked, unavailable},
+		{followUpWorkerMention, definitionArchived, unavailable},
+		{followUpSquadMention, noCopy, setup},
+		{followUpSquadMention, grantRevoked, unavailable},
 		{followUpInOthersThread, copyReady, asLeader},
-		{followUpInOthersThread, noCopy, created},
+		{followUpInOthersThread, noCopy, setup},
 		{followUpInOthersWorkerThread, copyReady, onWorker},
-		{followUpInOthersWorkerThread, grantRevoked, created},
+		{followUpInOthersWorkerThread, grantRevoked, unavailable},
 		{replyToOthersLeader, copyReady, asLeader},
-		{replyToOthersLeader, noCopy, created},
+		{replyToOthersLeader, noCopy, setup},
+		{replyToOthersLeader, copyUnbound, setup},
+		{replyToOthersLeader, twoCopies, setup},
+		{replyToOthersWorker, copyReady, onWorker},
+		{replyToOthersWorker, noCopy, setup},
+		{replyToOthersLeader, grantRevoked, unavailable},
+		{replyToOthersLeader, definitionUnshared, unavailable},
 
 		{assignSquadFromRunElsewhere, copyReady, asLeader},
 		{assignSquadFromRunElsewhere, noCopy, matrixWant{status: http.StatusConflict}},
@@ -118,6 +155,20 @@ func TestSharedAgentCommentDispatch(t *testing.T) {
 		{mentionLeader, copyUnbound, setup},
 		{mentionLeader, twoCopies, setup},
 		{workerReports, copyUnbound, setup},
+		{plainComment, noCopy, setup},
+		{plainComment, copyUnbound, setup},
+		{plainComment, twoCopies, setup},
+		{plainComment, grantRevoked, unavailable},
+		{plainComment, definitionArchived, unavailable},
+
+		{commentOnOwnCopy, copyReady, onLeader},
+		{commentOnOwnCopy, grantRevoked, unavailable},
+		{commentOnOwnCopy, definitionUnshared, unavailable},
+		{commentOnOwnCopy, definitionArchived, unavailable},
+		{followUpOnOwnCopy, copyReady, onLeader},
+		{followUpOnOwnCopy, definitionUnshared, unavailable},
+		{replyToOwnCopy, copyReady, onLeader},
+		{replyToOwnCopy, definitionUnshared, unavailable},
 	})
 }
 
@@ -175,5 +226,45 @@ func TestSharedAgentLeaderSetupNotice(t *testing.T) {
 				t.Fatalf("%d setup notices, want %d", got, tc.want)
 			}
 		})
+	}
+}
+
+// Somebody else's copy is private: a comment on its issue explains nothing.
+func TestSharedAgentRefusedCopyIsNotDisclosed(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	setIssueAssigneeDirect(t, m.issue, "agent", m.personal)
+	definitionUnshared.apply(t, m, m.source, m.leader)
+	if reply := m.comment(t, "Please begin", ""); reply.status != http.StatusCreated || len(reply.Triggers) != 0 {
+		t.Fatalf("reply = %d %+v, want no outcome", reply.status, reply.Triggers)
+	}
+}
+
+// A member who never set up a copy is told nothing about a shared agent they
+// cannot use.
+func TestSharedAgentRefusalSilentWithoutCopy(t *testing.T) {
+	for _, entry := range []matrixEntry{plainComment, followUpLeaderMention, followUpWorkerMention, replyToOthersLeader} {
+		t.Run(entry.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			start := entry.prepare(t, m)
+			for source, personal := range map[string]string{m.source: m.leader, m.workerSource: m.worker} {
+				noCopy.apply(t, m, source, personal)
+				grantRevoked.apply(t, m, source, personal)
+			}
+			if reply := start(); reply.status != http.StatusCreated || len(reply.Triggers) != 0 {
+				t.Fatalf("reply = %d %+v, want no outcome", reply.status, reply.Triggers)
+			}
+		})
+	}
+}
+
+// The composer names the reason before the comment is sent.
+func TestSharedAgentCommentPreviewExplainsRefusal(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	setIssueAssigneeDirect(t, m.issue, "agent", m.leader)
+	definitionUnshared.apply(t, m, m.source, m.leader)
+	var preview CommentTriggerPreviewResponse
+	testutil.Call(t, testHandler.PreviewCommentTriggers, m.request(http.MethodPost, m.issue, map[string]any{"content": "Please begin"})).Want(http.StatusOK).JSON(&preview)
+	if len(preview.Agents) != 0 || len(preview.Blocked) != 1 || preview.Blocked[0].TargetID != m.leader || preview.Blocked[0].ReasonCode != ReasonSharedAgentUnavailable {
+		t.Fatalf("preview = %+v, want the member's copy blocked", preview)
 	}
 }

@@ -9,12 +9,15 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/agentinvoke"
+	"github.com/multica-ai/multica/server/internal/dispatch"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 // Shared agents on the comment path: follow-up replies, refused mentions and
 // the reasons for a comment that starts nothing. comment.go only calls in here.
+
+const ReasonSharedAgentUnavailable = dispatch.ReasonSharedAgentUnavailable
 
 // errNoSharedRole: the thread's agent fills no shared role of a squad, so the
 // ordinary route decides.
@@ -94,11 +97,11 @@ func (h *Handler) routeSharedRole(ctx context.Context, issue db.Issue, owner db.
 // it is bound to now. The role of a leader that runs as itself is restored by
 // squadLeaderRoleOfAuthoringTask.
 func (h *Handler) routeReplyToSharedAgent(ctx context.Context, issue db.Issue, parent db.Comment, agent db.Agent, authorType, authorID string, opts commentTriggerComputeOptions) (trigger commentAgentTrigger, handled, ok bool) {
-	if authorType != "member" || !parent.SourceTaskID.Valid || (!agent.ShareDefinition && !agent.DefinitionSourceID.Valid) {
+	if authorType != "member" || (!agent.ShareDefinition && !agent.DefinitionSourceID.Valid) {
 		return commentAgentTrigger{}, false, false
 	}
-	task, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: parent.SourceTaskID, WorkspaceID: issue.WorkspaceID})
-	if err != nil || task.IssueID != issue.ID || task.AgentID != agent.ID || !task.SquadID.Valid {
+	task, ok := h.squadRunOfComment(ctx, issue, parent)
+	if !ok {
 		return commentAgentTrigger{}, false, false
 	}
 	own := uuidToString(agent.OwnerID) == authorID
@@ -116,6 +119,16 @@ func (h *Handler) routeReplyToSharedAgent(ctx context.Context, issue db.Issue, p
 		}
 	}
 	return h.routeSharedRole(ctx, issue, agent, task.SquadID, authorID, commentTriggerSourceThreadParent, opts)
+}
+
+// squadRunOfComment returns the run that wrote the agent comment, when that run
+// filled a role of a squad on this issue.
+func (h *Handler) squadRunOfComment(ctx context.Context, issue db.Issue, comment db.Comment) (db.AgentTaskQueue, bool) {
+	if !comment.SourceTaskID.Valid {
+		return db.AgentTaskQueue{}, false
+	}
+	task, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: comment.SourceTaskID, WorkspaceID: issue.WorkspaceID})
+	return task, err == nil && task.IssueID == issue.ID && task.AgentID == comment.AuthorID && task.SquadID.Valid
 }
 
 // replaysQuestionDiscussion reports whether a replayed reply was discussion
@@ -163,6 +176,115 @@ func leaderMentionRefusal(targetType, targetID string, source db.Agent, err erro
 		target.ReasonCode = ReasonInternalError
 	}
 	return target
+}
+
+// The functions below explain a member's comment that names nobody and starts
+// nothing because of a shared agent. Only two facts are reported: the member's
+// own copy lost its definition, and the member still has to set up a copy for a
+// squad role they may use. Everything else stays silent, as for ordinary
+// agents, so that no private agent is disclosed. No inbox notice is sent: an
+// ordinary comment would repeat it every time.
+
+func (h *Handler) refusedAssignee(ctx context.Context, issue db.Issue, memberID string) []commentMentionTarget {
+	if issue.TriageState.Valid {
+		return nil
+	}
+	switch issue.AssigneeType.String {
+	case "agent":
+		return h.refusedOwnCopy(ctx, issue, issue.AssigneeID, memberID)
+	case "squad":
+		squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
+		if err != nil {
+			return nil
+		}
+		return h.refusedThreadAgent(ctx, issue, squad.LeaderID, squad.ID, memberID)
+	}
+	return nil
+}
+
+// refusedThreadOwners explains a reply in a thread whose agents were all
+// refused. It looks at the agents routeConversationOwnersForRoot tried.
+func (h *Handler) refusedThreadOwners(ctx context.Context, issue db.Issue, parent *db.Comment, memberID string) []commentMentionTarget {
+	root, err := h.Queries.GetThreadRoot(ctx, db.GetThreadRootParams{CommentID: parent.ID, WorkspaceID: issue.WorkspaceID})
+	if err != nil {
+		return nil
+	}
+	for _, mention := range util.ParseMentions(root.Content) {
+		switch mention.Type {
+		case "agent":
+			return h.refusedThreadAgent(ctx, issue, parseUUIDOrInvalid(mention.ID), pgtype.UUID{}, memberID)
+		case "squad":
+			squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: parseUUIDOrInvalid(mention.ID), WorkspaceID: issue.WorkspaceID})
+			if err != nil {
+				return nil
+			}
+			return h.refusedThreadAgent(ctx, issue, squad.LeaderID, squad.ID, memberID)
+		}
+	}
+	owners, err := h.Queries.ListConversationRootOwners(ctx, db.ListConversationRootOwnersParams{IssueID: issue.ID, TriggerCommentID: root.ID})
+	if err != nil {
+		return nil
+	}
+	var refused []commentMentionTarget
+	for _, owner := range owners {
+		for _, target := range h.refusedThreadAgent(ctx, issue, owner.AgentID, owner.SquadID, memberID) {
+			if !slices.Contains(refused, target) {
+				refused = append(refused, target)
+			}
+		}
+	}
+	return refused
+}
+
+func (h *Handler) refusedThreadAgent(ctx context.Context, issue db.Issue, agentID, squadID pgtype.UUID, memberID string) []commentMentionTarget {
+	if refused := h.refusedOwnCopy(ctx, issue, agentID, memberID); refused != nil {
+		return refused
+	}
+	agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: agentID, WorkspaceID: issue.WorkspaceID})
+	if err != nil {
+		return nil
+	}
+	_, squad, role, err := h.resolveSharedRole(ctx, issue, agent, squadID, memberID)
+	if errors.Is(err, agentinvoke.ErrDefinitionUnavailable) {
+		// The thread may name the shared agent or somebody else's copy of it;
+		// the member is told about their own.
+		copies, err := h.Queries.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{OwnerID: parseUUIDOrInvalid(memberID), WorkspaceID: issue.WorkspaceID, SourceID: role.ID})
+		if err != nil || len(copies) == 0 {
+			return nil
+		}
+		return h.refusedOwnCopy(ctx, issue, copies[0].ID, memberID)
+	}
+	if !errors.Is(err, agentinvoke.ErrSetupRequired) && !errors.Is(err, agentinvoke.ErrBindingConflict) {
+		return nil
+	}
+	target := commentMentionTarget{TargetType: "agent", TargetID: uuidToString(role.ID), Status: DispatchBlocked, ReasonCode: ReasonAgentRuntimeRequired}
+	if role.ID == squad.LeaderID {
+		target.TargetType, target.TargetID = "squad", uuidToString(squad.ID)
+	}
+	return []commentMentionTarget{target}
+}
+
+// refusedReply explains a direct reply to an agent's comment that started
+// nothing. It looks at the role routeReplyToSharedAgent tried.
+func (h *Handler) refusedReply(ctx context.Context, issue db.Issue, parent db.Comment, memberID string) []commentMentionTarget {
+	if task, ok := h.squadRunOfComment(ctx, issue, parent); ok {
+		return h.refusedThreadAgent(ctx, issue, parent.AuthorID, task.SquadID, memberID)
+	}
+	return h.refusedOwnCopy(ctx, issue, parent.AuthorID, memberID)
+}
+
+// refusedOwnCopy reports the member's own copy when its definition is no longer
+// shared with them.
+func (h *Handler) refusedOwnCopy(ctx context.Context, issue db.Issue, agentID pgtype.UUID, memberID string) []commentMentionTarget {
+	agent, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: agentID, WorkspaceID: issue.WorkspaceID})
+	if err != nil || agent.ArchivedAt.Valid || !agent.DefinitionSourceID.Valid || uuidToString(agent.OwnerID) != memberID {
+		return nil
+	}
+	_, err = agentinvoke.ResolveExecutor(ctx, h.Queries, agentinvoke.ExecutorRequest{WorkspaceID: issue.WorkspaceID, Target: agent, Person: agent.OwnerID})
+	if !errors.Is(err, agentinvoke.ErrDefinitionUnavailable) {
+		return nil
+	}
+	return []commentMentionTarget{{TargetType: "agent", TargetID: uuidToString(agent.ID), Status: DispatchBlocked, ReasonCode: ReasonSharedAgentUnavailable}}
 }
 
 // callingRunForPerson reports whether the request comes from a running run of

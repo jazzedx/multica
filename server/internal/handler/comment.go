@@ -3070,7 +3070,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 	if parentComment != nil && parentComment.AuthorType == "agent" && !parentComment.DeletedAt.Valid {
 		trigger, ok := h.routeReplyToParentAuthor(ctx, issue, parentComment, actorType, actorID, opts)
 		if !ok {
-			return nil, nil
+			return nil, h.refusedReply(ctx, issue, *parentComment, actorID)
 		}
 		return []commentAgentTrigger{trigger}, nil
 	}
@@ -3079,7 +3079,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 		triggers, handled := h.routeThreadRootOwners(ctx, issue, parentComment, actorID, opts)
 		if handled {
 			if len(triggers) == 0 {
-				return nil, nil
+				return nil, h.refusedThreadOwners(ctx, issue, parentComment, actorID)
 			}
 			return triggers, nil
 		}
@@ -3095,7 +3095,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 	if trigger, ok := h.routeAssigneeFallback(ctx, issue, actorType, actorID, opts); ok {
 		return []commentAgentTrigger{trigger}, nil
 	}
-	return nil, nil
+	return nil, h.refusedAssignee(ctx, issue, actorID)
 }
 
 // routeAgentCommentFallback is the implicit routing of an agent-authored
