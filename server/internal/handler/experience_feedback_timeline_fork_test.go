@@ -4,8 +4,10 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -285,4 +287,93 @@ func TestFeedbackEventTaskDerivedHandler(t *testing.T) {
 			t.Errorf("%q from %q: task derived = %v, want %v", tc.action, tc.source, got, tc.want)
 		}
 	}
+}
+
+// Saving an unchanged form is not an edit: no history entry, no new
+// updated_at, no change event for other viewers.
+func TestFeedbackContentSaveWithoutChanges(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "Unchanged save")
+	before := experienceFeedbackDetailForTest(t, created.DisplayID)
+	content := map[string]any{"title": " Unchanged save ", "body": before.Body, "scene_key": before.SceneKey, "type_key": before.TypeKey}
+
+	var saved ExperienceFeedbackListItem
+	putFeedbackContent(t, created.DisplayID, content).Want(http.StatusOK).JSON(&saved)
+	if saved.ID != before.ID || saved.Title != before.Title {
+		t.Fatalf("response = %+v, want the current item", saved)
+	}
+	after := experienceFeedbackDetailForTest(t, created.DisplayID)
+	if len(after.Events) != len(before.Events) || after.UpdatedAt != before.UpdatedAt {
+		t.Fatalf("events %d -> %d, updated_at %s -> %s, want no change", len(before.Events), len(after.Events), before.UpdatedAt, after.UpdatedAt)
+	}
+	var stored bool
+	if err := testPool.QueryRow(t.Context(), `SELECT updated_at = created_at FROM experience_feedback WHERE id = $1`, created.ID).Scan(&stored); err != nil || !stored {
+		t.Fatalf("updated_at untouched = %v, %v", stored, err)
+	}
+}
+
+// An edit that waited for another one records what it really replaced, not
+// what it read before the other one committed.
+func TestFeedbackContentEditDiffsAgainstLockedRow(t *testing.T) {
+	withExperienceFeedbackV1(t)
+	created := createExperienceFeedbackForTest(t, "First title")
+	tx, err := testPool.Begin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback(context.Background())
+	var pid int
+	if err := tx.QueryRow(t.Context(), `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(t.Context(), `UPDATE experience_feedback SET title = 'Second title' WHERE id = $1`, created.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	req := feedbackContentRequest(created.DisplayID, map[string]any{"title": "Third title", "body": "body", "scene_key": "boards.task"})
+	rec := httptest.NewRecorder()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		testHandler.UpdateExperienceFeedbackContent(rec, req)
+	}()
+	// The other edit commits only once the request is waiting for its lock.
+	for {
+		var waiting bool
+		if err := testPool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY (pg_blocking_pids(pid)))`, pid).Scan(&waiting); err != nil {
+			t.Fatal(err)
+		}
+		if waiting {
+			break
+		}
+		select {
+		case <-done:
+			t.Fatalf("edit finished without waiting: %d %s", rec.Code, rec.Body)
+		case <-time.After(10 * time.Millisecond):
+		}
+	}
+	if err := tx.Commit(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	<-done
+	if rec.Code != http.StatusOK {
+		t.Fatalf("edit = %d %s", rec.Code, rec.Body)
+	}
+
+	edit := lastFeedbackEvent(t, experienceFeedbackDetailForTest(t, created.DisplayID))
+	if len(edit.Changes) != 1 || edit.Changes[0] != (ExperienceFeedbackEventChangeView{Field: "title", From: "Second title", To: "Third title"}) {
+		t.Fatalf("changes = %+v, want Second title -> Third title", edit.Changes)
+	}
+}
+
+func feedbackContentRequest(ref string, body map[string]any) *http.Request {
+	return withURLParams(
+		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+ref, body), testUserID),
+		"id", testWorkspaceID, "ref", ref,
+	)
+}
+
+func putFeedbackContent(t *testing.T, ref string, body map[string]any) *testutil.Response {
+	t.Helper()
+	return testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, feedbackContentRequest(ref, body))
 }

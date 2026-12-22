@@ -1172,13 +1172,23 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
 
-	fromType := row.TypeKey
-	if row.TypeOverride.Valid {
-		fromType = row.TypeOverride.String
+	// Compare with the locked row: another edit may have committed since the
+	// permission check read it, and the history must show what this one replaced.
+	row, err = qtx.LockFeedbackLinks(r.Context(), db.LockFeedbackLinksParams{WorkspaceID: storageWS, ID: row.ID})
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, http.StatusNotFound, "feedback not found")
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "failed to update feedback")
+		return
 	}
-	toType := fromType
-	if newType.Valid {
-		toType = newType.String
+	changes := feedbackContentChanges(row, req.Title, req.Body, req.SceneKey, newType)
+	if len(changes) == 0 {
+		// Release the connection before the response queries need one.
+		_ = tx.Rollback(r.Context())
+		writeJSON(w, http.StatusOK, h.experienceFeedbackItems(r, acc, []db.ExperienceFeedback{row})[0])
+		return
 	}
 	updated, err := qtx.UpdateExperienceFeedbackContent(r.Context(), db.UpdateExperienceFeedbackContentParams{
 		WorkspaceID: storageWS,
@@ -1191,19 +1201,6 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
 		return
-	}
-	changes := make([]ExperienceFeedbackEventChangeView, 0, 4)
-	if row.Title != req.Title {
-		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "title", From: row.Title, To: req.Title})
-	}
-	if row.Body != req.Body {
-		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "body", From: row.Body, To: req.Body})
-	}
-	if row.SceneKey != req.SceneKey {
-		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "scene_key", From: row.SceneKey, To: req.SceneKey})
-	}
-	if fromType != toType {
-		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "type_key", From: fromType, To: toType})
 	}
 	editPayload, _ := json.Marshal(map[string]any{"action": "updated", "changes": changes})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{

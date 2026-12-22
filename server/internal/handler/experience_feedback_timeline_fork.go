@@ -1,6 +1,10 @@
 package handler
 
-import db "github.com/multica-ai/multica/server/pkg/db/generated"
+import (
+	"github.com/jackc/pgx/v5/pgtype"
+
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
+)
 
 // Values of handler_source in experience_feedback_event.payload: whether the
 // recorded handler was chosen by the actor or taken from the linked task.
@@ -119,4 +123,29 @@ func setFeedbackEventIssues(view *ExperienceFeedbackEventView, p feedbackEventPa
 	case "add_issue", "remove_issue", "sync_issue":
 		view.ToIssueState, view.ToIssue = feedbackEventIssueSide(p.IssueID != "", p.IssueID, visible)
 	}
+}
+
+// feedbackContentChanges lists the fields an edit changes in before. An
+// invalid newType keeps the current type.
+func feedbackContentChanges(before db.ExperienceFeedback, title, body, sceneKey string, newType pgtype.Text) []ExperienceFeedbackEventChangeView {
+	fromType := before.TypeKey
+	if before.TypeOverride.Valid {
+		fromType = before.TypeOverride.String
+	}
+	toType := fromType
+	if newType.Valid {
+		toType = newType.String
+	}
+	var changes []ExperienceFeedbackEventChangeView
+	for _, c := range []ExperienceFeedbackEventChangeView{
+		{Field: "title", From: before.Title, To: title},
+		{Field: "body", From: before.Body, To: body},
+		{Field: "scene_key", From: before.SceneKey, To: sceneKey},
+		{Field: "type_key", From: fromType, To: toType},
+	} {
+		if c.From != c.To {
+			changes = append(changes, c)
+		}
+	}
+	return changes
 }
