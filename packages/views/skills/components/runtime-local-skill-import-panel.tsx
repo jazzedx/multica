@@ -1276,7 +1276,7 @@ export function RuntimeLocalSkillImportPanel({
                 ) : null}
               </SelectValue>
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent className="max-w-[20rem]">
               {runtimeMachines.map((machine) => (
                 <SelectGroup key={machine.id}>
                   <SelectLabel>{machine.title}</SelectLabel>

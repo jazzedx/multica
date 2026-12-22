@@ -99,7 +99,7 @@ export function PipelineCommitTable({
           {day} {clock}
         </td>
         {showRepository ? (
-          <td className="max-w-40 px-3 py-2 text-muted-foreground">
+          <td className="w-40 px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -107,7 +107,7 @@ export function PipelineCommitTable({
             />
           </td>
         ) : null}
-        <td className="max-w-75 px-3 py-2">
+        <td className="w-75 px-3 py-2">
           <TruncatedTooltip content={`${row.shortSha} ${row.subject}`}>
             <span className="block min-w-0 truncate">
               <span className="font-mono font-medium">{row.shortSha}</span>{" "}
@@ -115,7 +115,7 @@ export function PipelineCommitTable({
             </span>
           </TruncatedTooltip>
         </td>
-        <td className="max-w-40 px-3 py-2">
+        <td className="w-40 px-3 py-2">
           <EllipsisText content={row.author} />
         </td>
         <td className="px-3 py-2">

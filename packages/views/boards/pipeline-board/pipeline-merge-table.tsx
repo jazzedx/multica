@@ -90,7 +90,7 @@ export function PipelineMergeTable({
           ) : null}
         </td>
         {showRepository ? (
-          <td className="max-w-40 px-3 py-2 text-muted-foreground">
+          <td className="w-40 px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -98,7 +98,7 @@ export function PipelineMergeTable({
             />
           </td>
         ) : null}
-        <td className="max-w-70 px-3 py-2">
+        <td className="w-70 px-3 py-2">
           <TruncatedTooltip content={`#${row.number} ${row.title}`}>
             <span className="block min-w-0 truncate">
               <span className="font-mono font-medium">#{row.number}</span>{" "}
@@ -109,7 +109,7 @@ export function PipelineMergeTable({
         <td className="px-3 py-2">
           <PipelineOriginChip origin={row.origin} />
         </td>
-        <td className="max-w-40 px-3 py-2">
+        <td className="w-40 px-3 py-2">
           {handlerLabel(row.origin, row.author, (name) =>
             t(($) => $.pipeline.handler_agent_via, { name }),
           )}

@@ -427,7 +427,7 @@ function RemoteDirectoryForm({
           <SelectTrigger id={machineFieldId} className="w-full">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent className="max-w-[20rem]">
             {machines.map((m) => (
               <SelectItem key={m.daemonId} value={m.daemonId} disabled={m.taken}>
                 <span className="truncate">{m.title}</span>

@@ -62,7 +62,12 @@ export function PipelineRepositorySelect({
       {/* The board filter must open below the trigger: Base UI's
           alignItemWithTrigger layout overlays the trigger with the menu, which
           hid the selected repo behind the popup on the pipeline board. */}
-      <SelectContent align="start" alignItemWithTrigger={false} side="bottom">
+      <SelectContent
+        align="start"
+        alignItemWithTrigger={false}
+        side="bottom"
+        className="max-w-[20rem]"
+      >
         {items.map((item) => (
           <SelectItem key={item.value} value={item.value}>
             <EllipsisText content={item.label} className="flex-1" />

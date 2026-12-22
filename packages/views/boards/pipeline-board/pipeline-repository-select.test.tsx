@@ -50,6 +50,27 @@ describe("PipelineRepositorySelect", () => {
     const label = within(option).getByText("yf25006/ps-vertex-solution");
     expect(label).toHaveClass("truncate");
     expect(label).toHaveClass("min-w-0");
+    // The item's own text box must be allowed to shrink, or the label's
+    // truncation never kicks in.
+    expect(option.firstElementChild).toHaveClass("min-w-0");
+    expect(option.firstElementChild).not.toHaveClass("shrink-0");
+  });
+
+  it("caps the menu at 20rem so a 200-character repository name cannot widen it", async () => {
+    const longName = "org/" + "a".repeat(200);
+    render(
+      <PipelineRepositorySelect
+        readyRepos={[{ id: "r3", name: longName }] as never}
+        value={null}
+        onChange={() => {}}
+      />,
+    );
+
+    await userEvent.click(screen.getByRole("combobox", { name: "Repository" }));
+    const popup = document.querySelector('[data-slot="select-content"]') as HTMLElement;
+    expect(popup).toHaveClass("max-w-[20rem]");
+    const option = await screen.findByRole("option", { name: longName });
+    expect(within(option).getByText(longName)).toHaveClass("truncate");
   });
 
   it("truncates the selected value in the closed trigger", () => {

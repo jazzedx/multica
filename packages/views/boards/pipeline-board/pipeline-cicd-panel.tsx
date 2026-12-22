@@ -270,7 +270,7 @@ export function PipelineCicdPanel({
                           )}
                           {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
                         </td>
-                        <td className="max-w-55 px-3 py-2 font-mono">
+                        <td className="w-55 px-3 py-2 font-mono">
                           <EllipsisText
                             content={
                               row.commit_sha
@@ -279,13 +279,13 @@ export function PipelineCicdPanel({
                             }
                           />
                         </td>
-                        <td className="max-w-40 px-3 py-2 text-muted-foreground">
+                        <td className="w-40 px-3 py-2 text-muted-foreground">
                           <EllipsisText content={row.commit_author || "—"} />
                         </td>
-                        <td className="max-w-40 px-3 py-2 font-mono text-muted-foreground">
+                        <td className="w-40 px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.branch || "—"} />
                         </td>
-                        <td className="max-w-45 px-3 py-2 font-mono text-muted-foreground">
+                        <td className="w-45 px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.image || "—"} />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
