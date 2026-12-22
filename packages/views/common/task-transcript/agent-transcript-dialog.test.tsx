@@ -1615,3 +1615,11 @@ describe("steering replies in the full log", () => {
     }
   });
 });
+
+it("shows the time per stage of a past run", () => {
+  renderDialog([{ seq: 1, type: "text", content: "Hello", created_at: "2026-06-08T08:00:12Z" }], {
+    task: { ...baseTask, created_at: "2026-06-08T07:59:30Z", dispatched_at: "2026-06-08T07:59:50Z" },
+  });
+  expect(screen.getByRole("region", { name: "Time per stage" }))
+    .toHaveTextContent("Queued20sPreparing10sWaiting for first reply12sWorking48sTotal1m 30s");
+});

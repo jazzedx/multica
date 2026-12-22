@@ -33,6 +33,7 @@ import { runOutputKey } from "../utils/timeline-row-content";
 import { ReadonlyContent } from "../../editor";
 import { useLocale, useT, useTimeAgo } from "../../i18n";
 import { formatDuration } from "../../agents/components/agent-activity-hover-content";
+import { RunWaitSuffix } from "../../run-timing/run-stage-timing-strip";
 import { failureNeedsAction, isCancelledOutcome, runOutcomeLabel } from "../../agents/components/tabs/task-failure";
 import { TerminateTaskConfirmDialog } from "./terminate-task-confirm-dialog";
 import { SwitchQueuedAgentPicker } from "./switch-queued-agent-picker";
@@ -411,6 +412,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
           <ChevronRight ref={state.disclosure.chevronRef} aria-hidden className={cn("size-3.5 shrink-0", expanded && "rotate-90")} />
         </button>
         <span className={cn("shrink-0 whitespace-nowrap text-label tabular-nums text-muted-foreground", showIdentity && !active && "@max-[32rem]/run:hidden")}>{elapsed}</span>
+        <RunWaitSuffix task={task} className="@max-[32rem]/run:hidden" />
         {task.status === "queued" && <SwitchQueuedAgentPicker task={task} issueId={task.issue_id} variant="button" compactOnNarrow={showIdentity} />}
         {hasTranscript && fullLogButton}
         {stopButton}

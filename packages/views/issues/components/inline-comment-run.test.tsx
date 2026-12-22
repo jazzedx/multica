@@ -477,6 +477,16 @@ describe("InlineCommentRun", () => {
     expect(screen.getByText("Invalid API key · Please run /login")).toBeInTheDocument();
   });
 
+  it("adds how long the run waited before it started, only when the wait was noticeable", () => {
+    const ended = task({ status: "failed", created_at: "2026-09-07T00:00:00Z", started_at: "2026-09-07T00:00:42Z",
+      completed_at: "2026-09-07T00:01:00Z" });
+    const { rerender } = setup(ended);
+    expect(screen.getByText("18s")).toBeInTheDocument();
+    expect(screen.getByText("waited 42s")).toBeInTheDocument();
+    rerender({ ...ended, started_at: "2026-09-07T00:00:04Z" });
+    expect(screen.queryByText(/^waited/)).not.toBeInTheDocument();
+  });
+
   it("offers retry beside a reply only when that reply is the run's failure notice", () => {
     const client = new QueryClient();
     const failed = task({ status: "failed", failure_reason: "timeout", error: "run timed out" });

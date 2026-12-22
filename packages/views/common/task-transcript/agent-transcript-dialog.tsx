@@ -111,6 +111,7 @@ import {
 } from "./transcript-steers";
 import { buildRunOutcome } from "./run-outcome";
 import { RunTimeline } from "./run-timeline";
+import { RunStageTimingStrip } from "../../run-timing/run-stage-timing-strip";
 import { ContextReceiptButton } from "./context-receipt";
 import {
   base64ByteLength,
@@ -1278,6 +1279,7 @@ export function AgentTranscriptDialog({
         {!toolDetailsHidden && <RunOutcomeRow outcome={outcome} branch={task.branch_name} />}
 
         {/* ── Where the time went ────────────────────────────────────── */}
+        <RunStageTimingStrip task={task} items={items} isLive={isLive} transcriptPending={!!contentState} />
         {lanes && (
           <RunTimeline
             lanes={lanes}
