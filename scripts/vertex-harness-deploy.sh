@@ -141,7 +141,10 @@ if [[ -x scripts/build-report.sh ]]; then
     # serializes this registration, so it is held for milliseconds.
     queue_lock=/run/lock/multica-queue.lock
     : >"$queue_lock" 2>/dev/null || queue_lock="${TMPDIR:-/tmp}/multica-queue.lock"
-    exec 8>"$queue_lock" 2>/dev/null || exec 8>/dev/null
+    # Redirections on `exec` persist for the whole script, so the stderr
+    # silencing must stay scoped to the group or every later build-report
+    # warning would vanish from the deploy log.
+    { exec 8>"$queue_lock"; } 2>/dev/null || exec 8>/dev/null
     flock 8
     # The supersede checks compare against commits from vertex-dev, so make
     # sure they are in this checkout before comparing.
@@ -160,7 +163,7 @@ if [[ -x scripts/build-report.sh ]]; then
       LATEST_HEAD=$(sed -n 's/^LATEST_COMMIT_SHA=//p' <<<"$queue_output" | head -n 1)
     fi
     # Release the queue lock before the possibly long release-lock wait.
-    exec 8>&- 2>/dev/null || true
+    { exec 8>&-; } 2>/dev/null || true
     if [[ $deduplicated == 1 ]]; then
       echo "==> Commit ${TRIGGER_SHA:0:9} already has a queued or finished build (${queue_version:-unknown}); nothing to do"
       exit 0

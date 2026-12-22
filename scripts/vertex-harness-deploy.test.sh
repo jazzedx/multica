@@ -287,4 +287,23 @@ bus_case() {
   if [[ -s calls ]]; then echo "Superseded-at-turn deploy still built" >&2; exit 1; fi
   if grep -q '^START_TS=' report.env; then echo "Superseded-at-turn deploy started a build" >&2; exit 1; fi
 )
-rm -f scripts/build-report.sh report.env
+
+# Releasing the queue lock must not swallow the script's stderr: silencing on
+# the `exec` line would otherwise hide every later build-report warning (a
+# dead report slot, say) from the deploy log.
+(
+  bus_env
+  mv scripts/build-report.sh scripts/build-report-bus.sh
+  cat >scripts/build-report.sh <<'WRAPPER'
+#!/usr/bin/env bash
+[[ $1 == start ]] && echo "build-report: start failed with HTTP 000" >&2
+exec bash "$(dirname "$0")/build-report-bus.sh" "$@"
+WRAPPER
+  chmod +x scripts/build-report.sh
+  : >calls
+  : >report.env
+  fail_at=build COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output 2>errout || true
+  grep -q 'build-report: start failed with HTTP 000' errout
+  rm -f scripts/build-report-bus.sh
+)
+rm -f scripts/build-report.sh report.env errout

@@ -30,9 +30,12 @@
 # LATEST_HEAD= lines; `latest` prints LATEST_ID=/LATEST_HEAD=/LATEST_STATUS=/
 # LATEST_VERSION= lines. `start` keeps printing VERSION=/ID=.
 #
-# With VERTEX_NGINX_SITE set, a loopback slot URL (port 13080 or 13180) follows
-# the slot the proxy currently routes to, since a blue/green switch stops the
-# other one between start and finish.
+# A loopback slot URL (port 13080 or 13180) follows the slot the proxy
+# currently routes to, since a blue/green switch stops the other one between
+# queueing and finishing. The site may not be decided yet when a deploy queues
+# (it is exported only once the cutover block starts), so the default site is
+# consulted when VERTEX_NGINX_SITE is unset, and the configured port keeps
+# winning while the proxy still routes to it.
 #
 # When any required variable is missing the script prints a notice to stderr and
 # exits 0, so deploys without reporting configured keep working. Reporting
@@ -52,9 +55,10 @@ if (( ${#missing[@]} > 0 )); then
 fi
 
 BASE_URL="${MULTICA_BUILD_REPORT_URL%/}"
-if [[ -n ${VERTEX_NGINX_SITE:-} && $BASE_URL =~ ^http://127\.0\.0\.1:(13080|13180)$ ]]; then
-  for port in 13080 13180; do
-    if grep -Eq "^[[:space:]]*proxy_pass http://127\.0\.0\.1:$port;" "$VERTEX_NGINX_SITE" 2>/dev/null; then
+if [[ $BASE_URL =~ ^http://127\.0\.0\.1:(13080|13180)$ ]]; then
+  site=${VERTEX_NGINX_SITE:-${VERTEX_NGINX_DEFAULT_SITE:-/etc/nginx/sites-enabled/multica}}
+  for port in "${BASH_REMATCH[1]}" 13080 13180; do
+    if grep -Eq "^[[:space:]]*proxy_pass http://127\.0\.0\.1:$port;" "$site" 2>/dev/null; then
       BASE_URL="http://127.0.0.1:$port"
       break
     fi
