@@ -329,6 +329,15 @@ function RichLink({ href, children }: { href?: string; children?: ReactNode }) {
     );
   }
 
+  // Some replies put the deployment root behind an issue number. Recover
+  // only that exact placeholder, never a deep link or a different site.
+  if (href === "/" || (appOrigin && (href === appOrigin || href === appOrigin + "/"))) {
+    const identifier = childrenToLabel(children)?.trim();
+    if (identifier && isIssueIdentifier(identifier)) {
+      return <IdentifierIssueMentionLink identifier={identifier} fallback={plainLink} />;
+    }
+  }
+
   // A bare in-app entity URL renders as the chip its mention form would.
   const entity = href
     ? unfurlableEntityLink(href, children, slug, appOrigin)
