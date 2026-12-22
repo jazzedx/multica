@@ -22,6 +22,7 @@ const nav = vi.hoisted(() => ({
   searchParams: new URLSearchParams(),
   replaceSearch: undefined as undefined | ((next: URLSearchParams) => void),
 }));
+vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "UTC" }));
 vi.mock("../navigation", () => ({
   useNavigation: () => ({ searchParams: nav.searchParams, replaceSearch: nav.replaceSearch }),
   AppLink: "a",

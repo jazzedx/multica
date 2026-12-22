@@ -18,6 +18,7 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
 vi.mock("@multica/core/config", () => ({ useFeatureEnabled: () => true }));
+vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "Asia/Shanghai" }));
 vi.mock("../navigation", () => ({
   useNavigation: () => ({ searchParams: nav.searchParams, replaceSearch: nav.replaceSearch }),
 }));
@@ -101,11 +102,21 @@ describe("Feedback hub filter model", () => {
         statuses: "pending",
         type_key: "problem",
         q: "crash",
-        created_from: "2026-12-01",
-        created_to: "2026-12-18",
+        created_from: "2026-11-30T16:00:00.000Z",
+        created_to: "2026-12-18T16:00:00.000Z",
         linked_issue_statuses: "done,in_review",
       }),
     );
+  });
+
+  it("keeps plain days in the URL and the filter chip", async () => {
+    renderHub("from=2026-12-01&to=2026-12-18");
+    expect(await screen.findByText(/2026-12-01.*2026-12-18/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "pick-me-submitter" }));
+    await waitFor(() => {
+      const params = nav.replaceSearch.mock.calls.at(-1)?.[0] as URLSearchParams;
+      expect([params.get("from"), params.get("to")]).toEqual(["2026-12-01", "2026-12-18"]);
+    });
   });
 
   it("writes active filters into the URL", async () => {

@@ -19,7 +19,9 @@ import {
 } from "@multica/core/experience-feedback/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { CollectionPageState } from "../layout/collection-page";
+import { formattableTimeZone } from "../common/relative-time";
 import { TablePager } from "../common/table-pager";
+import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { useT } from "../i18n";
 import { AppLink, useNavigation } from "../navigation";
 import { paths } from "@multica/core/paths";
@@ -121,7 +123,9 @@ export function FeedbackHubPage() {
     ...filter,
     keyword: titleQuery,
   };
-  const filterApiParams = experienceFeedbackFilterApiParams(apiFilter);
+  // The same zone RelativeTime shows the created column in.
+  const timeZone = formattableTimeZone(useViewingTimezone());
+  const filterApiParams = experienceFeedbackFilterApiParams(apiFilter, timeZone);
   const listQuery = useQuery({
     ...experienceFeedbackListOptions(wsId, {
       page,

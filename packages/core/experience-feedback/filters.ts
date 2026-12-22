@@ -1,3 +1,5 @@
+import { createdRangeApiParams } from "./created-range";
+
 /**
  * The feedback list's filter state. Every entry point — the quick views, the
  * column header filters, the advanced drawer and the URL — reads and writes
@@ -13,7 +15,7 @@ export interface ExperienceFeedbackFilter {
   assigneeIds: string[];
   statuses: string[];
   types: string[];
-  /** Inclusive date bounds, YYYY-MM-DD. */
+  /** Inclusive days in the viewer's time zone, YYYY-MM-DD. */
   createdFrom: string;
   createdTo: string;
   /** Submitting workspace id (hub members only); absent means all sources. */
@@ -108,10 +110,12 @@ export function experienceFeedbackFilterCount(filter: ExperienceFeedbackFilter):
 /**
  * Maps the filter to the list endpoint's query parameters. Empty fields are
  * left out so the request stays identical to the pre-filter API when no
- * filter is active.
+ * filter is active. The date bounds become instants in `timeZone`, the zone
+ * the list shows its times in.
  */
 export function experienceFeedbackFilterApiParams(
   filter: ExperienceFeedbackFilter,
+  timeZone: string,
 ): Record<string, string> {
   const out: Record<string, string> = {};
   if (filter.keyword.trim()) out.q = filter.keyword.trim();
@@ -120,8 +124,7 @@ export function experienceFeedbackFilterApiParams(
   if (filter.statuses.length) out.statuses = filter.statuses.join(",");
   if (filter.types.length === 1) out.type_key = filter.types[0]!;
   else if (filter.types.length > 1) out.type_keys = filter.types.join(",");
-  if (filter.createdFrom) out.created_from = filter.createdFrom;
-  if (filter.createdTo) out.created_to = filter.createdTo;
+  Object.assign(out, createdRangeApiParams(filter.createdFrom, filter.createdTo, timeZone));
   if (filter.sourceWorkspaceId) out.source_workspace_id = filter.sourceWorkspaceId;
   if (filter.linkedIssueStatuses.length) out.linked_issue_statuses = filter.linkedIssueStatuses.join(",");
   return out;

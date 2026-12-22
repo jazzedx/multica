@@ -25,9 +25,9 @@ describe("experience feedback source filter", () => {
   });
 
   it("maps the source to the list endpoint's source_workspace_id", () => {
-    expect(experienceFeedbackFilterApiParams(base)).toEqual({});
+    expect(experienceFeedbackFilterApiParams(base, "UTC")).toEqual({});
     expect(
-      experienceFeedbackFilterApiParams({ ...base, sourceWorkspaceId: "ws-inteplm" }),
+      experienceFeedbackFilterApiParams({ ...base, sourceWorkspaceId: "ws-inteplm" }, "UTC"),
     ).toEqual({ source_workspace_id: "ws-inteplm" });
   });
 

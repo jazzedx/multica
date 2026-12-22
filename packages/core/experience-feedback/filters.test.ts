@@ -32,7 +32,7 @@ describe("experience feedback filter model", () => {
   });
 
   it("maps to API params and omits empty fields", () => {
-    expect(experienceFeedbackFilterApiParams(EMPTY_EXPERIENCE_FEEDBACK_FILTER)).toEqual({});
+    expect(experienceFeedbackFilterApiParams(EMPTY_EXPERIENCE_FEEDBACK_FILTER, "Asia/Shanghai")).toEqual({});
     expect(
       experienceFeedbackFilterApiParams({
         keyword: "  crash ",
@@ -43,14 +43,14 @@ describe("experience feedback filter model", () => {
         createdFrom: "2026-12-01",
         createdTo: "",
         linkedIssueStatuses: ["done"],
-      }),
+      }, "Asia/Shanghai"),
     ).toEqual({
       q: "crash",
       submitter_ids: "me",
       assignee_ids: "unassigned",
       statuses: "pending",
       type_key: "problem",
-      created_from: "2026-12-01",
+      created_from: "2026-11-30T16:00:00.000Z",
       linked_issue_statuses: "done",
     });
   });
@@ -61,7 +61,7 @@ describe("experience feedback filter model", () => {
     );
     expect(parsed.statuses).toEqual(["closed"]);
     expect(parsed.linkedIssueStatuses).toEqual(["done", "in_review"]);
-    expect(experienceFeedbackFilterApiParams(parsed)).toEqual({
+    expect(experienceFeedbackFilterApiParams(parsed, "UTC")).toEqual({
       statuses: "closed",
       linked_issue_statuses: "done,in_review",
     });
@@ -72,7 +72,7 @@ describe("experience feedback filter model", () => {
       experienceFeedbackFilterApiParams({
         ...EMPTY_EXPERIENCE_FEEDBACK_FILTER,
         types: ["problem", "requirement"],
-      }),
+      }, "UTC"),
     ).toEqual({ type_keys: "problem,requirement" });
   });
 
