@@ -13,13 +13,24 @@ import (
 // BlockedIssueNotice contains only the summary visible in a subscriber's
 // inbox. The linked issue still requires a signed-in, authorized reader.
 type BlockedIssueNotice struct {
-	Identifier string
-	Title      string
-	Link       string
-	Language   string
+	RepositoryChange bool
+	Identifier       string
+	Title            string
+	Link             string
+	Language         string
 }
 
 func (n BlockedIssueNotice) heading() string {
+	if n.RepositoryChange {
+		switch n.Language {
+		case "zh-Hant":
+			return "Multica · 程式碼倉庫更新"
+		case "zh-Hans", "zh-CN", "zh":
+			return "Multica · 代码仓更新"
+		default:
+			return "Multica · Repository updated"
+		}
+	}
 	switch n.Language {
 	case "zh-Hant":
 		return "Multica · 任務已阻塞"

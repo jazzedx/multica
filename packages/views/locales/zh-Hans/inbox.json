@@ -1,4 +1,19 @@
 {
+  "watch": {
+    "diff": "查看改动",
+    "title": "变更通知",
+    "owners": "代码仓负责人",
+    "mine": "我的通知",
+    "auto": "仅在我是负责人时通知",
+    "on": "始终关注",
+    "off": "关闭通知",
+    "branches": "分支名（逗号分隔，* 代表全部）",
+    "hint": "智能体推送或合并经确认后会通知到收件箱。也可同步发送到以下渠道。",
+    "email": "注册邮箱",
+    "lark": "飞书",
+    "unavailable": "工作区暂时无法读取此仓库，仍可关闭通知。",
+    "error": "请检查分支名。若负责人已变更，请重新打开设置。"
+  },
   "decisions": {
     "title": "待我处理",
     "empty": "暂无待处理事项"
@@ -109,6 +124,7 @@
     "mentioned": "提及了你",
     "review_requested": "请求审查",
     "task_completed": "运行已完成",
+    "repository_changed": "代码仓已更新",
     "task_failed": "运行失败",
     "agent_blocked": "智能体被阻塞",
     "agent_completed": "智能体已完成",

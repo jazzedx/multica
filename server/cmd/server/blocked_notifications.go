@@ -76,11 +76,11 @@ func subscribeBlockedNotices(bus *events.Bus) <-chan db.GetInboxItemInWorkspaceP
 	bus.Subscribe(protocol.EventInboxNew, func(e events.Event) {
 		payload, _ := e.Payload.(map[string]any)
 		item, _ := payload["item"].(map[string]any)
-		if item["type"] != "status_changed" || item["recipient_type"] != "member" {
+		if item["recipient_type"] != "member" {
 			return
 		}
 		details, _ := item["details"].(json.RawMessage)
-		if !enteredBlocked(details) {
+		if item["type"] != "repository_changed" && (item["type"] != "status_changed" || !enteredBlocked(details)) {
 			return
 		}
 		id, _ := item["id"].(string)
@@ -112,8 +112,9 @@ func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorks
 	ctx, cancel := context.WithTimeout(ctx, 45*time.Second)
 	defer cancel()
 	item, err := n.q.GetInboxItemInWorkspace(ctx, job)
-	if err != nil || item.Type != "status_changed" || item.RecipientType != "member" ||
-		!item.IssueID.Valid || item.Archived || item.SnoozedUntil.Valid || !enteredBlocked(item.Details) ||
+	repository := item.Type == "repository_changed"
+	if err != nil || (!repository && (item.Type != "status_changed" || !enteredBlocked(item.Details))) || item.RecipientType != "member" ||
+		!item.IssueID.Valid || item.Archived || item.SnoozedUntil.Valid ||
 		(item.ActorType.String == "member" && item.ActorID == item.RecipientID) {
 		return err
 	}
@@ -122,7 +123,25 @@ func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorks
 	prefs := inbox.LoadPreferences(ctx, n.q, ws, []pgtype.UUID{uid})[userID]
 	email := n.email != nil && prefs[inbox.BlockedEmailPref] == "all"
 	lark := n.lark != nil && prefs[inbox.BlockedLarkPref] == "all"
-	if (!email && !lark) || prefs[inbox.GroupStatusChanges] != "all" {
+	if repository {
+		var details struct {
+			ID     string `json:"repository_id"`
+			Branch string `json:"branch"`
+		}
+		if json.Unmarshal(item.Details, &details) != nil || details.ID == "" || inbox.Muted(prefs, item.Type) {
+			return nil
+		}
+		channels, err := n.q.GetRepositoryWatchChannels(ctx, db.GetRepositoryWatchChannelsParams{WorkspaceID: ws, RepositoryID: details.ID, UserID: uid})
+		if err != nil {
+			return err
+		}
+		if channels.UpdatedAt.Time.After(item.CreatedAt.Time) || !slices.Contains(channels.Branches, "*") && !slices.Contains(channels.Branches, details.Branch) {
+			return nil
+		}
+		email = n.email != nil && channels.Email
+		lark = n.lark != nil && channels.Lark
+	}
+	if (!email && !lark) || !repository && prefs[inbox.GroupStatusChanges] != "all" {
 		return nil
 	}
 	// Membership, visibility and status can all change while the job waits.
@@ -131,7 +150,7 @@ func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorks
 		return err
 	}
 	issue, err := n.q.GetIssueInWorkspaceWithoutDescription(ctx, db.GetIssueInWorkspaceWithoutDescriptionParams{WorkspaceID: ws, ID: item.IssueID})
-	if err != nil || issue.Status != issuestatus.Blocked {
+	if err != nil || !repository && issue.Status != issuestatus.Blocked {
 		return err
 	}
 	hidden, err := projectaccess.ForMember(ctx, n.q, member)
@@ -151,8 +170,12 @@ func (n blockedNotifier) deliver(ctx context.Context, job db.GetInboxItemInWorks
 		return err
 	}
 	notice := service.BlockedIssueNotice{
-		Identifier: service.IssueIdentifier(handler.IssuePrefixForWorkspace(workspace), issue.Number),
-		Title:      issue.Title, Language: user.Language.String,
+		RepositoryChange: repository,
+		Identifier:       service.IssueIdentifier(handler.IssuePrefixForWorkspace(workspace), issue.Number),
+		Title:            issue.Title, Language: user.Language.String,
+	}
+	if repository {
+		notice.Title = item.Body.String + " · " + issue.Title
 	}
 	if base, err := url.Parse(n.appURL); err == nil && base.Scheme == "https" && base.Hostname() != "" && base.User == nil && base.RawQuery == "" && base.Fragment == "" {
 		notice.Link = channel.IssueWebLink(n.appURL, workspace.Slug, notice.Identifier)

@@ -18,6 +18,8 @@ Deux types de ressources sont pris en charge aujourd'hui :
 | **Dépôt GitHub** | Du code partagé par l'équipe, avec des checkouts gérés par le runtime | Un répertoire de travail géré par le runtime |
 | **Répertoire local** | Un checkout existant, un très gros dépôt, ou lorsque vous voulez inspecter directement les modifications locales | Le dossier d'origine ou un worktree isolé, sur un ordinateur précis |
 
+En **Avisos de cambios**, los administradores eligen responsables. Puedes seguir o silenciar un repositorio, elegir ramas (`*` para todas) y activar Feishu o el correo registrado. Con lectura compartida, la bandeja enlaza subidas y fusiones verificadas de agentes con tareas y cambios que puedes ver.
+
 ## Comment les ressources entrent dans une exécution
 
 Lorsqu'un agent traite une tâche du projet, Multica ajoute le nom du projet, sa description et la liste des ressources au contexte de l'exécution, et écrit `.multica/project/resources.json` dans le répertoire de travail.

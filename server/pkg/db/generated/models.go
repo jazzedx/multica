@@ -2332,6 +2332,20 @@ type RepositoryUpstream struct {
 	CommitShas   []string    `json:"commit_shas"`
 }
 
+type RepositoryWatch struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RepositoryID string             `json:"repository_id"`
+	MemberID     pgtype.UUID        `json:"member_id"`
+	IsOwner      bool               `json:"is_owner"`
+	Preference   string             `json:"preference"`
+	Branches     []string           `json:"branches"`
+	Email        bool               `json:"email"`
+	Lark         bool               `json:"lark"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
+	Seen         []string           `json:"seen"`
+}
+
 type RuntimeProfile struct {
 	ID             pgtype.UUID        `json:"id"`
 	WorkspaceID    pgtype.UUID        `json:"workspace_id"`

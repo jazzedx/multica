@@ -1194,6 +1194,26 @@ export function InboxPage() {
         </div>
       ) : undefined}
     >
+      {(isArchivedView ? [detailItem] : activeRows)
+        .filter((row) => row?.type === "repository_changed" && row.issue_id === detailIssueId)
+        .slice(0, 5)
+        .map((row) => {
+          const repo = row?.details?.repository_id;
+          const commits = row?.details?.commits;
+          if (!row || !repo || !/^[0-9a-f]{32}$/.test(repo) || typeof commits !== "string") return null;
+          return (
+            <div key={row.id} className="flex max-h-20 shrink-0 flex-wrap items-center gap-2 overflow-auto border-b px-4 py-2 text-body">
+              <AppLink className="truncate font-medium underline" href={wsPaths.repositoryDetail(repo)}>
+                {row.body}
+              </AppLink>
+              {commits.split(",").filter((sha) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)).map((sha) => (
+                <AppLink key={sha} className="text-brand underline" href={wsPaths.repositoryActivity(repo, sha)}>
+                  {t(($) => $.watch.diff)} {sha.slice(0, 8)}
+                </AppLink>
+              ))}
+            </div>
+          );
+        })}
       {detailItem?.type === "task_failed" && detailItem.details?.reason === "squad_definition_setup" && detailItem.details.definition_id && (
         <div className="border-b px-4 py-2 text-body">
           <AppLink className="font-medium underline" href={wsPaths.agentDetail(detailItem.details.definition_id)}>

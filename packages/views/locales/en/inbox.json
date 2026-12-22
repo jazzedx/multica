@@ -1,4 +1,19 @@
 {
+  "watch": {
+    "diff": "View changes",
+    "title": "Change alerts",
+    "owners": "Repository owners",
+    "mine": "Notify me",
+    "auto": "When I’m an owner",
+    "on": "Follow",
+    "off": "Mute",
+    "branches": "Branches (separate with commas, * for all)",
+    "hint": "Confirmed agent pushes and merges appear in your inbox. Also send alerts to",
+    "email": "Registered email",
+    "lark": "Feishu",
+    "unavailable": "Workspace read access is unavailable. You can still mute alerts.",
+    "error": "Check the branch names and reopen if the owners changed."
+  },
   "decisions": {
     "title": "Needs my attention",
     "empty": "Nothing needs your attention."
@@ -111,6 +126,7 @@
     "mentioned": "Mentioned",
     "review_requested": "Review requested",
     "task_completed": "Run completed",
+    "repository_changed": "Repository updated",
     "task_failed": "Run failed",
     "agent_blocked": "Agent blocked",
     "agent_completed": "Agent completed",

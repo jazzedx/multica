@@ -1,4 +1,19 @@
 {
+  "watch": {
+    "diff": "Ver cambios",
+    "title": "Avisos de cambios",
+    "owners": "Responsables",
+    "mine": "Avisarme",
+    "auto": "Cuando sea responsable",
+    "on": "Seguir",
+    "off": "Silenciar",
+    "branches": "Ramas (separadas por comas, * para todas)",
+    "hint": "Las subidas y fusiones confirmadas de agentes llegan a la bandeja. También enviar a",
+    "email": "Correo registrado",
+    "lark": "Feishu",
+    "unavailable": "Sin acceso de lectura del espacio. Puedes silenciar los avisos.",
+    "error": "Revisa las ramas y vuelve a abrir si cambiaron los responsables."
+  },
   "decisions": {
     "title": "Pendiente de mí",
     "empty": "No hay nada pendiente."
@@ -111,6 +126,7 @@
     "mentioned": "Mención",
     "review_requested": "Revisión solicitada",
     "task_completed": "Ejecución completada",
+    "repository_changed": "Repositorio actualizado",
     "task_failed": "Ejecución fallida",
     "agent_blocked": "Agente bloqueado",
     "agent_completed": "Agente completado",

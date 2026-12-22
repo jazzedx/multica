@@ -94,6 +94,7 @@ ORDER BY id
 FOR UPDATE;
 
 -- name: DeleteMember :exec
+WITH watches AS (DELETE FROM repository_watch WHERE member_id = $1)
 DELETE FROM member WHERE id = $1;
 
 -- name: ListMembersWithUser :many

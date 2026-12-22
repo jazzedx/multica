@@ -18,6 +18,8 @@ import (
 )
 
 func (h *Handler) RegisterRepositoryActivity(r chi.Router) {
+	r.Get("/repository-activity/{repoId}/watch", h.repositoryWatch)
+	r.Put("/repository-activity/{repoId}/watch", h.repositoryWatch)
 	r.Get("/repository-activity", h.repositoryActivity)
 	r.Get("/repository-activity/{repoId}", h.repositoryActivity)
 	r.Get("/repository-activity/{repoId}/commits/{sha}", h.repositoryActivity)

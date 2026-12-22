@@ -488,6 +488,9 @@ deleted_squad_members AS (
     DELETE FROM squad_member
     WHERE squad_id IN (SELECT id FROM ws_squads)
 ),
+deleted_repository_watches AS (
+    DELETE FROM repository_watch WHERE workspace_id = $1
+),
 deleted_repository_history AS (
     DELETE FROM repository_activity_history WHERE workspace_id = $1
 ),
