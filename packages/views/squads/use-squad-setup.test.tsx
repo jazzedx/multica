@@ -105,6 +105,17 @@ describe("first squad assignment", () => {
     expect(calls.check).not.toHaveBeenCalled();
   });
 
+  it("checks a newly shared leader even when the roster is still cached", async () => {
+    const qc = new QueryClient();
+    qc.setQueryData(workspaceKeys.squadMembers("ws", "team"), [{ member_type: "agent", member_id: "lead", use_personal_runtime: false }]);
+    qc.setQueryData(workspaceKeys.agents("ws"), [{ id: "lead", share_definition: true }]);
+    missing = [];
+    const click = setup(qc);
+    await click("Assign");
+    await waitFor(() => expect(calls.send).toHaveBeenCalledTimes(1));
+    expect(calls.check).toHaveBeenCalledTimes(1);
+  });
+
   it("asks the server when the cached roster was invalidated", async () => {
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     qc.setQueryData(workspaceKeys.squadMembers("ws", "team"), [{ member_type: "agent", member_id: "x", use_personal_runtime: false }]);

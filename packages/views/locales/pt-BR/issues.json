@@ -2308,6 +2308,9 @@
     },
     "confirm": {
       "title": "Mover {{issue}} para “{{status}}”?",
+      "agent_forbidden": "Peça a quem solicitou a tarefa que confirme a transferência e verifique o acesso ao agente compartilhado.",
+      "agent_setup": "Abra o agente compartilhado em Agentes. Mantenha apenas uma cópia pessoal ativa e vincule-a ao seu computador.",
+      "agent_offline": "Reconecte o computador vinculado à sua cópia pessoal e tente de novo.",
       "squad_forbidden": "Você não tem permissão para iniciar este squad. Peça a quem solicitou a tarefa que confirme ou ao responsável pelo squad que verifique o acesso ao líder.",
       "squad_setup": "Em Agentes, abra o líder compartilhado. Mantenha uma única cópia pessoal ativa e vincule-a ao seu computador.",
       "squad_offline": "Reconecte o computador vinculado à sua cópia do líder e tente novamente.",

@@ -516,27 +516,34 @@ func (h *Handler) validateHandoffHandler(ctx context.Context, r *http.Request, q
 		if err != nil {
 			return http.StatusBadRequest, "invalid handler id"
 		}
-		if status, msg := h.validateAssigneePair(ctx, r, workspaceID, pgtype.Text{String: s.Handler.Type, Valid: true}, id); status != 0 {
-			return status, msg
-		}
-		if s.Handler.Type != issueworkflow.HandlerAgent {
-			return 0, ""
-		}
-		// A shared definition only runs for its owner, so the step would
-		// fail for everyone else. UpdateAgent holds FOR UPDATE on the agent
-		// while it checks workflow usages before sharing; this FOR SHARE
-		// makes either the share see this step or this check see the share.
 		wsUUID, err := parseUUIDString(workspaceID)
 		if err != nil {
 			return http.StatusBadRequest, "invalid workspace_id"
 		}
-		agent, err := q.LockAgentForAutopilotAssignment(ctx, db.LockAgentForAutopilotAssignmentParams{ID: id, WorkspaceID: wsUUID})
-		if err != nil {
-			return http.StatusBadRequest, "assignee_id does not refer to an agent of this workspace"
+		var source db.Agent
+		switch s.Handler.Type {
+		case issueworkflow.HandlerAgent:
+			// Serialize changes to sharing with saves of a concrete step.
+			source, err = q.LockAgentForAutopilotAssignment(ctx, db.LockAgentForAutopilotAssignmentParams{ID: id, WorkspaceID: wsUUID})
+			if err != nil {
+				return http.StatusBadRequest, "assignee_id does not refer to an agent of this workspace"
+			}
+		case issueworkflow.HandlerSquad:
+			source, err = h.workflowSquadLeader(ctx, wsUUID, id)
+			if err != nil || !source.ID.Valid {
+				return http.StatusBadRequest, "squad leader unavailable"
+			}
 		}
-		if agent.ShareDefinition {
-			return http.StatusBadRequest, "a shared agent cannot handle a workflow step"
+		if source.ShareDefinition {
+			// Store the role, never an editor's computer. Each requester
+			// must have their own valid binding when the step is entered.
+			user := parseUUIDOrInvalid(requestUserID(r))
+			if isMachineCredentialActor(r) || !h.requestIsUser(r, user) || !h.canUseSquadDefinition(ctx, source, user) {
+				return http.StatusForbidden, "you do not have permission to use this shared agent"
+			}
+			return 0, ""
 		}
+		return h.validateAssigneePair(ctx, r, workspaceID, pgtype.Text{String: s.Handler.Type, Valid: true}, id)
 	}
 	return 0, ""
 }

@@ -92,11 +92,21 @@ export function WorkflowHandoffConfirmDialog({
   const { data: preview, isPending, isFetching, isError, error } = useQuery({
     ...workflowHandoffPreviewOptions(wsId, issue?.id ?? "", toProject ? "" : toStatus, toProject?.id),
     enabled: open,
-    retry: (attempt, err) => !errorCode(err)?.startsWith("workflow_squad_") && attempt < 2,
+    retry: (attempt, err) => !/^workflow_(squad|agent)_/.test(errorCode(err) ?? "") && attempt < 2,
   });
   const checking = isPending || isFetching;
   const skipConfirmation = !checking && !isError && preview?.handoff === false;
-  const reason = errorCode(error);
+  const errorHint = () => {
+    switch (errorCode(error)) {
+      case "workflow_agent_setup": return t(($) => $.workflows.confirm.agent_setup);
+      case "workflow_agent_offline": return t(($) => $.workflows.confirm.agent_offline);
+      case "workflow_agent_forbidden": return t(($) => $.workflows.confirm.agent_forbidden);
+      case "workflow_squad_setup": return t(($) => $.workflows.confirm.squad_setup);
+      case "workflow_squad_offline": return t(($) => $.workflows.confirm.squad_offline);
+      case "workflow_squad_forbidden": return t(($) => $.workflows.confirm.squad_forbidden);
+      default: return t(($) => $.workflows.confirm.error);
+    }
+  };
   const target = toProject ? (preview?.to_status ?? "") : toStatus;
 
   useEffect(() => {
@@ -195,13 +205,7 @@ export function WorkflowHandoffConfirmDialog({
           </div>
         ) : isError ? (
           <p role="alert" className="text-body text-destructive">
-            {reason === "workflow_squad_setup"
-              ? t(($) => $.workflows.confirm.squad_setup)
-              : reason === "workflow_squad_offline"
-                ? t(($) => $.workflows.confirm.squad_offline)
-                : reason === "workflow_squad_forbidden"
-                  ? t(($) => $.workflows.confirm.squad_forbidden)
-                  : t(($) => $.workflows.confirm.error)}
+            {errorHint()}
           </p>
         ) : (
           <div className="space-y-4">

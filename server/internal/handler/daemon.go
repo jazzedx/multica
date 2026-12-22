@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/agentsecret"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/auth"
@@ -3739,6 +3740,16 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 		if !allowed {
 			source, allowed = h.sharedDefinition(r.Context(), agent)
 		}
+		if allowed && !squadSource.ID.Valid && (task.WorkflowStep.Valid || task.IsLeaderTask || (isQuickCreateClaim && qc.SquadID != "")) {
+			// Recheck personal ownership and uniqueness at delivery, even
+			// when the chosen runtime is visible to the whole workspace.
+			executor, bound, err := agentinvoke.PersonalSquadAgent(r.Context(), h.Queries, source, task.OriginatorUserID)
+			allowed = err == nil && bound && executor.ID == agent.ID && runtime.OwnerID == task.OriginatorUserID
+			if allowed && isQuickCreateClaim && qc.SquadID != "" {
+				squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{ID: parseUUIDOrInvalid(qc.SquadID), WorkspaceID: agent.WorkspaceID})
+				allowed = err == nil && !squad.ArchivedAt.Valid && (squad.LeaderID == source.ID || squad.LeaderID == agent.ID)
+			}
+		}
 		if !allowed || !task.OriginatorUserID.Valid || task.OriginatorUserID != agent.OwnerID {
 			return resp, deliveredCommentIDs, issueSnapshot, agentSkillCount, builtinSkillCount, h.failClaimedTaskBeforeLaunch(r.Context(), task,
 				"Shared agent unavailable. Check access and select your own runtime.", taskfailure.ReasonRuntimeAccessDenied,
@@ -5020,7 +5031,7 @@ func (h *Handler) buildClaimedTaskResponse(r *http.Request, task *db.AgentTaskQu
 				if squad, err := h.Queries.GetSquadInWorkspace(r.Context(), db.GetSquadInWorkspaceParams{
 					ID:          squadUUID,
 					WorkspaceID: wsUUID,
-				}); err == nil && uuidToString(squad.LeaderID) == resp.Agent.ID {
+				}); err == nil && !squad.ArchivedAt.Valid && (squad.LeaderID == agent.ID || squad.LeaderID == definitionID) {
 					resp.SquadID = uuidToString(squad.ID)
 					resp.SquadName = squad.Name
 					slog.Debug("resolved squad ownership for quick-create without leader briefing",

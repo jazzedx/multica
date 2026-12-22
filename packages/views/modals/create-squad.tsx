@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, UserPlus, X } from "@multica/ui/icons";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { matchesSquadAgent, representsSquadAgent, useSquadMemberAgents, type SquadMemberAgent } from "../squads/member-agents";
-import { canAssignAgentToIssue } from "@multica/core/permissions/rules";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
 import {
@@ -16,7 +15,7 @@ import {
 } from "@multica/core/workspace/queries";
 import { AGENT_DESCRIPTION_MAX_LENGTH } from "@multica/core/agents";
 import { isImeComposing } from "@multica/core/utils";
-import type { Agent, MemberWithUser } from "@multica/core/types";
+import type { MemberWithUser } from "@multica/core/types";
 import {
   Dialog,
   DialogContent,
@@ -79,16 +78,6 @@ export function CreateSquadModal({
   const { data: wsMembers = [] } = useQuery(memberListOptions(wsId));
 
   const role = wsMembers.find((m) => m.user_id === currentUserId)?.role ?? null;
-  const activeAgents = useMemo(
-    () => agents.filter((agent) =>
-      !agent.archived_at && agent.runtime_id && role !== null &&
-      // A shared definition only runs for its owner, so the server refuses
-      // it as leader.
-      !agent.share_definition &&
-      canAssignAgentToIssue(agent, { userId: currentUserId, role }).allowed,
-    ),
-    [agents, currentUserId, role],
-  );
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -116,7 +105,7 @@ export function CreateSquadModal({
     }
   };
 
-  const canSubmit = !!name.trim() && activeAgents.some((a) => a.id === leaderId) && !creating;
+  const canSubmit = !!name.trim() && memberAgents.some((a) => a.id === leaderId) && !creating;
 
   const handleSubmit = async () => {
     if (!canSubmit) return;
@@ -235,7 +224,7 @@ export function CreateSquadModal({
             </div>
 
             <LeaderPicker
-              agents={activeAgents}
+              agents={memberAgents}
               currentUserId={currentUserId}
               value={leaderId}
               onChange={handleLeaderChange}
@@ -279,7 +268,7 @@ function LeaderPicker({
   value,
   onChange,
 }: {
-  agents: Agent[];
+  agents: SquadMemberAgent[];
   currentUserId: string | null;
   value: string;
   onChange: (id: string) => void;
@@ -288,23 +277,11 @@ function LeaderPicker({
   const [open, setOpen] = useState(false);
   const [filter, setFilter] = useState("");
 
-  const myAgents = useMemo(
-    () => (currentUserId ? agents.filter((a) => a.owner_id === currentUserId) : []),
-    [agents, currentUserId],
-  );
-  const otherAgents = useMemo(
-    () =>
-      currentUserId
-        ? agents.filter((a) => a.owner_id !== currentUserId)
-        : agents,
-    [agents, currentUserId],
-  );
-
   const q = filter.trim().toLowerCase();
-  const matches = (a: Agent) =>
-    !q || a.name.toLowerCase().includes(q) || matchesPinyin(a.name, q);
-  const filteredMine = myAgents.filter(matches);
-  const filteredOthers = otherAgents.filter(matches);
+  const choices = agents.filter((a) => matchesSquadAgent(a, q));
+  const isMine = (a: SquadMemberAgent) => !!currentUserId && (a.owner_id === currentUserId || !!a.personalCopy);
+  const filteredMine = choices.filter(isMine);
+  const filteredOthers = choices.filter((a) => !isMine(a));
 
   const selected = agents.find((a) => a.id === value) ?? null;
   const noAgents = agents.length === 0;
@@ -332,7 +309,7 @@ function LeaderPicker({
         >
           <PopoverTrigger className="flex w-full min-w-0 items-center gap-3 rounded-lg border border-border bg-background px-3 py-2.5 text-left text-body transition-colors hover:bg-muted">
             {selected ? (
-              <ActorAvatar actorType="agent" actorId={selected.id} size="sm" showStatusDot />
+              <ActorAvatar actorType="agent" actorId={selected.id} size="sm" showStatusDot={!selected.share_definition} />
             ) : (
               <UserPlus className="h-4 w-4 shrink-0 text-muted-foreground" />
             )}
@@ -340,9 +317,9 @@ function LeaderPicker({
               <div className="truncate font-medium">
                 {selected?.name ?? t(($) => $.create_squad.leader_placeholder)}
               </div>
-              {selected?.description && (
+              {(selected?.bindingLabel || selected?.description) && (
                 <div className="truncate text-caption text-muted-foreground">
-                  {selected.description}
+                  {selected.bindingLabel || selected.description}
                 </div>
               )}
             </div>
@@ -376,8 +353,11 @@ function LeaderPicker({
                         setFilter("");
                       }}
                     >
-                      <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
-                      <span className="truncate">{a.name}</span>
+                      <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
+                      <span className="min-w-0">
+                        <span className="block truncate">{a.name}</span>
+                        {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                      </span>
                     </PickerItem>
                   ))}
                 </PickerSection>
@@ -394,8 +374,11 @@ function LeaderPicker({
                         setFilter("");
                       }}
                     >
-                      <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot />
-                      <span className="truncate">{a.name}</span>
+                      <ActorAvatar actorType="agent" actorId={a.id} size="sm" showStatusDot={!a.share_definition} />
+                      <span className="min-w-0">
+                        <span className="block truncate">{a.name}</span>
+                        {a.bindingLabel && <span className="block text-caption text-muted-foreground whitespace-normal wrap-anywhere">{a.bindingLabel}</span>}
+                      </span>
                     </PickerItem>
                   ))}
                 </PickerSection>

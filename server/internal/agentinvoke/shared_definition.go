@@ -2,11 +2,42 @@ package agentinvoke
 
 import (
 	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
+
+var ErrSquadBindingConflict = errors.New("conflicting personal bindings")
+
+// PersonalSquadAgent resolves a binding after the caller has checked access.
+// Offline is deliberately not a rejection: the normal queue waits for this
+// exact runtime. A shared runtime owned by another user is never a substitute.
+func PersonalSquadAgent(ctx context.Context, q *db.Queries, source db.Agent, user pgtype.UUID) (db.Agent, bool, error) {
+	worker := source
+	if source.OwnerID != user {
+		copies, err := q.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{OwnerID: user, WorkspaceID: source.WorkspaceID, SourceID: source.ID})
+		if err != nil || len(copies) == 0 {
+			return db.Agent{}, false, err
+		}
+		if len(copies) != 1 || copies[0].PermissionMode != "private" {
+			return db.Agent{}, false, ErrSquadBindingConflict
+		}
+		worker = copies[0]
+	}
+	if !worker.RuntimeID.Valid {
+		return worker, false, nil
+	}
+	runtime, err := q.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: worker.RuntimeID, WorkspaceID: source.WorkspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return worker, false, nil
+	}
+	return worker, err == nil && runtime.OwnerID == user, err
+}
 
 // Invocable is Allowed plus the rules for agents that share a definition
 // (VTX-137). A definition-sharing source agent and a personal agent bound to a

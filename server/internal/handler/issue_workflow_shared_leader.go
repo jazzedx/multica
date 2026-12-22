@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	obsmetrics "github.com/multica-ai/multica/server/internal/metrics"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -20,6 +21,9 @@ type workflowLeaderError struct {
 func (e *workflowLeaderError) Error() string { return e.message }
 
 var (
+	errWorkflowAgentAccess  = &workflowLeaderError{http.StatusForbidden, "workflow_agent_forbidden", "the requester must have permission to run this shared agent"}
+	errWorkflowAgentSetup   = &workflowLeaderError{http.StatusConflict, "workflow_agent_setup", "choose your computer for this shared agent and keep one active personal copy"}
+	errWorkflowAgentOffline = &workflowLeaderError{http.StatusConflict, "workflow_agent_offline", "connect the computer bound to your copy of the shared agent and try again"}
 	errWorkflowSquadAccess  = &workflowLeaderError{http.StatusForbidden, "workflow_squad_forbidden", "you do not have permission to assign work to this squad"}
 	errWorkflowSquadSetup   = &workflowLeaderError{http.StatusConflict, "workflow_squad_setup", "choose your computer for the shared squad leader and keep one active personal copy"}
 	errWorkflowSquadOffline = &workflowLeaderError{http.StatusConflict, "workflow_squad_offline", "connect the computer bound to your copy of the squad leader and try again"}
@@ -46,14 +50,25 @@ func (h *Handler) workflowSquadLeader(ctx context.Context, ws, squadID pgtype.UU
 func (h *Handler) workflowLeaderCopy(r *http.Request, issue db.Issue, source db.Agent, run *db.AgentTaskQueue) (pgtype.UUID, error) {
 	ctx := r.Context()
 	requester := workflowRequester(issue)
-	if !source.ShareDefinition || source.OwnerID == requester {
+	if !source.ShareDefinition {
 		return pgtype.UUID{}, nil
 	}
 	actorType, actorID := h.resolveActor(r, requestUserID(r), uuidToString(issue.WorkspaceID))
-	// A stored requester selects a copy but does not authorize its invocation.
-	// An agent must be acting in a live run on this very issue.
-	if actorType == "agent" && (run == nil || run.IssueID != issue.ID || uuidToString(run.AgentID) != actorID ||
-		run.Status != "running" || run.OriginatorUserID != requester) {
+	// A stored requester selects a copy but cannot authorize invocation.
+	if actorType == "agent" {
+		if !issue.ID.Valid && issue.OriginID.Valid && uuidToString(issue.OriginID) == r.Header.Get("X-Task-ID") {
+			origin, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: issue.OriginID, WorkspaceID: issue.WorkspaceID})
+			if err != nil || origin.AgentID != issue.CreatorID {
+				return pgtype.UUID{}, errWorkflowSquadAccess
+			}
+			run, requester = &origin, origin.OriginatorUserID
+		} else if run == nil || run.IssueID != issue.ID {
+			return pgtype.UUID{}, errWorkflowSquadAccess
+		}
+		if uuidToString(run.AgentID) != actorID || run.Status != "running" || run.OriginatorUserID != requester {
+			return pgtype.UUID{}, errWorkflowSquadAccess
+		}
+	} else if isMachineCredentialActor(r) || !h.requestIsUser(r, requester) {
 		return pgtype.UUID{}, errWorkflowSquadAccess
 	}
 	worker, err := h.sharedLeaderExecutor(ctx, source, requester, h.invokeOriginatorFromRequest(r, actorType, actorID))
@@ -67,18 +82,45 @@ func (h *Handler) workflowLeaderCopy(r *http.Request, issue db.Issue, source db.
 	if !verdict.Ready() {
 		return pgtype.UUID{}, errWorkflowSquadOffline
 	}
+	if worker.ID == source.ID {
+		return pgtype.UUID{}, nil
+	}
 	return worker.ID, nil
+}
+
+func (h *Handler) squadExecutorID(r *http.Request, squad db.Squad) (pgtype.UUID, bool) {
+	source, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: squad.WorkspaceID})
+	if err != nil {
+		return pgtype.UUID{}, false
+	}
+	leader, err := h.directSquadLeader(r, source)
+	return leader.ID, err == nil
+}
+
+// Resolve a direct assignment from the authenticated actor. This must not
+// infer a user from an issue creator, the squad owner or the leader's owner.
+func (h *Handler) directSquadLeader(r *http.Request, source db.Agent) (db.Agent, error) {
+	if !source.ShareDefinition {
+		return source, nil
+	}
+	kind, actor := h.resolveActor(r, requestUserID(r), uuidToString(source.WorkspaceID))
+	user := h.invokeOriginatorFromRequest(r, kind, actor)
+	requester := parseUUIDOrInvalid(user)
+	if kind == "member" && (isMachineCredentialActor(r) || !h.requestIsUser(r, requester)) {
+		return db.Agent{}, errWorkflowSquadAccess
+	}
+	return h.sharedLeaderExecutor(r.Context(), source, requester, user)
 }
 
 func (h *Handler) sharedLeaderExecutor(ctx context.Context, source db.Agent, requester pgtype.UUID, invoker string) (db.Agent, error) {
 	if !requester.Valid || uuidToString(requester) != invoker || !h.canUseSquadDefinition(ctx, source, requester) {
 		return db.Agent{}, errWorkflowSquadAccess
 	}
-	worker, bound, err := h.personalSquadAgent(ctx, source, requester)
-	if err != nil && !errors.Is(err, errSquadBindingConflict) {
+	worker, bound, err := agentinvoke.PersonalSquadAgent(ctx, h.Queries, source, requester)
+	if err != nil && !errors.Is(err, agentinvoke.ErrSquadBindingConflict) {
 		return db.Agent{}, err
 	}
-	if !bound || worker.DefinitionSourceID != source.ID {
+	if !bound || (worker.ID != source.ID && worker.DefinitionSourceID != source.ID) {
 		return db.Agent{}, errWorkflowSquadSetup
 	}
 	return worker, nil

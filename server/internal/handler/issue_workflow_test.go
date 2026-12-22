@@ -1759,18 +1759,13 @@ func TestWorkflowHandoffUsesPersonalCopyForSharedDefinition(t *testing.T) {
 		t.Fatalf("shared source tasks = %d, want none", n)
 	}
 
-	// A requester without a personal copy must stay on the source path so the
-	// existing invocation gate rejects the handoff. Never borrow this copy.
+	// A different requester cannot borrow this member's binding.
 	other := dbfx.User(t, "Workflow no-copy requester", "workflow-no-copy-"+workflowTestSuffix()+"@example.com")
 	dbfx.Member(t, testWorkspaceID, other, "member")
-	resolved, err := testHandler.resolveWorkflowPersonalCopy(context.Background(), parseUUID(testWorkspaceID), db.Issue{
-		CreatorType: "member", CreatorID: parseUUID(other),
-	}, parseUUID(shared))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := uuidToString(resolved); got != shared {
-		t.Fatalf("requester without a copy resolved to %s, want source %s", got, shared)
+	otherIssue := dbfx.Issue(t, "Someone else's issue", testutil.Cols{"project_id": projectID, "status": "todo", "creator_id": other})
+	updateIssueForTest(t, otherIssue, map[string]any{"status": statusKey}).Want(http.StatusForbidden)
+	if taskCountFor(t, otherIssue, personal) != 0 || taskCountFor(t, otherIssue, shared) != 0 {
+		t.Fatal("another requester borrowed an agent")
 	}
 }
 

@@ -61,7 +61,7 @@ export function AgentPicker({
   const matches = (name: string) =>
     !query || name.toLowerCase().includes(query) || matchesPinyin(name, query);
   const filteredAgents = activeAgents.filter((a) => matches(a.name));
-  const filteredSquads = activeSquads.filter((s) => matches(s.name));
+  const filteredSquads = activeSquads.filter((s) => !agentsById.get(s.leader_id)?.share_definition && matches(s.name));
 
   const isSelected = (type: AutopilotAssigneeType, id: string) =>
     assignee?.type === type && assignee?.id === id;

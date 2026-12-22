@@ -229,15 +229,37 @@ func (q *Queries) GetSquadInWorkspace(ctx context.Context, arg GetSquadInWorkspa
 	return i, err
 }
 
+const hasSquadAutopilot = `-- name: HasSquadAutopilot :one
+SELECT EXISTS (
+    SELECT 1 FROM autopilot
+    WHERE workspace_id = $1 AND status <> 'archived'
+      AND assignee_type = 'squad' AND assignee_id = $2
+)::boolean
+`
+
+type HasSquadAutopilotParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	SquadID     pgtype.UUID `json:"squad_id"`
+}
+
+// Scheduled work has no interactive requester to choose a personal leader.
+func (q *Queries) HasSquadAutopilot(ctx context.Context, arg HasSquadAutopilotParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasSquadAutopilot, arg.WorkspaceID, arg.SquadID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const hasSquadDefinition = `-- name: HasSquadDefinition :one
 SELECT EXISTS (
     SELECT 1 FROM squad_member sm
     JOIN squad s ON s.id = sm.squad_id
     WHERE sm.squad_id = $1 AND s.workspace_id = $2
       AND sm.member_id = $3 AND sm.member_type = 'agent'
+      AND sm.member_id <> s.leader_id
       AND (sm.use_personal_runtime OR EXISTS (
           SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
-            AND a.id <> s.leader_id AND a.share_definition AND a.definition_source_id IS NULL
+            AND a.share_definition AND a.definition_source_id IS NULL
       ))
 )::boolean
 `
@@ -285,7 +307,7 @@ SELECT EXISTS (
     LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
         AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
     WHERE sm.squad_id = $2 AND sm.member_type = 'agent'
-      AND (sm.member_id = a.id OR (sm.member_id = a.definition_source_id
+      AND (sm.member_id = a.id OR (sm.member_id <> s.leader_id AND sm.member_id = a.definition_source_id
           AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
 )::boolean
 `
@@ -525,11 +547,11 @@ func (q *Queries) ListSquadMemberStatusRows(ctx context.Context, squadID pgtype.
 
 const listSquadMembers = `-- name: ListSquadMembers :many
 SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
-       (sm.use_personal_runtime OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+       ((sm.use_personal_runtime AND sm.member_id <> s.leader_id) OR a.id IS NOT NULL)::boolean AS use_personal_runtime
 FROM squad_member sm
 JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
-    AND a.workspace_id = s.workspace_id AND a.id <> s.leader_id
+    AND a.workspace_id = s.workspace_id
     AND a.share_definition AND a.definition_source_id IS NULL
 WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC
 `
@@ -544,8 +566,8 @@ type ListSquadMembersRow struct {
 	UsePersonalRuntime bool               `json:"use_personal_runtime"`
 }
 
-// Older rosters can name a shared definition in an ordinary worker slot.
-// Resolve it like a personal slot without rewriting the stored membership.
+// A shared leader also needs personal setup. An explicit worker flag on
+// a promoted member only applies again after stepping down.
 func (q *Queries) ListSquadMembers(ctx context.Context, squadID pgtype.UUID) ([]ListSquadMembersRow, error) {
 	rows, err := q.db.Query(ctx, listSquadMembers, squadID)
 	if err != nil {

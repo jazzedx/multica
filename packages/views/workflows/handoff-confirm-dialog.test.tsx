@@ -108,6 +108,9 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
   });
 
   it.each([
+    ["workflow_agent_forbidden", 403, "access to the shared agent"],
+    ["workflow_agent_setup", 409, "one active personal copy"],
+    ["workflow_agent_offline", 409, "Reconnect the computer"],
     ["workflow_squad_forbidden", 403, "permission to start this squad"],
     ["workflow_squad_setup", 409, "one active personal copy"],
     ["workflow_squad_offline", 409, "Reconnect the computer"],

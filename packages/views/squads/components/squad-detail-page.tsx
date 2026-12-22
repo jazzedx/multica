@@ -310,12 +310,11 @@ export function SquadDetailPage() {
   );
   const availableMembers = humanMembers(wsMembers).filter((m) => !members.some((sm) => sm.member_type === "member" && sm.member_id === m.user_id));
   const isLeader = (m: SquadMember) => m.member_type === "agent" && squad.leader_id === m.member_id;
-  // A shared definition only runs for its owner, so the server refuses it as
-  // leader.
   const canLead = (m: SquadMember) => {
-    if (m.member_type !== "agent" || m.use_personal_runtime) return false;
+    if (m.member_type !== "agent") return false;
     const agent = agents.find((a: Agent) => a.id === m.member_id);
-    return !agent?.archived_at && !agent?.share_definition;
+    if (agent?.share_definition) return memberAgents.some((a) => a.id === m.member_id);
+    return !m.use_personal_runtime && !agent?.archived_at;
   };
   const archived = !!squad.archived_at;
   const createAgentHref = `${p.newAgent()}?squad=${encodeURIComponent(squadId)}`;

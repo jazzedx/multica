@@ -120,6 +120,41 @@ func TestWorkflowSharedLeaderHandoff(t *testing.T) {
 	}
 }
 
+func (f sharedLeaderFlow) saveAgentStep(t *testing.T, status int) {
+	t.Helper()
+	var project string
+	dbfx.QueryRow(t, "SELECT project_id::text FROM issue WHERE id=$1", f.issue).Scan(&project)
+	setColumnHandoff(t, project, "in_progress", handToAgent(f.source, "Run the shared role.")).Want(status)
+}
+
+func TestWorkflowSharedAgentStep(t *testing.T) {
+	f := newSharedLeaderFlow(t)
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", f.personal)
+	f.saveAgentStep(t, http.StatusOK)
+	f.preview(t).Want(http.StatusConflict)
+	dbfx.Exec(t, "UPDATE agent SET archived_at=NULL WHERE id=$1", f.personal)
+	var preview WorkflowHandoffPreviewResponse
+	f.preview(t).Want(http.StatusOK).JSON(&preview)
+	if preview.HandlerID != f.personal || preview.HandlerType != "agent" {
+		t.Fatalf("unexpected step: %+v", preview)
+	}
+	updateIssueForTest(t, f.issue, map[string]any{"status": "in_progress"}).Want(http.StatusOK)
+	_, kind, id := issueStatusAndAssignee(t, f.issue)
+	if kind != "agent" || id != f.personal || taskCountFor(t, f.issue, f.source) != 0 {
+		t.Fatalf("unexpected assignee: %s/%s", kind, id)
+	}
+	run := f.claim(t)
+	if run.Agent.ID != f.personal || run.IsLeaderTask || !strings.Contains(run.Agent.Instructions, "Coordinate this stage.") {
+		t.Fatal("expected the personal agent with the shared instructions")
+	}
+}
+
+func TestWorkflowSharedAgentSaveRequiresGrant(t *testing.T) {
+	f := newSharedLeaderFlow(t)
+	dbfx.Exec(t, "DELETE FROM agent_invocation_target WHERE agent_id=$1", f.source)
+	f.saveAgentStep(t, http.StatusForbidden)
+}
+
 func TestWorkflowSharedLeaderPreflight(t *testing.T) {
 	for _, tc := range []struct {
 		name, code string
@@ -149,26 +184,31 @@ func TestWorkflowSharedLeaderPreflight(t *testing.T) {
 			dbfx.Exec(t, "UPDATE issue SET creator_id=$2 WHERE id=$1", f.issue, person)
 		}},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			f := newSharedLeaderFlow(t)
-			f.preview(t).Want(http.StatusOK)
-			tc.change(t, f)
-			for _, response := range []*testutil.Response{f.preview(t), updateIssueForTest(t, f.issue, map[string]any{"status": "in_progress"})} {
-				var body struct{ Code string }
-				response.Want(tc.status).JSON(&body)
-				if body.Code != tc.code {
-					t.Fatalf("want %s, got %q", tc.code, body.Code)
+		for _, kind := range []string{"squad", "agent"} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				f := newSharedLeaderFlow(t)
+				if kind == "agent" {
+					f.saveAgentStep(t, http.StatusOK)
 				}
-			}
-			status, kind, id := issueStatusAndAssignee(t, f.issue)
-			if status != "todo" || kind != "member" || id != testUserID {
-				t.Fatalf("blocked move changed the issue: %s %s/%s", status, kind, id)
-			}
-			tasks, err := testHandler.Queries.ListActiveTasksByIssue(t.Context(), parseUUID(f.issue))
-			if err != nil || len(tasks) != 0 {
-				t.Fatalf("blocked move queued a task: %d, %v", len(tasks), err)
-			}
-		})
+				f.preview(t).Want(http.StatusOK)
+				tc.change(t, f)
+				for _, response := range []*testutil.Response{f.preview(t), updateIssueForTest(t, f.issue, map[string]any{"status": "in_progress"})} {
+					var body struct{ Code string }
+					response.Want(tc.status).JSON(&body)
+					if want := strings.Replace(tc.code, "squad", kind, 1); body.Code != want {
+						t.Fatalf("want %s, got %q", want, body.Code)
+					}
+				}
+				status, kind, id := issueStatusAndAssignee(t, f.issue)
+				if status != "todo" || kind != "member" || id != testUserID {
+					t.Fatalf("blocked move changed the issue: %s %s/%s", status, kind, id)
+				}
+				tasks, err := testHandler.Queries.ListActiveTasksByIssue(t.Context(), parseUUID(f.issue))
+				if err != nil || len(tasks) != 0 {
+					t.Fatalf("blocked move queued a task: %d, %v", len(tasks), err)
+				}
+			})
+		}
 	}
 }
 
@@ -182,10 +222,8 @@ func TestWorkflowSharedLeaderRejectsUnrelatedRun(t *testing.T) {
 		run := dbfx.Task(t, f.personal, testutil.Cols{"issue_id": attempt.issue, "runtime_id": f.runtime, "status": attempt.status, "originator_user_id": testUserID, "accountable_user_id": testUserID})
 		agentUpdateIssue(t, f.issue, f.personal, run, move).Want(http.StatusForbidden)
 	}
-	// The exception does not extend to explicit assignments or source invocation.
-	for kind, id := range map[string]string{"squad": f.squad, "agent": f.source} {
-		updateIssueForTest(t, f.issue, map[string]any{"assignee_type": kind, "assignee_id": id}).Want(http.StatusForbidden)
-	}
+	// Direct invocation of the author's agent must still be denied.
+	updateIssueForTest(t, f.issue, map[string]any{"assignee_type": "agent", "assignee_id": f.source}).Want(http.StatusForbidden)
 }
 
 func TestWorkflowSharedLeaderRechecksBeforeClaim(t *testing.T) {

@@ -2308,6 +2308,9 @@
     },
     "confirm": {
       "title": "Move {{issue}} to “{{status}}”?",
+      "agent_forbidden": "Ask the issue requester to confirm the handoff and check their access to the shared agent.",
+      "agent_setup": "Open the shared agent in Agents. Keep one active personal copy and connect it to your own computer.",
+      "agent_offline": "Reconnect the computer linked to your personal copy of the shared agent, then try again.",
       "squad_forbidden": "You don’t have permission to start this squad. Ask the issue requester to confirm or the squad owner to check leader access.",
       "squad_setup": "Open the shared squad leader in Agents. Keep one active personal copy and bind it to your computer.",
       "squad_offline": "Reconnect the computer bound to your copy of the squad leader, then try again.",

@@ -1723,9 +1723,9 @@ func (s *TaskService) enqueueMentionTaskWithCommentPlan(ctx context.Context, iss
 		}
 	}
 	var definitionID pgtype.UUID
-	// A workflow or a worker reply may target a personal leader.
+	// Direct assignments, workflow steps and comments can target a personal leader.
 	// Reject a changed binding instead of silently dropping its claim guard.
-	if isLeader && (workflowHandoff || (acceptedComment != nil && agent.DefinitionSourceID.Valid)) {
+	if isLeader && (workflowHandoff || agent.DefinitionSourceID.Valid) {
 		squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: issue.WorkspaceID})
 		if err != nil || squad.ArchivedAt.Valid || (squad.LeaderID != agent.ID && squad.LeaderID != agent.DefinitionSourceID) {
 			return db.AgentTaskQueue{}, errors.New("squad leader changed")

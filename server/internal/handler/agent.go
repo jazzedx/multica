@@ -2971,10 +2971,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			pendingMovedTo = runtime.ID
 		}
 	}
-	if req.ShareDefinition != nil && *req.ShareDefinition {
-		// A shared definition only runs for its owner, so every squad,
-		// Autopilot and workflow step that runs it for someone else would
-		// stop working. Lock the agent row (squad leader changes and
+	if req.ShareDefinition != nil && *req.ShareDefinition && !existing.ShareDefinition {
+		// Do not silently convert existing direct uses into personal roles.
+		// Lock the agent row (squad leader changes and
 		// Autopilot assignment hold FOR SHARE on it) so no new usage can
 		// land between this check and the commit.
 		if bindingTx == nil {

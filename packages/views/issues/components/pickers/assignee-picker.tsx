@@ -6,6 +6,7 @@ import type { Agent, IssueAssigneeType, MemberRole, MemberWithUser, Squad, Updat
 import { useQuery } from "@tanstack/react-query";
 import { useAuthStore } from "@multica/core/auth";
 import { isAgentRuntimeBound } from "@multica/core/agents";
+import { sharedSquadRoleIds } from "../../../squads/shared-roles";
 import { canAssignAgentToIssue } from "@multica/core/permissions";
 import { useActorName } from "@multica/core/workspace/hooks";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -253,10 +254,7 @@ function useAssigneeChoices(filter: string, membersOnly = false) {
 
   const getFreq = (type: string, id: string) => freqMap.get(`${type}:${id}`) ?? 0;
 
-  // Only actors this user can pick are listed: agents they may invoke that
-  // have a runtime, and squads whose leader is such an agent (the server
-  // checks the leader's invoke permission). Anything else would be a row
-  // that can't be clicked, or a pick the server rejects.
+  // The squad can offer to set up a shared leader before the first run.
   const role = toMemberRole(memberRole);
   const assignableAgents = membersOnly
     ? []
@@ -266,10 +264,11 @@ function useAssigneeChoices(filter: string, membersOnly = false) {
           isAgentRuntimeBound(a) &&
           canAssignAgentToIssue(a, { userId: user?.id ?? null, role }).allowed,
       );
-  const assignableAgentIds = new Set(assignableAgents.map((a) => a.id));
+  const leaders = sharedSquadRoleIds(agents, user?.id, role);
+  for (const agent of assignableAgents) leaders.add(agent.id);
   const assignableSquads = membersOnly
     ? []
-    : squads.filter((s) => !s.archived_at && assignableAgentIds.has(s.leader_id));
+    : squads.filter((s) => !s.archived_at && leaders.has(s.leader_id));
 
   const query = filter.trim().toLowerCase();
   const filteredMembers = humanMembers(members)

@@ -87,6 +87,8 @@ Changez le statut d’une tâche ou faites glisser sa carte vers une autre colon
 
 Si le chef du squad partage sa définition, la tâche reste attribuée au squad. Le demandeur de la tâche peut confirmer le passage de relais, ou un agent qui travaille pour lui sur cette tâche peut le déclencher. Le chef utilise la copie personnelle du demandeur sur son ordinateur. En cas de blocage, vérifiez les droits d’accès au chef, gardez une seule copie active et connectez l’ordinateur associé.
 
+Une étape peut avoir un agent partagé comme responsable. Le workflow enregistre le rôle partagé. Au transfert, Multica vérifie les droits du demandeur et exécute sa copie personnelle sur son ordinateur. Si le transfert est bloqué, gardez une seule copie active et reconnectez l’ordinateur associé.
+
 <WorkflowDemo />
 
 Si vous créez une tâche dans un projet sans choisir de responsable et que son statut prévoit un passage de relais, elle est confiée directement au responsable de cette étape. Un agent démarre automatiquement si le statut le permet et qu’il ne reste aucun [bloqueur](/issues#relations). La fenêtre de création indique à qui elle sera confiée. Pour la créer sans rien lancer, choisissez un statut sans passage de relais (ou un statut en attente configuré dans **Paramètres → Workflows → Bibliothèque d’états**), ou passez `--no-start` dans la CLI.

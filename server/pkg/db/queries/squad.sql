@@ -107,14 +107,14 @@ WHERE sm.squad_id = s.id
   AND sm.member_id = sqlc.arg(user_id);
 
 -- name: ListSquadMembers :many
--- Older rosters can name a shared definition in an ordinary worker slot.
--- Resolve it like a personal slot without rewriting the stored membership.
+-- A shared leader also needs personal setup. An explicit worker flag on
+-- a promoted member only applies again after stepping down.
 SELECT sm.id, sm.squad_id, sm.member_type, sm.member_id, sm.role, sm.created_at,
-       (sm.use_personal_runtime OR a.id IS NOT NULL)::boolean AS use_personal_runtime
+       ((sm.use_personal_runtime AND sm.member_id <> s.leader_id) OR a.id IS NOT NULL)::boolean AS use_personal_runtime
 FROM squad_member sm
 JOIN squad s ON s.id = sm.squad_id
 LEFT JOIN agent a ON sm.member_type = 'agent' AND a.id = sm.member_id
-    AND a.workspace_id = s.workspace_id AND a.id <> s.leader_id
+    AND a.workspace_id = s.workspace_id
     AND a.share_definition AND a.definition_source_id IS NULL
 WHERE sm.squad_id = $1 ORDER BY sm.created_at ASC;
 
@@ -202,6 +202,14 @@ WHERE s.id = sqlc.arg(squad_id) AND a.id = sqlc.arg(member_id)
   AND a.archived_at IS NULL AND a.permission_mode = 'public_to'
 RETURNING squad_member.*;
 
+-- name: HasSquadAutopilot :one
+-- Scheduled work has no interactive requester to choose a personal leader.
+SELECT EXISTS (
+    SELECT 1 FROM autopilot
+    WHERE workspace_id = sqlc.arg(workspace_id) AND status <> 'archived'
+      AND assignee_type = 'squad' AND assignee_id = sqlc.arg(squad_id)
+)::boolean;
+
 -- name: HasSquadDefinition :one
 -- Explicit slots stay personal even if the source is revoked. The caller
 -- checks the live grant, copy and runtime separately on dispatch and claim.
@@ -210,9 +218,10 @@ SELECT EXISTS (
     JOIN squad s ON s.id = sm.squad_id
     WHERE sm.squad_id = sqlc.arg(squad_id) AND s.workspace_id = sqlc.arg(workspace_id)
       AND sm.member_id = sqlc.arg(member_id) AND sm.member_type = 'agent'
+      AND sm.member_id <> s.leader_id
       AND (sm.use_personal_runtime OR EXISTS (
           SELECT 1 FROM agent a WHERE a.id = sm.member_id AND a.workspace_id = s.workspace_id
-            AND a.id <> s.leader_id AND a.share_definition AND a.definition_source_id IS NULL
+            AND a.share_definition AND a.definition_source_id IS NULL
       ))
 )::boolean;
 
@@ -233,6 +242,6 @@ SELECT EXISTS (
     LEFT JOIN agent src ON src.id = a.definition_source_id AND src.workspace_id = s.workspace_id
         AND src.id <> s.leader_id AND src.share_definition AND src.definition_source_id IS NULL
     WHERE sm.squad_id = sqlc.arg(squad_id) AND sm.member_type = 'agent'
-      AND (sm.member_id = a.id OR (sm.member_id = a.definition_source_id
+      AND (sm.member_id = a.id OR (sm.member_id <> s.leader_id AND sm.member_id = a.definition_source_id
           AND (sm.use_personal_runtime OR src.id IS NOT NULL)))
 )::boolean;

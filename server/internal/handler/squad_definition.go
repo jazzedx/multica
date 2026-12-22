@@ -3,11 +3,9 @@ package handler
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"log/slog"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
@@ -71,50 +69,50 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 	return squadID, user, nil
 }
 
-// Only a verified worker on this issue can return a result to a personal
-// leader. The roster names the source, never the requester's private copy.
+// A member wakes their own leader. A worker can return a result only on
+// the assigned issue and only to the member who authorized that run.
 func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad db.Squad, source db.Agent, kind, actor string, opts commentTriggerComputeOptions) (db.Agent, bool) {
-	if kind != "agent" || !source.ShareDefinition || uuidToString(source.OwnerID) == opts.OriginatorUserID {
+	if !source.ShareDefinition {
 		return source, true
 	}
-	if !opts.AuthoringTaskID.Valid || squad.ArchivedAt.Valid || squad.LeaderID != source.ID ||
+	if squad.ArchivedAt.Valid || squad.LeaderID != source.ID || squad.WorkspaceID != issue.WorkspaceID {
+		return db.Agent{}, false
+	}
+	if kind == "member" {
+		leader, err := h.sharedLeaderExecutor(ctx, source, parseUUIDOrInvalid(actor), actor)
+		return leader, err == nil
+	}
+	if kind != "agent" {
+		return db.Agent{}, false
+	}
+	if uuidToString(source.OwnerID) == opts.OriginatorUserID {
+		return source, true
+	}
+	if !opts.AuthoringTaskID.Valid ||
 		issue.AssigneeType.String != "squad" || issue.AssigneeID != squad.ID {
 		return db.Agent{}, false
 	}
 	worker, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: opts.AuthoringTaskID, WorkspaceID: issue.WorkspaceID})
-	if err != nil || worker.IssueID != issue.ID || worker.SquadID != squad.ID || worker.IsLeaderTask ||
-		uuidToString(worker.AgentID) != actor || !service.SquadDefinitionSource(worker).Valid ||
-		!h.currentSquadDefinition(ctx, worker, issue.WorkspaceID) {
+	if err != nil || worker.IssueID != issue.ID || worker.IsLeaderTask || uuidToString(worker.AgentID) != actor {
 		return db.Agent{}, false
+	}
+	if service.SquadDefinitionSource(worker).Valid {
+		if worker.SquadID != squad.ID || !h.currentSquadDefinition(ctx, worker, issue.WorkspaceID) {
+			return db.Agent{}, false
+		}
+	} else {
+		// Ordinary workers inherit usage attribution only. Require an
+		// actual delegation from this member's current leader on this issue.
+		if worker.UsageSquadID != squad.ID || !worker.DelegatedFromTaskID.Valid || !h.isSquadAgentMember(ctx, squad, worker.AgentID) {
+			return db.Agent{}, false
+		}
+		parent, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: worker.DelegatedFromTaskID, WorkspaceID: issue.WorkspaceID})
+		if err != nil || parent.IssueID != issue.ID || parent.OriginatorUserID != worker.OriginatorUserID || !h.currentSquadLeaderTask(ctx, parent, squad) {
+			return db.Agent{}, false
+		}
 	}
 	leader, err := h.sharedLeaderExecutor(ctx, source, worker.OriginatorUserID, opts.OriginatorUserID)
 	return leader, err == nil && leader.ID != worker.AgentID
-}
-
-var errSquadBindingConflict = errors.New("conflicting personal bindings")
-
-// Offline is deliberately not a rejection: the normal queue waits for this
-// exact runtime. A shared runtime owned by another user is never a substitute.
-func (h *Handler) personalSquadAgent(ctx context.Context, source db.Agent, user pgtype.UUID) (db.Agent, bool, error) {
-	worker := source
-	if source.OwnerID != user {
-		copies, err := h.Queries.ListSquadPersonalExecutors(ctx, db.ListSquadPersonalExecutorsParams{OwnerID: user, WorkspaceID: source.WorkspaceID, SourceID: source.ID})
-		if err != nil || len(copies) == 0 {
-			return db.Agent{}, false, err
-		}
-		if len(copies) != 1 || copies[0].PermissionMode != "private" {
-			return db.Agent{}, false, errSquadBindingConflict
-		}
-		worker = copies[0]
-	}
-	if !worker.RuntimeID.Valid {
-		return worker, false, nil
-	}
-	runtime, err := h.Queries.GetAgentRuntimeForWorkspace(ctx, db.GetAgentRuntimeForWorkspaceParams{ID: worker.RuntimeID, WorkspaceID: source.WorkspaceID})
-	if errors.Is(err, pgx.ErrNoRows) {
-		return worker, false, nil
-	}
-	return worker, err == nil && runtime.OwnerID == user, err
 }
 
 // squadDefinitionClaimAllowed reports whether the task may run the shared
@@ -147,7 +145,7 @@ func (h *Handler) squadDefinitionClaimAllowed(ctx context.Context, task db.Agent
 			return db.Agent{}, false
 		}
 	}
-	// personalSquadAgent without its runtime lookup: the runtime is the
+	// PersonalSquadAgent without its runtime lookup: the runtime is the
 	// caller's, already known to belong to user. The owner's own definition
 	// is its own executor; a copy must be the owner's only active one.
 	if agent.DefinitionSourceID.Valid {

@@ -3247,7 +3247,11 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "squad is archived")
 			return
 		}
-		agentUUID = squad.LeaderID
+		agentUUID, ok = h.squadExecutorID(r, squad)
+		if !ok {
+			writeError(w, http.StatusForbidden, "you do not have permission to assign work to this squad")
+			return
+		}
 	} else {
 		var ok bool
 		agentUUID, ok = parseUUIDOrBadRequest(w, req.AgentID, "agent_id")
@@ -3924,8 +3928,11 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	if createWorkflow != nil && req.AssigneeType == nil && req.AssigneeID == nil {
 		if step, ok := createWorkflow.Step(status); ok && step.HandsOff() {
 			candidate := db.Issue{CreatorType: creatorType, CreatorID: parseUUID(actualCreatorID), OriginType: originType, OriginID: originID}
-			t, id, resolved, err := h.resolveWorkflowHandler(r.Context(), step, createWorkflowProject, candidate)
+			t, id, resolved, err := h.resolveWorkflowExecution(r, step, createWorkflowProject, candidate, nil)
 			if err != nil {
+				if writeIssueWorkflowError(w, err) {
+					return
+				}
 				slog.Error("create issue: resolve workflow handler", append(logger.RequestAttrs(r), "error", err)...)
 				writeError(w, http.StatusInternalServerError, "failed to resolve workflow handler")
 				return
@@ -5099,13 +5106,17 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 		if squad.ArchivedAt.Valid {
 			return http.StatusBadRequest, "cannot assign to an archived squad"
 		}
-		leader, err := h.Queries.GetAgent(ctx, squad.LeaderID)
+		leader, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: wsUUID})
 		if err != nil || leader.ArchivedAt.Valid {
 			return http.StatusBadRequest, "squad leader is archived; cannot assign to this squad"
 		}
 		actorType, actorID := h.resolveActor(r, requestUserID(r), workspaceID)
 		effectiveInvoker := h.invokeOriginatorFromRequest(r, actorType, actorID)
-		if !h.canInvokeAgent(ctx, leader, actorType, actorID, effectiveInvoker, workspaceID) {
+		leader, err = h.directSquadLeader(r, leader)
+		if errors.Is(err, errWorkflowSquadSetup) {
+			return http.StatusConflict, errWorkflowSquadSetup.message
+		}
+		if err != nil || !h.canInvokeAgent(ctx, leader, actorType, actorID, effectiveInvoker, workspaceID) {
 			// Same wording rule as the agent branch above; "this squad"
 			// avoids disclosing the leader agent's permission mode.
 			return http.StatusForbidden, "you do not have permission to assign work to this squad"

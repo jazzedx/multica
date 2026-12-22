@@ -423,17 +423,17 @@ describe("SquadDetailPage", () => {
     });
   });
 
-  it("does not offer a shared definition as squad leader", async () => {
+  it("can promote an accessible shared definition to squad leader", async () => {
     const user = userEvent.setup();
     mocks.queries.agents = { data: [
       { id: "agent-lead", name: "Lambda", archived_at: null },
-      { id: "agent-2", name: "Kappa", archived_at: null, share_definition: true },
+      { id: "agent-2", name: "Kappa", archived_at: null, share_definition: true, permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }] },
     ] };
     renderPage();
 
     await user.click(screen.getByRole("button", { name: "Actions for Kappa" }));
     expect(await screen.findByRole("menuitem", { name: "Open agent detail" })).toBeInTheDocument();
-    expect(screen.queryByRole("menuitem", { name: "Make squad leader" })).toBeNull();
+    expect(screen.getByRole("menuitem", { name: "Make squad leader" })).toBeInTheDocument();
   });
 
   it("switches how members hand off and previews what they receive", async () => {

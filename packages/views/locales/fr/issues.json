@@ -2308,6 +2308,9 @@
     },
     "confirm": {
       "title": "Déplacer {{issue}} vers « {{status}} » ?",
+      "agent_forbidden": "Demandez à la personne à l’origine de la tâche de confirmer le transfert et de vérifier son accès à l’agent partagé.",
+      "agent_setup": "Ouvrez l’agent partagé dans Agents. Gardez une seule copie personnelle active et associez-la à votre ordinateur.",
+      "agent_offline": "Reconnectez l’ordinateur associé à votre copie personnelle, puis réessayez.",
       "squad_forbidden": "Vous ne pouvez pas lancer ce squad. Demandez au demandeur de confirmer ou au responsable du squad de vérifier l’accès au chef.",
       "squad_setup": "Dans Agents, ouvrez le chef de squad partagé. Gardez une seule copie personnelle active et associez-la à votre ordinateur.",
       "squad_offline": "Reconnectez l’ordinateur associé à votre copie du chef de squad, puis réessayez.",
