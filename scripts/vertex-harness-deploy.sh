@@ -79,10 +79,35 @@ report_finish() {
     REPORT_ID=""
   fi
 }
+# The process group of the image build while one runs.
+BUILD_PID=""
+# Stop a running build and everything it started, forcibly after ten seconds.
+stop_build() {
+  local pid=$BUILD_PID
+  BUILD_PID=""
+  [[ -n $pid ]] || return 0
+  kill -- "-$pid" 2>/dev/null || return 0
+  for _ in {1..40}; do
+    sleep 0.25
+    kill -0 -- "-$pid" 2>/dev/null || return 0
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+}
 # Success is only ever reported explicitly, once the release is verified. A
 # record still open here belongs to a deploy that did not get that far. $? cannot
 # tell: after a signal it holds the status of the last completed command.
 report_fail_on_exit() {
+  # Stopping the build can take ten seconds. Another signal meanwhile must not
+  # end this handler before the build is gone and the outcome is reported.
+  trap '' HUP INT TERM
+  if [[ -n $BUILD_PID ]]; then
+    # In a subshell: whoever read this output may have died of the same signal,
+    # and writing to a closed pipe would end the handler.
+    (echo "==> Stopping the build; this can take ten seconds" >&2) || true
+  fi
+  # A build left behind would keep the release lock it inherited, and every
+  # later deploy would wait for it.
+  stop_build
   if [[ -n $REPORT_ID ]]; then
     report_finish failed
   elif [[ -n $QUEUE_ID ]]; then
@@ -357,24 +382,32 @@ build_log=$PWD/.deploy-build.log
 # build that fails on its own may use any status.
 build_stalled=0
 run_build_under_watchdog() {
-  docker compose "${build[@]}" build "${services[@]}" >"$build_log" 2>&1 &
-  local pid=$! rc=0 now last_output
+  local pid rc=0 now last_output
+  # Job control gives the build a process group of its own, so that stop_build
+  # reaches the processes docker starts too.
+  set -m
+  docker compose "${build[@]}" build "${services[@]}" </dev/null >"$build_log" 2>&1 &
+  pid=$!
+  BUILD_PID=$pid
+  set +m
   build_stalled=0
   while kill -0 "$pid" 2>/dev/null; do
-    sleep "$BUILD_STALL_POLL"
+    # The sleep outlives a killed deploy, so it must not hold the release lock.
+    sleep "$BUILD_STALL_POLL" 9>&-
     # A build that ended during the poll did not stall, however quiet it was.
     kill -0 "$pid" 2>/dev/null || break
     now=$(date +%s)
     last_output=$(stat -c %Y "$build_log" 2>/dev/null || echo "$now")
     if (( now - last_output >= BUILD_STALL_TIMEOUT )); then
       echo "==> No build output for ${BUILD_STALL_TIMEOUT}s; killing the stalled build" >&2
-      kill "$pid" 2>/dev/null || true
+      stop_build
       wait "$pid" 2>/dev/null || true
       build_stalled=1
       return 1
     fi
   done
   wait "$pid" || rc=$?
+  BUILD_PID=""
   # Keep the build output in the deploy log; the mtime watch needs it on disk.
   cat "$build_log"
   return "$rc"

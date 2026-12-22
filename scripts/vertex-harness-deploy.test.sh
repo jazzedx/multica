@@ -59,7 +59,13 @@ docker() {
       command docker compose "${files[@]}" config --images | sort > "$1.images"
       command docker compose "${files[@]}" config --format json > "$1.json"
       echo "$*" >>calls
-      if [[ "$1" == build ]]; then sleep "${build_seconds:-0}"; fi
+      if [[ "$1" == build ]]; then
+        case "${build_on_term:-}" in
+          slow) trap 'sleep 3; exit 1' TERM ;;
+          ignore) trap '' TERM ;;
+        esac
+        sleep "${build_seconds:-0}"
+      fi
       [[ "$1" != "${fail_at:-}" ]]
       ;;
     exec)
@@ -492,12 +498,13 @@ rm outcome errout
 )
 
 # So does one killed while its build runs: nothing went live, and a record
-# marked succeeded would make later deploys of the commit exit early.
+# marked succeeded would make later deploys of the commit exit early. The build
+# stops with it and the release lock is free for the next deploy at once.
 (
   bus_env
   : >calls
   : >report.env
-  build_seconds=5 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab \
+  build_seconds=61.7 BUILD_STALL_POLL=61.7 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab \
     bash scripts/vertex-harness-deploy.sh >output 2>&1 &
   deploy=$!
   for _ in $(seq 100); do
@@ -506,10 +513,44 @@ rm outcome errout
   done
   kill -TERM "$deploy"
   if wait "$deploy"; then echo "Killed deploy exited cleanly" >&2; exit 1; fi
+  flock -n /run/lock/multica-release.lock true || { echo "Killed deploy left the release lock held" >&2; exit 1; }
   grep '^FINISH=' report.env >finishes
   echo 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - finishes
   rm finishes
 )
+
+# A second signal while the build is being stopped, an impatient Ctrl-C or a
+# supervisor's repeated TERM, cuts neither the stop nor the report short.
+repeat_signal_case() {
+  local signal=$1
+  bus_env
+  : >calls
+  : >report.env
+  # Job control: a Ctrl-C reaches the whole process group, and a background
+  # job without it would ignore INT.
+  set -m
+  build_on_term=$2 build_seconds=61.7 BUILD_STALL_POLL=61.7 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab \
+    bash scripts/vertex-harness-deploy.sh >output 2>&1 &
+  deploy=$!
+  set +m
+  for _ in $(seq 100); do
+    if grep -q '^build ' calls; then break; fi
+    sleep 0.1
+  done
+  # Let the build reach its sleep, past the traps it sets.
+  sleep 0.5
+  kill "-$signal" -- "-$deploy"
+  sleep 1
+  kill "-$signal" -- "-$deploy" || { echo "Deploy did not wait for its build" >&2; exit 1; }
+  if wait "$deploy"; then echo "Killed deploy exited cleanly" >&2; exit 1; fi
+  grep '^FINISH=' report.env >finishes || true
+  echo 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - finishes
+  flock -n /run/lock/multica-release.lock true || { echo "Killed deploy left the release lock held" >&2; exit 1; }
+  [[ $(grep -c 'Stopping the build' output) == 1 ]]
+  rm finishes
+}
+(repeat_signal_case INT slow)
+(repeat_signal_case TERM ignore)
 
 # A failed cutover fails the record and keeps the switch script's exit code.
 (
