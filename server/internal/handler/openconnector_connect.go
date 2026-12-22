@@ -112,7 +112,12 @@ func (h *Handler) OpenConnectorConnect(w http.ResponseWriter, r *http.Request) {
 	q.Set("status", "success")
 	q.Set("connected_account_id", connectionID)
 	target.RawQuery = q.Encode()
-	http.Redirect(w, r, target.String(), http.StatusFound)
+	// Not a redirect: the callback ends on the web app, and browsers apply the
+	// page's form-action 'self' to every redirect of a submitted form, so with
+	// the web app on another origin the member would be left on the form. A
+	// refresh from this page is a new navigation.
+	w.Header().Set("Refresh", "0; url="+target.String())
+	renderOpenConnectorPage(w, http.StatusOK, openConnectorPage{Copy: text, Title: text.SavedTitle, Body: text.SavedBody, Next: target.String()})
 }
 
 // openConnectorOwner is the account the form saves credentials for.
@@ -186,6 +191,8 @@ type openConnectorPage struct {
 	Body  string
 	Owner *openConnectorOwner
 	Form  *openConnectorForm
+	// Next continues the handshake when the browser does not do it itself.
+	Next string
 }
 
 var openConnectorTmpl = template.Must(template.New("openconnector").Parse(`<!doctype html>
@@ -232,6 +239,7 @@ var openConnectorTmpl = template.Must(template.New("openconnector").Parse(`<!doc
       <button type="submit">{{.Copy.Submit}}</button>
     </form>
   {{end}}
+  {{if .Next}}<p><a href="{{.Next}}">{{.Copy.Continue}}</a></p>{{end}}
 </main>
 </body>
 </html>`))

@@ -28,6 +28,9 @@ type openConnectorCopy struct {
 	UnavailableBody    string
 	OAuthTitle         string
 	OAuthBody          string
+	SavedTitle         string
+	SavedBody          string
+	Continue           string
 }
 
 var openConnectorEnglish = openConnectorCopy{
@@ -49,6 +52,9 @@ var openConnectorEnglish = openConnectorCopy{
 	UnavailableBody:    "The connector service is unavailable. Try again later.",
 	OAuthTitle:         "This app needs OAuth",
 	OAuthBody:          "This app connects through an OAuth client set up in the OpenConnector console. Ask an admin.",
+	SavedTitle:         "Details saved",
+	SavedBody:          "Returning to Multica to finish the connection.",
+	Continue:           "Continue to Multica",
 }
 
 var openConnectorChinese = openConnectorCopy{
@@ -70,6 +76,9 @@ var openConnectorChinese = openConnectorCopy{
 	UnavailableBody:    "连接器服务暂时不可用，请稍后再试。",
 	OAuthTitle:         "这个应用需要 OAuth",
 	OAuthBody:          "这个应用通过 OpenConnector 控制台中配置的 OAuth 客户端连接，请联系管理员。",
+	SavedTitle:         "信息已保存",
+	SavedBody:          "正在返回 Multica 完成连接。",
+	Continue:           "继续前往 Multica",
 }
 
 var openConnectorLanguages = language.NewMatcher([]language.Tag{language.English, language.Chinese})

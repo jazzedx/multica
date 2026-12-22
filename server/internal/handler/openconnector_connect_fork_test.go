@@ -2,6 +2,7 @@ package handler
 
 import (
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -157,5 +158,30 @@ func TestOpenConnectorFormUsesFixedErrors(t *testing.T) {
 	}
 	if w := f.open(http.MethodGet, "/api/integrations/openconnector/connect?t=x.y", "zh-CN", nil); w.Code != 400 || !strings.Contains(w.Body.String(), openConnectorChinese.ExpiredTitle) || w.Header().Get("Referrer-Policy") != "no-referrer" {
 		t.Errorf("invalid link: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// The page forbids form submissions to other origins, and that covers the
+// redirects after one. The callback ends on the web app, which may be another
+// origin, so the submission itself must not redirect.
+func TestOpenConnectorSubmitContinuesWithoutARedirect(t *testing.T) {
+	f := newOpenConnectorFixture(t)
+	w := f.open(http.MethodPost, f.link(t, false), "en", url.Values{"field_token": {"s3cret"}})
+	if w.Code != http.StatusOK || w.Header().Get("Location") != "" || f.saved != 1 {
+		t.Fatalf("submit: %d, Location %q, saved %d", w.Code, w.Header().Get("Location"), f.saved)
+	}
+	next, ok := strings.CutPrefix(w.Header().Get("Refresh"), "0; url=")
+	target, err := url.Parse(next)
+	if !ok || err != nil {
+		t.Fatalf("Refresh = %q", w.Header().Get("Refresh"))
+	}
+	if q := target.Query(); target.Host != "api.multica.test" || q.Get("status") != "success" || q.Get("connected_account_id") != "conn-new" || q.Get("state") == "" {
+		t.Errorf("next = %s", next)
+	}
+	if !strings.Contains(w.Body.String(), `<a href="`+html.EscapeString(next)+`">`) {
+		t.Errorf("no link to continue by hand: %s", w.Body.String())
+	}
+	if back := f.h.Composio.CallbackRedirect(composio.CallbackResult{ToolkitSlug: "jira"}, true); !strings.HasPrefix(back, "https://app.multica.test/") {
+		t.Errorf("the callback returns to %s; the fixture no longer covers two origins", back)
 	}
 }
