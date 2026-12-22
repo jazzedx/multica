@@ -51,7 +51,8 @@ func (h *Handler) ListInboxDecisions(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := h.Queries.ListInboxDecisions(r.Context(), db.ListInboxDecisionsParams{
 		WorkspaceID: workspace, ViewerID: member.UserID, HiddenProjectIds: hidden.Param(),
-		AppsEnabled: h.Composio != nil && h.ConnectedApps != nil && h.composioMCPAppsEnabled(r.Context()),
+		AppsEnabled:        h.Composio != nil && h.ConnectedApps != nil && h.composioMCPAppsEnabled(r.Context()),
+		TerminalStatusKeys: h.projectStatusKeySets(r.Context(), workspace).terminal,
 	})
 	if err != nil {
 		writeInboxReadError(w, err, "failed to list inbox decisions")

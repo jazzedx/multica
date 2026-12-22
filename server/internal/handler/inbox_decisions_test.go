@@ -44,3 +44,27 @@ func TestInboxDecisionsFollowLiveCards(t *testing.T) {
 		t.Fatalf("review: %+v", got)
 	}
 }
+
+func TestInboxDecisionsLeaveOutQuestionsOnClosedIssues(t *testing.T) {
+	f := newSnoozeFixture(t)
+	cols := testutil.Cols{"workspace_id": f.workspaceID}
+	runtime := dbfx.Runtime(t, "question runtime", cols)
+	agent := dbfx.Agent(t, "question agent", runtime, cols)
+	dbfx.Insert(t, "issue_status", testutil.Cols{"workspace_id": f.workspaceID, "key": "shipped", "name": "Shipped", "category": "done", "color": "#22c55e", "position": 99})
+	question := dbfx.Insert(t, "comment", testutil.Cols{"workspace_id": f.workspaceID, "issue_id": f.issueID, "author_type": "agent", "author_id": agent, "content": "choose", "question": testutil.Raw(`'{"questions":[{"title":"Next step?"}]}'::jsonb`)})
+	// The same question can notify twice, and a malformed item must not fail the read.
+	for _, details := range []string{`{"comment_id":"` + question + `"}`, `{"comment_id":"` + question + `"}`, `{"comment_id":"not-an-id"}`, `{}`} {
+		dbfx.Insert(t, "inbox_item", testutil.Cols{"workspace_id": f.workspaceID, "recipient_type": "member", "recipient_id": testUserID, "type": "agent_question", "severity": "action_required", "title": "decision", "issue_id": f.issueID, "details": testutil.Raw(`'` + details + `'::jsonb`)})
+	}
+	for _, step := range []struct {
+		status string
+		want   int
+	}{{"in_progress", 1}, {"done", 0}, {"todo", 1}, {"cancelled", 0}, {"shipped", 0}, {"in_progress", 1}} {
+		dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", f.issueID, step.status)
+		var rows []inboxDecision
+		testutil.Call(t, inboxWorkspaceHandler(testHandler.ListInboxDecisions), inboxRequest(http.MethodGet, "/api/inbox/decisions", f.workspaceID)).Want(http.StatusOK).JSON(&rows)
+		if len(rows) != step.want || step.want == 1 && rows[0].ID != question {
+			t.Fatalf("%s: %+v", step.status, rows)
+		}
+	}
+}
