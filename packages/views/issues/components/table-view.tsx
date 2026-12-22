@@ -50,13 +50,11 @@ import {
   Loader2,
   Pencil,
   Plus,
-  Search,
-  X,
 } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { DataTable } from "@multica/ui/components/ui/data-table";
 import { Button } from "@multica/ui/components/ui/button";
-import { IconButton } from "@multica/ui/components/common/icon-button";
+import { IssueSearchField } from "./issue-search-field";
 import { TooltipHint } from "@multica/ui/components/common/tooltip-hint";
 import { Input } from "@multica/ui/components/ui/input";
 import {
@@ -614,50 +612,6 @@ export function TableColumnPicker({
         </div>
       </DropdownMenuContent>
     </DropdownMenu>
-  );
-}
-
-export function TableIssueSearch({
-  value,
-  onChange,
-  placeholder,
-  clearLabel,
-}: {
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-  clearLabel: string;
-}) {
-  return (
-    <div className="relative w-56 shrink-0">
-      <Search
-        aria-hidden
-        className="pointer-events-none absolute left-2 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
-      />
-      <Input
-        type="text"
-        role="searchbox"
-        inputMode="search"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        aria-label={placeholder}
-        placeholder={placeholder}
-        className="h-7 pl-7 pr-7 text-caption"
-      />
-      {value && (
-        <IconButton
-          type="button"
-          variant="ghost"
-          size="icon-xs"
-          label={clearLabel}
-          tooltipSide="bottom"
-          onClick={() => onChange("")}
-          className="absolute right-0.5 top-0.5 text-muted-foreground"
-        >
-          <X className="size-3" />
-        </IconButton>
-      )}
-    </div>
   );
 }
 
@@ -1904,7 +1858,7 @@ export function TableView({
           ?.name ?? String(value.value ?? "")
       );
     },
-    [getActorName, groupProjectMap, propertyById, t],
+    [getActorName, groupProjectMap, propertyById, resolveStatusLabel, t],
   );
 
   const serverDisplayRows = useMemo<IssueTableDisplayRow[]>(() => {
@@ -2509,7 +2463,7 @@ export function TableView({
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
-        <TableIssueSearch
+        <IssueSearchField
           value={search}
           onChange={onSearchChange}
           placeholder={t(($) => $.table.search_placeholder)}

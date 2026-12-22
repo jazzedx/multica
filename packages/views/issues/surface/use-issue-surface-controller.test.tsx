@@ -713,31 +713,38 @@ describe("useIssueSurfaceController", () => {
     await waitFor(() => expect(result.current.isRefreshing).toBe(false));
   });
 
-  it("debounces table search into the canonical server query without fetching the legacy flat window", async () => {
+  it.each(["table", "board", "list", "swimlane"] as const)("debounces %s search into the server query", async (mode) => {
     const store = getIssueSurfaceViewStore("project:p1");
-    store.getState().setViewMode("table");
+    store.getState().setViewMode(mode);
     listIssues.mockResolvedValue({ issues: [], total: 0 });
 
     const { result } = renderHook(
       () =>
         useIssueSurfaceController({
           scope: { type: "project", projectId: "p1" },
-          modes: ["table"],
+          modes: [mode],
         }),
       { wrapper: makeWrapper(qc, "project:p1") },
     );
 
     listIssues.mockClear();
 
-    act(() => result.current.setTableSearch("  Release train  "));
+    act(() => result.current.setIssueSearch("  Release train  "));
 
-    expect(result.current.tableSearch).toBe("  Release train  ");
+    expect(result.current.issueSearch).toBe("  Release train  ");
     expect(result.current.tableQuerySpec.search).toBeUndefined();
     await waitFor(() =>
       expect(result.current.tableQuerySpec.search).toBe("Release train"),
     );
-    expect(listIssues).not.toHaveBeenCalled();
-    expect(result.current.isEmpty).toBe(false);
+    if (mode === "table") {
+      expect(listIssues).not.toHaveBeenCalled();
+      expect(result.current.isEmpty).toBe(false);
+    } else {
+      // The fixture adapts group and facet queries to one call per status.
+      await waitFor(() => expect(listIssues).toHaveBeenCalledWith(expect.objectContaining({ search: "Release train" })));
+    }
+    act(() => result.current.setIssueSearch(""));
+    await waitFor(() => expect(result.current.tableQuerySpec.search).toBeUndefined());
   });
 
   it("loads only the Table facet whose filter submenu is active", async () => {

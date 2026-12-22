@@ -694,7 +694,7 @@
     "no_value": "Sin valor",
     "unassigned": "Sin asignar",
     "empty": "Ninguna tarea coincide con esta vista.",
-    "search_placeholder": "Buscar por título o ID de tarea…",
+    "search_placeholder": "Título, descripción o número...",
     "search_clear": "Limpiar búsqueda",
     "load_failed": "No se han podido cargar las tareas.",
     "load_failed_retry": "Reintentar",

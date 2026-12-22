@@ -2277,8 +2277,8 @@ func appendIssueDateFilter(where []string, addArg func(any) string, filter *issu
 // appendIssueTableSearchFilter adds a quick identity search to the ordinary
 // ListIssues window. Unlike the ranked global search endpoint, this predicate
 // preserves the table's active filters, explicit sort, total, and pagination.
-// Every word must appear in the title; a complete identifier (or bare issue
-// number) also matches the immutable numeric issue number.
+// Each word may appear in either the title or the description. A complete
+// identifier or bare number can also match the immutable issue number.
 func appendIssueTableSearchFilter(where []string, addArg func(any) string, raw string) []string {
 	query := strings.TrimSpace(raw)
 	if query == "" {
@@ -2288,12 +2288,12 @@ func appendIssueTableSearchFilter(where []string, addArg func(any) string, raw s
 	words := splitSearchTerms(strings.ToLower(query))
 	ors := make([]string, 0, 2)
 	if len(words) > 0 {
-		titleMatches := make([]string, 0, len(words))
+		matches := make([]string, 0, len(words))
 		for _, word := range words {
-			pattern := "%" + escapeLike(word) + "%"
-			titleMatches = append(titleMatches, fmt.Sprintf("LOWER(i.title) LIKE %s", addArg(pattern)))
+			pattern := addArg("%" + escapeLike(word) + "%")
+			matches = append(matches, fmt.Sprintf("(LOWER(i.title) LIKE %[1]s OR LOWER(i.description) LIKE %[1]s)", pattern))
 		}
-		ors = append(ors, "("+strings.Join(titleMatches, " AND ")+")")
+		ors = append(ors, "("+strings.Join(matches, " AND ")+")")
 	}
 	if number, ok := parseQueryNumber(query); ok {
 		ors = append(ors, fmt.Sprintf("i.number = %s", addArg(number)))

@@ -145,7 +145,7 @@ export interface IssueSurfaceController {
     projectMap: Map<string, Project>;
     childProgressMap: Map<string, ChildProgress>;
   }>;
-  tableSearch: string;
+  issueSearch: string;
   /** Canonical server-owned Table membership. */
   tableQuerySpec: IssueTableQuerySpec;
   /** Exact disjunctive counts for the active server-backed filter submenu. */
@@ -154,7 +154,7 @@ export interface IssueSurfaceController {
   facetCountsExact: boolean;
   /** Load one server facet when its filter submenu is opened. */
   setActiveTableFacet: (facet: IssueTableFacetSpec | null) => void;
-  setTableSearch: (query: string) => void;
+  setIssueSearch: (query: string) => void;
   exportTableIssues: () => Promise<Issue[]>;
   isLoading: boolean;
   /** See IssueSurfaceData.isRefreshing — placeholder-backed revalidation. */
@@ -181,7 +181,7 @@ function issueDateFilterToApiParams(filter: IssueDateFilter | null, today: strin
   };
 }
 
-function useDebouncedTableSearch(value: string, delayMs = 250) {
+function useDebouncedIssueSearch(value: string, delayMs = 250) {
   const [debouncedValue, setDebouncedValue] = useState(value.trim());
 
   useEffect(() => {
@@ -231,7 +231,7 @@ export function useIssueSurfaceController({
   scope,
   modes,
   createDefaults,
-  search = "",
+  search,
 }: UseIssueSurfaceControllerInput): IssueSurfaceController {
   const wsId = useWorkspaceId();
   const storedAssigneeTypeFilter = useViewStore((s) => s.assigneeTypeFilter);
@@ -289,7 +289,7 @@ export function useIssueSurfaceController({
   const hiddenStatusKeys = useViewStore((s) => s.hiddenStatuses);
   const catalog = useIssueStatuses(wsId);
   const statusNegated = negatedFilters.includes("status");
-  const [tableSearch, setTableSearch] = useState("");
+  const [issueSearch, setIssueSearch] = useState("");
   // A "my issues" surface already scopes by relation; the menu hides the
   // dimension there, and a persisted value must not silently narrow it.
   const relationFilters = scope.type === "my" ? EMPTY_LIST : storedRelationFilters;
@@ -460,8 +460,8 @@ export function useIssueSurfaceController({
       : grouping;
   const usesGantt = effectiveViewMode === "gantt" && !!projectId;
   const usesTable = effectiveViewMode === "table";
-  const activeSearch = usesTable ? tableSearch : search;
-  const debouncedActiveSearch = useDebouncedTableSearch(activeSearch);
+  const activeSearch = usesGantt ? "" : (search ?? issueSearch);
+  const debouncedActiveSearch = useDebouncedIssueSearch(activeSearch);
   const usesServerStatusSurface =
     effectiveViewMode === "list" ||
     (effectiveViewMode === "board" && effectiveGrouping === "status");
@@ -1126,14 +1126,14 @@ export function useIssueSurfaceController({
       !membershipUnresolved &&
       data.isEmpty &&
       !data.isRefreshing &&
-      !(usesTable && (tableSearch.trim() || debouncedActiveSearch)),
+      !(usesTable && (issueSearch.trim() || debouncedActiveSearch)),
     filterDependencyError: failedDependency
       ? { kind: failedDependency[0], retry: failedDependency[1].retry }
       : null,
     sort,
     actions,
     selection,
-    tableSearch,
+    issueSearch,
     tableQuerySpec,
     tableFacetCounts:
       usesServerStatusSurface ||
@@ -1143,7 +1143,7 @@ export function useIssueSurfaceController({
     facetCountsExact:
       !usesTable && !usesServerStatusSurface && !usesServerGroupSurface,
     setActiveTableFacet: requestActiveTableFacet,
-    setTableSearch,
+    setIssueSearch,
     openCreateIssue,
     moveIssue,
     exportTableIssues,

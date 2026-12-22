@@ -704,7 +704,7 @@
     "no_value": "Sem valor",
     "unassigned": "Sem responsável",
     "empty": "Nenhuma tarefa corresponde a esta visualização.",
-    "search_placeholder": "Buscar título ou ID da tarefa...",
+    "search_placeholder": "Título, descrição ou número...",
     "search_clear": "Limpar busca",
     "load_failed": "Falha ao carregar as tarefas.",
     "load_failed_retry": "Tentar novamente",

@@ -697,7 +697,7 @@
     "no_value": "未設定",
     "unassigned": "未分配",
     "empty": "當前檢視沒有匹配的任務。",
-    "search_placeholder": "搜尋標題或任務編號…",
+    "search_placeholder": "搜尋標題、描述或任務編號...",
     "search_clear": "清除搜尋",
     "load_failed": "載入任務失敗。",
     "load_failed_retry": "重試",
