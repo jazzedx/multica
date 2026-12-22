@@ -12,6 +12,7 @@ import { useAuthStore } from "@multica/core/auth";
 import { mergeWorkloadCode } from "@multica/core/dashboard";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-store";
+import { BOARD_TABLE_BODY_MAX_CLASS } from "../../board-table-scroll";
 import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
@@ -332,17 +333,20 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
             </span>}
           </CardTitle>
         </CardHeader>
-        <CardContent className="overflow-x-auto">
+        <CardContent className={cn("overflow-auto", BOARD_TABLE_BODY_MAX_CLASS)} data-export-full-height>
           <table className="w-full min-w-184 border-collapse text-body">
             <thead>
-              <tr className="border-b border-border/70">
+              <tr>
                 {headers.map((header) => (
                   <th
                     key={header.label}
                     scope="col"
                     aria-sort={sort.key === header.key ? (sort.direction === "desc" ? "descending" : "ascending") : undefined}
                     className={cn(
-                      "px-2 py-2 text-caption font-medium text-muted-foreground",
+                      // A collapsed row border would scroll away from a sticky
+                      // cell, so the header draws its line as a shadow.
+                      "sticky top-0 bg-surface px-2 py-2 text-caption font-medium text-muted-foreground shadow-[inset_0_-1px_0_var(--border)]",
+                      header.key === null ? "left-0 z-20" : "z-10",
                       header.numeric ? "text-right" : "text-left",
                     )}
                   >
@@ -389,7 +393,15 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                   tabIndex={row === selected ? -1 : undefined}
                   className={cn("border-b border-border/50", !row.active && "text-muted-foreground", row === selected && "bg-brand/10", open && "bg-surface-hover/40")}
                 >
-                  <td className="sticky left-0 bg-surface px-2 py-2.5">
+                  {/* Other cells scroll under this one: it stays opaque and
+                      lays the row's tint over its own background. */}
+                  <td
+                    className={cn(
+                      "sticky left-0 z-1 bg-surface px-2 py-2.5",
+                      row === selected && "bg-linear-to-r from-brand/10 to-brand/10",
+                      open && "bg-linear-to-r from-surface-hover/40 to-surface-hover/40",
+                    )}
+                  >
                     <div className="flex min-w-0 items-center gap-2">
                       <button
                         type="button"
@@ -404,7 +416,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                         />
                         {row === selected && <Pin className="size-3.5 shrink-0 text-brand" />}
                         {rank ? (
-                          <span className="shrink-0 rounded-full bg-brand/10 px-1.5 py-0.5 text-caption font-medium tabular-nums text-brand" title={t(($) => $.wl_contribution_title)}>
+                          <span className={cn("shrink-0 rounded-full px-1.5 py-0.5 text-caption font-medium tabular-nums text-brand", row === selected ? "bg-surface" : "bg-brand/10")} title={t(($) => $.wl_contribution_title)}>
                             #{rank}
                           </span>
                         ) : null}

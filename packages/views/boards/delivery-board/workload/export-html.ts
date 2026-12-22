@@ -10,6 +10,12 @@
 
 export const EXPORT_IGNORE_ATTRIBUTE = "data-export-ignore";
 
+/**
+ * Marks a box the board caps in height. The exported page has room for the
+ * whole of it, and a printed one cannot scroll it.
+ */
+export const EXPORT_FULL_HEIGHT_ATTRIBUTE = "data-export-full-height";
+
 /** True when a CSS value points at something the export file cannot reach. */
 function hasExternalUrl(css: string): boolean {
   for (const match of css.matchAll(/url\(\s*(['"]?)(.*?)\1\s*\)/gi)) {
@@ -154,6 +160,7 @@ function serializeAttributes(attributes: Record<string, string> | undefined): st
 const PAGE_CSS = [
   "html, body { margin: 0; height: auto !important; min-height: 100%; overflow: auto !important; }",
   "body { padding: 24px; background: var(--background, #fff); color: var(--foreground, #111); }",
+  `[${EXPORT_FULL_HEIGHT_ATTRIBUTE}] { max-height: none !important; }`,
   "@media print { body { padding: 0; } }",
 ].join("\n");
 

@@ -229,6 +229,32 @@ describe("WorkloadBoard reference cost", () => {
   });
 });
 
+describe("WorkloadBoard roster scrolling", () => {
+  it("keeps the header and the names in view on an opaque background, tint included", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    const headers = screen.getAllByRole("columnheader");
+    for (const header of headers) expect(header).toHaveClass("sticky", "top-0", "bg-surface");
+    // The corner stays above both the other headers and the names.
+    expect(headers[0]).toHaveClass("left-0", "z-20");
+    expect(headers[1]).not.toHaveClass("left-0");
+
+    const expand = screen.getByRole("button", { name: /Ada/ });
+    fireEvent.click(expand);
+    const cell = expand.closest("td");
+    expect(cell).toHaveClass("sticky", "bg-surface", "from-surface-hover/40");
+  });
+
+  it("exports the roster without its height cap", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    expect(screen.getByRole("table").parentElement).toHaveAttribute("data-export-full-height");
+    fireEvent.click(screen.getByRole("button", { name: "导出数据" }));
+    const html = await blobs[0]!.text();
+    expect(html).toContain("[data-export-full-height] { max-height: none !important; }");
+  });
+});
+
 describe("WorkloadBoard section order", () => {
   const follows = (first: HTMLElement, second: HTMLElement) =>
     Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
