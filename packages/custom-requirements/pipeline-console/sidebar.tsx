@@ -6,6 +6,7 @@ import {
   Inbox,
   LayoutDashboard,
   ListTodo,
+  MessageSquare,
   Network,
   Settings,
   SlidersHorizontal,
@@ -99,6 +100,14 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("overview")}
             icon={<LayoutDashboard className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navOverview}
+          />
+        </div>
+        <div className="min-w-[140px] min-[1180px]:min-w-0">
+          <NavButton
+            active={view === "chat"}
+            onClick={() => onNavigate("chat")}
+            icon={<MessageSquare className="size-[15px]" aria-hidden="true" />}
+            label={CONSOLE_COPY.navChat}
           />
         </div>
         <div className="min-w-[140px] min-[1180px]:min-w-0">

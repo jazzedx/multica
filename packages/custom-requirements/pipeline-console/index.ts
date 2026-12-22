@@ -1,4 +1,5 @@
 export { PipelineConsolePage, type PipelineConsolePageProps } from "./console-page";
+export { ConsoleChatView } from "./chat-view";
 export { CONSOLE_COPY } from "./copy";
 export { WorkspaceView, type WorkspaceViewProps } from "./workspace-view";
 export {

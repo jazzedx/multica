@@ -1472,3 +1472,14 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `Dockerfile.web`, `Dockerfile.web.heap`, `Dockerfile.web.prebuilt` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
 | `docker-compose.selfhost.yml` | frontend 服务增加 `PIPELINE_CONSOLE_REPO_PATH` / `PIPELINE_CONSOLE_STATE_BRANCH` 默认环境变量与 `./.pipeline-state:/pipeline-state` 挂载 | Low. Additive frontend env/volume; other services untouched; existing `.env` preserved. |
 | `.dockerignore` | 排除 `/.pipeline-state/`，避免状态分支仓库进入前端构建上下文 | Low. Build context exclusion only. |
+
+## 流水线控制台聊天入口（FlowPilot console chat）
+
+控制台左侧导航新增「聊天」（`#view=chat`），在控制台内复刻 Multica「聊天」菜单的主从布局与能力，并复用上游共享聊天控制器与消息/输入组件，会话与工作区聊天页面共享同一份数据与实时事件。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `packages/custom-requirements/pipeline-console/{chat-view.tsx,chat-view.test.tsx,console-page.tsx,sidebar.tsx,model.ts,copy.ts,index.ts}` | 新增控制台聊天视图、侧栏入口与 `chat` 视图路由，挂载到控制台页面并排除演示模式徽标 | Low. Own custom package; 逻辑均通过组合上游组件实现。 |
+| `packages/views/package.json` | 导出 `./chat/components/*` 的控制器、会话列表、消息列表、输入框、队列、唤醒条与状态横幅，供定制包复用 | Low. Registry lines only; 无上游逻辑改动。 |
+| `packages/custom-requirements/assets.d.ts` | 补充 `*.png` / `*.svg` / `*.css` 环境声明，使定制包 tsconfig 引入的上游聊天组件所引用的图片资源可通过类型检查 | Low. Own custom package type declaration. |
+

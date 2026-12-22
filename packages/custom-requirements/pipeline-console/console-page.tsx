@@ -18,6 +18,7 @@ import {
   type SnapshotEnvelope,
 } from "./model";
 import { EvidenceView } from "./evidence-view";
+import { ConsoleChatView } from "./chat-view";
 import { InboxView, type InboxIssueLink } from "./inbox-view";
 import { MyTasksView } from "./my-tasks-view";
 import { OverviewView } from "./overview-view";
@@ -66,6 +67,7 @@ const VIEW_LABEL: Record<ConsoleView, string> = {
   workflow: CONSOLE_COPY.navWorkflow,
   evidence: CONSOLE_COPY.navEvidence,
   settings: CONSOLE_COPY.navSettings,
+  chat: CONSOLE_COPY.navChat,
 };
 
 function LoadingState() {
@@ -266,7 +268,9 @@ export function PipelineConsolePage({
     : undefined;
 
   let content: ReactNode;
-  if (location.view === "workspace") {
+  if (location.view === "chat") {
+    content = <ConsoleChatView />;
+  } else if (location.view === "workspace") {
     content = (
       <WorkspaceView
         filters={{
@@ -393,6 +397,8 @@ export function PipelineConsolePage({
     content = <SettingsView demo={demoMode} />;
   }
 
+  const showsPipelineSnapshot = location.view !== "workspace" && location.view !== "chat";
+
   return (
     <div className="flex h-full min-h-0 w-full flex-1 flex-col bg-[#f5f6fa] text-[#0f172a] min-[1180px]:flex-row">
       <ConsoleSidebar
@@ -414,12 +420,12 @@ export function PipelineConsolePage({
             <b className="truncate font-semibold text-[#0f172a]">{VIEW_LABEL[location.view]}</b>
           </div>
           <div className="flex items-center gap-2">
-            {snapshot?.source.mode === "demo" && location.view !== "workspace" ? (
+            {snapshot?.source.mode === "demo" && showsPipelineSnapshot ? (
               <TonePill tone="amber" className="px-2 text-[10.5px]">
                 {CONSOLE_COPY.demoBadge}
               </TonePill>
             ) : null}
-            {snapshot?.source.mode !== "demo" && location.view !== "workspace" ? (
+            {snapshot?.source.mode !== "demo" && showsPipelineSnapshot ? (
               <button
                 type="button"
                 onClick={() => setMode(true)}
@@ -430,11 +436,25 @@ export function PipelineConsolePage({
             ) : null}
           </div>
         </header>
-        {snapshot?.source.mode === "demo" && location.view !== "workspace" ? (
+        {snapshot?.source.mode === "demo" && showsPipelineSnapshot ? (
           <DemoBanner onSwitchLive={() => setMode(false)} />
         ) : null}
-        <main className="min-h-0 flex-1 overflow-y-auto px-4 py-4 min-[1180px]:px-7 min-[1180px]:py-5">
-          <div className="mx-auto w-full max-w-[1360px]">{content}</div>
+        <main
+          className={cn(
+            "min-h-0 flex-1",
+            location.view === "chat"
+              ? "overflow-hidden"
+              : "overflow-y-auto px-4 py-4 min-[1180px]:px-7 min-[1180px]:py-5",
+          )}
+        >
+          <div
+            className={cn(
+              "mx-auto w-full max-w-[1360px]",
+              location.view === "chat" && "h-full max-w-none",
+            )}
+          >
+            {content}
+          </div>
         </main>
       </div>
     </div>

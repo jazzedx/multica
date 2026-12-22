@@ -1292,7 +1292,7 @@ export function passRateDistribution(passRate: PassRate7d): {
 }
 
 // ---------------------------------------------------------------------------
-// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings|workspace
+// Hash routing: view=overview|run|inbox|trace|workflow|evidence|settings|workspace|chat
 // ---------------------------------------------------------------------------
 
 export type ConsoleView =
@@ -1304,7 +1304,8 @@ export type ConsoleView =
   | "workflow"
   | "evidence"
   | "settings"
-  | "workspace";
+  | "workspace"
+  | "chat";
 export type RunTab = "dag" | "nodes" | "evidence" | "timeline";
 
 export interface ConsoleLocation {
@@ -1328,6 +1329,7 @@ const VIEWS: readonly ConsoleView[] = [
   "evidence",
   "settings",
   "workspace",
+  "chat",
 ];
 
 const TABS: readonly RunTab[] = ["dag", "nodes", "evidence", "timeline"];

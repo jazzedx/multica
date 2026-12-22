@@ -28,6 +28,10 @@ vi.mock("@multica/core/api", () => ({
   api: { request: apiMock.request },
 }));
 
+vi.mock("./chat-view", () => ({
+  ConsoleChatView: () => <div data-testid="console-chat-view" />,
+}));
+
 function renderPage(props: Parameters<typeof PipelineConsolePage>[0] = {}) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -113,6 +117,12 @@ describe("pipeline console model helpers", () => {
     });
     expect(parseConsoleHash("")).toEqual({
       view: "overview",
+      run: null,
+      node: null,
+      tab: "dag",
+    });
+    expect(parseConsoleHash("#view=chat")).toEqual({
+      view: "chat",
       run: null,
       node: null,
       tab: "dag",
@@ -231,6 +241,14 @@ describe("PipelineConsolePage", () => {
     fireEvent.click(screen.getByRole("tab", { name: new RegExp(CONSOLE_COPY.tabs.timeline) }));
     expect(screen.getAllByText(CONSOLE_COPY.timelineTitle).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/重试超限/).length).toBeGreaterThan(0);
+  });
+
+  it("opens the chat view from the sidebar", async () => {
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.navChat) }));
+    expect(await screen.findByTestId("console-chat-view")).toBeTruthy();
+    expect(parseConsoleHash(window.location.hash).view).toBe("chat");
   });
 
   it("renders Stage 3 workflow definition and settings pages", async () => {
