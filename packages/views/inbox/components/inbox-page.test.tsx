@@ -96,7 +96,7 @@ vi.mock("@multica/core/issues/stores/draft-store", () => ({
 }));
 
 vi.mock("@multica/core/inbox/queries", () => ({
-  inboxKeys: { all: (ws: string) => ["inbox", ws] },
+  inboxKeys: { all: (ws: string) => ["inbox", ws], decisions: (ws: string) => ["inbox", ws, "decisions"] },
   inboxListOptions: () => ({ queryKey: ["inbox", "workspace-1", "list"] }),
   archivedInboxPagesOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "pages"] }),
   archivedInboxLookupOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "lookup"] }),

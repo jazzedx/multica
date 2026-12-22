@@ -29,6 +29,7 @@ import { cleanupDeletedIssueCaches } from "./delete-cache";
 import { refreshIssueTableQueries, refreshSidebarIssueQueries } from "./projection-refresh";
 import { markForCoalescedRefresh } from "../realtime/coalesced-refresh";
 import { markChildListOutdated } from "./outdated-child-lists";
+import { refreshInboxDecisions } from "../inbox/decisions-refresh";
 import { patchInboxIssueProjection, refreshArchivedInboxMatches } from "../inbox/ws-updaters";
 import type {
   CommentIssueTouch,
@@ -791,6 +792,9 @@ export function onIssueUpdated(
     oldProjectId: cachedIssue === undefined ? undefined : (cachedIssue.project_id ?? null),
     newProjectId: issue.project_id === undefined ? undefined : (issue.project_id ?? null),
   });
+  if (aggregateChanged.status || aggregateChanged.assignee || aggregateChanged.project) {
+    refreshInboxDecisions(qc, wsId);
+  }
   invalidateSidebarListsForIssue(qc, wsId, issue.id, [oldProjectId, issue.project_id]);
   markForCoalescedRefresh(qc, wsId, [{ queryKey: issueKeys.chatCreatedAll(wsId) }]);
   // Group counts, branch membership and hierarchy are server-owned. Never

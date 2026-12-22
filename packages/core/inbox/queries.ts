@@ -16,6 +16,8 @@ export const inboxKeys = {
   lookup: (wsId: string) => [...inboxKeys.archived(wsId), "lookup"] as const,
   facets: (wsId: string) => [...inboxKeys.all(wsId), "archived-facets"] as const,
   snoozed: (wsId: string) => [...inboxKeys.all(wsId), "snoozed"] as const,
+  /** What waits on the viewer: open questions, reviews and app approvals. */
+  decisions: (wsId: string) => [...inboxKeys.all(wsId), "decisions"] as const,
   // Account-level (not workspace-scoped): a single shared cache entry that
   // holds unread counts for every workspace the user belongs to.
   unreadSummary: () => ["inbox", "unread-summary"] as const,

@@ -27,7 +27,7 @@ export function InboxDecisions({ wsId }: { wsId: string }) {
   const { t } = useT("inbox");
   const [open, setOpen] = useState(false);
   const query = useQuery({
-    queryKey: [...inboxKeys.all(wsId), "decisions"],
+    queryKey: inboxKeys.decisions(wsId),
     queryFn: ({ signal }) => api.listInboxDecisions(signal),
     enabled: !!wsId && allowed,
     staleTime: 15_000,

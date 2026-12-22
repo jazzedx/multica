@@ -89,6 +89,11 @@ import {
 } from "./coalesced-refresh";
 import { refreshAfterCatalogChange } from "./catalog-refresh";
 import {
+  refreshInboxDecisions,
+  refreshInboxDecisionsForComment,
+  refreshInboxDecisionsForDeletedComment,
+} from "../inbox/decisions-refresh";
+import {
   inboxEventChangesSnoozed,
   onInboxNew,
   onInboxInvalidate,
@@ -1073,7 +1078,10 @@ export function useRealtimeSync(
       // authorized list endpoints.
       app_request: () => {
         const wsId = getCurrentWsId();
-        if (wsId) qc.invalidateQueries({ queryKey: connectedAppsKeys.requests(wsId) });
+        if (wsId) {
+          qc.invalidateQueries({ queryKey: connectedAppsKeys.requests(wsId) });
+          refreshInboxDecisions(qc, wsId);
+        }
       },
       app_call: () => {
         const wsId = getCurrentWsId();
@@ -2006,6 +2014,7 @@ export function useRealtimeSync(
       invalidateCommentFiles(comment.issue_id);
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshInboxDecisionsForComment(qc, wsId, comment);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
         if (issue_revision) {
@@ -2024,6 +2033,7 @@ export function useRealtimeSync(
       invalidateCommentFiles(issue_id);
       const wsId = getCurrentWsId();
       if (wsId) {
+        refreshInboxDecisionsForDeletedComment(qc, wsId, payload.comment_id);
         invalidateLastActivitySortedIssueLists(qc, wsId);
         scheduleProjectActivityRefresh(wsId);
         if (issue_revision) {

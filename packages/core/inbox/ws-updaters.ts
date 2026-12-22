@@ -1,3 +1,4 @@
+import { refreshInboxDecisions } from "./decisions-refresh";
 import { markForCoalescedRefresh } from "../realtime/coalesced-refresh";
 import { workbenchKeys } from "../workbench/keys";
 import { partialMatchKey, type QueryClient, type QueryFilters, type QueryKey } from "@tanstack/react-query";
@@ -180,6 +181,7 @@ export async function onInboxIssueDeleted(
   );
   // A row kept in place for the open issue must not bring a deleted issue back.
   useInboxSelectionStore.getState().forgetRows(wsId, [issueId]);
+  refreshInboxDecisions(qc, wsId);
   await Promise.all([
     onInboxSummaryInvalidate(qc),
     refreshInboxQuery(qc, inboxKeys.pages(wsId)),
@@ -210,6 +212,7 @@ export async function onInboxIssuesDeleted(
     return next.length === items.length ? items : next;
   });
   useInboxSelectionStore.getState().forgetRows(wsId, issueIds);
+  refreshInboxDecisions(qc, wsId);
   const refreshes: Promise<unknown>[] = [
     onInboxSummaryInvalidate(qc),
     refreshInboxQuery(qc, inboxKeys.pages(wsId)),
