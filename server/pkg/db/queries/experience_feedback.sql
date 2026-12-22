@@ -585,3 +585,18 @@ WHERE workspace_id = sqlc.arg(workspace_id)
   AND to_status IS NOT NULL
   AND from_status IS DISTINCT FROM to_status
 GROUP BY feedback_id, to_status;
+
+-- name: RecordFeedbackAttachmentRemoved :one
+-- Adds the history entry for a file removed from a feedback and returns the
+-- workspaces to notify. The caller holds the attachment row while feedback
+-- deletion takes the feedback row first, so this must not lock the feedback.
+WITH feedback AS (
+    SELECT id, workspace_id, source_workspace_id
+    FROM experience_feedback
+    WHERE experience_feedback.id = sqlc.arg(feedback_id)
+), recorded AS (
+    INSERT INTO experience_feedback_event (workspace_id, feedback_id, kind, actor_type, actor_id, payload)
+    SELECT workspace_id, id, 'system', sqlc.arg(actor_type), sqlc.arg(actor_id), sqlc.arg(payload)
+    FROM feedback
+)
+SELECT workspace_id, source_workspace_id FROM feedback;

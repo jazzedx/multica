@@ -247,3 +247,14 @@ it("shows times in the viewer's preferred time zone", () => {
   renderWithI18n(<FeedbackEventTimeline events={[events[1]!]} />, { locale: "en" });
   expect(screen.getByText("Time: 2026-01-01T00:00:00Z Pacific/Chatham")).toBeInTheDocument();
 });
+
+it("names a removed attachment", () => {
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[{ ...base, id: "gone", kind: "system", action: "attachment_removed", attachment: { id: "a1", filename: "shot.png" } }]}
+    />,
+    { locale: "zh-Hans" },
+  );
+  expect(screen.getByText("Ada 移除了附件")).toBeInTheDocument();
+  expect(screen.getByText(/shot\.png/)).toBeInTheDocument();
+});

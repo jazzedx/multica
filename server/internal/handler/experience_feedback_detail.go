@@ -44,7 +44,7 @@ type ExperienceFeedbackEventView struct {
 	FromStatus string `json:"from_status,omitempty"`
 	ToStatus   string `json:"to_status,omitempty"`
 	// Action names what the actor did (set_handler, link_issue, updated,
-	// attachment_added, ...), so the timeline can describe events that do not
+	// attachment_added, attachment_removed, ...), so the timeline can describe events that do not
 	// change the status.
 	Action        string                               `json:"action,omitempty"`
 	HandlerChange *ExperienceFeedbackHandlerChangeView `json:"handler_change,omitempty"`
@@ -106,6 +106,7 @@ type feedbackEventPayload struct {
 	FromHandlerID   *string                             `json:"from_handler_id"`
 	Changes         []ExperienceFeedbackEventChangeView `json:"changes"`
 	AttachmentID    string                              `json:"attachment_id"`
+	Filename        string                              `json:"filename"`
 	Status          string                              `json:"status"`
 	Title           string                              `json:"title"`
 	TypeKey         string                              `json:"type_key"`
@@ -332,6 +333,10 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		}
 		payload = redactFeedbackEventHandler(acc, payload)
 		payloads[i] = payload
+		// The removal of a file still names it for an older "added" entry.
+		if payload.AttachmentID != "" && payload.Filename != "" {
+			attachmentNames[payload.AttachmentID] = payload.Filename
+		}
 		refs = append(refs, feedbackEventHandlerRefs(payload)...)
 	}
 	if row.SubmittedByType.Valid {
@@ -479,12 +484,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 			view.Changes = append([]ExperienceFeedbackEventChangeView(nil), payload.Changes...)
 		}
 		setFeedbackEventIssues(&view, payload, issueRefs)
-		if payload.Action == "attachment_added" && payload.AttachmentID != "" {
-			view.Attachment = &ExperienceFeedbackEventAttachmentView{
-				ID:       payload.AttachmentID,
-				Filename: attachmentNames[payload.AttachmentID],
-			}
-		}
+		setFeedbackEventAttachment(&view, payload, attachmentNames)
 		eventViews = append(eventViews, view)
 	}
 
@@ -1393,17 +1393,13 @@ func (h *Handler) AddExperienceFeedbackAttachment(w http.ResponseWriter, r *http
 		writeError(w, http.StatusInternalServerError, "failed to attach file")
 		return
 	}
-	payload, _ := json.Marshal(map[string]string{
-		"action":        "attachment_added",
-		"attachment_id": req.AttachmentID,
-	})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 		Kind:        "system",
 		ActorType:   actor.Type,
 		ActorID:     parseUUID(actor.ID),
-		Payload:     payload,
+		Payload:     feedbackAttachmentPayload("attachment_added", uuidToString(bound.ID), bound.Filename),
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to attach file")
 		return

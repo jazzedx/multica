@@ -1552,6 +1552,46 @@ func (q *Queries) LockFeedbackLinks(ctx context.Context, arg LockFeedbackLinksPa
 	return i, err
 }
 
+const recordFeedbackAttachmentRemoved = `-- name: RecordFeedbackAttachmentRemoved :one
+WITH feedback AS (
+    SELECT id, workspace_id, source_workspace_id
+    FROM experience_feedback
+    WHERE experience_feedback.id = $1
+), recorded AS (
+    INSERT INTO experience_feedback_event (workspace_id, feedback_id, kind, actor_type, actor_id, payload)
+    SELECT workspace_id, id, 'system', $2, $3, $4
+    FROM feedback
+)
+SELECT workspace_id, source_workspace_id FROM feedback
+`
+
+type RecordFeedbackAttachmentRemovedParams struct {
+	FeedbackID pgtype.UUID `json:"feedback_id"`
+	ActorType  string      `json:"actor_type"`
+	ActorID    pgtype.UUID `json:"actor_id"`
+	Payload    []byte      `json:"payload"`
+}
+
+type RecordFeedbackAttachmentRemovedRow struct {
+	WorkspaceID       pgtype.UUID `json:"workspace_id"`
+	SourceWorkspaceID pgtype.UUID `json:"source_workspace_id"`
+}
+
+// Adds the history entry for a file removed from a feedback and returns the
+// workspaces to notify. The caller holds the attachment row while feedback
+// deletion takes the feedback row first, so this must not lock the feedback.
+func (q *Queries) RecordFeedbackAttachmentRemoved(ctx context.Context, arg RecordFeedbackAttachmentRemovedParams) (RecordFeedbackAttachmentRemovedRow, error) {
+	row := q.db.QueryRow(ctx, recordFeedbackAttachmentRemoved,
+		arg.FeedbackID,
+		arg.ActorType,
+		arg.ActorID,
+		arg.Payload,
+	)
+	var i RecordFeedbackAttachmentRemovedRow
+	err := row.Scan(&i.WorkspaceID, &i.SourceWorkspaceID)
+	return i, err
+}
+
 const setExperienceFeedbackIdempotencyFeedback = `-- name: SetExperienceFeedbackIdempotencyFeedback :exec
 UPDATE experience_feedback_idempotency
 SET feedback_id = $3

@@ -1682,7 +1682,7 @@ func (h *Handler) DeleteAttachment(w http.ResponseWriter, r *http.Request) {
 
 	var deleted db.DeleteAttachmentRow
 	deleteParams := db.DeleteAttachmentParams{ID: att.ID, WorkspaceID: att.WorkspaceID}
-	err = h.withAttachmentOwnerLock(r.Context(), att, func(qtx *db.Queries) error {
+	err = h.deleteAttachmentWithFeedbackHistory(r, workspaceID, userID, att, func(qtx *db.Queries) error {
 		var deleteErr error
 		deleted, deleteErr = qtx.DeleteAttachment(r.Context(), deleteParams)
 		return deleteErr

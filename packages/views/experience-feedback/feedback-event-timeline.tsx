@@ -46,7 +46,7 @@ function handlerLabel(
 
 // Events that keep the status say what the actor did; unknown actions get a
 // plain sentence rather than the raw event kind.
-function actionTitle(action: string | undefined, actor: string, t: TimelineT): string {
+function actionTitle(action: string | undefined, actor: string, t: TimelineT, tHub: FeedbackHubT): string {
   switch (action) {
     case "set_handler":
       return t(($) => $.feedback_timeline.set_handler, { actor });
@@ -60,6 +60,8 @@ function actionTitle(action: string | undefined, actor: string, t: TimelineT): s
       return t(($) => $.feedback_timeline.updated, { actor });
     case "attachment_added":
       return t(($) => $.feedback_timeline.attachment_added, { actor });
+    case "attachment_removed":
+      return tHub(($) => $.timeline.attachment_removed, { actor });
     case "sync_issue":
       return t(($) => $.feedback_timeline.sync_issue, { actor });
     default:
@@ -71,6 +73,7 @@ function eventTitle(
   ev: TimelineEvent,
   typeKey: string | undefined,
   t: TimelineT,
+  tHub: FeedbackHubT,
 ): string {
   const actor = actorLabel(ev, t);
   if (isSubmission(ev)) {
@@ -82,7 +85,7 @@ function eventTitle(
       status: experienceFeedbackStatusLabel(t, ev.to_status, typeKey),
     });
   }
-  return actionTitle(ev.action, actor, t);
+  return actionTitle(ev.action, actor, t, tHub);
 }
 
 function changeText(
@@ -269,7 +272,7 @@ function detailLines(
     );
   }
 
-  if (ev.action === "attachment_added" && ev.attachment?.filename) {
+  if ((ev.action === "attachment_added" || ev.action === "attachment_removed") && ev.attachment?.filename) {
     lines.push(
       <p key={`${ev.id}-attachment`} className={lineClass}>
         {t(($) => $.feedback_timeline.attachment_name, { filename: ev.attachment.filename })}
@@ -301,7 +304,7 @@ export function FeedbackEventTimeline({
   return (
     <ol className="m-0 list-none p-0">
       {events.map((ev, index) => {
-        const title = eventTitle(ev, typeKey, t);
+        const title = eventTitle(ev, typeKey, t, tHub);
         const lines = detailLines(ev, typeKey, t, tHub, sceneLabel);
         const actor = actorLabel(ev, t);
         const exactTime = formatExactTime(ev.created_at, locale, timeZone);
