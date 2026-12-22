@@ -43,6 +43,7 @@ import {
   wakeupActivityChip,
 } from "./wakeup-activity";
 import type { useWakeupText } from "./wakeup-presentation";
+import { useWakeRefusalText } from "../shared-agent-outcome/use-wake-refusal-text";
 import { InlineCommentRun } from "./inline-comment-run";
 import { commentPreview } from "./thread-minimap";
 import {
@@ -249,6 +250,7 @@ function ProcessEventRow({
   wakeupText: ReturnType<typeof useWakeupText>;
   ctx: ProcessRowRenderContext;
 }) {
+  const wakeRefusal = useWakeRefusalText();
   if (event.kind === "quiet-run") {
     return (
       <InlineCommentRun
@@ -344,7 +346,7 @@ function ProcessEventRow({
               entry={entry}
               text={
                 isWakeup
-                  ? formatWakeupActivity(entry, ctx.t, wakeupText, ctx.getActorName)
+                  ? wakeRefusal(entry, formatWakeupActivity(entry, ctx.t, wakeupText, ctx.getActorName), ctx.getActorName)
                   : formatActivity(
                       entry,
                       ctx.t,

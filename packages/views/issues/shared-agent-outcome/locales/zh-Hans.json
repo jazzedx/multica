@@ -3,5 +3,13 @@
   "unavailable_short": "已不再对你共享",
   "setup": "这里由共享智能体执行，而你还没有唯一可用的个人副本。请打开该共享智能体，选择你的电脑，并只保留一个副本。",
   "setup_short": "请先选择你的电脑",
-  "posted_not_started": "评论已发布，但没有智能体开始执行。{{reason}}"
+  "posted_not_started": "评论已发布，但没有智能体开始执行。{{reason}}",
+  "wake_stuck": "有子任务卡住或被重新打开",
+  "wake_refused": "{{what}}，未唤醒 {{name}}：{{reason}}",
+  "wake_reason_setup": "相关成员还没有唯一可用的个人副本",
+  "wake_reason_unavailable": "共享智能体已不再对相关成员开放",
+  "wake_reason_not_allowed": "这条任务找不到有权运行它的成员",
+  "wake_reason_project": "相关成员看不到这个项目",
+  "wake_reason_offline": "它所在的电脑离线",
+  "wake_reason_unknown": "目前无法运行"
 }

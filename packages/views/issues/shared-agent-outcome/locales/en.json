@@ -3,5 +3,13 @@
   "unavailable_short": "No longer shared with you",
   "setup": "This runs a shared agent, and you don't have one usable personal copy yet. Open the shared agent, choose your computer, and keep only one copy.",
   "setup_short": "Choose your computer first",
-  "posted_not_started": "Comment posted, but no agent started. {{reason}}"
+  "posted_not_started": "Comment posted, but no agent started. {{reason}}",
+  "wake_stuck": "A sub-issue got stuck or was reopened",
+  "wake_refused": "{{what}} · {{name}} not woken: {{reason}}",
+  "wake_reason_setup": "the member has no single usable personal copy",
+  "wake_reason_unavailable": "the shared agent is no longer available to the member",
+  "wake_reason_not_allowed": "nobody who may run it is behind this issue",
+  "wake_reason_project": "the member can't see this project",
+  "wake_reason_offline": "its computer is offline",
+  "wake_reason_unknown": "it can't run right now"
 }
