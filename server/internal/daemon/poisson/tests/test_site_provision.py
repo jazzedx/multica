@@ -35,21 +35,33 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertEqual(value, {'mcp_token': 'mcp-token', 'api_key': 'api-key'})
         self.assertIsNone(issued)
 
-    def test_confluence_provision_creates_pat(self):
-        class Response:
-            def __enter__(self):
-                return self
-            def __exit__(self, *exc):
-                return False
-            def read(self, _limit):
-                return json.dumps({'rawToken': 'pat-token', 'id': '1'}).encode()
-        with patch('urllib.request.urlopen', return_value=Response()) as open_url:
-            reply, _ = relay_mcp.respond(envelope('confluence'))
+    def confluence(self, user=None, error=None):
+        with patch('http.client.HTTPSConnection') as connect, \
+                patch('adapters.confluence.get_json', return_value=user, side_effect=error) as get:
+            reply, issued = relay_mcp.respond(envelope('confluence'))
         self.assertNotIn('error', reply)
-        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {'access_token': 'pat-token'})
-        request = open_url.call_args[0][0]
-        self.assertTrue(request.full_url.endswith('/rest/pat/latest/tokens'))
-        self.assertEqual(request.get_method(), 'POST')
+        self.assertIsNone(issued)
+        connect.return_value.close.assert_called_once_with()
+        return reply['result'], get
+
+    def test_confluence_provision_checks_the_login_without_creating_a_token(self):
+        result, get = self.confluence({'type': 'known', 'username': 'alice'})
+        self.assertNotIn('isError', result)
+        self.assertEqual(json.loads(result['content'][0]['text']), {})
+        # One read of the current user, signed in with the domain account.
+        get.assert_called_once()
+        _, headers, path = get.call_args[0]
+        self.assertEqual(path, '/rest/api/user/current')
+        self.assertEqual(headers['Authorization'], 'Basic YWxpY2U6cHc=')
+
+    def test_confluence_provision_refuses_a_failed_or_anonymous_login(self):
+        from adapters.confluence import QueryError
+        for user, error, message in ((None, QueryError('Request refused (HTTP 401).'), 'refused the sign-in'),
+                                     (None, OSError('no route'), 'unreachable'),
+                                     ({'type': 'anonymous'}, None, 'did not recognise')):
+            result, _ = self.confluence(user, error)
+            self.assertTrue(result['isError'])
+            self.assertIn(message, result['content'][0]['text'])
 
     def test_sonarqube_provision_issues_user_token(self):
         class Login:

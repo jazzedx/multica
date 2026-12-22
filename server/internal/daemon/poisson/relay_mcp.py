@@ -216,28 +216,28 @@ def _proxy(adapter, reply, name, arguments, envelope):
 
 
 def _provision_confluence(username, secret):
-    """Create a personal access token with the domain account's Basic login."""
+    """Check the domain account's Basic login. Calls sign in the same way, so no token is created."""
     import base64
-    import urllib.error
-    import urllib.request
+    import http.client
+    import ssl
     from adapters import confluence as _confluence
     auth = base64.b64encode(f'{username}:{secret}'.encode('utf-8')).decode('ascii')
-    body = json.dumps({'name': 'multica-app', 'expirationDuration': 365}).encode('utf-8')
-    request = urllib.request.Request('https://' + _confluence.HOST + '/rest/pat/latest/tokens', data=body, method='POST',
-                                     headers={'Authorization': 'Basic ' + auth, 'Content-Type': 'application/json',
-                                              'Accept': 'application/json'})
+    headers = {'Authorization': 'Basic ' + auth, 'Accept': 'application/json'}
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.load_default_certs()
+    connection = http.client.HTTPSConnection(_confluence.HOST, timeout=30, context=context)
     try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            payload = json.loads(response.read(65536))
-    except urllib.error.HTTPError as exc:
-        exc.close()
-        raise ValueError('Confluence refused to create a personal access token. Check the account and its permissions.') from None
-    except (OSError, ValueError):
+        user = _confluence.get_json(connection, headers, '/rest/api/user/current')
+    except _confluence.QueryError:
+        raise ValueError('Confluence refused the sign-in. Check the account and its permissions.') from None
+    except (OSError, http.client.HTTPException, ValueError):
         raise ValueError('Confluence is unreachable from the relay station.') from None
-    token = payload.get('rawToken') if isinstance(payload, dict) else None
-    if type(token) is not str or not token:
-        raise ValueError('Confluence did not return a personal access token.')
-    return {'access_token': token}
+    finally:
+        connection.close()
+    # Confluence answers an anonymous visitor too when the site allows it.
+    if user.get('type') != 'known':
+        raise ValueError('Confluence did not recognise the account.')
+    return {}
 
 
 def _provision_sonarqube(username, secret, account):
