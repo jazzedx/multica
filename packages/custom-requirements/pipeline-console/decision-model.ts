@@ -164,6 +164,11 @@ function signoffStatusTarget(request: DecisionRequest): string | null {
   return request.choice === "approve" ? request.next_status_key ?? null : request.back_status_key ?? null;
 }
 
+function escalationStatusTarget(request: DecisionRequest): string | null {
+  if (request.kind !== "escalation") return null;
+  return request.choice === "terminate" ? "cancelled" : null;
+}
+
 function composeSignoffComment(input: ComposeDecisionInput, statusTo: string | null): string {
   const { request } = input;
   const approved = request.choice === "approve";
@@ -198,6 +203,10 @@ function composeEscalationComment(input: ComposeDecisionInput): string {
     (attempt, index) =>
       `${index + 1}. attempt ${attempt.attempt}: ${attempt.verdict || "unknown"} - ${attempt.reason || "见门禁报告"}（证据: ${attempt.evidence_path || "未记录"}${attempt.at ? ` · ${attempt.at}` : ""}）`,
   );
+  const note =
+    request.choice === "terminate"
+      ? "- 说明：已终止运行并标记为未交付；未完成节点与活动 Issue 已取消，不合并任何开发分支。"
+      : "- 说明：当前控制循环契约仅支持评论 + 人工步骤，恢复动作由成员按所选选项执行。";
   return [
     "## 升级决策",
     `- 决策：${label}`,
@@ -211,13 +220,13 @@ function composeEscalationComment(input: ComposeDecisionInput): string {
     `- 意见：${request.comment || "无"}`,
     `- 证据引用：${request.evidence_path ?? "未关联"}（hash: ${request.gate_hash ?? "—"}）`,
     `- 决策记录：decisions/${input.id}.json`,
-    "- 说明：当前控制循环契约仅支持评论 + 人工步骤，恢复动作由成员按所选选项执行。",
+    note,
   ].join("\n");
 }
 
 export function composeDecision(input: ComposeDecisionInput): ComposedDecision {
   const { request, id, at } = input;
-  const statusTo = signoffStatusTarget(request);
+  const statusTo = signoffStatusTarget(request) ?? escalationStatusTarget(request);
   const choiceLabel =
     request.kind === "signoff"
       ? SIGNOFF_CHOICE_LABEL[request.choice as SignoffChoice]

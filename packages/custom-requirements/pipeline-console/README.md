@@ -117,6 +117,7 @@ pnpm exec tsx packages/custom-omac/server/pipeline/cli.ts next --run <new-run-id
 写回边界：
 
 - 工作流定义写回 `pipeline/state` 分支的 `pipeline/workflow.yaml`（`git commit-tree` + `update-ref`），待我确认写回 `decisions/<id>.json` 与 Issue 评论/状态；两者都要求 `/pipeline-state` 对容器内 uid 1001 可写，且写入成功后新的 commit 立即生效（不依赖工作树检出）。
+- 升级决策选择「终止运行」时，除写入决策记录与评论外，还会在同一状态分支提交中把该运行未完成节点与活动 Issue 标记为 `cancelled`、清除升级项并将 `runs/index.json` 对应运行标记为 `cancelled`，同时通过 Multica API 取消活动 Issue；快照也会把已记录的 `terminate` 决策视为已终止，历史决策无需重提即可生效。
 - 设置页读写 `/pipeline-state/.pipeline/config.yaml`（宿主机 `./.pipeline-state/.pipeline/config.yaml`），与状态分支 refs 相互独立；该文件位于挂载目录内，容器重建后仍保留。
 - 控制循环在本地仓库继续 `advance` / `merge` 更新 `pipeline/state`（写入对应 `runs/<run-id>/state.json`、`runs/index.json` 与 `evidence/<run-id>/...`）后，若已配置 `console` remote 会自动发布；未配置时执行 `state-sync` 或 `git push dev-server:/data/ps_harness/ps-harness-platform/.pipeline-state pipeline/state:refs/heads/pipeline/state` 快进推送，不要强推覆盖人工决策记录。远程状态分支没有 `runs/` 时仍可按旧 `pipeline/state.json` 读取，但执行 CLI 迁移后应以 `runs/index.json` 为准。
 

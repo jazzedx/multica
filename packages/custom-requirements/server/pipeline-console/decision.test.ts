@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -57,6 +57,117 @@ const escalationPayload = {
   reason: "independent_review rejected",
   attempts: [{ attempt: 1, verdict: "fail", reason: "reject", evidence_path: "evidence/a.json", at: "2026-12-20T10:00:00.000Z" }],
 };
+
+async function createRunsStateRepo(): Promise<string> {
+  const dir = await mkdtemp(path.join(os.tmpdir(), "pipeline-decision-runs-test-"));
+  git(dir, ["init", "-q", "-b", "main"]);
+  git(dir, ["config", "user.email", "test@example.com"]);
+  git(dir, ["config", "user.name", "Test User"]);
+  const runsDir = path.join(dir, "runs");
+  const runDir = path.join(runsDir, "run-m1-196");
+  await mkdir(runDir, { recursive: true });
+  await writeFile(
+    path.join(runsDir, "index.json"),
+    `${JSON.stringify(
+      {
+        version: 1,
+        active_run: "run-other",
+        updated_at: "2026-12-20T10:59:25.457Z",
+        runs: [
+          {
+            id: "run-other",
+            title: "其他运行",
+            status: "in_progress",
+            root_issue: "other-root",
+            root_issue_identifier: "MULT-300",
+            updated_at: "2026-12-20T11:00:00.000Z",
+          },
+          {
+            id: "run-m1-196",
+            title: "M1 试点",
+            status: "escalated",
+            root_issue: "root-1",
+            root_issue_identifier: "MULT-196",
+            updated_at: "2026-12-20T10:59:25.457Z",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  await writeFile(
+    path.join(runDir, "state.json"),
+    `${JSON.stringify(
+      {
+        version: 1,
+        run: "run-m1-196",
+        root_issue: "root-1",
+        created_at: "2026-12-20T10:52:00.000Z",
+        updated_at: "2026-12-20T10:59:25.457Z",
+        issues: {
+          "root-1": {
+            id: "root-1",
+            identifier: "MULT-196",
+            status: "in_progress",
+            status_category: "in_progress",
+          },
+          "done-1": {
+            id: "done-1",
+            identifier: "MULT-199",
+            status: "done",
+            status_category: "done",
+          },
+          "issue-2": {
+            id: "issue-2",
+            identifier: "MULT-201",
+            status: "blocked",
+            status_category: "blocked",
+          },
+          "cancelled-1": {
+            id: "cancelled-1",
+            identifier: "MULT-203",
+            status: "cancelled",
+            status_category: "cancelled",
+          },
+        },
+        nodes: {
+          "done-1": {
+            node_id: "done-1",
+            issue_id: "done-1",
+            identifier: "MULT-199",
+            status: "passed",
+          },
+          "node-2": {
+            node_id: "node-2",
+            issue_id: "issue-2",
+            identifier: "MULT-201",
+            status: "blocked",
+          },
+          "cancelled-1": {
+            node_id: "cancelled-1",
+            issue_id: "cancelled-1",
+            identifier: "MULT-203",
+            status: "cancelled",
+          },
+        },
+        escalations: [
+          {
+            node_id: "node-2",
+            reason: "independent_review rejected",
+            at: "2026-12-20T10:59:25.457Z",
+          },
+        ],
+      },
+      null,
+      2,
+    )}\n`,
+  );
+  git(dir, ["add", "."]);
+  git(dir, ["commit", "-q", "-m", "initial runs state"]);
+  git(dir, ["branch", "pipeline/state"]);
+  return dir;
+}
 
 function fakePort(overrides: Partial<DecisionPort> = {}) {
   const addComment = vi.fn(async (_issueId: string, _content: string, _idempotencyKey: string) => undefined);
@@ -127,6 +238,84 @@ describe("pipeline console decision write-back", () => {
     const stored = JSON.parse(git(repo, ["show", "pipeline/state:decisions/dec-test2.json"])) as Record<string, unknown>;
     expect(stored.kind).toBe("escalation");
     expect(stored.status_to).toBeNull();
+  });
+
+  it("terminates the run state and active issues for a terminate escalation", async () => {
+    const runsRepo = await createRunsStateRepo();
+    try {
+      const { port, addComment, updateIssueStatus } = fakePort();
+      const outcome = await executeDecision(port, {
+        repoPath: runsRepo,
+        branch: "pipeline/state",
+        payload: { ...escalationPayload, choice: "terminate" },
+        now: Date.parse("2026-12-22T06:43:42.395Z"),
+        id: "dec-term1",
+      });
+      expect(outcome.ok).toBe(true);
+      expect(outcome.status_updated).toBe("cancelled");
+      expect(outcome.decision?.choice).toBe("terminate");
+      expect(outcome.decision?.status_to).toBe("cancelled");
+      expect(addComment).toHaveBeenCalledTimes(1);
+      expect(String(addComment.mock.calls[0]?.[1])).toContain("决策：终止运行");
+      expect(String(addComment.mock.calls[0]?.[1])).toContain("已终止运行并标记为未交付");
+      expect(updateIssueStatus).toHaveBeenCalledTimes(2);
+      expect(updateIssueStatus).toHaveBeenCalledWith("root-1", "cancelled");
+      expect(updateIssueStatus).toHaveBeenCalledWith("issue-2", "cancelled");
+      expect(updateIssueStatus).not.toHaveBeenCalledWith("done-1", "cancelled");
+      expect(updateIssueStatus).not.toHaveBeenCalledWith("cancelled-1", "cancelled");
+
+      const storedDecision = JSON.parse(
+        git(runsRepo, ["show", "pipeline/state:decisions/dec-term1.json"]),
+      ) as Record<string, unknown>;
+      expect(storedDecision.status_to).toBe("cancelled");
+
+      const storedState = JSON.parse(
+        git(runsRepo, ["show", "pipeline/state:runs/run-m1-196/state.json"]),
+      ) as {
+        issues: Record<string, { status: string; status_category?: string }>;
+        nodes: Record<string, { status: string }>;
+        escalations: unknown[];
+        updated_at: string;
+      };
+      expect(storedState.issues["root-1"]?.status).toBe("cancelled");
+      expect(storedState.issues["root-1"]?.status_category).toBe("cancelled");
+      expect(storedState.issues["issue-2"]?.status).toBe("cancelled");
+      expect(storedState.issues["done-1"]?.status).toBe("done");
+      expect(storedState.issues["cancelled-1"]?.status).toBe("cancelled");
+      expect(storedState.nodes["node-2"]?.status).toBe("cancelled");
+      expect(storedState.nodes["done-1"]?.status).toBe("passed");
+      expect(storedState.escalations).toEqual([]);
+      expect(storedState.updated_at).toBe("2026-12-22T06:43:42.395Z");
+
+      const storedIndex = JSON.parse(git(runsRepo, ["show", "pipeline/state:runs/index.json"])) as {
+        active_run: string;
+        runs: Array<{ id: string; status: string; updated_at: string }>;
+      };
+      expect(storedIndex.active_run).toBe("run-other");
+      expect(storedIndex.runs[0]?.id).toBe("run-m1-196");
+      expect(storedIndex.runs[0]?.status).toBe("cancelled");
+      expect(storedIndex.runs[0]?.updated_at).toBe("2026-12-22T06:43:42.395Z");
+      expect(storedIndex.runs.find((entry) => entry.id === "run-other")?.status).toBe("in_progress");
+      expect(git(runsRepo, ["status", "--porcelain"])).toBe("");
+    } finally {
+      await rm(runsRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("reports a missing run state before writing a terminate decision", async () => {
+    const { port, addComment, updateIssueStatus } = fakePort();
+    const outcome = await executeDecision(port, {
+      repoPath: repo,
+      branch: "pipeline/state",
+      payload: { ...escalationPayload, choice: "terminate" },
+      id: "dec-term-missing",
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.stage).toBe("decision_file");
+    expect(outcome.error).toContain("run-m1-196");
+    expect(addComment).not.toHaveBeenCalled();
+    expect(updateIssueStatus).not.toHaveBeenCalled();
+    expect(git(repo, ["log", "--format=%s", "-1", "pipeline/state"])).toBe("initial state");
   });
 
   it("is idempotent when the same decision id is appended twice", async () => {

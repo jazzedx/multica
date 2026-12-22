@@ -417,6 +417,55 @@ describe("pipeline console normalization", () => {
     expect(snapshot.decisions[0]?.conditions[0]?.checked).toBe(true);
   });
 
+  it("resolves an escalated run from a recorded terminate decision", () => {
+    const envelope = loadDemoEnvelope();
+    if (!envelope.available) throw new Error("demo unavailable");
+    const base = envelope.snapshot;
+    expect(base.runs[0]?.status).toBe("escalated");
+    expect(base.inbox.escalations).toHaveLength(1);
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      decisions: {
+        "decisions/dec-terminate.json": {
+          id: "dec-terminate",
+          run_id: "run-m1-196",
+          kind: "escalation",
+          node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+          node_identifier: "MULT-201",
+          issue_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+          issue_identifier: "MULT-201",
+          gate_name: "G4 开发 · 重试超限",
+          choice: "terminate",
+          choice_label: "终止运行",
+          actor: "XHB",
+          comment: "",
+          auto_advance: false,
+          status_from: "",
+          status_to: "cancelled",
+          conditions: [],
+          at: "2026-12-22T06:43:42.395Z",
+        },
+      },
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T06:44:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(snapshot.runs[0]?.status).toBe("cancelled");
+    expect(snapshot.runs[0]?.status_reason).toContain("已终止");
+    expect(snapshot.inbox.escalations).toHaveLength(0);
+    expect(snapshot.health.unresolved_escalations).toBe(0);
+    expect(snapshot.nodes.find((node) => node.identifier === "MULT-201")?.status).toBe("cancelled");
+  });
+
   it("reports a missing state branch instead of fabricating a snapshot", async () => {
     const envelope = await loadLiveEnvelope({
       repoPath: process.cwd(),

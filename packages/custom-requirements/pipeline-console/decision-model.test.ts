@@ -107,12 +107,11 @@ describe("decision model", () => {
     expect(noAdvance.comment).toContain("签认后自动流转：否");
   });
 
-  it("composes escalation decisions for all four options without status change", () => {
+  it("composes non-terminate escalation decisions without status change", () => {
     const labels = {
       retry_extra: "追加一次重试（上限 +1）",
       adjust_acceptance: "调整验收标准",
       manual_takeover: "人工接管",
-      terminate: "终止运行",
     } as const;
     for (const [choice, label] of Object.entries(labels)) {
       const composed = composeDecision({
@@ -130,6 +129,20 @@ describe("decision model", () => {
       expect(composed.comment).toContain("仅支持评论 + 人工步骤");
       expect(composed.comment).toContain(`decisions/dec-${choice}.json`);
     }
+  });
+
+  it("composes a terminate escalation that cancels the issue status", () => {
+    const composed = composeDecision({
+      id: "dec-terminate",
+      at: "2026-12-20T12:00:00.000Z",
+      request: { ...escalationBase, choice: "terminate" },
+    });
+    expect(composed.record.choice_label).toBe("终止运行");
+    expect(composed.record.status_to).toBe("cancelled");
+    expect(composed.statusUpdate).toEqual({ issue_id: "issue-2", status: "cancelled" });
+    expect(composed.comment).toContain("决策：终止运行");
+    expect(composed.comment).toContain("已终止运行并标记为未交付");
+    expect(composed.comment).toContain("decisions/dec-terminate.json");
   });
 
   it("creates compact deterministic decision ids", () => {

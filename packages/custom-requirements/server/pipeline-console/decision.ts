@@ -45,6 +45,29 @@ interface GitRunResult {
   stderr: string;
 }
 
+interface StateFileWrite {
+  path: string;
+  content: string;
+}
+
+interface TerminateStatePlan {
+  files: StateFileWrite[];
+  issueIds: string[];
+}
+
+const RUN_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
+const TERMINAL_ISSUE_STATUSES = new Set(["done", "cancelled"]);
+const TERMINAL_NODE_STATUSES = new Set(["passed", "cancelled"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+function parseJsonObject(text: string, label: string): Record<string, unknown> {
+  const parsed: unknown = JSON.parse(text);
+  if (!isRecord(parsed)) throw new Error(`${label} 不是 JSON 对象`);
+  return parsed;
+}
+
 function runGit(cwd: string, args: string[], options: { env?: NodeJS.ProcessEnv; input?: string } = {}): Promise<GitRunResult> {
   return new Promise((resolve) => {
     const child = spawn("git", ["-C", cwd, ...args], {
@@ -73,6 +96,164 @@ function runGit(cwd: string, args: string[], options: { env?: NodeJS.ProcessEnv;
   });
 }
 
+async function stateBranchHead(repoPath: string, branch: string): Promise<string> {
+  const ref = `refs/heads/${branch}`;
+  const parent = await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
+  if (!parent.ok || !parent.stdout.trim()) {
+    throw new Error(`状态分支 ${branch} 不存在或不可读：${repoPath}`);
+  }
+  return parent.stdout.trim();
+}
+
+async function readStateFile(repoPath: string, commit: string, filePath: string): Promise<string | null> {
+  const result = await runGit(repoPath, ["show", `${commit}:${filePath}`]);
+  return result.ok ? result.stdout : null;
+}
+
+async function commitStateFiles(
+  repoPath: string,
+  branch: string,
+  parentSha: string,
+  files: StateFileWrite[],
+  message: string,
+): Promise<string> {
+  const tempDir = await mkdtemp(path.join(os.tmpdir(), "pipeline-decision-index-"));
+  try {
+    const env = { ...process.env, GIT_INDEX_FILE: path.join(tempDir, "index") };
+    const readTree = await runGit(repoPath, ["read-tree", parentSha], { env });
+    if (!readTree.ok) throw new Error(`git read-tree 失败：${(readTree.stderr || readTree.stdout).trim()}`);
+    for (const file of files) {
+      const blob = await runGit(repoPath, ["hash-object", "-w", "--stdin"], { input: file.content });
+      if (!blob.ok || !blob.stdout.trim()) {
+        throw new Error(`无法写入 blob：${(blob.stderr || blob.stdout).trim()}`);
+      }
+      const updateIndex = await runGit(
+        repoPath,
+        ["update-index", "--add", "--cacheinfo", `100644,${blob.stdout.trim()},${file.path}`],
+        { env },
+      );
+      if (!updateIndex.ok) {
+        throw new Error(`git update-index 失败：${(updateIndex.stderr || updateIndex.stdout).trim()}`);
+      }
+    }
+    const writeTree = await runGit(repoPath, ["write-tree"], { env });
+    if (!writeTree.ok || !writeTree.stdout.trim()) {
+      throw new Error(`git write-tree 失败：${(writeTree.stderr || writeTree.stdout).trim()}`);
+    }
+    const commit = await runGit(repoPath, [
+      "commit-tree",
+      writeTree.stdout.trim(),
+      "-p",
+      parentSha,
+      "-m",
+      message,
+    ]);
+    if (!commit.ok || !commit.stdout.trim()) {
+      throw new Error(`git commit-tree 失败：${(commit.stderr || commit.stdout).trim()}`);
+    }
+    const commitSha = commit.stdout.trim();
+    const updateRef = await runGit(repoPath, ["update-ref", `refs/heads/${branch}`, commitSha, parentSha]);
+    if (!updateRef.ok) {
+      throw new Error(`git update-ref 失败（状态分支可能已被并发更新）：${(updateRef.stderr || updateRef.stdout).trim()}`);
+    }
+    return commitSha;
+  } finally {
+    await rm(tempDir, { recursive: true, force: true });
+  }
+}
+
+async function prepareTerminateState(
+  repoPath: string,
+  branch: string,
+  runId: string,
+  issueId: string,
+  nowIso: string,
+): Promise<TerminateStatePlan> {
+  if (!RUN_ID_PATTERN.test(runId)) throw new Error(`运行 ID 不合法：${runId}`);
+  const head = await stateBranchHead(repoPath, branch);
+  const indexText = await readStateFile(repoPath, head, "runs/index.json");
+  let statePath = `runs/${runId}/state.json`;
+  let stateText = await readStateFile(repoPath, head, statePath);
+  if (stateText === null) {
+    const legacyText = await readStateFile(repoPath, head, "pipeline/state.json");
+    if (legacyText !== null) {
+      try {
+        const legacy = parseJsonObject(legacyText, "pipeline/state.json");
+        if (typeof legacy.run !== "string" || !legacy.run || legacy.run === runId) {
+          statePath = "pipeline/state.json";
+          stateText = legacyText;
+        }
+      } catch {
+        // Fall through to the missing-state error below.
+      }
+    }
+  }
+  if (stateText === null) {
+    throw new Error(`状态分支 ${branch} 缺少运行 ${runId} 的状态文件`);
+  }
+  const state = parseJsonObject(stateText, statePath);
+  if (typeof state.run === "string" && state.run && state.run !== runId) {
+    throw new Error(`状态文件 ${statePath} 属于运行 ${state.run}，与 ${runId} 不一致`);
+  }
+
+  const issues = isRecord(state.issues) ? { ...state.issues } : {};
+  const nodes = isRecord(state.nodes) ? { ...state.nodes } : {};
+  const issueIds: string[] = [];
+  for (const [id, rawIssue] of Object.entries(issues)) {
+    if (!isRecord(rawIssue)) continue;
+    const status = typeof rawIssue.status === "string" ? rawIssue.status : "";
+    if (TERMINAL_ISSUE_STATUSES.has(status)) continue;
+    issues[id] = { ...rawIssue, status: "cancelled", status_category: "cancelled", updated_at: nowIso };
+    issueIds.push(id);
+  }
+  if (issueId && !(issueId in issues) && !issueIds.includes(issueId)) issueIds.push(issueId);
+  for (const [nodeId, rawNode] of Object.entries(nodes)) {
+    if (!isRecord(rawNode)) continue;
+    const status = typeof rawNode.status === "string" ? rawNode.status : "";
+    if (TERMINAL_NODE_STATUSES.has(status)) continue;
+    nodes[nodeId] = { ...rawNode, status: "cancelled", updated_at: nowIso };
+  }
+  const nextState = {
+    ...state,
+    issues,
+    nodes,
+    escalations: [],
+    updated_at: nowIso,
+  };
+  const files: StateFileWrite[] = [
+    { path: statePath, content: `${JSON.stringify(nextState, null, 2)}\n` },
+  ];
+  if (indexText !== null) {
+    try {
+      const index = parseJsonObject(indexText, "runs/index.json");
+      if (Array.isArray(index.runs)) {
+        let changed = false;
+        const runs = index.runs.map((entry) => {
+          if (!isRecord(entry) || entry.id !== runId) return entry;
+          changed = true;
+          return { ...entry, status: "cancelled", updated_at: nowIso };
+        });
+        if (changed) {
+          const sorted = [...runs].sort((left, right) => {
+            const leftUpdated = isRecord(left) && typeof left.updated_at === "string" ? left.updated_at : "";
+            const rightUpdated = isRecord(right) && typeof right.updated_at === "string" ? right.updated_at : "";
+            const leftId = isRecord(left) && typeof left.id === "string" ? left.id : "";
+            const rightId = isRecord(right) && typeof right.id === "string" ? right.id : "";
+            return rightUpdated.localeCompare(leftUpdated) || leftId.localeCompare(rightId);
+          });
+          files.push({
+            path: "runs/index.json",
+            content: `${JSON.stringify({ ...index, updated_at: nowIso, runs: sorted }, null, 2)}\n`,
+          });
+        }
+      }
+    } catch {
+      // A malformed index should not block terminating the run state itself.
+    }
+  }
+  return { files, issueIds };
+}
+
 /**
  * Appends the decision JSON to the state branch via git plumbing without
  * touching any working tree or checked-out branch. Idempotent for a repeated
@@ -83,62 +264,23 @@ export async function appendDecisionFile(
   branch: string,
   id: string,
   record: Omit<DecisionRecord, "path">,
+  extraFiles: StateFileWrite[] = [],
 ): Promise<GitDecisionResult> {
-  const ref = `refs/heads/${branch}`;
   const filePath = `decisions/${id}.json`;
   const content = `${JSON.stringify(record, null, 2)}\n`;
-  const parent = await runGit(repoPath, ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`]);
-  if (!parent.ok || !parent.stdout.trim()) {
-    throw new Error(`状态分支 ${branch} 不存在或不可读：${repoPath}`);
-  }
-  const parentSha = parent.stdout.trim();
+  const parentSha = await stateBranchHead(repoPath, branch);
   const existing = await runGit(repoPath, ["show", `${parentSha}:${filePath}`]);
   if (existing.ok) {
     return { path: filePath, commit: parentSha, created: false };
   }
-  const blob = await runGit(repoPath, ["hash-object", "-w", "--stdin"], { input: content });
-  if (!blob.ok || !blob.stdout.trim()) {
-    throw new Error(`无法写入决策 blob：${(blob.stderr || blob.stdout).trim()}`);
-  }
-  const blobSha = blob.stdout.trim();
-  const tempDir = await mkdtemp(path.join(os.tmpdir(), "pipeline-decision-index-"));
-  try {
-    const env = { ...process.env, GIT_INDEX_FILE: path.join(tempDir, "index") };
-    const readTree = await runGit(repoPath, ["read-tree", parentSha], { env });
-    if (!readTree.ok) throw new Error(`git read-tree 失败：${(readTree.stderr || readTree.stdout).trim()}`);
-    const updateIndex = await runGit(
-      repoPath,
-      ["update-index", "--add", "--cacheinfo", `100644,${blobSha},${filePath}`],
-      { env },
-    );
-    if (!updateIndex.ok) {
-      throw new Error(`git update-index 失败：${(updateIndex.stderr || updateIndex.stdout).trim()}`);
-    }
-    const writeTree = await runGit(repoPath, ["write-tree"], { env });
-    if (!writeTree.ok || !writeTree.stdout.trim()) {
-      throw new Error(`git write-tree 失败：${(writeTree.stderr || writeTree.stdout).trim()}`);
-    }
-    const treeSha = writeTree.stdout.trim();
-    const commit = await runGit(repoPath, [
-      "commit-tree",
-      treeSha,
-      "-p",
-      parentSha,
-      "-m",
-      `pipeline: decision ${id} (${record.kind} ${record.node_identifier})`,
-    ]);
-    if (!commit.ok || !commit.stdout.trim()) {
-      throw new Error(`git commit-tree 失败：${(commit.stderr || commit.stdout).trim()}`);
-    }
-    const commitSha = commit.stdout.trim();
-    const updateRef = await runGit(repoPath, ["update-ref", ref, commitSha, parentSha]);
-    if (!updateRef.ok) {
-      throw new Error(`git update-ref 失败（状态分支可能已被并发更新）：${(updateRef.stderr || updateRef.stdout).trim()}`);
-    }
-    return { path: filePath, commit: commitSha, created: true };
-  } finally {
-    await rm(tempDir, { recursive: true, force: true });
-  }
+  const commitSha = await commitStateFiles(
+    repoPath,
+    branch,
+    parentSha,
+    [{ path: filePath, content }, ...extraFiles],
+    `pipeline: decision ${id} (${record.kind} ${record.node_identifier})`,
+  );
+  return { path: filePath, commit: commitSha, created: true };
 }
 
 /**
@@ -158,9 +300,34 @@ export async function executeDecision(
   const id = options.id ?? createDecisionId(nowMs, options.randomPart ?? Math.random().toString(36).slice(2));
   const at = new Date(nowMs).toISOString();
   const composed = composeDecision({ id, at, request });
+  const terminating = request.kind === "escalation" && request.choice === "terminate";
+  let terminatePlan: TerminateStatePlan | null = null;
+  if (terminating) {
+    try {
+      terminatePlan = await prepareTerminateState(
+        options.repoPath,
+        options.branch,
+        request.run_id,
+        request.issue_id,
+        at,
+      );
+    } catch (error) {
+      return {
+        ok: false,
+        stage: "decision_file",
+        error: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
   let file: GitDecisionResult;
   try {
-    file = await appendDecisionFile(options.repoPath, options.branch, id, composed.record);
+    file = await appendDecisionFile(
+      options.repoPath,
+      options.branch,
+      id,
+      composed.record,
+      terminatePlan?.files ?? [],
+    );
   } catch (error) {
     return {
       ok: false,
@@ -181,9 +348,16 @@ export async function executeDecision(
       error: `决策记录 ${file.path} 已写入，但评论发布失败：${error instanceof Error ? error.message : String(error)}`,
     };
   }
-  if (composed.statusUpdate) {
+  const statusUpdates = terminating
+    ? (terminatePlan?.issueIds ?? []).map((issueId) => ({ issue_id: issueId, status: "cancelled" }))
+    : composed.statusUpdate
+      ? [composed.statusUpdate]
+      : [];
+  let statusUpdated: string | null = null;
+  for (const update of statusUpdates) {
     try {
-      await port.updateIssueStatus(composed.statusUpdate.issue_id, composed.statusUpdate.status);
+      await port.updateIssueStatus(update.issue_id, update.status);
+      statusUpdated = update.status;
     } catch (error) {
       return {
         ok: false,
@@ -191,7 +365,7 @@ export async function executeDecision(
         decision,
         comment: composed.comment,
         git_commit: file.commit,
-        error: `决策记录与评论已写入，但状态更新为 ${composed.statusUpdate.status} 失败：${error instanceof Error ? error.message : String(error)}`,
+        error: `决策记录与评论已写入，但状态更新为 ${update.status} 失败：${error instanceof Error ? error.message : String(error)}`,
       };
     }
   }
@@ -199,7 +373,7 @@ export async function executeDecision(
     ok: true,
     decision,
     comment: composed.comment,
-    status_updated: composed.statusUpdate?.status ?? null,
+    status_updated: statusUpdated,
     git_commit: file.commit,
   };
 }

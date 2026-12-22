@@ -610,9 +610,11 @@ function buildNodeFacts(
   workflow: WorkflowInfo,
   escalationIds: Set<string>,
   allNodes: Record<string, StateNode>,
+  terminated = false,
 ): ConsoleNode {
-  const status = resolveNodeStatus(node, issue);
-  const escalated = escalationIds.has(nodeId) || (node.retries ?? 0) > MAX_RETRIES;
+  const resolved = resolveNodeStatus(node, issue);
+  const status = terminated && resolved !== "passed" ? "cancelled" : resolved;
+  const escalated = !terminated && (escalationIds.has(nodeId) || (node.retries ?? 0) > MAX_RETRIES);
   const station = resolveStationForNode(issue, workflow);
   const fixNodes = Object.entries(allNodes)
     .filter(([, candidate]) => candidate.fix_of === nodeId)
@@ -769,6 +771,7 @@ function deriveRunStatus(
   nodes: ConsoleNode[],
   escalations: StatePipelineEscalation[],
   awaitingSignoff = false,
+  terminated = false,
 ): Pick<RunSummary, "status" | "status_reason" | "retry_limit_exceeded"> {
   const rootIssue = state.issues?.[str(state.root_issue)] ?? undefined;
   const rootStatus = str(rootIssue?.status);
@@ -777,6 +780,9 @@ function deriveRunStatus(
     hasEscalation || nodes.some((node) => node.retries > node.max_retries);
   if (rootStatus === "cancelled" || (nodes.length > 0 && nodes.every((node) => node.status === "cancelled"))) {
     return { status: "cancelled", status_reason: "运行已取消", retry_limit_exceeded: retryLimitExceeded };
+  }
+  if (terminated) {
+    return { status: "cancelled", status_reason: "运行已终止（未交付）", retry_limit_exceeded: retryLimitExceeded };
   }
   if (hasEscalation) {
     const escalatedNodeId = str(escalations[0]?.node_id);
@@ -1032,6 +1038,19 @@ function collectDecisions(decisions: Record<string, unknown> | undefined, runId:
   return list.sort((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id));
 }
 
+function terminatedNodeIdsFor(decisions: DecisionRecord[]): Set<string> {
+  const latestByNode = new Map<string, DecisionRecord>();
+  for (const decision of decisions) {
+    if (decision.kind !== "escalation" || !decision.node_id) continue;
+    if (!latestByNode.has(decision.node_id)) latestByNode.set(decision.node_id, decision);
+  }
+  const terminated = new Set<string>();
+  for (const [nodeId, decision] of latestByNode) {
+    if (decision.choice === "terminate") terminated.add(nodeId);
+  }
+  return terminated;
+}
+
 function stationGateName(workflow: WorkflowInfo, statusKey: string): string {
   const active = workflow.stations.filter((station) => station.status_key !== "cancelled");
   const index = active.findIndex((station) => station.status_key === statusKey);
@@ -1249,7 +1268,13 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   const analysis = analyzeEvidence(parsedEvidence, state, fileTimes);
   const gateReports = buildGateReports(analysis, parsedEvidence);
   const nodeMap = state.nodes ?? {};
-  const escalations = state.escalations ?? [];
+  const runId = str(state.run, str(state.root_issue, "run"));
+  const decisions = collectDecisions(input.decisions, runId);
+  const terminatedNodeIds = terminatedNodeIdsFor(decisions);
+  const runTerminated = terminatedNodeIds.size > 0;
+  const escalations = (state.escalations ?? []).filter(
+    (escalation) => !terminatedNodeIds.has(str(escalation.node_id)),
+  );
   const escalatedIds = new Set(escalations.map((escalation) => str(escalation.node_id)).filter(Boolean));
 
   const nodes: ConsoleNode[] = Object.entries(nodeMap)
@@ -1257,21 +1282,36 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
       const issue = issueForNode(state, node);
       const nodeEvidence = analysis.list.filter((item) => item.node_id === nodeId);
       const gate = deriveGateForNode(gateReports, nodeId);
-      return buildNodeFacts(nodeId, node, issue, nodeEvidence, gate, workflow, escalatedIds, nodeMap);
+      return buildNodeFacts(
+        nodeId,
+        node,
+        issue,
+        nodeEvidence,
+        gate,
+        workflow,
+        escalatedIds,
+        nodeMap,
+        terminatedNodeIds.has(nodeId),
+      );
     })
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
   const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations });
   const pendingSignoffKeys = new Set(inbox.waiting_signoffs.map((item) => item.station_key));
-  const runStatus = deriveRunStatus(state, nodes, escalations, inbox.waiting_signoffs.length > 0);
+  const runStatus = deriveRunStatus(
+    state,
+    nodes,
+    escalations,
+    inbox.waiting_signoffs.length > 0,
+    runTerminated,
+  );
   const { stations, stationIndex } = buildStationsProgress(
     workflow,
     nodes,
     runStatus.status,
     pendingSignoffKeys,
   );
-  const runId = str(state.run, str(state.root_issue, "run"));
   const rootIssueRaw = state.issues?.[str(state.root_issue)];
   const rootIssue: IssueRef = {
     ...issueRef(rootIssueRaw, str(state.root_issue)),
@@ -1319,7 +1359,6 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   };
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);
-  const decisions = collectDecisions(input.decisions, runId);
   const now = input.now ?? Date.now();
   const metrics = computeMetrics(run, analysis.list, gateReports, escalations, now);
   const loopStatus: ConsoleSnapshot["health"]["control_loop"] =

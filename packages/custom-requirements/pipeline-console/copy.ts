@@ -374,7 +374,7 @@ export const CONSOLE_COPY = {
   escalationReasonLabel: "升级原因：",
   escalationOutcomeTitle: (identifier: string) => `升级决策已写回 · ${identifier}`,
   escalationOutcomeBody: (branch: string) =>
-    `决策记录已追加到状态分支 ${branch}，Issue 评论已同步；控制循环执行 resume 对账后按所选选项继续。`,
+    `决策记录已追加到状态分支 ${branch}，Issue 评论与状态已同步。`,
   escalationOutcomeView: "在待我确认中查看记录",
   inboxSigner: "签认人",
   inboxRailRulesTitle: "决策如何生效",
@@ -396,7 +396,7 @@ export const CONSOLE_COPY = {
   inboxEscOptionCManualDesc: "运行保持阻塞，由人工在仓库完成修复并提交证据，之后通过 pipeline resume 对账。",
   inboxEscOptionDTerminateLabel: "终止运行",
   inboxEscOptionDTerminateDesc: "保留全部证据与决策记录，标记为未交付，不合并任何开发分支。",
-  inboxEscOptionNote: "当前控制循环契约仅支持评论 + 人工步骤：提交会追加决策评论与 decisions/<id>.json，恢复动作由成员按所选选项执行。",
+  inboxEscOptionNote: "当前控制循环契约仅支持评论 + 人工步骤：提交会追加决策评论与 decisions/<id>.json；终止运行会同时取消运行及活动 Issue，其余恢复动作由成员按所选选项执行。",
   inboxEscDetailWriting: "写回内容",
   inboxDecisionRecorded: (id: string) => `决策记录 decisions/${id}.json`,
   inboxListSignoffGroup: "人工签认",
