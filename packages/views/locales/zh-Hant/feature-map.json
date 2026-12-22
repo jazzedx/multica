@@ -137,8 +137,8 @@
       "keywords": "runtimes, machines, computers"
     },
     "team_usage": {
-      "purpose": "Charts of runs, tokens and errors across the workspace.",
-      "keywords": "analytics, usage, stats, errors"
+      "purpose": "Charts of runs, tokens and errors across the workspace. Owners and admins also see member activity.",
+      "keywords": "analytics, usage, stats, errors, member activity, active members, adoption, company usage"
     },
     "settings_profile": {
       "purpose": "Change your name and avatar.",

@@ -1,0 +1,50 @@
+{
+  "tab": "Member activity",
+  "note": "Page views are not recorded; these numbers count actions.",
+  "scope": "Current members of this workspace only. Private projects you do not belong to are left out.",
+  "period_label": "Period",
+  "period": "{{days}} days",
+  "refresh": "Refresh",
+  "unavailable": "Unavailable",
+  "error_title": "Member activity could not be loaded",
+  "retry": "Try again",
+  "of_members_one": "Out of {{count}} member.",
+  "of_members_other": "Out of {{count}} members.",
+  "measures": {
+    "active_members": {
+      "name": "Active members",
+      "definition": "People who started a chat, sent a message, created an issue or commented at least once in the period. Each person counts once."
+    },
+    "chats_started": {
+      "name": "Chats started",
+      "definition": "Chats a member created that hold at least one message written by a person."
+    },
+    "messages_sent": {
+      "name": "Messages sent",
+      "definition": "Chat messages members wrote. Wakeups, the onboarding opener, channel commands and group channel messages do not count."
+    },
+    "issues_created": {
+      "name": "Issues created",
+      "definition": "Issues created by members. Issues created by agents do not count."
+    },
+    "comments": {
+      "name": "Comments",
+      "definition": "Issue comments by members. Deleted comments do not count."
+    },
+    "group_channel_messages": {
+      "name": "Group channel messages",
+      "definition": "Messages that came in from group channels. The sender is not recorded, so no member is credited with them."
+    }
+  },
+  "trend": {
+    "title": "Daily active members",
+    "definition": "People with at least one counted action that day. Days follow {{timezone}}."
+  },
+  "table": {
+    "title": "By member",
+    "name": "Member",
+    "last_active": "Last active day",
+    "never": "None in this period",
+    "empty": "This workspace has no members to show."
+  }
+}

@@ -87,6 +87,8 @@ import { Leaderboard, type LeaderboardGroupBy } from "./leaderboard";
 import { UsageBySource } from "./usage-by-source";
 import { useAgentVisibilityRefresh } from "../use-agent-visibility-refresh";
 import { ErrorsTab } from "./errors-tab";
+import { MemberActivityTab } from "../member-activity/member-activity-tab";
+import { MEMBER_ACTIVITY_TAB, useMemberActivityTab } from "../member-activity/use-member-activity-tab";
 import {
   earliestReadableDay,
   effectiveRange,
@@ -112,7 +114,7 @@ const EMPTY_FAILURE_BY_SQUAD: import("@multica/core/types").DashboardFailureBySq
 const EMPTY_AGENTS: Agent[] = [];
 const EMPTY_SQUADS: Squad[] = [];
 
-type DashboardTab = "usage" | "errors";
+type DashboardTab = "usage" | "errors" | typeof MEMBER_ACTIVITY_TAB;
 const TAB_QUERY_KEY = "tab";
 const DEFAULT_TAB: DashboardTab = "usage";
 
@@ -240,7 +242,11 @@ export function DashboardPage() {
   // flipping tabs does not stack up history entries. An unknown ?tab= value
   // falls back to Usage rather than rendering nothing.
   const tabFromUrl = navigation.searchParams.get(TAB_QUERY_KEY);
-  const tab: DashboardTab = tabFromUrl === "errors" ? "errors" : DEFAULT_TAB;
+  const memberActivityTab = useMemberActivityTab(wsId);
+  const showMemberActivity = memberActivityTab.visible && tabFromUrl === MEMBER_ACTIVITY_TAB;
+  const tab: DashboardTab = showMemberActivity
+    ? MEMBER_ACTIVITY_TAB
+    : tabFromUrl === "errors" ? "errors" : DEFAULT_TAB;
   const handleTabChange = (next: string) => {
     const params = new URLSearchParams(navigation.searchParams);
     if (next === DEFAULT_TAB) params.delete(TAB_QUERY_KEY);
@@ -666,9 +672,15 @@ export function DashboardPage() {
             >
               {t(($) => $.errors.title)}
             </TabsTrigger>
+            {memberActivityTab.visible ? (
+              <TabsTrigger value={MEMBER_ACTIVITY_TAB} className="h-full rounded-none px-2.5">
+                {memberActivityTab.label}
+              </TabsTrigger>
+            ) : null}
           </TabsList>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
+        {/* These filters scope agent usage; Member activity has its own period. */}
+        <div className={showMemberActivity ? "hidden" : "flex shrink-0 items-center gap-1"}>
           {tzLabel ? (
             <span className="mr-1 hidden text-caption text-muted-foreground lg:inline">
               {updatedLabel
@@ -857,6 +869,12 @@ export function DashboardPage() {
               />
             )}
           </TabsContent>
+
+          {memberActivityTab.visible ? (
+            <TabsContent value={MEMBER_ACTIVITY_TAB}>
+              <MemberActivityTab wsId={wsId} timezone={viewTZ} />
+            </TabsContent>
+          ) : null}
         </div>
       </div>
     </Tabs>

@@ -10,7 +10,7 @@ The **Analytics** page in the sidebar rolls up agent usage across the whole work
 
 ## Page layout
 
-The page has two tabs, **Usage** and **Errors**, which share the filters at the top right:
+The page has two tabs, **Usage** and **Errors**, which share the filters at the top right. Workspace owners and admins also get a third tab, [**Member activity**](#member-activity-tab), which has its own period and ignores these filters.
 
 - **Time range**: `1d`, `7d`, `30d` (default), `90d`, `180d`, `365d`. `1d` means today, starting at midnight in your time zone, not the last 24 hours. On Multica Cloud, the ranges offered depend on the plan; see [Plans and billing](/billing#analytics-history).
 - **Project**: **All projects** by default. With a project selected, only runs on that project's issues count; runs that belong to no issue, such as chat runs, drop out.
@@ -74,6 +74,35 @@ Failure reason codes fall into seven classes:
 | Other | Failures that could not be classified | Check the raw error code and the transcript |
 
 For what each code means and how to handle it, see [Runs · Failure reason reference](/tasks#failure-reason-reference).
+
+## Member activity tab
+
+This tab answers how many people use Multica and how much. Only workspace owners and admins get it; the direct link is `?tab=members`. Members and guests do not see the tab and the server refuses their requests, and an agent run cannot read it on an owner's behalf.
+
+**Page views are not recorded; these numbers count actions.** Someone who only opens pages is not counted as active.
+
+Choose a period of 7, 30 (default) or 90 days; 90 is the maximum. Days are cut in your time zone.
+
+| Figure | What it counts |
+| --- | --- |
+| **Active members** | People who did any of the four actions below at least once in the period (in the trend, on that day). Each person counts once |
+| **Chats started** | Chats a member created that hold at least one message written by a person |
+| **Messages sent** | Chat messages members wrote. Wakeups, the onboarding opener, channel commands, messages sent by agents and group channel messages do not count |
+| **Issues created** | Issues created by members, not by agents |
+| **Comments** | Issue comments by members, without deleted ones |
+| **Group channel messages** | Messages that came in from group channels, as one separate total. The sender is not recorded, so no member is credited with them |
+
+Below them are the daily trend of active members and a table with one row per member: name, last active day and the four counts. The table starts in name order; select a column header to sort by it.
+
+Keep in mind:
+
+- Only the current workspace is counted. There is no company-wide total across workspaces, because Multica has no instance administrator role that may see all of them.
+- Only current members are counted. People who have left and the workspace service account are not.
+- Issues, comments and chats in private projects you do not belong to are left out, so two admins can see different numbers.
+- Deleted chats and issues disappear from the figures.
+- After someone approves or rejects an app action in a chat, Multica posts a note there in their name; it counts as a message sent.
+- Agent runs and changes to issue fields are not counted here. The [project delivery board](/boards) shows how many runs each person drove.
+- A figure that could not be read shows **Unavailable**, never 0; active members cannot be worked out either in that case.
 
 ## How cost is calculated
 
