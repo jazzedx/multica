@@ -216,11 +216,13 @@ import {
   AttachmentPreviewStandalone,
   PreviewImagePrefetch,
   useAttachmentPreview,
+  type PreviewSource,
 } from "./attachment-preview-modal";
 import { withFragmentNavShim } from "./utils/iframe-fragment-nav";
 import { withWidthBridge } from "./utils/iframe-width-bridge";
 import { withLocationBridge } from "./utils/iframe-location-bridge";
 import { renderHook, act as hookAct } from "@testing-library/react";
+import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
 
 // Fresh QueryClient per render — no retries (preview errors are typed,
 // not transient) and no caching across tests so each scenario is hermetic.
@@ -260,6 +262,17 @@ function ClosablePreview({ attachment }: { attachment: Attachment }) {
       open={open}
       onClose={() => setOpen(false)}
     />
+  );
+}
+
+/** A preview button inside an editable region, like a file card in a draft. */
+function PreviewFromEditor({ source }: { source: PreviewSource }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div contentEditable suppressContentEditableWarning>
+      <button type="button" onClick={() => setOpen(true)}>View</button>
+      <AttachmentPreviewModal source={source} open={open} onClose={() => setOpen(false)} />
+    </div>
   );
 }
 
@@ -457,6 +470,150 @@ describe("AttachmentPreviewModal — dispatch", () => {
     // With nothing left to drop, Escape closes the viewer as usual.
     fireEvent.keyDown(input, { key: "Escape" });
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  it("closes only the viewer on Escape when it was opened from inside a dialog", async () => {
+    const att = makeAttachment({ filename: "notes.txt", content_type: "text/plain" });
+    getAttachmentTextContentMock.mockResolvedValueOnce({ text: "hi", originalContentType: "text/plain" });
+    const onDialogOpenChange = vi.fn();
+    function DialogWithPreview() {
+      const [previewOpen, setPreviewOpen] = useState(false);
+      return (
+        <Dialog open onOpenChange={onDialogOpenChange}>
+          <DialogContent showCloseButton={false}>
+            <DialogTitle>New issue</DialogTitle>
+            <button type="button" onClick={() => setPreviewOpen(true)}>Preview</button>
+            <AttachmentPreviewModal
+              source={{ kind: "full", attachment: att }}
+              open={previewOpen}
+              onClose={() => setPreviewOpen(false)}
+            />
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<DialogWithPreview />);
+    // The dialog is already up when the reader opens a file from its editor.
+    // The dialog's initial focus is asynchronous and must land first, or it would
+    // take focus back from the viewer.
+    const previewButton = await screen.findByRole("button", { name: "Preview" });
+    await waitFor(() => expect(previewButton).toHaveFocus());
+    fireEvent.click(previewButton);
+
+    const viewer = await screen.findByRole("dialog", { name: att.filename });
+    fireEvent.keyDown(viewer, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: att.filename })).toBeNull());
+    expect(screen.getByRole("dialog", { name: "New issue" })).toBeTruthy();
+    expect(onDialogOpenChange).not.toHaveBeenCalled();
+    expect(previewButton).toHaveFocus();
+  });
+
+  it("returns focus to the opener inside an editor as soon as Escape closes it", async () => {
+    const att = makeAttachment({ filename: "notes.txt", content_type: "text/plain" });
+    getAttachmentTextContentMock.mockResolvedValueOnce({ text: "hi", originalContentType: "text/plain" });
+    render(<PreviewFromEditor source={{ kind: "full", attachment: att }} />);
+    const opener = screen.getByRole("button", { name: "View" });
+    opener.focus();
+    fireEvent.click(opener);
+    const viewer = await screen.findByRole("dialog", { name: att.filename });
+    await waitFor(() => expect(viewer).toHaveFocus());
+
+    fireEvent.keyDown(viewer, { key: "Escape" });
+    // Already back while the viewer is still fading out.
+    expect(viewer).toBeInTheDocument();
+    expect(opener).toHaveFocus();
+    await waitFor(() => expect(viewer).not.toBeInTheDocument());
+    expect(opener).toHaveFocus();
+  });
+
+  it("returns focus to the opener when the viewer unmounts while open", async () => {
+    const att = makeAttachment({ filename: "notes.txt", content_type: "text/plain" });
+    getAttachmentTextContentMock.mockResolvedValueOnce({ text: "hi", originalContentType: "text/plain" });
+    function Host() {
+      const [mounted, setMounted] = useState(false);
+      return (
+        <>
+          <button type="button" onClick={() => setMounted((v) => !v)}>Toggle</button>
+          {mounted && (
+            <AttachmentPreviewModal source={{ kind: "full", attachment: att }} open onClose={() => {}} />
+          )}
+        </>
+      );
+    }
+    render(<Host />);
+    const toggle = screen.getByRole("button", { name: "Toggle" });
+    toggle.focus();
+    fireEvent.click(toggle);
+    await waitFor(() => expect(screen.getByRole("dialog", { name: att.filename })).toHaveFocus());
+    fireEvent.click(toggle);
+    expect(screen.queryByRole("dialog", { name: att.filename })).toBeNull();
+    expect(toggle).toHaveFocus();
+  });
+
+  it("leaves focus alone on close when something else has taken it", async () => {
+    const att = makeAttachment({ filename: "notes.txt", content_type: "text/plain" });
+    getAttachmentTextContentMock.mockResolvedValueOnce({ text: "hi", originalContentType: "text/plain" });
+    render(
+      <>
+        <PreviewFromEditor source={{ kind: "full", attachment: att }} />
+        <input aria-label="Elsewhere" />
+      </>,
+    );
+    const opener = screen.getByRole("button", { name: "View" });
+    opener.focus();
+    fireEvent.click(opener);
+    const viewer = await screen.findByRole("dialog", { name: att.filename });
+    const elsewhere = screen.getByLabelText("Elsewhere");
+    elsewhere.focus();
+    fireEvent.keyDown(elsewhere, { key: "Escape" });
+    await waitFor(() => expect(viewer).not.toBeInTheDocument());
+    expect(elsewhere).toHaveFocus();
+  });
+
+  it("keeps the dialog open on Escape after focus left the viewer for the body", async () => {
+    const att = makeAttachment({ filename: "notes.txt", content_type: "text/plain" });
+    getAttachmentTextContentMock.mockResolvedValueOnce({ text: "hi", originalContentType: "text/plain" });
+    const onDialogOpenChange = vi.fn();
+    const onPreviewClose = vi.fn();
+    function DialogWithPreview() {
+      const [previewOpen, setPreviewOpen] = useState(false);
+      return (
+        <Dialog open onOpenChange={onDialogOpenChange}>
+          <DialogContent showCloseButton={false}>
+            <DialogTitle>New issue</DialogTitle>
+            <button type="button" onClick={() => setPreviewOpen(true)}>Preview</button>
+            <AttachmentPreviewModal
+              source={{ kind: "full", attachment: att }}
+              open={previewOpen}
+              onClose={() => {
+                onPreviewClose();
+                setPreviewOpen(false);
+              }}
+            />
+          </DialogContent>
+        </Dialog>
+      );
+    }
+    render(<DialogWithPreview />);
+    // The dialog's initial focus is asynchronous and must land first, or it would
+    // take focus back from the viewer.
+    const previewButton = await screen.findByRole("button", { name: "Preview" });
+    await waitFor(() => expect(previewButton).toHaveFocus());
+    fireEvent.click(previewButton);
+
+    const viewer = await screen.findByRole("dialog", { name: att.filename });
+    await waitFor(() => expect(viewer).toHaveFocus());
+    // Clicking non-focusable content (or a control that disables itself) can
+    // then move focus back to the body.
+    viewer.blur();
+    fireEvent.keyDown(document.body, { key: "Escape" });
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: att.filename })).toBeNull());
+    expect(onPreviewClose).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "New issue" })).toBeTruthy();
+    expect(onDialogOpenChange).not.toHaveBeenCalled();
+    expect(previewButton).toHaveFocus();
   });
 
   it("renders a code block with lowlight for source files", async () => {
@@ -1714,6 +1871,45 @@ describe("AttachmentPreviewModal — image zoom", async () => {
     expect(document.activeElement).toBe(zoomCanvas());
 
     fireEvent.keyDown(zoomCanvas(), { key: "+" });
+    expect(currentScale()).toBeCloseTo(0.5 * 1.2, 5);
+  });
+
+  it("leaves focus on the canvas when the image URL is known on the first render", async () => {
+    stubNaturalSize({ width: 1600, height: 800 });
+    const url = "https://cdn.example.test/orphan.png?Signature=s";
+    render(<PreviewFromEditor source={{ kind: "url", url, filename: "orphan.png" }} />);
+    const opener = screen.getByRole("button", { name: "View" });
+    opener.focus();
+    fireEvent.click(opener);
+    expect(zoomCanvas()).toHaveFocus();
+
+    // The canvas took focus before the viewer's effects ran; the opener is
+    // still the one it goes back to.
+    fireEvent.keyDown(zoomCanvas(), { key: "Escape" });
+    expect(opener).toHaveFocus();
+  });
+
+  it("zooms from the keyboard on the second open of a signed attachment", async () => {
+    stubNaturalSize({ width: 1600, height: 800 });
+    const att = imageAttachment();
+    getAttachmentMock.mockResolvedValue(att);
+    // Unlike `render`, keeps the re-signed metadata cached between the opens.
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    rtlRender(
+      <QueryClientProvider client={qc}>
+        <PreviewFromEditor source={{ kind: "full", attachment: att }} />
+      </QueryClientProvider>,
+    );
+    const opener = screen.getByRole("button", { name: "View" });
+    fireEvent.click(opener);
+    await screen.findByRole("img", { name: att.filename });
+    fireEvent.keyDown(zoomCanvas(), { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    fireEvent.click(opener);
+    await screen.findByRole("img", { name: att.filename });
+    expect(zoomCanvas()).toHaveFocus();
+    fireEvent.keyDown(document.activeElement!, { key: "+" });
     expect(currentScale()).toBeCloseTo(0.5 * 1.2, 5);
   });
 

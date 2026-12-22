@@ -17,6 +17,7 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactNode,
 } from "react";
 import { createPortal } from "react-dom";
@@ -123,6 +124,7 @@ import {
   useFreshStreamedMediaURL,
   useResignedInlineMedia,
 } from "./hooks/use-inline-media-url";
+import { useViewerFocus } from "./hooks/use-viewer-focus-fork";
 import { useZoomCanvas, type ZoomCanvasApi } from "./hooks/use-zoom-canvas";
 import { ZoomCanvas, ZoomControls } from "./zoom-canvas";
 import type { Size } from "./utils/zoom-transform";
@@ -531,6 +533,7 @@ export function AttachmentPreviewModal({
   copyLink,
   onOpenOverview,
 }: AttachmentPreviewModalProps & { onExitComplete?: () => void }) {
+  const panelRef = useRef<HTMLDivElement>(null);
   const download = useDownloadAttachment();
   const cdnDomain = useConfigStore((s) => s.cdnDomain);
   const shouldReduceMotion = useReducedMotion();
@@ -565,13 +568,16 @@ export function AttachmentPreviewModal({
   // file name. No-op on web and other platforms.
   useImmersiveMode(open);
 
-  useEffect(() => {
-    if (!open) return;
-    const handler = (e: KeyboardEvent) => {
+  useViewerFocus(open, panelRef);
+
+  const handleKey = useCallback(
+    (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing) return;
       // A menu opened from the chrome (the version switcher) owns its keys:
       // Escape closes the menu, not the viewer, and arrows move its focus.
       if (e.target instanceof Element && e.target.closest('[role="menu"]')) return;
       if (e.key === "Escape") {
+        e.preventDefault();
         onClose();
         return;
       }
@@ -603,10 +609,45 @@ export function AttachmentPreviewModal({
         e.preventDefault();
         onNext();
       }
+    },
+    [onClose, onPrev, onNext, onOpenOverview, onToggleInfo],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    document.addEventListener("keydown", handleKey);
+    return () => document.removeEventListener("keydown", handleKey);
+  }, [open, handleKey]);
+
+  // Focus can also fall back to the body (a click on non-focusable content,
+  // a control that disables itself). That Escape never passes the panel, and
+  // the dialog's `document` listener runs before ours, so the top viewer
+  // claims it in the capture phase. Keys aimed at a real element are left
+  // alone so inner controls still handle them first.
+  useEffect(() => {
+    if (!open) return;
+    const claimBodyEscape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (e.target !== document.body && e.target !== document.documentElement) return;
+      const layers = document.querySelectorAll("[data-preview-fullscreen]");
+      if (layers[layers.length - 1] !== panelRef.current) return;
+      handleKey(e);
+      if (e.defaultPrevented) e.stopPropagation();
     };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [open, onClose, onPrev, onNext, onOpenOverview, onToggleInfo]);
+    document.addEventListener("keydown", claimBodyEscape, true);
+    return () => document.removeEventListener("keydown", claimBodyEscape, true);
+  }, [open, handleKey]);
+
+  // The viewer is the top layer, so an Escape it handles must end here. It is
+  // often opened from inside a dialog (an attachment in the create-issue
+  // editor): that dialog dismisses on Escape both from its React `onKeyDown`
+  // and from a `document` listener registered before ours, so without this
+  // one press would close the dialog, and the viewer with it.
+  const handlePanelKeyDown = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Escape" || e.nativeEvent.defaultPrevented) return;
+    handleKey(e.nativeEvent);
+    if (e.nativeEvent.defaultPrevented) e.stopPropagation();
+  };
 
   const kind = state.kind;
 
@@ -668,11 +709,15 @@ export function AttachmentPreviewModal({
           // Blurred as well as dimmed: at any opacity that still reads as a
           // backdrop, the page's text shows through behind the top bar. The
           // backdrop runs to the screen edge; the controls stay in the safe area.
+          ref={panelRef}
+          data-preview-fullscreen=""
           className="fixed inset-0 z-50 flex flex-col bg-black/95 pt-[env(safe-area-inset-top)] pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur-xl"
           {...backdrop}
+          tabIndex={-1}
           role="dialog"
           aria-modal="true"
           aria-label={state.filename}
+          onKeyDown={handlePanelKeyDown}
           style={NO_DRAG}
           initial={{ opacity: 0 }}
           animate={{
