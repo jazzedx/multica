@@ -157,6 +157,24 @@ class QueryToolsTest(unittest.TestCase):
         self.assertNotIn('session-cookie', str(error.exception))
         self.assertIsNone(error.exception.__context__)
 
+    def test_reviewboard_comment_ship_it_and_list_dispatch(self):
+        with patch.object(tools._devops, 'list_reviews', return_value={'ok': True}) as fn:
+            self.assertEqual(tools.call_tool('reviewboard_list_reviews', {'review_id': '42'}, 'caller', 'pw'),
+                             {'ok': True})
+        fn.assert_called_once_with('caller', 'pw', '42')
+        with patch.object(tools._devops, 'add_comment', return_value={'ok': True}) as fn:
+            tools.call_tool('reviewboard_add_comment',
+                            {'review_id': '42', 'comment': 'looks fine', 'reply_to': '7', 'confirm': True},
+                            'caller', 'pw')
+        fn.assert_called_once_with('caller', 'pw', review_id='42', comment='looks fine', reply_to='7', confirm=True)
+        with patch.object(tools._devops, 'ship_it', return_value={'ok': True}) as fn:
+            tools.call_tool('reviewboard_ship_it', {'review_id': '42', 'confirm': True}, 'caller', 'pw')
+        fn.assert_called_once_with('caller', 'pw', review_id='42', comment='', confirm=True)
+        for name, args in [('reviewboard_add_comment', {'review_id': '42', 'comment': 'x'}),
+                           ('reviewboard_ship_it', {'review_id': '42'})]:
+            with self.subTest(name=name), self.assertRaises(tools.ToolInputError):
+                tools.call_tool(name, args, 'caller', 'pw')
+
 
 if __name__ == '__main__':
     unittest.main()

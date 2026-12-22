@@ -39,6 +39,8 @@ const (
 	SiteAppOnes       = "ones"
 	SiteAppConfluence = "confluence"
 	SiteAppSonarQube  = "sonarqube"
+	SiteAppDevOps     = "devops"
+	SiteAppRBT        = "rbt"
 
 	// siteProvisionTool is the synthetic adapter tool that signs in and creates
 	// the service tokens for a site app. An older adapter bundle answers
@@ -73,6 +75,8 @@ var siteApps = []siteAppSpec{
 	{Slug: SiteAppOnes, Name: "Ones", Category: "productivity", Host: "ones.poissonsoft.com", Adapters: []string{"ones", "ones-wiki"}},
 	{Slug: SiteAppConfluence, Name: "Confluence", Category: "documents", Host: "wiki.poissonsoft.com", Adapters: []string{"confluence"}},
 	{Slug: SiteAppSonarQube, Name: "SonarQube", Category: "developer_tools", Host: "sonar.poissonsoft.com", Adapters: []string{"sonarqube"}},
+	{Slug: SiteAppDevOps, Name: "DevOps", Category: "developer_tools", Host: "devops.poissonsoft.com", Adapters: []string{"devops"}},
+	{Slug: SiteAppRBT, Name: "RBT", Category: "developer_tools", Host: "rb.poissonsoft.com", Adapters: []string{"rbt"}},
 }
 
 func siteAppBySlug(slug string) (siteAppSpec, bool) {
@@ -498,7 +502,7 @@ func (s *Service) dispatchSiteRelay(ctx context.Context, conn siteAppConnection,
 // built-in adapters: a registered station runs them unless explicitly opted out.
 func siteAdapterAllowed(relayID, adapter string) bool {
 	id, err := uuid.Parse(relayID)
-	if err != nil || !slices.Contains([]string{"ones", "ones-wiki", "confluence", "sonarqube"}, adapter) {
+	if err != nil || !slices.Contains([]string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"}, adapter) {
 		return false
 	}
 	var bindings map[string][]string

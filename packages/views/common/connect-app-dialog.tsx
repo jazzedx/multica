@@ -30,7 +30,7 @@ import { currentPath, useNavigation } from "../navigation";
 import { isDesktopShell, openExternal } from "../platform";
 
 const CLASSES: readonly AppActionClass[] = ["read", "write", "send", "delete", "share"];
-const SITE_APP_SLUGS = new Set(["ones", "confluence", "sonarqube"]);
+const SITE_APP_SLUGS = new Set(["ones", "confluence", "sonarqube", "devops", "rbt"]);
 
 /**
  * Says what agents will be able to do with an account before the hosted

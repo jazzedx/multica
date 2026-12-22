@@ -73,7 +73,7 @@ func mcpLabelsOf(entry json.RawMessage) (transport, adapter string) {
 		case "relay-adapter":
 			if json.Unmarshal(e.Adapter, &adapter) == nil {
 				switch adapter {
-				case "ones", "ones-wiki", "confluence", "sonarqube":
+				case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt":
 					return declared, adapter
 				}
 			}

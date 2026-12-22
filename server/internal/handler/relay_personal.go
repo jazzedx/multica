@@ -17,7 +17,7 @@ const relayPersonalAllowAll = "*"
 // builtinRelayAdapters are the adapters the station carries itself. Each one
 // reaches the site its own bundle names, so a workspace writer chooses which
 // adapter runs, never where the member's credential lands.
-var builtinRelayAdapters = []string{"ones", "ones-wiki", "confluence", "sonarqube"}
+var builtinRelayAdapters = []string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"}
 
 // A workspace writer may bind resources, but only the deployment operator can
 // authorize a station and destination to receive a member's personal secret.

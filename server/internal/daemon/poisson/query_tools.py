@@ -239,6 +239,14 @@ _TOOLS = {tool['name']: tool for tool in (
           {'review_id': _NUM, 'commit_id': _COMMIT, 'summary': _TEXT120, 'description': _TEXT2K,
            'testing_done': _TEXT2K, 'target_people': _PEOPLE, 'bugs_closed': _BUGS, 'publish': _BOOL, 'confirm': _BOOL},
           ('review_id', 'confirm'), read_only=False),
+    _tool('reviewboard_list_reviews', 'Read a Review Board request reviews, comments and replies.',
+          {'review_id': _NUM}, ('review_id',)),
+    _tool('reviewboard_add_comment', 'Preview or post a Review Board comment or reply. confirm=true submits.',
+          {'review_id': _NUM, 'comment': _TEXT2K, 'reply_to': _NUM, 'confirm': _BOOL},
+          ('review_id', 'comment', 'confirm'), read_only=False),
+    _tool('reviewboard_ship_it', 'Preview or mark Ship It on a Review Board request with an optional comment. confirm=true submits.',
+          {'review_id': _NUM, 'comment': _TEXT2K, 'confirm': _BOOL},
+          ('review_id', 'confirm'), read_only=False),
     _tool('wiki_tool_info', 'Describe ONES wiki tools. Does not connect to ONES or return secrets.', {}),
     _tool('wiki_list_spaces', 'List ONES wiki spaces visible to the caller after domain login.', {'team': _TEAM}),
     _tool('wiki_read_page', 'Read an ONES wiki page outline and base_revision.',
@@ -296,7 +304,8 @@ def _validate_arguments(name, arguments):
     if name in ('gitlab_create_branch', 'gitlab_create_merge_request', 'gitlab_merge_merge_request', 'gitlab_create_commit'):
         if 'confirm' not in arguments or type(arguments.get('confirm')) is not bool:
             raise ToolInputError('confirm boolean is required.')
-    if name in ('devops_build', 'devops_merge', 'devops_stop_build', 'reviewboard_create_review', 'reviewboard_update_review'):
+    if name in ('devops_build', 'devops_merge', 'devops_stop_build', 'reviewboard_create_review', 'reviewboard_update_review',
+                'reviewboard_add_comment', 'reviewboard_ship_it'):
         if 'confirm' not in arguments or type(arguments.get('confirm')) is not bool:
             raise ToolInputError('confirm boolean is required.')
 
@@ -420,6 +429,16 @@ def call_tool(name, arguments, username, password, pat=None):
                                          description=arguments.get('description'), testing_done=arguments.get('testing_done'),
                                          target_people=arguments.get('target_people'), bugs_closed=arguments.get('bugs_closed'),
                                          publish=bool(arguments.get('publish')), confirm=bool(arguments.get('confirm')))
+        if name == 'reviewboard_list_reviews':
+            return _devops.list_reviews(username, password, arguments['review_id'])
+        if name == 'reviewboard_add_comment':
+            return _devops.add_comment(username, password, review_id=arguments['review_id'],
+                                       comment=arguments['comment'], reply_to=arguments.get('reply_to'),
+                                       confirm=bool(arguments.get('confirm')))
+        if name == 'reviewboard_ship_it':
+            return _devops.ship_it(username, password, review_id=arguments['review_id'],
+                                   comment=arguments.get('comment') or '',
+                                   confirm=bool(arguments.get('confirm')))
         raise ToolInputError('Unknown query tool.')
     except (_ones.QueryError, _confluence.QueryError, _sonar.QueryError, _devops.QueryError, _gitlab.QueryError) as exc:
         raise ToolExecutionError(str(exc)) from None

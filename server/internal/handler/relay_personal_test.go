@@ -12,7 +12,7 @@ import (
 func TestRegisteredStationMayUseItsBuiltInAdapters(t *testing.T) {
 	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", "")
 	relayID := uuid.NewString()
-	for _, adapter := range []string{"ones", "ones-wiki", "confluence", "sonarqube"} {
+	for _, adapter := range []string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"} {
 		if !testHandler.relayPersonalAllowed(relayID, "", adapter) {
 			t.Fatalf("adapter %q refused on a registered station", adapter)
 		}

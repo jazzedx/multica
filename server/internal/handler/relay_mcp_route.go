@@ -31,6 +31,12 @@ var relayMCPReads = map[string][]string{
 		"get_component_measures", "search_metrics", "search_files_by_coverage", "get_file_coverage_details",
 		"search_duplicated_files", "get_duplications",
 	},
+	"devops": {
+		"devops_list_apps", "devops_get_options", "devops_list_logs", "devops_get_build", "devops_get_ai_review",
+	},
+	"rbt": {
+		"reviewboard_get_review", "reviewboard_search_reviews", "reviewboard_list_reviews",
+	},
 }
 
 func (call mcpRelayCall) readOnly(adapter string) bool {

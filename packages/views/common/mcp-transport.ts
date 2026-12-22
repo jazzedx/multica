@@ -5,6 +5,8 @@ export const adapterLabels: Record<RelayAdapter, string> = {
   "ones-wiki": "ONES Wiki",
   confluence: "Confluence",
   sonarqube: "SonarQube",
+  devops: "DevOps",
+  rbt: "RBT",
 };
 
 /** User-facing protocol names shared by every MCP inventory and editor. */

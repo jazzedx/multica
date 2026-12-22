@@ -7,7 +7,7 @@ import (
 )
 
 func TestSiteAppCatalog(t *testing.T) {
-	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube} {
+	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube, SiteAppDevOps, SiteAppRBT} {
 		spec, ok := siteAppBySlug(slug)
 		if !ok {
 			t.Fatalf("siteAppBySlug(%q) not found", slug)
@@ -28,6 +28,19 @@ func TestSiteAppCatalog(t *testing.T) {
 	}
 	if _, ok := Curated("sonarqube"); !ok {
 		t.Error("sonarqube should be curated so it appears in popular apps")
+	}
+	for _, slug := range []string{"devops", "rbt"} {
+		if _, ok := Curated(slug); !ok {
+			t.Errorf("%s should be curated so it appears in popular apps", slug)
+		}
+	}
+	devops, _ := siteAppBySlug(SiteAppDevOps)
+	if devops.Host != "devops.poissonsoft.com" || len(devops.Adapters) != 1 || devops.Adapters[0] != "devops" {
+		t.Errorf("devops site app = %+v", devops)
+	}
+	rbt, _ := siteAppBySlug(SiteAppRBT)
+	if rbt.Host != "rb.poissonsoft.com" || len(rbt.Adapters) != 1 || rbt.Adapters[0] != "rbt" {
+		t.Errorf("rbt site app = %+v", rbt)
 	}
 	if _, ok := Curated("jira"); ok {
 		t.Error("jira should not be curated so it is hidden from popular apps")
@@ -129,6 +142,11 @@ func TestSiteAdapterAllowed(t *testing.T) {
 	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"*":["adapter:ones"]}`)
 	if !siteAdapterAllowed("22222222-2222-2222-2222-222222222222", "ones") {
 		t.Error("wildcard binding should allow ones")
+	}
+	for _, adapter := range []string{"devops", "rbt"} {
+		if !siteAdapterAllowed(relay, adapter) {
+			t.Errorf("built-in adapter %s should be allowed by default", adapter)
+		}
 	}
 }
 

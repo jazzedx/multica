@@ -700,3 +700,89 @@ def update_review(username, password, *, review_id, commit_id=None, summary=None
     if publish:
         rb.api("PUT", f"/review-requests/{int(review_id)}/", form={"public": "1"})
     return {"ok": True, "preview": False, **rb.state(int(review_id))}
+
+
+def _review_user(r):
+    return ((r.get("links") or {}).get("user") or {}).get("title")
+
+
+def _short_review(r):
+    return {
+        "id": r.get("id"),
+        "user": _review_user(r),
+        "ship_it": bool(r.get("ship_it")),
+        "public": bool(r.get("public")),
+        "body_top": r.get("body_top") or "",
+        "body_bottom": r.get("body_bottom") or "",
+        "timestamp": r.get("timestamp"),
+        "issue_count": r.get("issue_count", 0),
+    }
+
+
+def _short_reply(r):
+    return {
+        "id": r.get("id"),
+        "user": _review_user(r),
+        "body_top": r.get("body_top") or "",
+        "body_bottom": r.get("body_bottom") or "",
+        "timestamp": r.get("timestamp"),
+    }
+
+
+def list_reviews(username, password, review_id):
+    rb = ReviewBoardClient(username, password)
+    rid = int(review_id)
+    reviews = rb.get(f"/review-requests/{rid}/reviews/", **{"max-results": 200}).get("reviews") or []
+    items = []
+    for review in reviews:
+        item = _short_review(review)
+        review_key = review.get("id")
+        replies = []
+        if review_key is not None:
+            try:
+                reply_data = rb.get(
+                    f"/review-requests/{rid}/reviews/{review_key}/replies/",
+                    **{"max-results": 200},
+                )
+                replies = [_short_reply(x) for x in (reply_data.get("replies") or [])]
+            except QueryError:
+                replies = []
+        item["replies"] = replies
+        items.append(item)
+    return {"ok": True, "review_id": rid, "count": len(items), "reviews": items}
+
+
+def add_comment(username, password, *, review_id, comment, reply_to=None, confirm=False):
+    rid = int(review_id)
+    payload = {
+        "review_id": rid,
+        "comment": comment,
+        "reply_to": int(reply_to) if reply_to else None,
+    }
+    if not confirm:
+        return {"ok": True, "preview": True, "payload": payload,
+                "hint": "Set confirm=true after the requester approves this comment."}
+    rb = ReviewBoardClient(username, password)
+    form = {"body_top": comment, "public": "1"}
+    if reply_to:
+        created = rb.api("POST", f"/review-requests/{rid}/reviews/{int(reply_to)}/replies/", form=form)
+        reply = created.get("reply") if isinstance(created.get("reply"), dict) else created
+        return {"ok": True, "preview": False, "review_id": rid, "reply": _short_reply(reply)}
+    created = rb.api("POST", f"/review-requests/{rid}/reviews/", form=form)
+    review = created.get("review") if isinstance(created.get("review"), dict) else created
+    return {"ok": True, "preview": False, "review_id": rid, "review": _short_review(review)}
+
+
+def ship_it(username, password, *, review_id, comment="", confirm=False):
+    rid = int(review_id)
+    payload = {"review_id": rid, "comment": comment}
+    if not confirm:
+        return {"ok": True, "preview": True, "payload": payload,
+                "hint": "Set confirm=true after the requester approves shipping this review."}
+    rb = ReviewBoardClient(username, password)
+    form = {"ship_it": "1", "public": "1"}
+    if comment:
+        form["body_top"] = comment
+    created = rb.api("POST", f"/review-requests/{rid}/reviews/", form=form)
+    review = created.get("review") if isinstance(created.get("review"), dict) else created
+    return {"ok": True, "preview": False, "review_id": rid, "review": _short_review(review), **rb.state(rid)}
