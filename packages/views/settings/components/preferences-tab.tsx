@@ -44,9 +44,16 @@ import {
   type QuickCreateField,
 } from "@multica/core/issues/stores/issue-create-settings-store";
 import { api } from "@multica/core/api";
+import {
+  createShortcutChord,
+  shortcutChordEquals,
+  useShortcut,
+  useShortcutStore,
+} from "@multica/core/shortcuts";
 import { browserTimezone, timezoneOptions } from "../../common/timezone-select";
 import { useLanguageSwitch } from "../../common/use-language-switch";
 import { SegmentedToggle } from "../../common/segmented-toggle";
+import { ShortcutKeycaps } from "../../common/shortcut-keycaps";
 import { useT } from "../../i18n";
 import { QuickChatAgentRow } from "./quick-chat-agent-row";
 import {
@@ -85,6 +92,7 @@ export function PreferencesTab() {
         anchor="comments"
       >
         <SettingsCard>
+          <SendShortcutRow />
           <StickyCommentBarRow />
           <RunningAgentReplyRow />
           <CommentImageLayoutRow />
@@ -154,6 +162,47 @@ function LanguageRow() {
           ))}
         </SelectContent>
       </Select>
+    </SettingsRow>
+  );
+}
+
+const SEND_ENTER = createShortcutChord("Enter");
+const SEND_MOD_ENTER = createShortcutChord("Enter", { primary: true });
+
+type SendShortcutMode = "enter" | "mod_enter";
+
+/**
+ * Mirrors the `send` key binding in Settings → Shortcuts, where it is limited
+ * to these two chords, so both places always agree on what sends a message.
+ */
+function SendShortcutRow() {
+  const { t } = useT("settings");
+  const sendShortcut = useShortcut("send");
+  const setShortcut = useShortcutStore((s) => s.setShortcut);
+  const value: SendShortcutMode = shortcutChordEquals(sendShortcut, SEND_ENTER)
+    ? "enter"
+    : "mod_enter";
+  const label = t(($) => $.preferences.send_shortcut.title);
+
+  return (
+    <SettingsRow
+      anchor="send-shortcut"
+      label={label}
+      description={t(($) => $.preferences.send_shortcut.hint)}
+    >
+      <div role="group" aria-label={label}>
+        <SegmentedToggle<SendShortcutMode>
+          value={value}
+          onChange={(next) =>
+            setShortcut("send", next === "enter" ? SEND_ENTER : SEND_MOD_ENTER)
+          }
+          buttonClassName="px-3 py-1 text-label"
+          options={[
+            ["enter", <ShortcutKeycaps key="enter" shortcut={SEND_ENTER} />],
+            ["mod_enter", <ShortcutKeycaps key="mod_enter" shortcut={SEND_MOD_ENTER} />],
+          ]}
+        />
+      </div>
     </SettingsRow>
   );
 }

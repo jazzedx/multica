@@ -335,6 +335,10 @@
       "title": "Plegar comentarios largos automáticamente",
       "hint": "Contrae los comentarios largos para mantener la línea de tiempo legible. Los comentarios fijados y el comentario enlazado permanecen expandidos."
     },
+    "send_shortcut": {
+      "title": "Enviar mensajes con",
+      "hint": "También envía nuevas tareas. Si Enter envía, Shift+Enter inserta una línea nueva."
+    },
     "comments_title": "Comentarios",
     "issue_fields": {
       "field": "Campo",
