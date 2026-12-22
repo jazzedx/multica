@@ -6,8 +6,9 @@ import { FeedbackEventTimeline } from "./feedback-event-timeline";
 vi.mock("../common/relative-time", () => ({
   RelativeTime: () => null,
   formattableTimeZone: (zone: string) => zone,
-  formatExactTime: (iso: string) => iso,
+  formatExactTime: (iso: string, _locale: string, zone: string) => `${iso} ${zone}`,
 }));
+vi.mock("../common/use-viewing-timezone", () => ({ useViewingTimezone: () => "Pacific/Chatham" }));
 
 afterEach(cleanup);
 
@@ -220,4 +221,29 @@ it("folds an edit of the details and keeps short fields inline", () => {
   expect(before).toHaveTextContent("https://example.test/before.png");
   expect(after).toHaveTextContent("new line");
   for (const side of [before, after]) expect(side.className).toMatch(/\bmax-h-\d+\b.*\boverflow-y-auto\b/);
+});
+
+it("shows what was first submitted, and only what an older submission recorded", () => {
+  const { unmount } = renderWithI18n(
+    <FeedbackEventTimeline events={[events[0]!]} sceneLabel={() => "反馈中心"} />,
+    { locale: "zh-Hans" },
+  );
+  for (const text of ["标题：Old title", "反馈类型：问题", "反馈场景：反馈中心"]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  unmount();
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[{ ...base, id: "old", kind: "system", action: "created", initial: { status: "pending", handler: null } }]}
+    />,
+    { locale: "zh-Hans" },
+  );
+  expect(screen.getByText(/^初始状态：/)).toBeInTheDocument();
+  expect(screen.queryByText(/^(标题|反馈类型|反馈场景)：/)).toBeNull();
+  expect(document.body.textContent).not.toMatch(/undefined/);
+});
+
+it("shows times in the viewer's preferred time zone", () => {
+  renderWithI18n(<FeedbackEventTimeline events={[events[1]!]} />, { locale: "en" });
+  expect(screen.getByText("Time: 2026-01-01T00:00:00Z Pacific/Chatham")).toBeInTheDocument();
 });

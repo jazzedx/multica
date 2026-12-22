@@ -6,7 +6,8 @@
     "sync_source": "关联任务：{{issue}}",
     "body_edited": "详情已修改",
     "before": "修改前",
-    "after": "修改后"
+    "after": "修改后",
+    "initial_field": "{{label}}：{{value}}"
   },
   "status_since": {
     "under_a_day": "已等待不到 1 天",

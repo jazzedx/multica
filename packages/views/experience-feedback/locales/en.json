@@ -6,7 +6,8 @@
     "sync_source": "Linked task: {{issue}}",
     "body_edited": "Details edited",
     "before": "Before",
-    "after": "After"
+    "after": "After",
+    "initial_field": "{{label}}: {{value}}"
   },
   "status_since": {
     "under_a_day": "Less than a day in this status",

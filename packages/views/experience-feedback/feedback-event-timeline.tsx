@@ -10,7 +10,7 @@ import type {
 import { cn } from "@multica/ui/lib/utils";
 import { useLocale, useT } from "../i18n";
 import { formattableTimeZone, formatExactTime } from "../common/relative-time";
-import { browserTimezone } from "../common/timezone-select";
+import { useViewingTimezone } from "../common/use-viewing-timezone";
 import {
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeLabel,
@@ -193,6 +193,29 @@ function detailLines(
         })}
       </p>,
     );
+    // Older submissions did not record these.
+    const { title, type_key, scene_key } = ev.initial;
+    const fields = [
+      { key: "title", label: t(($) => $.feedback_timeline.diff_title), value: title },
+      {
+        key: "type",
+        label: t(($) => $.feedback_timeline.diff_type),
+        value: type_key && experienceFeedbackTypeLabel(t, type_key),
+      },
+      {
+        key: "scene",
+        label: t(($) => $.feedback_timeline.diff_scene),
+        value: scene_key && (sceneLabel ? sceneLabel(scene_key) : scene_key),
+      },
+    ];
+    for (const { key, label, value } of fields) {
+      if (!value) continue;
+      lines.push(
+        <p key={`${ev.id}-initial-${key}`} className={cn(lineClass, "break-words")}>
+          {tHub(($) => $.timeline.initial_field, { label, value })}
+        </p>,
+      );
+    }
   }
 
   if (ev.from_status && ev.to_status && ev.from_status !== ev.to_status) {
@@ -270,7 +293,7 @@ export function FeedbackEventTimeline({
   const { t } = useT("issues");
   const { t: tHub } = useFeedbackHubT();
   const locale = useLocale();
-  const timeZone = formattableTimeZone(browserTimezone());
+  const timeZone = formattableTimeZone(useViewingTimezone());
   if (events.length === 0) {
     return <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_history)}</p>;
   }
