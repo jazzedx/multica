@@ -6,6 +6,7 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@multica/ui/compon
 import { Button } from "@multica/ui/components/ui/button";
 import { ArrowRight } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
+import { boardDrawerBodyClass, boardDrawerClass, boardDrawerHeaderClass } from "../board-drawer";
 import { useBoardsT } from "../i18n";
 import { RISK_KIND_STYLE, RiskKindBadges } from "./delivery-risk-section";
 import { riskBadgeCounts } from "./delivery-model";
@@ -64,63 +65,58 @@ export function DeliveryRiskDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className={cn(
-          "flex flex-col gap-0 bg-background p-0",
-          "sm:!max-w-none",
-          "max-sm:data-[side=right]:!w-full max-sm:data-[side=right]:!max-w-full",
-          "sm:data-[side=right]:!w-[38%] sm:data-[side=right]:!max-w-[38%]",
-        )}
+        className={boardDrawerClass}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4 pt-4">
-          <SheetHeader className="shrink-0 space-y-2 p-0 text-left">
-            <SheetTitle className="pr-8">{t(($) => $.delivery.risk_drawer.title)}</SheetTitle>
-            <p className="text-caption text-muted-foreground">
-              {t(($) => $.delivery.risk_drawer.subtitle, { title, total: String(counts.total) })}
+        <SheetHeader className={boardDrawerHeaderClass}>
+          <SheetTitle>{t(($) => $.delivery.risk_drawer.title)}</SheetTitle>
+          <p className="text-caption text-muted-foreground">
+            {t(($) => $.delivery.risk_drawer.subtitle, { title, total: String(counts.total) })}
+          </p>
+          {counts.total > items.length ? (
+            <p role="status" className="text-caption text-warning">
+              {t(($) => $.delivery.risk_drawer.partial, {
+                shown: String(items.length),
+                total: String(counts.total),
+              })}
             </p>
-            {counts.total > items.length ? (
-              <p role="status" className="text-caption text-warning">
-                {t(($) => $.delivery.risk_drawer.partial, {
-                  shown: String(items.length),
-                  total: String(counts.total),
-                })}
-              </p>
-            ) : null}
-            <span className="flex flex-wrap items-center gap-2 text-caption">
-              {RISK_KINDS.map((kind) => (
-                <span
-                  key={kind}
-                  className={cn(
-                    "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium",
-                    RISK_KIND_STYLE[kind],
-                  )}
-                >
-                  {t(($) => $.delivery.risk_section[kind])}
-                  <span className="tabular-nums">{counts[kind]}</span>
-                </span>
-              ))}
-            </span>
-          </SheetHeader>
+          ) : null}
+          <span className="flex flex-wrap items-center gap-2 text-caption">
+            {RISK_KINDS.map((kind) => (
+              <span
+                key={kind}
+                className={cn(
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium",
+                  RISK_KIND_STYLE[kind],
+                )}
+              >
+                {t(($) => $.delivery.risk_section[kind])}
+                <span className="tabular-nums">{counts[kind]}</span>
+              </span>
+            ))}
+          </span>
+        </SheetHeader>
+        <div className={boardDrawerBodyClass}>
           {items.length === 0 && state?.isError ? (
-            <p role="alert" className="mt-6 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+            <p role="alert" className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
               {t(($) => $.delivery.risk_section.error)}
               <Button variant="outline" size="xs" onClick={state.onRetry}>
                 {t(($) => $.delivery.risk_section.retry)}
               </Button>
             </p>
           ) : items.length === 0 && state?.isLoading ? (
-            <p role="status" className="mt-6 text-caption text-muted-foreground">
+            <p role="status" className="text-caption text-muted-foreground">
               {t(($) => $.delivery.risk_section.loading)}
             </p>
           ) : items.length === 0 ? (
             // Counts that promise tasks never read as "no risks"; the partial
             // notice above already says how many could not be listed.
             counts.total === 0 ? (
-              <p role="status" className="mt-6 text-caption text-muted-foreground">
+              <p role="status" className="text-caption text-muted-foreground">
                 {t(($) => $.delivery.risk_section.empty)}
               </p>
             ) : null
           ) : (
-            <ul className="mt-4 shrink-0 overflow-hidden rounded-lg border bg-card">
+            <ul className="overflow-hidden rounded-lg border bg-card">
               {items.map((item) => {
                 const owner =
                   item.assignee_type && item.assignee_id

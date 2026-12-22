@@ -1,5 +1,6 @@
 "use client";
 
+import { boardDrawerBodyClass, boardDrawerClass, boardDrawerHeaderClass } from "../board-drawer";
 import { useBoardClock } from "../use-board-clock";
 
 import { useMemo } from "react";
@@ -211,86 +212,80 @@ export function TaskDetailDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         side="right"
-        className={cn(
-          "flex flex-col gap-0 bg-background p-0",
-          // Match ops-server-drawer: Sheet defaults sm:max-w-sm (~384px) must be overridden.
-          "sm:!max-w-none",
-          "max-sm:data-[side=right]:!w-full max-sm:data-[side=right]:!max-w-full",
-          "sm:data-[side=right]:!w-[45%] sm:data-[side=right]:!max-w-[45%]",
-        )}
+        className={boardDrawerClass}
       >
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto px-5 pb-4 pt-3.5">
-          <SheetHeader className="space-y-3 p-0 text-left">
-            <div className="flex flex-wrap items-center gap-2 pr-8 text-caption">
-              <span
-                className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium",
-                  standingPillClass(standing),
-                )}
-              >
-                {standing === "attention" ? (
-                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
-                ) : standing === "review" ? (
-                  <CircleUser className="size-3.5 shrink-0" aria-hidden />
-                ) : null}
-                <span className={taskStandingTone(standing)}>{row && standing!=="done" && standing!=="backlog" && statusKey!=="blocked" ? relay.split(" · ")[0] : currentStepLabel}</span>
-              </span>
-              <span className="font-mono text-caption font-medium tabular-nums text-foreground">
-                {entry.identifier}
-              </span>
-              <AppLink
-                href={issueHref}
-                className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-brand hover:bg-brand/10 hover:underline"
-              >
-                {t(($) => $.task.drawer.open_issue)}
-                <ArrowUpRight className="size-3.5" aria-hidden />
-              </AppLink>
-              <span className="flex flex-wrap gap-1">
-                {workflowTag ? (
-                  <span className="rounded-md bg-surface-hover px-1.5 py-0.5 text-caption text-muted-foreground">
-                    {workflowTag}
-                  </span>
-                ) : null}
-                {labelTags.map((name) => (
-                  <span
-                    key={name}
-                    className="rounded-md bg-surface-hover px-1.5 py-0.5 text-caption text-muted-foreground"
-                  >
-                    {name}
-                  </span>
-                ))}
-              </span>
-            </div>
-            <SheetTitle className="text-title-sm font-medium leading-6.5 [overflow-wrap:anywhere]">
-              {enrichedIssue?.title ?? entry.title}
-            </SheetTitle>
-            <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
-              {issueDetail?.assignee_type && issueDetail.assignee_id ? (
-                <span>{t(($) => $.workbench.assignee, { name: getActorName(issueDetail.assignee_type, issueDetail.assignee_id) })}</span>
+        <SheetHeader className={boardDrawerHeaderClass}>
+          <div className="flex flex-wrap items-center gap-2 text-caption">
+            <span
+              className={cn(
+                "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium",
+                standingPillClass(standing),
+              )}
+            >
+              {standing === "attention" ? (
+                <AlertTriangle className="size-3.5 shrink-0" aria-hidden />
+              ) : standing === "review" ? (
+                <CircleUser className="size-3.5 shrink-0" aria-hidden />
               ) : null}
-              {requesterName ? (
-                <span className="inline-flex items-center gap-1">
-                  <CircleUser className="size-3.5 shrink-0" aria-hidden />
-                  {t(($) => $.task.drawer.meta_requester, { name: requesterName })}
+              <span className={taskStandingTone(standing)}>{row && standing!=="done" && standing!=="backlog" && statusKey!=="blocked" ? relay.split(" · ")[0] : currentStepLabel}</span>
+            </span>
+            <span className="font-mono text-caption font-medium tabular-nums text-foreground">
+              {entry.identifier}
+            </span>
+            <AppLink
+              href={issueHref}
+              className="ml-auto inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-caption font-medium text-brand hover:bg-brand/10 hover:underline"
+            >
+              {t(($) => $.task.drawer.open_issue)}
+              <ArrowUpRight className="size-3.5" aria-hidden />
+            </AppLink>
+            <span className="flex flex-wrap gap-1">
+              {workflowTag ? (
+                <span className="rounded-md bg-surface-hover px-1.5 py-0.5 text-caption text-muted-foreground">
+                  {workflowTag}
                 </span>
               ) : null}
-              {squadName ? (
-                <span className="inline-flex items-center gap-1">
-                  <Users className="size-3.5 shrink-0" aria-hidden />
-                  {squadName}
+              {labelTags.map((name) => (
+                <span
+                  key={name}
+                  className="rounded-md bg-surface-hover px-1.5 py-0.5 text-caption text-muted-foreground"
+                >
+                  {name}
                 </span>
-              ) : null}
-              {enrichedIssue?.creator_type === "member" ? (
-                <span>{t(($) => $.task.drawer.meta_manual)}</span>
-              ) : null}
+              ))}
+            </span>
+          </div>
+          <SheetTitle className="text-title-sm font-medium leading-6.5 [overflow-wrap:anywhere]">
+            {enrichedIssue?.title ?? entry.title}
+          </SheetTitle>
+          <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
+            {issueDetail?.assignee_type && issueDetail.assignee_id ? (
+              <span>{t(($) => $.workbench.assignee, { name: getActorName(issueDetail.assignee_type, issueDetail.assignee_id) })}</span>
+            ) : null}
+            {requesterName ? (
               <span className="inline-flex items-center gap-1">
-                <BoardStatusIcon status={statusKey ?? entry.status} className="text-faint-foreground" />
-                {currentStepLabel}
+                <CircleUser className="size-3.5 shrink-0" aria-hidden />
+                {t(($) => $.task.drawer.meta_requester, { name: requesterName })}
               </span>
-            </p>
-          </SheetHeader>
+            ) : null}
+            {squadName ? (
+              <span className="inline-flex items-center gap-1">
+                <Users className="size-3.5 shrink-0" aria-hidden />
+                {squadName}
+              </span>
+            ) : null}
+            {enrichedIssue?.creator_type === "member" ? (
+              <span>{t(($) => $.task.drawer.meta_manual)}</span>
+            ) : null}
+            <span className="inline-flex items-center gap-1">
+              <BoardStatusIcon status={statusKey ?? entry.status} className="text-faint-foreground" />
+              {currentStepLabel}
+            </span>
+          </p>
+        </SheetHeader>
 
-          <div className="mt-3.5 space-y-3.5">
+        <div className={boardDrawerBodyClass}>
+          <div className="space-y-3">
             {issueUnavailable ? <p role="alert" className="text-caption text-warning">{t(($) => $.workbench.unavailable)}</p>:null}
             {reviewEnabled && issueDetail ? (
               <TaskReviewPanel key={issueId} issue={issueDetail} query={review} issueHref={issueHref} />

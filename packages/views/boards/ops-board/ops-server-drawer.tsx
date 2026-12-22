@@ -1,5 +1,6 @@
 "use client";
 
+import { boardDrawerBodyClass, boardDrawerClass, boardDrawerHeaderClass } from "../board-drawer";
 import { useBoardClock } from "../use-board-clock";
 
 import { Network, Server, X } from "@multica/ui/icons";
@@ -87,59 +88,57 @@ export function OpsServerDrawer({
       <SheetContent
         side="right"
         showCloseButton={false}
-        className="flex flex-col gap-0 bg-background p-0 sm:!max-w-none data-[side=right]:!w-[45vw] data-[side=right]:!max-w-[45vw] data-[side=right]:sm:!max-w-[45vw]"
+        className={boardDrawerClass}
       >
-        <div className="shrink-0 border-b border-border px-5 pb-4 pt-5">
-          <SheetHeader className="space-y-3 p-0 text-left">
-            <div className="flex items-start justify-between gap-2">
-              <span
-                className={cn(
-                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-medium",
-                  server.severity === "bad" && "bg-destructive/10 text-destructive",
-                  server.severity === "lost" && "bg-warning/10 text-warning",
-                  server.severity === "warn" && "bg-warning/10 text-warning",
-                  server.severity === "ok" && "bg-surface text-muted-foreground",
-                )}
-              >
-                {statusLabel}
-              </span>
-              <Button
-                variant="ghost"
-                size="icon-sm"
-                className="shrink-0"
-                onClick={() => onOpenChange(false)}
-                aria-label={t(($) => $.ops.drawer_close)}
-              >
-                <X aria-hidden="true" />
-              </Button>
-            </div>
-            <SheetTitle className="text-title-sm leading-snug">{server.name}</SheetTitle>
-            <AppLink
-              className="text-caption text-brand hover:underline"
-              href={paths.serverDetail(server.id)}
-            >
-              {t(($) => $.ops.drawer_server_detail)}
-            </AppLink>
-            <div className="space-y-1 text-caption text-muted-foreground">
-              {conn ? (
-                <p className="break-all">
-                  {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
-                  {manage && <> · <RelayRouteName wsId={wsId} relayId={conn.relay_id} /></>}
-                </p>
-              ) : manage && server.relay ? (
-                <p>{t(($) => $.ops.drawer_ssh_relay)}</p>
-              ) : (
-                <p>{t(($) => $.ops.drawer_ssh)}</p>
+        <SheetHeader className={boardDrawerHeaderClass}>
+          <div className="flex items-start">
+            <span
+              className={cn(
+                "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-medium",
+                server.severity === "bad" && "bg-destructive/10 text-destructive",
+                server.severity === "lost" && "bg-warning/10 text-warning",
+                server.severity === "warn" && "bg-warning/10 text-warning",
+                server.severity === "ok" && "bg-surface text-muted-foreground",
               )}
-              <p className="flex items-center gap-1.5">
-                <Server aria-hidden="true" className="size-3.5 shrink-0" />
-                {sampledTime ? t(($) => $.ops.drawer_sampled_at, { time: sampledTime }) : t(($) => $.ops.drawer_no_sample)}
+            >
+              {statusLabel}
+            </span>
+            <Button
+              variant="ghost"
+              size="icon-sm"
+              className="absolute top-3 right-3"
+              onClick={() => onOpenChange(false)}
+              aria-label={t(($) => $.ops.drawer_close)}
+            >
+              <X aria-hidden="true" />
+            </Button>
+          </div>
+          <SheetTitle className="text-title-sm leading-snug">{server.name}</SheetTitle>
+          <AppLink
+            className="text-caption text-brand hover:underline"
+            href={paths.serverDetail(server.id)}
+          >
+            {t(($) => $.ops.drawer_server_detail)}
+          </AppLink>
+          <div className="space-y-1 text-caption text-muted-foreground">
+            {conn ? (
+              <p className="break-all">
+                {conn.protocol.toUpperCase()} · {conn.host}:{conn.port}
+                {manage && <> · <RelayRouteName wsId={wsId} relayId={conn.relay_id} /></>}
               </p>
-            </div>
-          </SheetHeader>
-        </div>
+            ) : manage && server.relay ? (
+              <p>{t(($) => $.ops.drawer_ssh_relay)}</p>
+            ) : (
+              <p>{t(($) => $.ops.drawer_ssh)}</p>
+            )}
+            <p className="flex items-center gap-1.5">
+              <Server aria-hidden="true" className="size-3.5 shrink-0" />
+              {sampledTime ? t(($) => $.ops.drawer_sampled_at, { time: sampledTime }) : t(($) => $.ops.drawer_no_sample)}
+            </p>
+          </div>
+        </SheetHeader>
 
-        <div className="flex-1 space-y-3 overflow-y-auto px-5 py-4">
+        <div className={cn(boardDrawerBodyClass, "space-y-3")}>
           <OpsDrawerTriage server={server} />
 
           <OpsDrawerMetrics server={server} />

@@ -76,4 +76,12 @@ describe("ops server drawer", () => {
       screen.getByRole("link", { name: "Test the connection in settings" }),
     ).toHaveAttribute("href", "/acme/settings?tab=servers");
   });
+
+  it("opens at the shared board drawer width, full screen on a phone", () => {
+    open();
+    expect(screen.getByRole("dialog", { name: "build-host" })).toHaveClass(
+      "data-[side=right]:w-full",
+      "data-[side=right]:sm:w-[max(45%,28rem)]",
+    );
+  });
 });
