@@ -261,8 +261,8 @@ func (h *Handler) requireAssigneeCanAccessProject(w http.ResponseWriter, r *http
 			return true // validateAssigneePair owns the missing-squad answer
 		}
 		leader, ok := h.squadExecutorID(r, squad)
-		if !ok && h.squadSetupPending(r, squad) {
-			return true // nothing runs before the caller sets up a copy of their own
+		if !ok && (h.squadSetupPending(r, squad) || h.leaderSharingEnded(r, squad)) {
+			return true // nothing runs without a usable copy of the caller's own
 		}
 		if !ok {
 			writeError(w, http.StatusForbidden, "squad leader unavailable")

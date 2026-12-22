@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -204,6 +205,9 @@ func (h *Handler) allowQuickAction(w http.ResponseWriter, r *http.Request, qa db
 		case errors.Is(err, errWorkflowSquadAccess):
 			// No copy may lead for this caller; the leader itself still runs
 			// for its author, and the check below refuses everybody else.
+		case errors.Is(err, agentinvoke.ErrDefinitionUnavailable):
+			h.writeDispatchBlocked(w, http.StatusForbidden, ReasonSharedAgentUnavailable)
+			return false
 		default:
 			slog.Warn("resolve quick action squad leader failed", append(logger.RequestAttrs(r), "error", err, "quick_action_id", uuidToString(qa.ID))...)
 			writeError(w, http.StatusInternalServerError, "failed to resolve the squad leader")

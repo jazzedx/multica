@@ -20,7 +20,7 @@ const maxPreviewTriggerIssues = 500
 
 func (h *Handler) issueLeaderResolver(r *http.Request, issue db.Issue, kind, actor string) func(db.Agent) (db.Agent, DispatchReasonCode) {
 	return func(source db.Agent) (db.Agent, DispatchReasonCode) {
-		if kind == "agent" && !h.callingRunForPerson(r, issue.WorkspaceID, actor) {
+		if source.ShareDefinition && kind == "agent" && !h.callingRunForPerson(r, issue.WorkspaceID, actor) {
 			return db.Agent{}, ReasonInvocationNotAllowed
 		}
 		leader, err := h.directSquadLeader(r, source)
@@ -217,7 +217,7 @@ func (h *Handler) callerCanInvokeIssueAssignee(r *http.Request, issue db.Issue, 
 		}
 		executor, ok := h.squadExecutorID(r, squad)
 		if !ok {
-			return false
+			return h.leaderSharingEnded(r, squad)
 		}
 		agentID = executor
 	}

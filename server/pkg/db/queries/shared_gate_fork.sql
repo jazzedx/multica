@@ -26,3 +26,15 @@ SELECT w.id, w.created_by, sqlc.embed(a)
 FROM issue_wakeup w JOIN agent a ON a.id = w.agent_id AND a.workspace_id = w.workspace_id
 WHERE w.workspace_id = sqlc.arg(workspace_id) AND w.id = ANY(sqlc.arg(ids)::uuid[])
   AND w.enabled AND w.system_rule IS NULL AND a.definition_source_id IS NOT NULL;
+
+-- name: HasWakeupRefusalSinceRun :one
+-- Whether the timeline already says that this version of the wakeup started
+-- nothing, with no run of it queued since.
+SELECT EXISTS (
+    SELECT 1 FROM activity_log a
+    WHERE a.issue_id = sqlc.arg(issue_id) AND a.action = 'wakeup_triggered'
+      AND a.details->'wakeup'->>'id' = sqlc.arg(wakeup_id)::text
+      AND a.details->>'outcome' = 'none'
+      AND a.details->>'revision' = sqlc.arg(revision)::bigint::text
+      AND a.created_at > COALESCE((SELECT t.created_at FROM agent_task_queue t WHERE t.id = sqlc.narg(last_task_id)), '-infinity'::timestamptz)
+)::boolean;

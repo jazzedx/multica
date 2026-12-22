@@ -115,6 +115,7 @@ To see every wakeup in the workspace, open **Auto** in the app rail and switch t
 - A waiting rule that reaches its **Wait up to** limit does what its **Then** setting says; a regular check stops at its end date.
 - A repeating rule pauses once it reaches its maximum number of triggers. Waiting rules are also paused when they trigger each other with other wakeups (the trigger chain passes through the rule a third time with no person in between), or when they fire more than 12 times in an hour. A paused rule stays off until someone turns it back on, and its count starts over.
 - A wakeup for your copy of a [shared agent](/agents-create#share-an-agent) waits while the agent isn't shared with you, and continues once it is shared again. Meanwhile, it is listed as waiting, with the reason. If the shared agent is archived, the wakeup turns off.
+- A wakeup you scheduled for the leader of the issue's squad starts no run if that agent is no longer shared and you have, or had, a copy of it. The timeline says why, once until the wakeup runs again or is changed. A one-time wakeup is then over; a repeating one stays on.
 - An issue can have at most 32 wakeups turned on, and a workspace at most 1,000.
 
 ## Wake the parent when sub-issues finish [#child-done]

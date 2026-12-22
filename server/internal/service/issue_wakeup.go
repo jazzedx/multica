@@ -1089,6 +1089,17 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 		return tx.Commit(ctx)
 	}
 	authErr := s.authorizeRun(ctx, q, issue, w.CreatedBy, agent)
+	// A leader that is no longer shared starts nothing either way; the ordinary
+	// flow below records why.
+	leaderUnshared := false
+	if !w.DisabledAt.Valid && active && errors.Is(authErr, ErrWakeupAgentNotInvocable) {
+		if leaderUnshared, err = s.unsharedLeaderMadePrivate(ctx, q, issue, w, agent); err != nil {
+			return err
+		}
+		if leaderUnshared {
+			authErr = nil
+		}
+	}
 	if !w.DisabledAt.Valid && active && errors.Is(authErr, errWakeupDefinitionUnavailable) {
 		activities, err := holdWakeup(ctx, q, w)
 		if err != nil {
@@ -1139,11 +1150,13 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 	// Timeline entries are written with the rule's changes and published only
 	// once they commit.
 	var activities []wakeupActivity
+	var withdrawn []db.AgentTaskQueue
 	commit := func() error {
 		if err := tx.Commit(ctx); err != nil {
 			return err
 		}
 		s.publishWakeupActivities(activities...)
+		s.publishWithdrawnRuns(ctx, withdrawn)
 		return nil
 	}
 	note := func(action string, details map[string]any) error {
@@ -1213,6 +1226,12 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 			_, err = tx.Exec(ctx, "DELETE FROM issue_wakeup_receipt WHERE wakeup_id=$1 AND event_type='time.due' AND processed_at IS NULL AND id<>$2", w.ID, latest.ID)
 		}
 		if err != nil {
+			return err
+		}
+	}
+	if leaderUnshared {
+		// The claim would refuse a run that still waits.
+		if withdrawn, err = q.CancelUnstartedWakeupTasks(ctx, util.UUIDToString(w.ID)); err != nil {
 			return err
 		}
 	}
@@ -1424,7 +1443,18 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 			// Only the issue's current, active squad leader gets leader authority.
 			// Other wakeup targets remain ordinary agent turns.
 			if squadErr == nil {
-				leaderSquadID, definitionID = wakeupLeaderRole(squad, agent)
+				leaderSquadID, definitionID, err = wakeupLeaderRole(ctx, q, squad, agent, w.CreatedBy)
+				if isExecutorRefusal(err) {
+					refused, err := refuseLeaderWakeup(ctx, q, w, wakeupRefusal{cause: err, receipts: receipts, enabled: enabled, next: next, timedOut: timedOut, manual: manual})
+					if err != nil {
+						return err
+					}
+					activities = append(activities, refused...)
+					return commit()
+				}
+				if err != nil {
+					return err
+				}
 			}
 		}
 		usageSquadID := leaderSquadID

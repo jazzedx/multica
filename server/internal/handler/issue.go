@@ -3248,6 +3248,9 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		agentUUID, ok = h.squadExecutorID(r, squad)
+		if !ok && h.refuseEndedLeader(w, r, squad) {
+			return
+		}
 		if !ok {
 			writeError(w, http.StatusForbidden, "you do not have permission to assign work to this squad")
 			return
@@ -4132,6 +4135,9 @@ func (h *Handler) createIssueRunOutcome(
 	probe := h.issueTriggerPreviewProbe(r, creatorType, creatorID, workspaceID, issue)
 	trigger, wouldRun := h.IssueService.WillEnqueueRun(r.Context(), service.IssueTriggerInput{Issue: issue, IsCreate: true}, probe)
 	if outcome := h.squadSetupLaterOutcome(r, issue, trigger, suppressRun); outcome != nil {
+		return outcome
+	}
+	if outcome := h.sharedLeaderRefusedOutcome(r, issue, trigger, suppressRun, creatorType, creatorID); outcome != nil {
 		return outcome
 	}
 	if suppressRun && wouldRun {
@@ -5115,6 +5121,9 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 		leader, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: wsUUID})
 		if err != nil || leader.ArchivedAt.Valid {
 			return http.StatusBadRequest, "squad leader is archived; cannot assign to this squad"
+		}
+		if h.leaderSharingEnded(r, squad) {
+			return 0, "" // the write stands, and its outcome says that nothing runs
 		}
 		actorType, actorID := h.resolveActor(r, requestUserID(r), workspaceID)
 		effectiveInvoker := h.invokeOriginatorFromRequest(r, actorType, actorID)

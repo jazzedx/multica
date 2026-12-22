@@ -6845,6 +6845,9 @@ func (s *TaskService) RerunIssue(ctx context.Context, issueID pgtype.UUID, sourc
 		// task still injects the squad briefing at claim time (see migration
 		// 127 / daemon claim handler).
 		squadID = sourceTask.SquadID
+		if err := s.checkNamedLeaderRerun(ctx, issue, sourceTask, resolveLeader); err != nil {
+			return nil, err
+		}
 		// Inherit trigger provenance so a per-row rerun of a comment- or
 		// mention-triggered task stays a comment-triggered task. Without
 		// this the daemon's buildCommentPrompt path is skipped (it keys on

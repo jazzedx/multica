@@ -1162,6 +1162,8 @@ func (s *IssueService) createdIssueLeader(ctx context.Context, issue db.Issue, s
 			return db.Agent{}, false
 		}
 		leader = executor.Agent
+	} else if own, ok := s.ordinaryCreatedLeader(ctx, issue, squad, leader); !ok {
+		return own, false
 	}
 	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), leader)
 	return leader, err == nil && (verdict.Ready() || copyWaitsForComputer(leader, verdict))

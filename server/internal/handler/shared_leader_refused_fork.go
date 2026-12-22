@@ -85,3 +85,24 @@ func (h *Handler) notifyLeaderSetup(r *http.Request, issue db.Issue, actorType, 
 	person := parseUUIDOrInvalid(h.invokeOriginatorFromRequest(r, actorType, actorID))
 	h.notifyDefinitionSetup(ctx, issue, definitionSetup{user: person, source: source})
 }
+
+// leaderSharingEnded reports whether the squad's leader is no longer shared and
+// the caller stands for a person who had a copy of it. Such a person may still
+// name the squad; the write then answers that nothing runs.
+func (h *Handler) leaderSharingEnded(r *http.Request, squad db.Squad) bool {
+	source, err := h.Queries.GetAgentInWorkspace(r.Context(), db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: squad.WorkspaceID})
+	if err != nil || source.ShareDefinition {
+		return false
+	}
+	_, err = h.directSquadLeader(r, source)
+	return errors.Is(err, agentinvoke.ErrDefinitionUnavailable)
+}
+
+// refuseEndedLeader answers a request that needs the leader to run now.
+func (h *Handler) refuseEndedLeader(w http.ResponseWriter, r *http.Request, squad db.Squad) bool {
+	if !h.leaderSharingEnded(r, squad) {
+		return false
+	}
+	h.writeDispatchBlocked(w, http.StatusForbidden, ReasonSharedAgentUnavailable)
+	return true
+}

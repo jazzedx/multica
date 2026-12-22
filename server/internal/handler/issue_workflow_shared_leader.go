@@ -101,12 +101,12 @@ func (h *Handler) squadExecutorID(r *http.Request, squad db.Squad) (pgtype.UUID,
 // Resolve a direct assignment from the authenticated actor. This must not
 // infer a user from an issue creator, the squad owner or the leader's owner.
 func (h *Handler) directSquadLeader(r *http.Request, source db.Agent) (db.Agent, error) {
-	if !source.ShareDefinition {
-		return source, nil
-	}
 	kind, actor := h.resolveActor(r, requestUserID(r), uuidToString(source.WorkspaceID))
 	user := h.invokeOriginatorFromRequest(r, kind, actor)
 	requester := parseUUIDOrInvalid(user)
+	if !source.ShareDefinition {
+		return h.ordinarySquadLeader(r.Context(), source, requester)
+	}
 	if kind == "member" && (isMachineCredentialActor(r) || !h.requestIsUser(r, requester)) {
 		return db.Agent{}, errWorkflowSquadAccess
 	}

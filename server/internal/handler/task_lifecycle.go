@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -262,7 +263,11 @@ func (h *Handler) rerunIssue(w http.ResponseWriter, r *http.Request, issue db.Is
 		return
 	}
 	if errors.Is(err, service.ErrRerunInvokeNotAllowed) {
-		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonInvocationNotAllowed)
+		h.writeDispatchBlocked(w, http.StatusForbidden, h.rerunRefusalReason(r.Context(), issue, sourceTaskID, originatorUserID))
+		return
+	}
+	if errors.Is(err, agentinvoke.ErrDefinitionUnavailable) {
+		h.writeDispatchBlocked(w, http.StatusForbidden, ReasonSharedAgentUnavailable)
 		return
 	}
 	if errors.Is(err, service.ErrIssueInTriage) {

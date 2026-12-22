@@ -11,6 +11,38 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const hasWakeupRefusalSinceRun = `-- name: HasWakeupRefusalSinceRun :one
+SELECT EXISTS (
+    SELECT 1 FROM activity_log a
+    WHERE a.issue_id = $1 AND a.action = 'wakeup_triggered'
+      AND a.details->'wakeup'->>'id' = $2::text
+      AND a.details->>'outcome' = 'none'
+      AND a.details->>'revision' = $3::bigint::text
+      AND a.created_at > COALESCE((SELECT t.created_at FROM agent_task_queue t WHERE t.id = $4), '-infinity'::timestamptz)
+)::boolean
+`
+
+type HasWakeupRefusalSinceRunParams struct {
+	IssueID    pgtype.UUID `json:"issue_id"`
+	WakeupID   string      `json:"wakeup_id"`
+	Revision   int64       `json:"revision"`
+	LastTaskID pgtype.UUID `json:"last_task_id"`
+}
+
+// Whether the timeline already says that this version of the wakeup started
+// nothing, with no run of it queued since.
+func (q *Queries) HasWakeupRefusalSinceRun(ctx context.Context, arg HasWakeupRefusalSinceRunParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasWakeupRefusalSinceRun,
+		arg.IssueID,
+		arg.WakeupID,
+		arg.Revision,
+		arg.LastTaskID,
+	)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const listAgentDirectUseShareBlockers = `-- name: ListAgentDirectUseShareBlockers :many
 SELECT 'quick_action'::text AS kind, qa.id, qa.name
 FROM quick_action qa

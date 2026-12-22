@@ -858,6 +858,9 @@ func (h *Handler) prepareAgentCommentSubIssue(w http.ResponseWriter, r *http.Req
 			return nil, sourceContextBadRequest("squad not found or archived")
 		}
 		executor, ok := h.squadExecutorID(r, squad)
+		if !ok && h.refuseEndedLeader(w, r, squad) {
+			return nil, errSourceContextResponseWritten
+		}
 		if !ok {
 			return nil, sourceContextBadRequest("squad leader unavailable")
 		}

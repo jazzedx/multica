@@ -4,6 +4,8 @@
   "setup": "This runs a shared agent, and you don't have one usable personal copy yet. Open the shared agent, choose your computer, and keep only one copy.",
   "setup_short": "Choose your computer first",
   "posted_not_started": "Comment posted, but no agent started. {{reason}}",
+  "autopilot_unavailable": "Not triggered: the agent that leads this autopilot's squad is no longer shared with you",
+  "wake_due": "A wakeup fired",
   "wake_stuck": "A sub-issue got stuck or was reopened",
   "wake_refused": "{{what}} · {{name}} not woken: {{reason}}",
   "wake_reason_setup": "the member has no single usable personal copy",

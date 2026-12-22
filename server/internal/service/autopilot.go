@@ -225,8 +225,9 @@ func (s *AutopilotService) AdmitAutopilotWebhookDelivery(
 
 	// Webhook admission has no member actor → the automation principal is this
 	// trigger's created_by (MUL-6951; see ResolveAutopilotTriggerPrincipal); the
-	// per-run reason code is not surfaced to a human here, so it is dropped.
-	if reason, _, skip := s.shouldSkipDispatch(ctx, autopilot, pgtype.UUID{}, triggerID); skip {
+	// per-run reason code is not surfaced to a human here, so only a shared
+	// agent's is stored with the run.
+	if reason, code, skip := s.shouldSkipDispatch(ctx, autopilot, pgtype.UUID{}, triggerID); skip {
 		run, err := s.recordSkippedRun(
 			ctx,
 			autopilot,
@@ -236,6 +237,7 @@ func (s *AutopilotService) AdmitAutopilotWebhookDelivery(
 			pgtype.Timestamptz{},
 			deliveryID,
 			reason,
+			sharedSkipCode(code)...,
 		)
 		if err != nil {
 			return s.recoverConcurrentWebhookAdmission(
@@ -330,7 +332,7 @@ func (s *AutopilotService) DispatchAutopilotForWebhookDelivery(
 	}
 	if isAutopilotRunComplete(*run) {
 		if autopilot.ExecutionMode == "create_issue" {
-			return run, s.ensureWebhookCreateIssueTask(ctx, autopilot, *run)
+			return s.repairWebhookIssueRun(ctx, autopilot, run)
 		}
 		return run, nil
 	}
@@ -411,6 +413,9 @@ func (s *AutopilotService) ensureWebhookCreateIssueTask(ctx context.Context, aut
 		leader, _, resolveErr := s.resolveAutopilotLeader(ctx, autopilot)
 		if resolveErr != nil {
 			return fmt.Errorf("dispatch for webhook delivery: resolve squad leader: %w", resolveErr)
+		}
+		if err := s.guardSquadLeaderSharing(ctx, autopilot, leader, pgtype.UUID{}, run.TriggerID); err != nil {
+			return err
 		}
 		if !s.autopilotAdmitInvoke(ctx, autopilot, leader, pgtype.UUID{}, run.TriggerID) {
 			return fmt.Errorf("not allowed to invoke private squad leader")
@@ -616,7 +621,7 @@ func (s *AutopilotService) dispatchAutopilot(
 	metering autopilotRunMetering,
 ) (*db.AutopilotRun, dispatch.ReasonCode, error) {
 	if reason, code, skip := s.shouldSkipDispatch(ctx, autopilot, actorUserID, triggerID); skip {
-		run, err := s.recordSkippedRun(ctx, autopilot, triggerID, source, payload, plannedAt, webhookDeliveryID, reason)
+		run, err := s.recordSkippedRun(ctx, autopilot, triggerID, source, payload, plannedAt, webhookDeliveryID, reason, sharedSkipCode(code)...)
 		return run, code, err
 	}
 
@@ -668,13 +673,17 @@ func (s *AutopilotService) dispatchAutopilotRun(
 	run *db.AutopilotRun,
 	actorUserID pgtype.UUID,
 ) (*db.AutopilotRun, dispatch.ReasonCode, error) {
-	if err := s.guardAutopilotProjectAccess(ctx, autopilot, run, actorUserID); err != nil {
+	err := s.guardAutopilotProjectAccess(ctx, autopilot, run, actorUserID)
+	if err == nil {
+		err = s.guardRunLeaderSharing(ctx, autopilot, run, actorUserID)
+	}
+	if err != nil {
 		if skipped, code := s.handleDispatchSkip(ctx, autopilot, run, err); skipped != nil {
 			return skipped, code, nil
 		}
 		s.failRun(ctx, run.ID, err.Error())
 		s.captureAutopilotRunFailed(autopilot, *run, source, err.Error())
-		return run, dispatch.ReasonInternalError, fmt.Errorf("check project access: %w", err)
+		return run, dispatch.ReasonInternalError, fmt.Errorf("check run access: %w", err)
 	}
 	switch autopilot.ExecutionMode {
 	case "create_issue":
@@ -689,7 +698,8 @@ func (s *AutopilotService) dispatchAutopilotRun(
 			err = s.dispatchCreateIssue(ctx, autopilot, run, triggerTimezone, actorUserID)
 		}
 		if errors.Is(err, errWebhookRunAlreadyDispatched) {
-			return run, "", s.ensureWebhookCreateIssueTask(ctx, autopilot, *run)
+			run, err := s.repairWebhookIssueRun(ctx, autopilot, run)
+			return run, "", err
 		}
 		if run.WebhookDeliveryID.Valid && errors.Is(err, ErrDuplicatePendingTask) {
 			err = nil // The recovery worker already enqueued this issue's task.
@@ -1680,6 +1690,9 @@ func (s *AutopilotService) shouldSkipDispatch(ctx context.Context, ap db.Autopil
 		// Transient DB error — fail-open so the next scheduler tick gets a
 		// chance to succeed.
 		return "", "", false
+	}
+	if reason, code, skip := s.leaderSharingSkip(ctx, ap, agent, actorUserID, triggerID); skip {
+		return reason, code, true
 	}
 	verdict, err := AgentReadiness(ctx, s.runtimeLookup(), agent)
 	if err != nil {

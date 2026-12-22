@@ -30,6 +30,8 @@ An autopilot is enabled by default after saving. **Run now** executes the full f
 
 A [shared agent](/agents-create#share-an-agent) can't be the assignee, and neither can a squad it leads; the picker lists them as unavailable with the reason. To automate work with someone else's shared agent, choose your personal copy.
 
+If a squad's leader used to be shared, the squad can be the assignee again. A run is skipped, with the reason in Run history, when the person it is for has, or had, a copy of that leader: whoever clicked **Run now**, or for a schedule or webhook, the member who created the trigger.
+
 The clip below opens a Create-issue autopilot (**Weekly dead-code audit**), triggers **Run now**, and follows the created run and linked issue in Run history.
 
 <AutopilotDemo />

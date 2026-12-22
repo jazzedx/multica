@@ -9,6 +9,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/dispatch"
+	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/dbid"
@@ -192,16 +193,109 @@ func stampSquadDefinition(values map[string]any, definitionID pgtype.UUID) map[s
 
 // wakeupLeaderRole returns the squad a member's own rule wakes its agent as the
 // leader of, and the definition to stamp when that agent is a personal copy.
-// Both are invalid for an ordinary turn. It only names the role: the claim
-// rechecks the grant and that the copy is the one the squad would start.
-func wakeupLeaderRole(squad db.Squad, agent db.Agent) (squadID, definitionID pgtype.UUID) {
+// Both are invalid for an ordinary turn. The person is the rule's creator, whom
+// its runs are for: a leader that is no longer shared is refused to them with
+// ErrDefinitionUnavailable when they hold a copy of it. For every other agent
+// this only names the role: the claim rechecks the grant and that the copy is
+// the one the squad would start.
+func wakeupLeaderRole(ctx context.Context, q *db.Queries, squad db.Squad, agent db.Agent, person pgtype.UUID) (squadID, definitionID pgtype.UUID, err error) {
 	if squad.ArchivedAt.Valid || !agentinvoke.IsLeaderOrCopy(squad, agent) {
-		return pgtype.UUID{}, pgtype.UUID{}
+		return pgtype.UUID{}, pgtype.UUID{}, nil
 	}
 	if agent.ID != squad.LeaderID {
-		definitionID = squad.LeaderID
+		return squad.ID, squad.LeaderID, nil
 	}
-	return squad.ID, definitionID
+	if !agent.ShareDefinition && !agent.DefinitionSourceID.Valid {
+		if _, err := agentinvoke.ResolveExecutor(ctx, q, agentinvoke.ExecutorRequest{WorkspaceID: squad.WorkspaceID, Target: agent, Squad: &squad, Person: person}); err != nil {
+			return pgtype.UUID{}, pgtype.UUID{}, err
+		}
+	}
+	return squad.ID, pgtype.UUID{}, nil
+}
+
+// unsharedLeaderMadePrivate reports whether the one reason the rule's creator
+// may not run the agent is that its owner stopped sharing it and made it
+// private, while it leads the squad that holds the issue and the creator has a
+// copy of it. The firing is then refused by wakeupLeaderRole, as for a leader
+// that kept its open access. The caller has established that authorizeRun
+// refused the agent.
+func (s *IssueWakeupService) unsharedLeaderMadePrivate(ctx context.Context, q *db.Queries, issue db.Issue, w db.IssueWakeup, agent db.Agent) (bool, error) {
+	if agent.ArchivedAt.Valid || !agent.RuntimeID.Valid || issue.AssigneeType.String != "squad" || !issue.AssigneeID.Valid ||
+		(w.Mode == "once" && w.LastTaskID.Valid) { // it has already fired
+		return false, nil
+	}
+	squad, err := q.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
+	if err != nil {
+		return false, ignoreNoRows(err)
+	}
+	if _, _, err = wakeupLeaderRole(ctx, q, squad, agent, w.CreatedBy); !errors.Is(err, agentinvoke.ErrDefinitionUnavailable) {
+		if isExecutorRefusal(err) {
+			err = nil
+		}
+		return false, err
+	}
+	member, err := q.GetMemberByUserAndWorkspace(ctx, db.GetMemberByUserAndWorkspaceParams{UserID: w.CreatedBy, WorkspaceID: issue.WorkspaceID})
+	if err != nil || projectaccess.IsGuestRole(member.Role) {
+		return false, ignoreNoRows(err)
+	}
+	err = s.Tasks.guardRunProjectAccess(ctx, issue, agent, w.CreatedBy, w.CreatedBy)
+	if errors.Is(err, ErrProjectAccessDenied) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// wakeupRefusal is a firing of a member's rule whose agent was refused.
+type wakeupRefusal struct {
+	cause    error // the agentinvoke error
+	receipts []db.IssueWakeupReceipt
+	enabled  bool // the rule after this firing
+	next     pgtype.Timestamptz
+	timedOut bool
+	manual   bool // somebody pressed "wake now"
+}
+
+// refuseLeaderWakeup uses up the firing without a run and says why in the
+// timeline, like a platform rule that woke nobody. A rule that keeps firing says
+// it once until it runs again or is changed; "wake now" is always answered. The
+// caller holds the rule's row lock, commits, and publishes the entries.
+func refuseLeaderWakeup(ctx context.Context, q *db.Queries, w db.IssueWakeup, r wakeupRefusal) ([]wakeupActivity, error) {
+	if err := q.ConsumeWakeupReceipts(ctx, db.ConsumeWakeupReceiptsParams{Ids: receiptIDs(r.receipts)}); err != nil {
+		return nil, err
+	}
+	if err := q.AdvanceIssueWakeup(ctx, db.AdvanceIssueWakeupParams{ID: w.ID, Enabled: r.enabled, NextFireAt: r.next}); err != nil {
+		return nil, err
+	}
+	var out []wakeupActivity
+	note := func(action string, details map[string]any) error {
+		a, err := recordWakeupActivity(ctx, q, w, action, "system", pgtype.UUID{}, details)
+		if err == nil {
+			out = append(out, a)
+		}
+		return err
+	}
+	if r.timedOut {
+		if err := q.MarkWakeupTimedOut(ctx, w.ID); err != nil {
+			return nil, err
+		}
+		if err := note(wakeupActivityTimedOut, map[string]any{"woke": false}); err != nil {
+			return nil, err
+		}
+	}
+	if !r.manual {
+		said, err := q.HasWakeupRefusalSinceRun(ctx, db.HasWakeupRefusalSinceRunParams{
+			IssueID: w.IssueID, WakeupID: util.UUIDToString(w.ID), Revision: w.Revision, LastTaskID: w.LastTaskID,
+		})
+		if err != nil || said {
+			return out, err
+		}
+	}
+	details := wakeupTriggerDetails(db.AgentTaskQueue{}, r.receipts)
+	delete(details, "task_id")
+	details["outcome"], details["reason"] = "none", string(sharedWake{Refusal: r.cause}.refusalReason())
+	details["target_type"], details["target_id"] = "agent", util.UUIDToString(w.AgentID)
+	details["revision"] = w.Revision
+	return out, note(wakeupActivityTriggered, details)
 }
 
 // SystemEventRun is how a system event outside the wakeup rules asks
@@ -253,7 +347,10 @@ func (s *IssueService) ResolveSystemEvent(ctx context.Context, issue db.Issue) (
 		Person: target.Person, Refusal: target.Refusal, Reason: target.refusalReason(),
 		Probe: IssueTriggerProbe{
 			// The caller reads the precise reason from Reason.
-			ResolveSharedLeader: func(db.Agent) (db.Agent, dispatch.ReasonCode) {
+			ResolveSharedLeader: func(leader db.Agent) (db.Agent, dispatch.ReasonCode) {
+				if target.Refusal == nil && !target.Person.Valid {
+					return leader, "" // an ordinary leader, judged by its readiness
+				}
 				if !target.Agent.ID.Valid {
 					return db.Agent{}, dispatch.ReasonInvocationNotAllowed
 				}

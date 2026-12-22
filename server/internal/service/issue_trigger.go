@@ -43,8 +43,10 @@ const (
 // only the duplicate enqueue is suppressed. Cross-issue handoffs to a fresh
 // target remain runnable. A nil func means "do not suppress".
 //
-// ResolveSharedLeader turns a shared squad leader into the copy that runs for
-// the caller, or says why there is none. An empty reason means it did.
+// ResolveSharedLeader turns a squad leader into the agent that runs for the
+// caller, or says why there is none. An empty reason means it did. It is also
+// asked about a leader that is not shared: a person whose copy of it stopped
+// working gets no run. A leader that is itself a personal copy is left alone.
 type IssueTriggerProbe struct {
 	ResolveSharedLeader          func(source db.Agent) (db.Agent, dispatch.ReasonCode)
 	CanAccessAgent               func(agent db.Agent) bool
@@ -246,7 +248,7 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 			if err != nil || leader.DefinitionSourceID != squad.LeaderID {
 				return declineRun(dispatch.ReasonTargetUnavailable)
 			}
-		} else if leader.ShareDefinition && !in.EnteredHandoffStep && probe.ResolveSharedLeader != nil {
+		} else if probe.ResolveSharedLeader != nil && leaderNeedsPerson(leader, in.EnteredHandoffStep) {
 			executor, refusal := probe.ResolveSharedLeader(leader)
 			if refusal != "" {
 				return declineRun(refusal)

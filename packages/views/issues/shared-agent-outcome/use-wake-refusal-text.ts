@@ -20,9 +20,10 @@ const REASONS: Record<string, (t: OutcomeT) => string> = {
 const str = (value: unknown) => (typeof value === "string" ? value : "");
 
 /**
- * Says in the timeline why a platform wakeup reached no shared agent. `plain`
- * is the common sentence for the entry; it is returned for every entry that
- * needs no explanation.
+ * Says in the timeline why a wakeup reached no shared agent. `plain` is the
+ * common sentence for the entry; it is returned for every entry that needs no
+ * explanation. For a wakeup somebody scheduled it claims that the agent woke, so
+ * a refused one is worded here from the start.
  */
 export function useWakeRefusalText() {
   const { t } = useSharedAgentOutcomeT();
@@ -34,8 +35,8 @@ export function useWakeRefusalText() {
       const reason = REASONS[str(details.reason)];
       const type = str(details.target_type);
       const id = str(details.target_id);
-      if (!stuck && (!reason || !details.rule || !type || !id)) return plain;
-      const what = stuck ? t(($) => $.wake_stuck) : plain;
+      if (!stuck && (!reason || !type || !id)) return plain;
+      const what = stuck ? t(($) => $.wake_stuck) : details.rule ? plain : t(($) => $.wake_due);
       if (!type || !id) return what;
       return t(($) => $.wake_refused, {
         what,
