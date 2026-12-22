@@ -1,6 +1,9 @@
 package service
 
 import (
+	"errors"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 )
@@ -18,5 +21,33 @@ func TestBlockedIssueNotice(t *testing.T) {
 	}
 	if err := svc.SendBlockedIssueNotice(t.Context(), "a@example.test", msg); err == nil {
 		t.Fatal("unconfigured email transport accepted message")
+	}
+}
+
+func TestEmailNeverConnected(t *testing.T) {
+	msg := BlockedIssueNotice{Identifier: "QA-5", Title: "demo"}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	svc := &EmailService{smtpHost: "127.0.0.1", smtpPort: port, fromEmail: "noreply@example.test"}
+	go func() {
+		// Accept, then hang up: the connection existed, so nothing is certain.
+		if conn, err := listener.Accept(); err == nil {
+			conn.Close()
+		}
+	}()
+	if err := svc.SendBlockedIssueNotice(t.Context(), "a@example.test", msg); err == nil || EmailNeverConnected(err) {
+		t.Fatalf("dropped connection: %v", err)
+	}
+	listener.Close()
+	if err := svc.SendBlockedIssueNotice(t.Context(), "a@example.test", msg); !EmailNeverConnected(err) {
+		t.Fatalf("refused connection: %v", err)
+	}
+	for _, err := range []error{nil, errors.New("rejected"), fmt.Errorf("smtp end data: %w", &net.OpError{Op: "read", Err: errors.New("timeout")})} {
+		if EmailNeverConnected(err) {
+			t.Errorf("%v counted as never connected", err)
+		}
 	}
 }

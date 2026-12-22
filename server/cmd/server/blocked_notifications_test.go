@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,11 +79,12 @@ func TestBlockedNoticeUsesSubscriptionAndCurrentAccess(t *testing.T) {
 			return dmFailure
 		},
 	}
+	// The DM always fails here, so an allowed one is tried twice.
 	check := func(wantEmails, wantDMs int) {
 		t.Helper()
 		emails, dms = 0, 0
 		err := n.deliver(t.Context(), job)
-		if emails != wantEmails || dms != wantDMs || (wantDMs > 0 && !errors.Is(err, dmFailure)) {
+		if emails != wantEmails || dms != wantDMs*noticeAttempts || (wantDMs > 0 && !errors.Is(err, dmFailure)) {
 			t.Fatalf("got %d emails, %d DMs, err=%v, want %d emails, %d DMs", emails, dms, err, wantEmails, wantDMs)
 		}
 	}
@@ -246,4 +248,57 @@ func TestRepositoryNoticeRechecksPreferencesAndProject(t *testing.T) {
 	setNotificationPref(t, uid, inbox.GroupAgentActivity, "all")
 	fx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", project)
 	check(0, 0)
+}
+
+func TestRepositoryNoticeRetriesOnlyTheFailedChannel(t *testing.T) {
+	fx := workspaceFixture(t)
+	uid := fx.User(t, "Retry subscriber", "retry-subscriber@example.test")
+	mid := fx.Member(t, testWorkspaceID, uid, "member")
+	issue := fx.Issue(t, "Retry", nil)
+	fx.Cleanup(t, "DELETE FROM inbox_item WHERE issue_id=$1", issue)
+	fx.Cleanup(t, "DELETE FROM repository_watch WHERE member_id=$1", mid)
+	fx.Exec(t, `INSERT INTO repository_watch(workspace_id,repository_id,member_id,preference,email,lark) VALUES($1,'retry',$2,'on',true,true)`, testWorkspaceID, mid)
+	item := fx.Insert(t, "inbox_item", testutil.Cols{"workspace_id": testWorkspaceID, "recipient_type": "member", "recipient_id": uid, "issue_id": issue,
+		"type": "repository_changed", "severity": "info", "title": "Retry", "body": "demo · main", "details": `{"repository_id":"retry","branch":"main"}`})
+	job := db.GetInboxItemInWorkspaceParams{ID: util.MustParseUUID(item), WorkspaceID: util.MustParseUUID(testWorkspaceID)}
+	refused := &net.OpError{Op: "dial", Err: errors.New("connection refused")}
+	rejected := errors.New("rejected")
+	for _, tc := range []struct {
+		name             string
+		email, lark      []error // one entry per expected send
+		muteAfterAttempt bool
+		want             error
+	}{
+		{name: "both succeed", email: []error{nil}, lark: []error{nil}},
+		{name: "Feishu fails once", email: []error{nil}, lark: []error{rejected, nil}},
+		{name: "Feishu keeps failing", email: []error{nil}, lark: []error{rejected, rejected}, want: rejected},
+		{name: "email never connected", email: []error{refused, nil}, lark: []error{nil}},
+		{name: "email may have been accepted", email: []error{rejected}, lark: []error{nil}, want: rejected},
+		{name: "Feishu recovers, email stays failed", email: []error{rejected}, lark: []error{errors.New("busy"), nil}, want: rejected},
+		{name: "muted between attempts", email: []error{nil}, lark: []error{rejected}, muteAfterAttempt: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setNotificationPref(t, uid, inbox.GroupAgentActivity, "all")
+			var emails, dms int
+			next := func(results []error, calls *int) error {
+				*calls++
+				if *calls > len(results) {
+					t.Fatalf("unexpected send %d", *calls)
+				}
+				return results[*calls-1]
+			}
+			n := blockedNotifier{q: db.New(testPool),
+				lark: func(context.Context, pgtype.UUID, pgtype.UUID, string, string) error { return next(tc.lark, &dms) },
+				email: func(context.Context, string, service.BlockedIssueNotice) error {
+					if tc.muteAfterAttempt {
+						setNotificationPref(t, uid, inbox.GroupAgentActivity, "muted")
+					}
+					return next(tc.email, &emails)
+				}}
+			err := n.deliver(t.Context(), job)
+			if !errors.Is(err, tc.want) || tc.want == nil && err != nil || emails != len(tc.email) || dms != len(tc.lark) {
+				t.Fatalf("%d emails, %d messages, err=%v", emails, dms, err)
+			}
+		})
+	}
 }

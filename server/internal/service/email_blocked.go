@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"html"
+	"net"
 	"net/mail"
 	"strings"
 
@@ -78,4 +79,11 @@ func (s *EmailService) SendBlockedIssueNotice(ctx context.Context, to string, n 
 		From: s.fromEmail, To: []string{to}, Subject: n.heading(), Html: n.emailHTML(),
 	})
 	return err
+}
+
+// EmailNeverConnected reports a send that failed before any connection was
+// open. Only then is a second send certain not to deliver a duplicate.
+func EmailNeverConnected(err error) bool {
+	var op *net.OpError
+	return errors.As(err, &op) && op.Op == "dial"
 }
