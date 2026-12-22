@@ -25,6 +25,7 @@ func newFeedbackListTestCmd() *cobra.Command {
 	cmd.Flags().StringSlice("status", nil, "")
 	cmd.Flags().String("reporter", "", "")
 	cmd.Flags().String("handler", "", "")
+	addFeedbackRangeFlags(cmd)
 	cmd.Flags().Int("page", 1, "")
 	cmd.Flags().Int("page-size", 20, "")
 	cmd.Flags().Bool("all", false, "")
@@ -39,6 +40,7 @@ func newFeedbackSearchTestCmd() *cobra.Command {
 	cmd.Flags().StringSlice("status", nil, "")
 	cmd.Flags().String("reporter", "", "")
 	cmd.Flags().String("handler", "", "")
+	addFeedbackRangeFlags(cmd)
 	cmd.Flags().String("output", "table", "")
 	return cmd
 }

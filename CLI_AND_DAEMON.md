@@ -1558,6 +1558,7 @@ Read and act on experience feedback items (problems, optimizations, requirements
 # Read
 multica feedback list [--q <kw>] [--search-in title|body|all] [--type <type_key>] [--scene <scene_key>] \
   [--status <status>[,<status>...]] [--reporter <user-id>] [--handler <user-id>] \
+  [--created-from <YYYY-MM-DD>] [--created-to <YYYY-MM-DD>] [--source <workspace-id>] \
   [--page 1] [--page-size 20] [--all] [--output table|json]
 multica feedback search "<query>" [same filters] [--output table|json]   # always search_in=all, walks every page
 multica feedback get <ref>                                               # VERT-FEAT-12 or uuid
@@ -1578,6 +1579,8 @@ multica feedback transition <ref> --action link_issue --issue ""  # unlink
 multica feedback transition <ref> --action add_issue --issue ABC-124     # additional linked issue
 multica feedback transition <ref> --action remove_issue --issue ABC-124
 ```
+
+`--created-from` and `--created-to` name whole days in the time zone of the machine running the CLI, both included; the table prints its dates in the same zone. `--source` keeps feedback submitted from one workspace (its id is `source_workspace.id` in the JSON output). The server ignores `--source` for viewers without access to the feedback hub, so they get the unfiltered list.
 
 A feedback is always handled by a person: `--handler-type` accepts only `member`, and `agent` is refused before any request is sent.
 

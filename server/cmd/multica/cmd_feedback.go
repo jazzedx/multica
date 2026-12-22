@@ -53,13 +53,18 @@ var feedbackListCmd = &cobra.Command{
 	Short: "List experience feedback items",
 	Long: "List experience feedback items in the workspace, one page at a time.\n\n" +
 		"Filters: --q (keyword), --search-in title|body|all, --type, --scene, --status (repeatable or comma-separated), " +
-		"--reporter <user-id>, --handler <user-id>. Use --all to walk every page.\n\n" +
+		"--reporter <user-id>, --handler <user-id>, --created-from and --created-to <YYYY-MM-DD> (whole days in this " +
+		"machine's time zone, both included), --source <workspace-id> (the submitting workspace; the server ignores it for " +
+		"viewers without feedback hub access and returns the unfiltered list). Use --all to walk every page.\n\n" +
 		"Table columns: DISPLAY_ID, TYPE, STATUS, STATUS SINCE, TITLE, SCENE, CREATED, LINK. STATUS SINCE is the day the item " +
 		"entered its current status (status_changed_at in JSON); it is empty when the server does not know. --output json returns the raw page: " +
 		`{"items":[...],"total":N,"page":P,"page_size":S}.` + "\n\n" +
 		"To check whether something already exists before creating it, prefer `multica feedback search <query> --output json`.",
 	Example: `  # Pending and accepted requirements
   $ multica feedback list --type requirement --status pending,accepted --page-size 50
+
+  # Everything submitted in one week, as JSON
+  $ multica feedback list --created-from 2026-12-14 --created-to 2026-12-20 --all --output json
 
   # Every page, as JSON
   $ multica feedback list --all --output json`,
@@ -73,6 +78,7 @@ var feedbackSearchCmd = &cobra.Command{
 		"Always sends search_in=all and walks pages until every matching item has been fetched. If any page " +
 		"request fails the command fails with a non-zero exit code — the result is INCOMPLETE, never treat it as " +
 		"\"no match\".\n\n" +
+		"Takes the filters of `multica feedback list` except --q and --search-in. --source is ignored for viewers without feedback hub access.\n\n" +
 		"--output json prints " + `{"query":...,"total":N,"complete":true,"items":[...]}` + ". An empty result exits 0.\n\n" +
 		"Dedupe-then-create flow: run this first; only when it succeeds, prints complete:true, and items is empty, " +
 		"call `multica feedback create ... --idempotency-key <K> --output json`. If the create fails with a network " +
@@ -257,6 +263,7 @@ func init() {
 		cmd.Flags().StringSlice("status", nil, "Filter by status; repeat the flag or pass a comma-separated list")
 		cmd.Flags().String("reporter", "", "Filter by reporter user id")
 		cmd.Flags().String("handler", "", "Filter by handler user id")
+		addFeedbackRangeFlags(cmd)
 	}
 	feedbackCreateCmd.Flags().StringArray("attach", nil, "Local file to attach (repeatable); each is uploaded first and sent in attachment_ids")
 }
@@ -472,8 +479,8 @@ func feedbackNestedName(m map[string]any, key string) string {
 	return strVal(sub, "name")
 }
 
-// feedbackFilterParams adds the shared list/search filters to params.
-func feedbackAddFilterParams(cmd *cobra.Command, params url.Values) {
+// feedbackAddFilterParams adds the shared list/search filters to params.
+func feedbackAddFilterParams(cmd *cobra.Command, params url.Values) error {
 	if v, _ := cmd.Flags().GetString("q"); v != "" {
 		params.Set("q", v)
 	}
@@ -502,13 +509,7 @@ func feedbackAddFilterParams(cmd *cobra.Command, params url.Values) {
 	if v, _ := cmd.Flags().GetString("handler"); v != "" {
 		params.Set("handler_id", v)
 	}
-}
-
-func feedbackShortDate(v string) string {
-	if len(v) >= 10 {
-		return v[:10]
-	}
-	return v
+	return feedbackAddRangeParams(cmd, params, time.Local)
 }
 
 func feedbackItemRow(item map[string]any) []string {
@@ -563,7 +564,9 @@ func runFeedbackList(cmd *cobra.Command, _ []string) error {
 	defer cancel()
 
 	params := url.Values{}
-	feedbackAddFilterParams(cmd, params)
+	if err := feedbackAddFilterParams(cmd, params); err != nil {
+		return err
+	}
 	searchIn, _ := cmd.Flags().GetString("search-in")
 	if searchIn == "" {
 		searchIn = "all"
@@ -635,7 +638,9 @@ func runFeedbackSearch(cmd *cobra.Command, args []string) error {
 	defer cancel()
 
 	params := url.Values{}
-	feedbackAddFilterParams(cmd, params)
+	if err := feedbackAddFilterParams(cmd, params); err != nil {
+		return err
+	}
 	params.Set("q", query)
 	params.Set("search_in", "all")
 
