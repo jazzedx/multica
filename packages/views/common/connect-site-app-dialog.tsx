@@ -29,9 +29,9 @@ const CLASSES: readonly AppActionClass[] = ["read", "write", "send", "delete", "
 
 /**
  * Connect dialog for the native site apps (VTX-282): Ones, Confluence and
- * SonarQube. Signs in with the member's domain account, lets the server create
- * the service tokens, and optionally forwards requests through a workspace
- * relay station.
+ * SonarQube, plus Nexus (VTX-295). Signs in with the member's domain account,
+ * lets the server create the service tokens, and optionally forwards requests
+ * through a workspace relay station.
  */
 export function ConnectSiteAppDialog({
   open,

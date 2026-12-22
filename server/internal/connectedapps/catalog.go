@@ -62,6 +62,7 @@ var curatedApps = []CuratedApp{
 	{Slug: "sonarqube", Name: "SonarQube", Scope: ScopePersonal},
 	{Slug: "devops", Name: "DevOps", Scope: ScopePersonal},
 	{Slug: "rbt", Name: "RBT", Scope: ScopePersonal},
+	{Slug: "nexus", Name: "Nexus", Scope: ScopePersonal},
 	{Slug: "linear", Name: "Linear"},
 	{Slug: "dingtalk", Name: "DingTalk", Scope: ScopePersonal},
 	{Slug: "asana", Name: "Asana"},

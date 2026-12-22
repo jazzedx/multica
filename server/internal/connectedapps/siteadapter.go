@@ -16,8 +16,8 @@ import (
 
 // Local adapter runner: when a site app connection is not bound to a relay
 // station, the server runs the same embedded adapter bundle the station uses.
-// Direct mode needs python3 on PATH; the built-in ONES, ones-wiki, Confluence
-// and SonarQube tools only use the standard library.
+// Direct mode needs python3 on PATH; the built-in ONES, ones-wiki, Confluence,
+// SonarQube and Nexus tools only use the standard library.
 
 var (
 	siteBundleOnce sync.Once

@@ -11,7 +11,7 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
   const { t } = useT("settings");
   const isLarkCLI = slug?.trim().toLowerCase() === "feishu";
   const isDingTalk = slug?.trim().toLowerCase() === "dingtalk";
-  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt"].includes(slug?.trim().toLowerCase() ?? "");
+  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug?.trim().toLowerCase() ?? "");
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">

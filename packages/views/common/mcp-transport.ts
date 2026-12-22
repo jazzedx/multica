@@ -7,6 +7,7 @@ export const adapterLabels: Record<RelayAdapter, string> = {
   sonarqube: "SonarQube",
   devops: "DevOps",
   rbt: "RBT",
+  nexus: "Nexus",
 };
 
 /** User-facing protocol names shared by every MCP inventory and editor. */

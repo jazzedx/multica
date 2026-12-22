@@ -177,7 +177,7 @@ describe("McpTab", () => {
     await user.type(screen.getByRole("textbox", { name: "Server name" }), "docs");
     await user.click(screen.getByRole("button", { name: "Installed adapter" }));
     const select = screen.getByRole("combobox", { name: "Installed adapter" });
-    expect(Array.from((select as HTMLSelectElement).options, (o) => o.text)).toEqual(["ONES", "ONES Wiki", "Confluence", "SonarQube"]);
+    expect(Array.from((select as HTMLSelectElement).options, (o) => o.text)).toEqual(["ONES", "ONES Wiki", "Confluence", "SonarQube", "DevOps", "RBT", "Nexus"]);
     await user.selectOptions(select, "confluence");
     await user.click(screen.getByRole("button", { name: "Add" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Choose an online relay");

@@ -352,7 +352,7 @@ func relayMCPRequest(config json.RawMessage, id string, personal bool) (relay.Re
 	switch mcpTransportOf(config) {
 	case "relay-adapter":
 		switch entry.Adapter {
-		case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt":
+		case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt", "nexus":
 		default:
 			return request, invalid
 		}

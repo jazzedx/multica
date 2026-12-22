@@ -26,21 +26,24 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Native site apps (VTX-282): Ones, Confluence and SonarQube.
+// Native site apps (VTX-282): Ones, Confluence and SonarQube; VTX-295 adds
+// Nexus, the internal dependency repository bridged through the relay station.
 //
 // A member connects one of these apps with the site address and their own
 // domain account. The server signs in through the same built-in relay adapters
-// the MCP integration uses (ones, ones-wiki, confluence, sonarqube), creates
-// the service tokens those adapters issue and stores them sealed. Every tool
-// call then runs through the adapter bundle — on the workspace relay station
-// when the connection is bound to one, otherwise locally. Ones merges the
-// official ONES MCP and the ones-mcp-plus wiki toolset into a single app.
+// the MCP integration uses (ones, ones-wiki, confluence, sonarqube, nexus),
+// creates the service tokens those adapters issue and stores them sealed.
+// Every tool call then runs through the adapter bundle — on the workspace
+// relay station when the connection is bound to one, otherwise locally. Ones
+// merges the official ONES MCP and the ones-mcp-plus wiki toolset into a
+// single app.
 const (
 	SiteAppOnes       = "ones"
 	SiteAppConfluence = "confluence"
 	SiteAppSonarQube  = "sonarqube"
 	SiteAppDevOps     = "devops"
 	SiteAppRBT        = "rbt"
+	SiteAppNexus      = "nexus"
 
 	// siteProvisionTool is the synthetic adapter tool that signs in and creates
 	// the service tokens for a site app. An older adapter bundle answers
@@ -77,6 +80,7 @@ var siteApps = []siteAppSpec{
 	{Slug: SiteAppSonarQube, Name: "SonarQube", Category: "developer_tools", Host: "sonar.poissonsoft.com", Adapters: []string{"sonarqube"}},
 	{Slug: SiteAppDevOps, Name: "DevOps", Category: "developer_tools", Host: "devops.poissonsoft.com", Adapters: []string{"devops"}},
 	{Slug: SiteAppRBT, Name: "RBT", Category: "developer_tools", Host: "rb.poissonsoft.com", Adapters: []string{"rbt"}},
+	{Slug: SiteAppNexus, Name: "Nexus", Category: "developer_tools", Host: "nexus.poissonsoft.com", Adapters: []string{"nexus"}},
 }
 
 func siteAppBySlug(slug string) (siteAppSpec, bool) {
@@ -502,7 +506,7 @@ func (s *Service) dispatchSiteRelay(ctx context.Context, conn siteAppConnection,
 // built-in adapters: a registered station runs them unless explicitly opted out.
 func siteAdapterAllowed(relayID, adapter string) bool {
 	id, err := uuid.Parse(relayID)
-	if err != nil || !slices.Contains([]string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"}, adapter) {
+	if err != nil || !slices.Contains([]string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt", "nexus"}, adapter) {
 		return false
 	}
 	var bindings map[string][]string

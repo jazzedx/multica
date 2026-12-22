@@ -30,6 +30,7 @@ class RelayMCPTest(unittest.TestCase):
         groups = {'ones': {'who_am_i'},
                   'confluence': {'confluence_get_page', 'confluence_search'},
                   'sonarqube': {'sonarqube_get_quality_gate', 'sonarqube_search_projects'} | relay_mcp.sonar_tools.NAMES,
+                  'nexus': set(relay_mcp.nexus_tools.NAMES),
                   'ones-wiki': {'wiki_tool_info', 'wiki_read_page', 'wiki_preview_edit', 'wiki_edit_page',
                                 'wiki_operation_status', 'wiki_read_page_tree', 'wiki_move_page',
                                 'wiki_upload_file', 'wiki_resume_upload'}}

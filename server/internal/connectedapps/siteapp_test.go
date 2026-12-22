@@ -7,7 +7,7 @@ import (
 )
 
 func TestSiteAppCatalog(t *testing.T) {
-	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube, SiteAppDevOps, SiteAppRBT} {
+	for _, slug := range []string{SiteAppOnes, SiteAppConfluence, SiteAppSonarQube, SiteAppDevOps, SiteAppRBT, SiteAppNexus} {
 		spec, ok := siteAppBySlug(slug)
 		if !ok {
 			t.Fatalf("siteAppBySlug(%q) not found", slug)
@@ -34,6 +34,9 @@ func TestSiteAppCatalog(t *testing.T) {
 			t.Errorf("%s should be curated so it appears in popular apps", slug)
 		}
 	}
+	if _, ok := Curated("nexus"); !ok {
+		t.Error("nexus should be curated so it appears in popular apps")
+	}
 	devops, _ := siteAppBySlug(SiteAppDevOps)
 	if devops.Host != "devops.poissonsoft.com" || len(devops.Adapters) != 1 || devops.Adapters[0] != "devops" {
 		t.Errorf("devops site app = %+v", devops)
@@ -41,6 +44,10 @@ func TestSiteAppCatalog(t *testing.T) {
 	rbt, _ := siteAppBySlug(SiteAppRBT)
 	if rbt.Host != "rb.poissonsoft.com" || len(rbt.Adapters) != 1 || rbt.Adapters[0] != "rbt" {
 		t.Errorf("rbt site app = %+v", rbt)
+	}
+	nexus, _ := siteAppBySlug(SiteAppNexus)
+	if nexus.Host != "nexus.poissonsoft.com" || len(nexus.Adapters) != 1 || nexus.Adapters[0] != "nexus" {
+		t.Errorf("nexus site app = %+v", nexus)
 	}
 	if _, ok := Curated("jira"); ok {
 		t.Error("jira should not be curated so it is hidden from popular apps")
@@ -116,6 +123,9 @@ func TestSiteAdapterAuth(t *testing.T) {
 	if auth := siteAdapterAuth(conn, "sonarqube"); auth.Username != "alice" || auth.Secret != "pw" || auth.Token != "sonar-token" {
 		t.Errorf("sonarqube auth = %+v, want basic login plus cached token", auth)
 	}
+	if auth := siteAdapterAuth(conn, "nexus"); auth.Username != "alice" || auth.Secret != "pw" || auth.PAT != "" || auth.Token != "" {
+		t.Errorf("nexus auth = %+v, want basic login", auth)
+	}
 	// Without an MCP token, Ones falls back to the domain login.
 	conn.McpToken = ""
 	if auth := siteAdapterAuth(conn, "ones"); auth.PAT != "" || auth.Username != "alice" {
@@ -128,6 +138,9 @@ func TestSiteAdapterAllowed(t *testing.T) {
 	relay := "11111111-1111-1111-1111-111111111111"
 	if !siteAdapterAllowed(relay, "ones") {
 		t.Error("built-in adapter should be allowed by default")
+	}
+	if !siteAdapterAllowed(relay, "nexus") {
+		t.Error("nexus should be allowed by default")
 	}
 	if siteAdapterAllowed(relay, "custom") {
 		t.Error("unknown adapter must not be allowed")

@@ -40,7 +40,7 @@ export function AppAccountsSection({
 
   const isLarkCLI = slug.trim().toLowerCase() === "feishu";
   const isDingTalk = slug.trim().toLowerCase() === "dingtalk";
-  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt"].includes(slug.trim().toLowerCase());
+  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug.trim().toLowerCase());
   const isNativePersonal = isLarkCLI || isDingTalk || isSiteApp;
   const personalAccount = isNativePersonal ? accountFor(overview, "personal", slug) : undefined;
   const larkMeta = personalAccount?.metadata;

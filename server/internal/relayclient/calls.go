@@ -228,7 +228,7 @@ func (s *calls) resourceFor(i relayprotocol.Invoke, req relayprotocol.Request) (
 
 // workspaceMCPAdapters are the services a workspace may reach through the
 // station's own bundled adapter instead of an installed MCP server.
-var workspaceMCPAdapters = []string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"}
+var workspaceMCPAdapters = []string{"ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt", "nexus"}
 
 // maxWorkspaceMCPHeaders bounds the replayable headers one workspace MCP server
 // may hand the station.

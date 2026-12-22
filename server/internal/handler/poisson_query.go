@@ -578,7 +578,7 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 func poissonRelayAdapter(tool string) string {
 	prefix, _, _ := strings.Cut(tool, "_")
 	switch prefix {
-	case "ones", "confluence", "sonarqube", "devops":
+	case "ones", "confluence", "sonarqube", "devops", "nexus":
 		return prefix
 	case "wiki":
 		return "ones-wiki"

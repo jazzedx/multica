@@ -91,7 +91,7 @@ multica login --token
 
 ### 在工作區管理 GitLab 和伺服器連線
 
-中轉站註冊後即允許工作區連線：工作區管理員可在設定中新增 GitLab 連線，填入該連線專用的權杖並綁定中轉站，也可綁定伺服器或 MCP 伺服器（含 ONES、Confluence、SonarQube 內建轉接器），無需為每個目標修改站端設定。如需關閉，請在中轉站目前設定檔目錄的 `relay/resources.json` 頂層設定 `"trust_workspace_connections": false`，保留既有的 `resources` 項目，再依原啟動方式重新啟動一次中轉站。首次使用 SSH 或 SFTP 時，請將設定中顯示的主機指紋與伺服器管理員提供的指紋比對，核實後確認，無需預先寫入 `known_hosts`。組織共用的個人憑證仍只會傳送到此中轉站已獲授權的確切端點。
+中轉站註冊後即允許工作區連線：工作區管理員可在設定中新增 GitLab 連線，填入該連線專用的權杖並綁定中轉站，也可綁定伺服器或 MCP 伺服器（含 ONES、Confluence、SonarQube、Nexus 內建轉接器），無需為每個目標修改站端設定。如需關閉，請在中轉站目前設定檔目錄的 `relay/resources.json` 頂層設定 `"trust_workspace_connections": false`，保留既有的 `resources` 項目，再依原啟動方式重新啟動一次中轉站。首次使用 SSH 或 SFTP 時，請將設定中顯示的主機指紋與伺服器管理員提供的指紋比對，核實後確認，無需預先寫入 `known_hosts`。組織共用的個人憑證仍只會傳送到此中轉站已獲授權的確切端點。
 
 如果 ONES 要求驗證碼，請在安全網頁登入並綁定網域帳號。在工作區的 MCP 設定中按一下 ONES 工具數量，儲存與本人信箱相符的 ONES MCP 權杖。授權僅適用於目前中繼站上的這條連線。測試會讀取一筆由你負責的工作項目並核對詳情。可在此撤銷授權，更新網域帳號也會清除已儲存的授權。
 
