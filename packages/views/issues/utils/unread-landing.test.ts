@@ -1,7 +1,7 @@
 // @vitest-environment node
 import { describe, expect, it } from "vitest";
 import type { IssueUnread, TimelineEntry } from "@multica/core/types";
-import { resolveUnreadLanding, unreadCountdownSeconds, UNREAD_HIGHLIGHT_MS } from "./unread-landing";
+import { chooseIssueLanding, resolveUnreadLanding, unreadCountdownSeconds, UNREAD_HIGHLIGHT_MS } from "./unread-landing";
 
 const comment = (overrides: Partial<TimelineEntry>): TimelineEntry => ({
   type: "comment",
@@ -81,6 +81,45 @@ describe("resolveUnreadLanding", () => {
   it("returns null when the fallback comment is missing or deleted", () => {
     expect(resolveUnreadLanding([], unread({ task_id: null, comment_id: "gone" }))).toBeNull();
     expect(resolveUnreadLanding([comment({ id: "c2", deleted_at: "2026-01-01T01:00:00Z" })], unread({ task_id: null, comment_id: "c2" }))).toBeNull();
+  });
+});
+
+describe("chooseIssueLanding", () => {
+  const mark = unread({});
+  const landing = resolveUnreadLanding([comment({ id: "comment-first", source_task_id: "task-1" })], mark)!;
+  const onUnread = { source: "unread", targetId: "comment-first" };
+  const onLink = (id: string) => ({ source: "link", targetId: id });
+
+  it("opens an unread issue without a link at the unread start, waiting for the timeline", () => {
+    expect(chooseIssueLanding({ mark, link: null, unread: undefined })).toEqual({ source: "unread", targetId: null });
+    expect(chooseIssueLanding({ mark, link: null, unread: landing })).toEqual(onUnread);
+  });
+
+  it("lets a link win, before and after the timeline loads", () => {
+    expect(chooseIssueLanding({ mark, link: { id: "older" }, unread: undefined })).toEqual(onLink("older"));
+    expect(chooseIssueLanding({ mark, link: { id: "older" }, unread: landing })).toEqual(onLink("older"));
+  });
+
+  it("opens a link that names the mark at the unread start, but not one to the run's other comments", () => {
+    expect(chooseIssueLanding({ mark, link: { id: "comment-last" }, unread: landing })).toEqual(onUnread);
+    expect(chooseIssueLanding({ mark, link: { id: "task-1" }, unread: landing })).toEqual(onUnread);
+    expect(chooseIssueLanding({ mark, link: { id: "comment-middle" }, unread: landing })).toEqual(onLink("comment-middle"));
+  });
+
+  it("always follows a jump made on the page", () => {
+    expect(chooseIssueLanding({ mark, link: { id: "comment-last", jump: true }, unread: landing })).toEqual(onLink("comment-last"));
+  });
+
+  it("gives an already landed or missing link's place to the unread run", () => {
+    expect(chooseIssueLanding({ mark, link: { id: "older", revisited: true }, unread: landing })).toEqual(onUnread);
+    expect(chooseIssueLanding({ mark, link: { id: "gone", missing: true }, unread: landing })).toEqual(onUnread);
+  });
+
+  it("falls back to the link when there is nothing unread to open", () => {
+    const manual = unread({ outcome: "manual", task_id: null, comment_id: null });
+    expect(chooseIssueLanding({ mark: manual, link: { id: "older" }, unread: undefined })).toEqual(onLink("older"));
+    expect(chooseIssueLanding({ mark: null, link: null, unread: undefined })).toEqual({ source: null, targetId: null });
+    expect(chooseIssueLanding({ mark, link: { id: "comment-last" }, unread: null })).toEqual(onLink("comment-last"));
   });
 });
 

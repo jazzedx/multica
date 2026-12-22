@@ -257,8 +257,9 @@ import { useT } from "../../i18n";
 import { useIssueDetailScrollRestore } from "../hooks/use-issue-detail-scroll-restore";
 import { useIssueTimelineAnchor } from "../hooks/use-issue-timeline-anchor";
 import { useOpenUnreadMark } from "../hooks/use-open-unread-mark";
-import { resolveUnreadLanding, UNREAD_HIGHLIGHT_MS } from "../utils/unread-landing";
-import { UnreadDivider, type UnreadHighlightOptions } from "./unread-highlight";
+import { useUnreadHighlight } from "../hooks/use-unread-highlight";
+import { chooseIssueLanding, hasUnreadContent, resolveUnreadLanding } from "../utils/unread-landing";
+import { UnreadDivider } from "./unread-highlight";
 import { captureCommentViewportAnchor, restoreCommentViewportAnchor, type CommentViewportAnchor } from "../utils/comment-viewport-anchor";
 import { revealTimelineList, scrollToTimelineComment } from "../utils/scroll-to-timeline-comment";
 import { buildTimelineFindUnits, type TimelineFindUnit } from "../utils/timeline-find-units";
@@ -1289,8 +1290,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // VTX-242: the unread mark as it was when this issue opened. Viewing clears
   // the mark right away, so the landing and its highlight read this snapshot.
   const openUnread = useOpenUnreadMark(wsId, id);
-  const unreadEligible = !!openUnread.mark && openUnread.mark.outcome !== "manual"
-    && !!(openUnread.mark.task_id || openUnread.mark.comment_id);
+  const unreadEligible = hasUnreadContent(openUnread);
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   // Squads the viewer belongs to (existing /api/squads/involved query) so an
@@ -1466,6 +1466,18 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     !!highlightCommentId && !highlightRequestPending && consumedHighlightId === highlightCommentId;
   const highlightConsumedRef = useRef(highlightConsumed);
   highlightConsumedRef.current = highlightConsumed;
+  // A link that had already landed when this visit began (a desktop tab
+  // switched back to) is not a fresh request, so an unread run may take the
+  // landing. Asking for it again, which clears the entry, makes it one.
+  const revisitedLinkRef = useRef<{ issueId: string; commentId: string | undefined } | null>(null);
+  if (revisitedLinkRef.current?.issueId !== id) {
+    revisitedLinkRef.current = { issueId: id, commentId: highlightConsumed ? highlightCommentId : undefined };
+  } else if (!highlightConsumed || revisitedLinkRef.current.commentId !== highlightCommentId) {
+    revisitedLinkRef.current.commentId = undefined;
+  }
+  const landingLink = highlightCommentId
+    ? { id: highlightCommentId, jump: !!activeDeliverableJump, revisited: !!revisitedLinkRef.current.commentId }
+    : null;
   // While a deep link lands, the timeline mounts only the rows the viewport
   // shows; its overscan (800px each way, several comment bodies) waits until
   // the target is on screen, so the landing frame renders the target thread
@@ -1475,7 +1487,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // is gone). `null`: the full overscan.
   //
   // An Inbox click marks its landing pending before the page mounts.
-  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed) || unreadEligible;
+  const landingAtMount = highlightRequestPending || (!!highlightCommentId && !highlightConsumed)
+    || chooseIssueLanding({ mark: openUnread, link: landingLink, unread: undefined }).source === "unread";
   // A desktop tab also mounts from scratch when returning to a cached
   // page. Give its visible rows the same head start as a notification.
   // Only the initial mount may defer controls, never a live editor.
@@ -1554,28 +1567,13 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     );
   }, []);
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
-  // VTX-242: the persistent unread highlight, shown for 60s from opening the
-  // task. `unreadSettledKey` records that the unread landing already ran, so
-  // the landing effect does not replay on every commit.
-  const [unreadHighlightState, setUnreadHighlightState] = useState<{
-    issueId: string;
-    ids: ReadonlySet<string>;
-    expiresAt: number;
-  } | null>(null);
+  // VTX-242: `unreadSettledKey` records that this visit's opening landing ran,
+  // on the unread run or on a link that won over it, so the unread landing
+  // never runs afterwards.
   const [unreadSettledKey, setUnreadSettledKey] = useState<string | null>(null);
-  const dismissUnreadHighlight = useCallback(() => setUnreadHighlightState(null), []);
-  useEffect(() => {
-    setUnreadHighlightState(null);
-    setUnreadSettledKey(null);
-  }, [id]);
-  const unreadHighlight = useMemo<UnreadHighlightOptions | null>(() => {
-    if (!unreadHighlightState || unreadHighlightState.issueId !== id) return null;
-    return {
-      ids: unreadHighlightState.ids,
-      expiresAt: unreadHighlightState.expiresAt,
-      onDismiss: dismissUnreadHighlight,
-    };
-  }, [unreadHighlightState, id, dismissUnreadHighlight]);
+  const unreadSettledKeyRef = useRef(unreadSettledKey);
+  unreadSettledKeyRef.current = unreadSettledKey;
+  const { highlight: unreadHighlight, show: showUnreadHighlight } = useUnreadHighlight(id, unreadEligible);
   // User preference: pin the bottom comment bar to the scroll viewport. Off
   // below `md` regardless of the preference — see the hook.
   const stickyComposer = useStickyComposer();
@@ -1681,12 +1679,21 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     });
   }, []);
   const didHighlightRef = useRef<string | null>(null);
+  // Every visit lands anew; the web route can reuse this page across issues.
+  useEffect(() => {
+    didHighlightRef.current = null;
+    setUnreadSettledKey(null);
+  }, [id]);
   // Highlight whose landing was cancelled after its anchor mounted but before
   // it finished aligning; the landing effect resumes it.
   const interruptedLandingRef = useRef<string | null>(null);
   // Last seen highlightRequestToken; a bump re-arms didHighlightRef so the
   // landing effect below replays on an already-mounted detail.
   const lastHighlightRequestTokenRef = useRef(highlightRequestToken);
+  // The host's own token, apart from the deliverable jump's: only the host
+  // asking again (its row clicked once more) replays an unread landing.
+  const lastLinkedRequestTokenRef = useRef(linkedRequestToken);
+  const replayUnreadLandingRef = useRef(false);
 
   // Issue data from TQ — uses detail query, seeded from list cache if available.
   // Only seed when description is present; the list API omits it, so a partial
@@ -2216,14 +2223,25 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // unread run left, else its run block. Manual marks and marks without any
   // timeline content produce no landing (the issue opens normally from top).
   const unreadLanding = useMemo(
-    () => (unreadEligible && timelineReady ? resolveUnreadLanding(normalizedTimeline, openUnread.mark) : null),
-    [unreadEligible, timelineReady, normalizedTimeline, openUnread.mark],
+    () => (unreadEligible && timelineReady ? resolveUnreadLanding(normalizedTimeline, openUnread) : undefined),
+    [unreadEligible, timelineReady, normalizedTimeline, openUnread],
   );
   const unreadTargetId = unreadLanding?.targetId ?? null;
-  const unreadPending = unreadEligible && !timelineReady;
-  const unreadKey = unreadTargetId ? `unread:${id}:${unreadTargetId}` : null;
-  const unreadConsumed = !!unreadKey && unreadSettledKey === unreadKey;
-  const landingCommentId = unreadTargetId ?? highlightCommentId;
+  // Only a deliverable jump loads the thread it points into; any other link's
+  // comment is either in the loaded timeline or gone.
+  const linkMissing = !!highlightCommentId && timelineReady
+    && !normalizedTimeline.some((entry) => entry.id === highlightCommentId)
+    && !commentTasks?.some((task) => task.id === highlightCommentId);
+  const landing = chooseIssueLanding({
+    mark: openUnread,
+    link: landingLink && { ...landingLink, missing: linkMissing },
+    unread: unreadLanding,
+  });
+  const landsOnUnread = landing.source === "unread";
+  const unreadPending = landsOnUnread && !landing.targetId;
+  const unreadKey = `unread:${id}`;
+  const unreadConsumed = unreadSettledKey === unreadKey;
+  const landingCommentId = landing.targetId ?? highlightCommentId;
 
   // Timeline row holding a deep-linked quiet run, if any. Expansion and filter
   // reset happen inside the one-shot deep-link landing effect below so manual
@@ -2379,8 +2397,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // the top. If it arrives later, the landing still runs.
   const highlightMissing = timelineReady && targetIdx < 0;
   const pendingHighlight = unreadPending
-    || (!!unreadKey && !unreadConsumed && !highlightMissing)
-    || (!!highlightCommentId && !unreadTargetId && !highlightConsumed && !highlightMissing);
+    || (landsOnUnread && !unreadConsumed && !highlightMissing)
+    || (!!highlightCommentId && !landsOnUnread && !highlightConsumed && !highlightMissing);
   // A running issue opens on its current work status instead of the reader's
   // previous position: once the timeline and its runs load, land on the
   // latest live run block (or the end of the timeline when that row is not
@@ -3045,8 +3063,8 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // the timeline (and the deep-link target id) has actually rendered.
   useEffect(() => {
     if (!landingCommentId || allItems.length === 0 || timelineLoading || commentTasksLoading) return;
-    const unreadMode = !!unreadKey;
-    const landingKey = unreadKey ?? highlightCommentId;
+    const unreadMode = landsOnUnread;
+    const landingKey = unreadMode ? unreadKey : highlightCommentId;
     if (!landingKey) return;
     // An explicit replay request (re-click on the already-open notification
     // row): the host cleared the memento entry and bumped the token, so
@@ -3055,6 +3073,10 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       lastHighlightRequestTokenRef.current = highlightRequestToken;
       didHighlightRef.current = null;
     }
+    if (lastLinkedRequestTokenRef.current !== linkedRequestToken) {
+      lastLinkedRequestTokenRef.current = linkedRequestToken;
+      replayUnreadLandingRef.current = true;
+    }
     // A landing this effect's cleanup cut short resumes (see the cleanup).
     const resuming = interruptedLandingRef.current === landingKey;
     if (!resuming && didHighlightRef.current === landingKey) return;
@@ -3062,7 +3084,12 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     // switch back or an in-tab return). The restored scroll offset is the
     // state the user left, and the jump must not fight it. A fresh selection
     // clears the entry, so this only ever suppresses a *repeat* landing.
-    // An unread landing (VTX-242) has no memento: its snapshot is the guard.
+    // An unread landing (VTX-242) has no memento: it runs once per visit,
+    // unless the host asks for it again.
+    if (unreadMode && !resuming && !replayUnreadLandingRef.current && unreadSettledKeyRef.current === unreadKey) {
+      didHighlightRef.current = landingKey;
+      return;
+    }
     if (!unreadMode && !resuming && !activeDeliverableJump && highlightConsumedRef.current) {
       didHighlightRef.current = landingKey;
       return;
@@ -3147,8 +3174,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
       cancelActiveLandingRef.current = null;
       interruptedLandingRef.current = null;
       didHighlightRef.current = landingKey;
-      if (unreadMode) setUnreadSettledKey(landingKey);
-      else writeViewState(issueHighlightMementoKey(id), highlightCommentId);
+      replayUnreadLandingRef.current = false;
+      setUnreadSettledKey(unreadKey);
+      if (!unreadMode) writeViewState(issueHighlightMementoKey(id), highlightCommentId);
       onHighlightLandedRef.current?.();
       setLandingAligned(true);
       releaseLandingChrome();
@@ -3184,15 +3212,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         // After the frame that paints the target, not inside it.
         requestAnimationFrame(() => window.setTimeout(releaseLandingChrome, 0));
         didHighlightRef.current = landingKey;
-        if (unreadMode) {
-          setUnreadSettledKey(landingKey);
-          // The 60s countdown starts when the issue was opened, not when the
-          // landing settled.
-          const expiresAt = openUnread.openedAt + UNREAD_HIGHLIGHT_MS;
-          if (expiresAt > Date.now() && unreadLanding) {
-            setUnreadHighlightState({ issueId: id, ids: unreadLanding.highlightIds, expiresAt });
-          }
-        } else {
+        replayUnreadLandingRef.current = false;
+        setUnreadSettledKey(unreadKey);
+        // A link that wins the landing still leaves the unread run marked.
+        if (unreadLanding) showUnreadHighlight(unreadLanding.highlightIds);
+        if (!unreadMode) {
           writeViewState(issueHighlightMementoKey(id), highlightCommentId);
           // Timer owned outside this effect, so a re-run cannot leave the
           // highlight on.
@@ -3221,7 +3245,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
         interruptedLandingRef.current = landingKey;
       }
     };
-  }, [landingCommentId, unreadKey, unreadTargetId, unreadLanding, openUnread.openedAt, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
+  }, [landingCommentId, landsOnUnread, unreadKey, unreadLanding, showUnreadHighlight, highlightCommentId, highlightTargetId, highlightProcessRowId, highlightRequestToken, linkedRequestToken, activeDeliverableJump, id, writeViewState, allItems, items, targetIdx, scrollContainerEl, highlightRootId, effectiveTimelineFilter, lastActivityGroupId, expandedActivityIds, collapsedActivityIds, showOlderActivityIds, expandActivityBlock, expandedResolved, timelineView, toggleResolvedExpand, timelineSized, timelineLoading, commentTasksLoading, flashJumpTarget, releaseLandingOverscan, releaseLandingChrome]);
 
   // Land on the comment in-page find stepped to, the way a deep link lands.
   useEffect(() => {
@@ -4080,14 +4104,11 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
   // VTX-242: where the unread divider sits. A target that is its own timeline
   // row (root comment, run block, process row) gets it above the row; a reply
   // or thread run slot gets it inside its thread, right before the target.
-  const unreadTargetRowId = unreadTargetId && targetIdx >= 0 ? items[targetIdx]?.id : undefined;
-  const unreadTargetInThread = !!unreadTargetId && unreadTargetRowId !== unreadTargetId && (
-    replyToRoot.has(unreadTargetId)
-    || [...commentRuns.values()].some((runs) =>
-      runs.some((run) => run.task.id === unreadTargetId || run.commentId === unreadTargetId))
-  );
-  const unreadDividerItemId = unreadHighlight && unreadTargetRowId && !unreadTargetInThread
-    ? unreadTargetRowId : undefined;
+  // Resolved apart from the landing's row, which can belong to a link.
+  const unreadDividerItemId = unreadHighlight && unreadTargetId
+    ? (items.find((it) => it.id === unreadTargetId || (it.kind === "run" && it.run.task.id === unreadTargetId))?.id
+      ?? processRowByTask.get(unreadTargetId))
+    : undefined;
   const unreadDividerCount = unreadLanding?.count ?? 1;
   const unreadDividerBeforeId = unreadHighlight ? unreadTargetId : null;
 

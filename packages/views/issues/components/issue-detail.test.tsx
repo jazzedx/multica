@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useRef, useState, useImperativeHandle } from "react";
+import { forwardRef, useEffect, useRef, useState, useImperativeHandle, type ComponentProps } from "react";
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -844,20 +844,25 @@ function renderIssueDetailWithHighlight(
   return { ...result, queryClient };
 }
 
-function renderIssueDetailWithUnread(unread: IssueUnread | null) {
+function renderIssueDetailWithUnread(unread: IssueUnread | null, initialProps: Partial<ComponentProps<typeof IssueDetail>> = {}) {
   const queryClient = createTestQueryClient();
   queryClient.setQueryData(
     issueUnreadOptions("ws-1").queryKey,
     unread ? [unread] : [],
   );
-  const result = render(
+  const page = (props: Partial<ComponentProps<typeof IssueDetail>>) => (
     <I18nProvider locale="en" resources={TEST_RESOURCES}>
       <QueryClientProvider client={queryClient}>
-        <IssueDetail issueId="issue-1" />
+        <IssueDetail issueId="issue-1" {...props} />
       </QueryClientProvider>
-    </I18nProvider>,
+    </I18nProvider>
   );
-  return { ...result, queryClient };
+  const result = render(page(initialProps));
+  return {
+    ...result,
+    queryClient,
+    update: (props: Partial<ComponentProps<typeof IssueDetail>>) => result.rerender(page(props)),
+  };
 }
 
 const highlightedCommentBackgroundClass =
@@ -6440,6 +6445,159 @@ describe("IssueDetail (shared)", () => {
       expect(document.querySelector("[data-unread-countdown]")).toBeNull();
       expect(document.querySelector("[data-unread-badge]")).toBeNull();
       expect(scrollIntoViewIndexSpy).not.toHaveBeenCalled();
+    });
+
+    describe("with a place the reader asked for", () => {
+      // Rows: older (0), root-read with the unread run's replies (1), newer (2).
+      const timeline = () => [
+        { ...mockTimeline[0]!, id: "older", content: "Older comment", created_at: "2026-01-15T00:00:00Z" },
+        { ...mockTimeline[0]!, id: "root-read", content: "Member question", created_at: "2026-01-16T00:00:00Z" },
+        agentComment("unread-first", { content: "First unread output" }),
+        agentComment("unread-last", { created_at: "2026-01-17T00:01:00Z", content: "Last unread output" }),
+        { ...mockTimeline[0]!, id: "newer", content: "Newer comment", created_at: "2026-01-18T00:00:00Z" },
+      ];
+      const landedRows = () => [...new Set(scrollIntoViewIndexSpy.mock.calls.map(([location]) => location.index))];
+      const flashed = (id: string) => hasHighlightedCommentBackground(document.getElementById(`comment-${id}`));
+      const settle = () => act(async () => { await new Promise((resolve) => window.setTimeout(resolve, 150)); });
+
+      beforeEach(() => {
+        mockApiObj.listTimeline.mockResolvedValue(timeline());
+        mockApiObj.listTasksByIssue.mockResolvedValue([]);
+      });
+
+      it("lands on a linked comment and still marks the unread run", async () => {
+        const view = renderIssueDetailWithUnread(unreadMark(), { highlightCommentId: "older" });
+        await waitFor(() => expect(flashed("older")).toBe(true));
+        await settle();
+        expect(landedRows()).toEqual([0]);
+        expect(document.querySelectorAll("[data-unread-highlight]")).toHaveLength(2);
+        expect(document.getElementById("comment-unread-first")!.querySelector("[data-unread-divider]")).not.toBeNull();
+
+        // Clearing the link does not send the reader to the unread run.
+        view.update({});
+        await settle();
+        expect(landedRows()).toEqual([0]);
+      });
+
+      it("opens at the unread start when the link only names the run's last result", async () => {
+        const view = renderIssueDetailWithUnread(unreadMark(), { highlightCommentId: "unread-last", highlightRequestToken: 0 });
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        await settle();
+        expect(landedRows()).toEqual([1]);
+        expect(flashed("unread-last")).toBe(false);
+
+        // Clicking the open notification again replays it.
+        scrollIntoViewIndexSpy.mockClear();
+        view.update({ highlightCommentId: "unread-last", highlightRequestToken: 1 });
+        await waitFor(() => expect(landedRows()).toEqual([1]));
+      });
+
+      it("opens at the unread start when the linked comment is gone", async () => {
+        renderIssueDetailWithUnread(unreadMark(), { highlightCommentId: "deleted-comment" });
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        expect(landedRows()).toEqual([1]);
+      });
+
+      it("follows a link that changes on the open page after the unread landing", async () => {
+        const view = renderIssueDetailWithUnread(unreadMark());
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        await settle();
+        scrollIntoViewIndexSpy.mockClear();
+
+        view.update({ highlightCommentId: "newer" });
+        await waitFor(() => expect(flashed("newer")).toBe(true));
+        await settle();
+        expect(landedRows()).toEqual([2]);
+      });
+
+      it("locates a deliverable's comment after the unread landing", async () => {
+        const image: Attachment = { id: "chart", workspace_id: "ws-1", issue_id: "issue-1", comment_id: "newer",
+          chat_session_id: null, chat_message_id: null, uploader_type: "agent", uploader_id: "agent-1",
+          filename: "chart.png", content_type: "image/png", size_bytes: 100,
+          url: "/chart.png", download_url: "/chart.png", markdown_url: "/chart.png", created_at: "2026-01-18T00:00:00Z" };
+        mockApiObj.listTimeline.mockResolvedValue(timeline().map((entry) =>
+          entry.id === "newer" ? { ...entry, attachments: [image] } : entry));
+        renderIssueDetailWithUnread(unreadMark());
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        await settle();
+        scrollIntoViewIndexSpy.mockClear();
+
+        fireEvent.click(await screen.findByLabelText("View 1 deliverable"));
+        const overview = await screen.findByRole("dialog", { name: /deliverables$/ });
+        fireEvent.click(within(overview).getByRole("button", { name: "Show in comments" }));
+        await waitFor(() => expect(flashed("newer")).toBe(true));
+        await settle();
+        expect(landedRows()).toEqual([2]);
+      });
+    });
+
+    describe("60 seconds after the issue is on screen", () => {
+      const minutePasses = () => act(async () => { await vi.advanceTimersByTimeAsync(61_000); });
+      const quietRun: AgentTask = {
+        id: "task-unread", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+        status: "completed", priority: 0,
+        dispatched_at: "2026-01-17T00:00:00Z", started_at: "2026-01-17T00:00:00Z",
+        completed_at: "2026-01-17T00:01:00Z", result: null, error: null,
+        created_at: "2026-01-17T00:00:00Z", delivered_comment_ids: [],
+      };
+      const activity = {
+        type: "activity", id: "a1", actor_type: "member", actor_id: "user-1",
+        action: "status_changed", details: { from: "todo", to: "in_progress" },
+        created_at: "2026-01-16T00:00:00Z",
+      } as TimelineEntry;
+
+      beforeEach(() => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        vi.spyOn(document, "hasFocus").mockReturnValue(true);
+      });
+      afterEach(() => {
+        vi.mocked(document.hasFocus).mockRestore();
+        vi.useRealTimers();
+      });
+
+      it("clears the divider of a run that left no comment and has no countdown", async () => {
+        mockApiObj.listTimeline.mockResolvedValue([activity]);
+        mockApiObj.listTasksByIssue.mockResolvedValue([quietRun]);
+        renderIssueDetailWithUnread(unreadMark({ comment_id: null }));
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        expect(document.querySelector("[data-unread-countdown]")).toBeNull();
+
+        await minutePasses();
+        expect(document.querySelector("[data-unread-divider]")).toBeNull();
+      });
+
+      it("ends the highlight while its comment is folded away", async () => {
+        mockApiObj.listTimeline.mockResolvedValue([
+          { ...mockTimeline[0]!, id: "root-read", content: "Member question" },
+          agentComment("unread-first"),
+        ]);
+        mockApiObj.listTasksByIssue.mockResolvedValue([]);
+        renderIssueDetailWithUnread(unreadMark());
+        await waitFor(() => expect(document.querySelector("[data-unread-countdown]")).not.toBeNull());
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+        act(() => useCommentCollapseStore.getState().toggle("issue-1", "root-read"));
+        await waitFor(() => expect(document.querySelector("[data-unread-countdown]")).toBeNull());
+
+        await minutePasses();
+        act(() => useCommentCollapseStore.getState().toggle("issue-1", "root-read"));
+        await waitFor(() => expect(document.getElementById("comment-unread-first")).not.toBeNull());
+        expect(document.querySelector("[data-unread-highlight]")).toBeNull();
+      });
+
+      it("keeps the highlight for a reader who has not reached the tab yet", async () => {
+        vi.mocked(document.hasFocus).mockReturnValue(false);
+        mockApiObj.listTimeline.mockResolvedValue([activity]);
+        mockApiObj.listTasksByIssue.mockResolvedValue([quietRun]);
+        renderIssueDetailWithUnread(unreadMark({ comment_id: null }));
+        await waitFor(() => expect(document.querySelector("[data-unread-divider]")).not.toBeNull());
+        await minutePasses();
+        expect(document.querySelector("[data-unread-divider]")).not.toBeNull();
+
+        vi.mocked(document.hasFocus).mockReturnValue(true);
+        act(() => { window.dispatchEvent(new Event("focus")); });
+        await minutePasses();
+        expect(document.querySelector("[data-unread-divider]")).toBeNull();
+      });
     });
 
     it("shows no unread highlight when the issue is read", async () => {

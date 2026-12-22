@@ -1404,7 +1404,7 @@ function AgentRunCommentImpl({ run, standalone = false, commentProps, entering =
         <InlineCommentRun run={run} viewState={viewState} showIdentity replyTo={replyTo} replacesFailureNotice={!!notice} />
       </div>}
       {showUnreadFrame && unreadHighlight && (
-        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} />
       )}
     </div>
   );
@@ -1665,7 +1665,7 @@ function CommentCardImpl({
             exemptFromAutoFold={isExemptFromAutoFold(reply)}
           />
           {replyUnread && unreadHighlight && (
-            <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+            <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} />
           )}
         </div>
       )}
@@ -2177,7 +2177,7 @@ function CommentCardImpl({
           </>
         )}
       {rootUnread && unreadHighlight && (
-        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} onDismiss={unreadHighlight.onDismiss} />
+        <UnreadHighlightProgress expiresAt={unreadHighlight.expiresAt} />
       )}
     </Card>
   );

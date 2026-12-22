@@ -14,25 +14,27 @@ export const unreadHighlightFrameClass =
 
 /** Stable props describing which unread highlight is running and how it ends. */
 export interface UnreadHighlightOptions {
-  /** Wall-clock time (ms) the 60s highlight clears itself. */
-  expiresAt: number;
-  /** Clears the highlight early ("Mark as read") or when the countdown hits 0. */
+  /**
+   * Wall-clock time (ms) the page clears the highlight, or null while the
+   * countdown waits for the app to come to the foreground.
+   */
+  expiresAt: number | null;
+  /** Clears the highlight early ("Mark as read"). */
   onDismiss: () => void;
   /** Comment ids (or a bare run's task id) that get the unread block styling. */
   ids: ReadonlySet<string>;
 }
 
-function useUnreadCountdown(expiresAt: number, onExpired: () => void) {
+/** Display only: `useUnreadHighlight` ends the highlight. */
+function useUnreadCountdown(expiresAt: number | null) {
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
+    if (expiresAt === null) return;
     setNow(Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 250);
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(timer);
   }, [expiresAt]);
-  const remainingMs = Math.max(0, expiresAt - now);
-  useEffect(() => {
-    if (remainingMs <= 0) onExpired();
-  }, [remainingMs, onExpired]);
+  const remainingMs = expiresAt === null ? UNREAD_HIGHLIGHT_MS : Math.max(0, expiresAt - now);
   const warning = remainingMs > 0 && remainingMs <= UNREAD_HIGHLIGHT_WARN_MS;
   return {
     seconds: unreadCountdownSeconds(remainingMs),
@@ -66,9 +68,9 @@ export function UnreadDivider({ count, className }: { count: number; className?:
  * the "未读" corner badge. Ticks locally so the rest of the timeline never
  * re-renders per second. Rendered inside an unread block (position: relative).
  */
-export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: number; onDismiss: () => void }) {
+export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: number | null; onDismiss: () => void }) {
   const { t } = useT("issues");
-  const { seconds, warning } = useUnreadCountdown(expiresAt, onDismiss);
+  const { seconds, warning } = useUnreadCountdown(expiresAt);
   const tone = warning ? "bg-warning text-foreground" : "bg-brand text-brand-foreground";
   return (
     <div data-unread-highlight-chrome="" className="relative flex items-center gap-2 pl-3 pr-14 pt-2">
@@ -105,8 +107,8 @@ export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: num
 }
 
 /** The thin progress bar at the bottom of an unread block, shrinking with the countdown. */
-export function UnreadHighlightProgress({ expiresAt, onDismiss }: { expiresAt: number; onDismiss: () => void }) {
-  const { percent, warning } = useUnreadCountdown(expiresAt, onDismiss);
+export function UnreadHighlightProgress({ expiresAt }: { expiresAt: number | null }) {
+  const { percent, warning } = useUnreadCountdown(expiresAt);
   return (
     <div data-unread-progress="" className="px-3 pb-2 pt-1.5">
       <div

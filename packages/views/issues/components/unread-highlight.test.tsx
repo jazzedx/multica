@@ -50,13 +50,10 @@ describe("UnreadHighlightChrome", () => {
     expect(countdown.className).toContain("bg-warning");
   });
 
-  it("dismisses itself when the countdown reaches zero", () => {
-    const onDismiss = vi.fn();
-    renderWithI18n(<UnreadHighlightChrome expiresAt={NOW + UNREAD_HIGHLIGHT_MS} onDismiss={onDismiss} />);
-    act(() => { vi.advanceTimersByTime(59_000); });
-    expect(onDismiss).not.toHaveBeenCalled();
-    act(() => { vi.advanceTimersByTime(1_000); });
-    expect(onDismiss).toHaveBeenCalled();
+  it("stays at the full time while the countdown has not started", () => {
+    renderWithI18n(<UnreadHighlightChrome expiresAt={null} onDismiss={() => {}} />);
+    act(() => { vi.advanceTimersByTime(90_000); });
+    expect(document.querySelector("[data-unread-countdown]")).toHaveTextContent("Unread · clears in 60s");
   });
 
   it("lets the reader mark the unread highlight read early", () => {
@@ -69,7 +66,7 @@ describe("UnreadHighlightChrome", () => {
 
 describe("UnreadHighlightProgress", () => {
   it("shrinks with the countdown and turns amber in the last 10 seconds", () => {
-    renderWithI18n(<UnreadHighlightProgress expiresAt={NOW + UNREAD_HIGHLIGHT_MS} onDismiss={() => {}} />);
+    renderWithI18n(<UnreadHighlightProgress expiresAt={NOW + UNREAD_HIGHLIGHT_MS} />);
     const bar = document.querySelector("[data-unread-progress] [role='progressbar'] > div") as HTMLElement;
     expect(bar.style.width).toBe("100%");
     expect(bar.className).not.toContain("bg-warning");
