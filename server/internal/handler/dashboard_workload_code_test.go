@@ -31,7 +31,7 @@ func TestLoadRepositoryCodeReportsTruncatedHistory(t *testing.T) {
 		source.ID = repoID
 		// Prime the cache so the read never reaches a code host.
 		window := activityQuery{since: since, until: until}
-		if _, err := h.cachedActivity(ws, member, repoID, window, "workload", func() (repoactivity.History, error) {
+		if _, err := h.cachedActivity(t.Context(), ws, member, repoID, window, "workload", func() (repoactivity.History, error) {
 			return repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a1", Author: "Ada"}}, Partial: partial}, nil
 		}); err != nil {
 			t.Fatal(err)
@@ -85,7 +85,7 @@ func TestLoadRepositoryCodeSharesSweepWithinMinute(t *testing.T) {
 	}
 
 	loads := 0
-	if _, err := h.cachedActivity(ws, member, source.ID, activityQuery{since: codeSince, until: codeUntil}, "workload",
+	if _, err := h.cachedActivity(t.Context(), ws, member, source.ID, activityQuery{since: codeSince, until: codeUntil}, "workload",
 		func() (repoactivity.History, error) {
 			loads++
 			return repoactivity.History{Commits: []repoactivity.Commit{{SHA: "a1", Author: "Ada"}}}, nil

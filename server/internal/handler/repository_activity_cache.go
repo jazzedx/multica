@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"sync"
 	"time"
 
@@ -12,9 +13,12 @@ import (
 // the open pulls; the pager and the once-a-minute auto-refresh then re-ask for
 // the same windows. Within the TTL those requests cost a map lookup instead of
 // a provider sweep, and the sweep is the slow part (each page is a round trip
-// to the code host, or through the relay for GitLab).
+// to the code host, or through the relay for GitLab). The board counts its
+// 60-second refresh from when it received the data, which is after the entry was
+// stored, so the TTL is longer than that interval: at 60 seconds every refresh
+// would find its entry just expired.
 const (
-	activityCacheTTL      = 60 * time.Second
+	activityCacheTTL      = 90 * time.Second
 	activityCacheCapacity = 512
 )
 
@@ -50,7 +54,11 @@ func NewActivityHistoryCache(capacity int) *ActivityHistoryCache {
 
 // History returns the cached history for key or loads it. Failures are never
 // cached: a provider blip must not pin an empty board for the whole TTL.
-func (c *ActivityHistoryCache) History(key string, load func() (repoactivity.History, error)) (repoactivity.History, error) {
+//
+// ctx is the caller's own: a caller waiting for another request's load stops
+// waiting when it ends. load still runs on the loading caller's request, whose
+// provider credentials are released when that request ends.
+func (c *ActivityHistoryCache) History(ctx context.Context, key string, load func() (repoactivity.History, error)) (repoactivity.History, error) {
 	if c == nil {
 		return load()
 	}
@@ -59,8 +67,12 @@ func (c *ActivityHistoryCache) History(key string, load func() (repoactivity.His
 	if entry := c.entries[key]; entry != nil {
 		if entry.at.IsZero() {
 			c.mu.Unlock()
-			<-entry.ready
-			return entry.value, entry.err
+			select {
+			case <-entry.ready:
+				return entry.value, entry.err
+			case <-ctx.Done():
+				return repoactivity.History{}, ctx.Err()
+			}
 		}
 		if entry.err == nil && now.Sub(entry.at) < c.ttl {
 			c.mu.Unlock()
@@ -84,13 +96,13 @@ func (c *ActivityHistoryCache) History(key string, load func() (repoactivity.His
 	return value, err
 }
 
+// pruneLocked drops every expired entry, then finished ones down to capacity.
+// Window keys move with the clock, so an expired entry is rarely asked for
+// again and would otherwise hold a full history until the cache filled up.
 func (c *ActivityHistoryCache) pruneLocked() {
-	if len(c.entries) <= c.capacity {
-		return
-	}
-	cutoff := time.Now().Add(-c.ttl)
+	now := time.Now()
 	for key, entry := range c.entries {
-		if !entry.at.IsZero() && entry.at.Before(cutoff) {
+		if !entry.at.IsZero() && now.Sub(entry.at) >= c.ttl {
 			delete(c.entries, key)
 		}
 	}

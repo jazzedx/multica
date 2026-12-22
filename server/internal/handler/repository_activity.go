@@ -278,7 +278,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		return hist, nil
 	}
 	if a.openOnly {
-		open, err := h.cachedActivity(ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+		open, err := h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
 			return loadOpen(ctx)
 		})
 		if err != nil {
@@ -290,7 +290,7 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		// The prior-window comparison reads merge timings only, so it skips the
 		// commit sweep and the provenance query; the merges still carry their
 		// origin, from the landing hash alone.
-		hist, err := h.cachedActivity(ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
+		hist, err := h.cachedActivity(ctx, ws, member, cacheID, a, "merges", func() (repoactivity.History, error) {
 			merges, partial, err := c.MergedPulls(ctx, a.since, a.until)
 			hist := repoactivity.History{Merges: merges, Partial: partial}
 			if err != nil {
@@ -320,19 +320,19 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 		reads.Add(2)
 		go func() {
 			defer reads.Done()
-			hist, err = h.cachedActivity(ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+			hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
 				return loadHistory(ctx)
 			})
 		}()
 		go func() {
 			defer reads.Done()
-			open, openErr = h.cachedActivity(ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
+			open, openErr = h.cachedActivity(ctx, ws, member, cacheID, a, "open", func() (repoactivity.History, error) {
 				return loadOpen(ctx)
 			})
 		}()
 		reads.Wait()
 	} else {
-		hist, err = h.cachedActivity(ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
+		hist, err = h.cachedActivity(ctx, ws, member, cacheID, a, "history", func() (repoactivity.History, error) {
 			return loadHistory(ctx)
 		})
 	}
@@ -358,12 +358,12 @@ func (h *Handler) activityView(ctx context.Context, ws pgtype.UUID, member db.Me
 
 // cachedActivity scopes a cache key to the member, because a personal code-host
 // binding can make the same repository readable for one member and not another.
-func (h *Handler) cachedActivity(ws pgtype.UUID, member db.Member, repoID string, a activityQuery, kind string, load func() (repoactivity.History, error)) (repoactivity.History, error) {
+func (h *Handler) cachedActivity(ctx context.Context, ws pgtype.UUID, member db.Member, repoID string, a activityQuery, kind string, load func() (repoactivity.History, error)) (repoactivity.History, error) {
 	key := strings.Join([]string{
 		uuidToString(ws), uuidToString(member.UserID), repoID, kind,
 		a.since.UTC().Format(time.RFC3339Nano), a.until.UTC().Format(time.RFC3339Nano),
 	}, "|")
-	return h.ActivityHistoryCache.History(key, load)
+	return h.ActivityHistoryCache.History(ctx, key, load)
 }
 
 // activityStatsStore keeps line counts for one repository source. Commit
