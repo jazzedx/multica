@@ -62,6 +62,24 @@ describe("activeBuild", () => {
     expect(activeBuild([build({ id: "b1", status: "building", started_at: "2026-12-18T09:00:00Z" })], NOW)).toBeNull();
   });
 
+  it("sees the running build behind deploys that queued or merged after it", () => {
+    const running = build({ id: "b1", status: "building", started_at: "2026-12-18T11:30:00Z" });
+    const done = build({ id: "b0", status: "succeeded", started_at: "2026-12-18T10:00:00Z" });
+    const queued = build({ id: "b3", status: "queued", started_at: "2026-12-18T11:50:00Z" });
+    const merged = build({ id: "b2", status: "superseded", started_at: "2026-12-18T11:40:00Z" });
+    expect(activeBuild([queued, running, done], NOW)).toBe(running);
+    expect(activeBuild([queued, merged, running, done], NOW)).toBe(running);
+  });
+
+  it("keeps ignoring a finished or stale build behind a queued deploy", () => {
+    const queued = build({ id: "b3", status: "queued", started_at: "2026-12-18T11:50:00Z" });
+    const done = build({ id: "b2", status: "succeeded", started_at: "2026-12-18T10:30:00Z" });
+    const left = build({ id: "b1", status: "building", started_at: "2026-12-18T09:00:00Z" });
+    expect(activeBuild([queued, done], NOW)).toBeNull();
+    expect(activeBuild([queued, done, left], NOW)).toBeNull();
+    expect(activeBuild([queued, left], NOW)).toBeNull();
+  });
+
   it("returns null for no records", () => {
     expect(activeBuild([], NOW)).toBeNull();
   });

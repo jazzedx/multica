@@ -47,12 +47,14 @@ export function formatBuildDuration(
 const BUILD_STALE_MS = 2 * 60 * 60 * 1000;
 
 /**
- * The build the "building" badge stands for: the newest record, while it is
- * still building and started recently. An older row left in "building" by a
- * deploy that died before reporting finish must not keep the badge up.
+ * The build the "building" badge stands for: the newest record that reached
+ * the build step, while it is still building and started recently. Deploys
+ * that queued behind it, or never built because a later build carried them,
+ * sort above it and are skipped. An older row left in "building" by a deploy
+ * that died before reporting finish must not keep the badge up.
  */
 export function activeBuild(records: BuildDeployment[], now: number): BuildDeployment | null {
-  const newest = records[0];
+  const newest = records.find((row) => row.status !== "queued" && row.status !== "superseded");
   if (!newest || newest.status !== "building") return null;
   const started = Date.parse(newest.started_at);
   if (!Number.isFinite(started) || now - started > BUILD_STALE_MS) return null;
