@@ -44,6 +44,7 @@ import {
   memberListOptions,
   workspaceKeys,
 } from "@multica/core/workspace/queries";
+import { useDefinitionUsageLabel } from "../shared-agent-use";
 import { RuntimePicker } from "./inspector/runtime-picker";
 import { isRuntimeUsableForUser, runtimeListOptions } from "@multica/core/runtimes";
 import { AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE } from "@multica/core/runtimes/management";
@@ -132,6 +133,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   const navigation = useNavigation();
   const qc = useQueryClient();
   const paidFeatureError = usePaidFeatureErrorMessage();
+  const usageLabel = useDefinitionUsageLabel();
   const [binding, setBinding] = useState(false);
   const currentUser = useAuthStore((s) => s.user);
   const composioAppsEnabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false);
@@ -314,13 +316,13 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           errorCode(e) === AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE
             ? t(($) => $.access.composio_owner_only_readonly)
             : usages
-              ? t(($) => $.definition.in_use, { names: usages.map((u) => u.name).filter(Boolean).join(", ") })
+              ? t(($) => $.definition.in_use, { names: usages.map(usageLabel).filter(Boolean).join(", ") })
               : paidFeatureError(e, e instanceof Error ? e.message : t(($) => $.detail.update_failed_toast)),
         );
         throw e;
       }
     },
-    [paidFeatureError, qc, t, wsId],
+    [paidFeatureError, qc, t, usageLabel, wsId],
   );
 
   const handleArchive = async (id: string) => {

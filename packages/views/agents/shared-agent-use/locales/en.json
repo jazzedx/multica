@@ -1,3 +1,13 @@
 {
+  "quick_action": "quick action “{{name}}”",
+  "channel": {
+    "feishu": "Lark bot",
+    "slack": "Slack bot",
+    "dingtalk": "DingTalk bot",
+    "wecom": "WeCom bot",
+    "telegram": "Telegram bot",
+    "weixin": "WeChat bot",
+    "other": "a chat bot"
+  },
   "quick_action_setup": "“{{name}}” runs a squad led by a shared agent. To use it, you need exactly one copy of that agent, linked to your own computer."
 }

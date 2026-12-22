@@ -88,3 +88,16 @@ func (h *Handler) allowQuickAction(w http.ResponseWriter, r *http.Request, qa db
 	}
 	return true
 }
+
+// withDirectUseBlockers adds public quick actions and chat bots to the places
+// that keep an agent from being shared.
+func withDirectUseBlockers(ctx context.Context, q *db.Queries, agent db.Agent, blockers []db.ListAgentDefinitionShareBlockersRow) ([]db.ListAgentDefinitionShareBlockersRow, error) {
+	rows, err := q.ListAgentDirectUseShareBlockers(ctx, db.ListAgentDirectUseShareBlockersParams{WorkspaceID: agent.WorkspaceID, AgentID: agent.ID})
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		blockers = append(blockers, db.ListAgentDefinitionShareBlockersRow(row))
+	}
+	return blockers, nil
+}

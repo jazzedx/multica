@@ -555,7 +555,7 @@ describe("AgentDetailPage direct-detail fallback", () => {
     mockUpdateAgent.mockRejectedValue(
       new CoreApiError("in use", 409, "Conflict", {
         code: "agent_definition_in_use",
-        usages: [{ kind: "squad_leader", id: "sq-1", name: "Review squad" }, { kind: "workflow", id: "wf-1", name: "Release" }],
+        usages: [{ kind: "squad_leader", id: "sq-1", name: "Review squad" }, { kind: "workflow", id: "wf-1", name: "Release" }, { kind: "channel", id: "ch-1", name: "slack" }],
       }),
     );
     renderPage();
@@ -564,7 +564,7 @@ describe("AgentDetailPage direct-detail fallback", () => {
     fireEvent.click(screen.getByRole("button", { name: "update model" }));
 
     await waitFor(() =>
-      expect(mockToastError).toHaveBeenCalledWith(enAgents.definition.in_use.replace("{{names}}", "Review squad, Release")),
+      expect(mockToastError).toHaveBeenCalledWith(enAgents.definition.in_use.replace("{{names}}", "Review squad, Release, Slack bot")),
     );
   });
 

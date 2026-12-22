@@ -11,6 +11,57 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listAgentDirectUseShareBlockers = `-- name: ListAgentDirectUseShareBlockers :many
+SELECT 'quick_action'::text AS kind, qa.id, qa.name
+FROM quick_action qa
+WHERE qa.workspace_id = $1 AND qa.visibility = 'public' AND qa.status = 'active'
+  AND ((qa.assignee_type = 'agent' AND qa.assignee_id = $2)
+    OR (qa.assignee_type = 'squad' AND EXISTS (
+        SELECT 1 FROM squad s WHERE s.id = qa.assignee_id AND s.workspace_id = qa.workspace_id
+          AND s.leader_id = $2 AND s.archived_at IS NULL
+    )))
+UNION ALL
+SELECT 'channel'::text AS kind, ci.id, ci.channel_type AS name
+FROM channel_installation ci
+WHERE ci.workspace_id = $1 AND ci.agent_id = $2 AND ci.status <> 'revoked'
+ORDER BY kind, name
+`
+
+type ListAgentDirectUseShareBlockersParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	AgentID     pgtype.UUID `json:"agent_id"`
+}
+
+type ListAgentDirectUseShareBlockersRow struct {
+	Kind string      `json:"kind"`
+	ID   pgtype.UUID `json:"id"`
+	Name string      `json:"name"`
+}
+
+// More places that run the agent for people other than its owner, next to
+// ListAgentDefinitionShareBlockers: quick actions offered to the whole
+// workspace, on the agent or on a squad it leads, and chat bots connected to
+// it. A bot has no name of its own, so its channel type stands in.
+func (q *Queries) ListAgentDirectUseShareBlockers(ctx context.Context, arg ListAgentDirectUseShareBlockersParams) ([]ListAgentDirectUseShareBlockersRow, error) {
+	rows, err := q.db.Query(ctx, listAgentDirectUseShareBlockers, arg.WorkspaceID, arg.AgentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListAgentDirectUseShareBlockersRow{}
+	for rows.Next() {
+		var i ListAgentDirectUseShareBlockersRow
+		if err := rows.Scan(&i.Kind, &i.ID, &i.Name); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const wakeupPastDeadline = `-- name: WakeupPastDeadline :one
 SELECT (enabled AND expires_at IS NOT NULL AND expires_at <= now())::bool FROM issue_wakeup WHERE id = $1
 `

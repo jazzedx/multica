@@ -2323,7 +2323,7 @@ func writeDefinitionShareBlocked(w http.ResponseWriter, blockers []db.ListAgentD
 		usages = append(usages, agentDefinitionUsage{Kind: b.Kind, ID: uuidToString(b.ID), Name: b.Name})
 	}
 	writeJSON(w, http.StatusConflict, map[string]any{
-		"error":  "this agent still runs for other people in squads, Autopilots or workflows; remove it there before sharing its definition",
+		"error":  "this agent still runs for other people in squads, Autopilots, workflows, quick actions or chat bots; remove it there before sharing its definition",
 		"code":   agentDefinitionInUseCode,
 		"usages": usages,
 	})
@@ -3019,6 +3019,9 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			WorkspaceID: existing.WorkspaceID,
 			AgentID:     existing.ID,
 		})
+		if err == nil {
+			blockers, err = withDirectUseBlockers(r.Context(), updateQueries, existing, blockers)
+		}
 		if err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to check where the agent is used")
 			return

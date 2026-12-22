@@ -275,3 +275,40 @@ func TestSharedAgentPublicQuickActionTarget(t *testing.T) {
 		t.Fatalf("listed %d quick actions, want 3", seen)
 	}
 }
+
+func TestShareDefinitionBlockedByDirectUses(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	// Start from an ordinary agent that leads the squad.
+	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", m.source)
+	m.shareWithWorkspace(t)
+	share := func(status int) []agentDefinitionUsage {
+		t.Helper()
+		var owner string
+		dbfx.QueryRow(t, "SELECT owner_id::text FROM agent WHERE id=$1", m.source).Scan(&owner)
+		req := withURLParam(newRequestAs(owner, http.MethodPatch, "/api/agents/"+m.source, map[string]any{"share_definition": true}), "id", m.source)
+		resp := testutil.Call(t, testHandler.UpdateAgent, req).Want(status)
+		var body struct {
+			Usages []agentDefinitionUsage `json:"usages"`
+		}
+		if status == http.StatusConflict {
+			resp.JSON(&body)
+		}
+		return body.Usages
+	}
+	// The fixture's workflow names the squad, not the agent, and does not block.
+	onAgent := m.saveQuickAction(t, "public", "agent", m.source)
+	onSquad := m.saveQuickAction(t, "public", "squad", m.squad)
+	m.saveQuickAction(t, "private", "agent", m.source)
+	bot := dbfx.Insert(t, "channel_installation", testutil.Cols{"workspace_id": testWorkspaceID, "agent_id": m.source, "channel_type": "slack", "installer_user_id": testUserID})
+
+	got := map[string]agentDefinitionUsage{}
+	for _, u := range share(http.StatusConflict) {
+		got[u.ID] = u
+	}
+	if len(got) != 3 || got[onAgent.ID].Kind != "quick_action" || got[onSquad.ID].Kind != "quick_action" || got[bot].Kind != "channel" || got[bot].Name != "slack" {
+		t.Fatalf("usages = %+v", got)
+	}
+	dbfx.Exec(t, "UPDATE quick_action SET status='archived' WHERE id=ANY($1::uuid[])", []string{onAgent.ID, onSquad.ID})
+	dbfx.Exec(t, "UPDATE channel_installation SET status='revoked' WHERE id=$1", bot)
+	share(http.StatusOK)
+}

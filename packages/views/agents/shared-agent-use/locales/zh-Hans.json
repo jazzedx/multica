@@ -1,3 +1,13 @@
 {
+  "quick_action": "快捷操作“{{name}}”",
+  "channel": {
+    "feishu": "飞书机器人",
+    "slack": "Slack 机器人",
+    "dingtalk": "钉钉机器人",
+    "wecom": "企业微信机器人",
+    "telegram": "Telegram 机器人",
+    "weixin": "微信机器人",
+    "other": "聊天机器人"
+  },
   "quick_action_setup": "“{{name}}”由共享智能体带领的小队执行。你需要有且只有一个该智能体的个人副本，并绑定自己的电脑，才能使用。"
 }
