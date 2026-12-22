@@ -19,6 +19,9 @@ const mockCreateTrigger = vi.hoisted(() => vi.fn());
 const mockUpdateTrigger = vi.hoisted(() => vi.fn());
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-test" }));
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: "user-1" } }),
+}));
 vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ name: "Acme" }) }));
 
 vi.mock("@multica/core/workspace/queries", () => ({

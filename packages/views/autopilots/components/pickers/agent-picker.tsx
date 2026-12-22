@@ -14,6 +14,7 @@ import {
   PickerSection,
   PickerEmpty,
 } from "../../../issues/components/pickers/property-picker";
+import { BlockedSharedTargets, useSharedTargets, type SharedTargetUse } from "../../../agents/shared/shared-targets";
 import { useT } from "../../../i18n";
 import { matchesPinyin } from "../../../editor/extensions/pinyin-match";
 
@@ -29,6 +30,7 @@ export function AgentPicker({
   triggerRender,
   emptyOption,
   align = "start",
+  use = "automation",
 }: {
   assignee: AssigneeSelection | null;
   onChange: (next: AssigneeSelection) => void;
@@ -36,6 +38,8 @@ export function AgentPicker({
   triggerRender?: React.ReactElement;
   emptyOption?: { label: string; onSelect: () => void };
   align?: "start" | "center" | "end";
+  /** What stores the target; decides which shared agents it can take. */
+  use?: SharedTargetUse;
 }) {
   const { t } = useT("autopilots");
   const wsId = useWorkspaceId();
@@ -60,8 +64,10 @@ export function AgentPicker({
   const query = filter.trim().toLowerCase();
   const matches = (name: string) =>
     !query || name.toLowerCase().includes(query) || matchesPinyin(name, query);
-  const filteredAgents = activeAgents.filter((a) => matches(a.name));
-  const filteredSquads = activeSquads.filter((s) => !agentsById.get(s.leader_id)?.share_definition && matches(s.name));
+  const { openAgents, openSquads, blocked } = useSharedTargets(use, activeAgents, activeSquads);
+  const filteredAgents = openAgents.filter((a) => matches(a.name));
+  const filteredSquads = openSquads.filter((s) => matches(s.name));
+  const blockedTargets = blocked.filter((target) => matches(target.name));
 
   const isSelected = (type: AutopilotAssigneeType, id: string) =>
     assignee?.type === type && assignee?.id === id;
@@ -122,7 +128,7 @@ export function AgentPicker({
           <span>{emptyOption.label}</span>
         </PickerItem>
       )}
-      {filteredAgents.length === 0 && filteredSquads.length === 0 ? (
+      {filteredAgents.length === 0 && filteredSquads.length === 0 && blockedTargets.length === 0 ? (
         <PickerEmpty />
       ) : (
         <>
@@ -173,6 +179,7 @@ export function AgentPicker({
               })}
             </PickerSection>
           )}
+          <BlockedSharedTargets targets={blockedTargets} isSelected={isSelected} />
         </>
       )}
     </PropertyPicker>

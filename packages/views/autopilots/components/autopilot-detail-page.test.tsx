@@ -13,6 +13,9 @@ let detail: { autopilot: Autopilot; triggers: AutopilotTrigger[]; collaborators:
 let runs: AutopilotRun[];
 
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws" }));
+vi.mock("@multica/core/auth", () => ({
+  useAuthStore: (select: (state: unknown) => unknown) => select({ user: { id: "user-1" } }),
+}));
 vi.mock("@multica/core/paths", () => ({
   useWorkspacePaths: () => ({
     autopilots: () => "/ws/autopilots",

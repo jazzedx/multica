@@ -21,5 +21,11 @@
   },
   "duplicate": {
     "notice": "This creates an independent agent that won't follow later changes to the shared agent. For a personal copy that stays in sync, open the shared agent's page."
+  },
+  "target": {
+    "automation": "A shared agent can't be used for automation directly. Choose your own copy.",
+    "automation_author": "A shared agent can't be used for automation directly. Choose an agent that isn't shared.",
+    "quick_action": "A shared agent can't be used in a quick action directly. Choose your own copy.",
+    "squad": "A squad led by a shared agent can't be chosen here."
   }
 }

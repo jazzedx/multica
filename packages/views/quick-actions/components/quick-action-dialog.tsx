@@ -185,6 +185,7 @@ export function QuickActionDialog({
               {t(($) => $.quick_actions.field_target)}
             </FieldLabel>
             <AgentPicker
+              use="quick_action"
               assignee={form.assigneeId ? { type: form.assigneeType, id: form.assigneeId } : null}
               onChange={(next) =>
                 setForm((f) => ({ ...f, assigneeType: next.type, assigneeId: next.id }))
