@@ -574,7 +574,7 @@ export function BatchActionToolbar({
             <AlertDialogAction
               disabled={loading || !canDeleteSelection}
               onClick={handleBatchDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {t(($) => $.batch.delete)}
             </AlertDialogAction>

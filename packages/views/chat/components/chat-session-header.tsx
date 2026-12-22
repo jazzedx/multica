@@ -307,7 +307,7 @@ export function ChatSessionHeader({
             <AlertDialogCancel>{t(($) => $.session_history.delete_dialog.cancel)}</AlertDialogCancel>
             <AlertDialogAction
               onClick={doDelete}
-              className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {t(($) => $.session_history.delete_dialog.confirm)}
             </AlertDialogAction>

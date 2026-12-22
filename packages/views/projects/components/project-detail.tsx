@@ -775,7 +775,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
                 disabled={deleting}
                 aria-busy={deleting}
                 onClick={handleDelete}
-                className="bg-destructive text-white hover:bg-destructive/90"
+                className="bg-destructive text-background hover:bg-destructive/90"
               >
                 {deleting && <Spinner className="size-3.5" aria-hidden="true" />}
                 {t(($) => $.delete_dialog.confirm)}

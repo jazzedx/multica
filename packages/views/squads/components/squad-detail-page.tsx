@@ -531,7 +531,7 @@ export function SquadDetailPage() {
               <AlertDialogAction
                 onClick={() => deleteMut.mutate()}
                 disabled={deleteMut.isPending}
-                className="bg-destructive text-white hover:bg-destructive/90"
+                className="bg-destructive text-background hover:bg-destructive/90"
               >
                 {deleteMut.isPending
                   ? t(($) => $.archive_dialog.archiving)

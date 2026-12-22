@@ -573,7 +573,7 @@ export function TriggerRow({
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {deleting
                 ? t(($) => $.trigger_row.delete_dialog.deleting)
@@ -1401,7 +1401,7 @@ export function AutopilotDetailPage({ autopilotId }: { autopilotId: string }) {
             <AlertDialogAction
               onClick={handleDelete}
               disabled={deleting}
-              className="bg-destructive text-white hover:bg-destructive/90"
+              className="bg-destructive text-background hover:bg-destructive/90"
             >
               {deleting
                 ? t(($) => $.detail.delete_dialog.deleting)
