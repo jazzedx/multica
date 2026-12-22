@@ -293,7 +293,7 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
       # What this bus carries past the previous build, for the board's hover:
       # {sha, author, subject} objects straight from the commit range.
       batch_commits=$(git log --format='%H%x1f%an%x1f%s' "$turn_latest_head..$batch_head" 2>/dev/null |
-        jq -R -s 'split("\n") | map(select(length > 0)) |
+        jq -c -R -s 'split("\n") | map(select(length > 0)) |
           map(split("\u001f") | {sha: .[0], author: .[1], subject: .[2]})' 2>/dev/null || true)
     fi
   fi

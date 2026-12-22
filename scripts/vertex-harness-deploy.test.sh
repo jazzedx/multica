@@ -24,6 +24,8 @@ unset VERTEX_NGINX_SITE
 export VERTEX_NGINX_DEFAULT_SITE="$fixture/no-site"
 unset MULTICA_POISSON_RUNTIME_ID MULTICA_POISSON_RUNTIME_KEY_FILE MULTICA_POISSON_RUNTIME_KEY_SOURCE
 unset MIRROR ALPINE_MIRROR GOPROXY NPM_REGISTRY
+# Every build waits for at least one watchdog poll, 60 seconds by default.
+export BUILD_STALL_POLL=0.2
 
 git() {
   case "$1" in
@@ -290,7 +292,7 @@ bus_case() {
   grep -qx 'MULTICA_BUILD_BATCH_COMMIT_COUNT=3' report.env
   grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
   # The hover list names every commit this bus carries past the last build.
-  grep -qx 'MULTICA_BUILD_BATCH_COMMITS=[{"sha":"aaabbb111111111111111111111111111111111","author":"Ada","subject":"fix one"}]' report.env
+  grep -Fqx 'MULTICA_BUILD_BATCH_COMMITS=[{"sha":"aaabbb111111111111111111111111111111111","author":"Ada","subject":"fix one"}]' report.env
   waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
   (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
 )
@@ -356,7 +358,7 @@ case "$1" in
   queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
   latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
   start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
-  finish) printf 'FINISH=%s REASON=%s\n' "$2" "${MULTICA_BUILD_FAILURE_REASON:-}" >>report.env ;;
+  finish) printf 'FINISH=%s REASON=%s\n' "$2 $3" "${MULTICA_BUILD_FAILURE_REASON:-}" >>report.env ;;
 esac
 REPORT
   chmod +x scripts/build-report.sh
@@ -380,10 +382,10 @@ REPORT
     esac
   }
   export -f docker
-  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  BUILD_STALL_TIMEOUT=1 bus_case 2>errout
   [[ $(grep -c '^build ' calls) -eq 2 ]]
-  grep -q 'Build stalled without output twice; failing the deploy' output
-  grep -q 'FINISH=failed REASON=build_stalled' report.env
+  grep -q 'Build stalled without output twice; failing the deploy' errout
+  grep -qx 'FINISH=q1 failed REASON=build_stalled' report.env
   if grep -q 'Multica is running' output; then echo "Stalled deploy continued" >&2; exit 1; fi
   rm -f "$fixture/calls" "$fixture/report.env"
 )
