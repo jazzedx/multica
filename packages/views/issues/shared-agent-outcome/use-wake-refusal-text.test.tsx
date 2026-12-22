@@ -37,6 +37,12 @@ describe("useWakeRefusalText", () => {
     expect(read(entry({ rule: "child_stuck", outcome: "none", target_id: 7 }))).toBe("A sub-issue got stuck or was reopened");
   });
 
+  it("does not claim that a refused wakeup of a member woke the agent", () => {
+    const refused = entry({ target_type: "agent", target_id: "a", outcome: "none", reason: "target_unavailable", wakeup: { id: "w" } });
+    expect(read(refused)).toBe("A wakeup fired · Delivery not woken: the shared agent is no longer available to the member");
+    expect(read(refused, "zh-Hans")).toBe("唤醒已触发，未唤醒 Delivery：共享智能体已不再对相关成员开放");
+  });
+
   it("leaves every other entry alone", () => {
     for (const other of [
       entry({ ...squad, rule: "child_done", outcome: "woke" }),

@@ -268,24 +268,29 @@ func TestUnsharedLeaderThreads(t *testing.T) {
 				t.Fatalf("runs = %+v, outcomes %+v; want the agent that answered to continue", runs, reply.Triggers)
 			}
 		})
-		t.Run("squad role/"+name, func(t *testing.T) {
-			m := setup(t)
-			m.assignToSquad(t)
-			root := dbfx.Comment(t, m.issue, agentMention("Lead", m.source)+" begin", testutil.Cols{"author_type": "member", "author_id": m.user})
-			m.finishRun(t, m.seedRun(t, m.source, m.issue, testutil.Cols{"trigger_comment_id": root, "is_leader_task": true, "squad_id": m.squad}))
-			before := m.runs(t)
-			reply := m.comment(t, "And also this", root)
-			runs := m.newRuns(t, before)
-			if !hasCopy {
-				if len(runs) != 1 || runs[0].agent != m.source {
-					t.Fatalf("runs = %+v, want the ordinary leader", runs)
+		for role, left := range map[string]bool{"squad role": false, "squad role, issue left the squad": true} {
+			t.Run(role+"/"+name, func(t *testing.T) {
+				m := setup(t)
+				m.assignToSquad(t)
+				root := dbfx.Comment(t, m.issue, agentMention("Lead", m.source)+" begin", testutil.Cols{"author_type": "member", "author_id": m.user})
+				m.finishRun(t, m.seedRun(t, m.source, m.issue, testutil.Cols{"trigger_comment_id": root, "is_leader_task": true, "squad_id": m.squad}))
+				if left {
+					dbfx.Exec(t, "UPDATE issue SET assignee_type='member', assignee_id=$2 WHERE id=$1", m.issue, m.user)
 				}
-				return
-			}
-			if status, reason := reply.outcome(); len(runs) != 0 || status != DispatchBlocked || reason != ReasonSharedAgentUnavailable {
-				t.Fatalf("runs = %+v, outcomes %+v; want the agent reported as unavailable", runs, reply.Triggers)
-			}
-		})
+				before := m.runs(t)
+				reply := m.comment(t, "And also this", root)
+				runs := m.newRuns(t, before)
+				if !hasCopy {
+					if len(runs) != 1 || runs[0].agent != m.source {
+						t.Fatalf("runs = %+v, want the ordinary leader", runs)
+					}
+					return
+				}
+				if status, reason := reply.outcome(); len(runs) != 0 || status != DispatchBlocked || reason != ReasonSharedAgentUnavailable {
+					t.Fatalf("runs = %+v, outcomes %+v; want the agent reported as unavailable", runs, reply.Triggers)
+				}
+			})
+		}
 	}
 }
 
@@ -346,6 +351,21 @@ func TestSquadLedByPersonalCopy(t *testing.T) {
 			}
 		})
 	}
+	// Its waiting run belongs to the named leader, not to somebody's copy of a
+	// shared one, so it stays with the issue like any other leader's.
+	t.Run("waiting run/reassigned", func(t *testing.T) {
+		m := led(t)
+		dbfx.Exec(t, "UPDATE issue SET project_id=NULL WHERE id=$1", m.issue)
+		deviceOffline.apply(t, m, m.source, m.leader)
+		run := m.seedRun(t, m.leader, m.issue, testutil.Cols{"status": "queued", "is_leader_task": true, "squad_id": m.squad})
+		m.assignToSquad(t)
+		if r := m.assign(t, "member", m.user); r.status != http.StatusOK {
+			t.Fatalf("reassign: %d", r.status)
+		}
+		if got := m.runs(t)[run]; got.status != "queued" {
+			t.Fatalf("the waiting run is %s, want it kept", got.status)
+		}
+	})
 	for _, entry := range []matrixEntry{plainComment, assignSquad, createForSquad} {
 		t.Run(entry.name+"/two copies", func(t *testing.T) {
 			m := led(t)
