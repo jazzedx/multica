@@ -42,6 +42,9 @@ var providerRefusalReasons = []string{
 // handing work back to a worker that cannot run it loops forever (GH #9310).
 // The first failure always wakes the coordinator, so it can pick someone else.
 func delegatedRecoveryStopReason(ctx context.Context, q *db.Queries, target *delegatedFailureRecoveryTarget) (delegatedRecoveryStop, error) {
+	if target.leaderStop != "" {
+		return target.leaderStop, nil
+	}
 	earlier, err := q.GetWorkerFailuresInRecoveryChain(ctx, db.GetWorkerFailuresInRecoveryChainParams{
 		SourceTaskID:   target.source.ID,
 		RefusalReasons: providerRefusalReasons,
@@ -163,6 +166,9 @@ func resolveDelegatedFailureFallbackNames(ctx context.Context, q *db.Queries, ta
 
 func delegatedFailureRecoveryContent(ctx context.Context, q *db.Queries, target *delegatedFailureRecoveryTarget) string {
 	failedName, crossIssueIdent, coordName := resolveDelegatedFailureFallbackNames(ctx, q, target)
+	if target.leaderStop != "" {
+		return formatFailureWithoutLeader(failedName, crossIssueIdent)
+	}
 	return formatDelegatedFailureRecoveryFallback(failedName, crossIssueIdent, coordName)
 }
 
@@ -211,6 +217,8 @@ func formatDelegatedFailureStop(stop delegatedRecoveryStop, failedName, issueIde
 			"Automatic recovery stopped without notifying %s again: %s failed %d times. Check the failure, then retry manually or choose another agent.",
 			coordinator, subject, delegatedFailureRecoveryMaxWorkerFailures,
 		)
+	case delegatedRecoveryLeaderSetup, delegatedRecoveryLeaderUnavailable:
+		return formatRecoveryLeaderStop(stop, coordinator, subject)
 	}
 	return fmt.Sprintf(
 		"Automatic recovery stopped after %d attempts to notify %s about %s. No more automatic retries will be created; please retry or handle the task manually.",

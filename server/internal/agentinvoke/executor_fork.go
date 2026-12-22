@@ -344,3 +344,10 @@ func targetsPerson(ctx context.Context, q *db.Queries, agentID, person pgtype.UU
 	}
 	return false, nil
 }
+
+// Refused reports whether err is one of ResolveExecutor's refusals, as opposed
+// to a lookup that failed.
+func Refused(err error) bool {
+	return errors.Is(err, ErrNotAllowed) || errors.Is(err, ErrSetupRequired) ||
+		errors.Is(err, ErrBindingConflict) || errors.Is(err, ErrDefinitionUnavailable)
+}

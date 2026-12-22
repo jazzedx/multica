@@ -1,0 +1,183 @@
+package handler
+
+import (
+	"encoding/json"
+	"testing"
+
+	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/testutil"
+)
+
+// Rows of the shared-agent table for failure recovery.
+func TestSharedAgentDispatchRecover(t *testing.T) {
+	asLeader := matrixWant{onLeader: true, leaderRole: true}
+
+	runSharedAgentMatrix(t, []matrixRow{
+
+		{directRecovery, copyReady, asLeader},
+		{directRecovery, deviceOffline, asLeader},
+		{directRecovery, noCopy, matrixWant{}},
+		{directRecovery, copyUnbound, matrixWant{}},
+		{directRecovery, twoCopies, matrixWant{}},
+		{directRecovery, grantRevoked, matrixWant{}},
+		// The author's own access to the project is beside the point. It used to
+		// decide between a run on the wrong agent and no run at all.
+		{directRecoveryHiddenFromAuthor, copyReady, asLeader},
+	})
+}
+
+var (
+	directRecovery = matrixEntry{"delegated recovery in a direct hand-off squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		// Let the author see the private project, so that a run on the wrong
+		// agent is queued rather than held back by project access.
+		dbfx.Exec(t, "INSERT INTO project_member (workspace_id, project_id, user_id, added_by) SELECT i.workspace_id, i.project_id, a.owner_id, a.owner_id FROM issue i, agent a WHERE i.id=$1 AND a.id=$2", m.issue, m.source)
+		run := m.failingDirectHandoff(t)
+		return func() dispatchReply { return m.fail(t, run, "agent_error.unknown") }
+	}}
+	directRecoveryHiddenFromAuthor = matrixEntry{"delegated recovery in a direct hand-off squad, project hidden from the author", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		run := m.failingDirectHandoff(t)
+		return func() dispatchReply { return m.fail(t, run, "agent_error.unknown") }
+	}}
+)
+
+// failingDirectHandoff puts the squad in direct hand-off mode and lets the
+// first shared worker hand the issue on to a second one. It returns the second
+// worker's run, which has no retries left.
+func (m *sharedAgentMatrix) failingDirectHandoff(t *testing.T) string {
+	t.Helper()
+	dbfx.Exec(t, "UPDATE squad SET handoff_mode='direct' WHERE id=$1", m.squad)
+	apiSource, others := m.addWorker(t, "API")
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": apiSource, "target_type": "member", "target_id": m.user})
+	api := dbfx.Agent(t, "Initiator api", m.device, testutil.Cols{"owner_id": m.user, "definition_source_id": apiSource})
+	m.agents = append(m.agents, apiSource, others, api)
+	dbfx.Cleanup(t, "DELETE FROM agent_task_queue WHERE agent_id = ANY($1::uuid[])", m.agents)
+	first, delegation := m.delegateToWorker(t)
+	m.commentAsRun(t, m.worker, first, agentMention("API", apiSource)+" your turn", delegation)
+	m.finishRun(t, first)
+	run := m.startRun(t)
+	dbfx.Exec(t, "UPDATE agent_task_queue SET max_attempts=attempt WHERE id=$1", run)
+	return run
+}
+
+func (m *sharedAgentMatrix) recoveryPending(t *testing.T) bool {
+	t.Helper()
+	pending, err := testHandler.Queries.ListPendingDelegatedFailureRecoveries(t.Context(), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range pending {
+		if uuidToString(c.IssueID) == m.issue {
+			return true
+		}
+	}
+	return false
+}
+
+var copyArchived = matrixScenario{"copy archived", func(t *testing.T, _ *sharedAgentMatrix, _, personal string) {
+	dbfx.Exec(t, "UPDATE agent SET archived_at=now() WHERE id=$1", personal)
+}}
+
+// A signal whose person has lost the leader copy is ended by the first sweep,
+// so that it takes no place in the later ones.
+func TestSharedAgentRecoveryWithoutLeaderIsSettled(t *testing.T) {
+	for _, tc := range []struct {
+		scenario matrixScenario
+		stop     string
+	}{
+		{copyArchived, "leader_setup_required"},
+		{twoCopies, "leader_setup_required"},
+		{grantRevoked, "leader_unavailable"},
+	} {
+		t.Run(tc.scenario.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			run := m.failingDirectHandoff(t)
+			dbfx.Exec(t, "UPDATE issue SET status='backlog' WHERE id=$1", m.issue)
+			m.fail(t, run, "agent_error.unknown")
+			before := m.runs(t)
+			tc.scenario.apply(t, m, m.source, m.leader)
+
+			sweep := func() service.DelegatedFailureRecoverySweepResult {
+				t.Helper()
+				result, err := testHandler.TaskService.RecoverPendingDelegatedFailures(t.Context(), 1000)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return result
+			}
+			sweep()
+			dbfx.Exec(t, "UPDATE issue SET status='todo' WHERE id=$1", m.issue)
+			if !m.recoveryPending(t) {
+				t.Fatal("the signal is gone, although a parked issue only pauses it")
+			}
+			for i, want := range []int{1, 0, 0} {
+				if got := sweep(); got.Exhausted != want {
+					t.Fatalf("sweep %d = %+v, want Exhausted=%d", i+1, got, want)
+				}
+				if m.recoveryPending(t) {
+					t.Fatalf("the signal is still listed after sweep %d", i+1)
+				}
+			}
+			if len(m.runs(t)) != len(before) {
+				t.Fatal("a run was started")
+			}
+			var stops int
+			dbfx.QueryRow(t, "SELECT count(*) FROM comment WHERE issue_id=$1 AND type='system' AND source_task_id=$2", m.issue, run).Scan(&stops)
+			var notices int
+			dbfx.QueryRow(t, "SELECT count(*) FROM inbox_item WHERE recipient_id=$1 AND details->>'stop_reason'=$2", m.user, tc.stop).Scan(&notices)
+			if stops == 0 || notices != 1 {
+				t.Fatalf("stop comments = %d, inbox notices with %s = %d; want the person told once", stops, tc.stop, notices)
+			}
+		})
+	}
+}
+
+// A recovery that could not be dispatched at once is found again by the
+// sweeper, whatever became of the worker copy that handed the work over and
+// whether or not the author's own agent has a computer.
+func TestSharedAgentDirectRecoverySweep(t *testing.T) {
+	for _, tc := range []struct {
+		name, change string
+	}{
+		{"worker copy archived", "UPDATE agent SET archived_at=now() WHERE id=$1"},
+		{"worker copy unbound", "UPDATE agent SET runtime_id=NULL WHERE id=$1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			run := m.failingDirectHandoff(t)
+			dbfx.Exec(t, "UPDATE issue SET status='backlog' WHERE id=$1", m.issue)
+			before := m.runs(t)
+			m.fail(t, run, "agent_error.unknown")
+			if len(m.runs(t)) != len(before) {
+				t.Fatal("a run was started on a parked issue")
+			}
+			var details []byte
+			dbfx.QueryRow(t, "SELECT details FROM activity_log WHERE issue_id=$1 AND action=$2 AND details->>'reason'='run_failed'", m.issue, service.SquadHandoffAction).Scan(&details)
+			var handoff map[string]string
+			if json.Unmarshal(details, &handoff) != nil || handoff["to_id"] != m.leader {
+				t.Fatalf("failure handoff = %s, want to_id %s", details, m.leader)
+			}
+
+			dbfx.Exec(t, tc.change, m.worker)
+			dbfx.Exec(t, "UPDATE agent SET runtime_id=NULL WHERE id=$1", m.source)
+			dbfx.Exec(t, "UPDATE issue SET status='todo' WHERE id=$1", m.issue)
+			if !m.recoveryPending(t) {
+				t.Fatal("the sweeper does not see the recovery signal")
+			}
+			if _, err := testHandler.TaskService.RecoverPendingDelegatedFailures(t.Context(), 1000); err != nil {
+				t.Fatal(err)
+			}
+			var queued []matrixRun
+			for id, r := range m.runs(t) {
+				if _, old := before[id]; !old {
+					queued = append(queued, r)
+				}
+			}
+			if len(queued) != 1 || queued[0].agent != m.leader || !queued[0].leader || queued[0].originator != m.user {
+				t.Fatalf("recovery runs = %+v, want one leader run on %s", queued, m.leader)
+			}
+			if m.recoveryPending(t) {
+				t.Fatal("the signal is still listed while the copy's recovery run is queued")
+			}
+		})
+	}
+}

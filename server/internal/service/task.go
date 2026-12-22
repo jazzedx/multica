@@ -7440,6 +7440,12 @@ type delegatedFailureRecoveryTarget struct {
 	// leader instead of the member that handed the work over; agent is then
 	// that leader and the recovery run carries its leader role.
 	leaderSquad *db.Squad
+	// definitionID is the shared definition agent runs in its squad role.
+	definitionID pgtype.UUID
+	// leaderStop is set when nobody can lead the recovery run: agent then only
+	// names the leader and must not be started. The signal is still written, so
+	// that dispatch ends it with an explanation once the issue is active.
+	leaderStop delegatedRecoveryStop
 	// failureAlertFollows is set while the failure itself is being handled and
 	// happened on the coordinator's own issue: the task:failed event published
 	// next alerts that issue, so a stop must not alert it a second time.
@@ -7505,10 +7511,17 @@ func loadDelegatedFailureRecoveryTarget(ctx context.Context, q *db.Queries, fail
 		}
 		return nil, fmt.Errorf("load source agent: %w", err)
 	}
+	agent, definitionID, leaderStop, err := recoveryExecutor(ctx, q, agent, leaderSquad, failed, source)
+	if err != nil {
+		return nil, fmt.Errorf("resolve recovery leader: %w", err)
+	}
+	if leaderStop != "" {
+		return &delegatedFailureRecoveryTarget{failed: failed, source: source, issue: issue, agent: agent, leaderSquad: leaderSquad, leaderStop: leaderStop}, nil
+	}
 	if agent.ArchivedAt.Valid || !agent.RuntimeID.Valid || agent.WorkspaceID != issue.WorkspaceID || agent.ID == failed.AgentID {
 		return nil, nil
 	}
-	return &delegatedFailureRecoveryTarget{failed: failed, source: source, issue: issue, agent: agent, leaderSquad: leaderSquad}, nil
+	return &delegatedFailureRecoveryTarget{failed: failed, source: source, issue: issue, agent: agent, leaderSquad: leaderSquad, definitionID: definitionID}, nil
 }
 
 // canDispatchDelegatedFailureRecovery matches the lifecycle predicate in
@@ -7573,7 +7586,7 @@ func (s *TaskService) ensureDelegatedFailureRecoveryComment(ctx context.Context,
 		}
 		target.comment = createdComment.Comment()
 		created = true
-		if target.leaderSquad != nil {
+		if target.leaderSquad != nil && target.leaderStop == "" {
 			handoff, err = createSquadFailureHandoff(ctx, qtx, target)
 			if err != nil {
 				return err
@@ -7713,6 +7726,9 @@ func (s *TaskService) stopDelegatedFailureRecovery(ctx context.Context, target *
 			}
 			if stop == delegatedRecoveryUndelivered {
 				fields["max_attempts"] = delegatedFailureRecoveryMaxTaskAttempts
+			}
+			if target.leaderStop != "" {
+				fields["stop_reason"] = string(stop)
 			}
 			details, err := json.Marshal(fields)
 			if err != nil {
@@ -7865,10 +7881,8 @@ func (s *TaskService) dispatchDelegatedFailureRecovery(ctx context.Context, targ
 			return delegatedFailureRecoveryCovered, err
 		}
 		isLeader, squadID := target.source.IsLeaderTask, target.source.SquadID
-		definitionID := SquadDefinitionSource(target.source)
 		if target.leaderSquad != nil {
 			isLeader, squadID = true, target.leaderSquad.ID
-			definitionID = pgtype.UUID{}
 		}
 		// The recovery run continues the coordinator's run, so it keeps that
 		// run's squad usage attribution.
@@ -7884,7 +7898,7 @@ func (s *TaskService) dispatchDelegatedFailureRecovery(ctx context.Context, targ
 			IsLeaderTask:         pgtype.Bool{Bool: isLeader, Valid: isLeader},
 			SquadID:              squadID,
 			UsageSquadID:         usageSquadID,
-			SquadDefinitionID:    definitionID,
+			SquadDefinitionID:    target.definitionID,
 			OriginatorUserID:     originator,
 			AccountableUserID:    accountable,
 			RuntimeMcpOverlay:    overlay.Overlay,

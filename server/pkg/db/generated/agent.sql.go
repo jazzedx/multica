@@ -6851,12 +6851,26 @@ LEFT JOIN squad direct_squad
  AND direct_squad.handoff_mode = 'direct'
  AND direct_squad.leader_id <> source.agent_id
  AND direct_squad.leader_id <> failed.agent_id
+ AND NOT EXISTS (
+     SELECT 1
+     FROM agent leader_copy
+     WHERE leader_copy.id IN (source.agent_id, failed.agent_id)
+       AND leader_copy.definition_source_id = direct_squad.leader_id
+ )
+ -- The membership rule of IsSquadWorker: the member itself or a personal copy.
  AND EXISTS (
      SELECT 1
      FROM squad_member direct_member
+     JOIN agent direct_worker ON direct_worker.id = source.agent_id AND direct_worker.workspace_id = direct_squad.workspace_id
+     LEFT JOIN agent definition ON definition.id = direct_worker.definition_source_id
+       AND definition.workspace_id = direct_squad.workspace_id
+       AND definition.share_definition AND definition.definition_source_id IS NULL
      WHERE direct_member.squad_id = direct_squad.id
        AND direct_member.member_type = 'agent'
-       AND direct_member.member_id = source.agent_id
+       AND (direct_member.member_id = direct_worker.id
+         OR (direct_member.member_id <> direct_squad.leader_id
+           AND direct_member.member_id = direct_worker.definition_source_id
+           AND (direct_member.use_personal_runtime OR definition.id IS NOT NULL)))
  )
 JOIN agent source_agent ON source_agent.id = COALESCE(direct_squad.leader_id, source.agent_id)
 LEFT JOIN issue_status source_status
@@ -6898,7 +6912,9 @@ WHERE recovery.author_type = 'system'
       ELSE source_status.category
   END IN ('unstarted', 'started')
   AND source_agent.archived_at IS NULL
-  AND source_agent.runtime_id IS NOT NULL
+  -- A shared leader never runs here itself. Which copy does, and whether it
+  -- has a computer, is recoveryExecutor's decision at dispatch.
+  AND (source_agent.runtime_id IS NOT NULL OR (direct_squad.id IS NOT NULL AND source_agent.share_definition))
   AND source_agent.workspace_id = source_issue.workspace_id
   AND NOT EXISTS (
       SELECT 1
@@ -6910,7 +6926,14 @@ WHERE recovery.author_type = 'system'
       SELECT 1
       FROM agent_task_queue covering
       WHERE covering.issue_id = source_issue.id
-        AND covering.agent_id = source_agent.id
+        AND (
+            covering.agent_id = source_agent.id
+            OR (direct_squad.id IS NOT NULL AND EXISTS (
+                SELECT 1 FROM agent leader_copy
+                WHERE leader_copy.id = covering.agent_id
+                  AND leader_copy.definition_source_id = source_agent.id
+            ))
+        )
         AND (
             recovery.id = ANY(covering.delivered_comment_ids)
             OR (
