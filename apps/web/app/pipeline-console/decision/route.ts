@@ -32,6 +32,10 @@ function forwardedHeaders(request: Request): Record<string, string> {
   if (authorization) headers.Authorization = authorization;
   const workspaceId = request.headers.get("x-workspace-id");
   if (workspaceId) headers["X-Workspace-ID"] = workspaceId;
+  const workspaceSlug = request.headers.get("x-workspace-slug");
+  if (workspaceSlug) headers["X-Workspace-Slug"] = workspaceSlug;
+  const csrfToken = request.headers.get("x-csrf-token");
+  if (csrfToken) headers["X-CSRF-Token"] = csrfToken;
   return headers;
 }
 
