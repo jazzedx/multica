@@ -1,6 +1,7 @@
--- The rows go because 953's down restores a list without nexus. The list itself
--- keeps every supported slug so rows of the other apps never block a rollback.
-DELETE FROM site_app_connection WHERE app_slug = 'nexus';
+-- Native site app connections (VTX-295): allow Nexus in addition to Ones,
+-- Confluence, SonarQube, DevOps and RBT. The first version of this file left
+-- out devops and rbt; 20261222145736 repairs databases that applied it.
+
 ALTER TABLE site_app_connection
     DROP CONSTRAINT IF EXISTS site_app_connection_app_slug_check;
 ALTER TABLE site_app_connection

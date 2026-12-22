@@ -1,4 +1,6 @@
--- Restore the 887 body.
+-- Same body as 90887, but match additional links with @> so the GIN index on
+-- additional_issue_ids (90915) and the linked_issue_id index (90914) can serve
+-- the lookup; OLD.id = ANY(additional_issue_ids) cannot use an index.
 CREATE OR REPLACE FUNCTION feedback_on_issue_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
     before_row experience_feedback;
@@ -19,7 +21,7 @@ BEGIN
     FOR before_row IN
         SELECT * FROM experience_feedback
         WHERE workspace_id = OLD.workspace_id
-          AND (linked_issue_id = OLD.id OR OLD.id = ANY(additional_issue_ids))
+          AND (linked_issue_id = OLD.id OR additional_issue_ids @> ARRAY[OLD.id])
         ORDER BY id FOR NO KEY UPDATE
     LOOP
         IF TG_OP = 'DELETE' THEN

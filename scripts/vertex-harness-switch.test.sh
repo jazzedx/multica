@@ -29,9 +29,13 @@ docker() {
           echo reconnect >>"$calls"
         elif [[ $sql == 'SELECT now();' ]]; then
           echo '2026-01-01 00:00:00+00'
-        elif [[ $sql == *applied_at* ]]; then
-          echo 914_candidate
+        elif [[ $sql == *'applied_at >= '* ]]; then
+          # Of the two names of a renamed migration only one is listed.
+          [[ $sql == *'DISTINCT ON (applied_at, '* ]] || return 1
+          echo 20270102030405_candidate
         elif [[ $sql == *schema_migrations* ]]; then
+          # The highest version as text is an old three-digit name for good.
+          [[ $sql == *'count(*)'* && $sql == *'ORDER BY applied_at DESC, version DESC LIMIT 1'* ]] || return 1
           cat "$schema"
         else
           echo '{12345678-1234-1234-1234-123456789abc}'
@@ -48,7 +52,7 @@ docker() {
       fi
       # The backend entrypoint migrates before compose reports the outcome.
       if [[ "$*" == *" up "* && "$*" == *" backend"* && $migrate == yes ]]; then
-        echo '914 914_candidate' >"$schema"
+        echo '914 20270102030405_candidate' >"$schema"
       fi
       if [[ "$*" == *" up "* && "$failure" == up ]]; then return 1; fi
       if [[ "$*" == *" exec "* ]]; then echo '{"ok":true}'; fi
@@ -110,7 +114,7 @@ run_case() {
   local code=0
   bash scripts/vertex-harness-switch.sh backend frontend collab >"$fixture/out" 2>&1 || code=$?
   if [[ $migrate == yes ]]; then
-    grep -q '^914_candidate$' "$fixture/out"
+    grep -q '^20270102030405_candidate$' "$fixture/out"
   elif grep -q 'migrat' "$fixture/out"; then exit 1; fi
   if (( code == 0 )); then
     [[ -z $failure ]] || { echo "ignored $failure";exit 1; }
@@ -133,6 +137,7 @@ run_case() {
     if [[ $migrate == yes ]]; then
       [[ $code == 3 ]] || { cat "$fixture/out"; exit 1; }
       grep -q 'running on a newer schema' "$fixture/out"
+      grep -q "was '913 913_current', now '914 20270102030405_candidate'" "$fixture/out"
     else
       [[ $code != 3 ]]
     fi

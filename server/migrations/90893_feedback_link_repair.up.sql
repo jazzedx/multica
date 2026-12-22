@@ -1,5 +1,5 @@
--- Feedback linked before 887 did not follow the primary issue's assignee.
--- The hub move in 891 also left source-workspace issues in the editable
+-- Feedback linked before 90887 did not follow the primary issue's assignee.
+-- The hub move in 90891 also left source-workspace issues in the editable
 -- roster, where they could neither be resolved nor replaced by a handover.
 DO $$
 DECLARE

@@ -1,5 +1,28 @@
 # Migration runner operations
 
+## Renamed migrations
+
+Some migrations were deployed under one number and have another now.
+`renamed_migrations_fork.go` lists them, old name to current name. The runner
+knows a migration by its file name, so it records each of these in
+`schema_migrations` under both names:
+
+- On a database an older build migrated, `migrate up` first adds the missing
+  name with the `applied_at` of the existing one, then skips the migration.
+- A renamed migration that is still pending runs once and is recorded under
+  both names.
+
+Nothing needs to be done by hand. `schema_migrations` therefore has more rows
+than there are migration files; do not delete the names without a file. An
+older build started on the same database finds its own names and does not run
+these migrations again.
+
+Run `migrate down` with the current build only. It removes both names. An older
+build removes only the name it knows, and the next `migrate up` of the current
+build restores that record from the other name: the migration counts as applied,
+its SQL does not run again, and the run reports success on a schema that lacks
+what was rolled back.
+
 ## Prebuild the per-agent active task index
 
 Migration 789 builds `idx_agent_task_queue_agent_active`, a partial index on

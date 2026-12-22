@@ -1,7 +1,7 @@
 -- One build deployment record per CI build. Versions are vx.y.z where x is
 -- year - 2026, y the month (1-12) and z the sequence within that month. Every
 -- build consumes a number, including failed ones. The unique index lives in
--- 890 so it can be built CONCURRENTLY.
+-- 90890 so it can be built CONCURRENTLY.
 CREATE TABLE IF NOT EXISTS build_deployments (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id uuid NOT NULL,

@@ -9,10 +9,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Migration 916 only rewrites how feedback_on_issue_change finds linked
-// feedback (additional_issue_ids @> ARRAY[id], which the 915 GIN index can
+// Migration 90916 only rewrites how feedback_on_issue_change finds linked
+// feedback (additional_issue_ids @> ARRAY[id], which the 90915 GIN index can
 // serve). Deleting a primary or an additional issue must still update the
-// feedback exactly as the 887 body did, and both directions must apply.
+// feedback exactly as the 90887 body did, and both directions must apply.
 func TestFeedbackIssueSyncPredicate(t *testing.T) {
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
@@ -44,11 +44,11 @@ func TestFeedbackIssueSyncPredicate(t *testing.T) {
 		CREATE TABLE project (id uuid PRIMARY KEY DEFAULT gen_random_uuid(), workspace_id uuid, visibility text);
 		CREATE TABLE issue_status (workspace_id uuid, key text, category text);
 	`)
-	applyMigrationFile(t, ctx, tx, "878_experience_feedback.up.sql")
-	applyMigrationFile(t, ctx, tx, "886_feedback_additional_issues.up.sql")
-	applyMigrationFile(t, ctx, tx, "887_feedback_issue_sync.up.sql")
-	applyMigrationFile(t, ctx, tx, "916_feedback_issue_sync_predicate.down.sql")
-	applyMigrationFile(t, ctx, tx, "916_feedback_issue_sync_predicate.up.sql")
+	applyMigrationFile(t, ctx, tx, "90878_experience_feedback.up.sql")
+	applyMigrationFile(t, ctx, tx, "90886_feedback_additional_issues.up.sql")
+	applyMigrationFile(t, ctx, tx, "90887_feedback_issue_sync.up.sql")
+	applyMigrationFile(t, ctx, tx, "90916_feedback_issue_sync_predicate.down.sql")
+	applyMigrationFile(t, ctx, tx, "90916_feedback_issue_sync_predicate.up.sql")
 	exec(`
 		INSERT INTO issue (workspace_id, label)
 		SELECT ws, label FROM (VALUES ('00000000-0000-4000-8000-000000000001'::uuid)) w(ws)

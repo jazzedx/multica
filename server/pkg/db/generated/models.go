@@ -2087,9 +2087,9 @@ type PersonalAccessToken struct {
 	LastUsedAt  pgtype.Timestamptz `json:"last_used_at"`
 	Revoked     bool               `json:"revoked"`
 	CreatedAt   pgtype.Timestamptz `json:"created_at"`
-	Source      string             `json:"source"`
 	Scopes      []string           `json:"scopes"`
 	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	Source      string             `json:"source"`
 }
 
 type PinnedItem struct {

@@ -1,5 +1,4 @@
--- Repairs databases that applied the first version of 954, whose CHECK rejected
--- devops and rbt (VTX-282). Re-adding the full list is a no-op elsewhere.
+-- 90954 allows the same slugs, so rolling back keeps the full list and every row.
 ALTER TABLE site_app_connection
     DROP CONSTRAINT IF EXISTS site_app_connection_app_slug_check;
 ALTER TABLE site_app_connection

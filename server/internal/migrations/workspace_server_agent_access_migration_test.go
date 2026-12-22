@@ -35,7 +35,7 @@ func TestWorkspaceServerAgentAccessMigration(t *testing.T) {
 	if _, err := conn.Exec(ctx, `INSERT INTO workspace_server (id) VALUES ($1)`, existing); err != nil {
 		t.Fatal(err)
 	}
-	applyMigrationFile(t, ctx, conn.Conn(), "939_workspace_server_agent_access.up.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90939_workspace_server_agent_access.up.sql")
 	if _, err := conn.Exec(ctx, `INSERT INTO workspace_server (id) VALUES ($1)`, created); err != nil {
 		t.Fatal(err)
 	}
@@ -49,6 +49,6 @@ func TestWorkspaceServerAgentAccessMigration(t *testing.T) {
 			t.Fatalf("server %s: access %q with %d agents, want %q with none", id, access, allowed, want)
 		}
 	}
-	applyMigrationFile(t, ctx, conn.Conn(), "939_workspace_server_agent_access.down.sql")
-	applyMigrationFile(t, ctx, conn.Conn(), "939_workspace_server_agent_access.up.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90939_workspace_server_agent_access.down.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90939_workspace_server_agent_access.up.sql")
 }

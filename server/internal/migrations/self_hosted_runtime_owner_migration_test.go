@@ -63,7 +63,7 @@ func TestSelfHostedRuntimeOwnerDownRestoresCredentialOwner(t *testing.T) {
 	`); err != nil {
 		t.Fatalf("create fixture: %v", err)
 	}
-	applyMigrationFile(t, ctx, conn.Conn(), "938_self_hosted_runtime_prior_access.up.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90938_self_hosted_runtime_prior_access.up.sql")
 	if _, err := conn.Exec(ctx, `
 		INSERT INTO agent_runtime (id, owner_id, transport_owner_id, prior_visibility) VALUES
 			($1, $3, $4, 'private'),
@@ -73,8 +73,8 @@ func TestSelfHostedRuntimeOwnerDownRestoresCredentialOwner(t *testing.T) {
 		t.Fatalf("insert fixture: %v", err)
 	}
 
-	applyMigrationFile(t, ctx, conn.Conn(), "938_self_hosted_runtime_prior_access.down.sql")
-	applyMigrationFile(t, ctx, conn.Conn(), "937_self_hosted_runtime_service_owner.down.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90938_self_hosted_runtime_prior_access.down.sql")
+	applyMigrationFile(t, ctx, conn.Conn(), "90937_self_hosted_runtime_service_owner.down.sql")
 
 	owners := map[string]string{}
 	rows, err := conn.Query(ctx, `SELECT id::text, owner_id::text FROM agent_runtime`)

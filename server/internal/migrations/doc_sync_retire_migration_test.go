@@ -45,10 +45,10 @@ func TestDocSyncRetireClearsStoredTokens(t *testing.T) {
 	}
 
 	for _, name := range []string{
-		"785_doc_sync.up.sql",
-		"789_doc_sync_selection.up.sql",
-		"791_doc_sync_source_pat.up.sql",
-		"792_doc_sync_connection.up.sql",
+		"90785_doc_sync.up.sql",
+		"90789_doc_sync_selection.up.sql",
+		"90791_doc_sync_source_pat.up.sql",
+		"90792_doc_sync_connection.up.sql",
 	} {
 		applyMigrationFile(t, ctx, conn.Conn(), name)
 	}
@@ -62,7 +62,7 @@ func TestDocSyncRetireClearsStoredTokens(t *testing.T) {
 	}
 
 	for i := 0; i < 2; i++ {
-		applyMigrationFile(t, ctx, conn.Conn(), "933_doc_sync_retire.up.sql")
+		applyMigrationFile(t, ctx, conn.Conn(), "90933_doc_sync_retire.up.sql")
 	}
 
 	var remaining, total int

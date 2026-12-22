@@ -5,7 +5,7 @@
 --
 -- The column has a constant default, so adding it is catalog-only and does not
 -- rewrite the table. The CHECK is added NOT VALID so it does not scan every user
--- under the ALTER's ACCESS EXCLUSIVE lock; migration 877 validates it under
+-- under the ALTER's ACCESS EXCLUSIVE lock; migration 90877 validates it under
 -- SHARE UPDATE EXCLUSIVE. Lock acquisition and execution are bounded so the
 -- change fails fast and retries on the next run instead of queueing a pending
 -- ACCESS EXCLUSIVE lock in front of every sign-in.

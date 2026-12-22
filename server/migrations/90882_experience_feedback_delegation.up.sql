@@ -23,6 +23,6 @@ CREATE TABLE experience_feedback_idempotency (
 );
 
 -- Feedback owns attachments the same way an issue does. Like the other
--- experience_feedback tables (see 878) there is no FK; deleting a feedback
+-- experience_feedback tables (see 90878) there is no FK; deleting a feedback
 -- removes its attachment rows in application code.
 ALTER TABLE attachment ADD COLUMN feedback_id UUID;

@@ -52,8 +52,8 @@ func TestFeedbackLinkRepair(t *testing.T) {
 		SELECT id,'agent',gen_random_uuid(),tag FROM workspace CROSS JOIN (VALUES ('source1'),('source2')) v(tag)
 		WHERE slug='source';
 	`)
-	applyMigrationFile(t, ctx, tx, "878_experience_feedback.up.sql")
-	applyMigrationFile(t, ctx, tx, "886_feedback_additional_issues.up.sql")
+	applyMigrationFile(t, ctx, tx, "90878_experience_feedback.up.sql")
+	applyMigrationFile(t, ctx, tx, "90886_feedback_additional_issues.up.sql")
 	exec(`
 		INSERT INTO experience_feedback
 			(workspace_id, type_key, number, title, scene_key, reporter_user_id, status,
@@ -75,10 +75,10 @@ func TestFeedbackLinkRepair(t *testing.T) {
 		INSERT INTO experience_feedback_counter (workspace_id, type_key, counter)
 		SELECT workspace_id, type_key, max(number) FROM experience_feedback GROUP BY 1,2;
 	`)
-	applyMigrationFile(t, ctx, tx, "887_feedback_issue_sync.up.sql")
-	applyMigrationFile(t, ctx, tx, "891_experience_feedback_hub.up.sql")
-	applyMigrationFile(t, ctx, tx, "893_feedback_link_repair.up.sql")
-	applyMigrationFile(t, ctx, tx, "893_feedback_link_repair.up.sql")
+	applyMigrationFile(t, ctx, tx, "90887_feedback_issue_sync.up.sql")
+	applyMigrationFile(t, ctx, tx, "90891_experience_feedback_hub.up.sql")
+	applyMigrationFile(t, ctx, tx, "90893_feedback_link_repair.up.sql")
+	applyMigrationFile(t, ctx, tx, "90893_feedback_link_repair.up.sql")
 
 	// Closed feedback stays closed and a completed primary cannot advance an
 	// accepted item during repair. Private assignees never enter the hub.

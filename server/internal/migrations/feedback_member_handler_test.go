@@ -9,7 +9,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// A feedback handler is always a person. Migration 941 must stop the sync
+// A feedback handler is always a person. Migration 90941 must stop the sync
 // function from copying an agent assignee into handler_id and repair rows
 // that already hold an agent.
 func TestFeedbackMemberHandler(t *testing.T) {
@@ -47,11 +47,11 @@ func TestFeedbackMemberHandler(t *testing.T) {
 		CREATE FUNCTION issue_effective_status(p_workspace_id uuid, p_status text)
 			RETURNS text LANGUAGE sql AS $$ SELECT p_status $$;
 	`)
-	applyMigrationFile(t, ctx, tx, "878_experience_feedback.up.sql")
-	applyMigrationFile(t, ctx, tx, "886_feedback_additional_issues.up.sql")
-	applyMigrationFile(t, ctx, tx, "887_feedback_issue_sync.up.sql")
-	applyMigrationFile(t, ctx, tx, "941_feedback_member_handler.up.sql")
-	applyMigrationFile(t, ctx, tx, "941_feedback_member_handler.up.sql")
+	applyMigrationFile(t, ctx, tx, "90878_experience_feedback.up.sql")
+	applyMigrationFile(t, ctx, tx, "90886_feedback_additional_issues.up.sql")
+	applyMigrationFile(t, ctx, tx, "90887_feedback_issue_sync.up.sql")
+	applyMigrationFile(t, ctx, tx, "90941_feedback_member_handler.up.sql")
+	applyMigrationFile(t, ctx, tx, "90941_feedback_member_handler.up.sql")
 
 	human, human2, agent := uuid.NewString(), uuid.NewString(), uuid.NewString()
 	ws := uuid.NewString()
@@ -79,7 +79,7 @@ func TestFeedbackMemberHandler(t *testing.T) {
 		       jsonb_build_object('action','set_handler','handler_type','member','handler_id',$3::text)
 		FROM experience_feedback f WHERE f.title='restores-person'`, ws, human, human)
 	// Re-applying the repair is idempotent and does not touch repaired rows.
-	applyMigrationFile(t, ctx, tx, "941_feedback_member_handler.up.sql")
+	applyMigrationFile(t, ctx, tx, "90941_feedback_member_handler.up.sql")
 
 	var ok bool
 	if err := tx.QueryRow(ctx, `
@@ -109,10 +109,10 @@ func TestFeedbackMemberHandler(t *testing.T) {
 		t.Fatalf("live sync handlers: ok=%v err=%v", ok, err)
 	}
 
-	// Migration 956: a squad assignee keeps the person too, both when the
+	// Migration 20261222145151: a squad assignee keeps the person too, both when the
 	// linked task is reassigned and when a squad's task is linked.
-	applyMigrationFile(t, ctx, tx, "950_feedback_event_change_details.up.sql")
-	applyMigrationFile(t, ctx, tx, "956_feedback_squad_keeps_handler.up.sql")
+	applyMigrationFile(t, ctx, tx, "90950_feedback_event_change_details.up.sql")
+	applyMigrationFile(t, ctx, tx, "20261222145151_feedback_squad_keeps_handler.up.sql")
 	squad := uuid.NewString()
 	exec(`INSERT INTO issue (workspace_id, assignee_type, assignee_id, label)
 		VALUES ($1,'member',$2,'moves'), ($1,'squad',$3,'unassigned-squad'), ($1,'squad',$3,'squad-task')`, ws, human, squad)
@@ -150,7 +150,7 @@ func TestFeedbackMemberHandler(t *testing.T) {
 	wantHandler("link a squad's task, nobody assigned", "links-unassigned", "")
 
 	// The down file brings back the previous rule.
-	applyMigrationFile(t, ctx, tx, "956_feedback_squad_keeps_handler.down.sql")
+	applyMigrationFile(t, ctx, tx, "20261222145151_feedback_squad_keeps_handler.down.sql")
 	exec("UPDATE issue SET assignee_id=$1 WHERE label='squad-task'", uuid.NewString())
 	wantHandler("after rollback", "links", "")
 }

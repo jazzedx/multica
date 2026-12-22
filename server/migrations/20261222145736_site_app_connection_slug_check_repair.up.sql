@@ -1,7 +1,5 @@
--- Native site app connections (VTX-295): allow Nexus in addition to Ones,
--- Confluence, SonarQube, DevOps and RBT. The first version of this file left
--- out devops and rbt; 955 repairs databases that applied it.
-
+-- Repairs databases that applied the first version of 90954, whose CHECK rejected
+-- devops and rbt (VTX-282). Re-adding the full list is a no-op elsewhere.
 ALTER TABLE site_app_connection
     DROP CONSTRAINT IF EXISTS site_app_connection_app_slug_check;
 ALTER TABLE site_app_connection

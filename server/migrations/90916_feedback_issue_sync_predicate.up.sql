@@ -1,5 +1,5 @@
--- Same body as 887, but match additional links with @> so the GIN index on
--- additional_issue_ids (915) and the linked_issue_id index (914) can serve
+-- Same body as 90887, but match additional links with @> so the GIN index on
+-- additional_issue_ids (90915) and the linked_issue_id index (90914) can serve
 -- the lookup; OLD.id = ANY(additional_issue_ids) cannot use an index.
 CREATE OR REPLACE FUNCTION feedback_on_issue_change() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE

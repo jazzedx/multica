@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/multica-ai/multica/server/internal/migrations"
 )
 
 // testDBPool connects to the test database, or skips when there is none.
@@ -57,7 +59,7 @@ func TestLatestSiteAppSlugCheckMatchesOfferedApps(t *testing.T) {
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no migrations found: %v", err)
 	}
-	sort.Strings(files)
+	migrations.SortFiles(files, "up")
 	list := regexp.MustCompile(`(?s)ADD CONSTRAINT site_app_connection_app_slug_check\s+CHECK \(app_slug IN \(([^)]*)\)\)`)
 	latest, from := "", ""
 	for _, file := range files {
@@ -91,8 +93,8 @@ func TestSiteAppConnectionAcceptsEveryOfferedSlug(t *testing.T) {
 	}
 }
 
-// A database that stored DevOps or RBT accounts after 953 must get through 954
-// and 955, and back down, without losing them. The migrations run against a
+// A database that stored DevOps or RBT accounts after 90953 must get through 90954
+// and 20261222145736, and back down, without losing them. The migrations run against a
 // temporary table that shadows the shared one.
 func TestSiteAppSlugMigrationsKeepExistingAccounts(t *testing.T) {
 	ctx := context.Background()
@@ -112,19 +114,19 @@ func TestSiteAppSlugMigrationsKeepExistingAccounts(t *testing.T) {
 		exec(name, readMigration(t, name))
 	}
 	exec("temp table", `CREATE TEMP TABLE site_app_connection (app_slug TEXT NOT NULL) ON COMMIT DROP`)
-	run("953_site_app_connection_devops_rbt.up.sql")
+	run("90953_site_app_connection_devops_rbt.up.sql")
 	exec("seed", `INSERT INTO site_app_connection VALUES ('devops'), ('rbt')`)
-	run("954_site_app_connection_nexus.up.sql")
+	run("90954_site_app_connection_nexus.up.sql")
 	exec("nexus", `INSERT INTO site_app_connection VALUES ('nexus')`)
-	run("955_site_app_connection_slug_check_repair.up.sql")
-	run("955_site_app_connection_slug_check_repair.up.sql")
-	run("955_site_app_connection_slug_check_repair.down.sql")
-	run("954_site_app_connection_nexus.down.sql")
+	run("20261222145736_site_app_connection_slug_check_repair.up.sql")
+	run("20261222145736_site_app_connection_slug_check_repair.up.sql")
+	run("20261222145736_site_app_connection_slug_check_repair.down.sql")
+	run("90954_site_app_connection_nexus.down.sql")
 	var left int
 	if err := tx.QueryRow(ctx, `SELECT count(*) FROM site_app_connection`).Scan(&left); err != nil {
 		t.Fatal(err)
 	}
 	if left != 2 {
-		t.Errorf("rows after rolling 954 back = %d, want the devops and rbt rows", left)
+		t.Errorf("rows after rolling 90954 back = %d, want the devops and rbt rows", left)
 	}
 }

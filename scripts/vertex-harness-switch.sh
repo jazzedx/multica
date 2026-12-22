@@ -69,11 +69,26 @@ station_query() {
 }
 # The candidate's entrypoint migrates the shared database before any check
 # runs, and a rollback only restores the proxy and the old containers.
+# The state is the number of records and the migration applied last. The
+# highest version would not do: numbers differ in width and sort as text.
 schema_state() {
-  station_query <<<"SELECT count(*) || ' ' || COALESCE(max(version), '') FROM schema_migrations;"
+  station_query <<'SQL'
+SELECT count(*) || ' ' || COALESCE((SELECT version FROM schema_migrations ORDER BY applied_at DESC, version DESC LIMIT 1), '')
+FROM schema_migrations;
+SQL
 }
+# A renamed migration is recorded under two names (server/cmd/migrate/README.md).
+# A name added for one applied earlier keeps the earlier time and is not listed.
+# One applied now has both names with the same time: list only the current name,
+# which is the longer one, or the lower number where the length is the same.
 applied_since() {
-  station_query "$schema_since" <<<"SELECT version FROM schema_migrations WHERE applied_at >= :'sessions'::timestamptz ORDER BY version;"
+  station_query "$schema_since" <<'SQL'
+SELECT version FROM (
+  SELECT DISTINCT ON (applied_at, substring(version from '_.*')) version, applied_at
+  FROM schema_migrations WHERE applied_at >= :'sessions'::timestamptz
+  ORDER BY applied_at, substring(version from '_.*'), length(version) DESC, version
+) AS applied ORDER BY applied_at, version;
+SQL
 }
 recover() {
   local code=$?

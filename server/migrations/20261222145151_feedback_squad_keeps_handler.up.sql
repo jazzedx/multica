@@ -1,4 +1,7 @@
--- Restore the function body from 941: a squad assignee clears the handler again.
+-- Assigning the linked task to a squad cleared the person handling the
+-- feedback, because 90941 kept that person for agent assignees only. Same body
+-- as 90941 with squads treated the same way. Handlers cleared before this
+-- migration are not restored: the history does not record all of them.
 CREATE OR REPLACE FUNCTION feedback_apply_primary(f experience_feedback, follow_status boolean, reopened boolean)
 RETURNS experience_feedback LANGUAGE plpgsql AS $$
 DECLARE
@@ -31,9 +34,9 @@ BEGIN
     IF target.assignee_type = 'member' AND target.assignee_id IS NOT NULL THEN
         f.handler_type := 'member';
         f.handler_id := target.assignee_id;
-    ELSIF target.assignee_type = 'agent' AND target.assignee_id IS NOT NULL THEN
-        -- An agent running the linked task is not a person: keep the current
-        -- person as the handler. If none was set, the feedback stays unassigned.
+    ELSIF target.assignee_type IN ('agent', 'squad') AND target.assignee_id IS NOT NULL THEN
+        -- An agent or a squad is not a person: keep the current person as the
+        -- handler. If none was set, the feedback stays unassigned.
         IF current_type = 'member' AND current_id IS NOT NULL THEN
             f.handler_type := 'member';
             f.handler_id := current_id;

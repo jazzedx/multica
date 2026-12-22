@@ -11,7 +11,7 @@
 ## 部署与验收
 
 - 在 Multica 生产配置中设置可信的 HTTPS 公开地址和前端来源。TLS 终止代理须覆盖 `X-Forwarded-Proto`，并把 `MULTICA_TRUSTED_PROXIES` 限制在实际代理。使用独立 `JWT_SECRET`。成员需通过 Multica 的交互式网页登录，在 HTTPS 个人设置中绑定域账号。
-- 执行数据库迁移。迁移 763 创建 `user_poisson_account`。通过 `MULTICA_POISSON_ACCOUNT_KEY_FILE` 或 `MULTICA_POISSON_ACCOUNT_KEY` 提供专用 32 字节密钥，支持 hex 和标准 Base64。将数据库备份和加密密钥分开保管。
+- 执行数据库迁移。迁移 90763 创建 `user_poisson_account`。通过 `MULTICA_POISSON_ACCOUNT_KEY_FILE` 或 `MULTICA_POISSON_ACCOUNT_KEY` 提供专用 32 字节密钥，支持 hex 和标准 Base64。将数据库备份和加密密钥分开保管。
 - 在后端固定 YRF13311B 的一个 runtime UUID 作为查询出口。跨工作区使用时，daemon 以同一成员的凭据在各工作区注册，并在通过主机密钥验证的同一条 WSS 连接上订阅出口和任务的 runtime UUID。服务端在每次调用时核对这两个注册的 daemon ID、所有者及其工作区成员资格。单工作区 daemon token 仅适用于所属工作区。需要同步时另设 `MULTICA_POISSON_SYNC_AGENT_ID` 为代码同步智能体的 UUID。`GET /api/poisson/health` 可核对配置，站点连通性和成员真实权限需通过私聊验收。
 - daemon 使用本目录的 `runtime_helper.py` 处理单次调用。与其一同分发 `gitlab_sync.py`、`query_tools.py` 和 `adapters/`，使用按 `requirements.txt` 安装依赖的私有 Python 解释器。运行账户必须信任公司 TLS 证书。把解释器、辅助模块、源仓令牌和子进程管道与模型终端账户隔离。安装路径和工作目录由管理员控制。
 - daemon 使用固定解释器及脚本绝对路径，按 `python -I -B <脚本>` 启动。stdin 至多 32 KiB，stdout 至多 2 MiB。错误退出不得向模型返回 stderr；日志、APM 和崩溃转储不得收录凭据或请求正文。

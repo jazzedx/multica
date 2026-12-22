@@ -1225,7 +1225,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 }
 
 // DeleteExperienceFeedbackItem removes a feedback and everything hanging off
-// it. There are no foreign keys (see migration 878), so the application owns
+// it. There are no foreign keys (see migration 90878), so the application owns
 // the cascade.
 func (h *Handler) DeleteExperienceFeedbackItem(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {

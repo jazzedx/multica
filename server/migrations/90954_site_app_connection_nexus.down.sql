@@ -1,4 +1,6 @@
--- 954 allows the same slugs, so rolling back keeps the full list and every row.
+-- The rows go because 90953's down restores a list without nexus. The list itself
+-- keeps every supported slug so rows of the other apps never block a rollback.
+DELETE FROM site_app_connection WHERE app_slug = 'nexus';
 ALTER TABLE site_app_connection
     DROP CONSTRAINT IF EXISTS site_app_connection_app_slug_check;
 ALTER TABLE site_app_connection

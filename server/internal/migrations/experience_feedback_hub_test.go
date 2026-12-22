@@ -41,7 +41,7 @@ func TestFeedbackHubMigrationSkipsOrphanedSources(t *testing.T) {
     `); err != nil {
 		t.Fatal(err)
 	}
-	applyMigrationFile(t, ctx, conn, "891_experience_feedback_hub.up.sql")
+	applyMigrationFile(t, ctx, conn, "90891_experience_feedback_hub.up.sql")
 	var moved, skipped, consistent, counter int
 	if err := conn.QueryRow(ctx, `
         SELECT count(*) FILTER (WHERE h.slug = 'vertex-ai' AND s.slug = 'source' AND f.number = 1),

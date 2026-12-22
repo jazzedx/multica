@@ -46,12 +46,12 @@ func TestFeedbackEventChangeDetails(t *testing.T) {
 		CREATE FUNCTION issue_effective_status(p_workspace_id uuid, p_status text)
 			RETURNS text LANGUAGE sql AS $$ SELECT p_status $$;
 	`)
-	applyMigrationFile(t, ctx, tx, "878_experience_feedback.up.sql")
-	applyMigrationFile(t, ctx, tx, "886_feedback_additional_issues.up.sql")
-	applyMigrationFile(t, ctx, tx, "887_feedback_issue_sync.up.sql")
-	applyMigrationFile(t, ctx, tx, "916_feedback_issue_sync_predicate.up.sql")
-	applyMigrationFile(t, ctx, tx, "941_feedback_member_handler.up.sql")
-	applyMigrationFile(t, ctx, tx, "950_feedback_event_change_details.up.sql")
+	applyMigrationFile(t, ctx, tx, "90878_experience_feedback.up.sql")
+	applyMigrationFile(t, ctx, tx, "90886_feedback_additional_issues.up.sql")
+	applyMigrationFile(t, ctx, tx, "90887_feedback_issue_sync.up.sql")
+	applyMigrationFile(t, ctx, tx, "90916_feedback_issue_sync_predicate.up.sql")
+	applyMigrationFile(t, ctx, tx, "90941_feedback_member_handler.up.sql")
+	applyMigrationFile(t, ctx, tx, "90950_feedback_event_change_details.up.sql")
 
 	ws := uuid.NewString()
 	human1, human2 := uuid.NewString(), uuid.NewString()

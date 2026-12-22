@@ -139,17 +139,7 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // migrations costs one to_regclass lookup each, and only on a database where
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
-var concurrentIndexCleanups = map[string]string{
-	"952_chat_share_session":                                    "chat_share_session_idx",
-	"951_site_app_connection_workspace_idx":                     "idx_site_app_connection_workspace",
-	"950_site_app_connection_owner_idx":                         "uq_site_app_connection_owner_ws",
-	"947_dingtalk_app_connection_workspace_idx":                 "idx_dingtalk_app_connection_workspace",
-	"946_dingtalk_app_connection_owner_idx":                     "uq_dingtalk_app_connection_owner_ws",
-	"919_experience_feedback_idempotency_feedback_idx":          "idx_experience_feedback_idempotency_feedback",
-	"918_experience_feedback_comment_feedback_idx":              "idx_experience_feedback_comment_feedback",
-	"917_experience_feedback_event_feedback_idx":                "idx_experience_feedback_event_feedback",
-	"915_experience_feedback_additional_issues_idx":             "idx_experience_feedback_additional_issues",
-	"914_experience_feedback_linked_issue_idx":                  "idx_experience_feedback_linked_issue",
+var concurrentIndexCleanups = withForkIndexCleanups(map[string]string{
 	"913_comment_delivery_obligation_agent_idx":                 "idx_comment_delivery_obligation_agent",
 	"912_comment_delivery_obligation_workspace_issue_idx":       "idx_comment_delivery_obligation_workspace_issue",
 	"909_runtime_rate_limit_workspace_idx":                      "idx_runtime_rate_limit_workspace_id",
@@ -164,16 +154,6 @@ var concurrentIndexCleanups = map[string]string{
 	"896_task_supplement_issue_idx":                             "idx_task_supplement_issue",
 	"895_task_supplement_capability_issue_idx":                  "idx_task_supplement_capability_issue",
 	"894_activity_log_status_changed_idx":                       "idx_activity_log_status_changed",
-	"892_experience_feedback_source_idx":                        "idx_experience_feedback_workspace_source",
-	"890_build_deployments_index":                               "uq_build_deployments_workspace_version",
-	"883_attachment_feedback_idx":                               "idx_attachment_feedback",
-	"880_experience_feedback_workspace_status_idx":              "idx_experience_feedback_workspace_status",
-	"879_experience_feedback_workspace_updated_idx":             "idx_experience_feedback_workspace_updated",
-	"876_workspace_service_account_user":                        "workspace_service_account_user_key",
-	"873_workspace_machine_key":                                 "workspace_machine_key",
-	"871_repository_commit_stats_computed_at":                   "idx_repository_commit_stats_computed_at",
-	"870_daemon_credential_user_daemon":                         "idx_daemon_credential_user_daemon",
-	"869_daemon_credential_hash":                                "idx_daemon_credential_hash",
 	"867_cli_login_code_consumed_idx":                           "idx_cli_login_code_consumed",
 	"866_cli_login_code_unredeemed_expires_idx":                 "idx_cli_login_code_unredeemed_expires",
 	"865_cli_login_code_user_idx":                               "idx_cli_login_code_user",
@@ -219,17 +199,6 @@ var concurrentIndexCleanups = map[string]string{
 	"803_agent_task_queue_cancelled_by_idx":                     "idx_agent_task_queue_cancelled_by",
 	"802_account_deletion_due_idx":                              "idx_account_deletion_due",
 	"801_account_deletion_user_idx":                             "uq_account_deletion_user",
-	"786_doc_sync_source_index":                                 "doc_sync_source_workspace_idx",
-	"787_doc_sync_link_index":                                   "doc_sync_link_source_external_idx",
-	"788_doc_sync_run_index":                                    "doc_sync_run_source_started_idx",
-	"797_delivery_package_workspace_project_key":                "uq_delivery_package_workspace_project",
-	"798_delivery_package_workspace_position_idx":               "idx_delivery_package_workspace_position",
-	"771_workspace_server_due":                                  "workspace_server_due",
-	"770_workspace_server_identity":                             "workspace_server_identity",
-	"773_workspace_relay_id_idx":                                "workspace_relay_id_idx",
-	"775_workspace_relay_workspace_idx":                         "workspace_relay_workspace_idx",
-	"767_password_handle_unique":                                "password_handle_unique",
-	"765_user_password_identity":                                "user_password_identity",
 	"758_verification_code_lockout_email_idx":                   "uq_verification_code_lockout_email",
 	"753_agent_task_queue_doc_idx":                              "idx_agent_task_queue_doc",
 	"749_app_tool_call_quota_period_scope_idx":                  "uq_app_tool_call_quota_period_scope",
@@ -526,7 +495,7 @@ var concurrentIndexCleanups = map[string]string{
 	"482_agent_task_queue_telemetry_started_index":              "idx_agent_task_queue_telemetry_started",
 	"484_issue_triage_state_index":                              "idx_issue_triage_state",
 	"537_issue_duplicate_of_index":                              "idx_issue_duplicate_of",
-}
+})
 
 // concurrentDownIndexCleanups covers every migration whose down direction
 // rebuilds an index with CREATE INDEX CONCURRENTLY. An interrupted rollback
@@ -1155,9 +1124,13 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, opts runOptions) err
 		return fmt.Errorf("create migrations table: %w", err)
 	}
 
+	if err := syncRenamedMigrations(ctx, conn, tableIdent); err != nil {
+		return err
+	}
+
 	existsSQL := fmt.Sprintf("SELECT EXISTS(SELECT 1 FROM %s WHERE version = $1)", tableIdent)
-	insertSQL := fmt.Sprintf("INSERT INTO %s (version) VALUES ($1)", tableIdent)
-	deleteSQL := fmt.Sprintf("DELETE FROM %s WHERE version = $1", tableIdent)
+	insertSQL := recordMigrationSQL(tableIdent)
+	deleteSQL := forgetMigrationSQL(tableIdent)
 
 	for _, file := range opts.Files {
 		version := migrations.ExtractVersion(file)
@@ -1213,9 +1186,9 @@ func runMigrations(ctx context.Context, pool *pgxpool.Pool, opts runOptions) err
 		}
 
 		if opts.Direction == "up" {
-			_, err = conn.Exec(ctx, insertSQL, version)
+			_, err = conn.Exec(ctx, insertSQL, recordedNames(version))
 		} else {
-			_, err = conn.Exec(ctx, deleteSQL, version)
+			_, err = conn.Exec(ctx, deleteSQL, recordedNames(version))
 		}
 		if err != nil {
 			return fmt.Errorf("record migration %q: %w", version, err)

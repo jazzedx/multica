@@ -91,7 +91,7 @@ func experienceFeedbackRequestHash(req CreateExperienceFeedbackRequest, actor fe
 	return hex.EncodeToString(sum[:])
 }
 
-// Length limits of the experience_feedback CHECK constraints (migration 878),
+// Length limits of the experience_feedback CHECK constraints (migration 90878),
 // counted in characters like char_length.
 const (
 	experienceFeedbackTitleMaxChars   = 500
