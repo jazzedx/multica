@@ -19,3 +19,10 @@ ORDER BY kind, name;
 
 -- name: WakeupPastDeadline :one
 SELECT (enabled AND expires_at IS NOT NULL AND expires_at <= now())::bool FROM issue_wakeup WHERE id = sqlc.arg(id);
+
+-- name: ListEnabledWakeupsOnPersonalCopies :many
+-- The listed wakeups that are on and run a member's personal copy.
+SELECT w.id, w.created_by, sqlc.embed(a)
+FROM issue_wakeup w JOIN agent a ON a.id = w.agent_id AND a.workspace_id = w.workspace_id
+WHERE w.workspace_id = sqlc.arg(workspace_id) AND w.id = ANY(sqlc.arg(ids)::uuid[])
+  AND w.enabled AND w.system_rule IS NULL AND a.definition_source_id IS NOT NULL;

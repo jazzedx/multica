@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -9,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 
 	"github.com/multica-ai/multica/server/internal/logger"
+	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -54,6 +56,73 @@ func writeQuickActionNotPublic(w http.ResponseWriter, target quickActionTarget) 
 		return
 	}
 	writeError(w, http.StatusBadRequest, "a public quick action must use an agent every workspace member can trigger; make the agent public or set this action to private")
+}
+
+// issueWakeupListItem is a wakeup of the issue list with the reason it waits.
+type issueWakeupListItem struct {
+	db.ListIssueWakeupsRow
+	HoldReason string `json:"hold_reason,omitempty"`
+}
+
+func (h *Handler) withWakeupHolds(ctx context.Context, workspaceID pgtype.UUID, rows []db.ListIssueWakeupsRow) ([]issueWakeupListItem, error) {
+	ids := make([]pgtype.UUID, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	holds, err := h.wakeupHolds(ctx, workspaceID, ids)
+	if err != nil {
+		return nil, err
+	}
+	items := make([]issueWakeupListItem, len(rows))
+	for i, row := range rows {
+		items[i] = issueWakeupListItem{ListIssueWakeupsRow: row, HoldReason: holds[row.ID]}
+	}
+	return items, nil
+}
+
+// withWorkspaceWakeupHolds adds hold_reason to the items of a workspace wakeup
+// page, which the database builds as JSON.
+func (h *Handler) withWorkspaceWakeupHolds(ctx context.Context, workspaceID pgtype.UUID, page []byte) ([]byte, error) {
+	var listed struct {
+		Items []struct {
+			ID pgtype.UUID `json:"id"`
+		} `json:"items"`
+	}
+	if err := json.Unmarshal(page, &listed); err != nil {
+		return nil, err
+	}
+	ids := make([]pgtype.UUID, len(listed.Items))
+	for i, item := range listed.Items {
+		ids[i] = item.ID
+	}
+	holds, err := h.wakeupHolds(ctx, workspaceID, ids)
+	if err != nil || len(holds) == 0 {
+		return page, err
+	}
+	var fields map[string]json.RawMessage
+	var items []map[string]json.RawMessage
+	if err := json.Unmarshal(page, &fields); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(fields["items"], &items); err != nil {
+		return nil, err
+	}
+	for i, id := range ids {
+		if reason := holds[id]; reason != "" {
+			items[i]["hold_reason"], _ = json.Marshal(reason)
+		}
+	}
+	if fields["items"], err = json.Marshal(items); err != nil {
+		return nil, err
+	}
+	return json.Marshal(fields)
+}
+
+func (h *Handler) wakeupHolds(ctx context.Context, workspaceID pgtype.UUID, ids []pgtype.UUID) (map[pgtype.UUID]string, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	return service.WakeupHoldReasons(ctx, h.Queries, workspaceID, ids)
 }
 
 // allowQuickAction is the invoke gate of a quick action. It answers the refusal

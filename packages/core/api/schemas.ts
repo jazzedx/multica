@@ -5844,6 +5844,7 @@ export const IssueWakeupSchema = z.object({
   condition: WakeupConditionSchema.nullish().catch(null),
   max_fires: z.number().int().nullish(), fire_count: z.number().int().nonnegative().optional().catch(undefined),
   paused_reason: z.enum(["max_fires", "loop", "rate"]).nullish().catch(null),
+  hold_reason: z.enum(["shared_agent_unavailable"]).nullish().catch(null),
 });
 
 export const SystemWakeupSchema = z.object({

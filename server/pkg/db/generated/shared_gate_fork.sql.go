@@ -62,6 +62,83 @@ func (q *Queries) ListAgentDirectUseShareBlockers(ctx context.Context, arg ListA
 	return items, nil
 }
 
+const listEnabledWakeupsOnPersonalCopies = `-- name: ListEnabledWakeupsOnPersonalCopies :many
+SELECT w.id, w.created_by, a.id, a.workspace_id, a.name, a.avatar_url, a.runtime_mode, a.runtime_config, a.visibility, a.status, a.max_concurrent_tasks, a.owner_id, a.created_at, a.updated_at, a.description, a.runtime_id, a.instructions, a.archived_at, a.archived_by, a.custom_env, a.custom_args, a.mcp_config, a.model, a.thinking_level, a.composio_toolkit_allowlist, a.permission_mode, a.kind, a.system_key, a.disabled_runtime_skills, a.service_tier, a.conversation_starters, a.custom_env_sealed, a.custom_args_sealed, a.mcp_config_sealed, a.tool_details_visibility, a.share_definition, a.definition_source_id
+FROM issue_wakeup w JOIN agent a ON a.id = w.agent_id AND a.workspace_id = w.workspace_id
+WHERE w.workspace_id = $1 AND w.id = ANY($2::uuid[])
+  AND w.enabled AND w.system_rule IS NULL AND a.definition_source_id IS NOT NULL
+`
+
+type ListEnabledWakeupsOnPersonalCopiesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	Ids         []pgtype.UUID `json:"ids"`
+}
+
+type ListEnabledWakeupsOnPersonalCopiesRow struct {
+	ID        pgtype.UUID `json:"id"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+	Agent     Agent       `json:"agent"`
+}
+
+// The listed wakeups that are on and run a member's personal copy.
+func (q *Queries) ListEnabledWakeupsOnPersonalCopies(ctx context.Context, arg ListEnabledWakeupsOnPersonalCopiesParams) ([]ListEnabledWakeupsOnPersonalCopiesRow, error) {
+	rows, err := q.db.Query(ctx, listEnabledWakeupsOnPersonalCopies, arg.WorkspaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListEnabledWakeupsOnPersonalCopiesRow{}
+	for rows.Next() {
+		var i ListEnabledWakeupsOnPersonalCopiesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.CreatedBy,
+			&i.Agent.ID,
+			&i.Agent.WorkspaceID,
+			&i.Agent.Name,
+			&i.Agent.AvatarUrl,
+			&i.Agent.RuntimeMode,
+			&i.Agent.RuntimeConfig,
+			&i.Agent.Visibility,
+			&i.Agent.Status,
+			&i.Agent.MaxConcurrentTasks,
+			&i.Agent.OwnerID,
+			&i.Agent.CreatedAt,
+			&i.Agent.UpdatedAt,
+			&i.Agent.Description,
+			&i.Agent.RuntimeID,
+			&i.Agent.Instructions,
+			&i.Agent.ArchivedAt,
+			&i.Agent.ArchivedBy,
+			&i.Agent.CustomEnv,
+			&i.Agent.CustomArgs,
+			&i.Agent.McpConfig,
+			&i.Agent.Model,
+			&i.Agent.ThinkingLevel,
+			&i.Agent.ComposioToolkitAllowlist,
+			&i.Agent.PermissionMode,
+			&i.Agent.Kind,
+			&i.Agent.SystemKey,
+			&i.Agent.DisabledRuntimeSkills,
+			&i.Agent.ServiceTier,
+			&i.Agent.ConversationStarters,
+			&i.Agent.CustomEnvSealed,
+			&i.Agent.CustomArgsSealed,
+			&i.Agent.McpConfigSealed,
+			&i.Agent.ToolDetailsVisibility,
+			&i.Agent.ShareDefinition,
+			&i.Agent.DefinitionSourceID,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const wakeupPastDeadline = `-- name: WakeupPastDeadline :one
 SELECT (enabled AND expires_at IS NOT NULL AND expires_at <= now())::bool FROM issue_wakeup WHERE id = $1
 `

@@ -484,6 +484,21 @@ it("derives a row's headline state by priority", () => {
   ).toBe("attention");
 });
 
+it("shows a wakeup held for sharing as waiting, not as a failed run", async () => {
+  const task = {
+    id: "run", agent_id: "a", issue_id: "issue-a", runtime_id: "runtime", status: "completed" as const, priority: 0,
+    created_at: new Date().toISOString(), started_at: null, dispatched_at: null, completed_at: null, result: null, error: null,
+  };
+  rows = [{ ...rows[0]!, hold_reason: "shared_agent_unavailable", last_error: "older failure", task }];
+  mount();
+  const held = await screen.findByRole("row", { name: /Issue a/ });
+  expect(held.querySelector('[data-state="waiting"]')).toBeInTheDocument();
+  expect(within(held).getByText("Waiting for the agent to be shared again")).toBeVisible();
+  expect(within(held).queryByText("Last run failed")).toBeNull();
+  // A rule that is off waits for nothing.
+  expect(presentWakeup({ ...rows[0]!, enabled: false })).toBe("attention");
+});
+
 it("renders column headers, state pills, and secondary state text", async () => {
   rows = [
     { ...rows[0]!, enabled: false, paused_reason: "rate" },

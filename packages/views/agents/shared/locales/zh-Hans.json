@@ -31,5 +31,8 @@
   "handoff": {
     "setup": "这一步需要你的“{{name}}”个人副本。请只保留一个可用的副本，并绑定自己的电脑。",
     "open": "打开“{{name}}”"
+  },
+  "wakeup": {
+    "shared_agent_unavailable": "共享智能体暂不可用，重新共享后继续"
   }
 }

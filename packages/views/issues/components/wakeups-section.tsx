@@ -34,6 +34,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
+import { useWakeupHold } from "../../agents/shared/wakeup-hold";
 import { WakeupInstructionEditor } from "./wakeup-instruction-editor";
 import { WakeupControl } from "./wakeup-control";
 import { WakeupCreate } from "./wakeup-create";
@@ -175,6 +176,8 @@ function WakeupRow({
   const [detailOpen, setDetailOpen] = useState(false);
   const trigger = useTriggerIssueWakeup(workspaceId, wakeup.issue_id);
   const paused = text.paused(wakeup);
+  const hold = useWakeupHold();
+  const held = closed ? null : hold(wakeup);
   const fires = text.fires(wakeup);
   // A finished, successful run is the expected outcome and goes unsaid here.
   const showRunState = !!status && (activeRun || status !== "completed");
@@ -219,7 +222,9 @@ function WakeupRow({
               </span>
             )}
             {paused && <span className="block text-warning">{paused}</span>}
-            {wakeup.last_error && (
+            {held ? (
+              <span className="block text-muted-foreground">{held}</span>
+            ) : wakeup.last_error && (
               <span className="block text-destructive">
                 {t(($) => $.wakeups.needs_attention)}
               </span>
@@ -309,7 +314,9 @@ function WakeupRow({
               {wakeup.cron_expression} · {wakeup.timezone}
             </code>
           )}
-          {wakeup.last_error && (
+          {held ? (
+            <p className="break-words text-caption text-muted-foreground">{held}</p>
+          ) : wakeup.last_error && (
             <p className="break-words text-caption text-destructive">
               {wakeup.last_error}
             </p>

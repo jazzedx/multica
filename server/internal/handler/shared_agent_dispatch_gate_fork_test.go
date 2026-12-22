@@ -171,6 +171,58 @@ func TestSharedAgentWakeupWaitsForGrant(t *testing.T) {
 	})
 }
 
+func TestSharedAgentWakeupHoldReason(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	if r := m.scheduleWakeup(t, m.leader); r.status != http.StatusCreated {
+		t.Fatalf("schedule wakeup: %d", r.status)
+	}
+	type listed struct {
+		IssueID    string  `json:"issue_id"`
+		AgentName  string  `json:"agent_name"`
+		HoldReason string  `json:"hold_reason"`
+		LastError  *string `json:"last_error"`
+	}
+	check := func(t *testing.T, want string) {
+		t.Helper()
+		var onIssue []listed
+		testutil.Call(t, testHandler.ListIssueWakeups, m.request(http.MethodGet, m.issue, nil)).Want(http.StatusOK).JSON(&onIssue)
+		var page struct {
+			Items  []listed       `json:"items"`
+			Total  int            `json:"total"`
+			Counts map[string]int `json:"counts"`
+		}
+		testutil.Call(t, testHandler.ListWorkspaceWakeups, newRequestAs(m.user, http.MethodGet, "/api/issue-wakeups?scope=all&workspace_id="+testWorkspaceID, nil)).Want(http.StatusOK).JSON(&page)
+		var inWorkspace []listed
+		for _, item := range page.Items {
+			if item.IssueID == m.issue {
+				inWorkspace = append(inWorkspace, item)
+			}
+		}
+		if page.Total != len(page.Items) || page.Counts["all"] != page.Total {
+			t.Errorf("the page lost its totals: %d items, total %d, counts %v", len(page.Items), page.Total, page.Counts)
+		}
+		for place, rows := range map[string][]listed{"issue": onIssue, "workspace": inWorkspace} {
+			if len(rows) != 1 {
+				t.Fatalf("%s list has %d rows, want 1", place, len(rows))
+			}
+			if row := rows[0]; row.HoldReason != want || row.LastError != nil || row.AgentName == "" {
+				t.Errorf("%s list: %+v, want hold reason %q and no error", place, row, want)
+			}
+		}
+	}
+
+	check(t, "")
+	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", m.source)
+	m.tickWakeups(t)
+	check(t, service.WakeupHoldSharedAgent)
+	dbfx.Exec(t, "UPDATE agent SET share_definition=true WHERE id=$1", m.source)
+	check(t, "")
+	// A rule that is off waits for nothing.
+	dbfx.Exec(t, "UPDATE agent SET share_definition=false WHERE id=$1", m.source)
+	dbfx.Exec(t, "UPDATE issue_wakeup SET enabled=false, disabled_at=now() WHERE issue_id=$1", m.issue)
+	check(t, "")
+}
+
 func TestSharedAgentGateKeepsLookupFailures(t *testing.T) {
 	m := newSharedAgentMatrix(t)
 	for name, id := range map[string]string{"shared agent": m.source, "own copy": m.leader} {

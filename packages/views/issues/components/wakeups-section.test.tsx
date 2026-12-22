@@ -148,6 +148,19 @@ describe("Wakeups sidebar", () => {
     fireEvent.click(screen.getByRole("button", { name: "Could not load wakeups. Retry" }));
     expect(refetch).toHaveBeenCalledTimes(1);
   });
+  it.each([
+    ["en", "Waiting for the agent to be shared again", "Needs attention"],
+    ["zh-Hans", "共享智能体暂不可用，重新共享后继续", "需要处理"],
+  ] as const)("says in %s what a held rule waits for instead of an error", async (locale, waiting, attention) => {
+    wakeup.hold_reason = "shared_agent_unavailable";
+    wakeup.last_error = "older failure";
+    renderWithI18n(<WakeupsSection issueId="issue" />, { locale });
+    const row = screen.getByRole("button", { name: new RegExp(waiting) });
+    expect(row).not.toHaveTextContent(attention);
+    fireEvent.click(row);
+    await waitFor(() => expect(screen.getAllByText(waiting)).toHaveLength(2));
+    expect(screen.queryByText("older failure")).toBeNull();
+  });
   it("leaves the issue's own agent out of the row", () => {
     renderWithI18n(<WakeupsSection issueId="issue" defaultAgentId="agent" />);
     expect(screen.getByRole("button", { name: /Every hour/ })).not.toHaveTextContent("Emacs");

@@ -42,9 +42,13 @@ export interface IssueWakeup {
   fire_count?: number;
   /** Why the platform, not a person, stopped the rule. */
   paused_reason?: WakeupPausedReason | null;
+  /** Why an enabled rule would wait now instead of starting a run. */
+  hold_reason?: WakeupHoldReason | null;
 }
 
 export type WakeupPausedReason = "max_fires" | "loop" | "rate";
+/** The shared agent behind the rule's personal copy is not shared at the moment. */
+export type WakeupHoldReason = "shared_agent_unavailable";
 
 /** Structured predicates the platform evaluates (see WakeupCondition in Go). */
 export type WakeupCondition =

@@ -66,6 +66,7 @@ import {
   useWakeupText,
   wakeupState,
 } from "../../issues/components/wakeup-presentation";
+import { isHeldWakeup, useWakeupHold } from "../../agents/shared/wakeup-hold";
 import { wakeupCountsOptions } from "./wakeups-tab";
 import { WakeupsIntro } from "./wakeups-intro";
 import { SystemWakeupDefaults } from "./system-wakeup-defaults";
@@ -95,6 +96,7 @@ type WakeupVisualState = "waiting" | "running" | "attention" | "paused" | "disab
 export function presentWakeup(row: WorkspaceWakeup): WakeupVisualState {
   if (row.issue_closed || row.timed_out_at) return "ended";
   if (isActiveWakeupRun(row.task?.status)) return "running";
+  if (isHeldWakeup(row)) return "waiting";
   if (row.last_error) return "attention";
   if (row.paused_reason) return "paused";
   if (row.enabled) return "waiting";
@@ -247,12 +249,14 @@ function EndsCell({ row }: { row: WorkspaceWakeup }) {
   const locale = useLocale();
   const text = useWakeupText();
   const viewTZ = useViewingTimezone();
+  const hold = useWakeupHold();
   if (row.source === "system") {
     const label = t(($) => $.wakeups.until_issue_ends);
     return <span className="truncate text-label text-muted-foreground" title={label}>{label}</span>;
   }
   const state = presentWakeup(row);
   const paused = state === "paused";
+  const held = hold(row);
   // While enabled, a rule reads as when it ends; otherwise as its state.
   const ends = row.enabled && !row.issue_closed
     ? (text.ending(row) ?? (row.mode === "once" ? t(($) => $.wakeups.fires_once) : text.state(row)))
@@ -262,9 +266,9 @@ function EndsCell({ row }: { row: WorkspaceWakeup }) {
   const muted = state === "ended" || state === "disabled";
   const sub = paused
     ? text.pausedReason(row)
-    : row.last_error
+    : held ?? (row.last_error
       ? t(($) => $.wakeups.last_run_failed)
-      : null;
+      : null);
   return (
     <span className="flex min-w-0 flex-col items-start gap-px">
       <span
@@ -281,7 +285,7 @@ function EndsCell({ row }: { row: WorkspaceWakeup }) {
         <span
           className={cn(
             "max-w-full truncate text-caption",
-            paused ? "text-(--state-paused-fg)" : "text-(--state-attention-fg)",
+            paused ? "text-(--state-paused-fg)" : held ? "text-muted-foreground" : "text-(--state-attention-fg)",
           )}
           title={paused ? text.paused(row) ?? undefined : sub}
         >
@@ -318,7 +322,7 @@ function RunsCell({ row }: { row: WorkspaceWakeup }) {
           </span>
         </>
       )}
-      {row.task && !active && row.last_error && (
+      {row.task && !active && row.last_error && !isHeldWakeup(row) && (
         <>
           <span aria-hidden="true" className="text-faint-foreground">
             ·

@@ -39,7 +39,9 @@ var ErrWakeupSharedAgent = fmt.Errorf("%w: the shared agent behind it is not ava
 // it for good.
 var errWakeupDefinitionUnavailable = fmt.Errorf("%w at the moment", ErrWakeupSharedAgent)
 
-const wakeupHeldError = "Waiting: the shared agent behind this copy is not shared with the wakeup's creator"
+// WakeupHoldSharedAgent says that a wakeup waits for the shared agent behind its
+// copy to be shared with its creator again.
+const WakeupHoldSharedAgent = "shared_agent_unavailable"
 
 // authorizeWakeupAgent decides whether a wakeup may run the agent for the
 // member. Failed lookups are returned as they are, so that they do not turn a
@@ -76,15 +78,40 @@ func authorizeWakeupAgent(ctx context.Context, q *db.Queries, ws, user pgtype.UU
 	return errWakeupDefinitionUnavailable
 }
 
-// holdWakeup leaves a rule on, with its inputs and its due time, while the
-// shared agent behind it is unavailable; the next pass asks again. A deadline
-// still ends the rule. The caller holds the rule's row lock and commits.
-func holdWakeup(ctx context.Context, q *db.Queries, w db.IssueWakeup) ([]wakeupActivity, error) {
-	if w.LastError.String != wakeupHeldError {
-		if err := q.NoteWakeupFailure(ctx, db.NoteWakeupFailureParams{ID: w.ID, LastError: pgtype.Text{String: wakeupHeldError, Valid: true}}); err != nil {
-			return nil, err
+// WakeupHoldReasons returns why the listed wakeups that are on would wait
+// instead of starting a run, keyed by wakeup id. It asks the rule that dispatch
+// asks, so nothing about the wait has to be stored on the wakeup.
+func WakeupHoldReasons(ctx context.Context, q *db.Queries, workspaceID pgtype.UUID, ids []pgtype.UUID) (map[pgtype.UUID]string, error) {
+	rows, err := q.ListEnabledWakeupsOnPersonalCopies(ctx, db.ListEnabledWakeupsOnPersonalCopiesParams{WorkspaceID: workspaceID, Ids: ids})
+	if err != nil {
+		return nil, err
+	}
+	type runner struct{ agent, member pgtype.UUID }
+	held := map[runner]bool{}
+	reasons := map[pgtype.UUID]string{}
+	for _, row := range rows {
+		key := runner{row.Agent.ID, row.CreatedBy}
+		waits, known := held[key]
+		if !known {
+			err := authorizeWakeupAgent(ctx, q, workspaceID, row.CreatedBy, row.Agent)
+			if err != nil && !errors.Is(err, ErrWakeupForbidden) {
+				return nil, err
+			}
+			waits = errors.Is(err, errWakeupDefinitionUnavailable)
+			held[key] = waits
+		}
+		if waits {
+			reasons[row.ID] = WakeupHoldSharedAgent
 		}
 	}
+	return reasons, nil
+}
+
+// holdWakeup leaves a rule on, with its inputs and its due time, while the
+// shared agent behind it is unavailable; the next pass asks again. Nothing is
+// written as last_error, because no run failed: lists show the wait through
+// WakeupHoldReasons. A deadline still ends the rule. The caller holds the rule's row lock and commits.
+func holdWakeup(ctx context.Context, q *db.Queries, w db.IssueWakeup) ([]wakeupActivity, error) {
 	expired, err := q.WakeupPastDeadline(ctx, w.ID)
 	if err != nil || !expired {
 		return nil, err

@@ -31,5 +31,8 @@
   "handoff": {
     "setup": "This step needs your personal copy of {{name}}. Keep one active copy and connect it to your own computer.",
     "open": "Open {{name}}"
+  },
+  "wakeup": {
+    "shared_agent_unavailable": "Waiting for the agent to be shared again"
   }
 }
