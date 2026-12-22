@@ -268,7 +268,7 @@ export function FeedbackDetailSheet({
                 <div className="min-w-0 flex-1">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1">
-                      <span className="font-mono text-micro text-faint-foreground">{detail.display_id}</span>
+                      <span className="font-mono text-micro text-muted-foreground">{detail.display_id}</span>
                       <FeedbackCopyButton
                         target={{ display_id: detail.display_id, title: detail.title, url: detail.url }}
                         size="xs"
@@ -300,7 +300,7 @@ export function FeedbackDetailSheet({
                     {!editing && <span title={sceneLineFor(detail.scene_key)}>{sceneLabel(detail.scene_key)}</span>}
                     <span>
                       {t(($) => $.feedback_board.reporter)} {detail.reporter.name?.trim() || "—"}
-                      <RelativeTime value={detail.updated_at} className="ml-1 text-faint-foreground" />
+                      <RelativeTime value={detail.updated_at} className="ml-1 text-muted-foreground" />
                     </span>
                     <FeedbackHandlerCell
                       row={detail}

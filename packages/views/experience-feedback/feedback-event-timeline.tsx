@@ -329,7 +329,7 @@ export function FeedbackEventTimeline({
                 aria-hidden
               />
             ) : null}
-            <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-micro leading-4 text-faint-foreground">
+            <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-micro leading-4 text-muted-foreground">
               <span>{t(($) => $.feedback_timeline.operator, { actor })}</span>
               <span aria-hidden>·</span>
               <time dateTime={ev.created_at}>

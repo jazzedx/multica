@@ -91,7 +91,7 @@ export function PipelineMergeTable({
             <span
               className={cn(
                 "ml-2 whitespace-nowrap",
-                waiting > SLOW_MERGE_HOURS ? "font-medium text-warning" : "text-faint-foreground",
+                waiting > SLOW_MERGE_HOURS ? "font-medium text-warning" : "text-muted-foreground",
               )}
             >
               {t(($) => $.pipeline.open_wait_prefix, { time: formatDurationHours(waiting) })}

@@ -131,11 +131,11 @@ export function FeedbackDetailAttachments({
               ) : (
                 <span className="truncate text-muted-foreground">{file.filename}</span>
               )}
-              <span className="shrink-0 text-faint-foreground">{formatBytes(file.size_bytes)}</span>
+              <span className="shrink-0 text-muted-foreground">{formatBytes(file.size_bytes)}</span>
               {/* Files stay in the workspace that accepted the upload; say so
                   instead of leaving a dead filename. */}
               {file.url ? null : (
-                <span className="min-w-0 truncate text-faint-foreground">
+                <span className="min-w-0 truncate text-muted-foreground">
                   {t(($) => $.feedback_board.restricted_attachment)}
                 </span>
               )}

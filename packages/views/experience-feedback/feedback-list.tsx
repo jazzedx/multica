@@ -569,7 +569,7 @@ function FeedbackCardList({
               <div className="mt-2 flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
                 <span className="truncate">
                   {row.reporter.name?.trim() || "—"}
-                  <RelativeTime value={row.created_at} className="ml-1.5 text-faint-foreground" />
+                  <RelativeTime value={row.created_at} className="ml-1.5 text-muted-foreground" />
                 </span>
                 <FeedbackStatusSince row={row} />
                 <span className="min-w-0 shrink" onClick={(event) => event.stopPropagation()}>

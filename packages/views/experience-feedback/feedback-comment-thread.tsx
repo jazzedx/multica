@@ -36,7 +36,7 @@ export function FeedbackCommentThread({
               <span className="text-caption font-medium text-foreground">
                 {c.author_name?.trim() || c.author_id}
               </span>
-              <RelativeTime value={c.created_at} className="text-micro text-faint-foreground" />
+              <RelativeTime value={c.created_at} className="text-micro text-muted-foreground" />
             </div>
             <div className="text-foreground">
               <FeedbackCommentContent content={c.content} />

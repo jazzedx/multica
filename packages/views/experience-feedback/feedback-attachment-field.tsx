@@ -251,7 +251,7 @@ export function FeedbackAttachmentField({
                     {t(($) => $.feedback_board.upload_failed)}
                   </span>
                 ) : (
-                  <span className="shrink-0 text-faint-foreground">
+                  <span className="shrink-0 text-muted-foreground">
                     {formatBytes(item.sizeBytes)}
                   </span>
                 )}
