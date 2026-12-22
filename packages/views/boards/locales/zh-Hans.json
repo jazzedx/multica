@@ -941,6 +941,7 @@
   "error": "看板加载失败。",
   "retry": "重试",
   "truncated": "本次只显示近期部分协作记录。下方统计不含未加载的任务和运行。",
+  "mission_view_label": "任务拆解视图",
   "loading": "正在加载看板…",
   "workbench": {
     "title": "个人工作台",

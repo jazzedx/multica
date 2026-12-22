@@ -941,6 +941,7 @@
   "error": "Board failed to load.",
   "retry": "Retry",
   "truncated": "Only recent activity was loaded. The analysis below excludes omitted tasks and runs.",
+  "mission_view_label": "Task breakdown view",
   "loading": "Loading board…",
   "workbench": {
     "title": "My workbench",

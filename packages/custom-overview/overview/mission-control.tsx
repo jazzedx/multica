@@ -27,6 +27,7 @@ import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { AppLink } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
+import { useBoardsT } from "@multica/views/boards/i18n";
 import { useT } from "@multica/views/i18n";
 import { BoardSelect } from "@multica/views/common/board-select";
 import { useStatusLabel } from "@multica/views/issues/utils/status-label";
@@ -224,6 +225,7 @@ function MissionTaskCard({
 
 export function MissionControl({ issues, agents, squads, memberships, onlineAgentIds }: MissionControlProps) {
   const { t } = useT("overview");
+  const { t: tBoards } = useBoardsT();
   const paths = useWorkspacePaths();
   const [cards, setCards] = useState(false);
   // The selected mission is in the URL so reload and links keep it.
@@ -307,6 +309,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <SegmentedToggle
             size="board"
+            aria-label={tBoards(($) => $.mission_view_label)}
             value={cards ? "cards" : "graph"}
             options={[
               ["graph", <><Workflow className="size-3.5" />{t(($) => $.viz_graph)}</>],

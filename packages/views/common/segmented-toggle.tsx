@@ -88,7 +88,7 @@ export function SegmentedToggle<T extends string>({
           "inline-flex max-w-full shrink-0 items-center gap-0.5 rounded-lg border border-border bg-muted p-0.5",
         )}
         role="group"
-        aria-label={label ? ariaLabel : undefined}
+        aria-label={label ? undefined : ariaLabel}
         aria-labelledby={label ? labelId : undefined}
       >
         <div className="grid auto-cols-fr grid-flow-col gap-0.5">{buttons}</div>
@@ -107,7 +107,7 @@ export function SegmentedToggle<T extends string>({
     }
 
     return (
-      <div className={cn("inline-flex max-w-full shrink-0", className)} aria-label={ariaLabel}>
+      <div className={cn("inline-flex max-w-full shrink-0", className)}>
         {track}
       </div>
     );

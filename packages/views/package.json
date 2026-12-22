@@ -61,6 +61,7 @@
     "./settings/components/wecom-mark": "./settings/components/wecom-mark.tsx",
     "./billing": "./billing/index.ts",
     "./boards/use-board-day": "./boards/use-board-day.ts",
+    "./boards/i18n": "./boards/i18n.ts",
     "./boards": "./boards/index.ts",
     "./explain": "./explain/index.ts",
     "./dashboard": "./dashboard/index.ts",
