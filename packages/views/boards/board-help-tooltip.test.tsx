@@ -62,6 +62,21 @@ describe("BoardHelpTooltip", () => {
     expect(popup()).toHaveTextContent("Skips the merge window");
   });
 
+  it("keeps a long list inside the popup and lets it scroll", async () => {
+    const lines = Array.from({ length: 200 }, (_, index) => `abc${index} Commit ${index}`);
+    render(
+      <TooltipProvider delay={0}>
+        <BoardHelpTooltip title="Commits in this deploy" items={lines} />
+      </TooltipProvider>,
+    );
+
+    await hover(screen.getByRole("button", { name: "Commits in this deploy" }));
+
+    const list = popup()!.querySelector("ul")!;
+    expect(list.querySelectorAll("li")).toHaveLength(200);
+    expect(list).toHaveClass("max-h-64", "overflow-y-auto");
+  });
+
   it("renders no list when there is nothing to list", async () => {
     render(
       <TooltipProvider delay={0}>

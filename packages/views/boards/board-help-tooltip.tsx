@@ -55,7 +55,9 @@ export function BoardHelpTooltip({
       >
         <p className="text-label font-medium text-foreground">{title}</p>
         {items.length > 0 ? (
-          <ul className="list-disc space-y-1 pl-4">
+          // A deploy can carry up to 200 commits; the popup stays hoverable,
+          // so a long list scrolls inside it instead of leaving the window.
+          <ul className="max-h-64 list-disc space-y-1 self-stretch overflow-y-auto pl-4">
             {items.map((line, index) => (
               <li key={index}>{line}</li>
             ))}
