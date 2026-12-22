@@ -32,9 +32,3 @@ CREATE TABLE IF NOT EXISTS dingtalk_app_connection (
     updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
     auth_version       BIGINT NOT NULL DEFAULT 1
 );
-
-CREATE UNIQUE INDEX IF NOT EXISTS uq_dingtalk_app_connection_owner_ws
-    ON dingtalk_app_connection (scope, owner_id, app_slug, workspace_id);
-
-CREATE INDEX IF NOT EXISTS idx_dingtalk_app_connection_workspace
-    ON dingtalk_app_connection (workspace_id);
