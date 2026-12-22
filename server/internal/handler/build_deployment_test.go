@@ -1,12 +1,14 @@
 package handler
 
 import (
+	"context"
 	"net/http"
 	"sort"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/multica-ai/multica/server/internal/deployment"
@@ -193,4 +195,286 @@ VALUES ($1, $2::uuid, $3, 0, 1, $4, 'succeeded', now(), now(), now())`,
 	}
 	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments?repository_id=nope", nil), "workspaceId", ws)
 	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusBadRequest)
+}
+
+func TestQueueBuildDeploymentDeduplicatesAndThrottlesExpress(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build queue", "build-queue-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+
+	// A fresh commit queues: the record exists with status queued and a
+	// version allocated up front, so the board can show the wait.
+	var first queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe01", "commit_author": "Ada",
+	})).Want(http.StatusOK).JSON(&first)
+	if first.Deduplicated || first.ID == "" || first.Version == "" {
+		t.Fatalf("queue response = %+v, want a fresh record with a version", first)
+	}
+	var status string
+	dbfx.QueryRow(t, `SELECT status FROM build_deployments WHERE id = $1`, first.ID).Scan(&status)
+	if status != buildDeploymentStatusQueued {
+		t.Fatalf("queued row status = %q, want queued", status)
+	}
+
+	// The same commit with only a queued record queues again: dedup covers
+	// builds that started or finished, and the second record supersedes at
+	// its turn.
+	var second queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe01", "commit_author": "Ada",
+	})).Want(http.StatusOK).JSON(&second)
+	if second.Deduplicated || second.ID == first.ID {
+		t.Fatalf("queued duplicate = %+v, want a second record", second)
+	}
+
+	// Once the build succeeded, the same commit is deduplicated to the
+	// existing record and no new row appears.
+	dbfx.Exec(t, `UPDATE build_deployments SET status = 'succeeded', finished_at = now(),
+deployed_at = now() WHERE id = $1`, first.ID)
+	var dup queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe01", "commit_author": "Ada",
+	})).Want(http.StatusOK).JSON(&dup)
+	if !dup.Deduplicated || dup.ID != first.ID {
+		t.Fatalf("dedup response = %+v, want the existing record %s", dup, first.ID)
+	}
+	if count := dbfx.Count(t, `SELECT count(*) FROM build_deployments WHERE workspace_id = $1`, ws); count != 2 {
+		t.Fatalf("row count = %d, want 2 after the dedup", count)
+	}
+
+	// Express rides are throttled per commit author: the first passes, the
+	// second inside the window is downgraded to a normal queued build, and a
+	// different author is not affected.
+	var express1, express2, otherAuthor queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe02", "commit_author": "Ada", "is_express": true,
+	})).Want(http.StatusOK).JSON(&express1)
+	if express1.ExpressDowngraded {
+		t.Fatalf("first express = %+v, want a full ride", express1)
+	}
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe03", "commit_author": "Ada", "is_express": true,
+	})).Want(http.StatusOK).JSON(&express2)
+	if !express2.ExpressDowngraded {
+		t.Fatalf("second express = %+v, want it downgraded", express2)
+	}
+	var downgraded, stillExpress bool
+	dbfx.QueryRow(t, `SELECT is_express, express_downgraded FROM build_deployments WHERE id = $1`,
+		express2.ID).Scan(&stillExpress, &downgraded)
+	if !stillExpress || !downgraded {
+		t.Fatalf("downgraded row = (%t, %t), want express flagged and downgraded", stillExpress, downgraded)
+	}
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{
+		"commit_sha": "cafe04", "commit_author": "Grace", "is_express": true,
+	})).Want(http.StatusOK).JSON(&otherAuthor)
+	if otherAuthor.ExpressDowngraded {
+		t.Fatalf("another author's express = %+v, want a full ride", otherAuthor)
+	}
+}
+
+func TestStartQueuedBuildDeployment(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build start", "build-start-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	start := func(queuedID string) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments", map[string]any{
+			"queued_id":          queuedID,
+			"batch_head_sha":     "batchhead1",
+			"batch_commit_count": 3,
+			"image":              "ghcr.io/acme/app:v0.12.9",
+		})
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	var queued queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe01"})).
+		Want(http.StatusOK).JSON(&queued)
+
+	// The queued record moves to building with what the bus builds.
+	var started BuildDeploymentResponse
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(queued.ID)).Want(http.StatusOK).JSON(&started)
+	if started.ID != queued.ID || started.Status != buildDeploymentStatusBuilding ||
+		started.BatchHeadSHA != "batchhead1" || started.BatchCommitCount != 3 {
+		t.Fatalf("started = %+v, want the queued record building the batch", started)
+	}
+	var image string
+	dbfx.QueryRow(t, `SELECT image FROM build_deployments WHERE id = $1`, queued.ID).Scan(&image)
+	if image != "ghcr.io/acme/app:v0.12.9" {
+		t.Fatalf("image = %q, want the start report to fill it in", image)
+	}
+
+	// A retried start of the same record answers with the row it moved.
+	var retried BuildDeploymentResponse
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(queued.ID)).Want(http.StatusOK).JSON(&retried)
+	if retried.ID != queued.ID || retried.Status != buildDeploymentStatusBuilding {
+		t.Fatalf("retried start = %+v, want the building record", retried)
+	}
+
+	// A record that never queued is not startable.
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(uuid.NewString())).Want(http.StatusConflict)
+}
+
+func TestFinishBuildDeploymentSuperseded(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build supersede", "build-supersede-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	finish := func(id string, body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/"+id+"/finish", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("workspaceId", ws)
+		rctx.URLParams.Add("id", id)
+		return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	}
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	var carried, superseded queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe01"})).
+		Want(http.StatusOK).JSON(&carried)
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe02"})).
+		Want(http.StatusOK).JSON(&superseded)
+
+	// A queued build whose commit a later bus carried is marked superseded,
+	// pointing at the build that carried it.
+	var done BuildDeploymentResponse
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(superseded.ID, map[string]any{
+		"status":        buildDeploymentStatusSuperseded,
+		"superseded_by": carried.ID,
+	})).Want(http.StatusOK).JSON(&done)
+	if done.Status != buildDeploymentStatusSuperseded || done.SupersededBy == nil || *done.SupersededBy != carried.ID {
+		t.Fatalf("superseded = %+v, want superseded_by %s", done, carried.ID)
+	}
+
+	// A succeeded/failed finish never carries superseded_by...
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(carried.ID, map[string]any{
+		"status":        buildDeploymentStatusSucceeded,
+		"superseded_by": superseded.ID,
+	})).Want(http.StatusBadRequest)
+	// ...and superseded_by must name a build of the same workspace.
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(carried.ID, map[string]any{
+		"status":        buildDeploymentStatusSuperseded,
+		"superseded_by": uuid.NewString(),
+	})).Want(http.StatusBadRequest)
+
+	// The carrying bus starts and then finishes normally.
+	startReq := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments",
+		map[string]any{"queued_id": carried.ID})
+	startReq.Header.Set("Authorization", "Bearer "+token)
+	testutil.Call(t, testHandler.CreateBuildDeployment, withURLParam(startReq, "workspaceId", ws)).
+		Want(http.StatusOK)
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(carried.ID, map[string]any{
+		"status": buildDeploymentStatusSucceeded,
+	})).Want(http.StatusOK)
+}
+
+func TestLatestBuildDeployment(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build latest", "build-latest-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	latest := func() *http.Request {
+		req := newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments/latest", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	var none struct {
+		BuildDeployment *BuildDeploymentResponse `json:"build_deployment"`
+	}
+	testutil.Call(t, testHandler.LatestBuildDeployment, latest()).Want(http.StatusOK).JSON(&none)
+	if none.BuildDeployment != nil {
+		t.Fatalf("latest with no builds = %+v, want null", none.BuildDeployment)
+	}
+
+	insert := func(seq int, status string, batchHead string) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, batch_head_sha, started_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, $4, $5, now() - $6::interval, now(), now())`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, status, batchHead, "1 hour")
+	}
+	// A failed bus never carried anything; the newest usable build wins.
+	insert(1, buildDeploymentStatusSucceeded, "head1")
+	insert(2, buildDeploymentStatusFailed, "head2")
+	insert(3, buildDeploymentStatusQueued, "head3")
+	var got struct {
+		BuildDeployment *BuildDeploymentResponse `json:"build_deployment"`
+	}
+	testutil.Call(t, testHandler.LatestBuildDeployment, latest()).Want(http.StatusOK).JSON(&got)
+	if got.BuildDeployment == nil || got.BuildDeployment.Seq != 1 || got.BuildDeployment.BatchHeadSHA != "head1" {
+		t.Fatalf("latest = %+v, want the succeeded build", got.BuildDeployment)
+	}
+}
+
+func TestListBuildDeploymentsExpiresStaleQueued(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build stale queue", "build-stale-queue-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	insert := func(seq int, status, queuedAgo string) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, queued_at, started_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, $4, now() - $5::interval, now() - $5::interval, now(), now())`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, status, queuedAgo)
+	}
+	// A deploy killed while it waited for the lock, and one still waiting.
+	insert(1, buildDeploymentStatusQueued, "3 hours")
+	insert(2, buildDeploymentStatusQueued, "5 minutes")
+
+	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments", nil), "workspaceId", ws)
+	var got struct {
+		BuildDeployments []BuildDeploymentResponse `json:"build_deployments"`
+	}
+	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+	status := map[int]string{}
+	for _, row := range got.BuildDeployments {
+		status[row.Seq] = row.Status
+	}
+	if status[1] != buildDeploymentStatusFailed || status[2] != buildDeploymentStatusQueued {
+		t.Fatalf("statuses = %v, want seq 1 failed and seq 2 queued", status)
+	}
+}
+
+func TestBuildDurationStatsExcludeBusStatesAndCountExpress(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build bus stats", "build-bus-stats-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	insert := func(seq int, status string, elapsed string, express bool) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, started_at, finished_at,
+     is_express, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, $4, now() - interval '1 hour',
+        now() - interval '1 hour' + $5::interval, $6, now(), now())`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, status, elapsed, express)
+	}
+	insert(1, buildDeploymentStatusSucceeded, "3 minutes", true)
+	insert(2, buildDeploymentStatusSucceeded, "10 minutes", false)
+	// A queued and a superseded record are not builds and have no duration.
+	insert(3, buildDeploymentStatusQueued, "90 minutes", false)
+	insert(4, buildDeploymentStatusSuperseded, "90 minutes", false)
+
+	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments", nil), "workspaceId", ws)
+	var got struct {
+		DurationStats buildDurationStats `json:"duration_stats"`
+	}
+	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+	stats := got.DurationStats
+	if stats.Samples != 2 || stats.Median == nil || *stats.Median != 390 {
+		t.Fatalf("stats = %+v, want 2 samples with a 390s median", stats)
+	}
+	if stats.ExpressCount != 1 {
+		t.Fatalf("express count = %d, want 1", stats.ExpressCount)
+	}
 }
