@@ -345,7 +345,7 @@ describe("Stage 2 inbox view", () => {
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-229 方案设计评审" })).toBeTruthy();
     // The design document is inlined on first paint and labeled as the design body.
     expect(await screen.findByText(/MULT-220 设计稿/)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxArtifactDesignDoc)).toBeTruthy();
+    expect(screen.getAllByText(CONSOLE_COPY.inboxArtifactDesignDoc).length).toBeGreaterThan(0);
     expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceChecksTitle(1))).toBeTruthy();
 
@@ -388,7 +388,7 @@ describe("Stage 2 inbox view", () => {
             tail: "## 六、追溯",
           },
         ],
-        contract_refs: ["MULT-220#验收标准", "docs/MULT-220-design.md"],
+        contract_refs: ["MULT-220#验收标准", "docs/MULT-220-design.md", "packages/custom-requirements/model.ts"],
       },
     };
     const review: EvidenceDetail = {
@@ -442,11 +442,21 @@ describe("Stage 2 inbox view", () => {
     };
     await openView(/^待我确认/);
     expect((await screen.findAllByText("MULT-220#验收标准")).length).toBeGreaterThan(0);
-    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsDocOnly)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsDocOnly(2))).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewApprove)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewIndependent)).toBeTruthy();
     expect(screen.getByText("补充回滚说明")).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateAllPass(2, 1))).toBeTruthy();
+    // Summary strip, changed/reference split and command kinds make the decision basis scannable.
+    expect(screen.getByText(CONSOLE_COPY.inboxSummaryRequirements)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxSummaryReqCount(1))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxSummaryChecksDocOnly(2))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTagChanged)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTagReference)).toBeTruthy();
+    expect(screen.getByText("packages/custom-requirements/model.ts")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceFilesHint)).toBeTruthy();
+    expect(screen.getByText("检查格式")).toBeTruthy();
+    expect(screen.getByText("确认文件已提交")).toBeTruthy();
     // Raw output hashes stay in audit details rather than the judgment surface.
     expect(screen.queryByText(/stdout/)).toBeNull();
   });

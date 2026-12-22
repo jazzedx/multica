@@ -163,6 +163,29 @@ export function evidenceFiles(evidence: EvidenceDetail): string[] {
   return implementationChangedFiles(evidence);
 }
 
+/** Latest implementation evidence for a node's proof, newest first. */
+export function latestImplementationEvidence(evidence: readonly EvidenceDetail[]): EvidenceDetail | null {
+  return implementationEvidence(evidence)[0] ?? null;
+}
+
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export interface AssigneeLabel {
+  label: string;
+  full: string;
+  isId: boolean;
+}
+
+/** Raw UUID assignees read as noise on screen; shorten them and keep the full id for hover. */
+export function formatAssignee(value: string | null | undefined): AssigneeLabel {
+  const full = (value ?? "").trim();
+  if (!full) return { label: "", full: "", isId: false };
+  if (UUID_PATTERN.test(full)) {
+    return { label: `${full.slice(0, 8)}…`, full, isId: true };
+  }
+  return { label: full, full, isId: false };
+}
+
 export function evidenceReproCommand(commands: readonly InboxEvidenceCommand[]): string {
   return commands.map((command) => command.cmd).join("\n");
 }
@@ -190,6 +213,31 @@ export function evidenceCommandKind(cmd: string): EvidenceCommandKind {
 export function isAutomatedEvidenceCommand(cmd: string): boolean {
   const kind = evidenceCommandKind(cmd);
   return kind !== "git" && kind !== "other";
+}
+
+/** Plain-language label shown next to each command so signers know what it checked. */
+export function evidenceCommandKindLabel(cmd: string): string {
+  const trimmed = cmd.trim();
+  const kind = evidenceCommandKind(trimmed);
+  if (kind === "git") {
+    if (/\bdiff\b/.test(trimmed) && /--check\b/.test(trimmed)) return "检查格式";
+    if (/\bshow\b/.test(trimmed)) return "确认文件已提交";
+    return "查看提交记录";
+  }
+  switch (kind) {
+    case "test":
+      return "自动化测试";
+    case "typecheck":
+      return "类型检查";
+    case "lint":
+      return "代码检查";
+    case "build":
+      return "构建检查";
+    case "check":
+      return "检查脚本";
+    default:
+      return "其他命令";
+  }
 }
 
 export interface EvidenceVerificationSummary {
@@ -253,6 +301,43 @@ export function nodeAcceptanceRefs(evidence: readonly EvidenceDetail[]): string[
   return refs;
 }
 
+function normalizeFilePath(value: string): string {
+  return value.replace(/\\/g, "/").trim();
+}
+
+export interface EvidenceRelatedFiles {
+  /** Files actually changed by this delivery. */
+  changed: string[];
+  /** Files cited by the evidence contract that are not part of the change set. */
+  reference: string[];
+}
+
+export function evidenceRelatedFiles(
+  evidence: EvidenceDetail,
+  changedFiles: readonly string[] = [],
+): EvidenceRelatedFiles {
+  const changed: string[] = [];
+  const seenChanged = new Set<string>();
+  const addChanged = (file: string) => {
+    const normalized = normalizeFilePath(file);
+    if (!normalized || seenChanged.has(normalized)) return;
+    seenChanged.add(normalized);
+    changed.push(normalized);
+  };
+  for (const file of changedFiles) addChanged(file);
+  for (const file of evidenceFiles(evidence)) addChanged(file);
+
+  const reference: string[] = [];
+  const seenReference = new Set<string>();
+  for (const file of evidenceContractRefs(evidence).files) {
+    const normalized = normalizeFilePath(file);
+    if (!normalized || seenChanged.has(normalized) || seenReference.has(normalized)) continue;
+    seenReference.add(normalized);
+    reference.push(normalized);
+  }
+  return { changed, reference };
+}
+
 export interface EvidenceReviewInfo {
   reviewer: string;
   author: string;
@@ -300,4 +385,55 @@ export function evidenceGateChecks(evidence: EvidenceDetail): EvidenceGateCheck[
     });
   }
   return checks;
+}
+
+export type SignoffReviewState = "approved" | "rejected" | "pending" | "failed" | "not_required" | "unspecified";
+
+export interface SignoffReviewSummary {
+  state: SignoffReviewState;
+  /** Plain-language conclusion for the sign-off summary strip. */
+  label: string;
+}
+
+/**
+ * Summarizes whether independent review is satisfied for this sign-off:
+ * review evidence wins, then gate conditions, then gate evidence checks.
+ */
+export function signoffReviewState(
+  item: InboxSignoff,
+  evidence: readonly EvidenceDetail[],
+): SignoffReviewSummary {
+  const reviews = evidence
+    .filter((candidate) => candidate.type === "review")
+    .slice()
+    .sort((a, b) => a.seq - b.seq || a.created_at.localeCompare(b.created_at));
+  const latest = reviews[reviews.length - 1];
+  if (latest) {
+    if (!latest.chain_ok) return { state: "failed", label: "评审记录异常" };
+    const verdict = latest.payload.verdict;
+    if (verdict === "approve") return { state: "approved", label: "已通过" };
+    if (verdict === "reject") return { state: "rejected", label: "要求修改" };
+    return { state: "pending", label: "待确认" };
+  }
+
+  const condition = item.conditions.find(
+    (candidate) => candidate.id === "independent_review" || /独立评审/.test(candidate.label),
+  );
+  if (condition) {
+    const state = gateConditionState(condition);
+    if (state === "skip") return { state: "not_required", label: "本环节不需要" };
+    if (state === "fail") return { state: "failed", label: "未通过" };
+    return { state: "approved", label: "已通过" };
+  }
+
+  for (const gate of evidence) {
+    if (gate.type !== "gate") continue;
+    const check = evidenceGateChecks(gate).find((candidate) => candidate.id === "independent_review");
+    if (!check) continue;
+    if (check.skipped) return { state: "not_required", label: "本环节不需要" };
+    if (check.passed) return { state: "approved", label: "已通过" };
+    return { state: "failed", label: "未通过" };
+  }
+
+  return { state: "unspecified", label: "未要求" };
 }

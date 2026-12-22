@@ -3,19 +3,23 @@
 import { describe, expect, it } from "vitest";
 import {
   evidenceCommandKind,
+  evidenceCommandKindLabel,
   evidenceCommands,
   evidenceContractRefs,
   evidenceFiles,
   evidenceFindings,
   evidenceGateChecks,
+  evidenceRelatedFiles,
   evidenceReproCommand,
   evidenceReviewInfo,
   evidenceVerificationSummary,
+  formatAssignee,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
   isDesignGate,
   nodeAcceptanceRefs,
+  signoffReviewState,
 } from "./inbox-model";
 import type { EvidenceDetail, InboxEscalation, InboxSignoff } from "./model";
 import { gateCheckDetailText } from "./model";
@@ -119,17 +123,18 @@ describe("gateConditionState", () => {
 
   it("localizes raw gate diagnostics into readable Chinese results", () => {
     expect(gateCheckDetailText("schema", true, "all records match the evidence schema")).toBe(
-      "全部证据记录符合证据 Schema 结构",
+      "提交的记录格式都正确",
     );
     expect(
       gateCheckDetailText("commands", true, "2 command(s) exited 0 with verified stdout_hash"),
-    ).toBe("2 条自测命令全部通过（exit 0），输出哈希已复核");
+    ).toBe("2 条命令全部成功执行，输出已核对");
     expect(gateCheckDetailText("changed_files", true, "1 changed file(s) within allowlist")).toBe(
-      "1 个变更文件均在路径白名单内",
+      "1 个改动文件都在允许范围内",
     );
     expect(gateCheckDetailText("ci", true, "CI conclusion unavailable; rule skipped")).toBe(
-      "未获取到 CI 结论，规则跳过",
+      "暂时拿不到 CI 结果，已跳过",
     );
+    expect(gateCheckDetailText("independent_review", true, "rule disabled")).toBe("本环节不要求");
     expect(
       gateCheckDetailText("independent_review", false, "reviewer reviewer-qa is independent; verdict=reject"),
     ).toBe("独立评审未通过：reviewer reviewer-qa is independent; verdict=reject");
@@ -321,20 +326,87 @@ describe("evidence decision basis", () => {
     expect(evidenceGateChecks(gate)).toEqual([
       {
         id: "commands",
-        label: "自测命令",
+        label: "提交的命令",
         passed: true,
-        detail: "2 条自测命令全部通过（exit 0），输出哈希已复核",
+        detail: "2 条命令全部成功执行，输出已核对",
         skipped: false,
       },
-      { id: "ci", label: "CI 状态", passed: true, detail: "未获取到 CI 结论，规则跳过", skipped: true },
+      { id: "ci", label: "持续集成（CI）", passed: true, detail: "暂时拿不到 CI 结果，已跳过", skipped: true },
       {
         id: "changed_files",
-        label: "路径白名单",
+        label: "改动文件范围",
         passed: false,
-        detail: "存在路径白名单之外的变更文件：scripts/x.sh",
+        detail: "有改动文件不在允许范围内：scripts/x.sh",
         skipped: false,
       },
     ]);
+  });
+
+  it("formats raw UUID assignees for display while keeping the full id", () => {
+    expect(formatAssignee("30dc0192-201a-4ca2-8435-622c1fd8ae24")).toEqual({
+      label: "30dc0192…",
+      full: "30dc0192-201a-4ca2-8435-622c1fd8ae24",
+      isId: true,
+    });
+    expect(formatAssignee("FlowDesigner")).toEqual({
+      label: "FlowDesigner",
+      full: "FlowDesigner",
+      isId: false,
+    });
+    expect(formatAssignee(null)).toEqual({ label: "", full: "", isId: false });
+  });
+
+  it("labels each command with what it actually checks", () => {
+    expect(evidenceCommandKindLabel("git diff --cached --check")).toBe("检查格式");
+    expect(evidenceCommandKindLabel("git show HEAD:docs/design.md | tail -8")).toBe("确认文件已提交");
+    expect(evidenceCommandKindLabel("pnpm --filter @multica/web test")).toBe("自动化测试");
+    expect(evidenceCommandKindLabel("pnpm --filter @multica/web typecheck")).toBe("类型检查");
+  });
+
+  it("splits cited files into changed files and references", () => {
+    const record = evidence({
+      payload: {
+        type: "implementation",
+        changed_files: ["docs/design.md"],
+        contract_refs: ["MULT-225#验收标准", "docs\\design.md", "packages/a.ts", "packages/a.ts"],
+      },
+    });
+    expect(evidenceRelatedFiles(record, ["docs/design.md"])).toEqual({
+      changed: ["docs/design.md"],
+      reference: ["packages/a.ts"],
+    });
+  });
+
+  it("summarizes independent review from evidence, conditions, then gate checks", () => {
+    const approved = evidence({
+      seq: 2,
+      type: "review",
+      payload: { type: "review", verdict: "approve" },
+    });
+    expect(signoffReviewState(signoff(), [approved])).toEqual({ state: "approved", label: "已通过" });
+
+    const rejected = evidence({ type: "review", payload: { type: "review", verdict: "reject" } });
+    expect(signoffReviewState(signoff(), [rejected])).toEqual({ state: "rejected", label: "要求修改" });
+
+    const skipped = signoff({
+      conditions: [{ id: "independent_review", label: "独立评审", detail: "rule disabled", checked: true }],
+    });
+    expect(signoffReviewState(skipped, [])).toEqual({ state: "not_required", label: "本环节不需要" });
+
+    const failed = signoff({
+      conditions: [{ id: "independent_review", label: "独立评审", detail: "review.verdict = reject", checked: false }],
+    });
+    expect(signoffReviewState(failed, [])).toEqual({ state: "failed", label: "未通过" });
+
+    const gate = evidence({
+      type: "gate",
+      payload: {
+        type: "gate",
+        checks: [{ id: "independent_review", passed: true, detail: "rule disabled" }],
+      },
+    });
+    expect(signoffReviewState(signoff(), [gate])).toEqual({ state: "not_required", label: "本环节不需要" });
+    expect(signoffReviewState(signoff(), [])).toEqual({ state: "unspecified", label: "未要求" });
   });
 
   it("treats design-review gates by name as design gates and other gates as code gates", () => {
