@@ -34,6 +34,7 @@ const node = (
   dispatched_at: null,
   updated_at: "",
   acs: [],
+  work_package: null,
 });
 
 const edge = (from: string, to: string, kind: ConsoleEdge["kind"] = "dep"): ConsoleEdge => ({

@@ -17,6 +17,12 @@ import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import { layoutDag } from "./dag-layout";
 import { EscalationDecisionSection, SignoffDetail, type InboxIssueLink, type SignoffResult } from "./inbox-view";
+import { gateCheckFixHint, groupEvidenceByNode } from "./evidence-model";
+import {
+  GateChecksSection,
+  ImplementationSections,
+  ReviewFindingsSection,
+} from "./evidence-sections";
 import {
   contractRefsForNode,
   evidenceForNode,
@@ -41,6 +47,7 @@ import {
   type RunSummary,
   type RunTab,
   type Tone,
+  type WorkPackage,
 } from "./model";
 import {
   buttonClass,
@@ -310,6 +317,37 @@ function GateReportBlock({
       <div className="mt-1 text-[10.5px] text-[#64748b]">
         {CONSOLE_COPY.gateReportPath(gate.id)}
       </div>
+      <details className="mt-2">
+        <summary className="inline-flex cursor-pointer list-none items-center gap-1 text-[10.5px] font-semibold text-[#4f46e5]">
+          {`${CONSOLE_COPY.evidenceGateChecksTitle} · ${gate.checks.length}`}
+          <ChevronDown className="size-3" aria-hidden="true" />
+        </summary>
+        <ul className="mt-1.5 space-y-1">
+          {gate.checks.map((check) => (
+            <li
+              key={check.id}
+              className={cn(
+                "rounded-md border px-2 py-1",
+                check.passed ? "border-[#eef2f7] bg-white" : "border-[#fecdca] bg-[#fef3f2]",
+              )}
+            >
+              <div className="flex items-center gap-1.5">
+                <CheckIcon ok={check.passed} />
+                <span className="font-mono text-[10.5px] font-semibold text-[#0f172a]">{check.id}</span>
+                <span className="text-[10px] text-[#64748b]">
+                  {check.passed ? CONSOLE_COPY.evidenceGateCheckPassed : CONSOLE_COPY.evidenceGateCheckFailed}
+                </span>
+              </div>
+              <div className="mt-0.5 text-[10.5px] leading-4 break-words text-[#475569]">{check.detail}</div>
+              {!check.passed ? (
+                <div className="mt-0.5 text-[10.5px] leading-4 text-[#b42318]">
+                  {CONSOLE_COPY.evidenceFixHint(gateCheckFixHint(check.id))}
+                </div>
+              ) : null}
+            </li>
+          ))}
+        </ul>
+      </details>
     </div>
   );
 }
@@ -343,6 +381,164 @@ function AcceptanceRefs({ refs }: { refs: string[] }) {
         </button>
       ) : null}
     </>
+  );
+}
+
+function WorkPackagePanel({ workPackage }: { workPackage: WorkPackage }) {
+  const signoffStatusLabel =
+    workPackage.signoff_status === "signed"
+      ? "已签认"
+      : workPackage.signoff_status === "pending"
+        ? "待签认"
+        : workPackage.signoff_status === "not_required"
+          ? "无需人工签认"
+          : "签认状态待确认";
+  return (
+    <section
+      data-work-package="true"
+      className="space-y-2.5 rounded-lg border border-[#e0e7ff] bg-[#f7f8ff] p-3"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.workPackageTitle}</div>
+        <span className="text-[10px] text-[#64748b]">{CONSOLE_COPY.workPackageSource(workPackage.goal_source)}</span>
+      </div>
+
+      <div>
+        <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageGoal}</div>
+        <div className="mt-1 text-[11.5px] leading-4 text-[#334155]">{workPackage.goal}</div>
+        {workPackage.acceptance.length > 0 ? (
+          <ul className="mt-1 space-y-1">
+            {workPackage.acceptance.map((item) => (
+              <li key={item} className="rounded bg-white px-2 py-0.5 font-mono text-[10.5px] text-[#334155]">
+                {item}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="mt-1 text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.workPackageAcceptanceEmpty}</div>
+        )}
+      </div>
+
+      <div>
+        <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageUpstream}</div>
+        {workPackage.upstream.length === 0 ? (
+          <div className="mt-1 text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.workPackageUpstreamEmpty}</div>
+        ) : (
+          <ul className="mt-1 space-y-1.5">
+            {workPackage.upstream.map((dep) => (
+              <li key={dep.node_id} className="rounded-md border border-[#eef2f7] bg-white px-2 py-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <MonoTag>{dep.identifier}</MonoTag>
+                  <span className="text-[11px] font-semibold text-[#334155]">{dep.title}</span>
+                  <span className="text-[10px] text-[#64748b]">{dep.status_label}</span>
+                </div>
+                {dep.evidence_summary.length > 0 ? (
+                  <div className="mt-1 space-y-0.5 text-[10.5px] text-[#475569]">
+                    {dep.evidence_summary.map((summary, index) => (
+                      <div key={`${dep.node_id}-${index}`} className="break-words">{summary}</div>
+                    ))}
+                  </div>
+                ) : (
+                  <div className="mt-1 text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.workPackageUpstreamEvidenceEmpty}</div>
+                )}
+                {dep.contract_refs.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap gap-1">
+                    {dep.contract_refs.map((ref) => (
+                      <MonoTag key={ref}>{ref}</MonoTag>
+                    ))}
+                  </div>
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+
+      <div>
+        <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageOutput}</div>
+        {workPackage.output_requirements.length === 0 ? (
+          <div className="mt-1 text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.workPackageOutputEmpty}</div>
+        ) : (
+          <ul className="mt-1 space-y-1.5">
+            {workPackage.output_requirements.map((requirement) => (
+              <li key={requirement.type} className="rounded-md border border-[#eef2f7] bg-white px-2 py-1.5">
+                <div className="text-[11px] font-semibold text-[#334155]">
+                  {`${requirement.label} (${requirement.type})`}
+                </div>
+                {requirement.fields.length > 0 ? (
+                  <div className="mt-0.5 font-mono text-[10px] break-words text-[#475569]">
+                    {requirement.fields.join("、")}
+                  </div>
+                ) : null}
+                <div className="mt-0.5 text-[10px] text-[#64748b]">{requirement.format}</div>
+              </li>
+            ))}
+          </ul>
+        )}
+        {workPackage.evidence_format ? (
+          <div className="mt-1 rounded-md bg-white px-2 py-1 text-[10.5px] leading-4 text-[#475569]">
+            {workPackage.evidence_format}
+          </div>
+        ) : null}
+      </div>
+
+      <div className="grid gap-2 min-[1180px]:grid-cols-2">
+        <div>
+          <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageRepoBranch}</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            <MonoTag>{workPackage.repo || "—"}</MonoTag>
+            <MonoTag className="border-[#c7d2fe] bg-[#eef2ff] text-[#4f46e5]">{workPackage.branch || "—"}</MonoTag>
+          </div>
+        </div>
+        <div>
+          <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageAllowlist}</div>
+          <div className="mt-1 flex flex-wrap gap-1">
+            {workPackage.path_allowlist.length > 0 ? (
+              workPackage.path_allowlist.map((item) => <MonoTag key={item}>{item}</MonoTag>)
+            ) : (
+              <span className="text-[10.5px] text-[#b42318]">{CONSOLE_COPY.workPackageAllowlistUnavailable}</span>
+            )}
+          </div>
+          <div className="mt-0.5 text-[10px] text-[#64748b]">{workPackage.path_allowlist_note}</div>
+        </div>
+      </div>
+
+      <div>
+        <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageActions}</div>
+        <ol className="mt-1 space-y-1">
+          {workPackage.next_actions.map((action, index) => (
+            <li key={`${action.label}-${index}`} className="rounded-md bg-white px-2 py-1.5">
+              <div className="text-[11px] font-semibold text-[#334155]">{`${index + 1}. ${action.label}`}</div>
+              <div className="mt-0.5 break-words text-[10.5px] text-[#64748b]">{action.detail}</div>
+            </li>
+          ))}
+        </ol>
+      </div>
+
+      <div>
+        <div className="text-[10.5px] font-semibold text-[#475569]">{CONSOLE_COPY.workPackageGate}</div>
+        {workPackage.manual_gate ? (
+          <div className="mt-1 space-y-0.5 text-[10.5px] text-[#334155]">
+            <div>{`签认人：${workPackage.signoff_actor || "—"}`}</div>
+            <div>{`签认状态：${signoffStatusLabel}`}</div>
+            <div className="text-[#64748b]">{workPackage.signoff_note}</div>
+          </div>
+        ) : (
+          <div className="mt-1 text-[10.5px] text-[#64748b]">{CONSOLE_COPY.workPackageGateNone}</div>
+        )}
+      </div>
+
+      {workPackage.data_gaps.length > 0 ? (
+        <div className="rounded-md border border-dashed border-[#f7c77a] bg-[#fffaeb] px-2 py-1.5">
+          <div className="text-[10.5px] font-semibold text-[#92400e]">{CONSOLE_COPY.workPackageGaps}</div>
+          <ul className="mt-0.5 space-y-0.5 text-[10.5px] leading-4 text-[#92400e]">
+            {workPackage.data_gaps.map((gap) => (
+              <li key={gap}>{`· ${gap}`}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -425,6 +621,8 @@ function NodeDetailPanel({
             </div>
           ))}
         </dl>
+
+        {node.work_package ? <WorkPackagePanel workPackage={node.work_package} /> : null}
 
         <section>
           <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.acceptanceTitle}</div>
@@ -831,39 +1029,59 @@ function NodesTab({
 }
 
 function EvidenceRow({ item }: { item: EvidenceDetail }) {
+  const hasDetails =
+    item.type === "implementation" || item.type === "gate" || item.type === "review";
   return (
-    <div className="flex flex-col gap-2 border-b border-[#eef2f7] px-4 py-3 last:border-b-0 min-[1180px]:flex-row min-[1180px]:items-start">
-      <div className="flex min-w-0 flex-1 gap-2.5">
-        <span
-          aria-hidden="true"
-          className={cn("mt-1.5 size-2 shrink-0 rounded-full", toneDotClass(item.tone))}
-        />
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[12.5px] font-semibold text-[#0f172a]">
-              {item.type_label}
-            </span>
-            <TonePill tone={item.tone} className="px-1.5 text-[10px]">
-              {item.status_label}
-            </TonePill>
-            <MonoTag>{item.node_identifier || shortHash(item.node_id, 8)}</MonoTag>
-            {!item.chain_ok ? (
-              <TonePill tone="red" className="px-1.5 text-[10px]">
-                {CONSOLE_COPY.evidenceChecksBroken}
+    <details className="group border-b border-[#eef2f7] last:border-b-0" data-evidence-row={item.id}>
+      <summary className="flex cursor-pointer list-none flex-col gap-2 px-4 py-3 min-[1180px]:flex-row min-[1180px]:items-start">
+        <div className="flex min-w-0 flex-1 gap-2.5">
+          <span
+            aria-hidden="true"
+            className={cn("mt-1.5 size-2 shrink-0 rounded-full", toneDotClass(item.tone))}
+          />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-[12.5px] font-semibold text-[#0f172a]">
+                {item.type_label}
+              </span>
+              <TonePill tone={item.tone} className="px-1.5 text-[10px]">
+                {item.status_label}
               </TonePill>
-            ) : null}
-          </div>
-          <div className="mt-1 text-[11.5px] text-[#475569]">{item.summary}</div>
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#94a3b8]">
-            <span className="font-mono break-all text-[#64748b]">{item.path}</span>
-            <span aria-hidden="true">{"·"}</span>
-            <span className="font-mono">{`sha256:${shortHash(item.hash, 12)}`}</span>
-            <span aria-hidden="true">{"·"}</span>
-            <span>{formatClock(item.created_at)}</span>
+              <MonoTag>{item.node_identifier || shortHash(item.node_id, 8)}</MonoTag>
+              {!item.chain_ok ? (
+                <TonePill tone="red" className="px-1.5 text-[10px]">
+                  {CONSOLE_COPY.evidenceChecksBroken}
+                </TonePill>
+              ) : null}
+            </div>
+            <div className="mt-1 text-[11.5px] text-[#475569]">{item.summary}</div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10.5px] text-[#94a3b8]">
+              <span className="font-mono break-all text-[#64748b]">{item.path}</span>
+              <span aria-hidden="true">{"·"}</span>
+              <span className="font-mono">{`sha256:${shortHash(item.hash, 12)}`}</span>
+              <span aria-hidden="true">{"·"}</span>
+              <span>{formatClock(item.created_at)}</span>
+            </div>
           </div>
         </div>
-      </div>
-    </div>
+        {hasDetails ? (
+          <span className="inline-flex shrink-0 items-center gap-1 text-[10.5px] font-semibold text-[#4f46e5]">
+            {CONSOLE_COPY.evidenceExpandDetails}
+            <ChevronDown
+              className="size-3.5 transition-transform duration-150 group-open:rotate-180 motion-reduce:transition-none"
+              aria-hidden="true"
+            />
+          </span>
+        ) : null}
+      </summary>
+      {hasDetails ? (
+        <div className="space-y-2 px-4 pb-3 pl-9">
+          {item.type === "implementation" ? <ImplementationSections item={item} /> : null}
+          {item.type === "gate" ? <GateChecksSection item={item} /> : null}
+          {item.type === "review" ? <ReviewFindingsSection item={item} /> : null}
+        </div>
+      ) : null}
+    </details>
   );
 }
 
@@ -877,6 +1095,7 @@ function EvidenceTab({
   const evidence = snapshot.evidence.filter(
     (item) => run.evidence_ids.includes(item.id) || item.run_id === run.id,
   );
+  const grouped = groupEvidenceByNode(evidence, snapshot.nodes);
   const gateReports = snapshot.gate_reports.filter((report) =>
     evidence.some((item) => item.id === report.id),
   );
@@ -901,7 +1120,23 @@ function EvidenceTab({
             {CONSOLE_COPY.evidenceEmpty}
           </div>
         ) : (
-          evidence.map((item) => <EvidenceRow key={item.id} item={item} />)
+          grouped.map((group) => (
+            <section key={group.key} data-evidence-group={group.key}>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-y border-[#eef2f7] bg-[#f8fafc] px-4 py-1.5 first:border-t-0">
+                <span className="text-[10.5px] font-semibold text-[#475569]">
+                  {CONSOLE_COPY.evidenceGroupTitle(
+                    group.node_identifier,
+                    group.station_name,
+                    group.items.length,
+                  )}
+                </span>
+                <span className="text-[10px] text-[#94a3b8]">{CONSOLE_COPY.evidenceDetailGroupedByNode}</span>
+              </div>
+              {group.items.map((item) => (
+                <EvidenceRow key={item.id} item={item} />
+              ))}
+            </section>
+          ))
         )}
       </Panel>
 

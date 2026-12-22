@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import {
   AlertTriangle,
   CheckCircle2,
@@ -20,9 +20,15 @@ import {
   evidenceVerdictTone,
   evidenceVerificationItems,
   filterEvidence,
+  groupEvidenceByNode,
   type EvidenceVerdict,
   type EvidenceWindow,
 } from "./evidence-model";
+import {
+  GateChecksSection,
+  ImplementationSections,
+  ReviewFindingsSection,
+} from "./evidence-sections";
 import {
   EVIDENCE_TYPE_LABEL,
   formatClock,
@@ -231,6 +237,10 @@ function EvidenceDetailPanel({
           ) : null}
         </div>
 
+        {item.type === "implementation" ? <ImplementationSections item={item} /> : null}
+        {item.type === "gate" ? <GateChecksSection item={item} /> : null}
+        {item.type === "review" ? <ReviewFindingsSection item={item} /> : null}
+
         <div>
           <div className="flex items-center justify-between text-[11px] font-bold text-[#475569]">
             <span>{CONSOLE_COPY.evidenceDetailPayload}</span>
@@ -324,6 +334,10 @@ export function EvidenceView({
   const visibleSorted = useMemo(
     () => [...visible].sort((a, b) => b.created_at.localeCompare(a.created_at) || a.id.localeCompare(b.id)),
     [visible],
+  );
+  const grouped = useMemo(
+    () => groupEvidenceByNode(visibleSorted, snapshot.nodes),
+    [visibleSorted, snapshot.nodes],
   );
   const selected =
     visibleSorted.find((item) => item.id === selectedId) ??
@@ -486,71 +500,84 @@ export function EvidenceView({
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleSorted.map((item) => {
-                    const chip = verdictChip(item);
-                    const active = selected?.id === item.id;
-                    return (
-                      <tr
-                        key={item.id}
-                        data-evidence-id={item.id}
-                        onClick={() => setSelectedId(item.id)}
-                        onKeyDown={(event) => {
-                          if (event.key === "Enter" || event.key === " ") {
-                            event.preventDefault();
-                            setSelectedId(item.id);
-                          }
-                        }}
-                        tabIndex={0}
-                        role="button"
-                        aria-pressed={active}
-                        className={cn(
-                          "cursor-pointer border-b border-[#f1f5f9] text-[11.5px] transition-colors duration-150 last:border-b-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
-                          active ? "bg-[#f5f7ff]" : "hover:bg-[#f8fafc]",
-                        )}
-                      >
-                        <td className="px-3 py-2.5 font-mono text-[10.5px] whitespace-nowrap text-[#4f46e5]">
-                          {`EV-${String(item.seq).padStart(3, "0")}`}
-                        </td>
-                        <td className="px-3 py-2.5 whitespace-nowrap text-[#334155]">
-                          <span className="inline-flex items-center gap-1.5">
-                            <span
-                              className={cn(
-                                "grid size-5 place-items-center rounded-md text-[9.5px] font-bold",
-                                item.type === "gate"
-                                  ? "bg-[#eef2ff] text-[#3730a3]"
-                                  : item.type === "review"
-                                    ? "bg-[#fef3c7] text-[#92400e]"
-                                    : item.type === "merge"
-                                      ? "bg-[#dcfce7] text-[#166534]"
-                                      : "bg-[#ede9fe] text-[#5b21b6]",
-                              )}
-                              aria-hidden="true"
-                            >
-                              {item.type === "gate" ? "G" : item.type === "review" ? "R" : item.type === "merge" ? "M" : "I"}
-                            </span>
-                            {item.type_label}
-                          </span>
-                        </td>
-                        <td className="max-w-[230px] px-3 py-2.5">
-                          <div className="truncate font-semibold text-[#0f172a]">
-                            {item.node_identifier || shortHash(item.node_id, 8)}
-                          </div>
-                          <div className="mt-0.5 truncate font-mono text-[10px] text-[#94a3b8]">{`${item.run_id} · ${item.path.split("/").pop() ?? ""}`}</div>
-                        </td>
-                        <td className="px-3 py-2.5">
-                          <TonePill tone={chip.tone} className="px-2 text-[10.5px]">
-                            {chip.label}
-                          </TonePill>
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[10px] whitespace-nowrap text-[#64748b]">
-                          {`sha256:${shortHash(item.hash, 8)}…${item.hash.slice(-4)}`}
-                        </td>
-                        <td className="px-3 py-2.5 font-mono text-[10px] whitespace-nowrap text-[#64748b]">
-                          {formatClock(item.created_at)}
+                  {grouped.map((group) => (
+                    <Fragment key={group.key}>
+                      <tr data-evidence-group={group.key} className="bg-[#f8fafc]">
+                        <td colSpan={6} className="px-3 py-1.5 text-[10.5px] font-semibold text-[#475569]">
+                          {CONSOLE_COPY.evidenceGroupTitle(
+                            group.node_identifier,
+                            group.station_name,
+                            group.items.length,
+                          )}
                         </td>
                       </tr>
-                    );
-                  })}
+                      {group.items.map((item) => {
+                        const chip = verdictChip(item);
+                        const active = selected?.id === item.id;
+                        return (
+                          <tr
+                            key={item.id}
+                            data-evidence-id={item.id}
+                            onClick={() => setSelectedId(item.id)}
+                            onKeyDown={(event) => {
+                              if (event.key === "Enter" || event.key === " ") {
+                                event.preventDefault();
+                                setSelectedId(item.id);
+                              }
+                            }}
+                            tabIndex={0}
+                            role="button"
+                            aria-pressed={active}
+                            className={cn(
+                              "cursor-pointer border-b border-[#f1f5f9] text-[11.5px] transition-colors duration-150 last:border-b-0 focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none",
+                              active ? "bg-[#f5f7ff]" : "hover:bg-[#f8fafc]",
+                            )}
+                          >
+                            <td className="px-3 py-2.5 font-mono text-[10.5px] whitespace-nowrap text-[#4f46e5]">
+                              {`EV-${String(item.seq).padStart(3, "0")}`}
+                            </td>
+                            <td className="px-3 py-2.5 whitespace-nowrap text-[#334155]">
+                              <span className="inline-flex items-center gap-1.5">
+                                <span
+                                  className={cn(
+                                    "grid size-5 place-items-center rounded-md text-[9.5px] font-bold",
+                                    item.type === "gate"
+                                      ? "bg-[#eef2ff] text-[#3730a3]"
+                                      : item.type === "review"
+                                        ? "bg-[#fef3c7] text-[#92400e]"
+                                        : item.type === "merge"
+                                          ? "bg-[#dcfce7] text-[#166534]"
+                                          : "bg-[#ede9fe] text-[#5b21b6]",
+                                  )}
+                                  aria-hidden="true"
+                                >
+                                  {item.type === "gate" ? "G" : item.type === "review" ? "R" : item.type === "merge" ? "M" : "I"}
+                                </span>
+                                {item.type_label}
+                              </span>
+                            </td>
+                            <td className="max-w-[230px] px-3 py-2.5">
+                              <div className="truncate font-semibold text-[#0f172a]">
+                                {item.node_identifier || shortHash(item.node_id, 8)}
+                              </div>
+                              <div className="mt-0.5 truncate font-mono text-[10px] text-[#94a3b8]">{`${item.run_id} · ${item.path.split("/").pop() ?? ""}`}</div>
+                            </td>
+                            <td className="px-3 py-2.5">
+                              <TonePill tone={chip.tone} className="px-2 text-[10.5px]">
+                                {chip.label}
+                              </TonePill>
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-[10px] whitespace-nowrap text-[#64748b]">
+                              {`sha256:${shortHash(item.hash, 8)}…${item.hash.slice(-4)}`}
+                            </td>
+                            <td className="px-3 py-2.5 font-mono text-[10px] whitespace-nowrap text-[#64748b]">
+                              {formatClock(item.created_at)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </Fragment>
+                  ))}
                 </tbody>
               </table>
             </div>

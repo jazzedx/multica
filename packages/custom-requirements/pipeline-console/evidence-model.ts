@@ -1,4 +1,4 @@
-import type { EvidenceDetail, EvidenceType, Tone } from "./model";
+import type { ConsoleNode, EvidenceDetail, EvidenceType, GateFinding, Tone } from "./model";
 import { formatRelative, gateCheckDetailText, gateCheckLabel, shortHash } from "./model";
 
 export type EvidenceVerdict = "pass" | "fail" | "pending";
@@ -240,4 +240,186 @@ export function evidenceVerificationItems(item: EvidenceDetail): EvidenceVerific
     });
   }
   return items;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const stringList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+export interface EvidenceCommandView {
+  cmd: string;
+  exit_code: number | null;
+  stdout_hash: string;
+  tail: string;
+  exit_ok: boolean | null;
+}
+
+export interface EvidenceImplementationView {
+  author: string;
+  commit: string;
+  changed_files: string[];
+  commands: EvidenceCommandView[];
+  contract_refs: string[];
+  reproduce_command: string;
+}
+
+/** Structured view of an implementation evidence payload for readable rendering. */
+export function evidenceImplementationView(item: EvidenceDetail): EvidenceImplementationView | null {
+  if (item.type !== "implementation") return null;
+  const payload = item.payload;
+  const commands: EvidenceCommandView[] = Array.isArray(payload.commands)
+    ? payload.commands
+        .filter(isRecord)
+        .map((command) => {
+          const exitCode = typeof command.exit_code === "number" ? command.exit_code : null;
+          return {
+            cmd: typeof command.cmd === "string" ? command.cmd : "",
+            exit_code: exitCode,
+            stdout_hash: typeof command.stdout_hash === "string" ? command.stdout_hash : "",
+            tail: typeof command.tail === "string" ? command.tail : "",
+            exit_ok: exitCode === null ? null : exitCode === 0,
+          };
+        })
+    : [];
+  return {
+    author: typeof payload.author === "string" ? payload.author : "",
+    commit: typeof payload.commit === "string" ? payload.commit : "",
+    changed_files: stringList(payload.changed_files),
+    commands,
+    contract_refs: stringList(payload.contract_refs),
+    reproduce_command: commands
+      .map((command) => command.cmd)
+      .filter(Boolean)
+      .join(" && "),
+  };
+}
+
+export interface EvidenceGateCheckView {
+  id: string;
+  passed: boolean;
+  detail: string;
+  hint: string | null;
+}
+
+/** Actionable repair hint for a failed gate check. */
+export function gateCheckFixHint(checkId: string, backStatusKey?: string | null): string {
+  switch (checkId) {
+    case "schema":
+      return "按证据 schema 修正缺失或非法字段后重新提交证据。";
+    case "evidence_chain":
+      return "证据只追加且 prev_hash 必须等于上一条 hash；不得改写既有记录，追加新记录重试。";
+    case "required_evidence":
+      return "补齐 required_evidence 声明的证据类型（实现证据与独立评审）。";
+    case "independent_review":
+      return "确保 reviewer != author 且 verdict = approve，重新触发独立评审。";
+    case "commands":
+      return "修复失败命令（exit_code 非 0）后重新执行，并在实现证据中记录 cmd、exit_code、stdout_hash、tail。";
+    case "ci":
+      return "确认 CI 通过后重新触发门禁。";
+    case "changed_files":
+      return "将变更文件收敛到 .pipeline/config.yaml 声明的允许路径白名单内。";
+    case "dependency":
+      return "检查依赖安装状态后重试。";
+    default:
+      return backStatusKey
+        ? `查看门禁逐项详情，修复后回流 ${backStatusKey} 重新提交。`
+        : "查看门禁逐项详情，修复后重新提交证据并重跑门禁。";
+  }
+}
+
+/** Per-check results for a gate evidence payload, including failure hints. */
+export function evidenceGateChecks(item: EvidenceDetail, backStatusKey?: string | null): EvidenceGateCheckView[] {
+  if (item.type !== "gate") return [];
+  const checks = Array.isArray(item.payload.checks) ? item.payload.checks : [];
+  return checks.filter(isRecord).map((check) => {
+    const id = typeof check.id === "string" ? check.id : "";
+    const passed = check.passed === true;
+    return {
+      id,
+      passed,
+      detail: typeof check.detail === "string" ? check.detail : "",
+      hint: passed ? null : gateCheckFixHint(id, backStatusKey),
+    };
+  });
+}
+
+export interface EvidenceReviewView {
+  reviewer: string;
+  author: string;
+  verdict: string;
+  findings: GateFinding[];
+  findings_gap: boolean;
+  status_label: string;
+}
+
+/** Findings list for a review payload; missing findings schema is surfaced, never fabricated. */
+export function evidenceReviewFindings(item: EvidenceDetail): EvidenceReviewView | null {
+  if (item.type !== "review") return null;
+  const payload = item.payload;
+  const rawFindings = payload.findings;
+  const findings_gap = !Array.isArray(rawFindings);
+  const findings: GateFinding[] = Array.isArray(rawFindings)
+    ? rawFindings.filter(isRecord).map((finding) => ({
+        id: typeof finding.id === "string" ? finding.id : undefined,
+        severity: typeof finding.severity === "string" ? finding.severity : "info",
+        message: typeof finding.message === "string" ? finding.message : "",
+        file: typeof finding.file === "string" ? finding.file : undefined,
+        line: typeof finding.line === "number" ? finding.line : undefined,
+      }))
+    : [];
+  const verdict = typeof payload.verdict === "string" ? payload.verdict : "";
+  return {
+    reviewer: typeof payload.reviewer === "string" ? payload.reviewer : "",
+    author: typeof payload.author === "string" ? payload.author : "",
+    verdict,
+    findings,
+    findings_gap,
+    status_label: verdict === "approve" ? "已处理 · 评审通过" : "待处理 · 要求修改",
+  };
+}
+
+export interface EvidenceNodeGroup {
+  key: string;
+  run_id: string;
+  node_id: string;
+  node_identifier: string;
+  station_key: string;
+  station_name: string;
+  items: EvidenceDetail[];
+}
+
+/** Groups evidence by station node within its run, ordered by append sequence. */
+export function groupEvidenceByNode(
+  items: readonly EvidenceDetail[],
+  nodes: readonly ConsoleNode[] = [],
+): EvidenceNodeGroup[] {
+  const byKey = new Map<string, EvidenceDetail[]>();
+  for (const item of items) {
+    const key = `${item.run_id}::${item.node_id}`;
+    const list = byKey.get(key);
+    if (list) list.push(item);
+    else byKey.set(key, [item]);
+  }
+  const groups: EvidenceNodeGroup[] = [];
+  for (const [key, list] of byKey) {
+    const first = list[0];
+    if (!first) continue;
+    const node = nodes.find((candidate) => candidate.id === first.node_id);
+    groups.push({
+      key,
+      run_id: first.run_id,
+      node_id: first.node_id,
+      node_identifier: node?.identifier || first.node_identifier || shortHash(first.node_id, 8),
+      station_key: node?.station_key ?? "",
+      station_name: node?.station_name ?? "",
+      items: [...list].sort((a, b) => a.seq - b.seq || a.created_at.localeCompare(b.created_at)),
+    });
+  }
+  return groups.sort((a, b) => {
+    const aLatest = a.items[a.items.length - 1]?.created_at ?? "";
+    const bLatest = b.items[b.items.length - 1]?.created_at ?? "";
+    return bLatest.localeCompare(aLatest) || a.key.localeCompare(b.key);
+  });
 }

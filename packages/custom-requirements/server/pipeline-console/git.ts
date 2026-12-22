@@ -3,10 +3,13 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
 import type { SnapshotEnvelope } from "../../pipeline-console/model";
+import { defaultConfig } from "@multica/custom-omac/server/pipeline/config";
+import { readPipelineConfig } from "./config-store";
 import { DEMO_EVIDENCE, DEMO_FILE_TIMES, DEMO_STATE, DEMO_WORKFLOW_YAML } from "./fixture";
 import {
   normalizeRunsSnapshot,
   normalizeSnapshot,
+  type PathAllowlistInfo,
   type PipelineState,
   type RunSnapshotInput,
 } from "./normalize";
@@ -210,6 +213,24 @@ async function readDecisions(source: StateBranchSource): Promise<Record<string, 
   return decisions;
 }
 
+async function readPathAllowlist(repoPath: string): Promise<PathAllowlistInfo> {
+  const result = await readPipelineConfig(repoPath);
+  if (!result.ok) {
+    return {
+      paths: [],
+      status: "unavailable",
+      note: `.pipeline/config.yaml 不可读：${result.message}`,
+    };
+  }
+  return {
+    paths: result.config.gate.path_allowlist,
+    status: result.exists ? "configured" : "default",
+    note: result.exists
+      ? `来自 .pipeline/config.yaml（${result.path}）`
+      : "未配置 .pipeline/config.yaml，使用控制循环默认白名单",
+  };
+}
+
 /** Reads the state branch and normalizes it; never fabricates a successful snapshot. */
 export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<SnapshotEnvelope> {
   const branch = options.branch || DEFAULT_STATE_BRANCH;
@@ -299,6 +320,7 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
       item.state = applyIssueStatusOverrides(item.state, overrides);
     }
   }
+  const pathAllowlist = await readPathAllowlist(options.repoPath);
   const runs: RunSnapshotInput[] = [];
   for (const item of runStates) {
     runs.push({ state: item.state, evidence: await readRunEvidence(source, item.runId) });
@@ -313,6 +335,7 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
     workflowYaml,
     decisions,
     fileTimes,
+    pathAllowlist,
     source: {
       mode: "live",
       repo: source.repoLabel,
@@ -335,6 +358,11 @@ export function loadDemoEnvelope(now: number = Date.now()): SnapshotEnvelope {
     workflowYaml: DEMO_WORKFLOW_YAML,
     evidence: DEMO_EVIDENCE,
     fileTimes: DEMO_FILE_TIMES,
+    pathAllowlist: {
+      paths: defaultConfig().gate.path_allowlist,
+      status: "default",
+      note: "演示数据使用控制循环默认白名单",
+    },
     source: {
       mode: "demo",
       repo: "ps-harness-platform",
@@ -373,8 +401,13 @@ export async function loadConsoleEnvelope(options: LoadConsoleOptions): Promise<
   const filtered = envelope.snapshot.runs.filter(
     (item) => (run && item.id === run) || (issue && (item.root_issue.id === issue || item.root_issue.identifier === issue)),
   );
+  const runIds = new Set(filtered.map((item) => item.id));
   return {
     available: true,
-    snapshot: { ...envelope.snapshot, runs: filtered },
+    snapshot: {
+      ...envelope.snapshot,
+      runs: filtered,
+      my_tasks: envelope.snapshot.my_tasks.filter((task) => runIds.has(task.run_id)),
+    },
   };
 }

@@ -28,6 +28,7 @@ export {
   normalizeSnapshot,
   normalizeRunsSnapshot,
   type PipelineState,
+  type PathAllowlistInfo,
   type RunSnapshotInput,
   type MultiSnapshotInput,
   type SnapshotInput,

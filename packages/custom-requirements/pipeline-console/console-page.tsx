@@ -19,6 +19,7 @@ import {
 } from "./model";
 import { EvidenceView } from "./evidence-view";
 import { InboxView, type InboxIssueLink } from "./inbox-view";
+import { MyTasksView } from "./my-tasks-view";
 import { OverviewView } from "./overview-view";
 import { buttonClass, Panel, TonePill } from "./primitives";
 import { RunDetailView } from "./run-detail-view";
@@ -60,6 +61,7 @@ const VIEW_LABEL: Record<ConsoleView, string> = {
   run: CONSOLE_COPY.navOverview,
   workspace: CONSOLE_COPY.navWorkspace,
   inbox: CONSOLE_COPY.navInbox,
+  mytasks: CONSOLE_COPY.navMyTasks,
   trace: CONSOLE_COPY.navTrace,
   workflow: CONSOLE_COPY.navWorkflow,
   evidence: CONSOLE_COPY.navEvidence,
@@ -341,6 +343,15 @@ export function PipelineConsolePage({
         onRefresh={() => void query.refetch()}
         onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "evidence" })}
         issueHref={issueHref}
+      />
+    );
+  } else if (location.view === "mytasks") {
+    content = (
+      <MyTasksView
+        snapshot={snapshot}
+        onOpenRun={(nodeId, runId) =>
+          go({ view: "run", run: runId, node: nodeId, tab: "dag" })
+        }
       />
     );
   } else if (location.view === "trace") {

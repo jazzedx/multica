@@ -6,12 +6,17 @@ import {
   evidenceChainFingerprint,
   evidenceChainLinks,
   evidenceCounts,
+  evidenceGateChecks,
+  evidenceImplementationView,
   evidencePayloadExcerpt,
+  evidenceReviewFindings,
   evidenceRunIds,
   evidenceVerdict,
   evidenceVerdictLabel,
   evidenceVerificationItems,
   filterEvidence,
+  gateCheckFixHint,
+  groupEvidenceByNode,
   type EvidenceFilters,
 } from "./evidence-model";
 import type { EvidenceDetail } from "./model";
@@ -134,5 +139,72 @@ describe("evidence model", () => {
     if (!broken) return;
     expect(evidenceVerdict(broken)).toBe("fail");
     expect(evidenceVerificationItems(broken)[0]?.ok).toBe(false);
+  });
+
+  it("expands implementation evidence into changed files, commands and a copyable reproduce command", () => {
+    const implementation = itemBySuffix("01a29313-8f27-7566-8f67-69fa04edf11d/1.json");
+    const view = evidenceImplementationView(implementation);
+    expect(view).toBeTruthy();
+    if (!view) return;
+    expect(view.changed_files.length).toBeGreaterThan(0);
+    expect(view.changed_files).toContain("docs/branch-naming.md");
+    expect(view.commands).toHaveLength(2);
+    expect(view.commands[0]?.cmd).toBe("git diff --check");
+    expect(view.commands[0]?.exit_code).toBe(0);
+    expect(view.commands[0]?.exit_ok).toBe(true);
+    expect(view.commands[0]?.stdout_hash).toHaveLength(64);
+    expect(view.commands[1]?.tail).toContain("conforms to the naming specification");
+    expect(view.reproduce_command).toContain("git diff --check && ");
+    expect(view.contract_refs).toContain("docs/branch-naming.md");
+    expect(evidenceImplementationView(itemBySuffix("01a29313-cb4a-7168-97f8-1e65d7c1269a/7.json"))).toBeNull();
+  });
+
+  it("expands gate checks with failure hints", () => {
+    const gate = itemBySuffix("01a29313-cb4a-7168-97f8-1e65d7c1269a/7.json");
+    const checks = evidenceGateChecks(gate);
+    expect(checks.length).toBeGreaterThan(0);
+    const failed = checks.filter((check) => !check.passed);
+    expect(failed.length).toBeGreaterThan(0);
+    expect(failed.every((check) => check.hint && check.hint.length > 0)).toBe(true);
+    expect(checks.filter((check) => check.passed).every((check) => check.hint === null)).toBe(true);
+    expect(gateCheckFixHint("changed_files")).toContain("白名单");
+    expect(gateCheckFixHint("unknown_check", "station_7")).toContain("station_7");
+    expect(evidenceGateChecks(itemBySuffix("01a29313-8f27-7566-8f67-69fa04edf11d/1.json"))).toEqual([]);
+  });
+
+  it("lists review findings and marks missing findings schema as a data gap", () => {
+    const review = itemBySuffix("01a29313-8f27-7566-8f67-69fa04edf11d/2.json");
+    const view = evidenceReviewFindings(review);
+    expect(view).toBeTruthy();
+    if (!view) return;
+    expect(view.verdict).toBe("reject");
+    expect(view.findings_gap).toBe(false);
+    expect(view.findings).toHaveLength(1);
+    expect(view.findings[0]?.severity).toBe("major");
+    expect(view.findings[0]?.file).toBe("docs/branch-naming.md");
+    expect(view.status_label).toContain("待处理");
+
+    const legacy = {
+      ...review,
+      payload: { type: "review", reviewer: "reviewer-qa", author: "dev", verdict: "approve" },
+    };
+    const gapView = evidenceReviewFindings(legacy);
+    expect(gapView?.findings_gap).toBe(true);
+    expect(gapView?.findings).toEqual([]);
+    expect(evidenceReviewFindings(itemBySuffix("01a29313-8f27-7566-8f67-69fa04edf11d/1.json"))).toBeNull();
+  });
+
+  it("groups evidence by station node while preserving every item in seq order", () => {
+    const groups = groupEvidenceByNode(demoSnapshot.evidence, demoSnapshot.nodes);
+    expect(groups.length).toBeLessThan(demoSnapshot.evidence.length);
+    expect(groups.flatMap((group) => group.items)).toHaveLength(demoSnapshot.evidence.length);
+    const uniqueKeys = new Set(groups.map((group) => group.key));
+    expect(uniqueKeys.size).toBe(groups.length);
+    const blockedGroup = groups.find((group) => group.node_identifier === "MULT-201");
+    expect(blockedGroup).toBeTruthy();
+    expect(blockedGroup?.station_name).toBeTruthy();
+    const seqs = blockedGroup?.items.map((item) => item.seq) ?? [];
+    expect(seqs).toEqual([...seqs].sort((a, b) => a - b));
+    expect(blockedGroup?.items.every((item) => item.node_id === blockedGroup?.node_id)).toBe(true);
   });
 });

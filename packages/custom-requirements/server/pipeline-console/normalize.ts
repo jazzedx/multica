@@ -17,12 +17,17 @@ import {
   type InboxSignoff,
   type InboxSnapshot,
   type IssueRef,
+  type MyTaskItem,
   type NodeCheck,
   type PassRate7d,
   type RunSummary,
   type StationProgress,
   type Tone,
   type WorkflowInfo,
+  type WorkPackage,
+  type WorkPackageNextAction,
+  type WorkPackageOutputRequirement,
+  type WorkPackageUpstream,
 } from "../../pipeline-console/model";
 
 const ZERO_HASH = "0".repeat(64);
@@ -98,11 +103,18 @@ export interface PipelineState {
   escalations?: Array<{ node_id?: string; reason?: string; at?: string }>;
 }
 
+export interface PathAllowlistInfo {
+  paths: string[];
+  status: "configured" | "default" | "unavailable";
+  note: string;
+}
+
 export interface SnapshotInput {
   state: PipelineState;
   workflowYaml: string | null;
   evidence: Record<string, unknown>;
   fileTimes?: Record<string, string>;
+  pathAllowlist?: PathAllowlistInfo | null;
   source: {
     mode: "live" | "demo";
     repo: string;
@@ -239,6 +251,13 @@ export function parseWorkflowYaml(yaml: string | null): WorkflowInfo | null {
         }
         break;
       }
+      case "evidence_format":
+        station.evidence_format = unquote(value);
+        break;
+      case "instructions":
+      case "description":
+        station.instructions = unquote(value);
+        break;
       default:
         break;
     }
@@ -657,7 +676,12 @@ function buildNodeFacts(
     merge_pr_url: typeof node.merge_pr_url === "string" ? node.merge_pr_url : null,
     dispatched_at: typeof node.dispatched_at === "string" ? node.dispatched_at : null,
     updated_at: str(node.updated_at, str(issue?.updated_at)),
-    acs: [],
+    acs: [...new Set(
+      evidence
+        .filter((item) => item.type === "implementation")
+        .flatMap((item) => strArr(item.payload.contract_refs)),
+    )],
+    work_package: null,
   };
 }
 
@@ -1253,6 +1277,315 @@ function buildInbox(input: {
   return { waiting_signoffs: waitingSignoffs, escalations: inboxEscalations };
 }
 
+const EVIDENCE_OUTPUT_SPECS: Record<string, { label: string; fields: string[]; format: string }> = {
+  implementation: {
+    label: "实现证据",
+    fields: [
+      "node_id",
+      "author",
+      "commit",
+      "changed_files[]",
+      "commands[{cmd, exit_code, stdout_hash, tail}]",
+      "contract_refs[]",
+    ],
+    format: "evidence/<run-id>/<node-id>/<seq>.json · 只追加，带 prev_hash/hash 哈希链",
+  },
+  review: {
+    label: "独立评审",
+    fields: ["node_id", "reviewer", "author", "verdict(approve|reject)", "findings[]"],
+    format: "evidence/<run-id>/<node-id>/<seq>.json · reviewer 不得等于 author",
+  },
+  gate: {
+    label: "门禁报告",
+    fields: ["node_id", "checks[{id, passed, detail}]", "verdict(pass|fail)", "evidence_hashes[]", "timestamp"],
+    format: "evidence/<run-id>/<node-id>/<seq>.json · 逐项检查结果可展开",
+  },
+  merge: {
+    label: "合并证据",
+    fields: ["node_id", "merged_by", "strategy", "commit", "source_branch", "target_branch", "pr_url", "changed_files[]"],
+    format: "evidence/<run-id>/<node-id>/<seq>.json · 记录合并策略与目标分支",
+  },
+};
+
+const DEFAULT_PATH_ALLOWLIST: PathAllowlistInfo = {
+  paths: [],
+  status: "unavailable",
+  note: "未读取到 .pipeline/config.yaml 的路径白名单",
+};
+
+function buildOutputRequirements(evidenceRequired: string[]): WorkPackageOutputRequirement[] {
+  return evidenceRequired.map((type) => {
+    const spec = EVIDENCE_OUTPUT_SPECS[type];
+    return {
+      type,
+      label: spec?.label ?? type,
+      fields: spec?.fields ?? [],
+      format: spec?.format ?? "evidence/<run-id>/<node-id>/<seq>.json · 只追加哈希链",
+    };
+  });
+}
+
+function buildUpstream(
+  node: ConsoleNode,
+  nodes: ConsoleNode[],
+  evidence: EvidenceDetail[],
+): WorkPackageUpstream[] {
+  return node.deps.map((depId) => {
+    const dep = nodes.find((candidate) => candidate.id === depId);
+    const depEvidence = evidence
+      .filter((item) => item.node_id === depId)
+      .sort((a, b) => a.seq - b.seq);
+    return {
+      node_id: depId,
+      identifier: dep?.identifier || depId,
+      title: dep?.title || "",
+      status: dep?.status ?? "pending",
+      status_label: dep?.status_label ?? "待开始",
+      evidence_ids: depEvidence.map((item) => item.id),
+      evidence_summary: depEvidence.slice(-3).map((item) => item.summary).filter(Boolean),
+      contract_refs: [
+        ...new Set(
+          depEvidence
+            .filter((item) => item.type === "implementation")
+            .flatMap((item) => strArr(item.payload.contract_refs)),
+        ),
+      ],
+    };
+  });
+}
+
+function describeSignoff(
+  node: ConsoleNode,
+  station: ConsoleStation | undefined,
+  inbox: InboxSnapshot,
+  decisions: DecisionRecord[],
+): Pick<WorkPackage, "manual_gate" | "signoff_actor" | "signoff_status" | "signoff_note"> {
+  const handlerType = station?.handler_type ?? "none";
+  const actor = station?.handler_id || (handlerType === "member" ? "人工签认人" : null) || null;
+  if (!station?.manual_gate) {
+    return { manual_gate: false, signoff_actor: null, signoff_status: "not_required", signoff_note: "该工位不设人工门禁。" };
+  }
+  const waiting = inbox.waiting_signoffs.find((item) => item.node_id === node.id);
+  const decision = decisions.find(
+    (item) => item.node_id === node.id && item.kind === "signoff",
+  );
+  if (node.status === "passed" || (decision && decision.status_to && node.issue_status === decision.status_to)) {
+    return {
+      manual_gate: true,
+      signoff_actor: decision?.actor || actor,
+      signoff_status: "signed",
+      signoff_note: decision ? `${decision.actor} 已签认（${decision.choice_label || decision.choice}）` : "节点已通过门禁。",
+    };
+  }
+  if (waiting) {
+    return {
+      manual_gate: true,
+      signoff_actor: actor,
+      signoff_status: "pending",
+      signoff_note: `等待签认 · 门禁 ${waiting.gate_name} · 自 ${waiting.waiting_since || "—"} 起等待`,
+    };
+  }
+  return {
+    manual_gate: true,
+    signoff_actor: actor,
+    signoff_status: node.status === "pending" ? "pending" : "unknown",
+    signoff_note: node.status === "pending" ? "尚未进入签认阶段" : "等待状态分支写入签认等待记录",
+  };
+}
+
+function buildNextActions(input: {
+  node: ConsoleNode;
+  station: ConsoleStation | undefined;
+  run: RunSummary;
+  evidenceRequired: string[];
+  signoff: Pick<WorkPackage, "manual_gate" | "signoff_actor" | "signoff_status" | "signoff_note">;
+  gate: GateReport | null;
+}): WorkPackageNextAction[] {
+  const { node, station, run, evidenceRequired, signoff, gate } = input;
+  const requiredText = evidenceRequired.length > 0 ? evidenceRequired.join("、") : "无";
+  const nextKey = station?.next_status_key || "下一工位";
+  if (node.status === "passed") {
+    return [{ label: "查看后续工位", detail: `节点已通过，关注流转到 ${nextKey} 的后续节点` }];
+  }
+  if (signoff.manual_gate) {
+    return [
+      {
+        label: signoff.signoff_status === "signed" ? "查看签认记录" : "等待人工签认",
+        detail:
+          signoff.signoff_status === "signed"
+            ? signoff.signoff_note
+            : `由 ${signoff.signoff_actor ?? "人工签认人"} 在「待我确认」签认；通过后流转到 ${nextKey}${station?.back_status_key ? `，退回时回到 ${station.back_status_key}` : ""}`,
+      },
+    ];
+  }
+  if (node.status === "failed" || node.status === "blocked") {
+    const failedCheck = gate?.checks.find((check) => !check.passed);
+    return [
+      {
+        label: "修复门禁未通过项后重新提测",
+        detail: gate?.reason || failedCheck?.detail || "查看门禁报告逐项结果与修复提示",
+      },
+      { label: "补齐必需证据", detail: `必需证据：${requiredText}` },
+    ];
+  }
+  if (node.status === "running") {
+    return [
+      {
+        label: "执行工位并提交必需证据",
+        detail: `提交 ${requiredText} 至 pipeline/state 分支 evidence/${run.id}/${node.id}/<seq>.json（只追加哈希链）`,
+      },
+    ];
+  }
+  if (node.status === "pending") {
+    return [
+      {
+        label: "等待上游节点完成",
+        detail: node.deps.length > 0 ? `上游节点：${node.deps.join("、")}` : "等待控制循环派发本工位",
+      },
+    ];
+  }
+  return [{ label: "查看节点详情", detail: `当前状态：${node.status_label}` }];
+}
+
+function buildWorkPackage(input: {
+  node: ConsoleNode;
+  workflow: WorkflowInfo;
+  run: RunSummary;
+  nodes: ConsoleNode[];
+  evidence: EvidenceDetail[];
+  inbox: InboxSnapshot;
+  decisions: DecisionRecord[];
+  pathAllowlist: PathAllowlistInfo;
+}): WorkPackage {
+  const { node, workflow, run, nodes, evidence, inbox, decisions, pathAllowlist } = input;
+  const station = workflow.stations.find((item) => item.status_key === node.station_key);
+  const evidenceRequired = station?.evidence_required ?? [];
+  const signoff = describeSignoff(node, station, inbox, decisions);
+  const acceptance = node.acs.length > 0 ? node.acs : run.acceptance;
+  const goal = station?.instructions
+    ? station.instructions
+    : `在「${station?.name || node.station_name || node.station_key}」工位完成交付并提交${evidenceRequired.length > 0 ? ` ${evidenceRequired.join("、")} ` : ""}证据通过门禁`;
+  const dataGaps: string[] = [];
+  if (!station?.instructions) {
+    dataGaps.push("工位 instructions 未结构化落入 pipeline/state 或 workflow.yaml，请以 Issue 派发评论为事实来源；工作包不编造说明正文。");
+  }
+  if (acceptance.length === 0) {
+    dataGaps.push("状态分支未声明验收条目或契约引用，待实现证据提交后补充。");
+  }
+  if (!station?.evidence_format) {
+    dataGaps.push("workflow.yaml 未提供该工位 evidence_format，输出要求按证据 schema 展示。");
+  }
+  if (pathAllowlist.status === "unavailable") {
+    dataGaps.push(`允许路径白名单不可用：${pathAllowlist.note}`);
+  }
+  return {
+    goal,
+    goal_source: station?.instructions ? "workflow.yaml" : "workflow.yaml 工位名 + Issue 派发事实",
+    acceptance,
+    evidence_required: evidenceRequired,
+    output_requirements: buildOutputRequirements(evidenceRequired),
+    evidence_format: station?.evidence_format ?? null,
+    upstream: buildUpstream(node, nodes, evidence),
+    repo: run.repo,
+    branch: run.branch,
+    path_allowlist: pathAllowlist.paths,
+    path_allowlist_status: pathAllowlist.status,
+    path_allowlist_note: pathAllowlist.note,
+    next_actions: buildNextActions({
+      node,
+      station,
+      run,
+      evidenceRequired,
+      signoff,
+      gate: node.gate,
+    }),
+    ...signoff,
+    data_gaps: dataGaps,
+  };
+}
+
+function buildMyTasks(input: {
+  runs: RunSummary[];
+  nodes: ConsoleNode[];
+  workflow: WorkflowInfo;
+  inbox: InboxSnapshot;
+  evidence: EvidenceDetail[];
+  now: number;
+}): MyTaskItem[] {
+  const { runs, nodes, workflow, inbox, evidence, now } = input;
+  const items: MyTaskItem[] = [];
+  for (const run of runs) {
+    for (const nodeId of run.node_ids) {
+      const node = nodes.find((candidate) => candidate.id === nodeId);
+      if (!node) continue;
+      if (node.status === "passed" || node.status === "cancelled") continue;
+      const station = workflow.stations.find((item) => item.status_key === node.station_key);
+      const waiting = inbox.waiting_signoffs.find((item) => item.node_id === node.id);
+      const handlerType = station?.handler_type ?? "none";
+      const assignee =
+        node.assignee ||
+        (handlerType === "member" ? station?.handler_id : undefined) ||
+        station?.handler_id ||
+        "";
+      const assigneeType: MyTaskItem["assignee_type"] = assignee
+        ? handlerType === "member"
+          ? "member"
+          : "agent"
+        : "unassigned";
+      const waitingSince =
+        waiting?.waiting_since || node.dispatched_at || node.updated_at || null;
+      const waitingMs = waitingSince ? Date.parse(waitingSince) : Number.NaN;
+      const waitingSeconds = Number.isFinite(waitingMs)
+        ? Math.max(0, Math.round((now - waitingMs) / 1000))
+        : null;
+      const lastAttempt = node.attempts[node.attempts.length - 1];
+      const reason = waiting
+        ? `等待 ${waiting.gate_name} 人工签认`
+        : node.gate?.reason ||
+          lastAttempt?.reason ||
+          (node.status === "pending" ? "等待上游依赖或控制循环派发" : run.status_reason || "");
+      const nextAction = node.work_package?.next_actions[0];
+      const actionKind: MyTaskItem["action_kind"] = waiting
+        ? "signoff"
+        : node.status === "failed" || node.status === "blocked"
+          ? "fix"
+          : node.status === "running"
+            ? "execute"
+            : "wait";
+      const nodeEvidence = evidence.filter((item) => item.node_id === node.id);
+      items.push({
+        id: `${run.id}:${node.id}`,
+        run_id: run.id,
+        node_id: node.id,
+        issue_id: run.root_issue.id,
+        issue_identifier: node.identifier || run.root_issue.identifier || node.key,
+        issue_title: node.title || run.root_issue.title || run.title,
+        issue_status: node.issue_status || run.root_issue.status,
+        station_key: node.station_key,
+        station_name: node.station_name,
+        status: node.status,
+        status_label: node.status_label,
+        assignee: assignee || "未指派",
+        assignee_type: assigneeType,
+        waiting_since: waitingSince,
+        waiting_seconds: waitingSeconds,
+        reason,
+        next_action: nextAction?.label ?? (waiting ? "等待人工签认" : "推进工位"),
+        next_action_detail:
+          nextAction?.detail ?? `已归档 ${nodeEvidence.length} 条证据，查看工位工作包与下一步动作。`,
+        action_kind: actionKind,
+        manual_gate: station?.manual_gate === true,
+      });
+    }
+  }
+  return items.sort(
+    (left, right) =>
+      (right.waiting_seconds ?? -1) - (left.waiting_seconds ?? -1) ||
+      left.issue_identifier.localeCompare(right.issue_identifier) ||
+      left.id.localeCompare(right.id),
+  );
+}
+
 export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   const { state, workflowYaml, evidence, fileTimes = {}, source, facts } = input;
   const fallbackWorkflow = parseWorkflowYaml(workflowYaml);
@@ -1360,6 +1693,28 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);
   const now = input.now ?? Date.now();
+  const pathAllowlist = input.pathAllowlist ?? DEFAULT_PATH_ALLOWLIST;
+  const nodesWithWorkPackages: ConsoleNode[] = nodes.map((node) => ({
+    ...node,
+    work_package: buildWorkPackage({
+      node,
+      workflow,
+      run,
+      nodes,
+      evidence: analysis.list,
+      inbox,
+      decisions,
+      pathAllowlist,
+    }),
+  }));
+  const myTasks = buildMyTasks({
+    runs: [run],
+    nodes: nodesWithWorkPackages,
+    workflow,
+    inbox,
+    evidence: analysis.list,
+    now,
+  });
   const metrics = computeMetrics(run, analysis.list, gateReports, escalations, now);
   const loopStatus: ConsoleSnapshot["health"]["control_loop"] =
     runStatus.status === "escalated" || runStatus.status === "waiting_confirmation"
@@ -1387,7 +1742,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     },
     workflow,
     runs: [run],
-    nodes,
+    nodes: nodesWithWorkPackages,
     edges,
     evidence: analysis.list,
     gate_reports: gateReports,
@@ -1396,6 +1751,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     health,
     decisions,
     inbox,
+    my_tasks: myTasks,
   };
 }
 
@@ -1414,6 +1770,7 @@ export interface MultiSnapshotInput {
   fileTimes?: Record<string, string>;
   source: SnapshotInput["source"];
   facts?: SnapshotInput["facts"];
+  pathAllowlist?: PathAllowlistInfo | null;
   now?: number;
 }
 
@@ -1453,6 +1810,15 @@ function qualifySnapshotIds(
       ...attempt,
       fix_node_id: attempt.fix_node_id ? mapId(attempt.fix_node_id) : null,
     })),
+    work_package: node.work_package
+      ? {
+          ...node.work_package,
+          upstream: node.work_package.upstream.map((item) => ({
+            ...item,
+            node_id: mapId(item.node_id),
+          })),
+        }
+      : null,
   }));
   const edges = single.edges.map((edge) => ({
     ...edge,
@@ -1604,6 +1970,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       evidence: only.evidence,
       ...(decisions ? { decisions } : {}),
       ...(fileTimes ? { fileTimes } : {}),
+      ...(input.pathAllowlist ? { pathAllowlist: input.pathAllowlist } : {}),
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
@@ -1648,6 +2015,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       evidence: runInput.evidence,
       decisions,
       ...(fileTimes ? { fileTimes } : {}),
+      ...(input.pathAllowlist ? { pathAllowlist: input.pathAllowlist } : {}),
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
@@ -1706,6 +2074,17 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     stations: [],
   };
 
+  const allNodes = snapshots.flatMap((snapshot) => snapshot.nodes);
+  const allEvidence = snapshots.flatMap((snapshot) => snapshot.evidence);
+  const myTasks = buildMyTasks({
+    runs,
+    nodes: allNodes,
+    workflow: firstWorkflow,
+    inbox: { waiting_signoffs: waitingSignoffs, escalations },
+    evidence: allEvidence,
+    now: input.now ?? Date.now(),
+  });
+
   return {
     version: 1,
     source: {
@@ -1715,15 +2094,16 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     },
     workflow: firstWorkflow,
     runs,
-    nodes: snapshots.flatMap((snapshot) => snapshot.nodes),
+    nodes: allNodes,
     edges: snapshots.flatMap((snapshot) => snapshot.edges),
-    evidence: snapshots.flatMap((snapshot) => snapshot.evidence),
+    evidence: allEvidence,
     gate_reports: gateReports,
     timeline,
     metrics: aggregateRunMetrics(runs, snapshots, states, input.now ?? Date.now()),
     health: aggregateRunHealth(snapshots, states, runs),
     decisions,
     inbox: { waiting_signoffs: waitingSignoffs, escalations },
+    my_tasks: myTasks,
   };
 }
 
@@ -1772,5 +2152,6 @@ export function emptySnapshot(): ConsoleSnapshot {
     },
     decisions: [],
     inbox: { waiting_signoffs: [], escalations: [] },
+    my_tasks: [],
   };
 }

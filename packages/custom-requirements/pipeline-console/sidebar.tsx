@@ -5,6 +5,7 @@ import {
   GitBranch,
   Inbox,
   LayoutDashboard,
+  ListTodo,
   Network,
   Settings,
   SlidersHorizontal,
@@ -106,6 +107,15 @@ export function ConsoleSidebar({
             onClick={() => onNavigate("workspace")}
             icon={<Building2 className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navWorkspace}
+          />
+        </div>
+        <div className="min-w-[140px] min-[1180px]:min-w-0">
+          <NavButton
+            active={view === "mytasks"}
+            onClick={() => onNavigate("mytasks")}
+            icon={<ListTodo className="size-[15px]" aria-hidden="true" />}
+            label={CONSOLE_COPY.navMyTasks}
+            badge={snapshot?.my_tasks.length}
           />
         </div>
         <div className="min-w-[140px] min-[1180px]:min-w-0">

@@ -475,4 +475,115 @@ describe("pipeline console normalization", () => {
     if (envelope.available) return;
     expect(envelope.code).toBe("state_branch_missing");
   });
+
+  it("derives work packages with acceptance, outputs, upstream, whitelist and data gaps", () => {
+    const envelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
+    if (!envelope.available) throw new Error("demo unavailable");
+    const snapshot = envelope.snapshot;
+    const node = snapshot.nodes.find((item) => item.identifier === "MULT-199");
+    const workPackage = node?.work_package;
+    expect(workPackage).toBeTruthy();
+    if (!workPackage) return;
+    expect(workPackage.goal).toContain("开发");
+    expect(workPackage.evidence_required).toEqual(["implementation", "review"]);
+    const implementation = workPackage.output_requirements.find((item) => item.type === "implementation");
+    expect(implementation?.fields).toContain("commands[{cmd, exit_code, stdout_hash, tail}]");
+    expect(implementation?.fields).toContain("changed_files[]");
+    expect(workPackage.output_requirements.map((item) => item.type)).toContain("review");
+    expect(workPackage.repo).toBe("ps-harness-platform");
+    expect(workPackage.branch).toBe("pipeline/run-m1-196");
+    expect(workPackage.path_allowlist_status).toBe("default");
+    expect(workPackage.path_allowlist).toEqual(["packages/**", "docs/**", "scripts/**"]);
+    expect(workPackage.evidence_format).toContain("implementation");
+    expect(workPackage.acceptance).toContain("docs/branch-naming.md");
+    expect(workPackage.upstream).toHaveLength(node?.deps.length ?? 0);
+    expect(workPackage.next_actions.length).toBeGreaterThan(0);
+    expect(workPackage.signoff_status).toBe("not_required");
+    expect(workPackage.data_gaps.some((gap) => gap.includes("instructions"))).toBe(true);
+  });
+
+  it("uses a configured whitelist and flags an unavailable whitelist explicitly", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const base = {
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      source: {
+        mode: "live" as const,
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-20T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    };
+    const configured = normalizeSnapshot({
+      ...base,
+      pathAllowlist: { paths: ["docs/**"], status: "configured", note: "来自测试配置" },
+    });
+    const configuredPackage = configured.nodes.find((node) => node.identifier === "MULT-199")?.work_package;
+    expect(configuredPackage?.path_allowlist).toEqual(["docs/**"]);
+    expect(configuredPackage?.path_allowlist_status).toBe("configured");
+    expect(configuredPackage?.data_gaps.some((gap) => gap.includes("白名单"))).toBe(false);
+
+    const unavailable = normalizeSnapshot({
+      ...base,
+      pathAllowlist: { paths: [], status: "unavailable", note: "配置不可读" },
+    });
+    const unavailablePackage = unavailable.nodes.find((node) => node.identifier === "MULT-199")?.work_package;
+    expect(unavailablePackage?.path_allowlist).toEqual([]);
+    expect(unavailablePackage?.path_allowlist_status).toBe("unavailable");
+    expect(unavailablePackage?.data_gaps.some((gap) => gap.includes("允许路径白名单不可用"))).toBe(true);
+  });
+
+  it("derives manual-gate signoff status on the work package and aggregates my tasks by assignee", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";
+    state.issues = state.issues ?? {};
+    state.issues[nodeId] = { ...state.issues[nodeId], status: "flow_review" };
+    state.wakeups = {
+      [`${nodeId}:flow_review`]: {
+        at: "2026-12-20T11:30:00.000Z",
+        issue_id: nodeId,
+        status_key: "flow_review",
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      now: Date.parse("2026-12-20T12:00:00.000Z"),
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-20T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    const node = snapshot.nodes.find((item) => item.id === nodeId);
+    const workPackage = node?.work_package;
+    expect(workPackage?.manual_gate).toBe(true);
+    expect(workPackage?.signoff_status).toBe("pending");
+    expect(workPackage?.signoff_actor).toBe("30dc0192-201a-4ca2-8435-622c1fd8ae24");
+    expect(workPackage?.next_actions[0]?.label).toContain("人工签认");
+
+    const tasks = snapshot.my_tasks;
+    expect(tasks.length).toBeGreaterThan(0);
+    expect(tasks.some((task) => task.issue_identifier === "MULT-199")).toBe(false);
+    const blocked = tasks.find((task) => task.issue_identifier === "MULT-201");
+    expect(blocked?.status).toBe("blocked");
+    expect(blocked?.reason.length).toBeGreaterThan(0);
+    expect(blocked?.next_action.length).toBeGreaterThan(0);
+    const signoffTask = tasks.find((task) => task.node_id === nodeId);
+    expect(signoffTask?.action_kind).toBe("signoff");
+    expect(signoffTask?.assignee_type).toBe("member");
+    expect(signoffTask?.issue_identifier).toBe("MULT-201");
+    expect(signoffTask?.waiting_seconds).toBe(1800);
+    expect(signoffTask?.manual_gate).toBe(true);
+    expect(snapshot.health.hash_chain_ok).toBe(true);
+  });
 });

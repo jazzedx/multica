@@ -35,6 +35,8 @@ export interface ConsoleStation {
   next_status_key?: string;
   back_status_key?: string;
   evidence_required: string[];
+  evidence_format?: string;
+  instructions?: string;
 }
 
 export interface WorkflowInfo {
@@ -148,6 +150,76 @@ export interface NodeCheck {
   detail: string;
 }
 
+export interface WorkPackageUpstream {
+  node_id: string;
+  identifier: string;
+  title: string;
+  status: NodeStatus;
+  status_label: string;
+  evidence_ids: string[];
+  evidence_summary: string[];
+  contract_refs: string[];
+}
+
+export interface WorkPackageOutputRequirement {
+  type: EvidenceType | string;
+  label: string;
+  fields: string[];
+  format: string;
+}
+
+export interface WorkPackageNextAction {
+  label: string;
+  detail: string;
+  command?: string;
+}
+
+export interface WorkPackage {
+  goal: string;
+  goal_source: string;
+  acceptance: string[];
+  evidence_required: string[];
+  output_requirements: WorkPackageOutputRequirement[];
+  evidence_format: string | null;
+  upstream: WorkPackageUpstream[];
+  repo: string;
+  branch: string;
+  path_allowlist: string[];
+  path_allowlist_status: "configured" | "default" | "unavailable";
+  path_allowlist_note: string;
+  next_actions: WorkPackageNextAction[];
+  manual_gate: boolean;
+  signoff_actor: string | null;
+  signoff_status: "not_required" | "pending" | "signed" | "unknown";
+  signoff_note: string;
+  data_gaps: string[];
+}
+
+export type MyTaskActionKind = "signoff" | "execute" | "fix" | "wait";
+
+export interface MyTaskItem {
+  id: string;
+  run_id: string;
+  node_id: string;
+  issue_id: string;
+  issue_identifier: string;
+  issue_title: string;
+  issue_status: string;
+  station_key: string;
+  station_name: string;
+  status: NodeStatus;
+  status_label: string;
+  assignee: string;
+  assignee_type: "member" | "agent" | "unassigned";
+  waiting_since: string | null;
+  waiting_seconds: number | null;
+  reason: string;
+  next_action: string;
+  next_action_detail: string;
+  action_kind: MyTaskActionKind;
+  manual_gate: boolean;
+}
+
 export interface ConsoleNode {
   id: string;
   key: string;
@@ -175,6 +247,7 @@ export interface ConsoleNode {
   dispatched_at: string | null;
   updated_at: string;
   acs: string[];
+  work_package: WorkPackage | null;
 }
 
 export interface ConsoleEdge {
@@ -364,6 +437,7 @@ export interface ConsoleSnapshot {
   health: ConsoleHealth;
   decisions: DecisionRecord[];
   inbox: InboxSnapshot;
+  my_tasks: MyTaskItem[];
 }
 
 export type SnapshotEnvelope =
@@ -390,6 +464,104 @@ const asNullableNumber = (value: unknown): number | null =>
 
 const asNullableString = (value: unknown): string | null =>
   typeof value === "string" && value.length > 0 ? value : null;
+
+const asStringArray = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
+
+function parseNodeStatus(value: unknown): NodeStatus {
+  return value === "passed" ||
+    value === "failed" ||
+    value === "blocked" ||
+    value === "running" ||
+    value === "cancelled"
+    ? value
+    : "pending";
+}
+
+function parseWorkPackage(raw: unknown): WorkPackage | null {
+  if (!isRecord(raw)) return null;
+  const allowStatus = asString(raw.path_allowlist_status, "unavailable");
+  return {
+    goal: asString(raw.goal),
+    goal_source: asString(raw.goal_source),
+    acceptance: asStringArray(raw.acceptance),
+    evidence_required: asStringArray(raw.evidence_required),
+    output_requirements: asArray(raw.output_requirements)
+      .filter(isRecord)
+      .map((item) => ({
+        type: asString(item.type),
+        label: asString(item.label),
+        fields: asStringArray(item.fields),
+        format: asString(item.format),
+      })),
+    evidence_format: asNullableString(raw.evidence_format),
+    upstream: asArray(raw.upstream)
+      .filter(isRecord)
+      .map((item) => ({
+        node_id: asString(item.node_id),
+        identifier: asString(item.identifier),
+        title: asString(item.title),
+        status: parseNodeStatus(item.status),
+        status_label: asString(item.status_label),
+        evidence_ids: asStringArray(item.evidence_ids),
+        evidence_summary: asStringArray(item.evidence_summary),
+        contract_refs: asStringArray(item.contract_refs),
+      })),
+    repo: asString(raw.repo),
+    branch: asString(raw.branch),
+    path_allowlist: asStringArray(raw.path_allowlist),
+    path_allowlist_status:
+      allowStatus === "configured" || allowStatus === "default" ? allowStatus : "unavailable",
+    path_allowlist_note: asString(raw.path_allowlist_note),
+    next_actions: asArray(raw.next_actions)
+      .filter(isRecord)
+      .map((item) => ({
+        label: asString(item.label),
+        detail: asString(item.detail),
+        ...(asNullableString(item.command) ? { command: asString(item.command) } : {}),
+      })),
+    manual_gate: raw.manual_gate === true,
+    signoff_actor: asNullableString(raw.signoff_actor),
+    signoff_status:
+      raw.signoff_status === "not_required" ||
+      raw.signoff_status === "pending" ||
+      raw.signoff_status === "signed"
+        ? raw.signoff_status
+        : "unknown",
+    signoff_note: asString(raw.signoff_note),
+    data_gaps: asStringArray(raw.data_gaps),
+  };
+}
+
+function parseMyTask(raw: unknown): MyTaskItem {
+  const record = isRecord(raw) ? raw : {};
+  const action = asString(record.action_kind, "wait");
+  const assigneeType = asString(record.assignee_type, "unassigned");
+  return {
+    id: asString(record.id),
+    run_id: asString(record.run_id),
+    node_id: asString(record.node_id),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    issue_title: asString(record.issue_title),
+    issue_status: asString(record.issue_status),
+    station_key: asString(record.station_key),
+    station_name: asString(record.station_name),
+    status: parseNodeStatus(record.status),
+    status_label: asString(record.status_label),
+    assignee: asString(record.assignee),
+    assignee_type:
+      assigneeType === "member" || assigneeType === "agent" ? assigneeType : "unassigned",
+    waiting_since: asNullableString(record.waiting_since),
+    waiting_seconds: asNullableNumber(record.waiting_seconds),
+    reason: asString(record.reason),
+    next_action: asString(record.next_action),
+    next_action_detail: asString(record.next_action_detail),
+    action_kind:
+      action === "signoff" || action === "execute" || action === "fix" ? action : "wait",
+    manual_gate: record.manual_gate === true,
+  };
+}
 
 const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
 
@@ -419,6 +591,8 @@ function parseStations(raw: unknown): ConsoleStation[] {
       evidence_required: asArray(record.evidence_required).filter(
         (item): item is string => typeof item === "string",
       ),
+      evidence_format: asNullableString(record.evidence_format) ?? undefined,
+      instructions: asNullableString(record.instructions) ?? undefined,
     }));
 }
 
@@ -581,6 +755,7 @@ function parseNode(raw: unknown): ConsoleNode {
     dispatched_at: asNullableString(record.dispatched_at),
     updated_at: asString(record.updated_at),
     acs: asArray(record.acs).filter((item): item is string => typeof item === "string"),
+    work_package: parseWorkPackage(record.work_package),
   };
 }
 
@@ -796,6 +971,7 @@ export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
       gate_reports: asArray(snapshot.gate_reports).map(parseGateReport),
       timeline: asArray(snapshot.timeline).map(parseTimeline),
       decisions: asArray(snapshot.decisions).map(parseDecision),
+      my_tasks: asArray(snapshot.my_tasks).map(parseMyTask),
       inbox: (() => {
         const inbox = isRecord(snapshot.inbox) ? snapshot.inbox : {};
         return {
@@ -1123,6 +1299,7 @@ export type ConsoleView =
   | "overview"
   | "run"
   | "inbox"
+  | "mytasks"
   | "trace"
   | "workflow"
   | "evidence"
@@ -1145,6 +1322,7 @@ const VIEWS: readonly ConsoleView[] = [
   "overview",
   "run",
   "inbox",
+  "mytasks",
   "trace",
   "workflow",
   "evidence",
