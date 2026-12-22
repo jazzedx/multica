@@ -3460,8 +3460,8 @@ func (h *Handler) routeConversationContinuationToAgent(ctx context.Context, issu
 		if err != nil || squad.ArchivedAt.Valid || squad.LeaderID != agent.ID {
 			return commentAgentTrigger{}, false
 		}
-		leader, ok := h.squadCommentLeader(ctx, issue, squad, agent, "member", memberID, opts)
-		if !ok {
+		leader, err := h.squadCommentLeader(ctx, issue, squad, agent, "member", memberID, opts)
+		if err != nil {
 			return commentAgentTrigger{}, false
 		}
 		agent, target = leader, &squad
@@ -3548,8 +3548,8 @@ func (h *Handler) routeAssignedSquadLeaderFallback(ctx context.Context, issue db
 	if err != nil || agent.ArchivedAt.Valid {
 		return commentAgentTrigger{}, false
 	}
-	agent, ok := h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
-	if !ok || !agent.RuntimeID.Valid || !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, uuidToString(issue.WorkspaceID)) {
+	agent, err = h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
+	if err != nil || !agent.RuntimeID.Valid || !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, uuidToString(issue.WorkspaceID)) {
 		return commentAgentTrigger{}, false
 	}
 	hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, agent.ID, opts)
@@ -3731,8 +3731,13 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 			}
 			// Private-leader gate first (enumeration-safe: a caller who cannot
 			// invoke the leader never learns its archived/runtime state).
-			agent, ok := h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
-			if !ok || !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, wsID) {
+			leader, err := h.squadCommentLeader(ctx, issue, squad, agent, authorType, authorID, opts)
+			if err != nil {
+				addTarget(leaderMentionRefusal("squad", m.ID, agent, err, authorType, authorID, opts))
+				continue
+			}
+			agent = leader
+			if !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, wsID) {
 				blockTarget("squad", m.ID, ReasonInvocationNotAllowed)
 				continue
 			}
@@ -3796,7 +3801,7 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 				continue
 			}
 			worker, ok, err := agentinvoke.PersonalSquadAgent(ctx, h.Queries, agent, person)
-			if err != nil {
+			if err != nil && !errors.Is(err, agentinvoke.ErrBindingConflict) {
 				blockTarget("agent", m.ID, ReasonInternalError)
 				continue
 			}
@@ -3808,9 +3813,9 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 		}
 		squad := h.assignedSquadLedBy(ctx, issue, agentUUID)
 		if squad != nil {
-			leader, ok := h.squadCommentLeader(ctx, issue, *squad, agent, authorType, authorID, opts)
-			if !ok {
-				blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
+			leader, err := h.squadCommentLeader(ctx, issue, *squad, agent, authorType, authorID, opts)
+			if err != nil {
+				addTarget(leaderMentionRefusal("agent", m.ID, agent, err, authorType, authorID, opts))
 				continue
 			}
 			agent, agentUUID = leader, leader.ID

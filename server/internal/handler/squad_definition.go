@@ -70,49 +70,52 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 }
 
 // A member wakes their own leader. A worker can return a result only on
-// the assigned issue and only to the member who authorized that run.
-func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad db.Squad, source db.Agent, kind, actor string, opts commentTriggerComputeOptions) (db.Agent, bool) {
+// the assigned issue and only to the member who authorized that run. The error
+// is errWorkflowSquadSetup, errWorkflowSquadAccess or a failed lookup.
+func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad db.Squad, source db.Agent, kind, actor string, opts commentTriggerComputeOptions) (db.Agent, error) {
 	if !source.ShareDefinition {
-		return source, true
+		return source, nil
 	}
 	if squad.ArchivedAt.Valid || squad.LeaderID != source.ID || squad.WorkspaceID != issue.WorkspaceID {
-		return db.Agent{}, false
+		return db.Agent{}, errWorkflowSquadAccess
 	}
 	if kind == "member" {
-		leader, err := h.sharedLeaderExecutor(ctx, source, parseUUIDOrInvalid(actor), actor)
-		return leader, err == nil
+		return h.sharedLeaderExecutor(ctx, source, parseUUIDOrInvalid(actor), actor)
 	}
 	if kind != "agent" {
-		return db.Agent{}, false
+		return db.Agent{}, errWorkflowSquadAccess
 	}
 	if uuidToString(source.OwnerID) == opts.OriginatorUserID {
-		return source, true
+		return source, nil
 	}
 	if !opts.AuthoringTaskID.Valid ||
 		issue.AssigneeType.String != "squad" || issue.AssigneeID != squad.ID {
-		return db.Agent{}, false
+		return db.Agent{}, errWorkflowSquadAccess
 	}
 	worker, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: opts.AuthoringTaskID, WorkspaceID: issue.WorkspaceID})
 	if err != nil || worker.IssueID != issue.ID || worker.IsLeaderTask || uuidToString(worker.AgentID) != actor {
-		return db.Agent{}, false
+		return db.Agent{}, errWorkflowSquadAccess
 	}
 	if service.SquadDefinitionSource(worker).Valid {
 		if worker.SquadID != squad.ID || !h.currentSquadDefinition(ctx, worker, issue.WorkspaceID) {
-			return db.Agent{}, false
+			return db.Agent{}, errWorkflowSquadAccess
 		}
 	} else {
 		// Ordinary workers inherit usage attribution only. Require an
 		// actual delegation from this member's current leader on this issue.
 		if worker.UsageSquadID != squad.ID || !worker.DelegatedFromTaskID.Valid || !h.isSquadAgentMember(ctx, squad, worker.AgentID) {
-			return db.Agent{}, false
+			return db.Agent{}, errWorkflowSquadAccess
 		}
 		parent, err := h.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: worker.DelegatedFromTaskID, WorkspaceID: issue.WorkspaceID})
 		if err != nil || parent.IssueID != issue.ID || parent.OriginatorUserID != worker.OriginatorUserID || !h.currentSquadLeaderTask(ctx, parent, squad) {
-			return db.Agent{}, false
+			return db.Agent{}, errWorkflowSquadAccess
 		}
 	}
 	leader, err := h.sharedLeaderExecutor(ctx, source, worker.OriginatorUserID, opts.OriginatorUserID)
-	return leader, err == nil && leader.ID != worker.AgentID
+	if err == nil && leader.ID == worker.AgentID {
+		return db.Agent{}, errWorkflowSquadAccess
+	}
+	return leader, err
 }
 
 // squadDefinitionClaimAllowed reports whether the task may run the shared
@@ -199,10 +202,10 @@ func (h *Handler) notifyDefinitionSetup(ctx context.Context, issue db.Issue, set
 	}
 	details, _ := json.Marshal(map[string]string{"definition_id": uuidToString(setup.source.ID), "reason": "squad_definition_setup"})
 	title := "Choose your computer for " + setup.source.Name
-	body := "Open the shared agent " + setup.source.Name + " in Agents, choose your own computer to create your copy, then mention the agent again."
+	body := "Open the shared agent " + setup.source.Name + " in Agents, choose your own computer to create your copy, then mention the agent again. If you already have several copies, archive all but one."
 	if user, err := h.Queries.GetUser(ctx, setup.user); err == nil && strings.HasPrefix(user.Language.String, "zh") {
 		title = "请为「" + setup.source.Name + "」绑定自己的电脑"
-		body = "打开共享智能体，选择你的电脑创建你的副本。之后请在任务中再次提及该智能体。"
+		body = "打开共享智能体，选择你的电脑创建你的副本。之后请在任务中再次提及该智能体。如果已有多个副本，请只保留一个，归档其余副本。"
 	}
 	_, _, err = inbox.Deliver(ctx, h.Queries, h.Bus, inbox.Notification{Params: db.CreateInboxItemParams{
 		ID: dbid.NewV7(), WorkspaceID: issue.WorkspaceID, RecipientType: "member", RecipientID: setup.user, Type: "task_failed", Severity: "action_required", IssueID: issue.ID,

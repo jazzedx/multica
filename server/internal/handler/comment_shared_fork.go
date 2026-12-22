@@ -144,6 +144,27 @@ func addCommentTrigger(triggers []commentAgentTrigger, trigger commentAgentTrigg
 	return append(triggers, trigger)
 }
 
+// leaderMentionRefusal is the outcome of a mention that squadCommentLeader
+// refused. A person who may use the squad but has no usable copy is told to set
+// one up; a failed lookup is not reported as a missing permission.
+func leaderMentionRefusal(targetType, targetID string, source db.Agent, err error, actorType, actorID string, opts commentTriggerComputeOptions) commentMentionTarget {
+	target := commentMentionTarget{TargetType: targetType, TargetID: targetID, Status: DispatchBlocked}
+	switch {
+	case errors.Is(err, errWorkflowSquadSetup):
+		person := opts.OriginatorUserID
+		if actorType == "member" {
+			person = actorID
+		}
+		target.ReasonCode = ReasonAgentRuntimeRequired
+		target.setup = &definitionSetup{parseUUIDOrInvalid(person), source}
+	case errors.Is(err, errWorkflowSquadAccess):
+		target.ReasonCode = ReasonInvocationNotAllowed
+	default:
+		target.ReasonCode = ReasonInternalError
+	}
+	return target
+}
+
 // callingRunForPerson reports whether the request comes from a running run of
 // the calling agent that works for a person. The run may belong to any issue of
 // the workspace: a leader starts the next sub-issue from its parent's run.

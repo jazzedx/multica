@@ -76,6 +76,10 @@ func TestSharedAgentCommentDispatch(t *testing.T) {
 	asLeader := matrixWant{onLeader: true, leaderRole: true}
 	onWorker := matrixWant{onWorker: true}
 	created := matrixWant{status: http.StatusCreated}
+	blocked := func(reason DispatchReasonCode) matrixWant {
+		return matrixWant{status: http.StatusCreated, outcome: DispatchBlocked, reason: reason}
+	}
+	setup := blocked(ReasonAgentRuntimeRequired)
 
 	runSharedAgentMatrix(t, []matrixRow{
 		{followUpPlain, copyReady, asLeader},
@@ -104,6 +108,16 @@ func TestSharedAgentCommentDispatch(t *testing.T) {
 		{assignSquadFromRunElsewhere, grantRevoked, matrixWant{status: http.StatusForbidden}},
 		{promoteFromParentRun, copyReady, asLeader},
 		{promoteFromParentRun, noCopy, matrixWant{outcome: DispatchBlocked, reason: ReasonInvocationNotAllowed}},
+
+		{mentionSharedWorker, twoCopies, setup},
+		{mentionSquad, noCopy, setup},
+		{mentionSquad, copyUnbound, setup},
+		{mentionSquad, twoCopies, setup},
+		{mentionSquad, grantRevoked, blocked(ReasonInvocationNotAllowed)},
+		{mentionLeader, noCopy, setup},
+		{mentionLeader, copyUnbound, setup},
+		{mentionLeader, twoCopies, setup},
+		{workerReports, copyUnbound, setup},
 	})
 }
 
@@ -139,6 +153,26 @@ func TestSharedAgentCopyNotQueuedForSomebodyElse(t *testing.T) {
 			}
 			if got := len(m.runs(t)); got != before {
 				t.Fatalf("%d runs were queued, want none", got-before)
+			}
+		})
+	}
+}
+
+// Only a mention sends the setup notice; an ordinary comment would repeat it.
+func TestSharedAgentLeaderSetupNotice(t *testing.T) {
+	for _, tc := range []struct {
+		entry matrixEntry
+		want  int
+	}{{mentionSquad, 1}, {mentionLeader, 1}, {plainComment, 0}} {
+		t.Run(tc.entry.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			start := tc.entry.prepare(t, m)
+			noCopy.apply(t, m, m.source, m.leader)
+			start()
+			var got int
+			dbfx.QueryRow(t, "SELECT count(*) FROM inbox_item WHERE issue_id=$1 AND recipient_id=$2 AND details->>'reason'='squad_definition_setup' AND details->>'definition_id'=$3", m.issue, m.user, m.source).Scan(&got)
+			if got != tc.want {
+				t.Fatalf("%d setup notices, want %d", got, tc.want)
 			}
 		})
 	}
