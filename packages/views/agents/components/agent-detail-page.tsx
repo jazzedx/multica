@@ -96,7 +96,9 @@ import {
   type AdvancedSection,
 } from "./agent-advanced-settings";
 import { SharedAgentMemberSetup } from "../shared/shared-agent-member-setup";
+import { SharedAgentOwnerControls } from "../shared/shared-agent-owner-controls";
 import { sharedAgentEntry } from "../shared/shared-agent-state";
+import { SharedArchiveNote } from "../shared/shared-archive-note";
 import { AgentAppsSection } from "./agent-apps-section";
 import { AgentInstructionsSection } from "./agent-instructions-section";
 import { AgentPropertiesPanel } from "./agent-properties-panel";
@@ -762,16 +764,8 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                   {!agent.runtime_id && ` ${t(($) => $.definition.choose_runtime)}`}
                 </p>
               ) : agent.owner_id === currentUserId ? (
-                <div className="space-y-2">
-                  <p className="text-body text-muted-foreground">{t(($) => $.definition.help)}</p>
-                  <Button variant="outline" size="sm" onClick={() => {
-                    void handleUpdate(agent.id, agent.share_definition
-                      ? { share_definition: false, permission_mode: "private", invocation_targets: [] }
-                      : { share_definition: true }).catch(() => {});
-                  }}>
-                    {agent.share_definition ? t(($) => $.definition.stop) : t(($) => $.definition.share)}
-                  </Button>
-                </div>
+                <SharedAgentOwnerControls key={agent.id} agent={agent} onUpdate={handleUpdate}
+                  onOpenAccess={() => openAdvanced("access")} />
               ) : agent.share_definition ? (
                 personal ? (
                   <Button variant="outline" size="sm" onClick={() => navigation.push(paths.agentDetail(personal.id))}>
@@ -900,6 +894,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                 <DialogDescription className="text-caption">
                   {t(($) => $.detail.archive_dialog_description, { name: agent.name })}
                   {isMikaAgent(agent) && t(($) => $.row_actions.archive_dialog_mika_note)}
+                  <SharedArchiveNote agents={[agent]} />
                 </DialogDescription>
               </DialogHeader>
             </div>

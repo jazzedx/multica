@@ -26,6 +26,7 @@ import { Archive, ArchiveRestore, Loader2, SquareTerminal } from "@multica/ui/ic
 import { useT } from "../../i18n";
 import { usePaidFeatureErrorMessage } from "../../billing";
 import { CollectionBatchBar } from "../../layout/collection-list";
+import { SharedArchiveNote } from "../shared/shared-archive-note";
 import { AccessPicker, type AccessChange } from "./inspector/access-picker";
 import { AgentBulkEnvDialog } from "./agent-bulk-env-dialog";
 import type { AgentListRow } from "./agents-page";
@@ -234,6 +235,7 @@ export function AgentBatchToolbar({
             </DialogTitle>
             <DialogDescription>
               {t(($) => $.row_actions.archive_dialog_description)}
+              <SharedArchiveNote agents={rows.map((r) => r.agent)} />
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

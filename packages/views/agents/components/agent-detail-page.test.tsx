@@ -987,6 +987,7 @@ describe("AgentDetailPage shared agents", () => {
     invocation_targets: [],
     definition_source_id: "agent-1",
   };
+  const own = { ...baseAgent, owner_id: "user-1", permission_mode: "private", invocation_targets: [] };
 
   it("sends chat and assignment to the member's own copy", async () => {
     // The author's computer has no bearing on the member's copy.
@@ -1040,5 +1041,65 @@ describe("AgentDetailPage shared agents", () => {
     expect(screen.queryByRole("button", { name: "Assign work" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "DM" }));
     expect(mockToastError).toHaveBeenCalledWith("You don't have access to chat with this agent.");
+  });
+
+  it("opens Access after sharing a private agent and says nobody can use it yet", async () => {
+    agentsRef.current = [own];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => {
+      agentsRef.current = [{ ...own, ...data }];
+      return agentsRef.current[0];
+    });
+    renderPage();
+    const share = await screen.findByRole("button", { name: enAgents.definition.share });
+    expect(screen.queryByText(enShared.access.nobody)).toBeNull();
+    fireEvent.click(share);
+    expect(await screen.findByTestId("advanced-settings")).toHaveTextContent("advanced:access");
+    expect(mockUpdateAgent).toHaveBeenCalledWith("agent-1", { share_definition: true }, { workspaceId: "ws-1" });
+    expect(screen.getByText(enShared.access.nobody)).toBeInTheDocument();
+  });
+
+  it("leaves Access closed when sharing fails or the agent already has an audience", async () => {
+    agentsRef.current = [own];
+    mockUpdateAgent.mockRejectedValue(new ApiError("no", 500, "Error"));
+    const view = renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.share }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(screen.queryByTestId("advanced-settings")).toBeNull();
+    view.unmount();
+
+    const open = { ...baseAgent, owner_id: "user-1" };
+    agentsRef.current = [open];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => ({ ...open, ...data }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.share }));
+    await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
+    expect(screen.queryByTestId("advanced-settings")).toBeNull();
+    expect(screen.queryByText(enShared.access.nobody)).toBeNull();
+  });
+
+  it("stops sharing only after confirmation", async () => {
+    const shared = { ...source, owner_id: "user-1" };
+    agentsRef.current = [shared];
+    mockUpdateAgent.mockImplementation(async (_id: string, data: object) => ({ ...shared, ...data }));
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: enAgents.definition.stop }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(enShared.stop.description);
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: enAgents.definition.stop }));
+    await waitFor(() => expect(mockUpdateAgent).toHaveBeenCalledWith(
+      "agent-1",
+      { share_definition: false, permission_mode: "private", invocation_targets: [] },
+      { workspaceId: "ws-1" },
+    ));
+  });
+
+  it.each([true, false])("mentions members' copies when archiving only if shared: %s", async (shared) => {
+    agentsRef.current = [{ ...baseAgent, owner_id: "user-1", share_definition: shared }];
+    renderPage();
+    await screen.findByRole("button", { name: "Assign work" });
+    fireEvent.click(within(openMoreActions()).getByRole("menuitem", { name: "Archive agent" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(dialog.textContent?.includes(enShared.archive.note)).toBe(shared);
   });
 });

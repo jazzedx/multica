@@ -165,6 +165,15 @@ describe("AgentBatchToolbar — action order", () => {
   });
 });
 
+describe("AgentBatchToolbar — archiving shared agents", () => {
+  it.each([true, false])("says members' copies stop only when one is shared: %s", async (shared) => {
+    renderToolbar([makeRow("a", "user-1"), makeRow("b", "user-1", { share_definition: shared })]);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(/personal copies of a shared agent stop working/.test(dialog.textContent ?? "")).toBe(shared);
+  });
+});
+
 describe("AgentBatchToolbar — presence", () => {
   it("closes dialogs and removes the toolbar when selection becomes empty", async () => {
     const view = renderToolbar([makeRow("a", "user-1")]);
