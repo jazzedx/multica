@@ -580,6 +580,32 @@ repeat_signal_case() {
   rm finishes
 )
 
+# A deploy killed during the cutover waits for the switch script, which holds
+# the lock and goes on either way, and reports what became of it.
+switch_signal_case() {
+  bus_env
+  printf '#!/usr/bin/env bash\necho switching >>report.env\nsleep 2\necho switched >>report.env\nexit %s\n' \
+    "$2" >scripts/vertex-harness-switch.sh
+  : >calls
+  : >report.env
+  DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output 2>&1 &
+  deploy=$!
+  for _ in $(seq 100); do
+    if grep -q '^switching' report.env; then break; fi
+    sleep 0.1
+  done
+  kill "-$1" "$deploy"
+  code=0
+  wait "$deploy" || code=$?
+  if (( code != $2 )); then echo "Deploy killed during a switch that returned $2 exited with $code" >&2; exit 1; fi
+  grep -E '^(switched|FINISH=)' report.env >outcome
+  printf '%s\n' switched "FINISH=q1 $3 SUPERSEDED_BY=" | cmp - outcome
+  flock -n /run/lock/multica-release.lock true || { echo "Killed deploy left the release lock held" >&2; exit 1; }
+  rm outcome scripts/vertex-harness-switch.sh
+}
+(switch_signal_case TERM 0 succeeded)
+(switch_signal_case HUP 3 failed)
+
 # A failed cutover fails the record and keeps the switch script's exit code.
 (
   bus_env

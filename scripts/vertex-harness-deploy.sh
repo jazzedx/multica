@@ -435,6 +435,10 @@ elif (( build_rc != 0 )); then
 fi
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
   # No exec: the EXIT trap must run so a failed cutover reports finish=failed.
+  # The switch goes on when only this script is signalled, so hold the signal
+  # until it has ended and report its result. Not ignored: the switch would
+  # inherit that and could no longer roll back when it is signalled itself.
+  trap : HUP INT TERM
   bash scripts/vertex-harness-switch.sh "${services[@]}"
   report_finish succeeded
   exit 0
