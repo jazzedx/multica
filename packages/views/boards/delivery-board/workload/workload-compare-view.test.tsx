@@ -134,7 +134,7 @@ describe("WorkloadCompareView", () => {
     expect(requests.some((request) => request.to.startsWith("2026-12-18"))).toBe(true);
 
     // Summary metric diff: created went from 2 to 5 on the right pane.
-    expect(screen.getAllByText("本期新建").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("新建任务").length).toBeGreaterThan(0);
     // Tasks created in each range: task 1 shows up in both mocked ranges, task 2
     // only in the compared one. Nothing claims a change between the ranges.
     expect(screen.getByText("各区间新建的任务")).toBeInTheDocument();

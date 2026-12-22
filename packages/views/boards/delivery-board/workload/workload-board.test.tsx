@@ -100,6 +100,10 @@ vi.mock("@multica/core/projects/queries", () => ({
   projectListOptions: () => ({ queryKey: ["projects"], queryFn: async () => [] }),
 }));
 
+vi.mock("../../i18n", async () => {
+  const boards = (await import("../../locales/zh-Hans.json")).default;
+  return { useBoardsT: () => ({ t: (selector: (dict: typeof boards) => string) => selector(boards) }) };
+});
 vi.mock("../../../i18n", async () => {
   const zh = (await import("../../../locales/zh-Hans/overview.json")).default;
   const translate = (selector: (dict: Record<string, string>) => string, vars?: Record<string, string>) => {
@@ -247,5 +251,22 @@ describe("WorkloadBoard section order", () => {
     // The section is never remounted, so an edit in progress survives.
     expect(screen.getByLabelText("projects")).toBe(projects);
     expect(projects).toHaveValue("draft");
+  });
+});
+
+describe("WorkloadBoard column definitions", () => {
+  it("describes every roster column on an element the keyboard can reach", async () => {
+    renderBoard();
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    const roster = screen.getByRole("columnheader", { name: "新建任务" }).closest("table")!;
+    const headers = [...roster.querySelectorAll("th")];
+    expect(headers).toHaveLength(11);
+    for (const header of headers) {
+      const trigger = header.querySelector<HTMLElement>("[aria-describedby]")!;
+      expect(trigger.tabIndex).toBe(0);
+      expect(trigger).toHaveAccessibleDescription(/.{10,}/);
+    }
+    expect(screen.getByRole("button", { name: "智能体运行次数" })).toHaveAccessibleDescription(/一个任务可以运行多次/);
+    expect(screen.getByRole("button", { name: "新建任务完成率" })).toHaveAccessibleDescription(/已取消的任务仍算在分母里/);
   });
 });

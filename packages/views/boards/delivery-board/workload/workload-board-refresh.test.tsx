@@ -27,6 +27,10 @@ vi.mock("@multica/core/appearance", () => ({ useReducedMotion: () => true }));
 vi.mock("@multica/core/projects/queries", () => ({
   projectListOptions: () => ({ queryKey: ["projects"], queryFn: async () => [] }),
 }));
+vi.mock("../../i18n", async () => {
+  const boards = (await import("../../locales/en.json")).default;
+  return { useBoardsT: () => ({ t: (selector: (dict: typeof boards) => string) => selector(boards) }) };
+});
 vi.mock("../../../i18n", async () => {
   const en = (await import("../../../locales/en/overview.json")).default;
   const translate = (selector: (dict: Record<string, string>) => string, vars?: Record<string, string>) => {

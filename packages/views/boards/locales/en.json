@@ -881,6 +881,27 @@
       "subtitle": "{{title}} · {{total}} risk or blocker tasks",
       "open": "View risks & blockers for {{title}} ({{total}})",
       "none": "—"
+    },
+    "workload": {
+      "definitions": {
+        "member": "People in this workspace; service accounts have no row. The number before a name ranks members by completed score.",
+        "people": "Members with any activity in the period: tasks, comments, agent runs, token use or code. Service accounts and unattributed work are not counted.",
+        "issues_created": "Number of tasks, by creation date. Counted for the person who drove the task. Tasks cancelled later stay in.",
+        "issues_completed": "Number of tasks moved to done in the period, whenever they were created. Each task counts once, even if it was reopened or cancelled afterwards. Tasks cancelled without reaching done are not counted.",
+        "issues_done": "Of the tasks created in the period, those that are done at the cutoff. Completed tasks created earlier are not included.",
+        "priorityScore": "Tasks created in the period, weighted by priority: urgent 5, high 4, medium 3, low 2, none 1.",
+        "priorityScoreCompleted": "Tasks completed in the period, with the same priority weights. Each task counts once.",
+        "completion": "New tasks done at the cutoff ÷ tasks created in the period. Cancelled tasks stay in the denominator; tasks created earlier are left out of both.",
+        "comments": "Comments the member wrote on tasks in the period. Agent comments and deleted comments are not counted.",
+        "runs": "Number of agent runs, not tasks: one task can have many. By the run's creation date, counted for the person who drove the task. Runs without a task are not counted.",
+        "tokens": "Tokens used by agent runs on tasks, by the date the usage was reported. Cache reads and writes are included; a run that reported no usage adds nothing.",
+        "estimatedCostUsd": "US dollars for those tokens: the provider's price where it reported one, otherwise the model's list price. Tokens without any price are left out.",
+        "code": "Lines added and removed in the connected repositories in the period, for commits and merges whose author matches a member. Not limited to code linked to tasks.",
+        "commits": "Commits in the connected repositories in the period whose author matches the member. Unmatched and shared accounts are not counted.",
+        "code_merges": "Merges in the connected repositories in the period whose author matches the member. A merge does not have to be linked to a task.",
+        "codeLines": "Lines added and removed by those commits and merges. A merge that is also in the commit list is counted once.",
+        "codeRepos": "Number of different connected repositories with a commit or merge by the member in the period."
+      }
     }
   },
   "window": {

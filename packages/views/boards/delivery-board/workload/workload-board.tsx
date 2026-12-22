@@ -31,6 +31,7 @@ import {
   type WorkloadRow,
 } from "./workload-model";
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
+import { MetricDefinition, type DefinedMetric } from "./metric-definition";
 import { WorkloadPlot } from "./workload-plot";
 import { WorkloadTrendPanel } from "./workload-trend";
 import { WorkloadCompareView } from "./workload-compare-view";
@@ -188,7 +189,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
     .sort((a, b) => b.priorityScoreCompleted - a.priorityScoreCompleted || a.name.localeCompare(b.name));
   const rankOf = new Map(rankedCompleted.map((row, index) => [row.member_id, index + 1]));
 
-  const headers: Array<{ key: WorkloadMetricKey | null; label: string; numeric?: boolean }> = [
+  const headers: Array<{ key: (WorkloadMetricKey & DefinedMetric) | null; label: string; numeric?: boolean }> = [
     { key: null, label: t(($) => $.wl_member) },
     { key: "issues_created", label: t(($) => $.wl_created), numeric: true },
     { key: "issues_completed", label: t(($) => $.wl_completed), numeric: true },
@@ -201,10 +202,10 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
     { key: "tokens", label: t(($) => $.wl_tokens), numeric: true },
     { key: "estimatedCostUsd", label: t(($) => $.wl_reference_cost), numeric: true },
     ...(codeVisible ? [
-      { key: "commits" as WorkloadMetricKey, label: t(($) => $.wl_commits), numeric: true },
-      { key: "code_merges" as WorkloadMetricKey, label: t(($) => $.wl_code_merges), numeric: true },
-      { key: "codeLines" as WorkloadMetricKey, label: t(($) => $.wl_code), numeric: true },
-      { key: "codeRepos" as WorkloadMetricKey, label: t(($) => $.wl_code_repos), numeric: true },
+      { key: "commits" as const, label: t(($) => $.wl_commits), numeric: true },
+      { key: "code_merges" as const, label: t(($) => $.wl_code_merges), numeric: true },
+      { key: "codeLines" as const, label: t(($) => $.wl_code), numeric: true },
+      { key: "codeRepos" as const, label: t(($) => $.wl_code_repos), numeric: true },
     ] : []),
   ];
 
@@ -340,18 +341,27 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
                     )}
                   >
                     {header.key ? (
-                      <button
-                        type="button"
-                        onClick={() => toggleSort(header.key as WorkloadMetricKey)}
-                        className={cn(
-                          "inline-flex items-center gap-1 hover:text-foreground",
-                          sort.key === header.key && "text-foreground",
-                        )}
+                      <MetricDefinition
+                        metric={header.key}
+                        render={
+                          <button
+                            type="button"
+                            onClick={() => toggleSort(header.key as WorkloadMetricKey)}
+                            className={cn(
+                              "inline-flex items-center gap-1 hover:text-foreground",
+                              sort.key === header.key && "text-foreground",
+                            )}
+                          />
+                        }
                       >
                         {header.label}
                         {sort.key === header.key ? <span aria-hidden="true">{sort.direction === "desc" ? "↓" : "↑"}</span> : null}
-                      </button>
-                    ) : header.label}
+                      </MetricDefinition>
+                    ) : (
+                      <MetricDefinition metric="member" render={<span tabIndex={0} />}>
+                        {header.label}
+                      </MetricDefinition>
+                    )}
                   </th>
                 ))}
               </tr>

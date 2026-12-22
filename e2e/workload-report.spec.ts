@@ -88,7 +88,7 @@ test("workload comparison and export keep personal spend separate, recover after
     await page.goto("/" + ws.slug + "/overview?board=workload");
     await expect(page.getByText("$7.75", { exact: true })).toBeVisible({ timeout: 20000 });
     const contributors = page.getByText("Contributors", { exact: true });
-    const completed = page.getByText("Completed in period", { exact: true }).first();
+    const completed = page.getByText("Tasks completed", { exact: true }).first();
     const fy = await contributors.boundingBox();
     const cy = await completed.boundingBox();
     expect(fy?.y).toBe(cy?.y);
@@ -107,11 +107,11 @@ test("workload comparison and export keep personal spend separate, recover after
     // The headline value is a NumberFlow whose DOM text is a stack of rolling
     // digits ("0123456789"), so a text check would match any count. Pin the
     // value as assistive tech reads it, next to its label and hint.
-    await expect(pick("Completed in period")).toMatchAriaSnapshot(
-      '- button "Completed in period": Completed in period 2 1 created earlier',
+    await expect(pick("Tasks completed")).toMatchAriaSnapshot(
+      '- button "Tasks completed": Tasks completed 2 1 created earlier',
     );
-    await pick("Completed in period").click();
-    const lane = plot.getByRole("button", { name: /^Billing owner · Completed in period 1$/ });
+    await pick("Tasks completed").click();
+    const lane = plot.getByRole("button", { name: /^Billing owner · Tasks completed 1$/ });
     await lane.press("Enter");
     await expect(lane).toHaveAttribute("aria-pressed", "true");
     await pick("Tokens").click();
@@ -160,7 +160,7 @@ test("workload comparison and export keep personal spend separate, recover after
     // completed count, the recovered data both panes actually show.
     await expect(button("Compare this week vs last week")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByRole("row", { name: /^Tokens 0 260 \+260 / })).toBeVisible();
-    await expect(page.getByRole("row", { name: /^Completed in period 0 2 \+2 / })).toBeVisible();
+    await expect(page.getByRole("row", { name: /^Tasks completed 0 2 \+2 / })).toBeVisible();
     // A range ending in the future is refused instead of being read.
     await compared.locator('input[type="date"]').last().fill("2099-01-01");
     const invalid = compared.getByRole("alert");

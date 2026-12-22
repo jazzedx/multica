@@ -19,6 +19,7 @@ import {
   type WorkloadSummary,
 } from "./workload-model";
 import { PlotFrame, PlotButton, PlotJump } from "../../../common/plot-frame";
+import { MetricDefinition, useMetricDefinition } from "./metric-definition";
 import { ratios, workSegments, type WorkloadMode } from "./workload-series";
 
 const colors = {
@@ -247,6 +248,7 @@ export function WorkloadPlot({
     },
   ] as const;
   const current = indicators.find((i) => i.key === mode)!;
+  const currentDefinition = useMetricDefinition(mode);
   const value = (v: number | undefined) =>
     v === undefined ? "—" : mode === "tokens" ? formatTokenCount(v) : v.toLocaleString(locale);
   const name = person?.name ?? t(($) => $.wl_report_all);
@@ -295,7 +297,10 @@ export function WorkloadPlot({
       }
     >
       <div className="viz-kpis viz-kpis-workload">
-        <div className="viz-kpi">
+        <MetricDefinition
+          metric="people"
+          render={<div className="viz-kpi" role="group" tabIndex={0} aria-label={t(($) => $.wl_people)} />}
+        >
           <span>
             <Users />
             {t(($) => $.wl_people)}
@@ -304,15 +309,20 @@ export function WorkloadPlot({
             <NumberFlow value={summary.activeMembers} locales={locale} />
           </b>
           <small>{t(($) => $.wl_of_members, { total: summary.members })}</small>
-        </div>
+        </MetricDefinition>
         {indicators.map(({ key, title, icon, hint }) => (
-          <button
+          <MetricDefinition
             key={key}
-            type="button"
-            className="viz-kpi"
-            onClick={() => choose(key)}
-            aria-pressed={mode === key}
-            aria-label={title}
+            metric={key}
+            render={
+              <button
+                type="button"
+                className="viz-kpi"
+                onClick={() => choose(key)}
+                aria-pressed={mode === key}
+                aria-label={title}
+              />
+            }
           >
             <span>
               {icon}
@@ -328,14 +338,17 @@ export function WorkloadPlot({
               )}
             </b>
             <small>{hint}</small>
-          </button>
+          </MetricDefinition>
         ))}
         {/* Repository code volume is a workspace total (it comes from connected
             repositories, not from task-linked pull requests), so it reads as
             one more headline card rather than a per-member column. */}
-        <div
-          className="viz-kpi viz-kpi-code"
-          title={codeVisible
+        <MetricDefinition
+          metric="code"
+          render={
+            <div className="viz-kpi viz-kpi-code" role="group" tabIndex={0} aria-label={t(($) => $.wl_code_title)} />
+          }
+          detail={codeVisible
             ? t(($) => $.wl_code_title) + " · "
               + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
               + t(($) => $.wl_code_merges) + " " + (summary.code_merges ?? 0) + " · "
@@ -371,7 +384,7 @@ export function WorkloadPlot({
               </small>
             </>
           )}
-        </div>
+        </MetricDefinition>
       </div>
       <div className="viz-work-body">
         <div className="viz-work-rings">
@@ -402,6 +415,9 @@ export function WorkloadPlot({
               ))}
             </div>
           </div>
+          {/* Tooltips need a pointer or a keyboard, and stay behind a full-screen
+              plot; the selected metric is also explained in place. */}
+          <p className="viz-note">{currentDefinition}</p>
           <div className="viz-lanes" role="group" aria-label={current.title}>
             {!ranked.length && <p className="viz-muted self-center text-center">{t(($) => $.wl_empty)}</p>}
             {ranked.map((row, i) => {
