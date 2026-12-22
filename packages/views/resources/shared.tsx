@@ -81,7 +81,7 @@ export function ResourcePage({
               {actions}
             </div>
           ) : actions ? (
-            <div className="flex flex-wrap items-center justify-end gap-3">
+            <div className="flex flex-wrap items-center justify-end gap-2">
               {actions}
             </div>
           ) : null}

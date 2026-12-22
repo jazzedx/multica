@@ -18,7 +18,11 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Input } from "@multica/ui/components/ui/input";
+import {
+  Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
+} from "@multica/ui/components/ui/select";
 import { Textarea } from "@multica/ui/components/ui/textarea";
+import { cn } from "@multica/ui/lib/utils";
 import { useT } from "../i18n";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { useStepHandlerLabel } from "./step-handler";
@@ -38,6 +42,42 @@ function maskedEdits(originals: readonly (readonly [string, string])[], edits: R
     if (text && preview(text) !== text) out[key] = preview(text);
   }
   return { ...out, ...edits };
+}
+
+type ReuseOption = { value: string; label: string };
+
+/**
+ * One labelled dropdown of the reuse form. `""` means nothing is chosen: the
+ * placeholder shows, unless an option carries that value itself.
+ */
+function ReuseSelect({ label, value, options, placeholder, disabled, className, onChange }: {
+  label: string;
+  value: string;
+  options: ReuseOption[];
+  placeholder?: string;
+  disabled: boolean;
+  className?: string;
+  onChange: (value: string) => void;
+}) {
+  const items = options.map((option) => ({ value: option.value || null, label: option.label }));
+  return (
+    <label className={cn("block min-w-0", className)}>{label}
+      <Select items={items} value={value || null} disabled={disabled} onValueChange={(next) => onChange(next ?? "")}>
+        <SelectTrigger aria-label={label} className="w-full min-w-0">
+          <SelectValue placeholder={placeholder} />
+        </SelectTrigger>
+        {/* Repository addresses and runtime names outgrow the field: the list
+            widens to fit them and wraps what is still too long. */}
+        <SelectContent className="w-max min-w-(--anchor-width) max-w-(--available-width)">
+          {items.map((item) => (
+            <SelectItem key={item.value ?? ""} value={item.value}>
+              <span className="whitespace-normal wrap-anywhere">{item.label}</span>
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </label>
+  );
 }
 
 type Props = { workflow: IssueWorkflow; disabled: boolean; onCreated: (id: string) => void };
@@ -86,7 +126,6 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
   const unavailable = sources.some((a) => !a || a.system_key || a.definition_source_id);
   const ready = ws?.id === wsId && title.trim() && repository && ref.trim() && runtime && server &&
     (server === "none" || service.trim()) && !unavailable && reviewed;
-  const select = "h-9 w-full rounded-md border bg-background px-2 text-body";
   const choose = t(($) => $.workflows.editor.reuse_choose);
   return (
     <Dialog open onOpenChange={(value) => { if (!value && !mutation.isPending) onClose(); }}>
@@ -99,40 +138,32 @@ function ReuseDialog({ workflow, onClose, onCreated }: Omit<Props, "disabled"> &
           <label className="block">{t(($) => $.workflows.editor.reuse_name)}
             <Input maxLength={64} value={title} onChange={(e) => setTitle(e.target.value)} />
           </label>
-          <label className="block">{t(($) => $.workflows.editor.reuse_repo)}
-            <select className={select} value={repository} onChange={(e) => { setRepository(e.target.value); setRef(""); }}>
-              <option value="">{choose}</option>
-              {ws?.repos?.filter(({ url }) => /^https?:\/\/[^/@]+\//.test(url)).map(({ url }) => (
-                <option key={url} value={url}>{url}</option>
-              ))}
-            </select>
-          </label>
-          <div className="grid grid-cols-2 gap-3">
+          <ReuseSelect label={t(($) => $.workflows.editor.reuse_repo)} placeholder={choose} disabled={mutation.isPending}
+            value={repository} onChange={(next) => { setRepository(next); setRef(""); }}
+            options={(ws?.repos ?? []).filter(({ url }) => /^https?:\/\/[^/@]+\//.test(url))
+              .map(({ url }) => ({ value: url, label: url }))} />
+          <div className="grid gap-3 sm:grid-cols-2">
             <label>{t(($) => $.workflows.editor.reuse_branch)}
               <Input value={ref} onChange={(e) => setRef(e.target.value)} />
             </label>
-            <label>{t(($) => $.workflows.editor.reuse_runtime)}
-              <select className={select} value={runtime} onChange={(e) => { setRuntime(e.target.value); setModel(""); }}>
-                <option value="">{choose}</option>
-                {runtimes.filter((rt) => rt.status === "online" && rt.provider !== "qoder_cloud" && isRuntimeUsableForUser(rt, userId))
-                  .map((rt) => <option key={rt.id} value={rt.id}>{runtimeDisplayName(rt)} · {rt.provider}</option>)}
-              </select>
-            </label>
+            <ReuseSelect label={t(($) => $.workflows.editor.reuse_runtime)} placeholder={choose} disabled={mutation.isPending}
+              value={runtime} onChange={(next) => { setRuntime(next); setModel(""); }}
+              options={runtimes.filter((rt) => rt.status === "online" && rt.provider !== "qoder_cloud" && isRuntimeUsableForUser(rt, userId))
+                .map((rt) => ({ value: rt.id, label: `${runtimeDisplayName(rt)} · ${rt.provider}` }))} />
             {catalog?.supported && catalog.models.length > 0 && (
-              <label className="col-span-2">{agentText(($) => $.profile_card.model_label)}
-                <select className={select} value={model} onChange={(e) => setModel(e.target.value)}>
-                  <option value="">{agentText(($) => $.profile_card.model_unset)}</option>
-                  {catalog.models.map((m) => <option key={m.id} value={m.id}>{m.label || m.id}</option>)}
-                </select>
-              </label>
+              <ReuseSelect className="sm:col-span-2" label={agentText(($) => $.profile_card.model_label)} disabled={mutation.isPending}
+                value={model} onChange={setModel}
+                options={[
+                  { value: "", label: agentText(($) => $.profile_card.model_unset) },
+                  ...catalog.models.map((m) => ({ value: m.id, label: m.label || m.id })),
+                ]} />
             )}
-            <label>{t(($) => $.workflows.editor.reuse_server)}
-              <select className={select} value={server} onChange={(e) => { setServer(e.target.value); setService(""); }}>
-                <option value="">{choose}</option>
-                <option value="none">{t(($) => $.workflows.editor.reuse_none)}</option>
-                {servers.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
-              </select>
-            </label>
+            <ReuseSelect label={t(($) => $.workflows.editor.reuse_server)} placeholder={choose} disabled={mutation.isPending}
+              value={server} onChange={(next) => { setServer(next); setService(""); }}
+              options={[
+                { value: "none", label: t(($) => $.workflows.editor.reuse_none) },
+                ...servers.map((s) => ({ value: s.id, label: s.name })),
+              ]} />
             {server && server !== "none" && (
               <label>{t(($) => $.workflows.editor.reuse_service)}
                 <Input value={service} onChange={(e) => setService(e.target.value)} />

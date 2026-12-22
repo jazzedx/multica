@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
 import { agentListOptions } from "@multica/core/workspace/queries";
@@ -19,6 +20,12 @@ vi.mock("../issues/utils/status-label", () => ({ useStatusLabel: () => (key: str
 vi.mock("./step-handler", () => ({ useStepHandlerLabel: () => () => "Builder" }));
 
 afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+
+async function choose(field: RegExp, option: string) {
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox", { name: field }));
+  await user.click(await screen.findByRole("option", { name: option }));
+}
 
 it("requires fresh bindings, previews one copy per agent and retries with the same request", async () => {
   const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -52,11 +59,12 @@ it("requires fresh bindings, previews one copy per agent and retries with the sa
   expect(screen.getAllByText(/Builder →/)).toHaveLength(1);
   const change = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
   change(/Project and workflow name/, "Target");
-  change(/Connected repository/, "https://git.example/org/target.git");
+  await choose(/Connected repository/, "https://git.example/org/target.git");
   change(/Branch or tag/, "main");
-  change(/Runtime/, "rt");
-  change(/^Model/, "model");
-  change(/Deployment server/, "server");
+  await choose(/Runtime/, "Destination · codex");
+  await choose(/^Model/, "Target");
+  expect(screen.getByRole("combobox", { name: /^Model/ }).textContent).toContain("Target");
+  await choose(/Deployment server/, "Stage");
   change(/Environment \/ service/, "stage/app");
   change(/^Builder$/, "Use target");
   fireEvent.click(screen.getByRole("checkbox"));
@@ -100,10 +108,10 @@ it("sends masked instructions the user left unedited and flags a description wit
   expect(screen.getByRole("alert").textContent).toMatch(/description contains credentials/);
   const change = (name: RegExp, value: string) => fireEvent.change(screen.getByLabelText(name), { target: { value } });
   change(/Project and workflow name/, "Target");
-  change(/Connected repository/, "https://git.example/org/target.git");
+  await choose(/Connected repository/, "https://git.example/org/target.git");
   change(/Branch or tag/, "main");
-  change(/Runtime/, "rt");
-  change(/Deployment server/, "none");
+  await choose(/Runtime/, "Destination · codex");
+  await choose(/Deployment server/, "Disable deployment");
   fireEvent.click(screen.getByRole("checkbox"));
   fireEvent.click(screen.getByRole("button", { name: "Reuse in new project" }));
   await waitFor(() => expect(send.mock.calls.some(([url]) => url.endsWith("/src/reuse"))).toBe(true));

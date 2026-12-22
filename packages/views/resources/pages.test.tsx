@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, it, expect, vi } from "vitest";
 import { api } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
@@ -11,6 +12,7 @@ import {
   RepositoryActivityPage,
   RepositoryDetailPage,
 } from "./repositories";
+import { RangePicker } from "./repository-activity";
 import { ServerDetailPage, ServersPage } from "./servers";
 vi.mock("@multica/core/api", () => ({
   api: { request: vi.fn(), listWorkspaceRelays: vi.fn() },
@@ -470,5 +472,23 @@ describe("a repository that is connected but not ready", () => {
     const link = await screen.findByRole("link", { name: settingsEn.resources.code_settings });
     expect(link).toHaveAttribute("href", "/acme/settings?tab=code&section=repositories");
     expect(screen.queryByText(settingsEn.resources.unavailable_repo_member)).toBeNull();
+  });
+});
+
+describe("period picker of the code activity pages", () => {
+  it("switches the period from the shared list and offers dates for a custom one", async () => {
+    const user = userEvent.setup();
+    renderWithI18n(
+      <Page url="/acme/repositories?days=30">
+        <RangePicker />
+      </Page>,
+    );
+    const period = screen.getByRole("combobox", { name: "Time range" });
+    expect(period).toHaveTextContent("30 days");
+    expect(screen.queryByLabelText("Start date")).toBeNull();
+    await user.click(period);
+    await user.click(await screen.findByRole("option", { name: "Custom range" }));
+    expect(await screen.findByLabelText("Start date")).toBeInTheDocument();
+    expect(period).toHaveTextContent("Custom range");
   });
 });

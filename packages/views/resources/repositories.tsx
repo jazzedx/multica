@@ -14,6 +14,7 @@ import {
 import { ChevronRight, FileCode, FolderGit2 } from "@multica/ui/icons";
 import { Button, buttonVariants } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
+import { BoardSelect } from "../common/board-select";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { AppLink, useNavigation } from "../navigation";
 import { TeachingEmptyState, useWorkspaceAdmin } from "../explain";
@@ -34,7 +35,6 @@ import {
   QueryState,
   ResourcePage,
   Section,
-  selectClass,
   useResourceText,
   withParams,
   patchedParams,
@@ -59,19 +59,17 @@ export function RepositoriesPage() {
       actions={
         firstRun ? null : (
           <>
-            <select
-              className={selectClass}
-              aria-label={t("repository")}
+            <BoardSelect
+              ariaLabel={t("repository")}
+              className="max-w-60"
+              matchTriggerWidth={false}
               value={id}
-              onChange={(e) => update({ repository: e.target.value || null })}
-            >
-              <option value="">{t("all_repos")}</option>
-              {all.map((r) => (
-                <option key={r.id} value={r.id}>
-                  {r.name}
-                </option>
-              ))}
-            </select>
+              onChange={(next) => update({ repository: next || null })}
+              options={[
+                { value: "", label: t("all_repos") },
+                ...all.map((r) => ({ value: r.id, label: r.name })),
+              ]}
+            />
             <RangePicker />
           </>
         )

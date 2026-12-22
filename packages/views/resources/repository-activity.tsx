@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type { Repository, RepositoryActivity } from "@multica/core/resources";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { useLocale } from "../i18n/use-locale";
+import { BoardSelect } from "../common/board-select";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import {
   calendarDateInTz,
@@ -24,7 +25,6 @@ import {
   QueryState,
   rowClass,
   Section,
-  selectClass,
   useResourceText,
   withParams,
   patchedParams,
@@ -125,12 +125,11 @@ export function RangePicker() {
   const { period, sinceDate, untilDate, update } = useFilters();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <select
-        className={selectClass}
-        aria-label={text("period")}
+      <BoardSelect
+        ariaLabel={text("period")}
+        matchTriggerWidth={false}
         value={period}
-        onChange={(e) => {
-          const value = e.target.value;
+        onChange={(value) => {
           if (value === "custom") {
             update({
               days: "custom",
@@ -141,19 +140,20 @@ export function RangePicker() {
           }
           update({ days: value, since: null, until: null });
         }}
-      >
-        <option value="7">{text("week")}</option>
-        <option value="30">{text("thirty_days")}</option>
-        <option value="3">{text("three_days")}</option>
-        <option value="1">{text("today")}</option>
-        <option value="custom">{text("period_custom")}</option>
-      </select>
+        options={[
+          { value: "7", label: text("week") },
+          { value: "30", label: text("thirty_days") },
+          { value: "3", label: text("three_days") },
+          { value: "1", label: text("today") },
+          { value: "custom", label: text("period_custom") },
+        ]}
+      />
       {period === "custom" && (
         <>
           <Input
             type="date"
             aria-label={text("range_start")}
-            className="h-9 w-42"
+            className="h-7 w-42 md:text-label"
             value={sinceDate}
             max={untilDate}
             onChange={(e) =>
@@ -170,7 +170,7 @@ export function RangePicker() {
           <Input
             type="date"
             aria-label={text("range_end")}
-            className="h-9 w-42"
+            className="h-7 w-42 md:text-label"
             value={untilDate}
             min={sinceDate}
             onChange={(e) =>
@@ -379,16 +379,17 @@ export function Timeline({
     <Section
       title={t("timeline")}
       action={
-        <select
-          className={selectClass}
-          aria-label={t("event_type")}
+        <BoardSelect
+          ariaLabel={t("event_type")}
+          matchTriggerWidth={false}
           value={kind}
-          onChange={(e) => update({ type: e.target.value })}
-        >
-          <option value="all">{t("all_events")}</option>
-          <option value="commit">{t("commits")}</option>
-          <option value="merge">{t("merges")}</option>
-        </select>
+          onChange={(type) => update({ type })}
+          options={[
+            { value: "all", label: t("all_events") },
+            { value: "commit", label: t("commits") },
+            { value: "merge", label: t("merges") },
+          ]}
+        />
       }
     >
       <p className="text-caption text-muted-foreground">
