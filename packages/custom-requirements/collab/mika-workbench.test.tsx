@@ -777,7 +777,7 @@ describe("MikaWorkbench drawer and graph", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
-  it("调研工位抽屉把智能体选择器渲染到调研追问助手输入区", () => {
+  it("需求分析/拆分阶段的阶段详情展示分析内容，不落入调研工位", () => {
     const researchConfig = flowFromWorkflow(workflow as never, {
       ...NAMES,
       stage_1: "需求调研",
@@ -823,13 +823,15 @@ describe("MikaWorkbench drawer and graph", () => {
         wsId="ws-1"
         requirement={{ title: "协同工作台改造", identifier: "MULT-144" }}
         research={{ painPoints: [], flowNodes: [], questions: [] }}
+        analysisBrief={{ items: [] }}
         assistantPicker={<button data-testid="mw-picker">Mika</button>}
       />,
     );
     fireEvent.click(screen.getByRole("button", { name: "阶段详情" }));
     const drawer = screen.getByRole("complementary", { name: "阶段详情" });
-    expect(within(drawer).getByText("调研追问助手")).toBeTruthy();
-    expect(within(drawer).getByTestId("mw-picker")).toBeTruthy();
+    expect(within(drawer).getByText("还没有结构化的需求规格")).toBeTruthy();
+    expect(within(drawer).queryByText("调研追问助手")).toBeNull();
+    expect(within(drawer).queryByTestId("mw-picker")).toBeNull();
   });
 
   it("聊天中的门禁确认卡与人工审核阶段操作联动：点击查看人工审核切到阶段 5", () => {

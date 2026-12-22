@@ -1561,13 +1561,19 @@ export function MikaWorkbench({
   }, [selectedStepId, focusId, stations]);
 
   const selection = state.selection;
-  const researchMode = Boolean(
-    selection?.kind === "step" &&
-      state.config.steps.some((step) => step.id === selection.id && isResearchStep(step)),
-  );
+  const selectedStep =
+    selection?.kind === "step"
+      ? (state.config.steps.find((step) => step.id === selection.id) ?? null)
+      : null;
+  const selectedViewId = selection?.kind === "step" ? viewOfStep(mapping, selection.id) : null;
+  // The fixed seven-stage view owns stage 1 as 需求分析/拆分, so a legacy
+  // workflow step whose old name/id says 调研 still opens the analysis
+  // workspace instead of the research station.
   const analysisMode = Boolean(
-    selection?.kind === "step" &&
-      state.config.steps.some((step) => step.id === selection.id && isAnalysisStep(step)),
+    selectedStep && (selectedViewId === "analysis" || isAnalysisStep(selectedStep)),
+  );
+  const researchMode = Boolean(
+    selectedStep && selectedViewId !== "analysis" && isResearchStep(selectedStep),
   );
   const wideDrawer = drawerView === "panel" && (researchMode || analysisMode);
 
