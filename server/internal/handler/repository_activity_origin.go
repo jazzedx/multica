@@ -18,7 +18,7 @@ func (h *Handler) classifyActivityOrigin(ctx context.Context, ws pgtype.UUID, cl
 	var evidence repoactivity.OriginEvidence
 	if h.DB != nil {
 		var err error
-		if evidence, err = h.activityOriginEvidence(ctx, ws, since, until); err != nil {
+		if evidence, err = h.cachedOriginEvidence(ctx, ws, since, until); err != nil {
 			slog.Warn("repository activity origin classification failed", "error", err)
 			return err
 		}

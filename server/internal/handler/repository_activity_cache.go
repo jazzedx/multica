@@ -30,6 +30,8 @@ type ActivityHistoryCache struct {
 	ttl      time.Duration
 	capacity int
 	entries  map[string]*activityCacheEntry
+	// evidence is shared by every repository of a workspace window.
+	evidence *activityEvidenceCache
 }
 
 type activityCacheEntry struct {
@@ -49,6 +51,7 @@ func NewActivityHistoryCache(capacity int) *ActivityHistoryCache {
 		ttl:      activityCacheTTL,
 		capacity: capacity,
 		entries:  map[string]*activityCacheEntry{},
+		evidence: newActivityEvidenceCache(),
 	}
 }
 
