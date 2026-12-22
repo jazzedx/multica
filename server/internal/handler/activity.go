@@ -28,9 +28,8 @@ type TimelineEntry struct {
 	ActorType string `json:"actor_type"`
 	ActorID   string `json:"actor_id"`
 	CreatedAt string `json:"created_at"`
-	// Display-only identity is hydrated from the global user row for member
-	// actors. It remains available after the member leaves this workspace;
-	// actor_type + actor_id stay the durable attribution keys.
+	// Display-only identity for members (including departed members) and
+	// shared copies. Actor type and ID remain the durable attribution keys.
 	ActorName      string `json:"actor_name,omitempty"`
 	ActorAvatarURL string `json:"actor_avatar_url,omitempty"`
 
@@ -264,6 +263,7 @@ func (h *Handler) ListTimeline(w http.ResponseWriter, r *http.Request) {
 	// the member ids already present in this authorised issue response; lookup
 	// failure is display-only and must not make the timeline unavailable.
 	h.hydrateTimelineMemberActors(ctx, entries)
+	h.hydrateIssueAgentNames(r, issue.WorkspaceID, entries, nil)
 	if entries == nil {
 		entries = []TimelineEntry{}
 	}

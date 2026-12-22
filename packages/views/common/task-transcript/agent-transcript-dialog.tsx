@@ -382,7 +382,9 @@ export function AgentTranscriptDialog({
   const wsId = useWorkspaceId();
   const queryClient = useQueryClient();
   const { userId, role } = useCurrentMember(wsId);
-  const { getActorName } = useActorName();
+  const { getActorName, hasActor } = useActorName();
+  // An issue can name a shared copy even when its profile is private.
+  const profileAgentId = !task.agent_name || hasActor("agent", task.agent_id) ? task.agent_id : undefined;
   const [localPurge, setLocalPurge] = useState<{ taskId: string; at: string; by: string } | null>(null);
   const purge = task.transcript_purged_at
     ? { at: task.transcript_purged_at, by: task.transcript_purged_by ?? "" }
@@ -701,8 +703,8 @@ export function AgentTranscriptDialog({
     if (!open) return;
     let cancelled = false;
 
-    if (task.agent_id) {
-      api.getAgent(task.agent_id).then((agent) => {
+    if (profileAgentId) {
+      api.getAgent(profileAgentId).then((agent) => {
         if (!cancelled) setAgentInfo(agent);
       }).catch(() => {});
     }
@@ -716,7 +718,7 @@ export function AgentTranscriptDialog({
     }
 
     return () => { cancelled = true; };
-  }, [open, task.agent_id, task.runtime_id]);
+  }, [open, profileAgentId, task.runtime_id]);
 
   const reduceMotion = useReducedMotion();
   const isMobile = useIsMobile();
@@ -1044,14 +1046,14 @@ export function AgentTranscriptDialog({
                 foreground entity — avatar + medium weight. */}
             <div className="flex min-w-0 items-center gap-2">
               {task.agent_id ? (
-                <ActorAvatar actorType="agent" actorId={task.agent_id} size="sm" enableHoverCard />
+                <ActorAvatar actorType="agent" actorId={task.agent_id} name={task.agent_name} profileRequiresDirectoryEntry size="sm" enableHoverCard />
               ) : (
                 <div className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-info/10 text-info">
                   <Bot className="h-3 w-3" />
                 </div>
               )}
               <span className="truncate font-medium text-body">
-                {agentName || agentInfo?.name || ""}
+                {task.agent_name || agentName || agentInfo?.name || ""}
               </span>
             </div>
             {/* Provenance, one muted secondary unit set apart from the agent:

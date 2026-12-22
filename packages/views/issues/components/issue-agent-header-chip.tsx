@@ -176,7 +176,7 @@ function ActiveChip({
     ? t(
         ($) =>
           anyRunning ? $.agent_live.is_working : $.agent_live.is_queued,
-        { name: getActorName(singleActor.type, singleActor.id) },
+        { name: (singleActor.type === "agent" && singleActor.tasks[0]?.agent_name) || getActorName(singleActor.type, singleActor.id) },
       )
     : null;
   // A member re-handed the issue by its squad shows which round it is on.

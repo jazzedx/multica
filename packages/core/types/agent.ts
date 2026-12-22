@@ -362,6 +362,8 @@ export interface AgentTask {
   /** The workspace the run belongs to; absent from servers that predate it. */
   workspace_id?: string;
   agent_id: string;
+  /** Display only. A shared copy can be absent from the viewer's agent directory. */
+  agent_name?: string;
   runtime_id: string;
   // Empty string ("") when the task has no linked issue — either chat- or
   // autopilot-spawned. Check chat_session_id / autopilot_run_id to tell

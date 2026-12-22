@@ -415,7 +415,8 @@ function QueuedTasksGroup({ tasks, issueId, showIssue }: { tasks: AgentTask[]; i
   const { t } = useT("issues");
   const { getActorName } = useActorName();
   const [expanded, setExpanded] = useState(false);
-  const agentIds = [...new Set(tasks.map((task) => task.agent_id).filter((id): id is string => Boolean(id)))];
+  const agents = new Map(tasks.filter((task) => task.agent_id).map((task) => [task.agent_id, task.agent_name]));
+  const agentIds = [...agents.keys()];
 
   return (
     <>
@@ -431,7 +432,7 @@ function QueuedTasksGroup({ tasks, issueId, showIssue }: { tasks: AgentTask[]; i
           <span className="inline-block h-5 w-5 shrink-0 rounded-full bg-muted" />
         )}
         <span className="min-w-0 flex-1 truncate text-caption text-muted-foreground">
-          {agentIds.map((id) => getActorName("agent", id)).join(", ")}
+          {agentIds.map((id) => agents.get(id) ?? getActorName("agent", id)).join(", ")}
         </span>
         <span className="flex h-6 shrink-0 items-center gap-1 whitespace-nowrap text-caption text-warning">
           {t(($) => $.execution_log.queued_count, { count: tasks.length })}
@@ -484,7 +485,7 @@ function PastRow({ task, issueId, showIssue = false }: { task: AgentTask; issueI
   // failure or cancellation reason earns a second line, since it is the one
   // detail that changes what the reader does next.
   const usage = summarizeTaskUsage(task.usage);
-  const agentName = task.agent_id ? getActorName("agent", task.agent_id) : null;
+  const agentName = task.agent_id ? task.agent_name || getActorName("agent", task.agent_id) : null;
   const reason = cancellationLabel
     ? [cancellationLabel, failureLabel].filter(Boolean).join(" · ")
     : failureLabel;
@@ -575,6 +576,8 @@ function RowShell({
           <ActorAvatar
             actorType="agent"
             actorId={task.agent_id}
+            name={task.agent_name}
+            profileRequiresDirectoryEntry
             size="sm"
             enableHoverCard
           />

@@ -74,6 +74,7 @@ export interface CostShare {
 export interface RunTimeline {
   /** Oldest first. */
   runs: TimelineRun[];
+  agentNames: ReadonlyMap<string, string>;
   totalCost: number;
   /** Credits across runs, kept in each provider's own unit. */
   totalCredits: TaskUsageSummary["credits"];
@@ -180,11 +181,13 @@ export function buildRunTimeline(tasks: readonly AgentTask[], nowMs: number): Ru
   let activeCount = 0;
   let maxRunCost = 0;
   const tokens = emptyTokens();
+  const agentNames = new Map<string, string>();
   const laneMap = new Map<string, TimelineRun[]>();
   const agentCost = new Map<string, number>();
   const modelCost = new Map<string, number>();
 
   for (const run of runs) {
+    if (run.task.agent_name) agentNames.set(run.task.agent_id, run.task.agent_name);
     if (run.usage) {
       totalCost += run.usage.cost;
       for (const [provider, credits] of run.usage.credits) {
@@ -235,6 +238,7 @@ export function buildRunTimeline(tasks: readonly AgentTask[], nowMs: number): Ru
 
   return {
     runs,
+    agentNames,
     totalCost,
     totalCredits,
     pricedCount,

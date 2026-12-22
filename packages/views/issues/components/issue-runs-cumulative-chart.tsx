@@ -195,9 +195,9 @@ export function RunCumulativeChart({
           <div className={cn(plotHeight > 0 && "mt-[9px]")}>
             {timeline.lanes.map((lane) => (
               <div key={lane.agentId} className="flex h-5 min-w-0 items-center gap-1.5">
-                <ActorAvatar actorType="agent" actorId={lane.agentId} size="xs" />
+                <ActorAvatar actorType="agent" actorId={lane.agentId} name={timeline.agentNames.get(lane.agentId)} profileRequiresDirectoryEntry size="xs" />
                 <span className="truncate text-micro text-muted-foreground">
-                  {getActorName("agent", lane.agentId)}
+                  {timeline.agentNames.get(lane.agentId) ?? getActorName("agent", lane.agentId)}
                 </span>
               </div>
             ))}
@@ -433,8 +433,8 @@ function CumulativeRunCard({ run }: { run: TimelineRun }) {
         {(label) => <span className="truncate font-medium">{[run.task.issue_identifier, label].filter(Boolean).join(" · ")}</span>}
       </RunTriggerLabel>
       <span className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground">
-        <ActorAvatar actorType="agent" actorId={run.task.agent_id} size="xs" />
-        <span className="truncate">{[getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
+        <ActorAvatar actorType="agent" actorId={run.task.agent_id} name={run.task.agent_name} profileRequiresDirectoryEntry size="xs" />
+        <span className="truncate">{[run.task.agent_name || getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
       </span>
       <span className="text-micro tabular-nums">
         <span className="font-medium">

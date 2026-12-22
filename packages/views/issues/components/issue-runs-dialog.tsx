@@ -402,11 +402,11 @@ function RunActivityChart({
     let others = false;
     for (const [agentId, swatch] of agentSwatch) {
       if (swatch === OTHERS_SWATCH) others = true;
-      else list.push({ key: agentId, label: getActorName("agent", agentId), swatch });
+      else list.push({ key: agentId, label: timeline.agentNames.get(agentId) ?? getActorName("agent", agentId), swatch });
     }
     if (others) list.push({ key: OTHERS_KEY, label: t(($) => $.runs_timeline.others), swatch: OTHERS_SWATCH });
     return list;
-  }, [metric, agentSwatch, getActorName, partLabel, t]);
+  }, [metric, agentSwatch, timeline.agentNames, getActorName, partLabel, t]);
 
   const valueOf = (run: TimelineRun) =>
     metric === "cost" ? (run.usage?.cost ?? 0) : metric === "tokens" ? (run.usage?.tokens ?? 0) : (run.durationMs ?? 0);
@@ -665,8 +665,8 @@ function RunHoverCard({ run, parts }: { run: TimelineRun; parts: boolean }) {
         {(label) => <span className="truncate font-medium">{label}</span>}
       </RunTriggerLabel>
       <span className="flex min-w-0 items-center gap-1.5 text-micro text-muted-foreground">
-        <ActorAvatar actorType="agent" actorId={run.task.agent_id} size="xs" />
-        <span className="truncate">{[getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
+        <ActorAvatar actorType="agent" actorId={run.task.agent_id} name={run.task.agent_name} profileRequiresDirectoryEntry size="xs" />
+        <span className="truncate">{[run.task.agent_name || getActorName("agent", run.task.agent_id), ...facts].join(" · ")}</span>
       </span>
       <span className="text-micro tabular-nums">
         {run.usage ? (
@@ -709,7 +709,7 @@ function CostSplit({ timeline }: { timeline: RunTimeline }) {
         title={t(($) => $.runs_timeline.by_agent)}
         shares={timeline.costByAgent}
         total={timeline.totalCost}
-        label={(key) => getActorName("agent", key)}
+        label={(key) => timeline.agentNames.get(key) ?? getActorName("agent", key)}
       />
       <ShareBand
         title={t(($) => $.runs_timeline.by_model)}
@@ -900,7 +900,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
   // (assignment, autopilot, retry labels) read as plain labels, and so do
   // wakeup runs, whose comment id points at the thread the rule lives in.
   const quoted = !task.wakeup_id && !!task.trigger_summary && !!task.trigger_comment_id;
-  const agentName = getActorName("agent", task.agent_id);
+  const agentName = task.agent_name || getActorName("agent", task.agent_id);
   const label = quoted ? t(($) => $.runs_timeline.quoted, { text: trigger }) : trigger;
   const model = run.usage?.models[0];
   const detailsId = `run-details-${task.id}`;
@@ -937,7 +937,7 @@ function RunListRow({ run, issueId, showIssue, costWidth }: { run: TimelineRun; 
         </RunTriggerLabel>
         <ArrowRight aria-hidden className={cn(COL.arrow, "size-3 text-faint-foreground")} />
         <span className={cn(COL.agent, "flex items-center gap-1.5")}>
-          <ActorAvatar actorType="agent" actorId={task.agent_id} size="xs" enableHoverCard />
+          <ActorAvatar actorType="agent" actorId={task.agent_id} name={agentName} profileRequiresDirectoryEntry size="xs" enableHoverCard />
           <span className="truncate">{agentName}</span>
         </span>
         <span className={cn(COL.model, "min-w-0")}>

@@ -455,7 +455,7 @@ export function ProcessActivityBlock({
         <>
           {single && (
             <span className="font-medium text-foreground">
-              {getActorName("agent", agentIds[0]!)}{" "}
+              {summary.quietRuns[0]?.task.agent_name || getActorName("agent", agentIds[0]!)}{" "}
             </span>
           )}
           {single
@@ -726,7 +726,7 @@ function QuietRunStretch({
         <span className="min-w-0 flex-1 truncate">
           {single && (
             <span className="font-medium text-foreground">
-              {getActorName("agent", agentIds[0]!)}{" "}
+              {row.runs[0]?.task.agent_name || getActorName("agent", agentIds[0]!)}{" "}
             </span>
           )}
           {single

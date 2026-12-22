@@ -7,7 +7,7 @@ export interface TimelineEntry extends AgentQuestionFields {
   actor_type: string;
   actor_id: string;
   created_at: string;
-  /** Display identity hydrated from the actor's global user row when available. */
+  /** Display identity for members and shared copies, independent of profile access. */
   actor_name?: string;
   actor_avatar_url?: string;
   // Activity fields

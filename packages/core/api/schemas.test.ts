@@ -2854,6 +2854,13 @@ describe("AgentActivityBucketListSchema duration", () => {
   });
 });
 
+it("accepts optional issue run names without losing tasks on older or malformed responses", () => {
+  const run = { id: "run", agent_id: "copy" };
+  expect(AgentTaskSchema.parse({ ...run, agent_name: "Reviewer · Alex" }).agent_name).toBe("Reviewer · Alex");
+  expect(AgentTaskSchema.parse(run).agent_name).toBeUndefined();
+  expect(AgentTaskSchema.parse({ ...run, agent_name: 42 }).agent_name).toBeUndefined();
+});
+
 describe("task usage credits", () => {
   const slice = {
     provider: "qoder_cloud",

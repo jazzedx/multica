@@ -220,7 +220,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
   const { getActorName } = useActorName();
   const locale = useLocale();
   const timeAgo = useTimeAgo();
-  const name = getActorName("agent", task.agent_id);
+  const name = task.agent_name || getActorName("agent", task.agent_id);
   const status = useStatusLabel(task.status);
   const ended = task.status === "failed" || task.status === "cancelled";
   const cancelled = isCancelledOutcome(task);
@@ -328,7 +328,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
       >
         <div className="flex min-w-0 items-center">
           <div className="relative z-10 mr-2 flex w-4 shrink-0 justify-center bg-background">
-            <ActorAvatar actorType="agent" actorId={task.agent_id} size="sm" enableHoverCard />
+            <ActorAvatar actorType="agent" actorId={task.agent_id} name={name} profileRequiresDirectoryEntry size="sm" enableHoverCard />
           </div>
           <div className="flex min-w-0 flex-1 items-center gap-1">
             <span className="shrink-0 font-medium text-foreground">{name}</span>
@@ -369,7 +369,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
       className={cn("@container/run min-w-0 py-2", className)} data-run-id={task.id}>
       <div ref={animationVisibility.ref} className="flex min-h-7 min-w-0 items-center gap-2" data-run-summary-row>
         {showIdentity && <>
-          <ActorAvatar actorType="agent" actorId={task.agent_id} size="md" enableHoverCard showStatusDot />
+          <ActorAvatar actorType="agent" actorId={task.agent_id} name={name} profileRequiresDirectoryEntry size="md" enableHoverCard showStatusDot />
           <TruncatedTooltip content={name} focusable>
             <span className="max-w-[30%] shrink-0 truncate text-body font-medium">{name}</span>
           </TruncatedTooltip>

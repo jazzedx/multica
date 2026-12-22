@@ -2901,6 +2901,7 @@ export const AgentTaskSchema = z.object({
   id: z.string(),
   workspace_id: z.string().optional().catch(undefined),
   agent_id: z.string().default(""),
+  agent_name: z.string().trim().min(1).optional().catch(undefined),
   runtime_id: z.string().default(""),
   issue_id: z.string().default(""),
   issue_identifier: z.string().optional().catch(undefined),

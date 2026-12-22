@@ -211,10 +211,18 @@ export function buildCommentRunView(
     }
   }
   for (const id of cyclic) parents.delete(id);
+  // Live events and focused threads can lack viewer-specific names. Use
+  // only this issue's authorized runs, never labels from comment text.
+  const agentNames = new Map<string, string>();
+  for (const task of tasks) {
+    if (task.agent_name) agentNames.set(task.agent_id, task.agent_name);
+  }
   const projected = timeline.map((entry) => {
+    const name = entry.actor_type === "agent" && !entry.actor_name ? agentNames.get(entry.actor_id) : undefined;
     const parent = parents.get(entry.id);
-    return parents.has(entry.id) && (entry.parent_id ?? undefined) !== parent
-      ? { ...entry, parent_id: parent } : entry;
+    const reparent = parents.has(entry.id) && (entry.parent_id ?? undefined) !== parent;
+    if (!name && !reparent) return entry;
+    return { ...entry, ...(name && { actor_name: name }), ...(reparent && { parent_id: parent }) };
   });
   const projectedComments = new Map(projected.filter((entry) => entry.type === "comment").map((entry) => [entry.id, entry]));
   function projectedRoot(id: string) {

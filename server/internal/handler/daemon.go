@@ -7636,6 +7636,7 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	h.hydrateIssueAgentNames(r, issue.WorkspaceID, nil, resp)
 	if view == "timeline" {
 		for i := range resp {
 			resp[i] = issueTimelineTaskResponse(resp[i])

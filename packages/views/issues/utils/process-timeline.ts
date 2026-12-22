@@ -231,7 +231,7 @@ export function summarizeProcessGroup(events: readonly ProcessEvent[]): ProcessG
   for (const event of events) {
     if (event.kind === "quiet-run") {
       quietRuns.push(event.run);
-      pushActor({ type: "agent", id: event.run.task.agent_id });
+      pushActor({ type: "agent", id: event.run.task.agent_id, name: event.run.task.agent_name });
       continue;
     }
 

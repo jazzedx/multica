@@ -2629,6 +2629,29 @@ describe("IssueDetail (shared)", () => {
     expect(cardRenders()).toBe(before);
   });
 
+  it("names a shared copy on its failed run and on reports outside the agent directory", async () => {
+    const name = "Reviewer · Alex";
+    const root = mockTimeline[0]!;
+    const task: AgentTask = {
+      id: "4a2e8d1c-7f9b-4e2a-9c1d-123456789abc", agent_id: "copy", agent_name: name,
+      runtime_id: "runtime-1", issue_id: "issue-1", status: "failed", priority: 0,
+      created_at: root.created_at, started_at: root.created_at, dispatched_at: null,
+      completed_at: "2026-01-16T00:01:00Z", result: null, error: null, trigger_comment_id: root.id,
+    };
+    const report = { ...mockTimeline[1]!, actor_id: "copy", actor_name: name };
+    mockApiObj.listTimeline.mockResolvedValue([root, report]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([task]);
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() => expect(container.querySelector(`[data-run-id="${task.id}"]`)).toHaveTextContent(name));
+    expect(container.querySelector("#comment-comment-2")).toHaveTextContent(name);
+
+    // Live comments can arrive without viewer-specific display metadata.
+    const live = { ...report, id: "live", actor_name: undefined, content: "Live update" };
+    act(() => queryClient.setQueryData(issueKeys.timeline("issue-1"), [root, report, live]));
+    await waitFor(() => expect(container.querySelector("#comment-live")).toHaveTextContent(name));
+    expect(live.actor_name).toBeUndefined();
+  });
+
   it("prefers timeline identity when the actor is absent from the member directory", async () => {
     mockApiObj.listTimeline.mockResolvedValue([
       {

@@ -40,7 +40,10 @@ vi.mock("@multica/core/permissions", async (importOriginal) => ({
 }));
 
 vi.mock("@multica/core/workspace/hooks", () => ({
-  useActorName: () => ({ getActorName: (_type: string, id: string) => (id === "user-1" ? "Ada" : "Unknown") }),
+  useActorName: () => ({
+    getActorName: (_type: string, id: string) => (id === "user-1" ? "Ada" : "Unknown"),
+    hasActor: (_type: string, id: string) => id !== "private-copy",
+  }),
 }));
 
 vi.mock("@multica/ui/lib/clipboard", () => ({
@@ -291,6 +294,19 @@ function codeBlock(text: string) {
 }
 
 describe("AgentTranscriptDialog", () => {
+  it("shows the issue run name without fetching a private copy outside the directory", () => {
+    vi.mocked(api.getAgent).mockClear();
+    renderDialog(items, { task: { ...baseTask, agent_id: "private-copy", agent_name: "Reviewer · Alex" } });
+    expect(api.getAgent).not.toHaveBeenCalled();
+    expect(screen.getByText("Reviewer · Alex")).toBeInTheDocument();
+  });
+
+  it("still loads profile metadata for a copy in the viewer's directory", () => {
+    vi.mocked(api.getAgent).mockClear();
+    renderDialog(items, { task: { ...baseTask, agent_id: "own-copy", agent_name: "Reviewer · Alex" } });
+    expect(api.getAgent).toHaveBeenCalledWith("own-copy");
+  });
+
   it.each([
     { type: "text", label: "Agent", icon: ".icon-bot" },
     { type: "thinking", label: "Thinking", icon: ".icon-brain" },

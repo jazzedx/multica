@@ -92,6 +92,12 @@ afterEach(() => {
 });
 
 describe("IssueRunsDialog", () => {
+  it("uses the shared copy name for the run and its chart labels", () => {
+    open([makeTask({ agent_name: "Reviewer · Alex", usage: [usage()] })]);
+    expect(screen.getAllByText("Reviewer · Alex").length).toBeGreaterThan(1);
+    expect(screen.queryByText("Lambda")).not.toBeInTheDocument();
+  });
+
   it("names the issue and sums what the runs spent and took", () => {
     open([
       makeTask({ id: "a", usage: [usage()] }),
