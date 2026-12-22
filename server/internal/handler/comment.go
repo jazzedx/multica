@@ -2984,7 +2984,7 @@ func (h *Handler) enqueueSingleCommentTrigger(ctx context.Context, issue db.Issu
 	default:
 		return errors.New("unsupported comment trigger source")
 	}
-	if trigger.Source == commentTriggerSourceMentionAgent && trigger.Squad == nil && trigger.DefinitionSquadID.Valid {
+	if trigger.Squad == nil && trigger.DefinitionSquadID.Valid {
 		// A shared squad role runs as the requester's personal agent and keeps
 		// its roster context, which a plain mention task would drop.
 		_, err := h.TaskService.EnqueueTaskForSquadDefinition(ctx, issue, obligation, trigger.DefinitionSquadID)
@@ -3063,7 +3063,7 @@ func (h *Handler) computeCommentAgentTriggers(ctx context.Context, issue db.Issu
 		return h.routeAgentCommentFallback(ctx, issue, parentComment, mentions, actorType, actorID, memberHandoff, opts), nil
 	}
 
-	if discussesOpenQuestion(parentComment, opts) {
+	if discussesOpenQuestion(parentComment, opts) || h.replaysQuestionDiscussion(ctx, issue, parentComment, opts) {
 		return nil, nil
 	}
 	// A deleted parent no longer speaks for its agent author (#8296).
@@ -3240,7 +3240,13 @@ func (h *Handler) routeReplyToParentAuthor(ctx context.Context, issue db.Issue, 
 		ID:          parent.AuthorID,
 		WorkspaceID: issue.WorkspaceID,
 	})
-	if err != nil || !agent.RuntimeID.Valid || agent.ArchivedAt.Valid {
+	if err != nil {
+		return commentAgentTrigger{}, false
+	}
+	if trigger, handled, ok := h.routeReplyToSharedAgent(ctx, issue, *parent, agent, authorType, authorID, opts); handled {
+		return trigger, ok
+	}
+	if !agent.RuntimeID.Valid || agent.ArchivedAt.Valid {
 		return commentAgentTrigger{}, false
 	}
 	if !h.canInvokeAgent(ctx, agent, authorType, authorID, opts.OriginatorUserID, uuidToString(issue.WorkspaceID)) {
@@ -3396,7 +3402,7 @@ func (h *Handler) routeConversationOwnersForRoot(ctx context.Context, issue db.I
 	for _, owner := range owners {
 		trigger, ok := h.routeConversationContinuationToAgent(ctx, issue, owner.AgentID, owner.SquadID, memberID, opts)
 		if ok {
-			triggers = append(triggers, trigger)
+			triggers = addCommentTrigger(triggers, trigger)
 		}
 	}
 	return triggers, true
@@ -3439,7 +3445,13 @@ func (h *Handler) routeConversationContinuationToAgent(ctx context.Context, issu
 		ID:          agentID,
 		WorkspaceID: issue.WorkspaceID,
 	})
-	if err != nil || agent.ArchivedAt.Valid {
+	if err != nil {
+		return commentAgentTrigger{}, false
+	}
+	if trigger, handled, ok := h.routeSharedRole(ctx, issue, agent, squadID, memberID, commentTriggerSourceConversation, opts); handled {
+		return trigger, ok
+	}
+	if agent.ArchivedAt.Valid {
 		return commentAgentTrigger{}, false
 	}
 	var target *db.Squad
