@@ -12,16 +12,27 @@ export interface ArtifactAvailable {
   available: true;
   path: string;
   commit: string;
+  /** Ref the content was actually read from: evidence commit or a branch ref after fallback. */
+  ref: string;
   kind: ArtifactKind;
   content: string;
   truncated: boolean;
   size: number;
+  /** Last modification time of the file at the read version (ISO 8601), or empty when unknown. */
+  version_at: string;
+  /** True when the evidence commit was unreadable and a related branch tip was used. */
+  fallback: boolean;
+  /** Commit originally declared by evidence, only set when fallback happened. */
+  requested_commit?: string;
 }
 
 export interface ArtifactUnavailable {
   available: false;
   code: string;
   message: string;
+  reason?: "commit_missing" | "path_missing" | "no_candidate" | "git_error";
+  hint?: string;
+  retryable?: boolean;
 }
 
 export type ArtifactEnvelope = ArtifactAvailable | ArtifactUnavailable;
@@ -99,15 +110,31 @@ export function parseArtifactEnvelope(raw: unknown): ArtifactEnvelope | null {
       available: true,
       path,
       commit,
+      ref: asString(raw.ref) || commit,
       kind,
       content,
       truncated: raw.truncated === true,
       size: typeof raw.size === "number" && Number.isFinite(raw.size) && raw.size >= 0 ? raw.size : 0,
+      version_at: asString(raw.version_at),
+      fallback: raw.fallback === true,
+      ...(asString(raw.requested_commit) ? { requested_commit: asString(raw.requested_commit) } : {}),
     };
   }
+  const reason = raw.reason;
+  const parsedReason =
+    reason === "commit_missing" ||
+    reason === "path_missing" ||
+    reason === "no_candidate" ||
+    reason === "git_error"
+      ? reason
+      : undefined;
+  const hint = asString(raw.hint);
   return {
     available: false,
     code: asString(raw.code, "unavailable"),
     message: asString(raw.message),
+    ...(parsedReason ? { reason: parsedReason } : {}),
+    ...(hint ? { hint } : {}),
+    ...(typeof raw.retryable === "boolean" ? { retryable: raw.retryable } : {}),
   };
 }

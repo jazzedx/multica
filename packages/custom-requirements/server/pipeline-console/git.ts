@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { promisify } from "node:util";
-import type { SnapshotEnvelope } from "../../pipeline-console/model";
+import type { ConsoleDirectory, SnapshotEnvelope } from "../../pipeline-console/model";
 import { defaultConfig } from "@multica/custom-omac/server/pipeline/config";
 import { readPipelineConfig } from "./config-store";
 import { DEMO_EVIDENCE, DEMO_FILE_TIMES, DEMO_STATE, DEMO_WORKFLOW_YAML } from "./fixture";
@@ -134,6 +134,8 @@ export interface LoadLiveOptions {
   issueStatusOverrides?: Readonly<Record<string, string>>;
   /** Workspace member/agent display names keyed by ID, used for readable task assignees. */
   assigneeNames?: AssigneeDirectory;
+  /** Structured member/agent directory attached to the snapshot for candidate lists. */
+  directory?: ConsoleDirectory;
 }
 
 function applyIssueStatusOverrides(
@@ -340,6 +342,7 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
     fileTimes,
     pathAllowlist,
     ...(options.assigneeNames ? { assigneeNames: options.assigneeNames } : {}),
+    ...(options.directory ? { directory: options.directory } : {}),
     source: {
       mode: "live",
       repo: source.repoLabel,

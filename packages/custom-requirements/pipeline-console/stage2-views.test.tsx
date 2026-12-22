@@ -14,9 +14,24 @@ const apiMock = vi.hoisted(() => ({
   request: vi.fn<(...args: unknown[]) => Promise<unknown>>(),
 }));
 
+const authMock = vi.hoisted(() => ({
+  user: null as { name?: string; email?: string } | null,
+}));
+
 vi.mock("@multica/core/api", () => ({
   api: { request: apiMock.request },
 }));
+
+vi.mock("@multica/core/auth", () => {
+  const store = (selector: (state: { user: { name?: string; email?: string } | null }) => unknown) =>
+    selector({ user: authMock.user });
+  return {
+    useAuthStore: Object.assign(store, {
+      getState: () => ({ user: authMock.user }),
+      subscribe: () => () => {},
+    }),
+  };
+});
 
 let envelope: SnapshotEnvelope = demoEnvelope;
 
@@ -149,6 +164,7 @@ function handledDecision(): DecisionRecord {
 
 beforeEach(() => {
   envelope = demoEnvelope;
+  authMock.user = null;
   apiMock.request.mockReset();
   apiMock.request.mockImplementation(async (url: unknown, init?: unknown) => {
     const raw = String(url);
@@ -1052,6 +1068,131 @@ describe("Stage 2 evidence view", () => {
     expect(screen.getAllByText("未通过").length).toBeGreaterThan(0);
     fireEvent.click(document.querySelector<HTMLElement>(`[data-evidence-id="${brokenEvidence[0]?.id}"]`)!);
     expect(screen.getByText("记录内容与 hash 不一致")).toBeTruthy();
+  });
+});
+
+describe("Stage 2 signoff usability", () => {
+  function artifactSignoffEnvelope(signoffOverride: Partial<InboxSignoff> = {}): SnapshotEnvelope {
+    const base = demoSnapshot();
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      owner: { id: "member-xhb", type: "member", label: "XHB" },
+      executor: { id: "agent-flow", type: "agent", label: "FlowDesigner" },
+      ...signoffOverride,
+    };
+    const implementation: EvidenceDetail = {
+      ...base.evidence[0]!,
+      id: "evidence/run-m1-196/node-sign/1.json",
+      seq: 1,
+      type: "implementation",
+      type_label: "实现证据",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      run_id: "run-m1-196",
+      path: "evidence/run-m1-196/node-sign/1.json",
+      summary: "CodeBot · 1 个变更文件 · 1 条命令",
+      facts: [],
+      payload: {
+        type: "implementation",
+        node_id: "node-sign",
+        author: "CodeBot",
+        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
+        changed_files: ["docs/MULT-220-design.md"],
+        commands: [],
+        contract_refs: ["MULT-220"],
+      },
+    };
+    return {
+      available: true,
+      snapshot: {
+        ...base,
+        evidence: [implementation, ...base.evidence],
+        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
+      },
+    };
+  }
+
+  it("shows version metadata, fallback badge, and retries after an actionable not_found", async () => {
+    envelope = artifactSignoffEnvelope();
+    let calls = 0;
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      const raw = String(url);
+      if (!raw.includes("/pipeline-console/artifact")) return envelope;
+      calls += 1;
+      if (calls === 1) {
+        return {
+          available: false,
+          code: "not_found",
+          message: "无法读取提交 4d58d459 中的 docs/MULT-220-design.md",
+          reason: "no_candidate",
+          hint: CONSOLE_COPY.inboxArtifactHintFallback,
+          retryable: true,
+        };
+      }
+      return {
+        available: true,
+        path: "docs/MULT-220-design.md",
+        commit: "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        ref: "refs/heads/xuhaibo/fea_220",
+        kind: "markdown",
+        content: "# MULT-220 设计稿\n\n分支最新版本正文。",
+        truncated: false,
+        size: 24,
+        version_at: "2026-12-22T10:00:00+08:00",
+        fallback: true,
+        requested_commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
+      };
+    });
+    await openView(/^待我确认/);
+    expect(await screen.findByText(CONSOLE_COPY.inboxArtifactHintFallback)).toBeTruthy();
+    const retry = screen.getByRole("button", { name: CONSOLE_COPY.inboxArtifactRetry });
+    fireEvent.click(retry);
+    await waitFor(() => {
+      expect(screen.getByText(/分支最新版本正文/)).toBeTruthy();
+    });
+    expect(screen.getByText(CONSOLE_COPY.inboxArtifactFallback("xuhaibo/fea_220"))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxArtifactCommit("bbbbbbbb"))).toBeTruthy();
+    expect(calls).toBe(2);
+  });
+
+  it("defaults the signer to the signed-in member and shows owner and executor", async () => {
+    authMock.user = { name: "XHB", email: "xhb@example.com" };
+    envelope = artifactSignoffEnvelope();
+    await openView(/^待我确认/);
+    const input = (await screen.findByLabelText(CONSOLE_COPY.inboxSigner)) as HTMLInputElement;
+    expect(input.value).toBe("XHB");
+    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+    expect(screen.getAllByText("XHB（成员）").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("FlowDesigner（Agent）").length).toBeGreaterThan(0);
+    expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSignerLogin("XHB")))).toBeTruthy();
+
+    fireEvent.change(input, { target: { value: "其他成员" } });
+    expect(input.value).toBe("其他成员");
+  });
+
+  it("renders disabled reasons next to each button and links them with aria-describedby", async () => {
+    authMock.user = { name: "XHB" };
+    envelope = artifactSignoffEnvelope({
+      conditions: [
+        { id: "independent_review", label: "独立评审", detail: "reviewer approve", checked: true },
+        { id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: false },
+      ],
+    });
+    await openView(/^待我确认/);
+    const approve = (await screen.findByRole("button", { name: CONSOLE_COPY.inboxApprove })) as HTMLButtonElement;
+    const reject = screen.getByRole("button", { name: CONSOLE_COPY.inboxReject }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(true);
+    expect(reject.disabled).toBe(false);
+    const approveReason = screen.getByText(CONSOLE_COPY.inboxHintFailed(1));
+    expect(approve.getAttribute("aria-describedby")).toBe(approveReason.id);
+    expect(screen.queryByText(CONSOLE_COPY.inboxHintActor)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText(CONSOLE_COPY.inboxSigner), { target: { value: "" } });
+    const actorReasons = await screen.findAllByText(CONSOLE_COPY.inboxHintActor);
+    expect(actorReasons.length).toBe(2);
+    expect(reject.disabled).toBe(true);
+    expect(approve.getAttribute("aria-describedby")).toBe(approveReason.id);
   });
 });
 

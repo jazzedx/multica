@@ -65,6 +65,8 @@ export interface IssueRef {
   title: string;
   status: string;
   assignee: string | null;
+  assignee_id?: string | null;
+  assignee_type?: "member" | "agent" | "unassigned";
   updated_at: string | null;
 }
 
@@ -378,6 +380,17 @@ export interface InboxRequirements {
   clauses: InboxRequirementClause[];
 }
 
+export interface ConsolePerson {
+  id: string | null;
+  type: "member" | "agent" | "squad" | "unassigned";
+  label: string;
+}
+
+export interface ConsoleDirectory {
+  members: Array<{ id: string; name: string }>;
+  agents: Array<{ id: string; name: string }>;
+}
+
 export interface InboxSignoff {
   id: string;
   run_id?: string;
@@ -398,6 +411,10 @@ export interface InboxSignoff {
   evidence_path: string | null;
   gate_hash: string | null;
   requirements?: InboxRequirements;
+  /** Issue owner (assignee) resolved to a readable name. */
+  owner?: ConsolePerson;
+  /** Current station handler resolved to a readable name. */
+  executor?: ConsolePerson;
 }
 
 export interface InboxEscalation {
@@ -500,6 +517,7 @@ export interface ConsoleSnapshot {
   decisions: DecisionRecord[];
   inbox: InboxSnapshot;
   my_tasks: MyTaskItem[];
+  directory?: ConsoleDirectory;
 }
 
 export type SnapshotEnvelope =
@@ -629,12 +647,17 @@ const asArray = (value: unknown): unknown[] => (Array.isArray(value) ? value : [
 
 function parseIssueRef(raw: unknown): IssueRef {
   const record = isRecord(raw) ? raw : {};
+  const jobTitle = asString(record.title);
+  const assigneeType = asString(record.assignee_type, "unassigned");
   return {
     id: asString(record.id),
     identifier: asString(record.identifier),
-    title: asString(record.title),
+    title: jobTitle,
     status: asString(record.status),
     assignee: asNullableString(record.assignee),
+    assignee_id: asNullableString(record.assignee_id),
+    assignee_type:
+      assigneeType === "member" || assigneeType === "agent" ? assigneeType : "unassigned",
     updated_at: asNullableString(record.updated_at),
   };
 }
@@ -912,9 +935,32 @@ function parseInboxRequirements(raw: unknown): InboxRequirements | undefined {
   return { description, clauses };
 }
 
+function parseConsolePerson(raw: unknown): ConsolePerson | undefined {
+  if (!isRecord(raw)) return undefined;
+  const type = asString(raw.type, "unassigned");
+  return {
+    id: asNullableString(raw.id),
+    type:
+      type === "member" || type === "agent" || type === "squad" ? type : "unassigned",
+    label: asString(raw.label),
+  };
+}
+
+function parseConsoleDirectory(raw: unknown): ConsoleDirectory | undefined {
+  if (!isRecord(raw)) return undefined;
+  const parseList = (value: unknown) =>
+    asArray(value)
+      .filter(isRecord)
+      .map((item) => ({ id: asString(item.id), name: asString(item.name) }))
+      .filter((item) => item.id.length > 0 && item.name.length > 0);
+  return { members: parseList(raw.members), agents: parseList(raw.agents) };
+}
+
 function parseInboxSignoff(raw: unknown): InboxSignoff {
   const record = isRecord(raw) ? raw : {};
   const requirements = parseInboxRequirements(record.requirements);
+  const owner = parseConsolePerson(record.owner);
+  const executor = parseConsolePerson(record.executor);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -937,6 +983,8 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
     evidence_path: asNullableString(record.evidence_path),
     gate_hash: asNullableString(record.gate_hash),
     ...(requirements ? { requirements } : {}),
+    ...(owner ? { owner } : {}),
+    ...(executor ? { executor } : {}),
   };
 }
 
@@ -1180,6 +1228,9 @@ export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
         unresolved_escalations: asNumber(health.unresolved_escalations),
         drift_count: asNumber(health.drift_count),
       },
+      ...(parseConsoleDirectory(snapshot.directory)
+        ? { directory: parseConsoleDirectory(snapshot.directory) }
+        : {}),
     },
   };
 }

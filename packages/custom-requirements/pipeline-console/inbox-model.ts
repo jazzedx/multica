@@ -4,6 +4,7 @@
  * parsing matrices stay unit-testable.
  */
 import { isPreviewableArtifactPath } from "./artifact-model";
+import { CONSOLE_COPY } from "./copy";
 import {
   gateCheckDetailText,
   gateCheckLabel,
@@ -32,6 +33,22 @@ export function isDesignGate(item: { gate_name: string; status_name?: string }):
 export function gateConditionState(condition: InboxCondition): GateConditionState {
   if (!condition.checked) return "fail";
   return isSkippedGateRule(condition.detail) ? "skip" : "pass";
+}
+
+/**
+ * Shared disabled-reason source for the sign-off actions, so the button state
+ * and the visible explanation next to each button never disagree.
+ */
+export function signoffActionBlockedReason(
+  choice: "approve" | "reject",
+  state: { hasActor: boolean; failedCount: number; submitting: boolean },
+): string | null {
+  if (state.submitting) return CONSOLE_COPY.inboxBlockedSubmitting;
+  if (!state.hasActor) return CONSOLE_COPY.inboxHintActor;
+  if (choice === "approve" && state.failedCount > 0) {
+    return CONSOLE_COPY.inboxHintFailed(state.failedCount);
+  }
+  return null;
 }
 
 export interface InboxChangedFileRef {

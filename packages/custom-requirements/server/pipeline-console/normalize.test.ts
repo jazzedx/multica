@@ -827,4 +827,88 @@ describe("pipeline console normalization", () => {
     expect(unnamedTask?.assignee).toBe("Agent 6b120b93…");
     expect(unnamedTask?.assignee).not.toContain(handlerId);
   });
+
+  it("resolves signoff owner and executor from the directory instead of raw ids", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = Object.keys(state.nodes ?? {})[0]!;
+    const node = state.nodes![nodeId]!;
+    const memberId = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
+    const issueId = node.issue_id ?? nodeId;
+    state.issues = state.issues ?? {};
+    state.issues[issueId] = {
+      ...(state.issues[issueId] ?? { id: issueId, title: "测试节点" }),
+      id: issueId,
+      identifier: "MULT-238",
+      status: "flow_design_review",
+      assignee_id: memberId,
+      assignee_type: "member",
+    };
+    state.nodes![nodeId] = {
+      ...node,
+      status: "dispatched",
+      issue_id: issueId,
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      now: Date.parse("2026-12-22T06:00:00.000Z"),
+      assigneeNames: { [memberId]: "XHB" },
+      directory: {
+        members: [{ id: memberId, name: "XHB" }],
+        agents: [{ id: "abe90ca8-bc70-4190-9d54-b7c21f5c9c21", name: "FlowDeveloper" }],
+      },
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T06:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    const signoff = snapshot.inbox.waiting_signoffs.find((item) => item.node_id === nodeId);
+    expect(signoff?.owner).toEqual({ id: memberId, type: "member", label: "XHB" });
+    expect(signoff?.executor).toEqual({ id: memberId, type: "member", label: "XHB" });
+    expect(snapshot.nodes.find((item) => item.id === nodeId)?.assignee).toBe("XHB");
+    expect(snapshot.directory?.members).toEqual([{ id: memberId, name: "XHB" }]);
+  });
+
+  it("derives the directory and person role from assignee names when no structured directory is passed", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = Object.keys(state.nodes ?? {})[0]!;
+    const node = state.nodes![nodeId]!;
+    const memberId = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
+    const issueId = node.issue_id ?? nodeId;
+    state.issues = state.issues ?? {};
+    state.issues[issueId] = {
+      ...(state.issues[issueId] ?? { id: issueId, title: "测试节点" }),
+      id: issueId,
+      identifier: "MULT-242",
+      status: "flow_design_review",
+      assignee_id: memberId,
+      assignee_type: "undefined-type" as never,
+    };
+    state.nodes![nodeId] = { ...node, status: "dispatched", issue_id: issueId };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      now: Date.parse("2026-12-22T06:00:00.000Z"),
+      assigneeNames: { [memberId]: "XHB" },
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T06:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    const signoff = snapshot.inbox.waiting_signoffs.find((item) => item.node_id === nodeId);
+    expect(signoff?.owner).toEqual({ id: memberId, type: "member", label: "XHB" });
+    expect(snapshot.directory?.members).toEqual([{ id: memberId, name: "XHB" }]);
+  });
 });

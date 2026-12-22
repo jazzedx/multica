@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadDemoEnvelope } from "./git";
 import {
   attachInboxRequirements,
+  attachInboxSignoffFacts,
   attachStuckIssueFacts,
   fetchInboxIssueFacts,
   fetchInboxRequirements,
@@ -408,5 +409,146 @@ describe("attachStuckIssueFacts", () => {
     expect(emptyFacts).toBe(envelope);
     const unmatched = attachStuckIssueFacts(envelope, new Map([["issue-other", { status: "todo", latest_task_run: null }]]));
     expect(unmatched).toBe(envelope);
+  });
+});
+
+describe("live issue owner facts", () => {
+  it("resolves the live assignee to a readable owner and attaches it to sign-offs", async () => {
+    const memberId = "30dc0192-201a-4ca2-8435-622c1fd8ae24";
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) {
+        return response({
+          id: "issue-1",
+          status: "flow_design_review",
+          assignee_id: memberId,
+          assignee_type: "member",
+        });
+      }
+      if (url.endsWith("/api/issues/issue-1/comments")) return response([]);
+      return response({}, 404);
+    });
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-238" }],
+      nameDirectory: { [memberId]: "XHB" },
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    expect(facts.get("issue-1")?.owner).toEqual({ id: memberId, type: "member", label: "XHB" });
+
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const baseSnapshot = demoEnvelope.snapshot;
+    const signoff = {
+      id: "signoff:node-1:flow_design_review",
+      node_id: "node-1",
+      node_identifier: "MULT-238",
+      node_title: "设计确认",
+      issue_id: "issue-1",
+      issue_identifier: "MULT-238",
+      gate_name: "G3 方案设计确认",
+      station_key: "flow_design_review",
+      status_key: "flow_design_review",
+      status_name: "方案设计确认",
+      next_status_key: "station_7",
+      back_status_key: "flow_design",
+      waiting_since: "2026-12-22T11:00:00Z",
+      conditions: [],
+      changed_files: [],
+      evidence_path: null,
+      gate_hash: null,
+    };
+    const envelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...baseSnapshot,
+        inbox: { ...baseSnapshot.inbox, waiting_signoffs: [signoff] },
+      },
+    };
+    const attached = attachInboxSignoffFacts(envelope, facts);
+    expect(attached.available).toBe(true);
+    if (!attached.available) return;
+    expect(attached.snapshot.inbox.waiting_signoffs[0]?.owner).toEqual({
+      id: memberId,
+      type: "member",
+      label: "XHB",
+    });
+    expect(envelope.available && envelope.snapshot.inbox.waiting_signoffs[0]?.owner).toBeUndefined();
+  });
+
+  it("attaches the live owner to matching sign-offs through the route-shared facts hook", () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const baseSnapshot = demoEnvelope.snapshot;
+    const signoff = {
+      id: "signoff:node-owner:flow_design_review",
+      node_id: "node-owner",
+      node_identifier: "MULT-242",
+      node_title: "返工节点",
+      issue_id: "issue-owner",
+      issue_identifier: "MULT-242",
+      gate_name: "G3 方案设计确认",
+      station_key: "flow_design_review",
+      status_key: "flow_design_review",
+      status_name: "方案设计确认",
+      next_status_key: "station_7",
+      back_status_key: "flow_design",
+      waiting_since: "2026-12-22T15:00:00Z",
+      conditions: [],
+      changed_files: [],
+      evidence_path: null,
+      gate_hash: null,
+    };
+    const envelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...baseSnapshot,
+        inbox: { ...baseSnapshot.inbox, waiting_signoffs: [signoff], stuck: [] },
+      },
+    };
+    const facts = new Map([
+      [
+        "issue-owner",
+        {
+          status: "flow_design_review",
+          owner: { id: "member-1", type: "member" as const, label: "XHB" },
+        },
+      ],
+    ]);
+    const attached = attachStuckIssueFacts(envelope, facts);
+    expect(attached.available).toBe(true);
+    if (!attached.available) return;
+    expect(attached.snapshot.inbox.waiting_signoffs[0]?.owner).toEqual({
+      id: "member-1",
+      type: "member",
+      label: "XHB",
+    });
+    expect(attachStuckIssueFacts(envelope, new Map([["issue-other", { status: "todo" }]]))).toBe(
+      envelope,
+    );
+  });
+
+  it("keeps squad owners readable instead of falling back to unassigned", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-squad")) {
+        return response({
+          id: "issue-squad",
+          status: "flow_design_review",
+          assignee_id: "squad-1",
+          assignee_type: "squad",
+        });
+      }
+      if (url.endsWith("/api/issues/issue-squad/comments")) return response([]);
+      return response({}, 404);
+    });
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-squad", issueIdentifier: "MULT-242" }],
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    expect(facts.get("issue-squad")?.owner).toEqual({
+      id: "squad-1",
+      type: "squad",
+      label: "Squad squad-1…",
+    });
   });
 });
