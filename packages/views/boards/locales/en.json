@@ -342,6 +342,8 @@
     }
   },
   "pipeline": {
+    "repos_loading": "{{loaded}} of {{total}} repositories loaded. The figures below keep growing until the rest arrive.",
+    "activity_loading": "Loading repository activity…",
     "repos_unreadable": "Couldn't read {{names}} right now. The figures below leave these repositories out.",
     "title": "Code pipeline",
     "range": "Range",

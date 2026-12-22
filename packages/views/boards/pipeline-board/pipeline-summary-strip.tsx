@@ -38,6 +38,8 @@ type Props = {
   /** Deploy (or finish) time of `current`, already formatted for the workspace calendar. */
   currentVersionSub: string | null;
   share: OriginShare;
+  /** Repositories are still loading: a zero is not a result yet and shows as "—". */
+  loading?: boolean;
   onVersionFocus?: () => void;
 };
 
@@ -57,6 +59,7 @@ export function PipelineSummaryStrip({
   current,
   currentVersionSub,
   share,
+  loading,
   onVersionFocus,
 }: Props) {
   const { t } = useBoardsT();
@@ -72,7 +75,7 @@ export function PipelineSummaryStrip({
       key: "commits",
       icon: <GitBranch className="size-3.5 shrink-0" aria-hidden />,
       title: t(($) => $.pipeline.total_commits),
-      value: <NumberFlow value={commits} />,
+      value: loading && commits === 0 ? <span className={figure}>—</span> : <NumberFlow value={commits} />,
       sub: t(($) => $.pipeline.commits_sub_window),
     },
     ...(!showVersion
@@ -92,7 +95,7 @@ export function PipelineSummaryStrip({
       icon: <Bot className="size-3.5 shrink-0" aria-hidden />,
       title: t(($) => $.pipeline.agent_commit_ratio),
       value: (
-        <span className={figure}>{share.pct == null ? "—" : `${share.pct}%`}</span>
+        <span className={figure}>{share.pct == null || (loading && share.pct === 0) ? "—" : `${share.pct}%`}</span>
       ),
     },
   ];

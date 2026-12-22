@@ -342,6 +342,8 @@
     }
   },
   "pipeline": {
+    "repos_loading": "已加载 {{loaded}} / {{total}} 个仓库，其余仓库加载完之前，下方统计还会增加。",
+    "activity_loading": "正在加载仓库活动…",
     "repos_unreadable": "暂时无法读取 {{names}}，下方统计不含这些仓库。",
     "title": "代码流水线",
     "range": "统计范围",

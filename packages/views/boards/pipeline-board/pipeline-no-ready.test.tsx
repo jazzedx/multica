@@ -39,6 +39,7 @@ vi.mock("./use-pipeline-activity", () => ({
     noReadyRepos: true,
     allRepos: repos.all,
     readyRepos: [],
+    repositoryLoad: { loaded: 0, total: 0, pending: false, incomplete: false },
     repositoryId: "",
     openRows: [],
     collaborationIndex: new Map(),

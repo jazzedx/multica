@@ -37,6 +37,8 @@ type Props = {
   showRepository?: boolean;
   ambiguousNames: ReadonlySet<string>;
   collaborationIndex: CollaborationIndex | null;
+  /** Repositories are still loading, so no rows does not mean no commits. */
+  loading?: boolean;
 };
 
 export function PipelineCommitTable({
@@ -55,6 +57,7 @@ export function PipelineCommitTable({
   showRepository,
   ambiguousNames,
   collaborationIndex,
+  loading,
 }: Props) {
   const { t } = useBoardsT();
   const locale = useLocale();
@@ -180,7 +183,7 @@ export function PipelineCommitTable({
             <SelectValue>
               {(selected) => (
                 <EllipsisText
-                  content={memberItems.find((item) => item.value === (selected as string | null))?.label ?? ""}
+                  content={memberItems.find((item) => item.value === (selected as string | null))?.label ?? memberFilter ?? ""}
                   className="flex-1 text-left"
                 />
               )}
@@ -195,7 +198,9 @@ export function PipelineCommitTable({
           </SelectContent>
         </Select>
       </div>
-      {rows.length === 0 ? (
+      {loading && filtered.length === 0 ? (
+        <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.activity_loading)}</p>
+      ) : rows.length === 0 ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty)}</p>
       ) : filtered.length === 0 ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty_filtered)}</p>

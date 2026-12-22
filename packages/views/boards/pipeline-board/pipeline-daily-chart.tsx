@@ -77,7 +77,7 @@ function dayCounts(bucket: PipelineDayBucket): { multica: number; other: number 
   };
 }
 
-export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }) {
+export function PipelineDailyChart({ buckets, loading }: { buckets: PipelineDayBucket[]; loading?: boolean }) {
   const { t } = useBoardsT();
   const locale = useLocale();
   const counts = buckets.map(dayCounts);
@@ -110,7 +110,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
       </div>
       {buckets.length === 0 ? (
         <p className="px-4 pb-6 text-center text-caption text-muted-foreground">
-          {t(($) => $.pipeline.daily_empty)}
+          {loading ? t(($) => $.pipeline.activity_loading) : t(($) => $.pipeline.daily_empty)}
         </p>
       ) : (
         <div className="px-4 pb-2">

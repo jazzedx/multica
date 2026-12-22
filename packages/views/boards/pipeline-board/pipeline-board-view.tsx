@@ -42,6 +42,9 @@ export function PipelineBoardView({
   const filters = usePipelineFilters();
   const activity = usePipelineActivity(filters);
   const { refetch } = activity;
+  // The board shows as soon as one repository answered. Until the rest settle
+  // its figures still grow, so nothing below may read as a final result.
+  const reposPending = activity.repositoryLoad.pending;
 
   const [mergeTab, setMergeTab] = useState<PipelineMergeTab>("merged");
   const [syncing, setSyncing] = useState(false);
@@ -58,9 +61,9 @@ export function PipelineBoardView({
   }, [refetch]);
 
   useEffect(() => {
-    if (activity.isLoading || activity.dataUpdatedAt <= 0) return;
+    if (activity.isLoading || reposPending || activity.dataUpdatedAt <= 0) return;
     setRefreshAnchor((prev) => Math.max(prev, activity.dataUpdatedAt));
-  }, [activity.dataUpdatedAt, activity.isLoading]);
+  }, [activity.dataUpdatedAt, activity.isLoading, reposPending]);
 
   const syncUpdatedAt = refreshAnchor || activity.dataUpdatedAt;
 
@@ -69,7 +72,7 @@ export function PipelineBoardView({
 
   useEffect(() => {
     if (!onHeaderSync) return;
-    if (activity.isError || activity.isLoading || activity.noReadyRepos) {
+    if (activity.isError || activity.isLoading || reposPending || activity.noReadyRepos) {
       onHeaderSync(null);
       return;
     }
@@ -87,6 +90,7 @@ export function PipelineBoardView({
     handleRefresh,
     headerSyncing,
     onHeaderSync,
+    reposPending,
     syncUpdatedAt,
   ]);
 
@@ -218,7 +222,17 @@ export function PipelineBoardView({
         </div>
       ) : null}
 
+      {reposPending ? (
+        <p role="status" className="text-caption text-muted-foreground">
+          {t(($) => $.pipeline.repos_loading, {
+            loaded: activity.repositoryLoad.loaded,
+            total: activity.repositoryLoad.total,
+          })}
+        </p>
+      ) : null}
+
       <PipelineSummaryStrip
+        loading={reposPending}
         commits={activity.origin?.scope ?? activity.commits.length}
         showVersion={versionCard.show}
         versionTitle={versionTitle}
@@ -237,9 +251,10 @@ export function PipelineBoardView({
         tz={activity.tz}
       />
 
-      <PipelineDailyChart buckets={activity.buckets} />
+      <PipelineDailyChart buckets={activity.buckets} loading={reposPending} />
 
       <PipelineCommitTable
+        loading={reposPending}
         rows={activity.commits}
         origin={activity.origin}
         authors={memberAuthors}
@@ -258,6 +273,7 @@ export function PipelineBoardView({
       />
 
       <PipelineMergeTable
+        loading={reposPending}
         tab={mergeTab}
         onTabChange={setMergeTab}
         mergedCount={activity.merges.length}

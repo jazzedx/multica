@@ -30,6 +30,7 @@ import {
   rowsFromQueries,
   sumOriginTotals,
 } from "./pipeline-activity-aggregate";
+import { repositoryLoadState } from "./pipeline-loading";
 import type { usePipelineFilters } from "./pipeline-filters";
 
 type PipelineFilterState = ReturnType<typeof usePipelineFilters>;
@@ -168,9 +169,8 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     () => unreadableRepositories(scopedRepos, activity),
     [activity, scopedRepos],
   );
-  const partial = datasets.some((data) => data.partial) || datasets.length !== scopedRepos.length;
-
-  const activityPending = activity.isPending.some((pending, i) => pending && !activity.isError[i]);
+  const repositoryLoad = useMemo(() => repositoryLoadState(activity), [activity]);
+  const partial = datasets.some((data) => data.partial) || repositoryLoad.incomplete;
 
   // Query results are fresh objects every render; read them through a ref so
   // `refetch` keeps one identity and the header sync never sees a new callback.
@@ -217,7 +217,9 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     mergeTotal: summary.merges,
     partial,
     noReadyRepos: !repos.isPending && repos.isSuccess && readyRepos.length === 0,
-    isLoading: repos.isPending || (scopedRepos.length > 0 && activityPending),
+    /** Nothing to show yet; one answered repository is enough to show the board. */
+    isLoading: repos.isPending || (repositoryLoad.pending && repositoryLoad.loaded === 0),
+    repositoryLoad,
     isError: pipelineUnreadable(repos.isError, scopedRepos.length, failedRepos.length),
     failedRepos,
     openSectionError: !!openQuery?.isError,

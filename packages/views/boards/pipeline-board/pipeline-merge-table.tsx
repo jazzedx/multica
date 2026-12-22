@@ -45,6 +45,7 @@ export function PipelineMergeTable({
   openRows,
   openLoading,
   openError,
+  loading,
   onRetry,
   tz,
   showRepository,
@@ -61,6 +62,8 @@ export function PipelineMergeTable({
   openRows: PipelineOpenRow[];
   openLoading?: boolean;
   openError?: boolean;
+  /** Repositories are still loading, so no rows does not mean no merges. */
+  loading?: boolean;
   onRetry?: () => void;
   tz: string;
   showRepository?: boolean;
@@ -184,7 +187,7 @@ export function PipelineMergeTable({
         <TabsContent value="merged" className="scroll-mt-3">
           {merges.length === 0 ? (
             <p className="px-4 py-8 text-center text-caption text-muted-foreground">
-              {t(($) => $.pipeline.merged_empty)}
+              {loading ? t(($) => $.pipeline.activity_loading) : t(($) => $.pipeline.merged_empty)}
             </p>
           ) : (
             <div
