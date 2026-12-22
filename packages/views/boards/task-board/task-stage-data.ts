@@ -207,6 +207,37 @@ export function taskDeliveryMs(row: TaskRow, index: CollaborationIndex, nowIso: 
   return stageEntriesForRow(row, index, nowIso).reduce((sum, entry) => sum + entry.durationMs, 0);
 }
 
+/**
+ * When a done task was completed: the moment it last left a stage. Terminal
+ * statuses are not stages, so for a task reopened and completed again this is
+ * the second completion. A task with no recorded stage exit falls back to its
+ * last update.
+ */
+export function taskCompletedAtMs(row: TaskRow, index: CollaborationIndex): number | null {
+  if (row.issue.status_category !== "done") return null;
+  const exits = (index.issueStagesById.get(row.issue.id) ?? [])
+    .map((entry) => (entry.leftAt ? Date.parse(entry.leftAt) : Number.NaN))
+    .filter(Number.isFinite);
+  const at = exits.length > 0 ? Math.max(...exits) : Date.parse(row.issue.updated_at);
+  return Number.isFinite(at) ? at : null;
+}
+
+/**
+ * The done tasks completed inside the snapshot's window. A row is on the board
+ * because something ran in the window, which says nothing about when the task
+ * was completed. window_hours 0 is the whole history and keeps every done task.
+ */
+export function rowsCompletedInWindow(rows: readonly TaskRow[], index: CollaborationIndex): TaskRow[] {
+  const done = rows.filter((row) => row.issue.status_category === "done");
+  const hours = index.snapshot.window_hours;
+  if (hours === 0) return done;
+  const since = Date.parse(index.snapshot.generated_at) - hours * 3_600_000;
+  return done.filter((row) => {
+    const at = taskCompletedAtMs(row, index);
+    return at != null && at >= since;
+  });
+}
+
 export function median(values: readonly number[]): number | null {
   if (values.length === 0) return null;
   const sorted = [...values].sort((a, b) => a - b);

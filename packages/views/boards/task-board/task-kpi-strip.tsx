@@ -7,7 +7,7 @@ import type { CollaborationIndex, TaskRow } from "../boards-model";
 import { useBoardsT } from "../i18n";
 import { formatWaitSpan } from "./task-board-format";
 import { isOpenTask, isStaleTask } from "./task-flow-stats";
-import { median, taskDeliveryMs } from "./task-stage-data";
+import { median, rowsCompletedInWindow, taskDeliveryMs } from "./task-stage-data";
 
 export function TaskKpiStrip({
   index,
@@ -20,7 +20,7 @@ export function TaskKpiStrip({
 }) {
   const { t } = useBoardsT();
   const kpis = useMemo(() => {
-    const doneRows = rows.filter((r) => r.issue.status_category === "done");
+    const doneRows = rowsCompletedInWindow(rows, index);
     const delivered = doneRows
       .map((row) => taskDeliveryMs(row, index, nowIso))
       .filter((ms) => ms > 0);
