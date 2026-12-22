@@ -268,3 +268,33 @@ func TestSharedAgentCommentPreviewExplainsRefusal(t *testing.T) {
 		t.Fatalf("preview = %+v, want the member's copy blocked", preview)
 	}
 }
+
+// In a guest squad the mention of the leader is refused, but the worker's reply
+// reaches that leader anyway, and the outcome says so.
+func TestSharedAgentGuestSquadReportNamesStartedLeader(t *testing.T) {
+	for _, target := range []string{"agent", "squad"} {
+		t.Run(target, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			root := m.comment(t, m.squadMention()+" begin", "").ID
+			lead := m.startRun(t)
+			delegation := m.commentAsRun(t, m.leader, lead, "Please build it", root).ID
+			m.finishRun(t, lead)
+			run := m.seedRun(t, m.worker, m.issue, testutil.Cols{"trigger_comment_id": delegation})
+			before := m.runs(t)
+			mention := agentMention("Lead", m.source)
+			if target == "squad" {
+				mention = m.squadMention()
+			}
+			reply := m.commentAsRun(t, m.worker, run, mention+" done", delegation)
+			started := 0
+			for id, r := range m.runs(t) {
+				if _, old := before[id]; !old && r.agent == m.leader && r.leader {
+					started++
+				}
+			}
+			if started != 1 || len(reply.Triggers) != 1 || reply.Triggers[0].Status != DispatchQueued || reply.Triggers[0].ReasonCode != ReasonQueued {
+				t.Fatalf("%d leader runs, outcomes %+v; want one run reported as queued", started, reply.Triggers)
+			}
+		})
+	}
+}

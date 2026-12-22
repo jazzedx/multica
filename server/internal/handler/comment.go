@@ -2335,8 +2335,9 @@ func (h *Handler) triggerTasksForComment(ctx context.Context, issue db.Issue, co
 	// whose every named target was refused — at resolution (a mistyped id, an
 	// archived agent) or at enqueue (no project access) — would otherwise wake
 	// no one. Route it the way the same comment without those mentions would
-	// go; the mention outcomes stay as they were. An agent already tried for a
-	// mention is not tried again.
+	// go; the mention outcomes stay as they were, unless the route starts the
+	// leader the mention named. An agent already tried for a mention is not
+	// tried again.
 	if commentMentionsAllRefused(targets, outcomes, enqueued) {
 		var fallback []commentAgentTrigger
 		for _, trigger := range h.agentCommentFallbackTriggers(ctx, issue, comment.Content, parentComment, actorType, actorID, commentTriggerComputeOptions{
@@ -2357,6 +2358,7 @@ func (h *Handler) triggerTasksForComment(ctx context.Context, issue db.Issue, co
 		for agentID, result := range fallbackSteered {
 			enqueued[agentID] = result
 		}
+		applyLeaderFallbackOutcomes(outcomes, fallback, enqueued)
 	}
 	h.recordSquadHandoffs(ctx, issue, comment, handoffPlan, enqueued)
 	if commentResultsTriggeredAgent(enqueued) {

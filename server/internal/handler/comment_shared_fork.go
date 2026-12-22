@@ -287,6 +287,24 @@ func (h *Handler) refusedOwnCopy(ctx context.Context, issue db.Issue, agentID pg
 	return []commentMentionTarget{{TargetType: "agent", TargetID: uuidToString(agent.ID), Status: DispatchBlocked, ReasonCode: ReasonSharedAgentUnavailable}}
 }
 
+// applyLeaderFallbackOutcomes corrects the outcome of a refused mention when
+// the fallback then started the very leader it named, so that the author does
+// not hand the work over twice.
+func applyLeaderFallbackOutcomes(outcomes []CommentTriggerOutcome, fallback []commentAgentTrigger, enqueued map[string]commentEnqueueResult) {
+	for _, trigger := range fallback {
+		res, ok := enqueued[uuidToString(trigger.Agent.ID)]
+		if !ok || trigger.Squad == nil {
+			continue
+		}
+		for i, o := range outcomes {
+			if (o.TargetType == "squad" && o.TargetID == uuidToString(trigger.Squad.ID)) ||
+				(o.TargetType == "agent" && o.TargetID == uuidToString(trigger.Squad.LeaderID)) {
+				outcomes[i].Status, outcomes[i].ReasonCode = res.status, res.reason
+			}
+		}
+	}
+}
+
 // callingRunForPerson reports whether the request comes from a running run of
 // the calling agent that works for a person. The run may belong to any issue of
 // the workspace: a leader starts the next sub-issue from its parent's run.
