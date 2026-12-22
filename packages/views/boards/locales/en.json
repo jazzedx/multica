@@ -309,6 +309,8 @@
       "vs_avg_near": "Near average {{span}}",
       "vs_avg_above": "Above average {{span}}",
       "stage_in_progress_hint": "The current stage counts from entry to now and is marked in progress; later stages are not shown or estimated.",
+      "value_above_avg": "Above the column average",
+      "value_below_avg": "Below the column average",
       "legend_total": "Total"
     },
     "review": {

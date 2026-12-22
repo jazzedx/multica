@@ -24,6 +24,16 @@
     --color-sidebar-foreground: var(--sidebar-foreground);
     --color-sidebar: var(--sidebar);
     --color-chart-5: var(--chart-5);
+    --color-chart-cat-1: var(--chart-cat-1);
+    --color-chart-cat-2: var(--chart-cat-2);
+    --color-chart-cat-3: var(--chart-cat-3);
+    --color-chart-cat-4: var(--chart-cat-4);
+    --color-chart-cat-5: var(--chart-cat-5);
+    --color-chart-cat-6: var(--chart-cat-6);
+    --color-chart-cat-7: var(--chart-cat-7);
+    --color-chart-cat-8: var(--chart-cat-8);
+    --color-value-above-fg: var(--value-above-fg);
+    --color-value-below-fg: var(--value-below-fg);
     --color-chart-4: var(--chart-4);
     --color-chart-3: var(--chart-3);
     --color-chart-2: var(--chart-2);
@@ -264,6 +274,20 @@
     --chart-3: oklch(0.76 0.10 255);
     --chart-4: oklch(0.85 0.06 255);
     --chart-5: oklch(0.92 0.03 255);
+    /* Categorical chart palette: fixed-identity series (workflow stages), not
+       a magnitude ramp. --chart-1..5 is a single-hue lightness gradient and
+       must stay reserved for ordered/sequential data. Each slot clears 3:1
+       against the light surfaces and is distinguishable from its neighbours
+       under common colour-vision deficiencies; slots never loop — past 8 the
+       caller falls back to neutral ink. Slots 1 and 6 reuse brand/success. */
+    --chart-cat-1: var(--brand);
+    --chart-cat-2: oklch(0.68 0.18 50);
+    --chart-cat-3: oklch(0.62 0.12 190);
+    --chart-cat-4: oklch(0.64 0.13 85);
+    --chart-cat-5: oklch(0.62 0.19 345);
+    --chart-cat-6: var(--success);
+    --chart-cat-7: oklch(0.55 0.18 295);
+    --chart-cat-8: oklch(0.60 0.20 25);
     --radius: 0.5rem;
     --issue-row-height: 36px;
     --sidebar: oklch(0.964435 0.001327 286.375);
@@ -290,6 +314,11 @@
     --state-running-fg: color-mix(in srgb, var(--info) 55%, var(--foreground));
     --state-attention-fg: color-mix(in srgb, var(--destructive) 60%, var(--foreground));
     --state-paused-fg: color-mix(in srgb, var(--warning) 45%, var(--foreground));
+    /* Table value comparison: above / below a column's average. Kept separate
+       from the state-label tokens above so a data comparison never borrows a
+       paused-state meaning. Both clear 4.5:1 on the light surfaces. */
+    --value-above-fg: color-mix(in srgb, var(--warning) 45%, var(--foreground));
+    --value-below-fg: var(--success);
     /* High priority sits between --destructive (urgent) and --warning (medium). */
     --priority-high: oklch(0.68 0.18 50);
     --scrollbar-thumb: oklch(0 0 0 / 16%);
@@ -360,6 +389,15 @@
     --chart-3: oklch(0.52 0.10 255);
     --chart-4: oklch(0.42 0.06 255);
     --chart-5: oklch(0.32 0.03 255);
+    /* Categorical chart palette (mirrors light mode's fixed slot order). */
+    --chart-cat-1: var(--brand);
+    --chart-cat-2: oklch(0.68 0.17 50);
+    --chart-cat-3: oklch(0.66 0.12 190);
+    --chart-cat-4: oklch(0.68 0.13 85);
+    --chart-cat-5: oklch(0.64 0.18 345);
+    --chart-cat-6: var(--success);
+    --chart-cat-7: oklch(0.64 0.17 295);
+    --chart-cat-8: oklch(0.66 0.18 25);
     --sidebar: oklch(0.205 0.006 285.885);
     --sidebar-foreground: oklch(0.985 0 0);
     --sidebar-primary: oklch(0.488 0.243 264.376);
@@ -377,6 +415,8 @@
     --state-running-fg: color-mix(in srgb, var(--info) 55%, var(--foreground));
     --state-attention-fg: color-mix(in srgb, var(--destructive) 60%, var(--foreground));
     --state-paused-fg: color-mix(in srgb, var(--warning) 45%, var(--foreground));
+    --value-above-fg: color-mix(in srgb, var(--warning) 45%, var(--foreground));
+    --value-below-fg: var(--success);
     --priority-high: oklch(0.72 0.17 50);
     --scrollbar-thumb: oklch(1 0 0 / 17%);
     --scrollbar-thumb-hover: oklch(1 0 0 / 35%);

@@ -35,7 +35,7 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.task.stats.trend_title)}</h3>
         <p className="text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
       </div>
       {buckets.length === 0 ? (

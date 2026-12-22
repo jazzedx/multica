@@ -4,6 +4,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import { formatWaitSpan } from "./task-board-format";
 import { stageTone } from "./task-stage-data";
+import { StageTag } from "./task-stage-tag";
 
 export type StageShareSegment = {
   statusKey: string;
@@ -54,11 +55,7 @@ export function TaskStageShareBar({
             <span className={cn("inline-block size-2.5 shrink-0 rounded-xs", s.tone)} aria-hidden />
             <span>{s.label}</span>
             <span className="tabular-nums text-foreground">{s.sharePct}%</span>
-            {s.bottleneck ? (
-              <span className="rounded-xs bg-muted px-1.5 text-caption text-foreground">
-                {t(($) => $.task.stats.bottleneck)}
-              </span>
-            ) : null}
+            {s.bottleneck ? <StageTag>{t(($) => $.task.stats.bottleneck)}</StageTag> : null}
           </li>
         ))}
       </ul>

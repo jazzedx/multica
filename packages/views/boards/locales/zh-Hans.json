@@ -309,6 +309,8 @@
       "vs_avg_near": "接近平均 {{span}}",
       "vs_avg_above": "高于平均 {{span}}",
       "stage_in_progress_hint": "当前工序按「进入至今」计时并标注「进行中」；未到达的后续工序不显示、不预估。",
+      "value_above_avg": "高于该列平均值",
+      "value_below_avg": "低于该列平均值",
       "legend_total": "合计"
     },
     "review": {

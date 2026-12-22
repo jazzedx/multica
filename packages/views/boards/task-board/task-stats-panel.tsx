@@ -23,11 +23,16 @@ import { TaskStaleSection } from "./task-stale-section";
 import {
   buildSingleTaskStages,
   buildStageAggregates,
+  columnAverage,
   stageEntriesForRow,
   stageOrder,
+  valueTone,
   type StageAggregateRow,
   type StageTaskEntry,
+  type ValueTone,
 } from "./task-stage-data";
+import { StageTag } from "./task-stage-tag";
+import { ToneValue } from "./task-stage-value";
 import type { WorkflowScope } from "./task-board-scope";
 
 type StatsView = "summary" | "single";
@@ -95,7 +100,7 @@ export function TaskStatsPanel({
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-col gap-2 px-4 pt-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h3 className="text-label font-semibold">{t(($) => $.task.stats.stage_title)}</h3>
+            <h3 className="text-label font-medium">{t(($) => $.task.stats.stage_title)}</h3>
             <p className="text-caption text-muted-foreground">
               {view === "summary"
                 ? t(($) => $.task.stats.stage_cap)
@@ -183,6 +188,12 @@ function SummaryView({
     ]),
   );
   const avgAllMs = tasks.length > 0 ? totalMs / tasks.length : 0;
+  const visible = aggregates.filter((a) => a.durationMs > 0);
+  const avgShare = columnAverage(visible.map((a) => (totalMs > 0 ? (a.durationMs / totalMs) * 100 : null)));
+  const avgDuration = columnAverage(visible.map((a) => a.durationMs));
+  const avgPerTask = columnAverage(
+    visible.filter((a) => a.taskCount > 0).map((a) => a.avgMs),
+  );
 
   return (
     <div>
@@ -243,6 +254,13 @@ function SummaryView({
               label={stageLabel(row.statusKey)}
               open={open}
               stageTasks={stageTasks}
+              shareTone={
+                row.durationMs > 0 && totalMs > 0
+                  ? valueTone((row.durationMs / totalMs) * 100, avgShare)
+                  : null
+              }
+              durationTone={row.durationMs > 0 ? valueTone(row.durationMs, avgDuration) : null}
+              perTaskTone={row.taskCount > 0 ? valueTone(row.avgMs, avgPerTask) : null}
               onToggleDrill={() => onToggleDrill(row.statusKey)}
               onSelectTask={onSelectTask}
             />
@@ -269,6 +287,9 @@ function SummaryStageRow({
   label,
   open,
   stageTasks,
+  shareTone,
+  durationTone,
+  perTaskTone,
   onToggleDrill,
   onSelectTask,
 }: {
@@ -276,6 +297,9 @@ function SummaryStageRow({
   label: string;
   open: boolean;
   stageTasks: { row: TaskRow; ms: number }[];
+  shareTone: ValueTone | null;
+  durationTone: ValueTone | null;
+  perTaskTone: ValueTone | null;
   onToggleDrill: () => void;
   onSelectTask: (taskId: string) => void;
 }) {
@@ -285,20 +309,28 @@ function SummaryStageRow({
       <tr className={cn("border-b last:border-b-0", open && "bg-surface-hover")}>
         <td className="px-3 py-2.5">
           <span className="text-body font-medium">{label}</span>
-          {row.bottleneck ? (
-            <span className="ml-1.5 rounded-xs bg-muted px-1.5 text-caption text-foreground">
-              {t(($) => $.task.stats.bottleneck)}
-            </span>
-          ) : null}
+          {row.bottleneck ? <StageTag>{t(($) => $.task.stats.bottleneck)}</StageTag> : null}
         </td>
         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-          {row.durationMs > 0 ? `${row.sharePct}%` : "—"}
+          {row.durationMs > 0 ? (
+            <ToneValue tone={shareTone}>{`${row.sharePct}%`}</ToneValue>
+          ) : (
+            "—"
+          )}
         </td>
         <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-          {row.durationMs > 0 ? formatWaitSpan(row.durationMs) : "—"}
+          {row.durationMs > 0 ? (
+            <ToneValue tone={durationTone}>{formatWaitSpan(row.durationMs)}</ToneValue>
+          ) : (
+            "—"
+          )}
         </td>
         <td className="px-3 py-2.5 text-right font-mono tabular-nums text-muted-foreground">
-          {row.taskCount > 0 ? formatWaitSpan(row.avgMs) : "—"}
+          {row.taskCount > 0 ? (
+            <ToneValue tone={perTaskTone}>{formatWaitSpan(row.avgMs)}</ToneValue>
+          ) : (
+            "—"
+          )}
         </td>
         <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
           {row.taskCount > 0 ? row.taskCount : "—"}
@@ -333,7 +365,7 @@ function SummaryStageRow({
                     className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
                     onClick={() => onSelectTask(taskRow.id)}
                   >
-                    <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+                    <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                       {taskRow.issue.identifier}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -486,7 +518,7 @@ function SingleTaskView({
                         setSearch("");
                       }}
                     >
-                      <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+                      <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                         {row.issue.identifier}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -662,9 +694,7 @@ function SingleStageRow({
       <td className="px-3 py-2.5">
         <span className="text-body font-medium">{label}</span>
         {isLongest ? (
-          <span className="ml-1.5 rounded-xs bg-muted px-1.5 text-caption text-foreground">
-            {t(($) => $.task.stats.longest_badge)}
-          </span>
+          <StageTag>{t(($) => $.task.stats.longest_badge)}</StageTag>
         ) : null}
       </td>
       <td className="px-3 py-2.5 font-mono text-caption tabular-nums text-muted-foreground">
