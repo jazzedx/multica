@@ -8,6 +8,9 @@
     "delivery": "Project delivery",
     "workbench": "My workbench"
   },
+  "sidebar": {
+    "issue_sort_scope": "Projects use their own shared order. This setting applies to built-in views and No project."
+  },
   "pager": {
     "total": "{{total}} total",
     "per_page": "Per page",

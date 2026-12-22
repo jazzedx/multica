@@ -8,6 +8,9 @@
     "delivery": "项目交付",
     "workbench": "个人工作台"
   },
+  "sidebar": {
+    "issue_sort_scope": "项目使用成员共用的顺序，这里的排序只作用于内置视图和\"无项目\""
+  },
   "pager": {
     "total": "合计 {{total}} 条",
     "per_page": "每页",

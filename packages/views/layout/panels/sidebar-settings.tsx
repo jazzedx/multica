@@ -37,6 +37,7 @@ import { sortDirectionLabelKey } from "../../issues/utils/sort-direction";
 import { useProjectStatusLabels } from "../../projects/components/labels";
 import type { IssueViewActions } from "../../issue-views/use-view-actions";
 import { useBuiltinViewLabel } from "../../issue-views/builtin-views";
+import { useBoardsT } from "../../boards/i18n";
 import { useT } from "../../i18n";
 import { AppLink } from "../../navigation";
 import { TREE_ROW_BUTTON_CLASS } from "./sidebar-tree";
@@ -216,6 +217,7 @@ function ProjectIssuesGroup({
 }) {
   const { t } = useT("layout");
   const { t: ti } = useT("issues");
+  const { t: tb } = useBoardsT();
   const statusCatalog = useIssueStatuses(wsId);
   const shown = new Set(shownSidebarStatuses(settings, statusCatalog.statuses));
   const toggleStatus = (key: string, on: boolean) =>
@@ -248,6 +250,7 @@ function ProjectIssuesGroup({
           />
         </div>
       </Field>
+      <p className="-mt-2 text-caption text-muted-foreground">{tb(($) => $.sidebar.issue_sort_scope)}</p>
       <div>
         <Caption>{t(($) => $.panels.work.settings_status)}</Caption>
         <div className="mt-2 flex flex-wrap gap-1">
