@@ -183,7 +183,7 @@ function TokenTiles({
     { label: t(($) => $.usage_avg_latency), value: formatLatency(avgSeconds) },
   ];
   return (
-    <section className="grid grid-cols-2 gap-2 lg:grid-cols-4" aria-label={t(($) => $.usage_total_tokens)}>
+    <section className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4" aria-label={t(($) => $.usage_total_tokens)}>
       {tiles.map((tile) => (
         <Card key={tile.label} size="sm" className="relative gap-1 overflow-hidden py-2 shadow-none">
           <div className={cn(
@@ -223,7 +223,7 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
   ];
   return (
     <section className="space-y-1.5" aria-label={t(($) => $.usage_time_spent)}>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-3 @md/overview:grid-cols-2">
         {tiles.map((tile) => (
           <Card key={tile.label} size="sm" className="relative gap-2 overflow-hidden shadow-none">
             <div className={cn(
@@ -1261,7 +1261,7 @@ export function UsageBoard({ wsId, agents, squads }: {
         </Card>
       ) : loading ? (
         <div className="space-y-5" aria-label={t(($) => $.loading)}>
-          <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <div className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4">
             {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
           </div>
           <Skeleton className="h-64 rounded-xl" />
@@ -1461,7 +1461,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                 onScope={setStageScope}
                 crossLoading={stageCrossLoading}
               />
-              <div className="grid items-start gap-5 xl:grid-cols-2">
+              <div className="grid items-start gap-5 @4xl/overview:grid-cols-2">
                 <TimeTrendCard points={timeTrend} noData={timeSummary.reportedRuns === 0} />
                 <AgentTimeCard
                   rows={timeByAgent}
@@ -1492,7 +1492,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                 runs={runCount}
                 avgSeconds={scopedAvg}
               />
-              <div className="grid items-start gap-5 xl:grid-cols-2">
+              <div className="grid items-start gap-5 @4xl/overview:grid-cols-2">
                 <RankCard
                   title={t(($) => $.usage_by_agent)}
                   rows={agentRows.map((row) => ({

@@ -45,7 +45,7 @@ export function OpsFleetSummary({ assessed, total }: { assessed: AssessedOpsServ
   ];
 
   return (
-    <div className="grid gap-2 sm:grid-cols-3">
+    <div className="grid gap-2 @2xl/board:grid-cols-3">
       {cells.map((cell) => (
         <div
           key={cell.label}

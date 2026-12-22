@@ -209,7 +209,7 @@ export function OverviewDashboard({
       <OverviewPlot wsId={wsId} model={model} issues={issues} missions={missionOverview.missions}
         online={online} onOpen={onOpen} />
 
-      <section className="grid gap-4 xl:grid-cols-2">
+      <section className="grid gap-4 @4xl/overview:grid-cols-2">
         <Panel title={t(($) => $.board_tab_agents)} icon={Network} action={t(($) => $.open_detail)} onOpen={() => onOpen("agents")}>
           {topAgents.length === 0 ? (
             <p className="flex min-h-36 items-center justify-center text-body text-muted-foreground">{t(($) => $.dash_no_collab)}</p>
@@ -230,7 +230,7 @@ export function OverviewDashboard({
         </Panel>
 
         <Panel title={t(($) => $.board_tab_tasks)} icon={GitBranch} action={t(($) => $.open_detail)} onOpen={() => onOpen("tasks")}>
-          <div className="grid items-center gap-4 sm:grid-cols-[7.5rem_minmax(0,1fr)]">
+          <div className="grid items-center gap-4 @md/overview:grid-cols-[7.5rem_minmax(0,1fr)]">
             <div className="relative mx-auto size-28">
               <Donut parts={mix.map((part) => ({ value: part.value, color: part.color }))} />
               <div className="absolute inset-0 flex flex-col items-center justify-center">
@@ -384,7 +384,7 @@ export function OverviewDashboard({
             </div>
           ) : usageRequests.some((query) => query.isLoading) ? (
             <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+              <div className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4">
                 {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
               </div>
               <Skeleton className="h-56 rounded-lg" />

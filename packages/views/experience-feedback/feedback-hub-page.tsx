@@ -496,7 +496,7 @@ export function FeedbackHubPage() {
       <PageIntro feature="feedback" />
       {/* The list fills what is left, but never less than a few rows: on a
           phone or in a short window this column scrolls instead. */}
-      <div className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4", PAGE_GUTTER)}>
+      <div className={cn("@container/feedback flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4", PAGE_GUTTER)}>
         <div className="flex flex-col gap-1">
           <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
           {summary?.hub_workspace_slug ? (

@@ -144,7 +144,7 @@ export function PipelineBoardSkeleton() {
 export function OpsBoardSkeleton() {
   return (
     <BoardSkeletonFrame className="space-y-4">
-      <div className="grid gap-2 sm:grid-cols-3">
+      <div className="grid gap-2 @2xl/board:grid-cols-3">
         {Array.from({ length: 3 }, (_, index) => (
           <div
             key={index}
@@ -163,7 +163,7 @@ export function OpsBoardSkeleton() {
         <Skeleton className="h-4 w-20 rounded-sm" />
         <Skeleton className="h-3 w-32 rounded-sm" />
       </div>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 @xl/board:grid-cols-2 @4xl/board:grid-cols-3">
         {Array.from({ length: 6 }, (_, index) => (
           <SkeletonServerCard key={index} />
         ))}

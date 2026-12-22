@@ -206,11 +206,11 @@ export function BoardsPage() {
 
       <div ref={restoreScrollRef} data-tab-scroll-root="boards" className="flex-1 overflow-y-auto">
         {boardView === "pipeline" ? (
-          <div className="mx-auto max-w-400 p-5">
+          <div className="@container/board mx-auto max-w-400 p-5">
             <PipelineBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "ops" ? (
-          <div className="mx-auto max-w-400 p-5">
+          <div className="@container/board mx-auto max-w-400 p-5">
             <OpsBoardView onHeaderSync={onHeaderSync} />
           </div>
         ) : boardView === "workbench" ? (

@@ -172,7 +172,7 @@ export function OpsBoardView({
         <p className="text-caption text-muted-foreground">{t(($) => $.ops.snapshot_hint)}</p>
       </div>
 
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 @xl/board:grid-cols-2 @4xl/board:grid-cols-3">
         {sorted.map((server) => (
           <OpsServerCard
             key={server.id}

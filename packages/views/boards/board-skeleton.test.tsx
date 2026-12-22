@@ -44,7 +44,7 @@ describe("board skeletons", () => {
 
   it("renders the fleet summary and server grid for the ops board", () => {
     const { container } = render(<OpsBoardSkeleton />);
-    const grid = container.querySelector(".md\\:grid-cols-2");
+    const grid = container.querySelector(".\\@xl\\/board\\:grid-cols-2");
     expect(grid).not.toBeNull();
     expect(grid!.children.length).toBe(6);
     expect(skeletonCount(container)).toBeGreaterThan(20);

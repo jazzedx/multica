@@ -174,7 +174,7 @@ export function OverviewPage() {
               )}
             </div>
           ) : (
-            <div className={cn("py-4 md:py-6", PAGE_GUTTER)}>
+            <div className={cn("@container/overview py-4 md:py-6", PAGE_GUTTER)}>
               {needsGraph && issuesQuery.data?.partial && (
                 <p role="status" className="mb-3 text-label text-warning">
                   {t(($) => $.overview_partial, { loaded: issuesQuery.data.issues.length, total: issuesQuery.data.total })}
@@ -202,7 +202,7 @@ export function OverviewPage() {
               ) : loading ? (
                 <div className="space-y-4" aria-label={t(($) => $.loading)}>
                   <Skeleton className="h-40 rounded-xl" />
-                  <div className="grid gap-4 xl:grid-cols-2">
+                  <div className="grid gap-4 @4xl/overview:grid-cols-2">
                     <Skeleton className="h-64 rounded-xl" />
                     <Skeleton className="h-64 rounded-xl" />
                     <Skeleton className="h-64 rounded-xl" />

@@ -26,7 +26,7 @@ describe("PipelineSummaryStrip version card", () => {
 
     expect(screen.getByText(en.pipeline.current_version_multica)).toBeInTheDocument();
     expect(screen.queryByText(en.pipeline.current_version)).toBeNull();
-    expect(document.querySelector("dl")).toHaveClass("sm:grid-cols-3");
+    expect(document.querySelector("dl")).toHaveClass("@2xl/board:grid-cols-3");
   });
 
   it("drops the version card and its column when one non-multica repo is selected", () => {
@@ -43,7 +43,7 @@ describe("PipelineSummaryStrip version card", () => {
     expect(screen.queryByText(en.pipeline.current_version)).toBeNull();
     expect(screen.queryByText("v0.12.44")).toBeNull();
     const grid = document.querySelector("dl")!;
-    expect(grid).toHaveClass("sm:grid-cols-2");
+    expect(grid).toHaveClass("@2xl/board:grid-cols-2");
     expect(grid.children).toHaveLength(2);
   });
 });

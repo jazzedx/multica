@@ -173,7 +173,7 @@ function ComparePane({
       aria-label={label}
       data-compare-side={side}
       className={cn(
-        "min-w-0 rounded-xl border bg-card p-4",
+        "@container/pane min-w-0 rounded-xl border bg-card p-4",
         side === "left" ? "border-border/70" : "border-brand/30",
       )}
     >
@@ -226,7 +226,7 @@ function ComparePane({
           </div>
         ) : (
           <>
-            <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            <dl className="grid grid-cols-2 gap-2 @lg/pane:grid-cols-4">
               {PANE_METRICS.map((key) => {
                 const value = snapshot.summary[key];
                 const diff = summaryDeltas.get(key);
@@ -442,7 +442,7 @@ export function WorkloadCompareView({
           </Button>
         ))}
       </div>
-      <div className="grid items-start gap-3 lg:grid-cols-2">
+      <div className="grid items-start gap-3 @4xl/workload:grid-cols-2">
         <ComparePane
           side="left"
           dates={dates.left}

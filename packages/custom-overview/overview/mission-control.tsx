@@ -335,7 +335,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
           chooseAgent={setAgentFilter}
         />
       )}
-      <div className={cards ? "grid items-start gap-5 lg:grid-cols-[280px_minmax(0,1fr)]" : "min-w-0"}>
+      <div className={cards ? "grid items-start gap-5 @3xl/mission:grid-cols-[280px_minmax(0,1fr)]" : "min-w-0"}>
         {cards && (
           <Card className="gap-2 overflow-hidden shadow-none">
             <CardHeader className="border-b pb-3">
@@ -347,7 +347,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                 {t(($) => $.mission_count, { count: model.missions.length })}
               </p>
             </CardHeader>
-            <CardContent className="max-h-72 space-y-1 overflow-y-auto lg:max-h-190">
+            <CardContent className="max-h-72 space-y-1 overflow-y-auto @3xl/mission:max-h-190">
               {model.missions.map((mission) => (
                 <MissionListItem
                   key={mission.root.id}
@@ -380,7 +380,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                     </div>
                     <CardTitle className="mt-1 text-title-sm">{active.root.title}</CardTitle>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="grid grid-cols-2 gap-3 @md/card-header:grid-cols-4">
                     {[
                       { label: t(($) => $.subtasks), value: active.counts.total, icon: ListTree },
                       { label: t(($) => $.waves), value: active.waves.length, icon: Layers },
@@ -502,7 +502,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
             </>
           )}
 
-          <Card className="gap-0 overflow-hidden shadow-none">
+          <Card className="@container/network gap-0 overflow-hidden shadow-none">
             <CardHeader className="border-b pb-4">
               <CardTitle className="flex items-center gap-2">
                 <Network className="size-4 text-muted-foreground" aria-hidden="true" />

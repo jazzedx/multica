@@ -95,8 +95,8 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
   }
 
   return (
-    <div className="grid min-w-0 xl:grid-cols-[minmax(0,1fr)_260px]">
-      <div className="min-w-0 overflow-x-auto border-b xl:border-r xl:border-b-0">
+    <div className="grid min-w-0 @4xl/network:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="min-w-0 overflow-x-auto border-b @4xl/network:border-r @4xl/network:border-b-0">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
           className="h-auto min-w-170 w-full"

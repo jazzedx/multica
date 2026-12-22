@@ -85,7 +85,7 @@ export function PipelineSummaryStrip({
             key: "version",
             icon: <Rocket className="size-3.5 shrink-0" aria-hidden />,
             title: versionTitle ?? t(($) => $.pipeline.current_version),
-            value: <span className={figure}>{current ? current.version : "—"}</span>,
+            value: <EllipsisText content={current ? current.version : "—"} className={cn(figure, "-my-1 py-1")} />,
             sub: currentVersionSub ?? "—",
             onClick: onVersionFocus,
           },
@@ -103,8 +103,8 @@ export function PipelineSummaryStrip({
   return (
     <dl
       className={cn(
-        "grid grid-cols-1 overflow-hidden rounded-xl border bg-card sm:divide-x sm:divide-border",
-        showVersion ? "sm:grid-cols-3" : "sm:grid-cols-2",
+        "grid grid-cols-1 overflow-hidden rounded-xl border bg-card",
+        showVersion ? "@2xl/board:grid-cols-3" : "@2xl/board:grid-cols-2",
       )}
     >
       {items.map((item, index) => {
@@ -128,7 +128,7 @@ export function PipelineSummaryStrip({
         return (
           <SummaryCell
             key={item.key}
-            className={cn(cell, index > 0 && "sm:border-l sm:border-border", "max-sm:[&:not(:first-child)]:border-t max-sm:border-border")}
+            className={cn(cell, index > 0 && "border-t @2xl/board:border-t-0 @2xl/board:border-l")}
             onClick={item.onClick}
             asButton={Boolean(item.onClick)}
           >

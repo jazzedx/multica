@@ -31,7 +31,7 @@ export function FeedbackKpiStrip({
     <div
       className={cn(
         "grid gap-2",
-        counts.pending_admin === undefined ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-3 sm:grid-cols-5",
+        counts.pending_admin === undefined ? "grid-cols-2 @lg/feedback:grid-cols-4" : "grid-cols-3 @2xl/feedback:grid-cols-5",
       )}
       role="group"
       aria-label={t(($) => $.feedback_counts.label)}
