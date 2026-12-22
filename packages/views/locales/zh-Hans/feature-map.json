@@ -158,7 +158,7 @@
     },
     "settings_shortcuts": {
       "purpose": "查看和修改键盘快捷键。",
-      "keywords": "快捷键, 键盘"
+      "keywords": "快捷键, 键盘, 发送, 回车, 换行"
     },
     "settings_voice_input": {
       "purpose": "设置这台电脑上的语音输入。",
