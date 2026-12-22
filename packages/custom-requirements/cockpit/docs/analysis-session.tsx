@@ -58,6 +58,13 @@ export interface AnalysisSessionPanelProps {
   busy: boolean;
   unavailable: string | null;
   error: string | null;
+  /** Human-readable degraded/queued state (timeout, 504, poll budget exhausted). */
+  notice?: string | null;
+  /** Whether the current notice can be retried by re-asking the same turn. */
+  canRetry?: boolean;
+  onRetry?: () => void;
+  onRefresh?: () => void;
+  resolveAgentName?: (agentId: string) => string | null;
   onSend: (message: string) => Promise<void>;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
@@ -216,6 +223,11 @@ export function AnalysisSessionPanel({
   busy,
   unavailable,
   error,
+  notice,
+  canRetry,
+  onRetry,
+  onRefresh,
+  resolveAgentName,
   onSend,
   onOpenStageDoc,
   onOpenKnowledge,
@@ -660,7 +672,10 @@ export function AnalysisSessionPanel({
               >
                 <p className="mb-0.5 font-medium text-foreground">
                   {turn.role === "assistant"
-                    ? DOCS_COPY.analysisSessionAssistantLabel
+                    ? (turn.agentId
+                        ? (resolveAgentName?.(turn.agentId) ??
+                          `Agent(${turn.agentId.slice(0, 8)})`)
+                        : DOCS_COPY.analysisSessionAssistantUnknown)
                     : DOCS_COPY.analysisSessionUserLabel}
                 </p>
                 <p className="whitespace-pre-wrap break-words text-foreground">{turn.text}</p>
@@ -668,6 +683,48 @@ export function AnalysisSessionPanel({
             ))
           )}
         </div>
+
+        {busy ? (
+          <p
+            role="status"
+            data-analysis-pending
+            className="flex items-start gap-1.5 rounded-lg border border-border bg-muted/30 px-2.5 py-1.5 text-caption text-muted-foreground"
+          >
+            <LoaderCircle className="mt-0.5 size-3.5 shrink-0 animate-spin motion-reduce:animate-none" aria-hidden="true" />
+            <span className="min-w-0 break-words">{DOCS_COPY.analysisSessionPending}</span>
+          </p>
+        ) : null}
+        {notice ? (
+          <div
+            role="status"
+            data-analysis-degraded
+            className="grid gap-1.5 rounded-lg border border-amber-500/40 bg-amber-500/10 px-2.5 py-1.5 text-caption text-foreground"
+          >
+            <p className="flex items-start gap-1.5">
+              <AlertCircle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+              <span className="min-w-0 break-words">{notice}</span>
+            </p>
+            <p className="text-muted-foreground">{DOCS_COPY.analysisSessionDegradedHint}</p>
+            {onRetry && canRetry ? (
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button type="button" size="xs" onClick={onRetry} disabled={busy}>
+                  {DOCS_COPY.analysisSessionRetry}
+                </Button>
+                {onRefresh ? (
+                  <Button type="button" size="xs" variant="outline" onClick={onRefresh} disabled={busy}>
+                    {DOCS_COPY.analysisSessionRefresh}
+                  </Button>
+                ) : null}
+              </div>
+            ) : onRefresh ? (
+              <div>
+                <Button type="button" size="xs" variant="outline" onClick={onRefresh} disabled={busy}>
+                  {DOCS_COPY.analysisSessionRefresh}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         {unavailable ? (
           <p role="status" className="flex items-start gap-1.5 rounded-lg border border-destructive/30 bg-destructive/10 px-2.5 py-1.5 text-caption text-destructive">

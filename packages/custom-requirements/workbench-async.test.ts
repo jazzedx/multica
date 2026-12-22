@@ -13,6 +13,7 @@ vi.mock("@multica/core/api", () => ({
 }));
 
 import {
+  WorkbenchTransportError,
   isPendingWorkbenchResponse,
   requestWorkbenchEndpoint,
 } from "./workbench-async";
@@ -117,5 +118,100 @@ describe("workbench async transport", () => {
       retryable: true,
     });
     expect(isPendingWorkbenchResponse(result)).toBe(false);
+  });
+
+  it("maps a bare 504 during submission to a retryable gateway_timeout", async () => {
+    mocks.request.mockRejectedValueOnce(
+      Object.assign(new Error("504 Gateway Time-out"), { status: 504 }),
+    );
+
+    const caught = await requestWorkbenchEndpoint(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { pollIntervalMs: 1 },
+    ).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(WorkbenchTransportError);
+    expect(caught).toMatchObject({
+      kind: "gateway_timeout",
+      status: 504,
+      retryable: true,
+      unknownInFlight: true,
+    });
+  });
+
+  it("aborts a POST that exceeds the submit budget as submit_timeout", async () => {
+    mocks.request.mockImplementationOnce(
+      (_path: string, init: { signal?: AbortSignal }) =>
+        new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () =>
+            reject(Object.assign(new Error("aborted"), { name: "AbortError" })),
+          );
+        }),
+    );
+
+    const caught = await requestWorkbenchEndpoint(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { submitTimeoutMs: 5, pollIntervalMs: 1 },
+    ).catch((error: unknown) => error);
+
+    expect(caught).toMatchObject({
+      name: "WorkbenchTransportError",
+      kind: "submit_timeout",
+      retryable: true,
+      unknownInFlight: true,
+    });
+  });
+
+  it("maps a network failure before any pending response to retryable network error", async () => {
+    mocks.request.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+
+    await expect(
+      requestWorkbenchEndpoint(
+        "/api/workbench/assistant",
+        { method: "POST", body: "{}" },
+        { pollIntervalMs: 1 },
+      ),
+    ).rejects.toMatchObject({ kind: "network", retryable: true, unknownInFlight: true });
+  });
+
+  it("retries transient poll failures and eventually returns the terminal reply", async () => {
+    mocks.request
+      .mockResolvedValueOnce({ available: false, pending: true, requestId: "req-retry" })
+      .mockRejectedValueOnce(Object.assign(new Error("503 Service Unavailable"), { status: 503 }))
+      .mockRejectedValueOnce(new TypeError("socket hang up"))
+      .mockResolvedValueOnce({ available: true, reply: "恢复成功" });
+
+    const result = await requestWorkbenchEndpoint(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { pollIntervalMs: 1, pollRetryDelaysMs: [1, 1] },
+    );
+
+    expect(result).toEqual({ available: true, reply: "恢复成功" });
+    expect(mocks.request).toHaveBeenCalledTimes(4);
+  });
+
+  it("reports poll_timeout with the requestId when the poll budget is exhausted", async () => {
+    mocks.request.mockImplementation(async (path: string) =>
+      path.includes("/requests/")
+        ? { available: false, pending: true, requestId: "req-slow" }
+        : { available: false, pending: true, requestId: "req-slow" },
+    );
+
+    const caught = await requestWorkbenchEndpoint(
+      "/api/workbench/assistant",
+      { method: "POST", body: "{}" },
+      { pollIntervalMs: 5, pollTimeoutMs: 12 },
+    ).catch((error: unknown) => error);
+
+    expect(caught).toMatchObject({
+      name: "WorkbenchTransportError",
+      kind: "poll_timeout",
+      requestId: "req-slow",
+      retryable: true,
+      unknownInFlight: true,
+    });
   });
 });

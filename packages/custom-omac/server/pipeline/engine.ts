@@ -25,7 +25,14 @@ import {
 } from "./schemas.ts";
 import { spawnRunner } from "./runner.ts";
 import { GitStateBranch, type StateStore, type WriteResult } from "./state-branch.ts";
-import { nextStationAgentForStatus, nextStatusFor, stationForStatus, workflowMappingYaml } from "./workflow.ts";
+import {
+  MANUAL_SIGNOFF_MARKER,
+  manualGateWakeupInstruction,
+  nextStationAgentForStatus,
+  nextStatusFor,
+  stationForStatus,
+  workflowMappingYaml,
+} from "./workflow.ts";
 
 export class PipelineError extends Error {
   constructor(message: string) {
@@ -1037,8 +1044,10 @@ async function handleGateVerdict(
             event: ["comment.created"],
             filterActorType: "member",
             ...(memberId ? { filterActorId: memberId } : {}),
+            filterCommentMarker: MANUAL_SIGNOFF_MARKER,
+            mode: "continuous",
             ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
-            instruction: `人工门禁签认：${targetStation.instructions}`,
+            instruction: manualGateWakeupInstruction(targetStation.instructions),
           });
           actions.push({
             type: "wakeup",

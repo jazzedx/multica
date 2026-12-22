@@ -40,6 +40,7 @@ import {
 import {
   chatProductFeed,
   groupProductsByTask,
+  productAuthorLabel,
   productCardHasFullText,
   productCardSummary,
   productsOfStage,
@@ -47,6 +48,14 @@ import {
   type StageProduct,
   type StageTask,
 } from "./stage-products";
+
+function latestUpstreamSubmitter(products: readonly StageProduct[]): string | null {
+  const withAuthor = products
+    .filter((product) => stageOrder(product.stageId) < REVIEW_ORDER && productAuthorLabel(product.author))
+    .sort((left, right) => stageOrder(left.stageId) - stageOrder(right.stageId));
+  const latest = withAuthor.at(-1);
+  return latest ? productAuthorLabel(latest.author) : null;
+}
 
 const NOTICE_ICON = { error: AlertCircle, success: Check, info: Info } as const;
 const NOTICE_CLASS = {
@@ -598,6 +607,9 @@ function ChatProductCard({
       </div>
       <h3 className="break-words font-heading text-title-sm font-semibold text-foreground">{product.title}</h3>
       <p className="line-clamp-3 break-words text-caption text-muted-foreground">{summary}</p>
+      <p data-product-author className="text-caption text-muted-foreground">
+        {`${card.author}：${productAuthorLabel(product.author) || card.authorUnknown}`}
+      </p>
       {product.taskLabel || product.versionOrTime ? (
         <p className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-caption text-muted-foreground">
           {product.taskLabel ? (
@@ -885,7 +897,10 @@ function ProductCard({ product, onPreview }: { product: StageProduct; onPreview:
             <span className="rounded-md bg-muted px-1.5 py-0.5 text-caption text-muted-foreground">{product.meta}</span>
           ) : null}
         </span>
-        <span className="break-words text-label font-medium text-foreground">{product.title}</span>
+        <span className="min-w-0 break-words text-label font-medium text-foreground">{product.title}</span>
+        <span data-product-author className="text-caption text-muted-foreground">
+          {`${copy.productCard.author}：${productAuthorLabel(product.author) || copy.productCard.authorUnknown}`}
+        </span>
         {product.description && product.kind !== "analysis" ? (
           <span className="line-clamp-2 break-words text-caption text-muted-foreground">{product.description}</span>
         ) : null}
@@ -1149,7 +1164,7 @@ function StageProductsArea({
   const visibleTasks = taskFilter === "all" ? tasks : tasks.filter((task) => task.id === taskFilter);
   const reviewedProducts = products.filter((product) => stageOrder(product.stageId) < REVIEW_ORDER);
   const reviewStageCount = viewStages.filter((candidate) => candidate.order < REVIEW_ORDER).length;
-  const reviewSubmitter = viewStages.find((candidate) => candidate.order === REVIEW_ORDER - 1)?.handler.label ?? null;
+  const reviewSubmitter = latestUpstreamSubmitter(reviewedProducts);
   const actionStageId: "review" | "release" | null =
     stage.id === "review" ? "review" : stage.id === "release" ? "release" : null;
   const actions = actionStageId ? (
@@ -1274,6 +1289,9 @@ function StageProductsArea({
                     <span className="min-w-0 flex-1 break-words text-label font-medium">{`${task.identifier} ${task.title}`}</span>
                   )}
                   {task.status ? <span className="shrink-0 text-caption text-muted-foreground">{taskStatusLabel(task.status)}</span> : null}
+                  <span data-task-creator className="shrink-0 text-caption text-muted-foreground">
+                    {`${copy.taskCreator}：${task.creatorName || copy.productCard.authorUnknown}`}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -1367,6 +1385,12 @@ function ProductPreview({ product, wsId, onClose }: { product: StageProduct; wsI
         </div>
         <h3 className="break-words font-heading text-title-sm font-semibold">{product.title}</h3>
         <dl className="flex min-w-0 flex-col gap-1 text-caption">
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <dt className="shrink-0 text-muted-foreground">{copy.productCard.author}</dt>
+            <dd className="min-w-0 break-words text-label">
+              {productAuthorLabel(product.author) || copy.productCard.authorUnknown}
+            </dd>
+          </div>
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
             <dt className="shrink-0 text-muted-foreground">{copy.taskLabel}</dt>
             <dd className="min-w-0 break-words text-label">{product.taskLabel ?? "—"}</dd>
@@ -1579,7 +1603,7 @@ export function MikaWorkbench({
 
   const analysisProduct = products.products.find((product) => product.id === "analysis:package") ?? null;
   const reviewedProducts = products.products.filter((product) => stageOrder(product.stageId) < REVIEW_ORDER);
-  const reviewSubmitter = viewStages.find((stage) => stage.order === REVIEW_ORDER - 1)?.handler.label ?? null;
+  const reviewSubmitter = latestUpstreamSubmitter(reviewedProducts);
   const handoffBlocked =
     handoffBlockerReason({
       analysis: chat.analysis?.pkg ?? null,

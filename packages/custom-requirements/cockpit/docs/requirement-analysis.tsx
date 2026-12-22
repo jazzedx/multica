@@ -11,6 +11,7 @@ import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
+import { isWorkbenchTransportError } from "../../workbench-async";
 import { parseSpecItems } from "../../collab/analysis-brief";
 import { readRootMarkers } from "../../dispatch/markers";
 import {
@@ -719,7 +720,12 @@ export function RequirementAnalysis({
     () =>
       (timeline.data ?? []).flatMap((entry) =>
         entry.type === "comment"
-          ? [{ content: entry.content, created_at: entry.created_at }]
+          ? [{
+              content: entry.content,
+              created_at: entry.created_at,
+              author_type: entry.actor_type,
+              author_id: entry.actor_id,
+            }]
           : [],
       ),
     [timeline.data],
@@ -1102,6 +1108,8 @@ export function RequirementAnalysis({
   const [chatBusy, setChatBusy] = useState(false);
   const [chatUnavailable, setChatUnavailable] = useState<string | null>(null);
   const [chatError, setChatError] = useState<string | null>(null);
+  const [chatNotice, setChatNotice] = useState<string | null>(null);
+  const [chatRetryTurn, setChatRetryTurn] = useState<{ turnId: string; message: string } | null>(null);
   const [gateNote, setGateNote] = useState("");
   const [architectureOverride, setArchitectureOverride] = useState<boolean | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
@@ -1216,6 +1224,8 @@ export function RequirementAnalysis({
     setChatBusy(false);
     setChatUnavailable(null);
     setChatError(null);
+    setChatNotice(null);
+    setChatRetryTurn(null);
     setGateNote("");
     setArchitectureOverride(null);
     setGateError(null);
@@ -1795,18 +1805,29 @@ export function RequirementAnalysis({
     uedRevision,
   ]);
 
-  const sendAnalysisMessage = async (raw: string): Promise<boolean> => {
+  const sendAnalysisMessage = async (
+    raw: string,
+    options: { turnId?: string; skipUserComment?: boolean } = {},
+  ): Promise<boolean> => {
     if (chatBusy) return false;
     const message = raw.trim();
     if (!message) return false;
+    const turnId =
+      options.turnId ??
+      `turn-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+    const respondingAgentId = assistant.agentId ?? assistant.config?.defaultAgentId ?? undefined;
     setChatBusy(true);
     setChatUnavailable(null);
     setChatError(null);
+    setChatNotice(null);
+    if (!options.skipUserComment) setChatRetryTurn(null);
     try {
-      await createComment.mutateAsync({
-        content: analysisChatComment(requirement.id, "user", message),
-      });
-      await timeline.refetch();
+      if (!options.skipUserComment) {
+        await createComment.mutateAsync({
+          content: analysisChatComment(requirement.id, "user", message, { turn: turnId }),
+        });
+        await timeline.refetch();
+      }
       const reply = await askAnalysisAssistant({
         issueId,
         projectId: project.id,
@@ -1815,14 +1836,31 @@ export function RequirementAnalysis({
         materialIds: selectedExtraMaterialIds,
       });
       if (!reply.available) {
+        if (reply.retryable) {
+          setChatNotice(DOCS_COPY.analysisSessionTimeoutNotice);
+          setChatRetryTurn({ turnId, message });
+          await timeline.refetch();
+          return false;
+        }
         setChatUnavailable(reply.reason);
         setAnalysisCitations([]);
         setAnalysisMaterialUsage(null);
         return false;
       }
-      await createComment.mutateAsync({
-        content: analysisChatComment(requirement.id, "assistant", reply.reply),
-      });
+      const alreadyRecorded = analysisTurns.some(
+        (turn) => turn.role === "assistant" && turn.turn === turnId,
+      );
+      if (!alreadyRecorded) {
+        await createComment.mutateAsync({
+          content: analysisChatComment(requirement.id, "assistant", reply.reply, {
+            turn: turnId,
+            ...(reply.requestId ? { requestId: reply.requestId } : {}),
+            ...(respondingAgentId ? { agentId: respondingAgentId } : {}),
+          }),
+        });
+      }
+      setChatNotice(null);
+      setChatRetryTurn(null);
       setAssistantSuggestions(reply.suggestions);
       setAnalysisCitations(reply.citations ?? []);
       setAnalysisMaterialUsage(reply.materialUsage ?? null);
@@ -1830,11 +1868,41 @@ export function RequirementAnalysis({
       onChanged();
       return true;
     } catch (error) {
+      if (isWorkbenchTransportError(error) && error.retryable) {
+        setChatNotice(
+          error.kind === "poll_timeout"
+            ? DOCS_COPY.analysisSessionPollTimeoutNotice
+            : error.kind === "network"
+              ? DOCS_COPY.analysisSessionNetworkNotice
+              : DOCS_COPY.analysisSessionTimeoutNotice,
+        );
+        setChatRetryTurn({ turnId, message });
+        try {
+          await timeline.refetch();
+        } catch {
+          // The degraded notice already tells the reader to refresh later.
+        }
+        return false;
+      }
       setChatError(`${DOCS_COPY.analysisSessionFailed}${errorText(error)}`);
       return false;
     } finally {
       setChatBusy(false);
     }
+  };
+
+  const retryAnalysisMessage = async (): Promise<void> => {
+    const pending = chatRetryTurn;
+    if (!pending || chatBusy) return;
+    if (analysisTurns.some((turn) => turn.role === "assistant" && turn.turn === pending.turnId)) {
+      setChatRetryTurn(null);
+      setChatNotice(null);
+      return;
+    }
+    await sendAnalysisMessage(pending.message, {
+      turnId: pending.turnId,
+      skipUserComment: true,
+    });
   };
 
   const saveDecisionComment = async (content: string) => {
@@ -2844,6 +2912,17 @@ export function RequirementAnalysis({
         busy={chatBusy}
         unavailable={chatUnavailable}
         error={chatError}
+        notice={chatNotice}
+        canRetry={chatRetryTurn !== null}
+        onRetry={() => {
+          void retryAnalysisMessage();
+        }}
+        onRefresh={() => {
+          void timeline.refetch();
+        }}
+        resolveAgentName={(agentId) =>
+          assistant.config?.agents.find((agent) => agent.id === agentId)?.name ?? null
+        }
         onSend={async (message) => {
           await sendAnalysisMessage(message);
         }}

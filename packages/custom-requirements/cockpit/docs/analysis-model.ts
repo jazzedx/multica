@@ -40,11 +40,26 @@ export const ANALYSIS_STAGE_ID = "docs.analysis";
 export interface AnalysisComment {
   content?: string | null;
   created_at: string;
+  author_type?: string | null;
+  author_id?: string | null;
 }
 
 export interface AnalysisSessionTurn {
   role: "user" | "assistant";
   text: string;
+  /** Deterministic turn id linking the user comment, assistant result and retry. */
+  turn?: string;
+  /** Server request id that produced the assistant reply. */
+  requestId?: string;
+  /** Actual workspace agent id that answered this turn. */
+  agentId?: string;
+}
+
+/** Marker attributes appended to one analysis chat comment. */
+export interface AnalysisChatCommentMeta {
+  turn?: string;
+  requestId?: string;
+  agentId?: string;
 }
 
 export interface AnalysisDisposition {
@@ -146,8 +161,14 @@ export type AnalysisAssistantReply =
       suggestions: AnalysisAssistantSuggestion;
       citations?: DocumentCitation[];
       materialUsage?: MaterialUsage;
+      requestId?: string;
     }
-  | { available: false; reason: string };
+  | {
+      available: false;
+      reason: string;
+      retryable?: boolean;
+      requestId?: string;
+    };
 
 export interface AnalysisMaterialOption {
   id: string;
@@ -194,7 +215,7 @@ export interface G2Draft {
 const SESSION_MARKER = /<!--\s*analysis:session\s+([^>]*?)\s*-->/;
 const DECISION_MARKER = /<!--\s*analysis:decision\s+([^>]*?)\s*-->/;
 const SPLIT_MARKER = /<!--\s*analysis:split\s+([^>]*?)\s*-->/;
-const ATTRIBUTE = /([a-z]+)=([^\s]+)/g;
+const ATTRIBUTE = /([A-Za-z]+)=([^\s]+)/g;
 const UNUSABLE_REASON = "助手返回的内容无法识别";
 
 function attributesOf(raw: string): Record<string, string> {
@@ -252,9 +273,17 @@ export function analysisChatComment(
   requirementId: string,
   role: "user" | "assistant",
   text: string,
+  meta: AnalysisChatCommentMeta = {},
 ): string {
   const body = role === "assistant" ? withoutMarkerComments(text) : text;
-  return `/note <!-- analysis:session requirement=${requirementId.trim()} role=${role} -->\n${body}`;
+  const attrs = [
+    `requirement=${requirementId.trim()}`,
+    `role=${role}`,
+    ...(meta.turn ? [`turn=${meta.turn.trim()}`] : []),
+    ...(meta.requestId ? [`requestId=${meta.requestId.trim()}`] : []),
+    ...(meta.agentId ? [`agent=${meta.agentId.trim()}`] : []),
+  ];
+  return `/note <!-- analysis:session ${attrs.join(" ")} -->\n${body}`;
 }
 
 export function hasAnalysisSession(
@@ -286,7 +315,11 @@ export function analysisSessionTurns(
     if (role !== "user" && role !== "assistant") continue;
     const text = stripMarkers(content);
     if (!text) continue;
-    turns.push({ role, text });
+    const turn: AnalysisSessionTurn = { role, text };
+    if (attributes.turn) turn.turn = attributes.turn;
+    if (attributes.requestId) turn.requestId = attributes.requestId;
+    if (attributes.agent) turn.agentId = attributes.agent;
+    turns.push(turn);
   }
   return turns;
 }
@@ -832,7 +865,13 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
   const record = raw as Record<string, unknown>;
   if (record.available !== true) {
     const reason = typeof record.reason === "string" ? record.reason.trim() : "";
-    return { available: false, reason: reason || UNUSABLE_REASON };
+    const requestId = typeof record.requestId === "string" ? record.requestId.trim() : "";
+    return {
+      available: false,
+      reason: reason || UNUSABLE_REASON,
+      ...(record.retryable === true ? { retryable: true } : {}),
+      ...(requestId ? { requestId } : {}),
+    };
   }
   const reply = typeof record.reply === "string" ? record.reply.trim() : "";
   if (!reply) return { available: false, reason: UNUSABLE_REASON };
@@ -906,5 +945,7 @@ export function parseAnalysisAssistantReply(raw: unknown): AnalysisAssistantRepl
   if (citations.length > 0) parsed.citations = citations;
   const materialUsage = parseMaterialUsage(record.materialUsage);
   if (materialUsage) parsed.materialUsage = materialUsage;
+  const requestId = typeof record.requestId === "string" ? record.requestId.trim() : "";
+  if (requestId) parsed.requestId = requestId;
   return parsed;
 }

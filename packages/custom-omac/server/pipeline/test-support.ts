@@ -134,13 +134,27 @@ export class FakeMultica implements MulticaPort {
     const records = this.wakeupRecords.get(issueId) ?? [];
     records.push({
       id: `wakeup-${this.wakeups.length}`,
+      agent_id: options.agentId ?? null,
+      mode: options.mode ?? "once",
       event_types: [...(options.event ?? [])],
       filter_actor_type: options.filterActorType ?? null,
       filter_actor_id: options.filterActorId ?? null,
+      filter_comment_marker: options.filterCommentMarker ?? null,
       enabled: true,
     });
     this.wakeupRecords.set(issueId, records);
     return { id: `wakeup-${this.wakeups.length}` };
+  }
+
+  async issueWakeupDisable(issueId: string, wakeupId: string): Promise<unknown> {
+    this.calls.push({ method: "issueWakeupDisable", args: [issueId, wakeupId] });
+    const records = this.wakeupRecords.get(issueId) ?? [];
+    const record = records.find((candidate) => candidate.id === wakeupId);
+    if (record) {
+      record.enabled = false;
+      record.disabled_at = new Date().toISOString();
+    }
+    return { ok: true };
   }
 
   async issueWakeupList(issueId: string): Promise<WakeupRecord[]> {

@@ -2,6 +2,7 @@ import { COLLAB_COPY } from "./copy";
 import type { FlowConfig, ReturnFact } from "./contract";
 import type { AnalysisPackage } from "./mika-analysis";
 import { STAGE_VIEW_DEFS, viewOfStep, viewStepIds, type StageStepMap, type StageViewId } from "./stage-view";
+import type { WorkbenchDirectory } from "./workbench-types";
 
 /**
  * Pure projection of real platform data onto the seven visible stage product
@@ -23,6 +24,67 @@ export type ProductKind =
 
 export type ProductSource = "doc" | "attachment" | "comment" | "mr" | "analysis" | "return";
 
+/** Who actually submitted a product record (member/agent/squad), never the stage's handler. */
+export interface ProductAuthor {
+  type: "member" | "agent" | "squad" | "system" | "unknown";
+  id?: string | null;
+  name?: string | null;
+}
+
+export interface AuthorRef {
+  type?: string | null;
+  id?: string | null;
+  name?: string | null;
+}
+
+function authorTypeOf(type: string | null | undefined): ProductAuthor["type"] {
+  const normalized = (type ?? "").trim();
+  if (
+    normalized === "member" ||
+    normalized === "agent" ||
+    normalized === "squad" ||
+    normalized === "system"
+  ) {
+    return normalized;
+  }
+  return "unknown";
+}
+
+/** Names a product author through the live workspace directory, falling back to the raw id. */
+export function resolveProductAuthor(
+  ref: AuthorRef | null | undefined,
+  directory?: WorkbenchDirectory | null,
+): ProductAuthor | null {
+  if (!ref) return null;
+  const id = (ref.id ?? "").trim();
+  const explicitName = (ref.name ?? "").trim();
+  const type = authorTypeOf(ref.type);
+  if (!id && !explicitName && !(ref.type ?? "").trim()) return null;
+  let name = explicitName;
+  if (!name && id && directory) {
+    if (type === "member") {
+      name =
+        directory.members.find((member) => member.id === id || member.userId === id)?.name ?? "";
+    } else if (type === "agent") {
+      name = directory.agents.find((agent) => agent.id === id)?.name ?? "";
+    } else if (type === "squad") {
+      name = directory.squads.find((squad) => squad.id === id)?.name ?? "";
+    }
+  }
+  if (!name && id) name = id;
+  return {
+    type,
+    ...(id ? { id } : {}),
+    ...(name ? { name } : {}),
+  };
+}
+
+/** Display label for a product author; empty when no author was recorded. */
+export function productAuthorLabel(author: ProductAuthor | null | undefined): string {
+  if (!author) return "";
+  return (author.name ?? "").trim() || (author.id ?? "").trim();
+}
+
 export interface StageTask {
   id: string;
   identifier: string;
@@ -30,6 +92,11 @@ export interface StageTask {
   status: string | null;
   /** Where the real sub-issue can be opened; null when the page has no link. */
   href?: string | null;
+  /** Real creator recorded on the split child issue. */
+  creator_type?: string | null;
+  creator_id?: string | null;
+  /** Directory-resolved creator display name, or empty when unrecorded. */
+  creatorName?: string | null;
 }
 
 export interface ProductArtifactInput {
@@ -37,6 +104,7 @@ export interface ProductArtifactInput {
   title: string;
   docId?: string;
   kind?: string;
+  author?: AuthorRef | null;
 }
 
 export interface ProductAttachmentInput {
@@ -46,12 +114,16 @@ export interface ProductAttachmentInput {
   download_url?: string;
   markdown_url?: string;
   created_at?: string;
+  uploader_type?: string | null;
+  uploader_id?: string | null;
 }
 
 export interface ProductCommentInput {
   id: string;
   content?: string | null;
   created_at?: string;
+  author_type?: string | null;
+  author_id?: string | null;
 }
 
 export interface ProductPullRequestInput {
@@ -62,6 +134,7 @@ export interface ProductPullRequestInput {
   html_url: string;
   merged_at?: string | null;
   pr_updated_at?: string;
+  author?: AuthorRef | null;
 }
 
 export interface StageProduct {
@@ -78,6 +151,8 @@ export interface StageProduct {
   description?: string | null;
   meta?: string | null;
   analysis?: AnalysisPackage | null;
+  /** Actual submitter of this product; absent for records without author data. */
+  author?: ProductAuthor | null;
 }
 
 export interface BuildStageProductsInput {
@@ -100,7 +175,13 @@ export interface BuildStageProductsInput {
     >
   >;
   returns?: readonly ReturnFact[];
-  analysis?: { pkg: AnalysisPackage; confirmed: boolean } | null;
+  analysis?: {
+    pkg: AnalysisPackage;
+    confirmed: boolean;
+    author?: AuthorRef | null;
+  } | null;
+  /** Workspace directory used to resolve real member/agent/squad names. */
+  directory?: WorkbenchDirectory | null;
   docHref: (docId: string) => string | null;
   taskHref: (taskId: string) => string | null;
 }
@@ -184,6 +265,8 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
   }
   const stageOfTask = (taskId: string | null): StageViewId =>
     (taskId && taskStage.get(taskId)) || "analysis";
+  const authorOf = (type?: string | null, id?: string | null): ProductAuthor | null =>
+    resolveProductAuthor({ type, id }, input.directory);
 
   const addAttachments = (taskId: string | null, attachments: readonly ProductAttachmentInput[] | undefined) => {
     if (!attachments) return;
@@ -200,6 +283,7 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
         versionOrTime: clockOf(attachment.created_at),
         href: attachmentHref(attachment),
         source: "attachment",
+        author: authorOf(attachment.uploader_type, attachment.uploader_id),
       });
     }
   };
@@ -225,6 +309,7 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
         href: taskId ? input.taskHref(taskId) : null,
         source: "comment",
         description: cut(text, COLLAB_COPY.stage.commentPreviewCut),
+        author: authorOf(comment.author_type, comment.author_id),
       });
     }
   };
@@ -244,6 +329,7 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
         href: prHref(pr),
         source: "mr",
         meta: pullRequestStateLabel(pr.state),
+        author: pr.author ? resolveProductAuthor(pr.author, input.directory) : null,
       };
       products.push(product);
       if (baseStage !== "release") {
@@ -268,6 +354,9 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
       meta: COLLAB_COPY.stage.analysisProductMeta(input.analysis.confirmed),
       analysis: input.analysis.pkg,
       description: input.analysis.pkg.goal,
+      author: input.analysis.author
+        ? resolveProductAuthor(input.analysis.author, input.directory)
+        : null,
     });
   }
 
@@ -286,6 +375,7 @@ export function buildStageProducts(input: BuildStageProductsInput): StageProduct
       href: artifact.docId ? input.docHref(artifact.docId) : null,
       source: "doc",
       docId: artifact.docId ?? null,
+      author: artifact.author ? resolveProductAuthor(artifact.author, input.directory) : null,
     });
   }
 

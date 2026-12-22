@@ -352,6 +352,51 @@ describe("analysis session comments and assistant reply parsing", () => {
     ]);
   });
 
+  it("links a turn across the user comment and assistant reply by turn/requestId/agent markers", () => {
+    const user = analysisChatComment("REQ-0241", "user", "请拆分需求", { turn: "turn-abc" });
+    const assistant = analysisChatComment("REQ-0241", "assistant", "已拆分", {
+      turn: "turn-abc",
+      requestId: "req-9",
+      agentId: "agent-7",
+    });
+    expect(assistant).toContain("turn=turn-abc");
+    expect(assistant).toContain("requestId=req-9");
+    expect(assistant).toContain("agent=agent-7");
+    const turns = analysisSessionTurns(
+      [
+        { content: user, created_at: "2026-12-17T00:01:00Z" },
+        { content: assistant, created_at: "2026-12-17T00:02:00Z" },
+      ],
+      "REQ-0241",
+    );
+    expect(turns).toEqual([
+      { role: "user", text: "请拆分需求", turn: "turn-abc" },
+      {
+        role: "assistant",
+        text: "已拆分",
+        turn: "turn-abc",
+        requestId: "req-9",
+        agentId: "agent-7",
+      },
+    ]);
+  });
+
+  it("keeps retryable/requestId on structured unavailable replies", () => {
+    expect(
+      parseAnalysisAssistantReply({
+        available: false,
+        reason: "助手提交超时，请稍后重试",
+        retryable: true,
+        requestId: "req-timeout",
+      }),
+    ).toEqual({
+      available: false,
+      reason: "助手提交超时，请稍后重试",
+      retryable: true,
+      requestId: "req-timeout",
+    });
+  });
+
   it("parses available replies with suggestions and rejects unusable ones", () => {
     const parsed = parseAnalysisAssistantReply({
       available: true,

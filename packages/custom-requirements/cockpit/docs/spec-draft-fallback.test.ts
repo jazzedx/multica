@@ -112,6 +112,7 @@ describe("requestSpecDraft", () => {
         draftKind: "prd",
         stageId: "docs.spec",
       }),
+      signal: expect.any(AbortSignal),
     });
   });
 });

@@ -278,4 +278,89 @@ describe("stage products", () => {
     expect(productCardHasFullText({ ...shortProduct, description: null, docId: "doc-1" })).toBe(true);
     expect(productCardHasFullText({ ...shortProduct, description: null, analysis: PKG })).toBe(true);
   });
+
+  it("真实作者：评论/附件/文档/分析/MR 按目录解析成员与 Agent 名称，不回落阶段处理者", () => {
+    const products = buildStageProducts({
+      config: config(),
+      tasks: [{ id: "child-1", identifier: "MULT-101", title: "登录", status: "in_progress" }],
+      dispatchTasks: [{ childIssueId: "child-1", sourceStep: "stage_3" }],
+      artifacts: [
+        {
+          step: "stage_2",
+          title: "架构设计文档",
+          docId: "doc-1",
+          author: { type: "agent", id: "agent-architect" },
+        },
+      ],
+      rootAttachments: [
+        {
+          id: "a1",
+          filename: "需求访谈.png",
+          uploader_type: "member",
+          uploader_id: "user-zhang",
+        },
+      ],
+      rootComments: [
+        {
+          id: "c1",
+          content: "请查看需求说明",
+          author_type: "agent",
+          author_id: "agent-writer",
+        },
+      ],
+      rootPullRequests: [
+        {
+          id: "pr0",
+          number: 9,
+          title: "根需求 MR",
+          state: "open",
+          html_url: "https://gl/mr/9",
+          author: { type: "member", id: "user-li" },
+        },
+      ],
+      taskSources: {
+        "child-1": {
+          comments: [
+            {
+              id: "tc1",
+              content: "自测完成",
+              author_type: "agent",
+              author_id: "agent-tester",
+            },
+          ],
+        },
+      },
+      analysis: {
+        pkg: PKG,
+        confirmed: true,
+        author: { type: "agent", id: "agent-mika" },
+      },
+      directory: {
+        agents: [
+          { id: "agent-architect", name: "Architect" },
+          { id: "agent-writer", name: "文档助手" },
+          { id: "agent-tester", name: "Tester" },
+          { id: "agent-mika", name: "Mika" },
+        ],
+        members: [
+          { id: "member-zhang", name: "张三", userId: "user-zhang" },
+          { id: "member-li", name: "李四", userId: "user-li" },
+        ],
+        squads: [],
+      },
+      docHref: (docId) => `/docs/${docId}`,
+      taskHref: (taskId) => `/issues/${taskId}`,
+    });
+    const byId = (id: string) => products.find((product) => product.id === id);
+    expect(byId("analysis:package")?.author).toEqual({
+      type: "agent",
+      id: "agent-mika",
+      name: "Mika",
+    });
+    expect(byId("doc:stage_2:doc-1")?.author).toMatchObject({ type: "agent", name: "Architect" });
+    expect(byId("attachment:root:a1")?.author).toMatchObject({ type: "member", name: "张三" });
+    expect(byId("comment:root:c1")?.author).toMatchObject({ type: "agent", name: "文档助手" });
+    expect(byId("mr:root:pr0")?.author).toMatchObject({ type: "member", name: "李四" });
+    expect(byId("comment:child-1:tc1")?.author).toMatchObject({ type: "agent", name: "Tester" });
+  });
 });

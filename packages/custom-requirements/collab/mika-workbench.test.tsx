@@ -388,6 +388,7 @@ describe("MikaWorkbench stage product areas", () => {
       docId: "doc-1",
       href: "/docs/doc-1",
       source: "doc",
+      author: { type: "agent", id: "agent-architect", name: "Architect" },
     }),
     product({
       id: "attachment:child-1:a2",
@@ -460,6 +461,7 @@ describe("MikaWorkbench stage product areas", () => {
     const preview = screen.getByRole("complementary", { name: "产物预览" });
     expect(within(preview).getByText("架构设计文档")).toBeTruthy();
     expect(within(preview).getByText("文档")).toBeTruthy();
+    expect(within(preview).getByText("Architect")).toBeTruthy();
     expect(within(preview).getByRole("link", { name: "打开原链接" }).getAttribute("href")).toBe("/docs/doc-1");
     await waitFor(() => expect(within(preview).getByText(/真实文档内容/)).toBeTruthy());
     fireEvent.click(within(preview).getByRole("button", { name: "关闭预览" }));
@@ -970,6 +972,7 @@ describe("MikaWorkbench 人工审核待审对象", () => {
           taskLabel: "MULT-101 登录",
           href: "/att/a2",
           source: "attachment",
+          author: { type: "agent", id: "agent-tester", name: "Tester" },
         }),
       ],
     });
@@ -980,7 +983,7 @@ describe("MikaWorkbench 人工审核待审对象", () => {
     expect(within(actions).getByText("待审需求")).toBeTruthy();
     expect(within(actions).getByText("MULT-144 协同工作台改造")).toBeTruthy();
     expect(within(actions).getByText("提交人")).toBeTruthy();
-    expect(within(actions).getByText("Tester（智能体）")).toBeTruthy();
+    expect(within(actions).getByText("Tester")).toBeTruthy();
     expect(within(actions).getByText("审核内容")).toBeTruthy();
     expect(within(actions).getByText("前 4 个阶段共 1 项产物")).toBeTruthy();
     expect(within(area).getByRole("button", { name: "预览：自测记录.md" })).toBeTruthy();

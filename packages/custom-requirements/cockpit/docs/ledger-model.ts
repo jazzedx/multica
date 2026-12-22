@@ -135,11 +135,24 @@ function versionSummary(version: DocVersionLike, action: LedgerVersionAction): s
   }
 }
 
-export function formatVersionAuthor(version: DocVersionLike): string {
+export type VersionAuthorNameResolver = (
+  type: string,
+  id: string,
+) => string | null | undefined;
+
+export function formatVersionAuthor(
+  version: DocVersionLike,
+  resolveName?: VersionAuthorNameResolver,
+): string {
   const type = (version.authorType ?? "").trim();
   const id = (version.authorId ?? "").trim();
   let base: string;
-  if (type === "agent") {
+  const resolved = id && (type === "agent" || type === "member")
+    ? (resolveName?.(type, id) ?? "").trim()
+    : "";
+  if (resolved) {
+    base = `${type === "agent" ? "Agent" : "成员"}：${resolved}`;
+  } else if (type === "agent") {
     base = id ? `AI 代理（${id}）` : "AI 代理";
   } else if (type === "member") {
     base = id ? `项目成员（${id}）` : "项目成员";
@@ -168,6 +181,8 @@ export function buildVersionEntries(input: {
   currentRevision: number;
   docId: string | null;
   records?: Partial<Record<AnalysisGateId, InlineGateRecord>>;
+  /** Directory lookup for member/agent names; unresolved ids keep the id fallback. */
+  resolveAuthorName?: VersionAuthorNameResolver;
 }): LedgerVersionEntry[] {
   const seen = new Set<number>();
   const ordered = [...input.versions]
@@ -198,7 +213,7 @@ export function buildVersionEntries(input: {
       isCurrent: version.number === input.currentRevision,
       time: version.updatedAt ?? version.createdAt ?? "",
       timeLabel: ledgerTimeLabel(version.updatedAt ?? version.createdAt),
-      authorLabel: formatVersionAuthor(version),
+      authorLabel: formatVersionAuthor(version, input.resolveAuthorName),
       summary: versionSummary(version, action),
       basis: versionBasis(version),
       boundSignoffs,

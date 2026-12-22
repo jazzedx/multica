@@ -65,6 +65,8 @@ import { primaryActionFor } from "./workbench-actions";
 import { STAGE_VIEW_DEFS, returnTargetStepId, viewOfStep, viewStepIds, type StageViewId } from "./stage-view";
 import {
   buildStageProducts,
+  resolveProductAuthor,
+  type ProductAuthor,
   type ProductPullRequestInput,
   type StageTask,
 } from "./stage-products";
@@ -87,6 +89,8 @@ interface ChildIssueRow {
   identifier: string;
   title: string;
   status: string | null;
+  creator_type?: string | null;
+  creator_id?: string | null;
 }
 
 /** What a person reads of a comment: its text, without the machine markers. */
@@ -468,9 +472,14 @@ function WorkbenchSession({
               id: comment.id,
               content: comment.content ?? "",
               created_at: comment.created_at,
+              author_type: comment.author_type,
+              author_id: comment.author_id,
             })),
           ]),
-        ) as Record<string, { id: string; content?: string | null; created_at?: string }[]>,
+        ) as Record<
+          string,
+          { id: string; content?: string | null; created_at?: string; author_type?: string; author_id?: string }[]
+        >,
         attachments: Object.fromEntries(
           attachmentLists.map(([id, list]) => [
             id,
@@ -481,11 +490,22 @@ function WorkbenchSession({
               download_url: attachment.download_url,
               markdown_url: attachment.markdown_url,
               created_at: attachment.created_at,
+              uploader_type: attachment.uploader_type,
+              uploader_id: attachment.uploader_id,
             })),
           ]),
         ) as Record<
           string,
-          { id: string; filename: string; url?: string; download_url?: string; markdown_url?: string; created_at?: string }[]
+          {
+            id: string;
+            filename: string;
+            url?: string;
+            download_url?: string;
+            markdown_url?: string;
+            created_at?: string;
+            uploader_type?: string;
+            uploader_id?: string;
+          }[]
         >,
       };
     },
@@ -568,6 +588,35 @@ function WorkbenchSession({
       docHref: (docId?: string) => (docId ? docHref(docId) : null),
     };
   }, [state.config, squad, directory, facts.data, linkOf, docHref, position]);
+  const artifactDocIdKey = [
+    ...new Set(
+      snapshot.facts.artifacts
+        .map((artifact) => artifact.docId)
+        .filter((docId): docId is string => Boolean(docId)),
+    ),
+  ].join(",");
+  const docAuthorQuery = useQuery({
+    queryKey: ["workspaces", "collab", "doc-authors", wsId, artifactDocIdKey] as const,
+    queryFn: async () => {
+      const docIds = artifactDocIdKey.split(",").filter(Boolean);
+      const entries = await Promise.all(
+        docIds.map(async (docId) => {
+          const versions = await api.listDocVersions(docId).catch(() => []);
+          const latest = [...versions].sort((left, right) => right.number - left.number)[0];
+          return [
+            docId,
+            latest ? { type: latest.authorType, id: latest.authorId } : null,
+          ] as const;
+        }),
+      );
+      return Object.fromEntries(entries) as Record<
+        string,
+        { type?: string | null; id?: string | null } | null
+      >;
+    },
+    enabled: Boolean(artifactDocIdKey),
+    retry: false,
+  });
   const graph = useMemo(() => projectCollabGraph(snapshot), [snapshot]);
   const messages = useMemo(() => chatMessages(timeline), [timeline]);
 
@@ -753,14 +802,23 @@ function WorkbenchSession({
   // --- Seven-stage product areas: real comments, attachments, Docs, MRs ---
   const taskRows = useMemo<StageTask[]>(
     () =>
-      childIssues.map((child) => ({
-        id: child.id,
-        identifier: child.identifier,
-        title: child.title || child.identifier,
-        status: child.status ?? null,
-        href: issueHref(child),
-      })),
-    [childIssues, issueHref],
+      childIssues.map((child) => {
+        const creator: ProductAuthor | null = resolveProductAuthor(
+          { type: child.creator_type, id: child.creator_id },
+          directory,
+        );
+        return {
+          id: child.id,
+          identifier: child.identifier,
+          title: child.title || child.identifier,
+          status: child.status ?? null,
+          href: issueHref(child),
+          creator_type: child.creator_type ?? null,
+          creator_id: child.creator_id ?? null,
+          creatorName: creator ? (creator.name ?? creator.id ?? null) : null,
+        };
+      }),
+    [childIssues, issueHref, directory],
   );
   const stageProducts = useMemo(() => {
     const sources = productSourceQuery.data;
@@ -781,13 +839,23 @@ function WorkbenchSession({
         childIssueId: task.record.child_issue_id,
         sourceStep: task.record.source_step,
       })),
-      artifacts: snapshot.facts.artifacts,
+      artifacts: snapshot.facts.artifacts.map((artifact) => ({
+        ...artifact,
+        author: artifact.docId ? (docAuthorQuery.data?.[artifact.docId] ?? null) : null,
+      })),
       rootAttachments: sources?.attachments[issueId] ?? [],
       rootComments: sources?.comments[issueId] ?? [],
       rootPullRequests: sources?.pullRequests[issueId] ?? [],
       taskSources,
       returns: snapshot.facts.returns,
-      analysis: analysisFinding ? { pkg: analysisFinding.pkg, confirmed: analysisConfirmed } : null,
+      analysis: analysisFinding
+        ? {
+            pkg: analysisFinding.pkg,
+            confirmed: analysisConfirmed,
+            author: mikaAgent ? { type: "agent", id: mikaAgent.id } : null,
+          }
+        : null,
+      directory,
       docHref,
       taskHref: (taskId) => {
         const child = childIssues.find((candidate) => candidate.id === taskId);
@@ -801,9 +869,12 @@ function WorkbenchSession({
     snapshot.facts.artifacts,
     snapshot.facts.returns,
     productSourceQuery.data,
+    docAuthorQuery.data,
     issueId,
     analysisFinding,
     analysisConfirmed,
+    directory,
+    mikaAgent,
     docHref,
     issueHref,
     childIssues,

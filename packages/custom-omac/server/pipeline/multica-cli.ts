@@ -86,9 +86,12 @@ export interface MulticaCliOptions {
 
 export interface WakeupRecord {
   id?: string;
+  agent_id?: string | null;
+  mode?: string | null;
   event_types?: string[];
   filter_actor_type?: string | null;
   filter_actor_id?: string | null;
+  filter_comment_marker?: string | null;
   enabled?: boolean;
   disabled_at?: string | null;
   [key: string]: unknown;
@@ -103,6 +106,7 @@ export interface WakeupOptions {
   event?: string[];
   filterActorType?: "member" | "agent";
   filterActorId?: string;
+  filterCommentMarker?: string;
   agentId?: string;
   parent?: string;
   instruction?: string;
@@ -263,6 +267,7 @@ export class MulticaCli {
     if (options.event && options.event.length > 0) args.push("--event", options.event.join(","));
     if (options.filterActorType) args.push("--filter-actor-type", options.filterActorType);
     if (options.filterActorId) args.push("--filter-actor-id", options.filterActorId);
+    if (options.filterCommentMarker) args.push("--filter-comment-marker", options.filterCommentMarker);
     if (options.agentId) args.push("--agent-id", options.agentId);
     if (options.parent) args.push("--parent", options.parent);
     if (options.instruction) args.push("--instruction", options.instruction);
@@ -272,6 +277,10 @@ export class MulticaCli {
     if (options.untilChildrenDone) args.push("--until-children-done");
     if (options.stage !== undefined) args.push("--stage", String(options.stage));
     return this.runJson(args);
+  }
+
+  async issueWakeupDisable(issueId: string, wakeupId: string): Promise<unknown> {
+    return this.runJson(["issue", "wakeup", "disable", issueId, wakeupId]);
   }
 
   async issueCreate(options: IssueCreateOptions): Promise<MulticaIssue> {
@@ -305,6 +314,7 @@ export interface MulticaPort {
   issueAssign(id: string, agentId: string, options?: { noStart?: boolean }): Promise<unknown>;
   issueCommentAdd(id: string, content: string, options?: CommentOptions): Promise<unknown>;
   issueWakeupCreate(issueId: string, options: WakeupOptions): Promise<unknown>;
+  issueWakeupDisable?(issueId: string, wakeupId: string): Promise<unknown>;
   issueCreate(options: IssueCreateOptions): Promise<MulticaIssue>;
   issueUpdate(id: string, options: IssueUpdateOptions): Promise<unknown>;
 }

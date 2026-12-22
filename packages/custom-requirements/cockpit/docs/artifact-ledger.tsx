@@ -1,6 +1,8 @@
 "use client";
 
 import { useMemo } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import type { AnalysisGateId } from "../../lifecycle";
 import { AlertCircle, Check, LoaderCircle } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -17,6 +19,7 @@ import {
 } from "./ledger-model";
 
 export interface ArtifactLedgerProps {
+  wsId?: string;
   artifactRef: InlineArtifactRef;
   currentRevision: number;
   hasDoc: boolean;
@@ -40,6 +43,7 @@ export interface ArtifactLedgerProps {
 }
 
 export function ArtifactLedger({
+  wsId,
   artifactRef,
   currentRevision,
   hasDoc,
@@ -62,6 +66,31 @@ export function ArtifactLedger({
   now,
 }: ArtifactLedgerProps) {
   const copy = DOCS_COPY.inlineArtifact;
+  const membersQuery = useQuery({
+    ...memberListOptions(wsId ?? ""),
+    enabled: Boolean(wsId),
+  });
+  const agentsQuery = useQuery({
+    ...agentListOptions(wsId ?? ""),
+    enabled: Boolean(wsId),
+  });
+  const resolveAuthorName = useMemo(() => {
+    const members = membersQuery.data ?? [];
+    const agents = agentsQuery.data ?? [];
+    return (type: string, id: string): string | null => {
+      if (type === "agent") {
+        return agents.find((agent) => agent.id === id)?.name ?? null;
+      }
+      if (type === "member") {
+        const member = members.find(
+          (candidate) =>
+            candidate.id === id || (candidate as { user_id?: string }).user_id === id,
+        );
+        return member?.name ?? null;
+      }
+      return null;
+    };
+  }, [membersQuery.data, agentsQuery.data]);
   const versionEntries = useMemo(
     () =>
       buildVersionEntries({
@@ -69,8 +98,9 @@ export function ArtifactLedger({
         currentRevision,
         docId: artifactRef.docId,
         records,
+        resolveAuthorName,
       }),
-    [versions, currentRevision, artifactRef.docId, records],
+    [versions, currentRevision, artifactRef.docId, records, resolveAuthorName],
   );
   const signoffEntries = useMemo(
     () =>

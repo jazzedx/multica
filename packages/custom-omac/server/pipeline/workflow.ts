@@ -5,8 +5,15 @@ export const LINEAR_WORKFLOW_NAME = "线性研发流水线";
 export const LINEAR_PROJECT_ID = "547ea1d9-d4e3-4041-aa40-bd6db8275770";
 export const LINEAR_PROJECT_NAME = "线性研发流水线";
 
+/**
+ * Title every explicit human gate sign-off starts with. Event wakeups for
+ * manual gates filter on this marker so ordinary analysis comments cannot
+ * wake the next station's agent.
+ */
+export const MANUAL_SIGNOFF_MARKER = "## 人工门禁签认";
+
 export const REVIEW_COMMENT_TEMPLATE = [
-  "## 人工门禁签认",
+  MANUAL_SIGNOFF_MARKER,
   "- 结论：确认 / 退回",
   "- 签认人：<姓名>",
   "- 门禁条件：",
@@ -27,6 +34,14 @@ export const PIPELINE_SYSTEM_COMMENT_TITLES = [
 ] as const;
 
 export type ManualSignoffVerdict = "confirm" | "return";
+
+/** Instruction attached to a manual-gate wait rule. */
+export function manualGateWakeupInstruction(base: string): string {
+  return [
+    `人工门禁签认：${base}`,
+    "仅当评论是有效的人工门禁签认/明确要求门禁澄清时才处理；若评论不匹配签认模板，不发表任何评论，直接结束。",
+  ].join("\n");
+}
 
 export interface SignoffCommentLike {
   content: string;
@@ -55,7 +70,7 @@ export function parseManualSignoff(
   if (typeof key === "string" && key.startsWith("pipeline:")) return null;
   const content = comment.content ?? "";
   if (PIPELINE_SYSTEM_COMMENT_TITLES.some((title) => content.includes(title))) return null;
-  if (!content.includes("## 人工门禁签认")) return null;
+  if (!content.includes(MANUAL_SIGNOFF_MARKER)) return null;
   if (/^-\s*结论：\s*确认\s*$/m.test(content)) return "confirm";
   if (/^-\s*结论：\s*退回\s*$/m.test(content)) return "return";
   return null;

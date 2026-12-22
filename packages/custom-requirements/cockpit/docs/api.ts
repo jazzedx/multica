@@ -338,6 +338,7 @@ export async function askAnalysisAssistant(input: {
   message: string;
   materialIds?: readonly string[];
   agentId?: string;
+  signal?: AbortSignal;
 }): Promise<AnalysisAssistantReply> {
   const materialIds = normalizeMaterialIdList(input.materialIds);
   const body: Record<string, unknown> = {
@@ -348,10 +349,14 @@ export async function askAnalysisAssistant(input: {
   };
   if (materialIds.length > 0) body.materialIds = materialIds;
   if (input.agentId) body.agentId = input.agentId;
-  const raw = await requestWorkbenchEndpoint("/api/workbench/assistant", {
-    method: "POST",
-    body: JSON.stringify(body),
-  });
+  const raw = await requestWorkbenchEndpoint(
+    "/api/workbench/assistant",
+    {
+      method: "POST",
+      body: JSON.stringify(body),
+    },
+    input.signal ? { signal: input.signal } : undefined,
+  );
   return parseAnalysisAssistantReply(raw);
 }
 

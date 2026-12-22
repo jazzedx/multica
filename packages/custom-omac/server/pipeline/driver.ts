@@ -31,6 +31,8 @@ import {
   LINEAR_PROJECT_ID,
   LINEAR_PROJECT_NAME,
   LINEAR_WORKFLOW_NAME,
+  MANUAL_SIGNOFF_MARKER,
+  manualGateWakeupInstruction,
   nextStationAgentForStatus,
   stationForStatus,
 } from "./workflow.ts";
@@ -215,17 +217,59 @@ function sameHashes(left: readonly string[], right: readonly string[]): boolean 
   return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
+function wakeupStr(record: WakeupRecord, snake: string, camel: string): string {
+  const value = record[snake] ?? (record as Record<string, unknown>)[camel];
+  return typeof value === "string" ? value : "";
+}
+
 function wakeupMatchesMember(record: WakeupRecord, memberId: string): boolean {
-  const actorType = record.filter_actor_type ?? (record as Record<string, unknown>).filterActorType;
-  const actorId = record.filter_actor_id ?? (record as Record<string, unknown>).filterActorId;
+  const actorType = wakeupStr(record, "filter_actor_type", "filterActorType");
+  const actorId = wakeupStr(record, "filter_actor_id", "filterActorId");
   if (actorType !== "member" || actorId !== memberId) return false;
-  if (record.enabled === false) return false;
-  if (record.disabled_at !== undefined && record.disabled_at !== null && record.disabled_at !== "") {
-    return false;
-  }
+  // A consumed/disabled continuous rule is still the gate's registered rule:
+  // recreating one after each comment is exactly the MULT-240 wakeup storm.
   const events = record.event_types ?? (record as Record<string, unknown>).eventTypes;
   if (Array.isArray(events) && events.length > 0 && !events.includes("comment.created")) return false;
+  if (wakeupStr(record, "filter_comment_marker", "filterCommentMarker") !== MANUAL_SIGNOFF_MARKER) {
+    return false;
+  }
+  return wakeupStr(record, "mode", "mode") !== "once";
+}
+
+/** An older one-shot or unfiltered gate rule for the same member/target agent. */
+function isLegacyManualGateWakeup(
+  record: WakeupRecord,
+  memberId: string,
+  agentId: string | null,
+): boolean {
+  if (wakeupMatchesMember(record, memberId)) return false;
+  const actorType = wakeupStr(record, "filter_actor_type", "filterActorType");
+  const actorId = wakeupStr(record, "filter_actor_id", "filterActorId");
+  if (actorType !== "member" || actorId !== memberId) return false;
+  const events = record.event_types ?? (record as Record<string, unknown>).eventTypes;
+  if (Array.isArray(events) && events.length > 0 && !events.includes("comment.created")) return false;
+  const recordAgent = wakeupStr(record, "agent_id", "agentId");
+  if (agentId && recordAgent && recordAgent !== agentId) return false;
   return true;
+}
+
+async function disableLegacyGateWakeups(
+  deps: PipelineDeps,
+  issueId: string,
+  records: readonly WakeupRecord[],
+  memberId: string,
+  agentId: string | null,
+): Promise<void> {
+  if (typeof deps.multica.issueWakeupDisable !== "function") return;
+  for (const record of records) {
+    if (!record.id || !isLegacyManualGateWakeup(record, memberId, agentId)) continue;
+    try {
+      await deps.multica.issueWakeupDisable(issueId, record.id);
+    } catch {
+      // Best effort: the marker filter on the new rule still prevents ordinary
+      // comments from waking the target; a leftover rule is disabled next tick.
+    }
+  }
 }
 
 async function ensureManualGateWakeup(
@@ -251,6 +295,7 @@ async function ensureManualGateWakeup(
       listed = null;
     }
   }
+  const wakeupAgentId = nextStationAgentForStatus(status);
   if (listed) {
     if (listed.some((record) => wakeupMatchesMember(record, memberId))) {
       if (state.wakeups[wakeupKey]) return { state, created: false };
@@ -261,14 +306,18 @@ async function ensureManualGateWakeup(
   } else if (state.wakeups[wakeupKey]) {
     return { state, created: false };
   }
-  const wakeupAgentId = nextStationAgentForStatus(status);
   await deps.multica.issueWakeupCreate(issueId, {
     event: ["comment.created"],
     filterActorType: "member",
     filterActorId: memberId,
+    filterCommentMarker: MANUAL_SIGNOFF_MARKER,
     ...(wakeupAgentId ? { agentId: wakeupAgentId } : {}),
-    instruction: `人工门禁签认：${station.instructions}`,
+    mode: "continuous",
+    instruction: manualGateWakeupInstruction(station.instructions),
   });
+  if (listed) {
+    await disableLegacyGateWakeups(deps, issueId, listed, memberId, wakeupAgentId ?? null);
+  }
   const nextState = pipelineStateSchemaWithWakeup(state, wakeupKey, issueId, status, now);
   await saveState(deps.store, deps.config, nextState, `pipeline: ensure manual gate wakeup ${issueId}`);
   return { state: nextState, created: true };
