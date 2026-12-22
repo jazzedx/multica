@@ -77,6 +77,7 @@ export function ConnectSiteAppDialog({
   name: string;
 }) {
   const { t } = useT("settings");
+  const { t: tf } = useForkAppsT();
   const [busy, setBusy] = useState(false);
 
   return (
@@ -88,7 +89,7 @@ export function ConnectSiteAppDialog({
             {t(($) => $.connected_apps.site_connect.title, { app: name })}
           </DialogTitle>
           <DialogDescription>
-            {t(($) => $.connected_apps.site_connect.description)}
+            {tf(($) => $.site.description, { app: name })}
           </DialogDescription>
         </DialogHeader>
         {open && (
@@ -242,7 +243,7 @@ function SiteAppForm({
         </li>
         <li className="flex items-start gap-2">
           <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
-          <span>{t(($) => $.connected_apps.disclosure.visibility_personal)}</span>
+          <span>{tf(($) => $.site.visibility)}</span>
         </li>
       </ul>
 
@@ -286,7 +287,7 @@ function SiteAppForm({
           <div className="min-w-0">
             <p className="text-body font-medium">{t(($) => $.connected_apps.site_connect.relay_toggle)}</p>
             <p className="text-caption text-pretty text-muted-foreground">
-              {t(($) => $.connected_apps.site_connect.relay_hint)}
+              {tf(($) => $.site.relay_hint)}
             </p>
           </div>
           <Switch
@@ -325,7 +326,7 @@ function SiteAppForm({
       </div>
 
       <p className="text-caption text-muted-foreground">
-        {t(($) => $.connected_apps.site_connect.capabilities_note, { app: name })}
+        {tf(($) => $.site.capabilities_note, { app: name })}
       </p>
 
       {errorMsg && <p role="alert" className="text-caption text-destructive">{errorMsg}</p>}

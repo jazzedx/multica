@@ -2708,14 +2708,12 @@
     },
     "site_connect": {
       "title": "Conectar {{app}}",
-      "description": "Inicia sesión con tu cuenta de dominio. Multica crea automáticamente el token de servicio de la app y lo guarda cifrado en el servidor.",
       "site_url_label": "Dirección del sitio",
       "username_label": "Usuario de dominio",
       "username_placeholder": "Cuenta de dominio",
       "password_label": "Contraseña",
       "password_placeholder": "Contraseña de dominio",
       "relay_toggle": "Reenviar solicitudes a través de una estación de retransmisión",
-      "relay_hint": "El servidor no puede acceder al sitio directamente; las solicitudes pasan por la estación de retransmisión seleccionada del espacio de trabajo.",
       "relay_select_label": "Estación de retransmisión",
       "relay_required": "Selecciona una estación de retransmisión.",
       "relay_none": "No hay ninguna estación de retransmisión registrada en este espacio de trabajo. Regístrala en Ajustes › Retransmisión o desactiva el reenvío.",
@@ -2724,9 +2722,7 @@
       "reauthorize": "Volver a autorizar",
       "relay_badge": "Vía retransmisión",
       "team_coming_soon_hint": "{{app}} solo admite cuentas personales por ahora.",
-      "capabilities_note": "Las herramientas de {{app}} se ejecutan a través de la pasarela de Apps de Multica con tu cuenta, por lo que se aplican reglas de acción, aprobaciones y límites de velocidad. Las credenciales permanecen en el servidor.",
-      "toast_connected": "{{app}} conectado",
-      "toast_failed": "No se pudo conectar"
+      "toast_connected": "{{app}} conectado"
     }
   },
   "voice_input": {

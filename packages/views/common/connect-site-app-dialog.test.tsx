@@ -189,6 +189,14 @@ describe("ConnectSiteAppDialog", () => {
     expect(screen.queryByText(/raw server text/)).toBeNull();
   });
 
+  it("says the password is stored and which way it is sent", async () => {
+    setup({ relays: [relay("a")] });
+    renderDialog();
+    await relaySwitch();
+    expect(screen.getByText(enApps.site.description.replaceAll("{{app}}", "Ones"))).toHaveTextContent(/password encrypted on the server/);
+    expect(screen.getByText(enApps.site.relay_hint)).toHaveTextContent(/password is sent to the relay station/);
+  });
+
   // The server cannot tell these causes apart yet, so the copy must not blame the password alone.
   it("names every usual cause when the sign-in fails without a known reason", () => {
     expect(enApps.site.errors.connect_failed).toMatch(/password.*verification code.*unreachable.*server log/);

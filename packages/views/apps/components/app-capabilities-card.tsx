@@ -2,6 +2,7 @@
 
 import { Check } from "@multica/ui/icons";
 import { useT } from "../../i18n";
+import { useForkAppsT } from "../i18n";
 import { ObjectPanelSection } from "../../layout/object-page";
 
 const CLASSES = ["read", "write", "send", "delete", "share"] as const;
@@ -9,6 +10,7 @@ const CLASSES = ["read", "write", "send", "delete", "share"] as const;
 /** The kinds of action an agent with this app can take. */
 export function AppCapabilitiesCard({ slug }: { slug?: string }) {
   const { t } = useT("settings");
+  const { t: tf } = useForkAppsT();
   const isLarkCLI = slug?.trim().toLowerCase() === "feishu";
   const isDingTalk = slug?.trim().toLowerCase() === "dingtalk";
   const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug?.trim().toLowerCase() ?? "");
@@ -31,7 +33,7 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
           : isDingTalk
             ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
             : isSiteApp
-              ? t(($) => $.connected_apps.site_connect.capabilities_note, { app: slug ?? "" })
+              ? tf(($) => $.site.capabilities_note, { app: slug ?? "" })
               : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>
     </ObjectPanelSection>

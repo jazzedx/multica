@@ -2708,14 +2708,12 @@
     },
     "site_connect": {
       "title": "Connect {{app}}",
-      "description": "Sign in with your domain account. Multica creates the app's service token automatically and stores it encrypted on the server.",
       "site_url_label": "Site address",
       "username_label": "Domain username",
       "username_placeholder": "Domain account",
       "password_label": "Password",
       "password_placeholder": "Domain password",
       "relay_toggle": "Forward requests through a relay station",
-      "relay_hint": "The server cannot reach the site directly; requests go through the selected workspace relay station.",
       "relay_select_label": "Relay station",
       "relay_required": "Select a relay station.",
       "relay_none": "No relay station is registered in this workspace. Register one in Settings › Relays or turn off relay forwarding.",
@@ -2724,9 +2722,7 @@
       "reauthorize": "Reauthorize",
       "relay_badge": "Via relay",
       "team_coming_soon_hint": "{{app}} currently supports personal accounts only.",
-      "capabilities_note": "{{app}} tools run through Multica's Apps gateway with your own account, so action rules, approvals, and rate limits apply. Credentials stay on the server.",
-      "toast_connected": "Connected {{app}}",
-      "toast_failed": "Could not connect"
+      "toast_connected": "Connected {{app}}"
     }
   },
   "voice_input": {

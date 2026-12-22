@@ -1,5 +1,9 @@
 {
   "site": {
+    "description": "Sign in with your domain account. Multica saves the account and password encrypted on the server, together with any token {{app}} issues, and signs in with them when an agent uses the app. Disconnecting deletes them from the server.",
+    "relay_hint": "Use this when the server cannot reach the site itself. Your domain password is sent to the relay station you choose when it signs in for you, so choose one you trust.",
+    "visibility": "Only runs you start in this workspace use this account.",
+    "capabilities_note": "Agents use {{app}} through Multica with your own account and its permissions. Every call is recorded.",
     "loading": "Loading your connection…",
     "load_failed": "Couldn't load your current connection.",
     "retry": "Try again",
