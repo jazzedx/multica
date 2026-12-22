@@ -44,7 +44,7 @@ describe("delivery control model", () => {
     expect(requirementGroupOf(issue({ status: "todo" }))).toBe("human");
     expect(requirementGroupOf(issue({ status: "in_review" }))).toBe("human");
     expect(
-      requirementGroupOf(issue({ status: "gate_1", status_category: "started", status_name: "G1 材料确认" })),
+      requirementGroupOf(issue({ status: "gate_1", status_category: "started", status_name: "材料确认" })),
     ).toBe("human");
     expect(
       requirementGroupOf(issue({ status: "station_1", status_category: "started", status_name: "需求调研" })),
@@ -170,7 +170,7 @@ describe("delivery control model", () => {
         description: "## 开放问题\n- [阻塞] 支付方式？\n- [非阻塞] 文案语气？",
         status: "gate_1",
         status_category: "started",
-        status_name: "G1 材料确认",
+        status_name: "材料确认",
         labels: [
           { id: "l-1", name: "需求" } as Label,
           { id: "l-2", name: "needs-info" } as Label,
@@ -178,7 +178,7 @@ describe("delivery control model", () => {
       }),
       {
         slices: { done: 1, total: 3 },
-        statusNames: { gate_1: "G1 材料确认" },
+        statusNames: { gate_1: "材料确认" },
         gateKeys: new Set(["gate_1"]),
       },
     );
@@ -188,7 +188,7 @@ describe("delivery control model", () => {
       openQuestions: 2,
       slices: { done: 1, total: 3 },
       todos: [
-        { kind: "gate", text: "G1 材料确认" },
+        { kind: "gate", text: "材料确认" },
         { kind: "clarification", text: "等待补充信息" },
         { kind: "question", text: "支付方式？", blocking: true },
         { kind: "question", text: "文案语气？", blocking: false },

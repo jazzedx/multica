@@ -70,7 +70,7 @@ var AssistantKinds = []AssistantKind{
 		Group:       "docs",
 		GroupLabel:  "文档工作台",
 		Name:        "需求分析助手",
-		Description: "在 G2 需求分析中回答问题，并给出范围、排除项、OQ 与知识回写建议。",
+		Description: "在需求分析（范围确认）中回答问题，并给出范围、排除项、OQ 与知识回写建议。",
 	},
 	{
 		Kind:        KindWorkshopAssistant,

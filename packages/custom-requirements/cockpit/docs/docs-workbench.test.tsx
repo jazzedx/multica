@@ -713,7 +713,7 @@ beforeEach(() => {
           return {
             issueId: body.issueId,
             gateId: "gate_5",
-            gateTitle: "G5 契约确认",
+            gateTitle: "契约确认",
             approvedGates: ["gate_2", "gate_3", "gate_4", "gate_5"],
             recordedDocuments: [
               { kind: "PRD", docId: "doc-prd", title: "PRD - REQ-0241 跨端消息已读同步", revision: 2 },
@@ -745,7 +745,7 @@ beforeEach(() => {
         return {
           issueId: body.issueId,
           gateId: body.gateId,
-          gateTitle: body.gateId === "gate_4" ? "G4 设计确认" : "G3 PRD 确认",
+          gateTitle: body.gateId === "gate_4" ? "设计确认" : "PRD 确认",
           approvedGates: ["gate_2", body.gateId],
           recordedDocuments: [
             { kind: "prd", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
@@ -832,7 +832,7 @@ describe("DocsWorkbench four zones", () => {
     const gateTodo = container.querySelector(
       '[data-gate-todo-requirement="REQ-0241"]',
     ) as HTMLElement;
-    expect(gateTodo.textContent).toContain("G2");
+    expect(gateTodo.textContent).toContain("范围确认");
     expect(gateTodo.textContent).toContain("REQ-0241");
     expect(gateTodo.textContent).not.toContain("需求调研");
     fireEvent.click(gateTodo.querySelector("[data-pending-toggle]") as HTMLElement);
@@ -900,7 +900,7 @@ describe("DocsWorkbench four zones", () => {
     expect(await screen.findByText("列表页")).toBeTruthy();
     expect(screen.getByText("筛选")).toBeTruthy();
 
-    const approve = await screen.findByRole("button", { name: "通过 G3，记录 2 项风险" });
+    const approve = await screen.findByRole("button", { name: "通过 PRD 确认，记录 2 项风险" });
     fireEvent.click(approve);
 
     await waitFor(() => expect(mocks.request).toHaveBeenCalled());
@@ -915,7 +915,7 @@ describe("DocsWorkbench four zones", () => {
     };
     expect(gateBody.issueId).toBe("issue-REQ-0241");
     expect(gateBody.gateId).toBe("gate_3");
-    expect(gateBody.note).toContain("G3 风险签认（2 项）");
+    expect(gateBody.note).toContain("PRD 确认风险签认（2 项）");
     expect(gateBody.note).toContain("BIZ-001");
     expect(gateBody.note).toContain("OQ-001");
     await waitFor(() =>
@@ -936,7 +936,7 @@ describe("DocsWorkbench four zones", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const approve = await screen.findByRole("button", { name: "通过 G3，记录 2 项风险" });
+    const approve = await screen.findByRole("button", { name: "通过 PRD 确认，记录 2 项风险" });
     fireEvent.click(approve);
 
     const alert = await screen.findByRole("alert");
@@ -1155,7 +1155,7 @@ describe("DocsWorkbench four zones", () => {
           return {
             issueId: body.issueId,
             gateId: body.gateId,
-            gateTitle: "G2 范围确认",
+            gateTitle: "范围确认",
             approvedGates: ["gate_2"],
             recordedDocuments: [],
             comment: "/note\n<!-- pipeline:gate gate=gate_2 -->",
@@ -1197,7 +1197,7 @@ describe("DocsWorkbench four zones", () => {
       ).toBe(true),
     );
 
-    const card = await screen.findByRole("region", { name: "G2 范围确认卡" });
+    const card = await screen.findByRole("region", { name: "范围确认卡" });
     await waitFor(() =>
       expect(within(card).getByLabelText("OQ-001 处理方式")).toBeTruthy(),
     );
@@ -1210,11 +1210,11 @@ describe("DocsWorkbench four zones", () => {
     fireEvent.change(within(card).getByLabelText("BIZ-001 处理方式"), {
       target: { value: "豁免" },
     });
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G2" }));
+    fireEvent.click(within(card).getByRole("button", { name: "通过范围确认" }));
 
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
     expect(mocks.gateRequest?.gateId).toBe("gate_2");
-    expect(mocks.gateRequest?.note).toContain("G2 范围确认：");
+    expect(mocks.gateRequest?.note).toContain("范围确认：");
     expect(mocks.gateRequest?.note).toContain("OQ-001 关闭（张三）");
     await waitFor(() =>
       expect(
@@ -1242,8 +1242,8 @@ describe("DocsWorkbench four zones", () => {
       body: {
         code: "requirement_gate_blocked",
         problems: [
-          "G2 预检：需求正文缺少「## 来源追溯」",
-          "G2 预检：缺少范围说明",
+          "范围确认预检：需求正文缺少「## 来源追溯」",
+          "范围确认预检：缺少范围说明",
         ],
       },
     });
@@ -1261,13 +1261,13 @@ describe("DocsWorkbench four zones", () => {
     );
     expect(assistantComments).toHaveLength(0);
 
-    const card = await screen.findByRole("region", { name: "G2 范围确认卡" });
-    expect(within(card).getByText("G2 预检：缺少范围说明")).toBeTruthy();
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G2" }));
+    const card = await screen.findByRole("region", { name: "范围确认卡" });
+    expect(within(card).getByText("范围确认预检：缺少范围说明")).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "通过范围确认" }));
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("门禁记录失败");
-    expect(alert.textContent).toContain("G2 预检：需求正文缺少「## 来源追溯」");
+    expect(alert.textContent).toContain("范围确认预检：需求正文缺少「## 来源追溯」");
     expect(mocks.updateIssue).not.toHaveBeenCalled();
   });
 });
@@ -1418,7 +1418,7 @@ describe("G3 PRD generation and confirmation card", () => {
       "[PRD - REQ-0241 跨端消息已读同步](mention://doc/doc-created-1)",
     );
 
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     await waitFor(() =>
       expect(within(card).getByText("PRD - REQ-0241 跨端消息已读同步")).toBeTruthy(),
     );
@@ -1432,15 +1432,15 @@ describe("G3 PRD generation and confirmation card", () => {
     expect(card.querySelector('[data-prd-diff-summary]')?.textContent).toContain(
       "首个版本，无上一版差异",
     );
-    expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy();
+    expect(within(card).getByText("PRD 确认预检通过，可提交人工确认。")).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G3，记录 2 项风险" }));
+    fireEvent.click(within(card).getByRole("button", { name: "通过 PRD 确认，记录 2 项风险" }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
     expect(mocks.gateRequest).toMatchObject({
       issueId: "issue-REQ-0241",
       gateId: "gate_3",
     });
-    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("PRD 确认风险签认（2 项）");
     expect(mocks.gateRequest?.note).toContain("BIZ-001");
     expect(mocks.gateRequest?.note).toContain("OQ-001");
     await waitFor(() =>
@@ -1462,19 +1462,19 @@ describe("G3 PRD generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     await waitFor(() =>
       expect(card.querySelector('[data-prd-problems]')?.textContent).toContain(
         "REQ-001 缺少可验证验收标准",
       ),
     );
     const problems = card.querySelector('[data-prd-problems]')?.textContent ?? "";
-    expect(problems).toContain("G3 预检：REQ-001 引用了不存在的资产 XX-999");
-    expect(problems).toContain("G3 预检：已确认规则 BR-001 未被 PRD 覆盖");
+    expect(problems).toContain("PRD 确认预检：REQ-001 引用了不存在的资产 XX-999");
+    expect(problems).toContain("PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖");
     expect(card.querySelector('[data-prd-metric="acceptance"]')?.textContent).toContain("0/1");
     expect(card.querySelector('[data-prd-metric="rules"]')?.textContent).toContain("0/1（0%）");
     const approve = within(card).getByRole("button", {
-      name: "通过 G3，记录 2 项风险",
+      name: "通过 PRD 确认，记录 2 项风险",
     }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
 
@@ -1503,12 +1503,12 @@ describe("G3 PRD generation and confirmation card", () => {
     expect((mocks.updateDoc.mock.calls[0]?.[0] as { baseRevision: number }).baseRevision).toBe(2);
     await waitFor(() => expect(card.querySelector('[data-prd-revision="3"]')).toBeTruthy());
     await waitFor(() =>
-      expect(within(card).getByText("G3 预检通过，可提交人工确认。")).toBeTruthy(),
+      expect(within(card).getByText("PRD 确认预检通过，可提交人工确认。")).toBeTruthy(),
     );
     expect(
       (
         within(card).getByRole("button", {
-          name: "通过 G3，记录 2 项风险",
+          name: "通过 PRD 确认，记录 2 项风险",
         }) as HTMLButtonElement
       ).disabled,
     ).toBe(false);
@@ -1524,7 +1524,7 @@ describe("G3 PRD generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     const repairButton = await within(card).findByRole("button", { name: "自动修订" });
     fireEvent.click(repairButton);
 
@@ -1542,7 +1542,7 @@ describe("G3 PRD generation and confirmation card", () => {
     await waitFor(() => expect(card.querySelector('[data-prd-revision="3"]')).toBeTruthy());
     await waitFor(() =>
       expect(card.querySelector('[data-prd-problems]')?.textContent).toContain(
-        "G3 预检：REQ-001 引用了不存在的资产 XX-999",
+        "PRD 确认预检：REQ-001 引用了不存在的资产 XX-999",
       ),
     );
     const problems = card.querySelector('[data-prd-problems]')?.textContent ?? "";
@@ -1564,8 +1564,8 @@ describe("G3 PRD generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
-    await within(card).findByText("G3 预检通过，可提交人工确认。");
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
+    await within(card).findByText("PRD 确认预检通过，可提交人工确认。");
     fireEvent.change(within(card).getByLabelText("修改意见"), {
       target: { value: "补充超期禁用规则 BR-001" },
     });
@@ -1783,7 +1783,7 @@ describe("G4 UED generation and confirmation card", () => {
       "[UED - REQ-0241 跨端消息已读同步](mention://doc/doc-created-1)",
     );
 
-    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    const card = await screen.findByRole("region", { name: "设计确认卡" });
     await waitFor(() =>
       expect(within(card).getByText("UED - REQ-0241 跨端消息已读同步")).toBeTruthy(),
     );
@@ -1800,9 +1800,9 @@ describe("G4 UED generation and confirmation card", () => {
     expect(card.querySelector('[data-ued-diff-summary]')?.textContent).toContain(
       "首个版本，无上一版差异",
     );
-    expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy();
+    expect(within(card).getByText("设计确认预检通过，可提交人工确认。")).toBeTruthy();
 
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G4" }));
+    fireEvent.click(within(card).getByRole("button", { name: "通过设计确认" }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
     expect(mocks.gateRequest).toEqual({ issueId: "issue-REQ-0241", gateId: "gate_4" });
     await waitFor(() =>
@@ -1829,17 +1829,17 @@ describe("G4 UED generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    const card = await screen.findByRole("region", { name: "设计确认卡" });
     await waitFor(() =>
       expect(card.querySelector('[data-ued-problems]')?.textContent).toContain(
-        "G4 预检：REQ-001 状态「加载中」待补充",
+        "设计确认预检：REQ-001 状态「加载中」待补充",
       ),
     );
     const problems = card.querySelector('[data-ued-problems]')?.textContent ?? "";
-    expect(problems).toContain("G4 预检：REQ-001 缺少状态「边界」");
+    expect(problems).toContain("设计确认预检：REQ-001 缺少状态「边界」");
     expect(card.querySelector('[data-ued-metric="pending"]')?.textContent).toContain("1");
     expect(card.querySelector('[data-ued-pending]')?.textContent).toContain("REQ-001 加载中");
-    const approve = within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement;
+    const approve = within(card).getByRole("button", { name: "通过设计确认" }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
 
     const uedCard = await screen.findByRole("article", { name: "UED" });
@@ -1851,10 +1851,10 @@ describe("G4 UED generation and confirmation card", () => {
     expect((mocks.updateDoc.mock.calls[0]?.[0] as { baseRevision: number }).baseRevision).toBe(2);
     await waitFor(() => expect(card.querySelector('[data-ued-revision="3"]')).toBeTruthy());
     await waitFor(() =>
-      expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy(),
+      expect(within(card).getByText("设计确认预检通过，可提交人工确认。")).toBeTruthy(),
     );
     expect(
-      (within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement).disabled,
+      (within(card).getByRole("button", { name: "通过设计确认" }) as HTMLButtonElement).disabled,
     ).toBe(false);
   });
 
@@ -1866,8 +1866,8 @@ describe("G4 UED generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
-    await within(card).findByText("G4 预检通过，可提交人工确认。");
+    const card = await screen.findByRole("region", { name: "设计确认卡" });
+    await within(card).findByText("设计确认预检通过，可提交人工确认。");
     fireEvent.change(within(card).getByLabelText("修改意见"), {
       target: { value: "REQ-001 加载中状态：提交时展示加载提示并禁用按钮" },
     });
@@ -1929,15 +1929,15 @@ describe("G4 UED generation and confirmation card", () => {
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
 
-    const card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    const card = await screen.findByRole("region", { name: "设计确认卡" });
     await waitFor(() =>
       expect(card.querySelector("[data-ued-stale]")?.textContent).toContain("上游已变更"),
     );
     expect(card.textContent).toContain(
-      "G4 预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或对比差异",
+      "设计确认预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或对比差异",
     );
     expect(
-      (within(card).getByRole("button", { name: "通过 G4" }) as HTMLButtonElement).disabled,
+      (within(card).getByRole("button", { name: "通过设计确认" }) as HTMLButtonElement).disabled,
     ).toBe(true);
 
     fireEvent.click(within(card).getByRole("button", { name: "按最新 PRD 重新生成" }));
@@ -1959,7 +1959,7 @@ describe("G4 UED generation and confirmation card", () => {
     await waitFor(() => expect(card.querySelector('[data-ued-revision="3"]')).toBeTruthy());
     await waitFor(() => expect(card.querySelector("[data-ued-stale]")).toBeNull());
     await waitFor(() =>
-      expect(within(card).getByText("G4 预检通过，可提交人工确认。")).toBeTruthy(),
+      expect(within(card).getByText("设计确认预检通过，可提交人工确认。")).toBeTruthy(),
     );
   });
 });
@@ -1968,7 +1968,7 @@ const G5_DECISION_COMMENT = [
   "/note",
   "<!-- analysis:decision requirement=REQ-0241 -->",
   "",
-  "G2 范围与 OQ 处理记录：",
+  "范围确认与 OQ 处理记录：",
   "",
   "- 范围：列表导出",
   "- 排除项：导入",
@@ -2069,9 +2069,9 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
       ).toBe(true),
     );
 
-    const card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    const card = await screen.findByRole("region", { name: "契约确认卡" });
     await waitFor(() =>
-      expect(within(card).getByText("G5 预检通过，可提交人工确认。")).toBeTruthy(),
+      expect(within(card).getByText("契约确认预检通过，可提交人工确认。")).toBeTruthy(),
     );
     expect(card.querySelector('[data-g5-doc="prd"]')?.textContent).toContain("revision 2");
     expect(card.querySelector('[data-g5-doc="ued"]')?.textContent).toContain("revision 2");
@@ -2089,7 +2089,7 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
     expect((card.querySelector("[data-g5-arch-toggle]") as HTMLInputElement).checked).toBe(true);
     expect(card.querySelector("[data-g5-pending]")?.textContent ?? "").toContain("BIZ-001");
 
-    fireEvent.click(within(card).getByRole("button", { name: "通过 G5" }));
+    fireEvent.click(within(card).getByRole("button", { name: "通过契约确认" }));
     await waitFor(() =>
       expect(mocks.gateRequest).toEqual({
         issueId: "issue-REQ-0241",
@@ -2131,7 +2131,7 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
     expect(handoffContent).toContain("契约 / 数据模型 / ADR 覆盖");
     expect(handoffContent).toContain("4A 架构：");
     expect(handoffContent).toContain("排除项：导入");
-    expect(await screen.findByText("已生成 G5 交接清单并写入需求 Issue。")).toBeTruthy();
+    expect(await screen.findByText("已生成契约确认交接清单并写入需求 Issue。")).toBeTruthy();
   });
 
   it("shows a pending 4A update for an existing baseline and preserves human content when applied", async () => {
@@ -2189,16 +2189,16 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
       ),
     ).toBe(false);
 
-    const card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    const card = await screen.findByRole("region", { name: "契约确认卡" });
     await waitFor(() =>
       expect(card.querySelector("[data-g5-arch-update]")?.textContent).toContain("更新章节："),
     );
     expect(card.querySelector("[data-g5-arch-update]")?.textContent).toContain("应用 4A 架构更新");
     expect(
-      (within(card).getByRole("button", { name: "通过 G5" }) as HTMLButtonElement).disabled,
+      (within(card).getByRole("button", { name: "通过契约确认" }) as HTMLButtonElement).disabled,
     ).toBe(true);
     expect(card.querySelector("[data-g5-problems]")?.textContent).toContain(
-      "G5 预检：4A 架构尚未登记产物",
+      "契约确认预检：4A 架构尚未登记产物",
     );
 
     fireEvent.click(within(card).getByRole("button", { name: "应用 4A 架构更新" }));
@@ -2230,7 +2230,7 @@ describe("G5 architecture impact, contract generation and handoff manifest", () 
       ),
     );
     await waitFor(() =>
-      expect(within(card).getByText("G5 预检通过，可提交人工确认。")).toBeTruthy(),
+      expect(within(card).getByText("契约确认预检通过，可提交人工确认。")).toBeTruthy(),
     );
   });
 });
@@ -2503,7 +2503,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     expect(panel.querySelector('[data-review-gate="gate_2"]')).toBeTruthy();
     expect(panel.querySelector('[data-review-gate="gate_5"]')).toBeTruthy();
 
-    const overall = within(panel).getByRole("button", { name: "整体通过 G2–G5" });
+    const overall = within(panel).getByRole("button", { name: "整体通过分析确认" });
     await waitFor(() => expect((overall as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(overall);
     await waitFor(() => expect(gates).toEqual(["gate_2", "gate_3", "gate_4", "gate_5"]));
@@ -2546,10 +2546,10 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
     const panel = await screen.findByRole("region", { name: "分析评审单" });
-    const overall = within(panel).getByRole("button", { name: "整体通过 G2–G5" });
+    const overall = within(panel).getByRole("button", { name: "整体通过分析确认" });
     await waitFor(() => expect((overall as HTMLButtonElement).disabled).toBe(true));
     expect(panel.querySelector('[data-review-gate="gate_3"]')?.textContent).toContain("REQ-001 缺少可验证验收标准");
-    const single = within(panel).getByRole("button", { name: "单阶段通过 G3" }) as HTMLButtonElement;
+    const single = within(panel).getByRole("button", { name: "单阶段通过 PRD 确认" }) as HTMLButtonElement;
     expect(single.disabled).toBe(true);
     fireEvent.click(single);
     await waitFor(() => expect(panel.textContent).toContain("REQ-001 缺少可验证验收标准"));
@@ -2579,7 +2579,7 @@ describe("MULT-103 consolidated review, stale sync and knowledge write-back", ()
     const panel = await screen.findByRole("region", { name: "分析评审单" });
     await waitFor(() => expect(panel.querySelector('[data-review-stale="prd"]')).toBeTruthy());
     expect(panel.textContent).toContain("需复核（依据已变更）");
-    expect((within(panel).getByRole("button", { name: "单阶段通过 G3" }) as HTMLButtonElement).disabled).toBe(true);
+    expect((within(panel).getByRole("button", { name: "单阶段通过 PRD 确认" }) as HTMLButtonElement).disabled).toBe(true);
 
     fireEvent.click(within(panel).getByRole("button", { name: "查看差异 / 重新生成（prd）" }));
     await waitFor(() => expect(panel.querySelector('[data-review-draft="prd"]')).toBeTruthy());
@@ -3709,7 +3709,7 @@ describe("MULT-130 three-column shell, work queues and document library", () => 
       "REQ-0241 跨端消息已读同步",
     );
     expect(container.querySelector('[data-context-work="studio"]')?.textContent).toContain(
-      "下一个待确认门禁：G2 范围确认",
+      "下一个待确认门禁：范围确认",
     );
 
     openManualStudio();
@@ -4474,7 +4474,7 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     expect(
       container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
     ).toBe("now");
-    expect(container.querySelector('[data-studio-step="gate_3"]')?.textContent).toContain("G3 PRD");
+    expect(container.querySelector('[data-studio-step="gate_3"]')?.textContent).toContain("PRD");
     expect(container.querySelector('[data-studio-step="gate_3"]')?.textContent).toContain("待签认");
     expect(
       container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
@@ -4483,7 +4483,7 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       container.querySelector('[data-studio-step="gate_5"]')?.getAttribute("data-step-state"),
     ).toBe("pending");
     expect(container.querySelector('[data-studio-step="gate_5"]')?.textContent).toContain(
-      "G5 契约与交接",
+      "契约与交接",
     );
 
     await waitFor(() =>
@@ -4529,7 +4529,7 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     openStudio();
     openContext();
     const session = await screen.findByRole("region", { name: "分析会话" });
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     expect(
       (session.compareDocumentPosition(card) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
     ).toBe(true);
@@ -4586,16 +4586,16 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     openStudio();
     openContext();
 
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     const approve = await within(card).findByRole("button", {
-      name: "通过 G3，记录 2 项风险",
+      name: "通过 PRD 确认，记录 2 项风险",
     });
     expect(card.textContent).toContain("BIZ-001");
     expect(card.textContent).toContain("OQ-001");
     fireEvent.click(approve);
 
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
-    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("PRD 确认风险签认（2 项）");
     expect(mocks.gateRequest?.note).toContain("BIZ-001");
     expect(mocks.gateRequest?.note).toContain("OQ-001");
 
@@ -4613,7 +4613,7 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       return found as HTMLElement;
     });
     expect(record.getAttribute("data-g3-risk-record")).toBe("2");
-    expect(record.textContent).toContain("G3 已记录风险（2 项）");
+    expect(record.textContent).toContain("PRD 确认已记录风险（2 项）");
     expect(record.textContent).toContain("BIZ-001");
     expect(record.textContent).toContain("OQ-001");
 
@@ -4626,7 +4626,7 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
       expect(found).toBeTruthy();
       return found as HTMLElement;
     });
-    expect(refreshed.textContent).toContain("G3 已记录风险（2 项）");
+    expect(refreshed.textContent).toContain("PRD 确认已记录风险（2 项）");
     expect(
       second.container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
     ).toBe("done");
@@ -4661,8 +4661,8 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     renderWorkbench({ selected: ROWS[0]! });
     openStudio();
     openContext();
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
-    const approve = await within(card).findByRole("button", { name: "通过 G3" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
+    const approve = await within(card).findByRole("button", { name: "通过 PRD 确认" });
     expect(within(card).queryByRole("button", { name: /记录 .* 项风险/ })).toBeNull();
     fireEvent.click(approve);
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
@@ -4676,19 +4676,19 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     mocks.gateError = Object.assign(new Error("blocked"), {
       body: {
         code: "requirement_gate_blocked",
-        problems: ["G3 预检：已确认规则 BR-001 未被 PRD 覆盖"],
+        problems: ["PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖"],
       },
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
     openStudio();
     openContext();
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     fireEvent.click(
-      await within(card).findByRole("button", { name: "通过 G3，记录 2 项风险" }),
+      await within(card).findByRole("button", { name: "通过 PRD 确认，记录 2 项风险" }),
     );
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("门禁记录失败");
-    expect(alert.textContent).toContain("G3 预检：已确认规则 BR-001 未被 PRD 覆盖");
+    expect(alert.textContent).toContain("PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖");
     expect(container.querySelector("[data-g3-risk-record]")).toBeNull();
     expect(
       container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
@@ -5144,7 +5144,7 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
       {
         type: "comment",
         content:
-          "/note\n<!-- pipeline:gate gate=gate_3 -->\n\nG3 风险签认（2 项）：\n- BIZ-001 待确认知识\n- OQ-001 未决 OQ",
+          "/note\n<!-- pipeline:gate gate=gate_3 -->\n\nPRD 确认风险签认（2 项）：\n- BIZ-001 待确认知识\n- OQ-001 未决 OQ",
         created_at: "2026-12-17T00:00:00Z",
       },
       {
@@ -5164,22 +5164,22 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     await waitFor(() =>
       expect(container.querySelector('[data-g3-risk-record="2"]')).toBeTruthy(),
     );
-    const g4Card = await screen.findByRole("region", { name: "G4 UED 确认卡" });
+    const g4Card = await screen.findByRole("region", { name: "设计确认卡" });
     expect(
       container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
     ).toBe("now");
-    const g4Approve = await within(g4Card).findByRole("button", { name: "通过 G4" });
+    const g4Approve = await within(g4Card).findByRole("button", { name: "通过设计确认" });
     await waitFor(() => expect((g4Approve as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(g4Approve);
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_4"));
 
-    const g5Card = await screen.findByRole("region", { name: "G5 契约确认卡" });
+    const g5Card = await screen.findByRole("region", { name: "契约确认卡" });
     await waitFor(() =>
       expect(
         container.querySelector('[data-studio-step="gate_4"]')?.getAttribute("data-step-state"),
       ).toBe("done"),
     );
-    const g5Approve = await within(g5Card).findByRole("button", { name: "通过 G5" });
+    const g5Approve = await within(g5Card).findByRole("button", { name: "通过契约确认" });
     await waitFor(() => expect((g5Approve as HTMLButtonElement).disabled).toBe(false));
     fireEvent.click(g5Approve);
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_5"));
@@ -5190,11 +5190,11 @@ describe("MULT-134 closed-loop walkthrough, polish and cleanup", () => {
     );
     expect(container.querySelectorAll("[data-studio-step][data-step-state='done']")).toHaveLength(4);
     expect(container.querySelector("[data-g5-handoff-notice]")?.textContent).toContain(
-      "已生成 G5 交接清单并写入需求 Issue",
+      "已生成契约确认交接清单并写入需求 Issue",
     );
     expect(container.querySelectorAll("[data-context-capsule]").length).toBeGreaterThanOrEqual(6);
     expect(container.querySelector("[data-g3-risk-record]")?.textContent).toContain(
-      "G3 已记录风险（2 项）",
+      "PRD 确认已记录风险（2 项）",
     );
 
     fireEvent.click(container.querySelector('[data-context-view="artifacts"]') as HTMLElement);
@@ -5885,13 +5885,13 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     const l0 = tree.querySelector('[data-split-node="REQ-0241"]') as HTMLElement;
     expect(l0.getAttribute("data-split-level")).toBe("L0");
     expect(l0.textContent).toContain("跨端消息已读同步");
-    expect(tree.querySelector('[data-split-gate="REQ-0241"]')?.textContent).toContain("G3");
+    expect(tree.querySelector('[data-split-gate="REQ-0241"]')?.textContent).toContain("PRD");
     expect(tree.querySelector('[data-split-pending="REQ-0241"]')?.textContent).toContain("2");
 
     const l1 = tree.querySelector('[data-split-node="REQ-0242"]') as HTMLElement;
     expect(l1.getAttribute("data-split-level")).toBe("L1");
     expect(l1.textContent).toContain("已读状态同步接口");
-    expect(tree.querySelector('[data-split-gate="REQ-0242"]')?.textContent).toContain("G2");
+    expect(tree.querySelector('[data-split-gate="REQ-0242"]')?.textContent).toContain("范围确认");
     expect(
       tree.querySelector('[data-split-prd="REQ-0242"]')?.getAttribute("data-split-doc-state"),
     ).toBe("missing");
@@ -5899,7 +5899,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
       tree.querySelector('[data-split-ued="REQ-0242"]')?.getAttribute("data-split-doc-state"),
     ).toBe("present");
     expect(tree.querySelectorAll('[data-split-node="REQ-0243"]')).toHaveLength(1);
-    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("G5");
+    expect(tree.querySelector('[data-split-gate="REQ-0243"]')?.textContent).toContain("契约确认");
 
     const toggle = tree.querySelector('[data-split-root-toggle="REQ-0241"]') as HTMLElement;
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
@@ -6115,7 +6115,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     });
     openStudio();
     openContext();
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
     await waitFor(() =>
       expect(
         container.querySelector('[data-studio-step="gate_2"]')?.getAttribute("data-step-state"),
@@ -6124,7 +6124,7 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     expect(
       container.querySelector('[data-studio-step="gate_3"]')?.getAttribute("data-step-state"),
     ).toBe("now");
-    fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
+    fireEvent.click(within(card).getByRole("button", { name: /通过 PRD 确认/ }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
     expect(mocks.gateRequest).toMatchObject({
       issueId: "issue-REQ-0242",
@@ -6169,8 +6169,8 @@ describe("MULT-160 L0→L1 split tree, per-L1 artifacts and backlinks", () => {
     });
     openStudio();
     openContext();
-    const card = await screen.findByRole("region", { name: "G3 PRD 确认卡" });
-    fireEvent.click(within(card).getByRole("button", { name: /通过 G3/ }));
+    const card = await screen.findByRole("region", { name: "PRD 确认卡" });
+    fireEvent.click(within(card).getByRole("button", { name: /通过 PRD 确认/ }));
     await waitFor(() => expect(mocks.gateRequest).toBeTruthy());
     expect(mocks.gateRequest).toMatchObject({
       issueId: "issue-REQ-0241",
@@ -6624,14 +6624,14 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
       expect(button).toBeTruthy();
       return button as HTMLElement;
     });
-    expect(g3Button.textContent).toBe("记录 2 项风险并通过 G3");
+    expect(g3Button.textContent).toBe("记录 2 项风险并通过 PRD 确认");
     const prdCard = artifact(first.container, "doc:doc-prd");
     expect(prdCard.textContent).toContain("BIZ-001");
     expect(prdCard.textContent).toContain("OQ-001");
     fireEvent.click(g3Button);
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_3"));
     requestedGates.push(mocks.gateRequest!.gateId);
-    expect(mocks.gateRequest?.note).toContain("G3 风险签认（2 项）");
+    expect(mocks.gateRequest?.note).toContain("PRD 确认风险签认（2 项）");
     expect(mocks.gateRequest?.note).toContain("BIZ-001");
     expect(mocks.gateRequest?.note).toContain("OQ-001");
 
@@ -6658,7 +6658,7 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
     );
     expect(
       first.container.querySelector('[data-inline-next-step="gate_4"]')?.textContent,
-    ).toContain("AI 自动继续下一步：G4 设计确认准备中（等待人工签认）");
+    ).toContain("AI 自动继续下一步：设计确认准备中（等待人工签认）");
 
     const g4Button = await waitFor(() => {
       const button = first.container.querySelector(
@@ -6667,7 +6667,7 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
       expect(button).toBeTruthy();
       return button as HTMLElement;
     });
-    expect(g4Button.textContent).toBe("通过 G4");
+    expect(g4Button.textContent).toBe("通过设计确认");
     fireEvent.click(g4Button);
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_4"));
     requestedGates.push(mocks.gateRequest!.gateId);
@@ -6684,7 +6684,7 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
       expect(button).toBeTruthy();
       return button as HTMLElement;
     });
-    expect(g5Button.textContent).toBe("通过 G5");
+    expect(g5Button.textContent).toBe("通过契约确认");
     fireEvent.click(g5Button);
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_5"));
     requestedGates.push(mocks.gateRequest!.gateId);
@@ -6722,7 +6722,7 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
     mocks.gateError = Object.assign(new Error("blocked"), {
       body: {
         code: "requirement_gate_blocked",
-        problems: ["G3 预检：已确认规则 BR-001 未被 PRD 覆盖"],
+        problems: ["PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖"],
       },
     });
     const { container } = renderWorkbench({ selected: ROWS[0]! });
@@ -6748,7 +6748,7 @@ describe("MULT-184 inline artifacts and inline gate signing", () => {
     });
     expect(alert.textContent).toContain("门禁签认失败：blocked");
     expect(alert.querySelector("[data-gate-problems]")?.textContent).toContain(
-      "G3 预检：已确认规则 BR-001 未被 PRD 覆盖",
+      "PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖",
     );
     expect(
       container.querySelector('[data-inline-gate="gate_3"]')?.getAttribute("data-gate-state"),
@@ -6875,7 +6875,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     fireEvent.click(gate.querySelector("[data-pending-toggle]") as HTMLElement);
     const gateSuggestion = gate.querySelector("[data-pending-suggestion]")?.textContent ?? "";
     expect(gateSuggestion).toContain("AI 建议的下一步");
-    expect(gateSuggestion).toContain("G3");
+    expect(gateSuggestion).toContain("PRD 确认");
 
     const knowledge = container.querySelector(
       '[data-pending-key="knowledge:BR-005"]',
@@ -7038,7 +7038,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     );
     expect(container.querySelector('[data-pending-count]')?.textContent).toBe("3 项");
 
-    mocks.gateError = { status: 409, body: { problems: ["必须先通过 G2 范围确认"] } };
+    mocks.gateError = { status: 409, body: { problems: ["必须先通过范围确认"] } };
     fireEvent.click(
       container.querySelector(
         '[data-pending-action="sign-gate"][data-pending-id="REQ-0239"]',
@@ -7053,7 +7053,7 @@ describe("MULT-185 待我拍板 unified decision cards", () => {
     });
     expect(error.textContent).toContain("门禁签认失败");
     expect(error.querySelector("[data-pending-problems]")?.textContent).toContain(
-      "必须先通过 G2 范围确认",
+      "必须先通过范围确认",
     );
     expect(container.querySelector('[data-pending-key="gate:REQ-0239:gate_3"]')).toBeTruthy();
 
@@ -7638,9 +7638,9 @@ describe("MULT-187 版本与签认账本", () => {
     "/note",
     "<!-- pipeline:gate gate=gate_3 -->",
     "",
-    "人工门禁「G3 PRD 确认」已通过。",
+    "人工门禁「PRD 确认」已通过。",
     "",
-    "G3 风险签认（2 项）：",
+    "PRD 确认风险签认（2 项）：",
     "- BIZ-001 待确认知识",
     "- OQ-001 未决 OQ",
     "",
@@ -7695,7 +7695,7 @@ describe("MULT-187 版本与签认账本", () => {
     mocks.timelineComments = [
       {
         type: "comment",
-        content: "/note\n<!-- pipeline:gate gate=gate_2 -->\n\n人工门禁「G2 范围确认」已通过。",
+        content: "/note\n<!-- pipeline:gate gate=gate_2 -->\n\n人工门禁「范围确认」已通过。",
         created_at: "2026-12-18T01:00:00Z",
         actor_name: "张三",
       },
@@ -7754,7 +7754,7 @@ describe("MULT-187 版本与签认账本", () => {
     expect(v2.querySelector("[data-ledger-version-author]")?.textContent).toContain(
       "项目成员（user-zhang）",
     );
-    expect(v2.querySelector("[data-ledger-version-signoff]")?.textContent).toContain("G3");
+    expect(v2.querySelector("[data-ledger-version-signoff]")?.textContent).toContain("PRD");
     const v1 = ledger.querySelector('[data-ledger-version="1"]') as HTMLElement;
     expect(v1.querySelector("[data-ledger-version-basis-empty]")?.textContent).toContain(
       "依据来源：未记录",
@@ -7874,7 +7874,7 @@ describe("MULT-187 版本与签认账本", () => {
     const ledger = card.querySelector("[data-artifact-ledger]") as HTMLElement;
     const withdrawal = ledger.querySelector("[data-ledger-withdrawal]") as HTMLElement;
     expect(withdrawal.getAttribute("data-withdrawal-state")).toBe("open");
-    expect(withdrawal.textContent).toContain("G3 已签认 v2");
+    expect(withdrawal.textContent).toContain("PRD 已签认 v2");
     expect(withdrawal.textContent).toContain("30 分钟撤回窗口");
     const withdrawButton = withdrawal.querySelector('[data-ledger-withdraw="1"]') as HTMLElement;
     expect(withdrawButton.textContent).toContain("撤回为 v1 并生成新版本");
@@ -7911,7 +7911,7 @@ describe("MULT-187 版本与签认账本", () => {
     expect(ledger.querySelector('[data-ledger-signoff-binding="doc-prd:2"]')).toBeTruthy();
     expect(
       ledger.querySelector('[data-ledger-version="2"] [data-ledger-version-signoff]')?.textContent,
-    ).toContain("G3");
+    ).toContain("PRD");
     await waitFor(() =>
       expect(card.querySelector("[data-artifact-body]")?.textContent).toContain(
         "R-08 导出最多 1 万行",
@@ -8667,7 +8667,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     expect(toggle.textContent).toContain("已开启");
     expect(toggle.className).toMatch(/focus-visible:(outline|ring)/);
     const detail = bar.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
-    expect(detail).toContain("G3 PRD 确认");
+    expect(detail).toContain("PRD 确认");
     expect(detail).toContain("不会自动签认");
     expect(detail).toContain("等待你拍板");
     expect(bar.querySelector("[data-auto-advance-human-gate]")?.textContent).toContain(
@@ -8713,10 +8713,10 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     await waitFor(() => expect(mocks.gateRequest?.gateId).toBe("gate_2"));
     const advanced = await waitForPhase(first.container, "waiting_human", "gate_3");
     expect(advanced.querySelector("[data-auto-advance-state]")?.textContent).toBe(
-      "到达 G3 PRD 确认前停下",
+      "到达 PRD 确认前停下",
     );
     expect(advanced.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
-      "AI 当前准备：G3 PRD 确认",
+      "AI 当前准备：PRD 确认",
     );
     expect(mocks.gateRequest?.gateId).toBe("gate_2");
     expect(
@@ -8730,7 +8730,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     const second = renderWithRow(ROW_AFTER_GATE2);
     const refreshed = await waitForPhase(second.container, "waiting_human", "gate_3");
     expect(refreshed.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
-      "G3 PRD 确认",
+      "PRD 确认",
     );
   });
 
@@ -8744,7 +8744,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
       "已暂停自动推进",
     );
     const pausedDetail = paused.querySelector("[data-auto-advance-detail]")?.textContent ?? "";
-    expect(pausedDetail).toContain("已停在 G3 PRD 确认前");
+    expect(pausedDetail).toContain("已停在 PRD 确认前");
     expect(pausedDetail).toContain("可手动恢复");
     expect(paused.querySelector("[data-auto-advance-pause]")).toBeNull();
     expect(paused.querySelector("[data-auto-advance-resume]")).toBeTruthy();
@@ -8758,12 +8758,12 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     const second = renderWithRow(ROW_AFTER_GATE2);
     const restored = await waitForPhase(second.container, "paused", "gate_3");
     expect(restored.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
-      "G3 PRD 确认",
+      "PRD 确认",
     );
     fireEvent.click(restored.querySelector("[data-auto-advance-resume]") as HTMLElement);
     const resumed = await waitForPhase(second.container, "waiting_human", "gate_3");
     expect(resumed.querySelector("[data-auto-advance-state]")?.textContent).toBe(
-      "到达 G3 PRD 确认前停下",
+      "到达 PRD 确认前停下",
     );
     expect(JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? "{}")).toMatchObject({
       enabled: true,
@@ -8794,7 +8794,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     const beforeLast = renderWithRow(ROW_AFTER_GATE4);
     const gate5 = await waitForPhase(beforeLast.container, "waiting_human", "gate_5");
     expect(gate5.querySelector("[data-auto-advance-state]")?.textContent).toBe(
-      "到达 G5 契约确认前停下",
+      "到达契约确认前停下",
     );
     expect(
       gate5.querySelector("[data-auto-advance-toggle]")?.getAttribute("aria-checked"),
@@ -8805,7 +8805,7 @@ describe("MULT-191 自动推进刹车：门禁边界、暂停中断与恢复", (
     const completed = renderWithRow(ROW_ALL_GATES_PASSED);
     const done = await waitForPhase(completed.container, "completed", null);
     expect(done.querySelector("[data-auto-advance-state]")?.textContent).toBe(
-      "G2–G5 已全部通过",
+      "分析阶段确认已全部通过",
     );
     expect(done.querySelector("[data-auto-advance-detail]")?.textContent).toContain(
       "自动推进已按边界完成",
@@ -9166,7 +9166,7 @@ describe("MULT-226 docs workbench guidance integration", () => {
     expect(
       progress.querySelector('[data-guidance-checklist-item="scope"]')?.getAttribute("data-checklist-done"),
     ).toBe("false");
-    const primary = within(progress).getByRole("button", { name: "去签认 G2" });
+    const primary = within(progress).getByRole("button", { name: "去签认范围确认" });
     fireEvent.click(primary);
     expect(document.querySelector("[data-pending-view]")).toBeTruthy();
   });

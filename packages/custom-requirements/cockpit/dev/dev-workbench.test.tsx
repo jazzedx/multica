@@ -208,7 +208,7 @@ describe("DevWorkbench collaboration workbench migration", () => {
     renderWorkbench();
     fireEvent.click(screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }));
     const detail = screen.getByLabelText(DEV_COPY.selectedTitle);
-    expect(within(detail).getByText("当前门禁：G6 粒度确认")).toBeTruthy();
+    expect(within(detail).getByText("当前门禁：粒度确认")).toBeTruthy();
     expect(within(detail).queryByText(/下一门禁/)).toBeNull();
     expect(within(detail).getByText("已通过：无")).toBeTruthy();
     expect(within(detail).getByText("尚未关联蓝图合同。")).toBeTruthy();

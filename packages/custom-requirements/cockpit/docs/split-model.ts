@@ -260,14 +260,14 @@ export function splitProblems(input: PackageSplitInput): string[] {
   if ((input.rootLevel ?? "").trim() !== "L0") {
     problems.push("L0 拆分根需求层级必须为 L0");
   }
-  if (!(input.scope ?? "").trim()) problems.push("G2 拆分需要明确范围");
-  if (!(input.exclusions ?? []).length) problems.push("G2 拆分需要明确排除项");
+  if (!(input.scope ?? "").trim()) problems.push("拆分需要明确范围");
+  if (!(input.exclusions ?? []).length) problems.push("拆分需要明确排除项");
   const nfrs = input.nfrs ?? [];
   const missingNfrs = REQUIRED_NFRS.filter((nfr) => !nfrs.includes(nfr));
   if (missingNfrs.length > 0) {
     problems.push(`L0 必须填写 NFR 六项，缺少：${missingNfrs.join("、")}`);
   }
-  if (!input.children.length) problems.push("G2 至少拆出 1 个 L1 子 Issue");
+  if (!input.children.length) problems.push("拆分至少需要 1 个 L1 子 Issue");
   for (const child of input.children) {
     const title = (child.title ?? "").trim();
     if (!title) {
@@ -298,8 +298,8 @@ export function splitProblems(input: PackageSplitInput): string[] {
 
 export function g2SplitProblems(input: PackageSplitInput, signoff: G2SplitSignoff): string[] {
   const problems = splitProblems(input);
-  if (!signoff.splitListConfirmed) problems.push("G2 未签认拆分清单");
-  if (!signoff.investChecked) problems.push("G2 未记录 INVEST 检查结果");
+  if (!signoff.splitListConfirmed) problems.push("未签认拆分清单");
+  if (!signoff.investChecked) problems.push("未记录 INVEST 检查结果");
   return problems;
 }
 

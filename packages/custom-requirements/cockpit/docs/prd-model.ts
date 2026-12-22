@@ -302,7 +302,7 @@ export function g3Precheck(input: {
       if (seenUnknown.has(key)) continue;
       seenUnknown.add(key);
       unknownRefs.push({ reqId: requirement.id, ref: upper });
-      problems.push(`G3 预检：${requirement.id} 引用了不存在的资产 ${upper}`);
+      problems.push(`PRD 确认预检：${requirement.id} 引用了不存在的资产 ${upper}`);
     }
   }
 
@@ -313,7 +313,7 @@ export function g3Precheck(input: {
     (entry) => !referenced.has(entry.id.trim().toUpperCase()),
   );
   for (const rule of uncoveredItems) {
-    problems.push(`G3 预检：已确认规则 ${rule.id} 未被 PRD 覆盖`);
+    problems.push(`PRD 确认预检：已确认规则 ${rule.id} 未被 PRD 覆盖`);
   }
 
   const pkg = input.pkg ?? null;

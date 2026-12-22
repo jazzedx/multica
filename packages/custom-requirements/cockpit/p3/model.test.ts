@@ -104,7 +104,7 @@ describe("P3 client model", () => {
       report: {
         available: true,
         gateId: "gate_3",
-        gateTitle: "G3 PRD 确认",
+        gateTitle: "PRD 确认",
         requirementType: "标准",
         conclusion: "blocked",
         passed: 2,
@@ -182,7 +182,7 @@ describe("P3 client model", () => {
         overallReturnRate: 0.5,
         categoryCounts: { acceptance: 1 },
         gates: [
-          { gateId: "gate_3", title: "G3 PRD 确认", approvals: 1, returns: 1, returnRate: 0.5, hasDuration: true, averageDurationSeconds: 1800, categoryCounts: { acceptance: 1 } },
+          { gateId: "gate_3", title: "PRD 确认", approvals: 1, returns: 1, returnRate: 0.5, hasDuration: true, averageDurationSeconds: 1800, categoryCounts: { acceptance: 1 } },
         ],
         returnReasons: [{ requirementId: "REQ-001", gateId: "gate_3", categories: ["acceptance"], note: "缺少验收标准" }],
       },

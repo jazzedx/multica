@@ -159,7 +159,7 @@ export const RESEARCH_COPY = {
     gate: {
       title: "门禁签认在文档工作台处理",
       description:
-        "G2–G5 门禁分析与签认只在文档工作台处理，且需人工点击；调研助手不执行签认。",
+        "分析阶段的确认与签认只在文档工作台处理，且需人工点击；调研助手不执行签认。",
       nextStepAction: "去文档工作台处理门禁",
     },
     "stage-doc": {

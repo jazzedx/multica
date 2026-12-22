@@ -139,11 +139,11 @@ func TestG5ContractProblemsCoverageDataAndPending(t *testing.T) {
 	got := G5ContractProblems(input)
 	problems := strings.Join(got, "\n")
 	for _, want := range []string{
-		"G5 预检：契约 REQ-001 缺少 UED 字段覆盖「导出范围」",
-		"G5 预检：契约 REQ-001 缺少 UED 交互覆盖「IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围」",
-		"G5 预检：契约 REQ-001 数据模型缺少字段「导出范围」",
-		"G5 预检：契约 REQ-001 数据模型字段「其他字段」未对应 PRD/UED 字段",
-		"G5 预检：契约 REQ-001 存在待确认项「错误提示文案待确认」",
+		"契约确认预检：契约 REQ-001 缺少 UED 字段覆盖「导出范围」",
+		"契约确认预检：契约 REQ-001 缺少 UED 交互覆盖「IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围」",
+		"契约确认预检：契约 REQ-001 数据模型缺少字段「导出范围」",
+		"契约确认预检：契约 REQ-001 数据模型字段「其他字段」未对应 PRD/UED 字段",
+		"契约确认预检：契约 REQ-001 存在待确认项「错误提示文案待确认」",
 	} {
 		if !strings.Contains(problems, want) {
 			t.Errorf("G5 problems missing %q in:\n%s", want, problems)
@@ -158,9 +158,9 @@ func TestG5ContractProblemsStaleRevisionsAndArchitecture(t *testing.T) {
 	got := G5ContractProblems(input)
 	problems := strings.Join(got, "\n")
 	for _, want := range []string{
-		"G5 预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或复核 UED",
-		"G5 预检：上游 PRD/UED 已变更（契约依据 PRD revision 2、UED revision 1，当前 PRD revision 3、UED revision 1），请重新生成或复核契约",
-		"G5 预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构",
+		"契约确认预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或复核 UED",
+		"契约确认预检：上游 PRD/UED 已变更（契约依据 PRD revision 2、UED revision 1，当前 PRD revision 3、UED revision 1），请重新生成或复核契约",
+		"契约确认预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构",
 	} {
 		if !strings.Contains(problems, want) {
 			t.Errorf("G5 problems missing %q in:\n%s", want, problems)
@@ -170,7 +170,7 @@ func TestG5ContractProblemsStaleRevisionsAndArchitecture(t *testing.T) {
 	noArch := validG5Input()
 	noArch.ArchitectureContent = ""
 	noArchProblems := strings.Join(G5ContractProblems(noArch), "\n")
-	if !strings.Contains(noArchProblems, "G5 预检：涉架构变更的 G5 需要引用或更新 4A 架构章节") {
+	if !strings.Contains(noArchProblems, "契约确认预检：涉架构变更的契约确认需要引用或更新 4A 架构章节") {
 		t.Fatalf("missing architecture problem: %s", noArchProblems)
 	}
 }
@@ -201,8 +201,8 @@ func TestG5KnowledgeProblems(t *testing.T) {
 	}
 	got := G5KnowledgeProblems(g5RequirementDescription, nil, knowledge)
 	want := []string{
-		"G5 预检：待确认知识 BR-002 尚未确认或显式豁免",
-		"G5 预检：未决问题 OQ-001 尚无处理结论或显式豁免",
+		"契约确认预检：待确认知识 BR-002 尚未确认或显式豁免",
+		"契约确认预检：未决问题 OQ-001 尚无处理结论或显式豁免",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("G5 knowledge problems = %v, want %v", got, want)

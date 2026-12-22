@@ -62,7 +62,7 @@ const requirement: Requirement = {
   openQuestions: 2,
   slices: { done: 1, total: 3 },
   todos: [
-    { kind: "gate", text: "G1 材料确认" },
+    { kind: "gate", text: "材料确认" },
     { kind: "question", text: "支付方式？", blocking: true },
     { kind: "question", text: "文案语气？", blocking: false },
   ],

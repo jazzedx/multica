@@ -2328,7 +2328,7 @@ export function RequirementAnalysis({
         await timeline.refetch();
         onChanged();
         if (!stopped) {
-          setReviewNotice("整体通过完成：已按 G2→G5 顺序通过并推进到可研发。");
+          setReviewNotice("整体通过完成：已按 范围确认 → PRD 确认 → 设计确认 → 契约确认 顺序通过并推进到可研发。");
         }
       }
     } finally {

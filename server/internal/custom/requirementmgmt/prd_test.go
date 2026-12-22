@@ -25,8 +25,8 @@ func TestG3PRDProblems(t *testing.T) {
 	materials := map[string]bool{"MAT-001": true}
 	got := G3PRDProblems(content, knowledge, materials)
 	want := []string{
-		"G3 预检：PRD 引用了不存在的资产 XX-999",
-		"G3 预检：已确认规则 BR-002 未被 PRD 覆盖",
+		"PRD 确认预检：PRD 引用了不存在的资产 XX-999",
+		"PRD 确认预检：已确认规则 BR-002 未被 PRD 覆盖",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("problems = %v, want %v", got, want)

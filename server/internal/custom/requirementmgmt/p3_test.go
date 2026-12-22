@@ -410,7 +410,7 @@ func TestStructuredReturnReasonsAndMetrics(t *testing.T) {
 	if !containsString(records[0].Categories, MissingCategoryAcceptance) {
 		t.Fatalf("categories = %v, want acceptance", records[0].Categories)
 	}
-	legacy := "/note\n<!-- analysis:return requirement=REQ-001 gate=gate_4 -->\n\nG4 设计确认 退回修改：UED 交互规则缺失"
+	legacy := "/note\n<!-- analysis:return requirement=REQ-001 gate=gate_4 -->\n\n设计确认 退回修改：UED 交互规则缺失"
 	legacyRecords := ParseReturnReasonRecords([]string{legacy})
 	if len(legacyRecords) != 1 || !containsString(legacyRecords[0].Categories, MissingCategoryDesign) {
 		t.Fatalf("legacy records = %#v", legacyRecords)

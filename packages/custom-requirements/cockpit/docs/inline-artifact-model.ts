@@ -700,7 +700,7 @@ export interface ParsedGateState {
   g3Risks: string[] | null;
 }
 
-const G3_RISK_HEADER = /^G3 风险签认（(\d+)\s*项）[：:]$/;
+const G3_RISK_HEADER = /^PRD 确认风险签认（(\d+)\s*项）[：:]$/;
 
 export function parseG3RiskNote(note: string | undefined): string[] | null {
   if (!note) return null;

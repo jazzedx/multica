@@ -227,7 +227,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	requirementType, _ := requirementTypeOf(issue, properties)
 	isDevGate := requirementmgmt.IsDevGate(req.GateID)
 	if requirementType == requirementmgmt.RequirementTypeLightweight && !isDevGate && !requirementmgmt.AnalysisGateAllowed(requirementType, req.GateID) {
-		writeError(w, http.StatusConflict, "轻量通道仅需一次合并设计确认（gate_4），跳过 G2/G3/G5")
+		writeError(w, http.StatusConflict, "轻量需求仅需一次合并设计确认，跳过其他分析确认")
 		return
 	}
 
@@ -258,7 +258,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 		problems = append(problems, requirementmgmt.DevGateProblems(req.GateID, requirementType, approved)...)
 		if req.GateID == requirementmgmt.GateGranularity && len(problems) == 0 {
 			if len(children) == 0 {
-				problems = append(problems, "G6 需要先完成需求拆分（至少一个子任务或合同任务）")
+				problems = append(problems, "粒度确认需要先完成需求拆分（至少一个子任务或合同任务）")
 			}
 		}
 	} else {
@@ -300,7 +300,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	report := requirementmgmt.AnalysisArtifacts(artifacts)
 	if req.GateID == requirementmgmt.GateAcceptance {
 		if report.CurrentPRD == nil {
-			problems = append(problems, "G8 预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
+			problems = append(problems, "验收确认预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
 		} else if docUUID, parseErr := util.ParseUUID(report.CurrentPRD.DocID); parseErr == nil {
 			if doc, docErr := h.Queries.GetDoc(r.Context(), db.GetDocParams{ID: docUUID, WorkspaceID: workspaceUUID}); docErr == nil {
 				tasks := []requirementmgmt.TaskCardTrace{}
@@ -438,7 +438,7 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	}
 	if req.GateID == requirementmgmt.GateDesign {
 		if report.CurrentPRD == nil {
-			problems = append(problems, "G4 预检：需要已登记的 PRD 阶段文档")
+			problems = append(problems, "设计确认预检：需要已登记的 PRD 阶段文档")
 		} else if g4PRDDoc != nil && g4UEDDoc != nil {
 			problems = append(problems, requirementmgmt.G4UEDProblems(g4UEDDoc.Content, g4PRDDoc.Content, report.CurrentPRD.DocID, g4PRDDoc.Revision)...)
 		}
@@ -521,10 +521,10 @@ func (h *Handler) RequirementGateDecision(w http.ResponseWriter, r *http.Request
 	title, isDev := requirementmgmt.DevGateTitle(req.GateID)
 	if !isDev {
 		title = map[string]string{
-			requirementmgmt.GateRange:    "G2 范围确认",
-			requirementmgmt.GatePRD:      "G3 PRD 确认",
-			requirementmgmt.GateDesign:   "G4 设计确认",
-			requirementmgmt.GateContract: "G5 契约确认",
+			requirementmgmt.GateRange:    "范围确认",
+			requirementmgmt.GatePRD:      "PRD 确认",
+			requirementmgmt.GateDesign:   "设计确认",
+			requirementmgmt.GateContract: "契约确认",
 		}[req.GateID]
 	}
 	lines := []string{

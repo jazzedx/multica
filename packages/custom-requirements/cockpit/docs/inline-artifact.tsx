@@ -18,6 +18,7 @@ import { Textarea } from "@multica/ui/components/ui/textarea";
 import { cn } from "@multica/ui/lib/utils";
 import {
   ANALYSIS_GATE_SEQUENCE,
+  ANALYSIS_GATE_SHORT_LABELS,
   ANALYSIS_GATE_TITLES,
   nextAnalysisGate,
   type AnalysisGateId,
@@ -93,7 +94,7 @@ function gateTimeLabel(value: string): string {
 }
 
 function gateCode(gateId: AnalysisGateId): string {
-  return gateId.replace("gate_", "G");
+  return ANALYSIS_GATE_SHORT_LABELS[gateId];
 }
 
 interface GateSignError {
@@ -142,7 +143,7 @@ function InlineGateBar({
   const approveLabel =
     gateId === "gate_3" && risks.length > 0
       ? DOCS_COPY.inlineArtifact.g3WithRisks(risks.length)
-      : DOCS_COPY.inlineArtifact.approveGate(code);
+      : DOCS_COPY.inlineArtifact.approveGate(title);
   const memberRequired = signOff?.disabledReason === "member-required";
   const canSign = state === "pending" ? (signOff ? signOff.canSign : !busy) : false;
   const pendingReason = memberRequired

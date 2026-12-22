@@ -419,10 +419,10 @@ export function g4Precheck(input: {
   const missingReqIds = prdIds.filter((id) => !uedById.has(id));
   const extraReqIds = uedIds.filter((id) => !prdIds.includes(id));
   for (const id of missingReqIds) {
-    problems.push(`G4 预检：UED 缺少 ${id} 区块`);
+    problems.push(`设计确认预检：UED 缺少 ${id} 区块`);
   }
   for (const id of extraReqIds) {
-    problems.push(`G4 预检：UED 包含 PRD 未定义的 ${id} 区块`);
+    problems.push(`设计确认预检：UED 包含 PRD 未定义的 ${id} 区块`);
   }
 
   const fieldMismatches: { reqId: string; missingFields: string[] }[] = [];
@@ -448,11 +448,11 @@ export function g4Precheck(input: {
     );
     if (prdFieldNames.length > 0) {
       for (const name of missingFields) {
-        problems.push(`G4 预检：${id} 缺少字段规格「${name}」`);
+        problems.push(`设计确认预检：${id} 缺少字段规格「${name}」`);
       }
       if (missingFields.length > 0) fieldMismatches.push({ reqId: id, missingFields });
     } else if (uedFieldNames.length === 0) {
-      problems.push(`G4 预检：${id} 缺少字段/控件规格`);
+      problems.push(`设计确认预检：${id} 缺少字段/控件规格`);
       fieldMismatches.push({ reqId: id, missingFields: ["待补充"] });
     }
 
@@ -466,7 +466,7 @@ export function g4Precheck(input: {
         ),
     );
     for (const interaction of missingInteractions) {
-      problems.push(`G4 预检：${id} 缺少交互规则「${interaction}」`);
+      problems.push(`设计确认预检：${id} 缺少交互规则「${interaction}」`);
     }
     if (missingInteractions.length > 0) {
       interactionMismatches.push({ reqId: id, missingInteractions });
@@ -476,7 +476,7 @@ export function g4Precheck(input: {
       const entry = block.states[definition.key];
       if (!entry) {
         stateSummary.missing += 1;
-        problems.push(`G4 预检：${id} 缺少状态「${definition.label}」`);
+        problems.push(`设计确认预检：${id} 缺少状态「${definition.label}」`);
         continue;
       }
       if (entry.status === "na") {
@@ -489,8 +489,8 @@ export function g4Precheck(input: {
         pendingStates.push({ reqId: id, state: definition.label, raw: entry.raw });
         problems.push(
           entry.reasonMissing
-            ? `G4 预检：${id} 状态「${definition.label}」标注不适用但缺少理由`
-            : `G4 预检：${id} 状态「${definition.label}」待补充`,
+            ? `设计确认预检：${id} 状态「${definition.label}」标注不适用但缺少理由`
+            : `设计确认预检：${id} 状态「${definition.label}」待补充`,
         );
         continue;
       }
@@ -505,15 +505,15 @@ export function g4Precheck(input: {
   let stale = false;
   let upstreamMessage: string | null = null;
   if (!parsedUed.hasUpstreamHeader || recordedRevision === null) {
-    upstreamMessage = "G4 预检：UED 缺少上游 PRD revision 记录";
+    upstreamMessage = "设计确认预检：UED 缺少上游 PRD revision 记录";
     problems.push(upstreamMessage);
   } else if (currentDocId && recordedDocId && recordedDocId !== currentDocId) {
     stale = true;
-    upstreamMessage = "G4 预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED";
+    upstreamMessage = "设计确认预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED";
     problems.push(upstreamMessage);
   } else if (currentRevision !== null && recordedRevision !== currentRevision) {
     stale = true;
-    upstreamMessage = `G4 预检：上游 PRD 已变更（UED 依据 revision ${recordedRevision}，PRD 当前 revision ${currentRevision}），请重新生成或对比差异`;
+    upstreamMessage = `设计确认预检：上游 PRD 已变更（UED 依据 revision ${recordedRevision}，PRD 当前 revision ${currentRevision}），请重新生成或对比差异`;
     problems.push(upstreamMessage);
   }
 

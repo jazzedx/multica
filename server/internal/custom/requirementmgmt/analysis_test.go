@@ -58,10 +58,10 @@ func TestG2RangeProblems(t *testing.T) {
 	}
 	problems := G2RangeProblems(description, nil, knowledge)
 	want := []string{
-		"G2 预检：缺少范围说明",
-		"G2 预检：缺少排除项说明",
-		"G2 预检：待确认知识 BR-001 尚未有结论或显式豁免",
-		"G2 预检：OQ-001 尚未有处理结论或显式豁免",
+		"范围确认预检：缺少范围说明",
+		"范围确认预检：缺少排除项说明",
+		"范围确认预检：待确认知识 BR-001 尚未有结论或显式豁免",
+		"范围确认预检：OQ-001 尚未有处理结论或显式豁免",
 	}
 	if !reflect.DeepEqual(problems, want) {
 		t.Fatalf("problems = %v, want %v", problems, want)
@@ -86,7 +86,7 @@ func TestG2RangeProblemsRequiresSourceTrace(t *testing.T) {
 - 排除项：无
 `
 	problems := G2RangeProblems("没有来源追溯", []string{comment}, map[string]string{})
-	if len(problems) != 1 || problems[0] != "G2 预检：需求正文缺少「## 来源追溯」" {
+	if len(problems) != 1 || problems[0] != "范围确认预检：需求正文缺少「## 来源追溯」" {
 		t.Fatalf("problems = %v, want missing source trace problem", problems)
 	}
 }

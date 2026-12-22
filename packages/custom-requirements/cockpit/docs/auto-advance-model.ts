@@ -1,4 +1,5 @@
 import {
+  ANALYSIS_GATE_SHORT_LABELS,
   ANALYSIS_GATE_TITLES,
   nextAnalysisGate,
   type AnalysisGateId,
@@ -111,7 +112,7 @@ export interface AutoAdvanceState {
 }
 
 export function gateCodeFor(gateId: AnalysisGateId): string {
-  return gateId.replace("gate_", "G");
+  return ANALYSIS_GATE_SHORT_LABELS[gateId];
 }
 
 export function deriveAutoAdvanceState(input: DeriveAutoAdvanceInput): AutoAdvanceState {

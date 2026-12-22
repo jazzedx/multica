@@ -8,7 +8,7 @@ const requirement = {
   issueId: "issue-uuid-1",
   title: "跨端消息已读同步",
   todos: [
-    { kind: "gate" as const, text: "G1 材料确认" },
+    { kind: "gate" as const, text: "材料确认" },
     { kind: "question" as const, text: "支付方式？", blocking: true },
   ],
 };

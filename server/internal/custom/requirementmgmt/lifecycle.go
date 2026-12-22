@@ -82,19 +82,19 @@ var startPhaseStage = map[string]string{
 var analysisGateSequence = []string{GateRange, GatePRD, GateDesign, GateContract}
 
 var analysisGateTitles = map[string]string{
-	GateRange:    "G2 范围确认",
-	GatePRD:      "G3 PRD 确认",
-	GateDesign:   "G4 设计确认",
-	GateContract: "G5 契约确认",
+	GateRange:    "范围确认",
+	GatePRD:      "PRD 确认",
+	GateDesign:   "设计确认",
+	GateContract: "契约确认",
 }
 
 var devGateSequence = []string{GateGranularity, GateTestReady, GateAcceptance, GateRelease}
 
 var devGateTitles = map[string]string{
-	GateGranularity: "G6 粒度确认",
-	GateTestReady:   "G7 提测确认",
-	GateAcceptance:  "G8 验收确认",
-	GateRelease:     "G9 发布确认",
+	GateGranularity: "粒度确认",
+	GateTestReady:   "提测确认",
+	GateAcceptance:  "验收确认",
+	GateRelease:     "发布确认",
 }
 
 // IsDevGate reports whether gateID is a G6–G9 delivery gate.
@@ -397,6 +397,13 @@ func SlicesOf(requirementType string, lifecycle LifecycleView) []string {
 	return slices
 }
 
+func mustPassGate(title string) string {
+	if title != "" && title[0] < 128 {
+		return "必须先通过 " + title
+	}
+	return "必须先通过" + title
+}
+
 // AnalysisGateProblems enforces G2→G5 ordering for a standard requirement.
 func AnalysisGateProblems(gateID string, approvedGates []string) []string {
 	index := -1
@@ -412,7 +419,7 @@ func AnalysisGateProblems(gateID string, approvedGates []string) []string {
 	problems := []string{}
 	for _, earlier := range analysisGateSequence[:index] {
 		if !containsString(approvedGates, earlier) {
-			problems = append(problems, "必须先通过 "+analysisGateTitles[earlier]+"（"+earlier+"）")
+			problems = append(problems, mustPassGate(analysisGateTitles[earlier]))
 		}
 	}
 	return problems
@@ -434,11 +441,11 @@ func DevGateProblems(gateID, requirementType string, approvedGates []string) []s
 	}
 	problems := []string{}
 	if requirementType == RequirementTypeStandard && !containsString(approvedGates, GateContract) {
-		problems = append(problems, "必须先通过 "+analysisGateTitles[GateContract]+"（"+GateContract+"）")
+		problems = append(problems, mustPassGate(analysisGateTitles[GateContract]))
 	}
 	for _, earlier := range devGateSequence[:index] {
 		if !containsString(approvedGates, earlier) {
-			problems = append(problems, "必须先通过 "+devGateTitles[earlier]+"（"+earlier+"）")
+			problems = append(problems, mustPassGate(devGateTitles[earlier]))
 		}
 	}
 	return problems
@@ -449,25 +456,25 @@ func GateArtifactProblems(gateID string, artifacts []RequirementArtifact, archit
 	switch gateID {
 	case GatePRD:
 		if report.CurrentPRD == nil {
-			return []string{"G3 需要先登记 PRD 阶段文档"}
+			return []string{"PRD 确认需要先登记 PRD 阶段文档"}
 		}
 	case GateDesign:
 		if report.CurrentUED == nil {
-			return []string{"G4 需要先登记 UED 阶段文档"}
+			return []string{"设计确认需要先登记 UED 阶段文档"}
 		}
 	case GateContract:
 		problems := []string{}
 		if report.CurrentPRD == nil {
-			problems = append(problems, "G5 需要已登记的 PRD 阶段文档")
+			problems = append(problems, "契约确认需要已登记的 PRD 阶段文档")
 		}
 		if report.CurrentUED == nil {
-			problems = append(problems, "G5 需要已登记的 UED 阶段文档")
+			problems = append(problems, "契约确认需要已登记的 UED 阶段文档")
 		}
 		if report.CurrentContract == nil {
-			problems = append(problems, "G5 需要已登记的契约/数据模型/ADR 文档")
+			problems = append(problems, "契约确认需要已登记的契约/数据模型/ADR 文档")
 		}
 		if architectureChanged && report.CurrentArch == nil {
-			problems = append(problems, "涉架构变更的 G5 需要引用或更新 4A 架构章节")
+			problems = append(problems, "涉架构变更的契约确认需要引用或更新 4A 架构章节")
 		}
 		return problems
 	}

@@ -221,7 +221,7 @@ describe("analysis review sheet", () => {
     expect(review.stages.gate_3.eligible).toBe(true);
     expect(review.stages.gate_3.docs[0]?.docId).toBe("doc-prd");
     expect(review.stages.gate_4.status).toBe("pending_analysis");
-    expect(review.stages.gate_4.orderProblems).toContain("必须先通过 G3 PRD 确认（gate_3）");
+    expect(review.stages.gate_4.orderProblems).toContain("必须先通过 PRD 确认");
     expect(review.nextGate).toBe("gate_3");
     expect(review.pendingStages.map((stage) => stage.gate)).toEqual(["gate_3", "gate_4", "gate_5"]);
     expect(review.pendingKnowledge).toEqual([]);

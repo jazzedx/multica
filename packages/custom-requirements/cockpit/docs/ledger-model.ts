@@ -1,4 +1,4 @@
-import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
+import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_SHORT_LABELS, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import type { GateBoundDocument, InlineGateRecord } from "./inline-artifact-model";
 
 /**
@@ -99,7 +99,7 @@ export function ledgerTimeLabel(value: string | null | undefined): string {
 }
 
 export function gateCodeLabel(gateId: AnalysisGateId): string {
-  return gateId.replace("gate_", "G");
+  return ANALYSIS_GATE_SHORT_LABELS[gateId];
 }
 
 function versionAction(action: string | undefined): LedgerVersionAction {

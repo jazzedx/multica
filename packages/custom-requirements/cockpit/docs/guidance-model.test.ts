@@ -157,7 +157,7 @@ describe("deriveNextAction", () => {
   it("非空态时只有一个主操作，并标明当前门禁", () => {
     const action = deriveNextAction({ empty: "none", currentGate: "gate_4" });
     expect(action.id).toBe("sign-gate");
-    expect(action.label).toContain("G4");
+    expect(action.label).toContain("设计确认");
     expect(action.enabled).toBe(true);
   });
 });

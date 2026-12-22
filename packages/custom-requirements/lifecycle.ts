@@ -185,14 +185,27 @@ const TERMINATED_NAME = /终止|取消/;
 const RELEASED_NAME = /已发布/;
 const BLOCKED_NAME = /阻塞/;
 
+/** Joins a verb/prefix with a gate title, keeping a space before Latin-initial titles. */
+export function withGateTitle(prefix: string, title: string): string {
+  return /^[A-Za-z0-9]/.test(title) ? `${prefix} ${title}` : `${prefix}${title}`;
+}
+
 export const ANALYSIS_GATE_SEQUENCE = ["gate_2", "gate_3", "gate_4", "gate_5"] as const;
 export type AnalysisGateId = (typeof ANALYSIS_GATE_SEQUENCE)[number];
 
 export const ANALYSIS_GATE_TITLES: Readonly<Record<AnalysisGateId, string>> = {
-  gate_2: "G2 范围确认",
-  gate_3: "G3 PRD 确认",
-  gate_4: "G4 设计确认",
-  gate_5: "G5 契约确认",
+  gate_2: "范围确认",
+  gate_3: "PRD 确认",
+  gate_4: "设计确认",
+  gate_5: "契约确认",
+};
+
+/** Short readable badge labels for the analysis gates. */
+export const ANALYSIS_GATE_SHORT_LABELS: Readonly<Record<AnalysisGateId, string>> = {
+  gate_2: "范围",
+  gate_3: "PRD",
+  gate_4: "设计",
+  gate_5: "契约",
 };
 
 function artifactKindOf(artifact: RequirementArtifact): "prd" | "ued" | "contract" | "architecture" | null {
@@ -415,10 +428,10 @@ export const DEV_GATE_SEQUENCE = ["gate_6", "gate_7", "gate_8", "gate_9"] as con
 export type DevGateId = (typeof DEV_GATE_SEQUENCE)[number];
 
 export const DEV_GATE_TITLES: Readonly<Record<DevGateId, string>> = {
-  gate_6: "G6 粒度确认",
-  gate_7: "G7 提测确认",
-  gate_8: "G8 验收确认",
-  gate_9: "G9 发布确认",
+  gate_6: "粒度确认",
+  gate_7: "提测确认",
+  gate_8: "验收确认",
+  gate_9: "发布确认",
 };
 
 export function isDevGateId(gateId: string): gateId is DevGateId {
@@ -443,11 +456,11 @@ export function devGateProblems(
   const index = (DEV_GATE_SEQUENCE as readonly string[]).indexOf(gateId);
   const problems: string[] = [];
   if (requirementType === "标准" && !approvedGates.includes("gate_5")) {
-    problems.push("必须先通过 G5 契约确认（gate_5）");
+    problems.push("必须先通过契约确认");
   }
   for (const earlier of DEV_GATE_SEQUENCE.slice(0, index)) {
     if (!approvedGates.includes(earlier)) {
-      problems.push(`必须先通过 ${DEV_GATE_TITLES[earlier]}（${earlier}）`);
+      problems.push(withGateTitle("必须先通过", DEV_GATE_TITLES[earlier]));
     }
   }
   return problems;
@@ -468,7 +481,7 @@ export function analysisGateProblems(
   const problems: string[] = [];
   for (const earlier of ANALYSIS_GATE_SEQUENCE.slice(0, index)) {
     if (!approvedGates.includes(earlier)) {
-      problems.push(`必须先通过 ${ANALYSIS_GATE_TITLES[earlier]}（${earlier}）`);
+      problems.push(withGateTitle("必须先通过", ANALYSIS_GATE_TITLES[earlier]));
     }
   }
   return problems;
@@ -495,16 +508,16 @@ export function gateArtifactProblems(
   const report = analysisArtifacts(artifacts);
   switch (gateId) {
     case "gate_3":
-      return report.current.prd ? [] : ["G3 需要先登记 PRD 阶段文档"];
+      return report.current.prd ? [] : ["PRD 确认需要先登记 PRD 阶段文档"];
     case "gate_4":
-      return report.current.ued ? [] : ["G4 需要先登记 UED 阶段文档"];
+      return report.current.ued ? [] : ["设计确认需要先登记 UED 阶段文档"];
     case "gate_5": {
       const problems: string[] = [];
-      if (!report.current.prd) problems.push("G5 需要已登记的 PRD 阶段文档");
-      if (!report.current.ued) problems.push("G5 需要已登记的 UED 阶段文档");
-      if (!report.current.contract) problems.push("G5 需要已登记的契约/数据模型/ADR 文档");
+      if (!report.current.prd) problems.push("契约确认需要已登记的 PRD 阶段文档");
+      if (!report.current.ued) problems.push("契约确认需要已登记的 UED 阶段文档");
+      if (!report.current.contract) problems.push("契约确认需要已登记的契约/数据模型/ADR 文档");
       if (options.architectureChanged && !report.current.architecture) {
-        problems.push("涉架构变更的 G5 需要引用或更新 4A 架构章节");
+        problems.push("涉架构变更的契约确认需要引用或更新 4A 架构章节");
       }
       return problems;
     }

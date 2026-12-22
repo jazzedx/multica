@@ -4,7 +4,7 @@
  * 全部结论都由调用方传入的真实状态计算；本模块不持有状态、不造计数，
  * 接口不可用时由调用方回退到明确的空态。文案统一来自 DOCS_COPY.guidance。
  */
-import type { AnalysisGateId } from "../../lifecycle";
+import { ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { DOCS_COPY } from "./copy";
 
 export type GuidanceStepId = "scope" | "prd" | "ued" | "contract" | "delivery";
@@ -153,7 +153,7 @@ export function deriveNextAction(input: {
   if (input.currentGate !== null) {
     return {
       id: "sign-gate",
-      label: `去签认 ${input.currentGate.replace("gate_", "G")}`,
+      label: `去签认${ANALYSIS_GATE_TITLES[input.currentGate]}`,
       enabled: true,
       prerequisite:
         input.empty === "no-artifacts" ? "对应产物尚未生成，签认前请先在「等我确认」核对门禁说明" : null,

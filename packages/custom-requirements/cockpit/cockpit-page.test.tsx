@@ -333,7 +333,7 @@ const REQUIREMENTS: readonly Requirement[] = [
     specStatus: "clarifying",
     openQuestions: 1,
     slices: { done: 1, total: 3 },
-    todos: [{ kind: "gate", text: "G1 材料确认" }],
+    todos: [{ kind: "gate", text: "材料确认" }],
     href: "/acme/requirements/collab/issue-uuid-1",
   },
   {

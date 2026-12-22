@@ -314,11 +314,11 @@ func G5ContractProblems(input G5ContractInput) []string {
 	if strings.TrimSpace(input.PRDDocID) != "" && strings.TrimSpace(input.UEDDocID) != "" && strings.TrimSpace(input.UEDContent) != "" {
 		recordedDoc, recordedRevision, ok := parseUedUpstream(input.UEDContent)
 		if !ok {
-			problems = append(problems, "G5 预检：UED 缺少上游 PRD revision 记录")
+			problems = append(problems, "契约确认预检：UED 缺少上游 PRD revision 记录")
 		} else if recordedDoc != strings.TrimSpace(input.PRDDocID) {
-			problems = append(problems, "G5 预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成或复核 UED")
+			problems = append(problems, "契约确认预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成或复核 UED")
 		} else if recordedRevision != input.PRDRevision {
-			problems = append(problems, fmt.Sprintf("G5 预检：上游 PRD 已变更（UED 依据 revision %d，PRD 当前 revision %d），请重新生成或复核 UED", recordedRevision, input.PRDRevision))
+			problems = append(problems, fmt.Sprintf("契约确认预检：上游 PRD 已变更（UED 依据 revision %d，PRD 当前 revision %d），请重新生成或复核 UED", recordedRevision, input.PRDRevision))
 		}
 	}
 
@@ -326,20 +326,20 @@ func G5ContractProblems(input G5ContractInput) []string {
 	if strings.TrimSpace(input.ContractContent) != "" {
 		headerMatch := contractUpstreamLine.FindStringSubmatch(input.ContractContent)
 		if headerMatch == nil {
-			problems = append(problems, "G5 预检：契约缺少上游 PRD/UED revision 记录")
+			problems = append(problems, "契约确认预检：契约缺少上游 PRD/UED revision 记录")
 		} else {
 			header := strings.TrimSpace(headerMatch[1])
 			prdMatch := contractUpstreamPRD.FindStringSubmatch(header)
 			uedMatch := contractUpstreamUED.FindStringSubmatch(header)
 			if prdMatch == nil || uedMatch == nil {
-				problems = append(problems, "G5 预检：契约缺少上游 PRD/UED revision 记录")
+				problems = append(problems, "契约确认预检：契约缺少上游 PRD/UED revision 记录")
 			} else {
 				recordedPrdDoc := strings.TrimSpace(prdMatch[1])
 				recordedUedDoc := strings.TrimSpace(uedMatch[1])
 				recordedPrdRev, prdErr := strconv.ParseInt(prdMatch[2], 10, 64)
 				recordedUedRev, uedErr := strconv.ParseInt(uedMatch[2], 10, 64)
 				if prdErr != nil || uedErr != nil {
-					problems = append(problems, "G5 预检：契约缺少上游 PRD/UED revision 记录")
+					problems = append(problems, "契约确认预检：契约缺少上游 PRD/UED revision 记录")
 				} else {
 					prdDocChanged := strings.TrimSpace(input.PRDDocID) != "" && recordedPrdDoc != strings.TrimSpace(input.PRDDocID)
 					uedDocChanged := strings.TrimSpace(input.UEDDocID) != "" && recordedUedDoc != strings.TrimSpace(input.UEDDocID)
@@ -347,7 +347,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 					uedRevChanged := strings.TrimSpace(input.UEDDocID) != "" && recordedUedRev != input.UEDRevision
 					if prdDocChanged || uedDocChanged || prdRevChanged || uedRevChanged {
 						problems = append(problems, fmt.Sprintf(
-							"G5 预检：上游 PRD/UED 已变更（契约依据 PRD revision %d、UED revision %d，当前 PRD revision %d、UED revision %d），请重新生成或复核契约",
+							"契约确认预检：上游 PRD/UED 已变更（契约依据 PRD revision %d、UED revision %d，当前 PRD revision %d、UED revision %d），请重新生成或复核契约",
 							recordedPrdRev, recordedUedRev, input.PRDRevision, input.UEDRevision,
 						))
 					}
@@ -360,11 +360,11 @@ func G5ContractProblems(input G5ContractInput) []string {
 		id := strings.ToUpper(prd.id)
 		ued, hasUed := uedByID[id]
 		if !hasUed {
-			problems = append(problems, fmt.Sprintf("G5 预检：UED 缺少 %s 区块", id))
+			problems = append(problems, fmt.Sprintf("契约确认预检：UED 缺少 %s 区块", id))
 		}
 		block, ok := contractByID[id]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("G5 预检：契约缺少 %s 区块", id))
+			problems = append(problems, fmt.Sprintf("契约确认预检：契约缺少 %s 区块", id))
 			continue
 		}
 
@@ -393,7 +393,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 		}
 		for _, field := range fields {
 			if !containsCorrespondingText(field, block.coveredFields) {
-				problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 缺少 UED 字段覆盖「%s」", id, field))
+				problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 缺少 UED 字段覆盖「%s」", id, field))
 			}
 		}
 
@@ -421,7 +421,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 				}
 			}
 			if !matched {
-				problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 缺少 UED 交互覆盖「%s」", id, interaction))
+				problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 缺少 UED 交互覆盖「%s」", id, interaction))
 			}
 		}
 
@@ -439,7 +439,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 		for _, field := range requiredFields {
 			row, found := findContractFieldRow(block.dataFields, field)
 			if !found {
-				problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 数据模型缺少字段「%s」", id, field))
+				problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 数据模型缺少字段「%s」", id, field))
 				continue
 			}
 			expectedValidation := ""
@@ -451,7 +451,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 			}
 			if expectedValidation != "" && expectedValidation != "—" && expectedValidation != "待确认" {
 				if !containsCorrespondingText(expectedValidation, []string{row.validation, row.raw}) {
-					problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 数据模型字段「%s」约束与 PRD 不一致", id, field))
+					problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 数据模型字段「%s」约束与 PRD 不一致", id, field))
 				}
 			}
 		}
@@ -464,26 +464,26 @@ func G5ContractProblems(input G5ContractInput) []string {
 				}
 			}
 			if !matched {
-				problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 数据模型字段「%s」未对应 PRD/UED 字段", id, row.name))
+				problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 数据模型字段「%s」未对应 PRD/UED 字段", id, row.name))
 			}
 		}
 		for _, item := range block.pendingItems {
-			problems = append(problems, fmt.Sprintf("G5 预检：契约 %s 存在待确认项「%s」", id, item))
+			problems = append(problems, fmt.Sprintf("契约确认预检：契约 %s 存在待确认项「%s」", id, item))
 		}
 	}
 
 	for _, block := range contractBlocks {
 		if _, ok := prdByID[block.id]; !ok {
-			problems = append(problems, fmt.Sprintf("G5 预检：契约包含 PRD 未定义的 %s 区块", block.id))
+			problems = append(problems, fmt.Sprintf("契约确认预检：契约包含 PRD 未定义的 %s 区块", block.id))
 		}
 	}
 
 	if input.ArchitectureChanged {
 		archContent := strings.TrimSpace(input.ArchitectureContent)
 		if archContent == "" {
-			problems = append(problems, "G5 预检：涉架构变更的 G5 需要引用或更新 4A 架构章节")
+			problems = append(problems, "契约确认预检：涉架构变更的契约确认需要引用或更新 4A 架构章节")
 		} else if match := contractUpstreamLine.FindStringSubmatch(archContent); match == nil {
-			problems = append(problems, "G5 预检：4A 架构缺少上游 revision 记录")
+			problems = append(problems, "契约确认预检：4A 架构缺少上游 revision 记录")
 		} else {
 			header := strings.TrimSpace(match[1])
 			hasPRD := strings.TrimSpace(input.PRDDocID) == "" ||
@@ -491,7 +491,7 @@ func G5ContractProblems(input G5ContractInput) []string {
 			hasUED := strings.TrimSpace(input.UEDDocID) == "" ||
 				strings.Contains(header, fmt.Sprintf("UED %s@%d", strings.TrimSpace(input.UEDDocID), input.UEDRevision))
 			if !hasPRD || !hasUED {
-				problems = append(problems, "G5 预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构")
+				problems = append(problems, "契约确认预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构")
 			}
 		}
 	}
@@ -526,10 +526,10 @@ func G5KnowledgeProblems(description string, comments []string, knowledge map[st
 			continue
 		}
 		if strings.HasPrefix(upper, "OQ-") {
-			problems = append(problems, "G5 预检：未决问题 "+id+" 尚无处理结论或显式豁免")
+			problems = append(problems, "契约确认预检：未决问题 "+id+" 尚无处理结论或显式豁免")
 			continue
 		}
-		problems = append(problems, "G5 预检：待确认知识 "+id+" 尚未确认或显式豁免")
+		problems = append(problems, "契约确认预检：待确认知识 "+id+" 尚未确认或显式豁免")
 	}
 	sort.Strings(problems)
 	return problems

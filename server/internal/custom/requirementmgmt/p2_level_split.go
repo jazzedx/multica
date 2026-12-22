@@ -110,10 +110,10 @@ func SplitProblems(input PackageSplitInput) []string {
 		problems = append(problems, "L0 拆分根需求层级必须为 L0")
 	}
 	if strings.TrimSpace(input.Scope) == "" {
-		problems = append(problems, "G2 拆分需要明确范围")
+		problems = append(problems, "拆分需要明确范围")
 	}
 	if len(input.Exclusions) == 0 {
-		problems = append(problems, "G2 拆分需要明确排除项")
+		problems = append(problems, "拆分需要明确排除项")
 	}
 	missingNFRs := []string{}
 	for _, nfr := range requiredNFRs {
@@ -125,7 +125,7 @@ func SplitProblems(input PackageSplitInput) []string {
 		problems = append(problems, fmt.Sprintf("L0 必须填写 NFR 六项，缺少：%s", strings.Join(missingNFRs, "、")))
 	}
 	if len(input.Children) == 0 {
-		problems = append(problems, "G2 至少拆出 1 个 L1 子 Issue")
+		problems = append(problems, "拆分至少需要 1 个 L1 子 Issue")
 	}
 	for _, child := range input.Children {
 		problems = append(problems, splitChildProblems(child, input.NFRs)...)
@@ -167,10 +167,10 @@ func splitChildProblems(child SplitChild, nfrs []string) []string {
 func G2SplitProblems(input PackageSplitInput, signoff G2SplitSignoff) []string {
 	problems := SplitProblems(input)
 	if !signoff.SplitListConfirmed {
-		problems = append(problems, "G2 未签认拆分清单")
+		problems = append(problems, "未签认拆分清单")
 	}
 	if !signoff.INVESTChecked {
-		problems = append(problems, "G2 未记录 INVEST 检查结果")
+		problems = append(problems, "未记录 INVEST 检查结果")
 	}
 	return problems
 }
@@ -181,12 +181,12 @@ func G2SplitProblems(input PackageSplitInput, signoff G2SplitSignoff) []string {
 func G2SplitPackageProblems(description string, timeline []string, childCount int) []string {
 	problems := []string{}
 	if childCount < 1 {
-		problems = append(problems, "G2 预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）")
+		problems = append(problems, "范围确认预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）")
 	}
 	combined := description + "\n" + strings.Join(timeline, "\n")
 	lower := strings.ToLower(combined)
 	if !strings.Contains(lower, "invest") {
-		problems = append(problems, "G2 预检：L0 缺少 INVEST 检查结果")
+		problems = append(problems, "范围确认预检：L0 缺少 INVEST 检查结果")
 	}
 	missingNFRs := []string{}
 	for _, nfr := range requiredNFRs {
@@ -195,10 +195,10 @@ func G2SplitPackageProblems(description string, timeline []string, childCount in
 		}
 	}
 	if len(missingNFRs) > 0 {
-		problems = append(problems, fmt.Sprintf("G2 预检：L0 缺少 NFR 六项中的：%s", strings.Join(missingNFRs, "、")))
+		problems = append(problems, fmt.Sprintf("范围确认预检：L0 缺少 NFR 六项中的：%s", strings.Join(missingNFRs, "、")))
 	}
 	if !strings.Contains(combined, "受影响质量属性") {
-		problems = append(problems, "G2 预检：缺少 L1 继承的受影响质量属性说明")
+		problems = append(problems, "范围确认预检：缺少 L1 继承的受影响质量属性说明")
 	}
 	return problems
 }

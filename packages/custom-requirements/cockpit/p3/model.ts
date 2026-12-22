@@ -166,15 +166,15 @@ export interface GateMetricsReportView {
 }
 
 export const GATE_TITLES: Readonly<Record<string, string>> = {
-  gate_1: "G1 材料确认",
-  gate_2: "G2 范围确认",
-  gate_3: "G3 PRD 确认",
-  gate_4: "G4 设计确认",
-  gate_5: "G5 契约确认",
-  gate_6: "G6 粒度确认",
-  gate_7: "G7 提测确认",
-  gate_8: "G8 验收确认",
-  gate_9: "G9 发布确认",
+  gate_1: "材料确认",
+  gate_2: "范围确认",
+  gate_3: "PRD 确认",
+  gate_4: "设计确认",
+  gate_5: "契约确认",
+  gate_6: "粒度确认",
+  gate_7: "提测确认",
+  gate_8: "验收确认",
+  gate_9: "发布确认",
 };
 
 export function gateTitleOf(gateId: string): string {
@@ -567,5 +567,5 @@ export function parseGateMetricsResponse(raw: unknown): {
 }
 
 export function lightweightHumanOperationsSummary(): string {
-  return "轻量通道到上线人工操作：2 次签认（G4 合并设计 + G8 验收）+ 最多 1 次澄清 = 3 次";
+  return "轻量通道到上线人工操作：2 次签认（合并设计 + 验收）+ 最多 1 次澄清 = 3 次";
 }

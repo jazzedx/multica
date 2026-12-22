@@ -747,7 +747,7 @@ export interface G2ConfirmationCardProps {
 
 /**
  * G2 range confirmation card: AI/package-drafted scope, exclusions and OQ
- * dispositions; the human edits/confirms and clicks 通过 G2 or 需要修改.
+ * dispositions; the human edits/confirms and clicks 通过范围确认 or 需要修改.
  */
 export function G2ConfirmationCard({
   requirementId,
@@ -849,20 +849,20 @@ export function G2ConfirmationCard({
 
   const liveProblems = useMemo(() => {
     const problems: string[] = [];
-    if (!pkg.trace.present) problems.push("G2 预检：需求正文缺少「## 来源追溯」");
-    if (scope.length === 0) problems.push("G2 预检：缺少范围说明");
-    if (!exclusionsExplicit) problems.push("G2 预检：缺少排除项说明");
+    if (!pkg.trace.present) problems.push("范围确认预检：需求正文缺少「## 来源追溯」");
+    if (scope.length === 0) problems.push("范围确认预检：缺少范围说明");
+    if (!exclusionsExplicit) problems.push("范围确认预检：缺少排除项说明");
     for (const ref of pkg.knowledge) {
       if (!ref.found || ref.status === "已确认" || ref.status === "已废弃") continue;
       const draft = knowledgeDrafts.find((entry) => entry.id === ref.id);
       if (!draft?.decision.trim()) {
-        problems.push(`G2 预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
+        problems.push(`范围确认预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
       }
     }
     for (const ref of pkg.openQuestions) {
       const draft = oqDrafts.find((entry) => entry.id === ref.id);
       if (!draft?.decision.trim()) {
-        problems.push(`G2 预检：${ref.id} 尚未有处理结论或显式豁免`);
+        problems.push(`范围确认预检：${ref.id} 尚未有处理结论或显式豁免`);
       }
     }
     return problems;

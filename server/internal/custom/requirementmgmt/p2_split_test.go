@@ -93,7 +93,7 @@ func TestG2SplitProblemsRequiresSignoffItems(t *testing.T) {
 
 func TestG2SplitPackageProblems(t *testing.T) {
 	description := "范围：导出；排除项：对账；NFR：功能性、性能效率、兼容性、易用性、可靠性、信息安全性；INVEST 检查通过；L1 继承受影响质量属性：性能效率、信息安全性"
-	contents := []string{"G2 范围确认记录"}
+	contents := []string{"范围确认记录"}
 	if problems := G2SplitPackageProblems(description, contents, 2); len(problems) != 0 {
 		t.Fatalf("valid G2 split package problems = %v", problems)
 	}

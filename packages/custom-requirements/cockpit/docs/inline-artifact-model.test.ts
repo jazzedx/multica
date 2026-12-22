@@ -339,7 +339,7 @@ describe("inline artifact model", () => {
       "/note",
       "<!-- pipeline:gate gate=gate_3 -->",
       "",
-      "人工门禁「G3 PRD 确认」已通过。",
+      "人工门禁「PRD 确认」已通过。",
       "",
       "依据文档：",
       "- PRD：《REQ-0241 PRD》（doc-prd）revision=2",
@@ -354,7 +354,7 @@ describe("inline artifact model", () => {
     ]);
     expect(parsed.records.gate_3).toMatchObject({
       signer: "李四",
-      result: "人工门禁「G3 PRD 确认」已通过。",
+      result: "人工门禁「PRD 确认」已通过。",
       documents: [
         { kind: "PRD", docId: "doc-prd", title: "REQ-0241 PRD", revision: 2 },
         { kind: "UED", docId: "doc-ued", title: "REQ-0241 UED", revision: 1 },

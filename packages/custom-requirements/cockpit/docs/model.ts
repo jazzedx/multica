@@ -47,7 +47,7 @@ export const ANALYSIS_ARTIFACT_CONFIGS: readonly AnalysisArtifactConfig[] = [
     category: "PRD",
     stage: "station_3",
     gate: "gate_3",
-    hint: "包含 REQ 规则矩阵与可验证验收标准，G3 与 G5 依据。",
+    hint: "包含 REQ 规则矩阵与可验证验收标准，是 PRD 确认与契约确认的依据。",
   },
   {
     kind: "ued",
@@ -55,7 +55,7 @@ export const ANALYSIS_ARTIFACT_CONFIGS: readonly AnalysisArtifactConfig[] = [
     category: "UED",
     stage: "station_4",
     gate: "gate_4",
-    hint: "维护 UED 交互槽位，G4 与 G5 依据。",
+    hint: "维护 UED 交互槽位，是设计确认与契约确认的依据。",
   },
   {
     kind: "contract",
@@ -63,7 +63,7 @@ export const ANALYSIS_ARTIFACT_CONFIGS: readonly AnalysisArtifactConfig[] = [
     category: "契约与决策",
     stage: "station_5",
     gate: "gate_5",
-    hint: "API 契约、数据模型或 ADR，G5 依据。",
+    hint: "API 契约、数据模型或 ADR，是契约确认的依据。",
   },
   {
     kind: "architecture",
@@ -71,7 +71,7 @@ export const ANALYSIS_ARTIFACT_CONFIGS: readonly AnalysisArtifactConfig[] = [
     category: "4A 架构",
     stage: "station_5",
     gate: "gate_5",
-    hint: "项目级 4A 架构；架构变更时在 G5 引用或更新。",
+    hint: "项目级 4A 架构；架构变更时在契约确认引用或更新。",
   },
 ];
 

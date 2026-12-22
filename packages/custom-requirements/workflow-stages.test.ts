@@ -148,7 +148,7 @@ describe("standard and lightweight channels share one mapping entry", () => {
     const gate = design?.gates[0];
     expect(gate).toMatchObject({
       key: "gate_4",
-      title: "合并设计确认（G3 PRD + G4 UED）",
+      title: "合并设计确认（PRD + 设计）",
       numberLabel: "G4",
       canDecide: true,
       canApprove: true,

@@ -109,24 +109,24 @@ describe("MULT-191 自动推进刹车模型", () => {
     expect(ready([])).toMatchObject({
       phase: "waiting_human",
       stopGate: "gate_2",
-      gateCode: "G2",
-      gateTitle: "G2 范围确认",
+      gateCode: "范围",
+      gateTitle: "范围确认",
       awaitingHuman: true,
       active: true,
     });
     expect(ready(["gate_2"])).toMatchObject({
       phase: "waiting_human",
       stopGate: "gate_3",
-      gateCode: "G3",
-      gateTitle: "G3 PRD 确认",
+      gateCode: "PRD",
+      gateTitle: "PRD 确认",
     });
     expect(ready(["gate_2", "gate_3"])).toMatchObject({
       stopGate: "gate_4",
-      gateTitle: "G4 设计确认",
+      gateTitle: "设计确认",
     });
     expect(ready(["gate_2", "gate_3", "gate_4"])).toMatchObject({
       stopGate: "gate_5",
-      gateTitle: "G5 契约确认",
+      gateTitle: "契约确认",
     });
     // Out-of-order gate comments cannot let auto-advance skip G2.
     expect(ready(["gate_3", "gate_4"])).toMatchObject({ stopGate: "gate_2" });
@@ -152,8 +152,8 @@ describe("MULT-191 自动推进刹车模型", () => {
     expect(state({ enabled: true, paused: true })).toMatchObject({
       phase: "paused",
       stopGate: "gate_3",
-      gateCode: "G3",
-      gateTitle: "G3 PRD 确认",
+      gateCode: "PRD",
+      gateTitle: "PRD 确认",
       awaitingHuman: false,
       active: false,
     });
@@ -173,6 +173,6 @@ describe("MULT-191 自动推进刹车模型", () => {
       stopGate: "gate_3",
       active: true,
     });
-    expect(gateCodeFor("gate_5")).toBe("G5");
+    expect(gateCodeFor("gate_5")).toBe("契约");
   });
 });

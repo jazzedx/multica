@@ -86,7 +86,7 @@ func TestParseAnalysisExtrasSplitSuggestions(t *testing.T) {
 }
 
 func TestAnalysisSystemPromptAsksForSplitSuggestions(t *testing.T) {
-	for _, want := range []string{"splitSuggestions", "L0", "L1 Feature/Story", "INVEST", "受影响质量属性", "G2 确认卡"} {
+	for _, want := range []string{"splitSuggestions", "L0", "L1 Feature/Story", "INVEST", "受影响质量属性", "范围确认卡"} {
 		if !containsSubstring(analysisSystemPrompt, want) {
 			t.Fatalf("analysis system prompt missing %q", want)
 		}

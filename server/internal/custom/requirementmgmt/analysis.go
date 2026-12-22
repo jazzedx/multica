@@ -273,13 +273,13 @@ func G2RangeProblems(description string, comments []string, knowledge map[string
 	decision := ParseAnalysisDecision(description, comments)
 	problems := []string{}
 	if !trace.Present {
-		problems = append(problems, "G2 预检：需求正文缺少「## 来源追溯」")
+		problems = append(problems, "范围确认预检：需求正文缺少「## 来源追溯」")
 	}
 	if len(decision.Scope) == 0 {
-		problems = append(problems, "G2 预检：缺少范围说明")
+		problems = append(problems, "范围确认预检：缺少范围说明")
 	}
 	if !decision.ExclusionsRecorded {
-		problems = append(problems, "G2 预检：缺少排除项说明")
+		problems = append(problems, "范围确认预检：缺少排除项说明")
 	}
 	for _, rawID := range trace.Knowledge {
 		id := strings.TrimSpace(rawID)
@@ -295,10 +295,10 @@ func G2RangeProblems(description string, comments []string, knowledge map[string
 			continue
 		}
 		if strings.HasPrefix(upper, "OQ-") {
-			problems = append(problems, "G2 预检："+id+" 尚未有处理结论或显式豁免")
+			problems = append(problems, "范围确认预检："+id+" 尚未有处理结论或显式豁免")
 			continue
 		}
-		problems = append(problems, "G2 预检：待确认知识 "+id+" 尚未有结论或显式豁免")
+		problems = append(problems, "范围确认预检：待确认知识 "+id+" 尚未有结论或显式豁免")
 	}
 	return problems
 }

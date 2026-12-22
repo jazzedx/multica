@@ -20,7 +20,7 @@ import (
 // docs, scope/exclusions and gaps) into the fixed prompt.
 const analysisStageID = "docs.analysis"
 
-const analysisSystemPrompt = `你是文档工作台的「需求分析助手」。用户正在对一条标准需求进行 G2 范围确认，你根据下面给出的需求分析包回答。
+const analysisSystemPrompt = `你是文档工作台的「需求分析助手」。用户正在对一条标准需求进行范围确认，你根据下面给出的需求分析包回答。
 
 规则：
 - 只使用给出的事实。事实里没有的，直接说不知道，不要编造素材、知识条目、OQ、阶段文档、范围或状态。
@@ -30,7 +30,7 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 - reply 要简洁、具体、可执行；scopeDraft / exclusionDraft / oqSuggestions / knowledgeSuggestions / splitSuggestions 可选，仅在有助于修订范围与排除项草稿、给出 OQ 处理建议、给出知识回写建议或进行 Epic 拆分时输出。
 - 当用户要求把 L0 Epic 拆成 L1（例如「拆分」「Epic 拆分」「生成 L1」）时，基于给定的 L0 需求、来源素材、关键知识与范围/排除项，在 splitSuggestions 中给出 2–6 个 L1 Feature/Story 建议；每条必须是可独立验收、可独立交付的垂直切片（independentAcceptance=true、independentDelivery=true），禁止按前端/后端/数据库等技术层拆分，必须标注继承自 L0 NFR 六项的受影响质量属性，并在 investNote 写明 INVEST 检查说明。
 - splitSuggestions 每条必须在 sources 中至少引用一个前面事实里真实出现的来源 ID（素材 MAT-NNN 或知识条目 BP/BR/TM/RL/PN/OQ-NNN），不得引用未出现的 ID；没有来源依据的拆分不要给出。
-- splitSuggestions 只是待在 G2 确认卡上由人编辑确认的建议，不能声称已确认、已通过 G2 或已创建子 Issue。
+- splitSuggestions 只是待在范围确认卡上由人编辑确认的建议，不能声称已确认、已通过范围确认或已创建子 Issue。
 - 引用依据时必须标明来源 ID（素材 MAT-NNN，知识条目 BP/BR/TM/RL/PN/OQ-NNN，阶段文档标题与 revision），不要引用没有出现的 ID。
 - 本次回答实际使用了素材内容（包括「素材文档」元数据或「素材片段」原文）时，必须在 citations 中列出实际使用的素材（type=material，id=MAT-NNN），并在 quote 中逐字摘录所依据的素材原文片段；未使用的素材不要列入 citations。
 - 处理状态不是「已处理」的素材为待确认素材，引用时必须明确标注「待确认」，不得写成已确认依据。
@@ -38,7 +38,7 @@ const analysisSystemPrompt = `你是文档工作台的「需求分析助手」�
 - 缺失来源追溯、未知引用、待确认知识、未决 OQ、缺失范围或排除项时，必须显式标注为缺口/待确认，不得写成已确认。
 - 如果在分析中发现新的业务规则、术语、流程、约束，或发现与既有知识/已确认知识矛盾，可在 knowledgeSuggestions 中给出对 02 业务知识条目（BP/BR/TM/RL/PN）或 OQ- 条目的更新建议。
 - knowledgeSuggestions 只是建议，不能把状态写成已确认；与已确认知识矛盾时必须 conflict=true 并在 conflictReason 说明，最终由人确认后才写回。
-- 你只能建议范围、排除项与 OQ 处理，不能声称已经通过 G2、确认或废弃了条目；G2 由人在确认卡上点击通过。
+- 你只能建议范围、排除项与 OQ 处理，不能声称已经通过范围确认、确认或废弃了条目；范围确认由人在确认卡上点击通过。
 - 不要输出任何 HTML 注释或流程标记（例如 <!-- ... -->）。`
 
 const analysisMaterialLimit = 20

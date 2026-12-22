@@ -1,4 +1,9 @@
-import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
+import {
+  ANALYSIS_GATE_SEQUENCE,
+  ANALYSIS_GATE_TITLES,
+  withGateTitle,
+  type AnalysisGateId,
+} from "../../lifecycle";
 import {
   buildAnalysisPackage,
   g2PrecheckProblems,
@@ -524,16 +529,16 @@ export function buildAnalysisReview(input: AnalysisReviewInput): AnalysisReview 
     if (gate === "gate_2") {
       problems.push(...g2PrecheckProblems(pkg));
     } else if (gate === "gate_3") {
-      if (!prd) problems.push("G3 预检：需要先登记 PRD 阶段文档");
+      if (!prd) problems.push("PRD 确认预检：需要先登记 PRD 阶段文档");
       else if (prdPrecheck) problems.push(...prdPrecheck.problems);
     } else if (gate === "gate_4") {
-      if (!prd) problems.push("G4 预检：需要已登记的 PRD 阶段文档");
-      if (!ued) problems.push("G4 预检：需要先登记 UED 阶段文档");
+      if (!prd) problems.push("设计确认预检：需要已登记的 PRD 阶段文档");
+      if (!ued) problems.push("设计确认预检：需要先登记 UED 阶段文档");
       if (prd && ued && g4) problems.push(...g4.problems);
     } else {
-      if (!prd) problems.push("G5 预检：需要已登记的 PRD 阶段文档");
-      if (!ued) problems.push("G5 预检：需要已登记的 UED 阶段文档");
-      if (!contract) problems.push("G5 预检：需要已登记的契约/决策文档");
+      if (!prd) problems.push("契约确认预检：需要已登记的 PRD 阶段文档");
+      if (!ued) problems.push("契约确认预检：需要已登记的 UED 阶段文档");
+      if (!contract) problems.push("契约确认预检：需要已登记的契约/决策文档");
     }
     const staleMessages = staleForGate(gate).map(staleReviewMessage);
     return dedupe([...problems, ...staleMessages]);
@@ -618,7 +623,7 @@ export function buildAnalysisReview(input: AnalysisReviewInput): AnalysisReview 
       const earlierIndex = ANALYSIS_GATE_SEQUENCE.indexOf(gate) - 1;
       const earlier = ANALYSIS_GATE_SEQUENCE[earlierIndex];
       if (earlier) {
-        orderProblems.push(`必须先通过 ${ANALYSIS_GATE_TITLES[earlier]}（${earlier}）`);
+        orderProblems.push(withGateTitle("必须先通过", ANALYSIS_GATE_TITLES[earlier]));
       }
     }
     const kinds = GATE_DOC_KINDS[gate];

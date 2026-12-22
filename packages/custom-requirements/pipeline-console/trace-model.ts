@@ -162,7 +162,7 @@ export function buildTrace(snapshot: ConsoleSnapshot, runId?: string | null): Tr
     {
       id: "gates",
       label: "门禁报告",
-      chips: gates.length > 0 ? [`G1 – G${snapshot.workflow.stations.length}`] : [],
+      chips: gates.length > 0 ? [`共 ${snapshot.workflow.stations.length} 个环节`] : [],
       detail:
         gates.length > 0
           ? `${passedGates} / ${gates.length} 通过；未通过原因可直接在运行详情门禁报告中定位。`

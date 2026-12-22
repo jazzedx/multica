@@ -72,7 +72,7 @@ export const COCKPIT_COPY = {
   researchEmptyTitle: "当前项目还没有调研产出",
   researchEmptyHint: "投喂原始素材、整理业务知识，或新建候选需求后，候选需求会出现在调研工作台。",
   docsEmptyTitle: "当前项目暂无待分析或分析中的需求",
-  docsEmptyHint: "从调研工作台产出候选需求后，可在文档工作台推进 G2–G5 分析与阶段文档。",
+  docsEmptyHint: "从调研工作台产出候选需求后，可在文档工作台推进范围、PRD、设计与契约分析。",
   devEmptyTitle: "当前项目暂无研发交付需求",
   devEmptyHint: "分析通过的标准需求或工程师直接输入的需求会进入研发工作台，可在此拆分、开发、测试与发布复盘。",
   sliceEmptyTitle: "当前工作台切片暂无需求",

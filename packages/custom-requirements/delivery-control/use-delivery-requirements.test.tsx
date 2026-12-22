@@ -193,7 +193,7 @@ describe("useDeliveryRequirements", () => {
   it("projects spec status, questions, slices and collab gate todos onto requirement rows", async () => {
     mocks.statuses = [
       { key: "station_1", name: "需求调研" },
-      { key: "gate_1", name: "G1 材料确认" },
+      { key: "gate_1", name: "材料确认" },
       { key: "station_2", name: "产品分析" },
     ];
     mocks.workflows = [
@@ -223,7 +223,7 @@ describe("useDeliveryRequirements", () => {
           description: "## 开放问题（交给需求澄清）\n- [阻塞] 支付方式？",
           status: "gate_1",
           status_category: "started",
-          status_name: "G1 材料确认",
+          status_name: "材料确认",
           labels: [
             { id: "label-req", name: "需求" },
             { id: "label-info", name: "needs-info" },
@@ -241,7 +241,7 @@ describe("useDeliveryRequirements", () => {
         openQuestions: 1,
         slices: { done: 1, total: 3 },
         todos: [
-          { kind: "gate", text: "G1 材料确认" },
+          { kind: "gate", text: "材料确认" },
           { kind: "clarification", text: "等待补充信息" },
           { kind: "question", text: "支付方式？", blocking: true },
         ],

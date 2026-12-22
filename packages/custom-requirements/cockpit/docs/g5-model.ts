@@ -1393,19 +1393,19 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
   const uedRegistered = Boolean(ued?.docId) && input.registered.ued;
   const contractRegistered = Boolean(contract?.docId) && input.registered.contract;
   if (!prd?.docId) {
-    problems.push("G5 预检：需要已登记的 PRD 阶段文档");
+    problems.push("契约确认预检：需要已登记的 PRD 阶段文档");
   } else if (!prdRegistered) {
-    problems.push("G5 预检：PRD 尚未登记产物");
+    problems.push("契约确认预检：PRD 尚未登记产物");
   }
   if (!ued?.docId) {
-    problems.push("G5 预检：需要已登记的 UED 阶段文档");
+    problems.push("契约确认预检：需要已登记的 UED 阶段文档");
   } else if (!uedRegistered) {
-    problems.push("G5 预检：UED 尚未登记产物");
+    problems.push("契约确认预检：UED 尚未登记产物");
   }
   if (!contract?.docId) {
-    problems.push("G5 预检：需要已登记的契约/数据模型/ADR 文档");
+    problems.push("契约确认预检：需要已登记的契约/数据模型/ADR 文档");
   } else if (!contractRegistered) {
-    problems.push("G5 预检：契约与决策尚未登记产物");
+    problems.push("契约确认预检：契约与决策尚未登记产物");
   }
 
   const prdSpec = parsePrdSpec(prd?.content ?? "");
@@ -1419,20 +1419,20 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
   // UED upstream PRD revision consistency.
   if (ued?.docId && prd?.docId) {
     if (!uedDoc.hasUpstreamHeader || uedDoc.upstreamRevision === null) {
-      problems.push("G5 预检：UED 缺少上游 PRD revision 记录");
+      problems.push("契约确认预检：UED 缺少上游 PRD revision 记录");
     } else if (
       uedDoc.upstreamDocId &&
       prd.docId &&
       uedDoc.upstreamDocId !== prd.docId
     ) {
-      problems.push("G5 预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成或复核 UED");
+      problems.push("契约确认预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成或复核 UED");
     } else if (
       prd.revision !== null &&
       uedDoc.upstreamRevision !== null &&
       uedDoc.upstreamRevision !== prd.revision
     ) {
       problems.push(
-        `G5 预检：上游 PRD 已变更（UED 依据 revision ${uedDoc.upstreamRevision}，PRD 当前 revision ${prd.revision}），请重新生成或复核 UED`,
+        `契约确认预检：上游 PRD 已变更（UED 依据 revision ${uedDoc.upstreamRevision}，PRD 当前 revision ${prd.revision}），请重新生成或复核 UED`,
       );
     }
   }
@@ -1446,7 +1446,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
       contractDoc.recordedPrdRevision === null ||
       contractDoc.recordedUedRevision === null
     ) {
-      problems.push("G5 预检：契约缺少上游 PRD/UED revision 记录");
+      problems.push("契约确认预检：契约缺少上游 PRD/UED revision 记录");
     } else {
       const prdDocChanged =
         Boolean(prd?.docId) &&
@@ -1466,7 +1466,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
         contractDoc.recordedUedRevision !== ued.revision;
       if (prdDocChanged || uedDocChanged || prdRevChanged || uedRevChanged) {
         contractStale = true;
-        contractStaleMessage = `G5 预检：上游 PRD/UED 已变更（契约依据 PRD revision ${
+        contractStaleMessage = `契约确认预检：上游 PRD/UED 已变更（契约依据 PRD revision ${
           contractDoc.recordedPrdRevision ?? "?"
         }、UED revision ${contractDoc.recordedUedRevision ?? "?"}，当前 PRD revision ${
           prd?.revision ?? "?"
@@ -1480,8 +1480,8 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
   const contractIds = contractDoc.blocks.map((block) => block.id.toUpperCase());
   const missingReq = prdIds.filter((id) => !contractById.has(id));
   const extraReq = contractIds.filter((id) => !prdIds.includes(id));
-  for (const id of missingReq) problems.push(`G5 预检：契约缺少 ${id} 区块`);
-  for (const id of extraReq) problems.push(`G5 预检：契约包含 PRD 未定义的 ${id} 区块`);
+  for (const id of missingReq) problems.push(`契约确认预检：契约缺少 ${id} 区块`);
+  for (const id of extraReq) problems.push(`契约确认预检：契约包含 PRD 未定义的 ${id} 区块`);
 
   let fieldTotal = 0;
   let fieldCovered = 0;
@@ -1501,7 +1501,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
     const block = contractById.get(id);
     const uedBlock = uedById.get(id);
     if (!uedBlock) {
-      problems.push(`G5 预检：UED 缺少 ${id} 区块`);
+      problems.push(`契约确认预检：UED 缺少 ${id} 区块`);
     }
     const fields = uedFieldsOf(uedBlock, requirement);
     const interactions = uedInteractionsOf(uedBlock, requirement);
@@ -1522,7 +1522,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
       if (covered) fieldCovered += 1;
       else {
         fieldMissing.push({ reqId: id, field });
-        problems.push(`G5 预检：契约 ${id} 缺少 UED 字段覆盖「${field}」`);
+        problems.push(`契约确认预检：契约 ${id} 缺少 UED 字段覆盖「${field}」`);
       }
     }
     for (const interaction of interactions) {
@@ -1533,7 +1533,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
       if (covered) interactionCovered += 1;
       else {
         interactionMissing.push({ reqId: id, interaction });
-        problems.push(`G5 预检：契约 ${id} 缺少 UED 交互覆盖「${interaction}」`);
+        problems.push(`契约确认预检：契约 ${id} 缺少 UED 交互覆盖「${interaction}」`);
       }
     }
 
@@ -1547,7 +1547,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
       if (!row) {
         dataCovered += 0;
         dataMissing.push({ reqId: id, field });
-        problems.push(`G5 预检：契约 ${id} 数据模型缺少字段「${field}」`);
+        problems.push(`契约确认预检：契约 ${id} 数据模型缺少字段「${field}」`);
         continue;
       }
       dataCovered += 1;
@@ -1566,19 +1566,19 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
           issue: `约束与 PRD 不一致（PRD：${expectedValidation}，契约：${row.validation || "未填写"}）`,
         });
         problems.push(
-          `G5 预检：契约 ${id} 数据模型字段「${field}」约束与 PRD 不一致`,
+          `契约确认预检：契约 ${id} 数据模型字段「${field}」约束与 PRD 不一致`,
         );
       }
     }
     for (const row of block.dataFields) {
       if (!requiredFields.some((field) => sameText(field, row.name))) {
         dataExtra.push({ reqId: id, field: row.name });
-        problems.push(`G5 预检：契约 ${id} 数据模型字段「${row.name}」未对应 PRD/UED 字段`);
+        problems.push(`契约确认预检：契约 ${id} 数据模型字段「${row.name}」未对应 PRD/UED 字段`);
       }
     }
     for (const item of block.pendingItems) {
       pending.push({ reqId: id, item });
-      problems.push(`G5 预检：契约 ${id} 存在待确认项「${item}」`);
+      problems.push(`契约确认预检：契约 ${id} 存在待确认项「${item}」`);
     }
   }
 
@@ -1588,16 +1588,16 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
   const archRequired = input.architectureChanged;
   if (archRequired) {
     if (!architecture?.docId) {
-      archMessage = "G5 预检：涉架构变更的 G5 需要引用或更新 4A 架构章节";
+      archMessage = "契约确认预检：涉架构变更的契约确认需要引用或更新 4A 架构章节";
       problems.push(archMessage);
     } else if (!input.registered.architecture) {
-      archMessage = "G5 预检：4A 架构尚未登记产物";
+      archMessage = "契约确认预检：4A 架构尚未登记产物";
       problems.push(archMessage);
     } else {
       const header = stageDocHeaderField(architecture.content, "上游 revision");
       if (!header) {
         archStale = true;
-        archMessage = "G5 预检：4A 架构缺少上游 revision 记录";
+        archMessage = "契约确认预检：4A 架构缺少上游 revision 记录";
         problems.push(archMessage);
       } else {
         const hasPrdRef =
@@ -1606,7 +1606,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
           !ued?.docId || header.includes(`UED ${ued.docId}@${ued.revision ?? ""}`);
         if (!hasPrdRef || !hasUedRef) {
           archStale = true;
-          archMessage = "G5 预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构";
+          archMessage = "契约确认预检：4A 架构依据的上游 revision 已变更，请更新或重新生成 4A 架构";
           problems.push(archMessage);
         }
       }
@@ -1625,7 +1625,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
         continue;
       }
       unresolvedKnowledge.push(ref.id);
-      problems.push(`G5 预检：待确认知识 ${ref.id} 尚未确认或显式豁免`);
+      problems.push(`契约确认预检：待确认知识 ${ref.id} 尚未确认或显式豁免`);
     }
     for (const ref of input.pkg.openQuestions) {
       if (dispositionRecorded(input.pkg, ref.id)) {
@@ -1634,7 +1634,7 @@ export function g5Precheck(input: G5PrecheckInput): G5Precheck {
         continue;
       }
       unresolvedKnowledge.push(ref.id);
-      problems.push(`G5 预检：未决问题 ${ref.id} 尚无处理结论或显式豁免`);
+      problems.push(`契约确认预检：未决问题 ${ref.id} 尚无处理结论或显式豁免`);
     }
   }
 
@@ -1872,7 +1872,7 @@ export function buildHandoffManifest(input: HandoffManifestInput): HandoffManife
     "/note",
     marker,
     "",
-    "G5 已通过，交接清单（自动生成，可进入研发工作台）：",
+    "契约确认已通过，交接清单（自动生成，可进入研发工作台）：",
     "",
     "### 文档入口与 revision",
     `- PRD：${link(resolvedPrd)}`,
@@ -1912,9 +1912,9 @@ export function buildHandoffManifest(input: HandoffManifestInput): HandoffManife
   if (input.impact?.basis.length) lines.push(`- 依据：${input.impact.basis.join("；")}`);
   lines.push("", "### 未覆盖 / 排除项");
   lines.push(`- 排除项：${exclusions.join("、") || "无"}`);
-  if (uncovered.length === 0) lines.push("- 未覆盖/未确认项：无（G5 预检通过）");
+  if (uncovered.length === 0) lines.push("- 未覆盖/未确认项：无（契约确认预检通过）");
   else for (const item of uncovered) lines.push(`- ${item}`);
-  lines.push("", "> 需求已通过 G5 契约确认并自动进入研发工作台「分析通过的需求」切片。");
+  lines.push("", "> 需求已通过契约确认并自动进入研发工作台「分析通过的需求」切片。");
   const comment = lines.join("\n");
 
   return {

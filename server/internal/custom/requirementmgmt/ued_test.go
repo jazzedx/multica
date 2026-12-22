@@ -90,14 +90,14 @@ func TestG4UEDProblemsCoverageAndStates(t *testing.T) {
 `
 	got := G4UEDProblems(broken, g4PrdContent, "doc-prd", 3)
 	want := []string{
-		"G4 预检：REQ-001 缺少字段规格「申请金额」",
-		"G4 预检：REQ-001 缺少交互规则「IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限」",
-		"G4 预检：REQ-001 状态「空状态」标注不适用但缺少理由",
-		"G4 预检：REQ-001 状态「加载中」待补充",
-		"G4 预检：REQ-001 缺少状态「异常」",
-		"G4 预检：REQ-001 缺少状态「边界」",
-		"G4 预检：UED 缺少 REQ-002 区块",
-		"G4 预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或对比差异",
+		"设计确认预检：REQ-001 缺少字段规格「申请金额」",
+		"设计确认预检：REQ-001 缺少交互规则「IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限」",
+		"设计确认预检：REQ-001 状态「空状态」标注不适用但缺少理由",
+		"设计确认预检：REQ-001 状态「加载中」待补充",
+		"设计确认预检：REQ-001 缺少状态「异常」",
+		"设计确认预检：REQ-001 缺少状态「边界」",
+		"设计确认预检：UED 缺少 REQ-002 区块",
+		"设计确认预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或对比差异",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("broken G4 problems = %v, want %v", got, want)
@@ -132,16 +132,16 @@ func TestG4UEDProblemsUpstreamAndExtraReq(t *testing.T) {
 `
 	got := G4UEDProblems(missingHeader, g4PrdContent, "doc-prd", 3)
 	want := []string{
-		"G4 预检：UED 缺少 REQ-002 区块",
-		"G4 预检：UED 包含 PRD 未定义的 REQ-009 区块",
-		"G4 预检：UED 缺少上游 PRD revision 记录",
+		"设计确认预检：UED 缺少 REQ-002 区块",
+		"设计确认预检：UED 包含 PRD 未定义的 REQ-009 区块",
+		"设计确认预检：UED 缺少上游 PRD revision 记录",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("missing header problems = %v, want %v", got, want)
 	}
 
 	changedDoc := []string{
-		"G4 预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED",
+		"设计确认预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED",
 	}
 	got = G4UEDProblems(g4UedContent, g4PrdContent, "doc-prd-new", 3)
 	found := false

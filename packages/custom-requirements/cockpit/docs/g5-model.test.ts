@@ -470,16 +470,16 @@ describe("G5 precheck", () => {
       },
     });
     const problems = precheck.problems.join("\n");
-    expect(problems).toContain("G5 预检：契约与决策尚未登记产物");
-    expect(problems).toContain("G5 预检：4A 架构尚未登记产物");
-    expect(problems).toContain("G5 预检：契约 REQ-001 缺少 UED 字段覆盖「导出范围」");
+    expect(problems).toContain("契约确认预检：契约与决策尚未登记产物");
+    expect(problems).toContain("契约确认预检：4A 架构尚未登记产物");
+    expect(problems).toContain("契约确认预检：契约 REQ-001 缺少 UED 字段覆盖「导出范围」");
     expect(problems).toContain(
-      "G5 预检：契约 REQ-001 缺少 UED 交互覆盖「IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围」",
+      "契约确认预检：契约 REQ-001 缺少 UED 交互覆盖「IF 导出范围 == 0 -> 禁用提交按钮；提示：请选择导出范围」",
     );
-    expect(problems).toContain("G5 预检：契约 REQ-001 数据模型缺少字段「导出范围」");
-    expect(problems).toContain("G5 预检：契约 REQ-001 存在待确认项「错误提示文案待确认」");
-    expect(problems).toContain("G5 预检：待确认知识 BR-002 尚未确认或显式豁免");
-    expect(problems).toContain("G5 预检：未决问题 OQ-001 尚无处理结论或显式豁免");
+    expect(problems).toContain("契约确认预检：契约 REQ-001 数据模型缺少字段「导出范围」");
+    expect(problems).toContain("契约确认预检：契约 REQ-001 存在待确认项「错误提示文案待确认」");
+    expect(problems).toContain("契约确认预检：待确认知识 BR-002 尚未确认或显式豁免");
+    expect(problems).toContain("契约确认预检：未决问题 OQ-001 尚无处理结论或显式豁免");
     expect(precheck.dataModel.consistent).toBe(false);
     expect(precheck.pending.length).toBeGreaterThan(0);
   });
@@ -496,10 +496,10 @@ describe("G5 precheck", () => {
     });
     const problems = precheck.problems.join("\n");
     expect(problems).toContain(
-      "G5 预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或复核 UED",
+      "契约确认预检：上游 PRD 已变更（UED 依据 revision 2，PRD 当前 revision 3），请重新生成或复核 UED",
     );
-    expect(problems).toContain("G5 预检：上游 PRD/UED 已变更");
-    expect(problems).toContain("G5 预检：4A 架构依据的上游 revision 已变更");
+    expect(problems).toContain("契约确认预检：上游 PRD/UED 已变更");
+    expect(problems).toContain("契约确认预检：4A 架构依据的上游 revision 已变更");
     expect(precheck.contract.upstream.stale).toBe(true);
     expect(precheck.architecture.stale).toBe(true);
   });

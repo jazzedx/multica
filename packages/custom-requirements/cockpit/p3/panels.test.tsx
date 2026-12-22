@@ -138,7 +138,7 @@ describe("P3 panels", () => {
       reason: "",
       retryable: false,
       gateId: "gate_3",
-      gateTitle: "G3 PRD 确认",
+      gateTitle: "PRD 确认",
       requirementType: "标准",
       conclusion: "blocked",
       passed: 1,
@@ -147,10 +147,10 @@ describe("P3 panels", () => {
       disputed: 0,
       items: [
         { id: "gate_3-acceptance", key: "acceptance", checklist: "通过项", category: "acceptance", status: "pass", detail: "", evidence: [], requiresConfirmation: false },
-        { id: "gate_3-artifact", key: "artifact", checklist: "PRD 阶段文档已登记", category: "artifact", status: "missing", detail: "G3 需要先登记 PRD 阶段文档", evidence: [{ label: "PRD", link: "mention://doc/d1" }], requiresConfirmation: true },
+        { id: "gate_3-artifact", key: "artifact", checklist: "PRD 阶段文档已登记", category: "artifact", status: "missing", detail: "PRD 确认需要先登记 PRD 阶段文档", evidence: [{ label: "PRD", link: "mention://doc/d1" }], requiresConfirmation: true },
       ],
       signoffItems: [
-        { id: "gate_3-artifact", key: "artifact", checklist: "PRD 阶段文档已登记", category: "artifact", status: "missing", detail: "G3 需要先登记 PRD 阶段文档", evidence: [{ label: "PRD", link: "mention://doc/d1" }], requiresConfirmation: true },
+        { id: "gate_3-artifact", key: "artifact", checklist: "PRD 阶段文档已登记", category: "artifact", status: "missing", detail: "PRD 确认需要先登记 PRD 阶段文档", evidence: [{ label: "PRD", link: "mention://doc/d1" }], requiresConfirmation: true },
       ],
       evidence: [{ label: "PRD", link: "mention://doc/d1" }],
     };
@@ -216,7 +216,7 @@ describe("P3 panels", () => {
         reason: "",
         retryable: false,
         gateId: "gate_6",
-        gateTitle: "G6 粒度确认",
+        gateTitle: "粒度确认",
         requirementType: "标准",
         conclusion: "pass",
         passed: 1,

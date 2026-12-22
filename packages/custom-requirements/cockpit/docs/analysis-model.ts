@@ -522,7 +522,7 @@ export function analysisDecisionComment(input: {
     "/note",
     `<!-- analysis:decision requirement=${input.requirementId.trim()} -->`,
     "",
-    "G2 范围与 OQ 处理记录：",
+    "范围确认与 OQ 处理记录：",
     "",
     `- 范围：${input.scope.join("、")}`,
   ];
@@ -765,18 +765,18 @@ export function buildAnalysisPackage(input: {
 /** G2 precheck problems, matching the server-side 409 `problems` list. */
 export function g2PrecheckProblems(pkg: AnalysisPackage): string[] {
   const problems: string[] = [];
-  if (!pkg.trace.present) problems.push("G2 预检：需求正文缺少「## 来源追溯」");
-  if (pkg.scope.scope.length === 0) problems.push("G2 预检：缺少范围说明");
-  if (!pkg.scope.exclusionsRecorded) problems.push("G2 预检：缺少排除项说明");
+  if (!pkg.trace.present) problems.push("范围确认预检：需求正文缺少「## 来源追溯」");
+  if (pkg.scope.scope.length === 0) problems.push("范围确认预检：缺少范围说明");
+  if (!pkg.scope.exclusionsRecorded) problems.push("范围确认预检：缺少排除项说明");
   for (const ref of pkg.knowledge) {
     if (!ref.found) continue;
     if (ref.status === "已确认" || ref.status === "已废弃") continue;
     if (dispositionRecorded(pkg.scope, ref.id)) continue;
-    problems.push(`G2 预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
+    problems.push(`范围确认预检：待确认知识 ${ref.id} 尚未有结论或显式豁免`);
   }
   for (const ref of pkg.openQuestions) {
     if (dispositionRecorded(pkg.scope, ref.id)) continue;
-    problems.push(`G2 预检：${ref.id} 尚未有处理结论或显式豁免`);
+    problems.push(`范围确认预检：${ref.id} 尚未有处理结论或显式豁免`);
   }
   return problems;
 }

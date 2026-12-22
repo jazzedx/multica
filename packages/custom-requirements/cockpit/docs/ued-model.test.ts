@@ -143,15 +143,15 @@ describe("G4 precheck", () => {
       prdRevision: 3,
     });
     const problems = precheck.problems.join("\n");
-    expect(problems).toContain("G4 预检：UED 缺少 REQ-002 区块");
-    expect(problems).toContain("G4 预检：UED 包含 PRD 未定义的 REQ-009 区块");
-    expect(problems).toContain("G4 预检：REQ-001 缺少字段规格「申请金额」");
+    expect(problems).toContain("设计确认预检：UED 缺少 REQ-002 区块");
+    expect(problems).toContain("设计确认预检：UED 包含 PRD 未定义的 REQ-009 区块");
+    expect(problems).toContain("设计确认预检：REQ-001 缺少字段规格「申请金额」");
     expect(problems).toContain(
-      "G4 预检：REQ-001 缺少交互规则「IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限」",
+      "设计确认预检：REQ-001 缺少交互规则「IF 申请金额 > 5000 -> 禁用提交按钮；提示：超期金额超限」",
     );
-    expect(problems).toContain("G4 预检：REQ-001 状态「加载中」待补充");
-    expect(problems).toContain("G4 预检：REQ-001 状态「异常」标注不适用但缺少理由");
-    expect(problems).toContain("G4 预检：REQ-001 缺少状态「边界」");
+    expect(problems).toContain("设计确认预检：REQ-001 状态「加载中」待补充");
+    expect(problems).toContain("设计确认预检：REQ-001 状态「异常」标注不适用但缺少理由");
+    expect(problems).toContain("设计确认预检：REQ-001 缺少状态「边界」");
     expect(precheck.pendingStates).toContainEqual({
       reqId: "REQ-001",
       state: "加载中",
@@ -173,7 +173,7 @@ describe("G4 precheck", () => {
     expect(stale.upstream.recordedRevision).toBe(3);
     expect(stale.upstream.currentRevision).toBe(4);
     expect(stale.problems).toContain(
-      "G4 预检：上游 PRD 已变更（UED 依据 revision 3，PRD 当前 revision 4），请重新生成或对比差异",
+      "设计确认预检：上游 PRD 已变更（UED 依据 revision 3，PRD 当前 revision 4），请重新生成或对比差异",
     );
 
     const withoutHeader = g4Precheck({
@@ -183,7 +183,7 @@ describe("G4 precheck", () => {
       prdRevision: 3,
     });
     expect(withoutHeader.upstream.stale).toBe(false);
-    expect(withoutHeader.problems).toContain("G4 预检：UED 缺少上游 PRD revision 记录");
+    expect(withoutHeader.problems).toContain("设计确认预检：UED 缺少上游 PRD revision 记录");
   });
 });
 

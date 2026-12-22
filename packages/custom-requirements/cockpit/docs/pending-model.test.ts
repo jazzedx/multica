@@ -161,8 +161,8 @@ describe("MULT-185 pending decision model", () => {
         title: "跨端消息已读同步",
         status: "需求调研",
         gate: "gate_3",
-        gateShortLabel: "G3",
-        gateTitle: "G3 PRD 确认",
+        gateShortLabel: "PRD",
+        gateTitle: "PRD 确认",
       },
     ];
     const decisions = buildPendingDecisions({
@@ -186,7 +186,7 @@ describe("MULT-185 pending decision model", () => {
     if (gate.kind === "gate") {
       expect(gate.gateId).toBe("gate_3");
       expect(gate.relatedDoc?.docId).toBe("doc-prd");
-      expect(gate.suggestion).toContain("G3");
+      expect(gate.suggestion).toContain("PRD 确认");
       expect(gate.risks).toHaveLength(2);
       expect(gate.jump?.label).toContain("PRD");
       expect(gate.jump?.ref.docId).toBe("doc-prd");
@@ -327,8 +327,8 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
           title: "跨端消息已读同步",
           status: "需求调研",
           gate: "gate_3",
-          gateShortLabel: "G3",
-          gateTitle: "G3 PRD 确认",
+          gateShortLabel: "PRD",
+          gateTitle: "PRD 确认",
         },
       ],
       pendingKnowledge: [cat.knowledge[0]!.entries[0]!],
@@ -385,8 +385,8 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
           title: "跨端消息已读同步",
           status: "需求调研",
           gate: "gate_3",
-          gateShortLabel: "G3",
-          gateTitle: "G3 PRD 确认",
+          gateShortLabel: "PRD",
+          gateTitle: "PRD 确认",
         },
       ],
       pendingKnowledge: [cat.knowledge[0]!.entries[0]!],
@@ -416,8 +416,8 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
           title: "跨端消息已读同步",
           status: "需求调研",
           gate: "gate_2",
-          gateShortLabel: "G2",
-          gateTitle: "G2 范围确认",
+          gateShortLabel: "范围",
+          gateTitle: "范围确认",
         },
       ],
       pendingKnowledge: [],
@@ -442,8 +442,8 @@ describe("MULT-189 pending compact model, filters and batch protection", () => {
           title: "跨端消息已读同步",
           status: "需求调研",
           gate: "gate_4",
-          gateShortLabel: "G4",
-          gateTitle: "G4 设计确认",
+          gateShortLabel: "设计",
+          gateTitle: "设计确认",
         },
       ],
       pendingKnowledge: [],

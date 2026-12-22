@@ -45,7 +45,7 @@ func G3PRDProblems(content string, knowledge map[string]string, materials map[st
 	}
 	sort.Strings(unknown)
 	for _, id := range unknown {
-		problems = append(problems, "G3 预检：PRD 引用了不存在的资产 "+id)
+		problems = append(problems, "PRD 确认预检：PRD 引用了不存在的资产 "+id)
 	}
 
 	uncovered := []string{}
@@ -62,7 +62,7 @@ func G3PRDProblems(content string, knowledge map[string]string, materials map[st
 	}
 	sort.Strings(uncovered)
 	for _, id := range uncovered {
-		problems = append(problems, "G3 预检：已确认规则 "+id+" 未被 PRD 覆盖")
+		problems = append(problems, "PRD 确认预检：已确认规则 "+id+" 未被 PRD 覆盖")
 	}
 	return problems
 }

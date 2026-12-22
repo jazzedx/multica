@@ -197,11 +197,10 @@ function PendingGateCard({
     ctx.requirements.find((row) => row.id.toUpperCase() === decision.requirementId.toUpperCase()) ??
     null;
   const issueId = requirement?.issueId ?? requirement?.id ?? null;
-  const gateCode = decision.gateId.replace("gate_", "G");
   const approveLabel =
     decision.gateId === "gate_3" && decision.risks.length > 0
       ? DOCS_COPY.inlineArtifact.g3WithRisks(decision.risks.length)
-      : DOCS_COPY.inlineArtifact.approveGate(gateCode);
+      : DOCS_COPY.inlineArtifact.approveGate(decision.gateTitle);
   const relatedLabel = decision.relatedDoc?.category?.trim() || null;
   const decisionSections = [
     {
@@ -422,7 +421,7 @@ function PendingGateCard({
       {done ? (
         <p data-pending-done={decision.key} className="text-caption text-primary">
           <Check className="mr-1 inline size-3.5" aria-hidden="true" />
-          {DOCS_COPY.pending.gateDone(gateCode)}
+          {DOCS_COPY.pending.gateDone(decision.gateTitle)}
         </p>
       ) : null}
 

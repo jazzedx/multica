@@ -221,9 +221,9 @@ describe("G3 precheck", () => {
     expect(precheck.uncoveredRules.map((rule) => rule.id)).toEqual(["BR-001", "BR-002"]);
     expect(precheck.unknownRefs).toEqual([{ reqId: "REQ-001", ref: "XX-999" }]);
     expect(precheck.problems).toContain("REQ-001 缺少可验证验收标准");
-    expect(precheck.problems).toContain("G3 预检：REQ-001 引用了不存在的资产 XX-999");
-    expect(precheck.problems).toContain("G3 预检：已确认规则 BR-001 未被 PRD 覆盖");
-    expect(precheck.problems).toContain("G3 预检：已确认规则 BR-002 未被 PRD 覆盖");
+    expect(precheck.problems).toContain("PRD 确认预检：REQ-001 引用了不存在的资产 XX-999");
+    expect(precheck.problems).toContain("PRD 确认预检：已确认规则 BR-001 未被 PRD 覆盖");
+    expect(precheck.problems).toContain("PRD 确认预检：已确认规则 BR-002 未被 PRD 覆盖");
   });
 
   it("drops pending knowledge/OQ from risks once a disposition is recorded", () => {
@@ -328,7 +328,7 @@ describe("PRD diff and revisions", () => {
     expect(repaired.changed).toBe(true);
     expect(repaired.content).toContain("- 关联规则：XX-999、BR-001、BR-002");
     expect(repaired.content).toContain("- 验收标准：");
-    expect(repaired.remainingProblems).toEqual(["G3 预检：REQ-001 引用了不存在的资产 XX-999"]);
+    expect(repaired.remainingProblems).toEqual(["PRD 确认预检：REQ-001 引用了不存在的资产 XX-999"]);
     expect(prdApprovalProblems(repaired.content)).toEqual([]);
 
     const clean = repairPrdContent({

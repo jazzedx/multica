@@ -119,7 +119,7 @@ afterEach(() => cleanup());
 describe("G2 confirmation card Epic split list", () => {
   it("labels unconfirmed AI suggestions, edits them, confirms and batch-creates L1 children", async () => {
     const { onConfirmSplit, onCreateSplitChildren } = renderCard();
-    const card = screen.getByRole("region", { name: "G2 范围确认卡" });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
     expect(within(card).getByText("AI 建议（未确认）")).toBeTruthy();
     const createButton = within(card).getByRole("button", {
       name: "一键创建 L1 子 Issue（2）",
@@ -154,7 +154,7 @@ describe("G2 confirmation card Epic split list", () => {
 
   it("blocks confirmation when an added split child is incomplete and supports removal", async () => {
     renderCard();
-    const card = screen.getByRole("region", { name: "G2 范围确认卡" });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
     fireEvent.click(within(card).getByRole("button", { name: "添加 L1 拆分项" }));
     expect(within(card).getByLabelText("L1 拆分项 3 标题")).toBeTruthy();
     const confirm = within(card).getByRole("button", { name: "确认拆分清单" }) as HTMLButtonElement;
@@ -184,7 +184,7 @@ describe("G2 confirmation card Epic split list", () => {
       splitConfirmed: true,
       onCreateSplitChildren,
     });
-    const card = screen.getByRole("region", { name: "G2 范围确认卡" });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
     expect(within(card).getByText("已确认")).toBeTruthy();
     fireEvent.click(within(card).getByRole("button", { name: "一键创建 L1 子 Issue（2）" }));
     await waitFor(() =>

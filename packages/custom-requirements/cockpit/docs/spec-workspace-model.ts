@@ -72,7 +72,7 @@ export interface G3RiskRecord {
   risks: string[];
 }
 
-const G3_RISK_HEADER = /^G3 风险签认（(\d+)\s*项）[：:]$/;
+const G3_RISK_HEADER = /^PRD 确认风险签认（(\d+)\s*项）[：:]$/;
 const GATE_3_MARKER = /<!--\s*pipeline:gate\s+gate=gate_3\s*-->/;
 
 /**
@@ -85,7 +85,7 @@ export function formatG3RiskNote(risks: readonly string[], note?: string): strin
   const parts: string[] = [];
   if (clean.length > 0) {
     parts.push(
-      [`G3 风险签认（${clean.length} 项）：`, ...clean.map((risk) => `- ${risk}`)].join("\n"),
+      [`PRD 确认风险签认（${clean.length} 项）：`, ...clean.map((risk) => `- ${risk}`)].join("\n"),
     );
   }
   const extra = note?.trim();

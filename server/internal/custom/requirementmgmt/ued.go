@@ -334,34 +334,34 @@ func G4UEDProblems(uedContent, prdContent, prdDocID string, prdRevision int64) [
 	}
 	prdIDs := map[string]bool{}
 	if len(prdShapes) == 0 {
-		problems = append(problems, "G4 预检：PRD 还没有 REQ 规则条目")
+		problems = append(problems, "设计确认预检：PRD 还没有 REQ 规则条目")
 	}
 	for _, prd := range prdShapes {
 		id := strings.ToUpper(prd.id)
 		prdIDs[id] = true
 		ued, ok := uedByID[id]
 		if !ok {
-			problems = append(problems, fmt.Sprintf("G4 预检：UED 缺少 %s 区块", id))
+			problems = append(problems, fmt.Sprintf("设计确认预检：UED 缺少 %s 区块", id))
 			continue
 		}
 		if len(prd.fields) > 0 {
 			for _, field := range prd.fields {
 				if !containsCorrespondingText(field, ued.fields) {
-					problems = append(problems, fmt.Sprintf("G4 预检：%s 缺少字段规格「%s」", id, field))
+					problems = append(problems, fmt.Sprintf("设计确认预检：%s 缺少字段规格「%s」", id, field))
 				}
 			}
 		} else if len(ued.fields) == 0 {
-			problems = append(problems, fmt.Sprintf("G4 预检：%s 缺少字段/控件规格", id))
+			problems = append(problems, fmt.Sprintf("设计确认预检：%s 缺少字段/控件规格", id))
 		}
 		for _, interaction := range prd.interactions {
 			if !containsCorrespondingText(interaction, ued.interactions) {
-				problems = append(problems, fmt.Sprintf("G4 预检：%s 缺少交互规则「%s」", id, interaction))
+				problems = append(problems, fmt.Sprintf("设计确认预检：%s 缺少交互规则「%s」", id, interaction))
 			}
 		}
 		for _, label := range uedStateLabelsOrder {
 			raw, exists := ued.states[label]
 			if !exists {
-				problems = append(problems, fmt.Sprintf("G4 预检：%s 缺少状态「%s」", id, label))
+				problems = append(problems, fmt.Sprintf("设计确认预检：%s 缺少状态「%s」", id, label))
 				continue
 			}
 			status, reasonMissing := uedStateStatus(raw)
@@ -369,26 +369,26 @@ func G4UEDProblems(uedContent, prdContent, prdDocID string, prdRevision int64) [
 				continue
 			}
 			if reasonMissing {
-				problems = append(problems, fmt.Sprintf("G4 预检：%s 状态「%s」标注不适用但缺少理由", id, label))
+				problems = append(problems, fmt.Sprintf("设计确认预检：%s 状态「%s」标注不适用但缺少理由", id, label))
 			} else {
-				problems = append(problems, fmt.Sprintf("G4 预检：%s 状态「%s」待补充", id, label))
+				problems = append(problems, fmt.Sprintf("设计确认预检：%s 状态「%s」待补充", id, label))
 			}
 		}
 	}
 	for _, ued := range uedShapes {
 		id := strings.ToUpper(ued.id)
 		if !prdIDs[id] {
-			problems = append(problems, fmt.Sprintf("G4 预检：UED 包含 PRD 未定义的 %s 区块", id))
+			problems = append(problems, fmt.Sprintf("设计确认预检：UED 包含 PRD 未定义的 %s 区块", id))
 		}
 	}
 
 	recordedDocID, recordedRevision, ok := parseUedUpstream(uedContent)
 	if !ok {
-		problems = append(problems, "G4 预检：UED 缺少上游 PRD revision 记录")
+		problems = append(problems, "设计确认预检：UED 缺少上游 PRD revision 记录")
 	} else if strings.TrimSpace(prdDocID) != "" && recordedDocID != strings.TrimSpace(prdDocID) {
-		problems = append(problems, "G4 预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED")
+		problems = append(problems, "设计确认预检：上游 PRD 文档已变更，请基于当前 PRD 重新生成 UED")
 	} else if recordedRevision != prdRevision {
-		problems = append(problems, fmt.Sprintf("G4 预检：上游 PRD 已变更（UED 依据 revision %d，PRD 当前 revision %d），请重新生成或对比差异", recordedRevision, prdRevision))
+		problems = append(problems, fmt.Sprintf("设计确认预检：上游 PRD 已变更（UED 依据 revision %d，PRD 当前 revision %d），请重新生成或对比差异", recordedRevision, prdRevision))
 	}
 	return problems
 }

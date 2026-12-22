@@ -97,7 +97,7 @@ describe("comment classification", () => {
       classifyComment("/note\n<!-- pipeline:artifact stage=station_8 kind=test_report -->"),
     ).toMatchObject({ stageId: "test", kind: "comment" });
     expect(
-      classifyComment("/note\n<!-- pipeline:gate gate=gate_3 -->\n\nG3 PRD 确认已通过。"),
+      classifyComment("/note\n<!-- pipeline:gate gate=gate_3 -->\n\nPRD 确认已通过。"),
     ).toMatchObject({ stageId: "design", kind: "comment", meta: "门禁记录：gate_3" });
     expect(
       classifyComment("/note\n<!-- pipeline:gate gate=gate_8 -->"),
@@ -146,7 +146,7 @@ describe("artifact aggregation into seven stage areas", () => {
       ],
       comments: [
         { id: "c-analysis", content: '```analysis-package\n{"goal":"目标"}\n```' },
-        { id: "c-gate3", content: "/note\n<!-- pipeline:gate gate=gate_3 -->\n\nG3 PRD 确认已通过。" },
+        { id: "c-gate3", content: "/note\n<!-- pipeline:gate gate=gate_3 -->\n\nPRD 确认已通过。" },
         { id: "c-prd", content: "/note\n<!-- pipeline:artifact stage=station_3 kind=prd -->" },
         { id: "c-gate8", content: "/note\n<!-- pipeline:gate gate=gate_8 -->" },
         { id: "c-return", content: "/note\n<!-- collab:return from=station_9 to=station_7 -->\n打回修改" },

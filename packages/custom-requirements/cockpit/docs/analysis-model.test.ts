@@ -208,10 +208,10 @@ describe("analysis package assembly", () => {
       comments: [],
     });
     expect(g2PrecheckProblems(pkg)).toEqual([
-      "G2 预检：缺少范围说明",
-      "G2 预检：缺少排除项说明",
-      "G2 预检：待确认知识 BR-001 尚未有结论或显式豁免",
-      "G2 预检：OQ-001 尚未有处理结论或显式豁免",
+      "范围确认预检：缺少范围说明",
+      "范围确认预检：缺少排除项说明",
+      "范围确认预检：待确认知识 BR-001 尚未有结论或显式豁免",
+      "范围确认预检：OQ-001 尚未有处理结论或显式豁免",
     ]);
 
     const decision = analysisDecisionComment({

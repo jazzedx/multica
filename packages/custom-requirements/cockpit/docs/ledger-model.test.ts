@@ -93,7 +93,7 @@ describe("MULT-187 artifact governance ledger model", () => {
       number: 2,
       summary: "AI 修订：定向修订 R-08",
       authorLabel: "AI 代理（agent-1）",
-      boundSignoffs: [{ gateId: "gate_3", gateCode: "G3" }],
+      boundSignoffs: [{ gateId: "gate_3", gateCode: "PRD" }],
     });
     expect(entries[3]).toMatchObject({
       number: 1,
@@ -141,7 +141,7 @@ describe("MULT-187 artifact governance ledger model", () => {
     ]);
     const gate3 = entries[1]!;
     expect(gate3).toMatchObject({
-      gateCode: "G3",
+      gateCode: "PRD",
       signer: "李四",
       approvedAt: "2026-12-18T02:00:00Z",
       result: "记录 2 项风险并通过",
@@ -282,7 +282,7 @@ describe("MULT-187 artifact governance ledger model", () => {
     expect(open).toMatchObject({
       state: "open",
       gateId: "gate_3",
-      gateCode: "G3",
+      gateCode: "PRD",
       signedAt,
       boundRevision: 3,
       targetVersion: 2,

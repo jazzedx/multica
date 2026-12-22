@@ -141,7 +141,7 @@ describe("studio-model G3 risk signing", () => {
       ],
       "人工补充备注",
     );
-    const comment = `/note\n<!-- pipeline:gate gate=gate_3 -->\n\n人工门禁「G3 PRD 确认」已通过。\n\n${note}`;
+    const comment = `/note\n<!-- pipeline:gate gate=gate_3 -->\n\n人工门禁「PRD 确认」已通过。\n\n${note}`;
     expect(readG3RiskRecord([{ content: comment }])).toEqual({
       count: 2,
       risks: [
@@ -155,7 +155,7 @@ describe("studio-model G3 risk signing", () => {
     expect(readG3RiskRecord([{ content: formatG3RiskNote([]) }])).toBeNull();
     expect(
       readG3RiskRecord([
-        { content: "/note\n<!-- pipeline:gate gate=gate_2 -->\n\nG3 风险签认（1 项）：\n- 其他门禁" },
+        { content: "/note\n<!-- pipeline:gate gate=gate_2 -->\n\nPRD 确认风险签认（1 项）：\n- 其他门禁" },
       ]),
     ).toBeNull();
   });

@@ -1,4 +1,4 @@
-import { ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
+import { ANALYSIS_GATE_SHORT_LABELS, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
 import {
   allKnowledgeEntries,
@@ -36,7 +36,7 @@ export function gateQueue(requirements: readonly WorkbenchRequirement[]): GateQu
         title: row.title,
         status: row.status,
         gate,
-        gateShortLabel: gate.replace("gate_", "G"),
+        gateShortLabel: ANALYSIS_GATE_SHORT_LABELS[gate],
         gateTitle: ANALYSIS_GATE_TITLES[gate],
       },
     ];

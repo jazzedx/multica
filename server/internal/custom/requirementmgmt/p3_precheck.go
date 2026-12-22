@@ -151,15 +151,15 @@ var gateChecklists = map[string][]gateChecklistItem{
 }
 
 var gateTitlesP3 = map[string]string{
-	"gate_1":        "G1 材料确认",
-	GateRange:       "G2 范围确认",
-	GatePRD:         "G3 PRD 确认",
-	GateDesign:      "G4 设计确认",
-	GateContract:    "G5 契约确认",
-	GateGranularity: "G6 粒度确认",
-	GateTestReady:   "G7 提测确认",
-	GateAcceptance:  "G8 验收确认",
-	GateRelease:     "G9 发布确认",
+	"gate_1":        "材料确认",
+	GateRange:       "范围确认",
+	GatePRD:         "PRD 确认",
+	GateDesign:      "设计确认",
+	GateContract:    "契约确认",
+	GateGranularity: "粒度确认",
+	GateTestReady:   "提测确认",
+	GateAcceptance:  "验收确认",
+	GateRelease:     "发布确认",
 }
 
 func gatePrecheckTitle(gateID string) string {
@@ -232,7 +232,7 @@ func collectGateProblems(input GatePrecheckInput) (missing []string, risks []str
 	case "gate_1":
 		trace := ParseSourceTrace(input.Description)
 		if !trace.Present && len(input.MaterialIDs) == 0 {
-			add("G1 预检：缺少来源追溯或调研材料")
+			add("材料确认预检：缺少来源追溯或调研材料")
 		}
 	case GateRange, GatePRD, GateDesign, GateContract:
 		add(ChannelGateProblems(requirementType, gateID, input.ApprovedGates)...)
@@ -249,7 +249,7 @@ func collectGateProblems(input GatePrecheckInput) (missing []string, risks []str
 				add(LightweightDesignProblems(input.PRDContent)...)
 			} else {
 				if input.PRDContent == "" {
-					add("G4 预检：需要已登记的 PRD 阶段文档")
+					add("设计确认预检：需要已登记的 PRD 阶段文档")
 				}
 				if input.UEDContent != "" && input.PRDContent != "" {
 					add(G4UEDProblems(input.UEDContent, input.PRDContent, input.PRDDocID, input.PRDRevision)...)
@@ -276,18 +276,18 @@ func collectGateProblems(input GatePrecheckInput) (missing []string, risks []str
 		switch gateID {
 		case GateGranularity:
 			if len(input.Children) == 0 {
-				add("G6 预检：至少需要拆分出一个可独立交付的子任务")
+				add("粒度确认预检：至少需要拆分出一个可独立交付的子任务")
 			}
 			if !containsAnyText(combined, "依赖", "排期", "里程碑") {
-				add("G6 预检：缺少依赖与排期记录")
+				add("粒度确认预检：缺少依赖与排期记录")
 			}
 		case GateTestReady:
 			if !containsAnyText(combined, "自测", "单元测试", "修改文件", "测试记录") {
-				add("G7 预检：缺少开发自测与修改文件清单记录")
+				add("提测确认预检：缺少开发自测与修改文件清单记录")
 			}
 		case GateAcceptance:
 			if strings.TrimSpace(input.PRDContent) == "" {
-				add("G8 预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
+				add("验收确认预检：需要已登记的 PRD 阶段文档以核对 GWT 覆盖")
 			} else {
 				entries := ParseGWTEntries(input.PRDContent)
 				tasks := input.Tasks
@@ -308,17 +308,17 @@ func collectGateProblems(input GatePrecheckInput) (missing []string, risks []str
 				}
 			}
 			if !containsAnyText(combined, "测试用例", "测试执行", "测试报告", "验收测试") {
-				add("G8 预检：缺少业务测试用例与执行证据")
+				add("验收确认预检：缺少业务测试用例与执行证据")
 			}
 			if !containsAnyText(combined, "缺陷", "遗留问题", "验收结论", "测试结论") {
-				add("G8 预检：缺少缺陷与遗留问题结论")
+				add("验收确认预检：缺少缺陷与遗留问题结论")
 			}
 		case GateRelease:
 			if !containsAnyText(combined, "MR", "合并") {
-				add("G9 预检：缺少关联 MR 合并或明确关闭原因")
+				add("发布确认预检：缺少关联 MR 合并或明确关闭原因")
 			}
 			if !containsAnyText(combined, "上线", "发布", "回滚") {
-				add("G9 预检：缺少上线/回滚记录")
+				add("发布确认预检：缺少上线/回滚记录")
 			}
 		}
 	}

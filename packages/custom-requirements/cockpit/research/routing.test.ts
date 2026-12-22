@@ -10,7 +10,7 @@ describe("research/docs boundary routing (MULT-218)", () => {
     ["做一下接口契约", "spec-draft"],
     ["输出 4A 架构", "spec-draft"],
     ["签认 G3 门禁", "gate"],
-    ["帮我通过 G2", "gate"],
+    ["帮我通过范围确认", "gate"],
     ["起草阶段交流材料", "stage-doc"],
     ["生成交付与培训文档", "stage-doc"],
   ] as const)("routes %s to the docs workbench as %s", (input, expected) => {

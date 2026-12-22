@@ -85,16 +85,16 @@ describe("triggerPointFor", () => {
         step({ id: "station_5", order: 5, title: "架构与契约" }),
       ],
       gates: [
-        { id: "gate_1", title: "G1 材料确认", summary: "", afterStep: "station_1", unlocks: ["station_2", "station_3", "station_4", "station_5"] },
-        { id: "gate_2", title: "G2 范围确认", summary: "", afterStep: "station_2", unlocks: ["station_3", "station_4", "station_5"] },
-        { id: "gate_3", title: "G3 PRD 确认", summary: "", afterStep: "station_3", unlocks: ["station_4", "station_5"] },
+        { id: "gate_1", title: "材料确认", summary: "", afterStep: "station_1", unlocks: ["station_2", "station_3", "station_4", "station_5"] },
+        { id: "gate_2", title: "范围确认", summary: "", afterStep: "station_2", unlocks: ["station_3", "station_4", "station_5"] },
+        { id: "gate_3", title: "PRD 确认", summary: "", afterStep: "station_3", unlocks: ["station_4", "station_5"] },
       ],
     };
-    expect(triggerPointFor(config, /PRD/i)).toEqual({ stepTitle: "PRD 定稿", gateTitle: "G2 范围确认" });
-    expect(triggerPointFor(config, /UED|交互/i)).toEqual({ stepTitle: "UED 设计", gateTitle: "G3 PRD 确认" });
+    expect(triggerPointFor(config, /PRD/i)).toEqual({ stepTitle: "PRD 定稿", gateTitle: "范围确认" });
+    expect(triggerPointFor(config, /UED|交互/i)).toEqual({ stepTitle: "UED 设计", gateTitle: "PRD 确认" });
     expect(triggerPointFor(config, /架构/)).toEqual({
       stepTitle: "架构与契约",
-      gateTitle: "G3 PRD 确认",
+      gateTitle: "PRD 确认",
     });
     expect(triggerPointFor(config, /发布复盘/)).toBeNull();
   });

@@ -70,7 +70,7 @@ func AnalysisGateAllowed(requirementType, gateID string) bool {
 func ChannelGateProblems(requirementType, gateID string, approvedGates []string) []string {
 	if strings.TrimSpace(requirementType) == RequirementTypeLightweight {
 		if strings.TrimSpace(gateID) != GateDesign {
-			return []string{"轻量通道仅需一次合并设计确认（G3 PRD + G4 UED，使用 gate_4），跳过 G2/G3/G5"}
+			return []string{"轻量通道仅需一次合并设计确认（同时覆盖 PRD 与设计），跳过范围确认与契约确认"}
 		}
 		return nil
 	}

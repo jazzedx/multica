@@ -48,7 +48,8 @@ const COPY = {
   pendingKnowledge: "待确认知识：",
   openQuestions: "未决 OQ：",
   returnNote: (note: string) => `退回修改意见：${note}`,
-  singleApprove: (gate: string) => `单阶段通过 ${gate.replace("gate_", "G")}`,
+  singleApprove: (title: string) =>
+    /^[A-Za-z0-9]/.test(title) ? `单阶段通过 ${title}` : `单阶段通过${title}`,
   returnAction: "退回修改",
   returnLabel: "退回修改意见",
   confirmReturn: "确认退回",
@@ -71,12 +72,11 @@ const COPY = {
   discardDraft: "放弃修订",
   reviewTitle: "分析评审单",
   reviewHint:
-    "集中查看 G2–G5 阶段状态、文档 revision、覆盖/一致性问题与待确认 OQ/知识；整体通过按顺序调用人工门禁，任一阶段不满足时阻止并显示 problems。",
+    "集中查看分析各阶段状态、文档 revision、覆盖/一致性问题与待确认 OQ/知识；整体通过按顺序调用人工门禁，任一阶段不满足时阻止并显示 problems。",
   pendingBadge: (count: number) => `待确认阶段 ${count}`,
-  overallButton: "整体通过 G2–G5",
-  overallDone: "G2–G5 已全部通过",
-  overallBlocked: (title: string, gate: string) =>
-    `整体通过将在 ${title}（${gate}）前暂停：请先解决该阶段问题。`,
+  overallButton: "整体通过分析确认",
+  overallDone: "分析阶段确认已全部通过",
+  overallBlocked: (title: string) => `整体通过将在${title}前暂停：请先解决该阶段问题。`,
 } as const;
 
 function errorText(error: unknown): string {
@@ -264,7 +264,7 @@ function ReviewStageCard({
             disabled={!stage.eligible || busy}
             onClick={() => void onApproveStage(stage.gate)}
           >
-            {COPY.singleApprove(stage.gate)}
+            {COPY.singleApprove(ANALYSIS_GATE_TITLES[stage.gate])}
           </Button>
           <Button
             type="button"
@@ -529,10 +529,7 @@ export function AnalysisReviewPanel({
 
       {plan.blockedGate ? (
         <p className="rounded-lg border bg-muted/20 px-2.5 py-1.5 text-caption text-muted-foreground">
-          {COPY.overallBlocked(
-            ANALYSIS_GATE_TITLES[plan.blockedGate],
-            plan.blockedGate,
-          )}
+          {COPY.overallBlocked(ANALYSIS_GATE_TITLES[plan.blockedGate])}
         </p>
       ) : null}
 

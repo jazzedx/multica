@@ -145,11 +145,11 @@ describe("docs workbench queue model", () => {
     const items = gateQueue([
       requirement({ id: "REQ-1", title: "待分析需求", statusKey: "station_1" }),
       requirement({ id: "REQ-2", title: "PRD 需求", statusKey: "station_3" }),
-      requirement({ id: "REQ-3", title: "已通过 G5", statusKey: "gate_5" }),
+      requirement({ id: "REQ-3", title: "已通过契约确认", statusKey: "gate_5" }),
     ]);
     expect(items.map((item) => [item.id, item.gate, item.gateShortLabel, item.gateTitle])).toEqual([
-      ["REQ-1", "gate_2", "G2", "G2 范围确认"],
-      ["REQ-2", "gate_3", "G3", "G3 PRD 确认"],
+      ["REQ-1", "gate_2", "范围", "范围确认"],
+      ["REQ-2", "gate_3", "PRD", "PRD 确认"],
     ]);
   });
 

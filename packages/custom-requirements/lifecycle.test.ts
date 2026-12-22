@@ -125,7 +125,7 @@ describe("G2–G5 release rules", () => {
     expect(analysisGateProblems("gate_2", [])).toEqual([]);
     expect(analysisGateProblems("gate_3", ["gate_2"])).toEqual([]);
     expect(analysisGateProblems("gate_4", ["gate_2"])).toEqual([
-      "必须先通过 G3 PRD 确认（gate_3）",
+      "必须先通过 PRD 确认",
     ]);
     expect(nextAnalysisGate(["gate_2", "gate_3"])).toBe("gate_4");
     expect(nextAnalysisGate(["gate_2", "gate_3", "gate_4", "gate_5"])).toBeNull();
@@ -147,11 +147,11 @@ describe("G2–G5 release rules", () => {
     const artifacts = [{ kind: "prd" }, { kind: "ued" }];
     expect(gateArtifactProblems("gate_3", artifacts)).toEqual([]);
     expect(gateArtifactProblems("gate_4", artifacts)).toEqual([]);
-    expect(gateArtifactProblems("gate_5", artifacts)).toContain("G5 需要已登记的契约/数据模型/ADR 文档");
+    expect(gateArtifactProblems("gate_5", artifacts)).toContain("契约确认需要已登记的契约/数据模型/ADR 文档");
     expect(gateArtifactProblems("gate_5", [...artifacts, { kind: "contract" }])).toEqual([]);
     expect(
       gateArtifactProblems("gate_5", [...artifacts, { kind: "contract" }], { architectureChanged: true }),
-    ).toEqual(["涉架构变更的 G5 需要引用或更新 4A 架构章节"]);
+    ).toEqual(["涉架构变更的契约确认需要引用或更新 4A 架构章节"]);
     expect(analysisArtifactsComplete([...artifacts, { kind: "adr" }])).toBe(true);
   });
 });
@@ -160,12 +160,12 @@ describe("G6–G9 delivery gates", () => {
   it("lets lightweight requirements start at G6 and requires G5 first for standard ones", () => {
     expect(devGateProblems("gate_6", [], "轻量")).toEqual([]);
     expect(devGateProblems("gate_6", [], "标准")).toEqual([
-      "必须先通过 G5 契约确认（gate_5）",
+      "必须先通过契约确认",
     ]);
     expect(devGateProblems("gate_6", ["gate_5"], "标准")).toEqual([]);
     expect(devGateProblems("gate_7", ["gate_6"], "轻量")).toEqual([]);
     expect(devGateProblems("gate_8", ["gate_6"], "轻量")).toEqual([
-      "必须先通过 G7 提测确认（gate_7）",
+      "必须先通过提测确认",
     ]);
     expect(devGateProblems("gate_9", ["gate_6", "gate_7", "gate_8"], "轻量")).toEqual([]);
     expect(nextDevGate(["gate_6", "gate_7"])).toBe("gate_8");

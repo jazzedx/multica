@@ -309,22 +309,22 @@ export function suggestGateNextStep(input: {
   const title = input.requirementTitle.trim() || "该需求";
   switch (input.gateId) {
     case "gate_2":
-      return `核对「${title}」的范围与排除项，确认无误后由你点击通过 G2。`;
+      return `核对「${title}」的范围与排除项，确认无误后由你点击通过范围确认。`;
     case "gate_3":
       if (input.risks.length > 0) {
-        return `G3 有 ${input.risks.length} 项软风险待确认，建议逐项核对后由你点击记录风险并通过 G3。`;
+        return `PRD 确认有 ${input.risks.length} 项软风险待确认，建议逐项核对后由你点击记录风险并通过 PRD 确认。`;
       }
       return input.relatedDoc
-        ? `PRD 草稿《${input.relatedDoc.docTitle}》已就绪，建议核对规则与预检后由你点击通过 G3。`
-        : "建议先核对 PRD 草稿与预检结果，再由你点击通过 G3；AI 不能代签。";
+        ? `PRD 草稿《${input.relatedDoc.docTitle}》已就绪，建议核对规则与预检后由你点击通过 PRD 确认。`
+        : "建议先核对 PRD 草稿与预检结果，再由你点击通过 PRD 确认；AI 不能代签。";
     case "gate_4":
       return input.relatedDoc
-        ? `UED《${input.relatedDoc.docTitle}》已就绪，建议核对交互与状态覆盖后由你点击通过 G4。`
-        : "建议先核对 UED 交互稿与状态覆盖，再由你点击通过 G4；AI 不能代签。";
+        ? `UED《${input.relatedDoc.docTitle}》已就绪，建议核对交互与状态覆盖后由你点击通过设计确认。`
+        : "建议先核对 UED 交互稿与状态覆盖，再由你点击通过设计确认；AI 不能代签。";
     case "gate_5":
       return input.relatedDoc
-        ? `契约《${input.relatedDoc.docTitle}》已就绪，建议核对接口覆盖与 4A 影响后由你点击通过 G5。`
-        : "建议先核对契约文档与 4A 架构影响，再由你点击通过 G5；AI 不能代签。";
+        ? `契约《${input.relatedDoc.docTitle}》已就绪，建议核对接口覆盖与 4A 影响后由你点击通过契约确认。`
+        : "建议先核对契约文档与 4A 架构影响，再由你点击通过契约确认；AI 不能代签。";
   }
 }
 

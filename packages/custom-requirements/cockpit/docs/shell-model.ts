@@ -103,7 +103,7 @@ export function classifyDocsIntent(text: string): DocsIntent {
     return "workshop";
   }
   if (
-    /(prd|ued|接口契约|契约|需求|门禁|g[2-5]|验收标准|业务规则|规则|oq|spec)/.test(value)
+    /(prd|ued|接口契约|契约|需求|门禁|范围确认|设计确认|prd\s*确认|g[2-5]|验收标准|业务规则|规则|oq|spec)/.test(value)
   ) {
     return "requirement";
   }
@@ -139,7 +139,7 @@ export function routeForIntent(intent: DocsIntent): DocsIntentRoute {
         stageId: "docs.spec",
         target: "studio",
         title: "已按你的描述找到入口：规格流程",
-        description: "按标准需求走 G2–G5 规格分析、产物登记与门禁签认。",
+        description: "按标准需求走范围、PRD、设计与契约分析、产物登记与签认。",
         nextStepAction: "进入规格流程",
       };
   }
