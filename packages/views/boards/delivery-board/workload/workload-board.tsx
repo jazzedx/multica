@@ -143,14 +143,19 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
       : { key, direction: "desc" });
   };
 
+  // Projects lead the page in every mode; the people behind them follow. The
+  // key keeps the table mounted, with any open edit, while a range loads.
+  const projectsLead = <Fragment key="projects">{projectsSection}</Fragment>;
+
   if (workload.isPending || (projectId && projects.isPending)) {
     return (
       <div className="@container/workload space-y-4" aria-label={t(($) => $.wl_loading)}>
+        <Skeleton className="h-9 rounded-lg" />
+        {projectsLead}
         <div className="grid grid-cols-2 gap-2 @md/workload:grid-cols-3 @4xl/workload:grid-cols-6">
           {[0, 1, 2, 3, 4, 5].map((item) => <Skeleton key={item} className="h-20 rounded-lg" />)}
         </div>
         <Skeleton className="h-64 rounded-xl" />
-        {projectsSection ? <div className="space-y-3">{projectsSection}</div> : null}
         <Skeleton className="h-72 rounded-xl" />
       </div>
     );
@@ -289,16 +294,15 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         <p role="alert" className="text-caption text-destructive">{t(($) => $.wl_export_failed)}</p>
       ) : null}
 
+      {projectsLead}
+
       {compareMode ? (
-        <>
-          <WorkloadCompareView
-            scope={scope}
-            today={today}
-            initialPreset={defaultComparePreset(range)}
-            unknownLabel={t(($) => $.wl_unknown)}
-          />
-          {projectsSection}
-        </>
+        <WorkloadCompareView
+          scope={scope}
+          today={today}
+          initialPreset={defaultComparePreset(range)}
+          unknownLabel={t(($) => $.wl_unknown)}
+        />
       ) : (
       <>
       <WorkloadPlot
@@ -306,8 +310,6 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         codeProjectScoped={projectId !== null}
         onSelect={setSelectedId} onDetails={focusRow}
       />
-
-      {projectsSection}
 
       <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} granularity={snapshot.granularity} />
 

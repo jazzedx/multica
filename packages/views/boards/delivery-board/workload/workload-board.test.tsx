@@ -133,11 +133,11 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
-function renderBoard() {
+function renderBoard(projectsSection?: React.ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, gcTime: 0 } } });
   render(
     <QueryClientProvider client={client}>
-      <WorkloadBoard wsId="ws" workspaceName="Vertex AI" />
+      <WorkloadBoard wsId="ws" workspaceName="Vertex AI" projectsSection={projectsSection} />
     </QueryClientProvider>,
   );
 }
@@ -222,5 +222,30 @@ describe("WorkloadBoard reference cost", () => {
     // claude-opus-5: $5 input + $25 output per million → $7.50, shown both
     // as the cost card headline and in the member's row cell.
     expect(screen.getAllByText("$7.50").length).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("WorkloadBoard section order", () => {
+  const follows = (first: HTMLElement, second: HTMLElement) =>
+    Boolean(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+  it("leads with the projects while loading, on the board and in compare mode", async () => {
+    renderBoard(<input aria-label="projects" />);
+    const projects = screen.getByLabelText("projects");
+    const loading = screen.getByLabelText("正在统计工作量");
+    // Only the toolbar placeholder stands above the projects while loading.
+    expect([...loading.children].indexOf(projects)).toBe(1);
+    expect(loading.children.length).toBeGreaterThan(2);
+    fireEvent.change(projects, { target: { value: "draft" } });
+
+    await waitFor(() => expect(screen.getByTestId("plot")).toBeInTheDocument());
+    expect(follows(projects, screen.getByTestId("plot"))).toBe(true);
+    expect(follows(screen.getAllByTestId("range-toggle")[0]!, projects)).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "对比分析" }));
+    expect(follows(projects, screen.getByTestId("compare-view"))).toBe(true);
+    // The section is never remounted, so an edit in progress survives.
+    expect(screen.getByLabelText("projects")).toBe(projects);
+    expect(projects).toHaveValue("draft");
   });
 });
