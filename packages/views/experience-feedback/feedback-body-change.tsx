@@ -35,7 +35,7 @@ export function FeedbackBodyChange({ from, to }: { from: string; to: string }) {
               role="region"
               aria-label={side.label}
               tabIndex={0}
-              className="max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-sm text-body-sm text-foreground focus-visible:outline-2 focus-visible:outline-ring"
+              className="max-h-48 overflow-y-auto overscroll-contain whitespace-pre-wrap break-words rounded-sm text-label text-foreground focus-visible:outline-2 focus-visible:outline-ring"
             >
               {side.text}
             </div>

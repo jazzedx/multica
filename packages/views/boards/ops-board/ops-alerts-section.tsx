@@ -114,7 +114,7 @@ export function OpsAlertsSection({
                   <span className="mt-1 block text-caption leading-5 text-muted-foreground">
                     {group.items.map((item, i) => (
                       <span key={`${item.what}-${i}`}>
-                        {i > 0 ? <span className="px-1 text-faint">·</span> : null}
+                        {i > 0 ? <span className="px-1 text-faint-foreground">·</span> : null}
                         {formatAlertItem(item, t)}
                       </span>
                     ))}

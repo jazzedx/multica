@@ -131,10 +131,10 @@ function changeDiff(
       className="mt-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2"
     >
       <div className="mb-1 text-micro font-medium text-muted-foreground">{label}</div>
-      <del className="block whitespace-pre-wrap break-words text-body-sm text-muted-foreground line-through decoration-muted-foreground/70">
+      <del className="block whitespace-pre-wrap break-words text-label text-muted-foreground line-through decoration-muted-foreground/70">
         {from}
       </del>
-      <div className="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{to}</div>
+      <div className="mt-1 whitespace-pre-wrap break-words text-label text-foreground">{to}</div>
     </div>
   );
 }
@@ -182,7 +182,7 @@ function detailLines(
   sceneLabel?: (sceneKey: string) => string,
 ): ReactNode[] {
   const lines: ReactNode[] = [];
-  const lineClass = "text-body-sm text-muted-foreground";
+  const lineClass = "text-label text-muted-foreground";
 
   if (ev.initial) {
     const status = ev.initial.status
@@ -336,7 +336,7 @@ export function FeedbackEventTimeline({
                 {t(($) => $.feedback_timeline.changed_at, { time: exactTime })}
               </time>
             </div>
-            <strong className="text-body-sm font-medium text-foreground">{title}</strong>
+            <strong className="text-label font-medium text-foreground">{title}</strong>
             {lines.length > 0 ? <div className="mt-1 space-y-1">{lines}</div> : null}
           </li>
         );

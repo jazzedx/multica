@@ -99,7 +99,7 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
         </Button>
         <div className="flex flex-wrap items-center gap-2">
           <Lock className="size-4 text-muted-foreground" />
-          <h1 className="text-heading font-medium">{t(($) => $.share.readonly)}</h1>
+          <h1 className="text-title font-medium">{t(($) => $.share.readonly)}</h1>
         </div>
         {!valid || share.data === null || expired ? (
           <p role="alert">{t(($) => $.share.unavailable)}</p>

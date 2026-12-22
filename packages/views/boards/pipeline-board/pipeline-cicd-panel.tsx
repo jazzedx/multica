@@ -282,7 +282,7 @@ export function PipelineCicdPanel({
                         id={`build-row-${row.id}`}
                         className={cn(
                           "border-b last:border-b-0 hover:bg-surface-hover",
-                          row.status === "failed" && "bg-danger/5",
+                          row.status === "failed" && "bg-destructive/5",
                         )}
                       >
                         <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">

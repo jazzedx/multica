@@ -51,7 +51,7 @@ export function FeedbackTypePicker({
                 : "bg-card hover:bg-surface-hover",
             )}
           >
-            <span className="flex items-center gap-1.5 text-body-sm font-medium">
+            <span className="flex items-center gap-1.5 text-label font-medium">
               <FeedbackTypeDot typeKey={typeKey} />
               {experienceFeedbackTypeLabel(t, typeKey)}
             </span>

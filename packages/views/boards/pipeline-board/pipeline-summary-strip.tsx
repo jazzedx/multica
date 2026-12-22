@@ -13,13 +13,13 @@ import type { OriginShare } from "./pipeline-board-model";
 export function deploymentStatusClass(status: BuildDeployment["status"]): string {
   switch (status) {
     case "succeeded":
-      return "bg-success/15 text-success";
+      return "bg-success-soft text-success";
     case "failed":
-      return "bg-danger/15 text-danger";
+      return "bg-destructive-soft text-destructive";
     case "building":
-      return "bg-warning/15 text-warning";
+      return "bg-warning-soft text-warning";
     case "queued":
-      return "bg-info/15 text-info";
+      return "bg-info-soft text-info";
     // Merged into a later build: quiet, never an error color.
     case "superseded":
       return "bg-surface-hover text-muted-foreground";

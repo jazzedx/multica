@@ -47,7 +47,7 @@ export function FeedbackMarkdownComposer({
           placeholder={t(($) => $.feedback_ui.editor.comment_placeholder)}
           aria-label={t(($) => $.feedback_ui.editor.comment_label)}
           disabled={disabled || pending}
-          textareaClassName="max-h-32 min-h-11 w-full resize-none border-0 bg-transparent px-1 py-2 text-body-sm shadow-none focus-visible:ring-0"
+          textareaClassName="max-h-32 min-h-11 w-full resize-none border-0 bg-transparent px-1 py-2 md:text-label shadow-none focus-visible:ring-0"
           onKeyDown={onKeyDown}
         />
       </div>

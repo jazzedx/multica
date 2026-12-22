@@ -26,7 +26,7 @@ export function FeedbackCommentThread({
           <article
             key={c.id}
             className={cn(
-              "box-border w-fit max-w-[75%] rounded-lg border px-3 py-2.5 text-body-sm leading-normal",
+              "box-border w-fit max-w-[75%] rounded-lg border px-3 py-2.5 text-label leading-normal",
               isReporter
                 ? "self-start border-border bg-page-canvas rounded-bl-sm"
                 : "self-end border-brand/20 bg-surface rounded-br-sm",

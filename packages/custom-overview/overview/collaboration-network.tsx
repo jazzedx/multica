@@ -170,14 +170,14 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
                 <circle
                   r={radius}
                   fill={isActive ? "var(--info)" : "var(--surface)"}
-                  stroke={isActive ? "var(--info)" : isLeader ? "var(--warning)" : "var(--border-strong,var(--border))"}
+                  stroke={isActive ? "var(--info)" : isLeader ? "var(--warning)" : "var(--border)"}
                   strokeWidth={isLeader ? 2.5 : 1.5}
                   className="transition-[fill,stroke] duration-150"
                 />
                 <text
                   textAnchor="middle"
                   dominantBaseline="central"
-                  fill={isActive ? "var(--info-foreground)" : "var(--foreground)"}
+                  fill={isActive ? "var(--background)" : "var(--foreground)"}
                   fontSize={Math.min(15, radius * 0.65)}
                   fontWeight="600"
                   pointerEvents="none"
