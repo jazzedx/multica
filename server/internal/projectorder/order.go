@@ -1,7 +1,14 @@
 // Package projectorder implements the project-scoped task order shared by the
 // workspace project tree and the delivery board drill-down: pinned tasks first
-// (in the order they were pinned), then tasks with a manual position, then the
-// rest by most recently updated.
+// (the first pin on top, then the others from the newest pin to the oldest),
+// then tasks without a manual position by most recently updated, then tasks in
+// their manual order.
+//
+// A move ranks every unpinned task the project has at that moment, so a task
+// without a rank is one that joined the project's unpinned block later: created
+// or moved in after the last move, or pinned at that time and unpinned since. Those
+// go above the manual order; below it they would be out of sight in a list that
+// shows only its first rows. The next move ranks them where they stand.
 package projectorder
 
 import (
@@ -22,8 +29,9 @@ var (
 	// ErrAnchorConflict means the anchor the caller asked to be placed against
 	// is gone, belongs to another project, or is the moving issue itself.
 	ErrAnchorConflict = errors.New("order_conflict")
-	// ErrPinnedIssue means the caller tried to drag a pinned issue. Pinned
-	// issues keep the order they were pinned in and cannot be moved.
+	// ErrPinnedIssue means the caller tried to drag a pinned issue. The order
+	// of pinned issues follows from when they were pinned and cannot be changed
+	// by hand.
 	ErrPinnedIssue = errors.New("pinned issue cannot be moved")
 )
 
@@ -32,7 +40,7 @@ var (
 const JoinSQL = `LEFT JOIN project_issue_order pio ON pio.issue_id = i.id AND pio.project_id = i.project_id`
 
 // OrderBySQL orders issues by the project order. It relies on JoinSQL.
-const OrderBySQL = `(pio.pinned_rank IS NULL) ASC, pio.pinned_rank ASC NULLS LAST, (pio.manual_rank IS NULL) ASC, pio.manual_rank ASC NULLS LAST, i.updated_at DESC, i.id ASC`
+const OrderBySQL = `(pio.pinned_rank IS NULL) ASC, pio.pinned_rank ASC NULLS LAST, (pio.manual_rank IS NULL) DESC, pio.manual_rank ASC NULLS LAST, i.updated_at DESC, i.id ASC`
 
 // SortKeySQL is the same order as OrderBySQL folded into one ascending text
 // key, for the issue table rows query whose keyset pagination needs a single
@@ -40,7 +48,7 @@ const OrderBySQL = `(pio.pinned_rank IS NULL) ASC, pio.pinned_rank ASC NULLS LAS
 // numeric order; invert the timestamp so a newer issue sorts first.
 func SortKeySQL() string {
 	return `(CASE WHEN pio.pinned_rank IS NULL THEN '1' ELSE '0' || lpad(pio.pinned_rank::text, 9, '0') END ||
-CASE WHEN pio.manual_rank IS NULL THEN '1' ELSE '0' || lpad(pio.manual_rank::text, 15, '0') END ||
+CASE WHEN pio.manual_rank IS NULL THEN '0' ELSE '1' || lpad(pio.manual_rank::text, 15, '0') END ||
 lpad((9999999999999999 - (extract(epoch FROM i.updated_at) * 1000000)::bigint)::text, 16, '0'))`
 }
 
@@ -167,8 +175,9 @@ func Pin(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.
 	return next, nil
 }
 
-// Unpin clears the issue's pinned rank. Its manual position is kept, so it
-// returns to where it sat among the unpinned tasks.
+// Unpin clears the issue's pinned rank. A manual position it had before the pin
+// is kept, so it returns there; an issue that never had one joins the unranked
+// tasks above the manual order.
 func Unpin(ctx context.Context, tx pgx.Tx, projectID, issueID pgtype.UUID) error {
 	if err := lockProject(ctx, tx, projectID); err != nil {
 		return err
@@ -263,20 +272,22 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 	reordered = append(reordered, unpinned[insertAt:]...)
 
 	var activeRank int64
+	ranks := make([]int64, len(reordered))
 	for i, id := range reordered {
-		rank := int64((i + 1) * manualStep)
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO project_issue_order (workspace_id, project_id, issue_id, manual_rank)
-			VALUES ($1, $2, $3, $4)
-			ON CONFLICT (project_id, issue_id) DO UPDATE SET
-				manual_rank = EXCLUDED.manual_rank,
-				updated_at = now()`,
-			workspaceID, projectID, id, rank); err != nil {
-			return 0, fmt.Errorf("write manual rank: %w", err)
-		}
+		ranks[i] = int64((i + 1) * manualStep)
 		if id == issueID {
-			activeRank = rank
+			activeRank = ranks[i]
 		}
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO project_issue_order (workspace_id, project_id, issue_id, manual_rank)
+		SELECT $1, $2, ranked.issue_id, ranked.manual_rank
+		FROM unnest($3::uuid[], $4::bigint[]) AS ranked(issue_id, manual_rank)
+		ON CONFLICT (project_id, issue_id) DO UPDATE SET
+			manual_rank = EXCLUDED.manual_rank,
+			updated_at = now()`,
+		workspaceID, projectID, reordered, ranks); err != nil {
+		return 0, fmt.Errorf("write manual ranks: %w", err)
 	}
 	return activeRank, nil
 }

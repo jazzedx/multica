@@ -46,7 +46,8 @@ func writeProjectOrderError(w http.ResponseWriter, err error) {
 	}
 }
 
-// PinProjectIssue pins the issue to the end of its project's pinned block.
+// PinProjectIssue pins the issue in its project: on top when it is the first
+// pin, otherwise right after the first one.
 func (h *Handler) PinProjectIssue(w http.ResponseWriter, r *http.Request) {
 	issueID, projectID, workspaceID, ok := h.loadProjectIssueForOrder(w, r, chi.URLParam(r, "issueId"))
 	if !ok {
@@ -70,7 +71,8 @@ func (h *Handler) PinProjectIssue(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"pinned_rank": rank})
 }
 
-// UnpinProjectIssue clears the issue's pinned rank, keeping its manual place.
+// UnpinProjectIssue clears the issue's pinned rank, keeping the manual place it
+// had, if any.
 func (h *Handler) UnpinProjectIssue(w http.ResponseWriter, r *http.Request) {
 	issueID, projectID, _, ok := h.loadProjectIssueForOrder(w, r, chi.URLParam(r, "issueId"))
 	if !ok {

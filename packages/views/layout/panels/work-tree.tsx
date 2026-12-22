@@ -373,8 +373,8 @@ export function ProjectsSection({
       if (!issue || !overIssue || issue.id === overIssue.id) return;
       const projectId = issue.project_id;
       if (!projectId || overIssue.project_id !== projectId) return;
-      // Pinned issues keep the order they were pinned in, and nothing drops
-      // onto them.
+      // The order of pinned issues follows from when they were pinned, and
+      // nothing drops onto them.
       if (issue.pinned_rank != null || overIssue.pinned_rank != null) return;
       const listKey = [...issueKeys.sidebarAll(wsId), projectSidebarSource(projectId)] as const;
       let current: string[] = [];

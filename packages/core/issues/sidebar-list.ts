@@ -72,8 +72,8 @@ function projectRowRequest(
         ...(relations.length > 0 ? { relations } : {}),
         include_sub_issues: settings.showSubIssues,
       },
-      // A project's rows always use the project order (pinned, then manual,
-      // then recently updated); the per-view sort settings do not apply here.
+      // A project's rows always use the project order (pinned, then not yet
+      // ranked by recent update, then manual); the per-view sort settings do not apply here.
       sort: scope.kind === "project"
         ? { field: "project_order", direction: "asc" }
         : { field: settings.sortBy, direction: settings.sortDirection },

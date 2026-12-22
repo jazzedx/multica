@@ -193,15 +193,22 @@ func TestMoveProjectIssueRejectsStaleOrInvalidAnchors(t *testing.T) {
 	}
 }
 
-// The issue list endpoint the delivery board drill-down reads carries the
-// same order and exposes the ranks the client renders the pin badge from.
-func TestListIssuesProjectOrderMatchesTableRows(t *testing.T) {
-	projectID, ids := projectOrderFixture(t, "a", "b", "c")
-	c := ids[2]
-	if w := callProjectOrder(t, http.MethodPost, projectID, c, nil); w.Code != http.StatusOK {
-		t.Fatalf("pin c: expected 200, got %d: %s", w.Code, w.Body.String())
+// addProjectOrderIssue adds an issue to the project the way a task created
+// after a move arrives: it has no order row.
+func addProjectOrderIssue(t *testing.T, projectID, title string, updatedAt time.Time) string {
+	t.Helper()
+	id := dbfx.Issue(t, fmt.Sprintf("%s %d", title, time.Now().UnixNano()), testutil.Cols{"project_id": projectID})
+	if _, err := testPool.Exec(context.Background(),
+		`UPDATE issue SET updated_at = $2 WHERE id = $1`, id, updatedAt); err != nil {
+		t.Fatalf("set updated_at: %v", err)
 	}
+	return id
+}
 
+// listIssuesProjectOrder reads the project's issues through the list endpoint
+// the delivery board drill-down uses, in project order.
+func listIssuesProjectOrder(t *testing.T, projectID string) []IssueResponse {
+	t.Helper()
 	w := httptest.NewRecorder()
 	path := fmt.Sprintf("/api/issues?workspace_id=%s&project_id=%s&sort=project_order&limit=100",
 		testWorkspaceID, projectID)
@@ -215,16 +222,65 @@ func TestListIssuesProjectOrderMatchesTableRows(t *testing.T) {
 	if err := json.NewDecoder(w.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode ListIssues: %v", err)
 	}
-	got := make([]string, 0, len(resp.Issues))
-	for _, issue := range resp.Issues {
+	return resp.Issues
+}
+
+// A move ranks the tasks the project has at that moment. One created later has
+// no rank and must not sink below all of them.
+func TestIssueCreatedAfterMoveListsAboveManualOrder(t *testing.T) {
+	projectID, ids := projectOrderFixture(t, "a", "b", "c", "d")
+	a, b, c, d := ids[0], ids[1], ids[2], ids[3]
+	if w := callProjectOrder(t, http.MethodPost, projectID, d, nil); w.Code != http.StatusOK {
+		t.Fatalf("pin d: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := callProjectOrder(t, http.MethodPost, projectID, c, map[string]any{"before_issue_id": a}); w.Code != http.StatusOK {
+		t.Fatalf("move c before a: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	older := addProjectOrderIssue(t, projectID, "older", time.Now().UTC().Add(-20*time.Hour))
+	newer := addProjectOrderIssue(t, projectID, "newer", time.Now().UTC().Add(-10*time.Hour))
+	wantOrder(t, listProjectOrder(t, projectID), []string{d, newer, older, c, a, b}, "issues created after a move")
+
+	// An unranked issue is a valid anchor; the move ranks everything as shown.
+	if w := callProjectOrder(t, http.MethodPost, projectID, b, map[string]any{"after_issue_id": newer}); w.Code != http.StatusOK {
+		t.Fatalf("move b after newer: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	wantOrder(t, listProjectOrder(t, projectID), []string{d, newer, b, older, c, a}, "after moving beside an unranked issue")
+
+	// d never had a manual place, so unpinning puts it above the manual order.
+	if w := callProjectOrder(t, http.MethodDelete, projectID, d, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("unpin d: expected 204, got %d: %s", w.Code, w.Body.String())
+	}
+	wantOrder(t, listProjectOrder(t, projectID), []string{d, newer, b, older, c, a}, "after unpinning d")
+}
+
+// The list endpoint and the table rows endpoint build the order from two
+// expressions; both must agree on pinned, unranked and ranked rows. The list
+// also exposes the ranks the client renders the pin badge from.
+func TestListIssuesProjectOrderMatchesTableRows(t *testing.T) {
+	projectID, ids := projectOrderFixture(t, "a", "b", "c")
+	a, b, c := ids[0], ids[1], ids[2]
+	if w := callProjectOrder(t, http.MethodPost, projectID, c, nil); w.Code != http.StatusOK {
+		t.Fatalf("pin c: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if w := callProjectOrder(t, http.MethodPost, projectID, b, map[string]any{"before_issue_id": a}); w.Code != http.StatusOK {
+		t.Fatalf("move b before a: expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	unranked := addProjectOrderIssue(t, projectID, "unranked", time.Now().UTC().Add(-10*time.Hour))
+	want := []string{c, unranked, b, a}
+
+	issues := listIssuesProjectOrder(t, projectID)
+	got := make([]string, 0, len(issues))
+	for _, issue := range issues {
 		got = append(got, issue.ID)
 	}
-	wantOrder(t, got, []string{c, ids[0], ids[1]}, "ListIssues project_order")
-	if resp.Issues[0].PinnedRank == nil || *resp.Issues[0].PinnedRank != 1 {
-		t.Fatalf("first issue pinned_rank = %v, want 1", resp.Issues[0].PinnedRank)
+	wantOrder(t, got, want, "ListIssues project_order")
+	wantOrder(t, listProjectOrder(t, projectID), want, "table rows project_order")
+	if issues[0].PinnedRank == nil || *issues[0].PinnedRank != 1 {
+		t.Fatalf("first issue pinned_rank = %v, want 1", issues[0].PinnedRank)
 	}
-	if resp.Issues[1].PinnedRank != nil {
-		t.Fatalf("unpinned issue pinned_rank = %v, want nil", *resp.Issues[1].PinnedRank)
+	if issues[1].PinnedRank != nil {
+		t.Fatalf("unpinned issue pinned_rank = %v, want nil", *issues[1].PinnedRank)
 	}
 }
 

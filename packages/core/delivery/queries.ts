@@ -68,8 +68,8 @@ export const deliveryIssueKeys = {
 };
 
 /**
- * A project's tasks in project order (pinned, then manual, then recently
- * updated). Fetched when a row is expanded and
+ * A project's tasks in project order (pinned, then not yet ranked by recent
+ * update, then manual). Fetched when a row is expanded and
  * never before: the total table is one request, and prefetching tasks for every
  * row would turn it into one request per project.
  */

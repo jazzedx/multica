@@ -387,9 +387,9 @@ export type IssueTableSortField =
   | "last_activity"
   | "start_date"
   | "due_date"
-  /** Project-scoped order: pinned, then manual, then recently updated. Only
-   *  valid on a query scoped to one project; read through `projectSidebarRequest`
-   *  and `projectDeliveryIssuesOptions`. */
+  /** Project-scoped order: pinned, then not yet ranked (recently updated
+   *  first), then manual. Only valid on a query scoped to one project; read
+   *  through `projectSidebarRequest` and `projectDeliveryIssuesOptions`. */
   | "project_order"
   | `property:${string}`;
 

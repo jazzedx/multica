@@ -1950,7 +1950,8 @@ function deliveryOrderKeys(wsId: string): QueryKey {
   return [...projectKeys.all(wsId), "delivery", "issues"] as const;
 }
 
-/** Pins an issue to the end of its project's pinned block. */
+/** Pins an issue in its project: first when nothing is pinned yet, otherwise
+ *  right after the first pin. */
 export function usePinProjectIssue() {
   const qc = useQueryClient();
   const wsId = useWorkspaceId();
