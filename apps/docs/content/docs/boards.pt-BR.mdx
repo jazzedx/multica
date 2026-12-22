@@ -86,6 +86,14 @@ Cada commit do período selecionado conta uma vez. As solicitações de mesclage
 
 Em um repositório SSH independente, um administrador pode compartilhar estatísticas de commits em modo somente leitura com os membros do espaço de trabalho. Se o relatório estiver ausente ou tiver mais de 15 minutos, o quadro indica cobertura incompleta. O relatório não inclui detalhes das alterações nos arquivos nem pull requests.
 
+## Builds e implantações de CI/CD
+
+O bloco de CI/CD do pipeline de código lista cada build reportado pelo processo de implantação. As implantações funcionam como um ônibus: uma implantação se registra primeiro como **Na fila**, espera o build em execução terminar, para em uma janela de mesclagem (5 minutos por padrão, configurável com `DEPLOY_BATCH_WINDOW`) e então constrói o commit mais recente do `vertex-dev`, em vez de apenas o commit que a disparou — todo commit que chegou durante a janela segue nesse mesmo build.
+
+Uma implantação na fila cujo commit um build mais recente já colocou no ar é marcada como **Mesclada**, com um link para o build que a levou, e nunca constrói. O mesmo commit não é construído duas vezes enquanto um build dele está em execução ou teve sucesso. Uma mensagem de commit com 【加急】 ou um trailer `Deploy-Express: true` pula a janela; um embarque expresso por autor de commit a cada 30 minutos, e os seguintes entram na fila normalmente, com a linha indicando a redução. Um build que carrega vários commits mostra **+N commits** com cada commit carregado ao passar o mouse.
+
+As linhas mostram o estado (construindo com pulsação, na fila, mesclado, falhou), um selo **Express** explicando como o build expresso foi acionado, e uma linha de ônibus ao lado do título: quantas implantações esperam, o que o build em execução carrega ou — sem nada em andamento — uma dica de que 【加急】 existe para correções urgentes. As figuras de duração contam apenas builds bem-sucedidos e indicam quantas amostras vieram pela via expressa. O painel nunca dispara uma implantação; ele apenas mostra o que o processo de implantação reporta.
+
 ## Relacionado
 
 - [Projetos](/projects) — o projeto que uma linha representa, e suas tarefas.

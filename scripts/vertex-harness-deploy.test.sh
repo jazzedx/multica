@@ -162,3 +162,129 @@ if run_deploy collab personal || grep -q 'Multica is running' output; then
   exit 1
 fi
 echo "Deployment profile, image and failure checks passed"
+
+# Deploy-bus behaviour: queue first, merge window, supersede checks, express.
+# The stubbed build-report.sh answers from exported Q_* / TURN_LATEST_* values
+# and stamps wall-clock times so the window length is observable.
+bus_report='#!/usr/bin/env bash
+case "$1" in
+  queue)
+    printf "QUEUE_TS=%s\n" "$(date +%s)" >>report.env
+    env | grep -E "^MULTICA_BUILD_(IS_EXPRESS|COMMIT_SHA)=" | sort >>report.env
+    printf "ID=%s\nVERSION=v0.12.9\nDEDUPLICATED=%s\nEXPRESS_DOWNGRADED=%s\nLATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_VERSION=v0.12.8\n" \
+      "$Q_ID" "$Q_DEDUP" "$Q_DOWNGRADED" "$Q_LATEST_ID" "$Q_LATEST_HEAD"
+    ;;
+  latest)
+    printf "LATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n" \
+      "$TURN_LATEST_ID" "$TURN_LATEST_HEAD"
+    ;;
+  start)
+    printf "START_TS=%s\n" "$(date +%s)" >>report.env
+    env | grep -E "^MULTICA_BUILD_(RECORD_ID|BATCH_HEAD_SHA|BATCH_COMMIT_COUNT|IS_EXPRESS)=" | sort >>report.env
+    printf "ID=%s\nVERSION=v0.12.9\n" "$Q_ID"
+    ;;
+  finish)
+    printf "FINISH=%s SUPERSEDED_BY=%s\n" "$2 ${3:-}" "${MULTICA_BUILD_SUPERSEDED_BY:-}" >>report.env
+    ;;
+esac'
+git() {
+  case "$1" in
+    status) return 0 ;;
+    rev-parse)
+      case "$2" in
+        origin/vertex-dev) echo "$bus_batch_head" ;;
+        *) echo "$bus_trigger_sha" ;;
+      esac
+      ;;
+    log) printf '%s\n' "$bus_commit_message" ;;
+    fetch) return 0 ;;
+    merge-base) [[ "$3" == "$bus_trigger_sha" && "$4" == "$bus_carried_head" ]] ;;
+    rev-list) echo 3 ;;
+    checkout) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+export -f git
+bus_env() {
+  export Q_ID=q1 Q_DEDUP=0 Q_DOWNGRADED=0 Q_LATEST_ID=late-b1 Q_LATEST_HEAD=old-head
+  export TURN_LATEST_ID=turn-b1 TURN_LATEST_HEAD=old-head
+  export bus_trigger_sha=111111111 bus_batch_head=aaabbb111 bus_commit_message='plain commit'
+  export bus_carried_head=never-carried
+  export VERTEX_NGINX_SITE="$fixture/site" DEPLOY_BATCH_WINDOW=2
+  touch "$fixture/site"
+  export MULTICA_BUILD_REPORT_TOKEN=bus-token MULTICA_BUILD_REPORT_URL=http://report.test \
+    MULTICA_BUILD_WORKSPACE_ID=ws-1
+  printf '%s\n' "$bus_report" >scripts/build-report.sh
+  chmod +x scripts/build-report.sh
+}
+bus_case() {
+  : >calls
+  : >report.env
+  fail_at=build COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output || true
+}
+
+# A commit the server already knows (same SHA building or done) never builds.
+(
+  bus_env
+  Q_DEDUP=1 bus_case
+  grep -q 'already has a queued or finished build (v0.12.9)' output
+  grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
+  if [[ -s calls ]]; then echo "Deduplicated deploy still built" >&2; exit 1; fi
+  if grep -q '^START_TS=' report.env; then echo "Deduplicated deploy started a build" >&2; exit 1; fi
+)
+
+# A commit a later bus already carried live is reported superseded at queue
+# time, without taking the release lock.
+(
+  bus_env
+  Q_LATEST_HEAD=carried-head bus_carried_head=carried-head bus_case
+  grep -q 'was already carried live by v0.12.8; marking superseded' output
+  grep -qx 'FINISH=q1 superseded SUPERSEDED_BY=late-b1' report.env
+  if [[ -s calls ]]; then echo "Superseded deploy still built" >&2; exit 1; fi
+)
+
+# A plain commit docks the merge window and starts the queued record with the
+# batch head it will build and how many commits it carries.
+(
+  bus_env
+  bus_case
+  grep -q 'Docking the merge window for 2s' output
+  grep -qx 'MULTICA_BUILD_RECORD_ID=q1' report.env
+  grep -qx 'MULTICA_BUILD_BATCH_HEAD_SHA=aaabbb111' report.env
+  grep -qx 'MULTICA_BUILD_BATCH_COMMIT_COUNT=3' report.env
+  grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
+  waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
+  (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
+)
+
+# An express commit skips the window and still starts the same record.
+(
+  bus_env
+  bus_commit_message='VTX-1 【加急】 fix the outage' DEPLOY_BATCH_WINDOW=30 bus_case
+  if grep -q 'Docking the merge window' output; then echo "Express waited for the window" >&2; exit 1; fi
+  grep -qx 'MULTICA_BUILD_IS_EXPRESS=1' report.env
+  waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
+  (( waited < 30 )) || { echo "Express waited for the window" >&2; exit 1; }
+)
+
+# A throttled express is downgraded and docks the window like any build.
+(
+  bus_env
+  bus_commit_message='VTX-1 【加急】 fix the outage' Q_DOWNGRADED=1 bus_case
+  grep -q 'Express downgraded: this author already used the express lane' output
+  grep -q 'Docking the merge window for 2s' output
+  waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
+  (( waited >= 2 )) || { echo "Downgraded express skipped the window" >&2; exit 1; }
+)
+
+# A commit a bus carried while this one waited for the lock is superseded at
+# its turn, without ever starting a build.
+(
+  bus_env
+  TURN_LATEST_HEAD=turn-head bus_carried_head=turn-head bus_case
+  grep -q 'was carried live by v0.12.8; marking superseded' output
+  grep -qx 'FINISH=q1 superseded SUPERSEDED_BY=turn-b1' report.env
+  if [[ -s calls ]]; then echo "Superseded-at-turn deploy still built" >&2; exit 1; fi
+  if grep -q '^START_TS=' report.env; then echo "Superseded-at-turn deploy started a build" >&2; exit 1; fi
+)
+rm -f scripts/build-report.sh report.env

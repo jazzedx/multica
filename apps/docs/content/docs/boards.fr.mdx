@@ -86,6 +86,14 @@ Chaque commit de la période sélectionnée compte une fois. Les demandes de fus
 
 Pour un dépôt SSH autonome, un administrateur peut partager des statistiques de commits en lecture seule avec les membres de l’espace de travail. Si le rapport manque ou date de plus de 15 minutes, le tableau signale une couverture incomplète. Le rapport ne contient ni le détail des modifications de fichiers ni les demandes de fusion.
 
+## Builds et déploiements CI/CD
+
+Le bloc CI/CD du pipeline de code liste chaque build rapporté par le processus de déploiement. Les déploiements fonctionnent comme un bus : un déploiement s'enregistre d'abord comme **En file d'attente**, attend la fin du build en cours, s'arrête à une fenêtre de fusion (5 minutes par défaut, configurable via `DEPLOY_BATCH_WINDOW`), puis construit le dernier commit de `vertex-dev` plutôt que seulement le commit qui l'a déclenché — chaque commit arrivé pendant la fenêtre part dans ce même build.
+
+Un déploiement en file dont le commit a déjà été mis en ligne par un build plus récent est marqué **Fusionné**, avec un lien vers ce build, et ne construit jamais. Un même commit ne se construit pas deux fois tant qu'un build de ce commit est en cours ou a réussi. Un message de commit contenant 【加急】 ou une mention `Deploy-Express: true` passe devant la fenêtre ; un départ express par auteur de commit toutes les 30 minutes, les suivants patientent normalement et la ligne l'indique. Un build qui emporte plusieurs commits affiche **+N commits** avec le détail de chaque commit au survol.
+
+Les lignes montrent l'état (construction avec pulsation, en file, fusionné, échec), une pastille **Express** expliquant comment le build express a été déclenché, et une ligne de bus à côté du titre : combien de déploiements attendent, ce que le build en cours emporte, ou — au repos — un rappel que 【加急】 existe pour les corrections urgentes. Les durées ne comptent que les builds réussis et précisent combien sont passés par la voie express. Le panneau ne déclenche jamais de déploiement ; il affiche seulement ce que le processus de déploiement rapporte.
+
 ## Voir aussi
 
 - [Projets](/projects) — le projet qu'une ligne représente, et ses tâches.
