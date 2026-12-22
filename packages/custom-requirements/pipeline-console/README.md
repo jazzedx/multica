@@ -9,7 +9,7 @@
 | 01 运行总览 / 02 运行详情 | `pipeline/state` 分支的 `runs/index.json` 与各 `runs/<run-id>/state.json`（旧 `pipeline/state.json` 兼容只读） | 无 |
 | 工作空间（`view=workspace`） | Multica API 的工作区项目、成员、Agent 与全部工作项；live 模式下用同一快照里的运行匹配工作项所属运行 | 无 |
 | 03 待我确认 | 状态分支 + Multica Issue 事实；产物正文按需读取 `GET /pipeline-console/artifact` | `decisions/<id>.json` + Issue 评论/状态（`POST /pipeline-console/decision`） |
-| 04 追溯链 | 状态分支证据链复算（多运行时按当前选中 run-id 过滤） | 无 |
+| 04 追溯链（运行详情子页，从运行详情「查看追溯链」进入） | 状态分支证据链复算（按当前选中的 run-id 过滤） | 无 |
 | 05 工作流定义 | 状态分支 `pipeline/workflow.yaml` | 校验后写回状态分支 `pipeline/workflow.yaml`（`POST /pipeline-console/workflow`） |
 | 06 证据库 | 状态分支 `evidence/<run>/<node>/<seq>.json` | 无 |
 | 07 设置 | 仓库 `.pipeline/config.yaml`（沿用 `pipeline/config.ts` 的 zod schema） | 校验后原子写入 `.pipeline/config.yaml`（`PUT /pipeline-console/config`） |
@@ -34,7 +34,7 @@ pipeline/workflow.yaml                   # 全局工作流定义，保持不变
   - `init` 创建 `runs/index.json`（不存在时）与当前运行目录；重复执行幂等。
   - `start [--run <run-id>] [--issue <root-issue>] [--title <标题>]` 新开一次运行：在 `runs/` 下新增目录并向 `runs/index.json` 追加摘要，同时把 `active_run` 指向新运行；同 run-id 重复执行返回已存在状态，不覆盖任何已完成运行的 state 与证据。
   - `sync` / `next` / `gate` / `advance` / `resume` / `merge` / `doctor` 均支持 `--run <run-id>`；未指定时使用 `runs/index.json` 的 `active_run`（缺失或失效时取最近更新的运行）。所有写入幂等，证据哈希链按运行独立校验。
-- **控制台**：`normalize.ts` 读取 `runs/index.json` + 每个 `runs/<id>/state.json`，快照返回全部运行及各自节点、证据、门禁、时间线与待确认项；01 总览列出全部运行并按状态筛选统计指标，02 详情按 `run-id` 定位，其余页面继续工作（追溯链、待我确认等按当前选中运行解析）。演示 fixture 仍明确标注「演示数据」，不混入 live 运行列表；live 不可用时保留错误态，不用 fixture 冒充。
+- **控制台**：`normalize.ts` 读取 `runs/index.json` + 每个 `runs/<id>/state.json`，快照返回全部运行及各自节点、证据、门禁、时间线与待确认项；01 总览列出全部运行并按状态筛选统计指标，02 详情按 `run-id` 定位，其余页面继续工作（待我确认等按当前选中运行解析）；追溯链不再作为左侧导航单列，它是某个运行的审计视图，从运行详情「查看追溯链」进入并携带该 `run-id`，返回按钮回到对应运行详情。演示 fixture 仍明确标注「演示数据」，不混入 live 运行列表；live 不可用时保留错误态，不用 fixture 冒充。
 
 ## 运行总览与工作空间的边界
 

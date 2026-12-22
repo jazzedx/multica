@@ -162,7 +162,7 @@ function EvidenceDetailPanel({
   snapshot: ConsoleSnapshot;
   onSelectEvidence: (id: string) => void;
   onOpenNode: (nodeId: string, runId?: string) => void;
-  onOpenTrace: () => void;
+  onOpenTrace: (runId?: string) => void;
 }) {
   if (!item) {
     return (
@@ -301,7 +301,11 @@ function EvidenceDetailPanel({
         >
           {CONSOLE_COPY.evidenceOpenNode}
         </button>
-        <button type="button" onClick={onOpenTrace} className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}>
+        <button
+          type="button"
+          onClick={() => onOpenTrace(item.run_id)}
+          className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
+        >
           {CONSOLE_COPY.evidenceOpenTrace}
         </button>
       </div>
@@ -316,7 +320,7 @@ export function EvidenceView({
 }: {
   snapshot: ConsoleSnapshot;
   onOpenNode: (nodeId: string, runId?: string) => void;
-  onOpenTrace: () => void;
+  onOpenTrace: (runId?: string) => void;
 }) {
   const [keyword, setKeyword] = useState("");
   const [type, setType] = useState<EvidenceType | "all">("all");
@@ -353,7 +357,11 @@ export function EvidenceView({
           <p className={cn("mt-1 max-w-[760px]", subTextClass)}>{CONSOLE_COPY.evidenceSubtitle}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={onOpenTrace} className={cn(buttonClass.base, buttonClass.default)}>
+          <button
+            type="button"
+            onClick={() => onOpenTrace(selected?.run_id)}
+            className={cn(buttonClass.base, buttonClass.default)}
+          >
             {CONSOLE_COPY.navTrace}
           </button>
         </div>

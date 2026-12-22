@@ -368,11 +368,12 @@ export function PipelineConsolePage({
       />
     );
   } else if (location.view === "trace") {
+    const traceRunId = location.run ?? snapshot.runs[0]?.id ?? null;
     content = (
       <TraceView
         snapshot={snapshot}
-        runId={location.run ?? null}
-        onBack={() => go({ view: "overview", run: null, node: null, tab: "dag" })}
+        runId={traceRunId}
+        onBack={() => go({ view: "run", run: traceRunId, node: null, tab: "dag" })}
         onOpenEvidence={() => go({ view: "evidence" })}
       />
     );
@@ -388,7 +389,14 @@ export function PipelineConsolePage({
             tab: "dag",
           })
         }
-        onOpenTrace={() => go({ view: "trace" })}
+        onOpenTrace={(runId) =>
+          go({
+            view: "trace",
+            run: runId ?? location.run ?? snapshot.runs[0]?.id ?? null,
+            node: null,
+            tab: "dag",
+          })
+        }
       />
     );
   } else if (location.view === "workflow") {

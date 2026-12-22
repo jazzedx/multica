@@ -99,7 +99,7 @@ export function TraceView({
             className={cn(buttonClass.base, buttonClass.ghost, buttonClass.small, "mb-1 -ml-2")}
           >
             <ChevronLeft className="size-3.5" aria-hidden="true" />
-            {CONSOLE_COPY.backOverview}
+            {CONSOLE_COPY.backRunDetail}
           </button>
           <h1 className={headingClass}>{`${run?.title || CONSOLE_COPY.traceTitle} · ${CONSOLE_COPY.traceTitle}`}</h1>
           <p className={cn("mt-1 max-w-[760px]", subTextClass)}>{CONSOLE_COPY.traceSubtitle}</p>

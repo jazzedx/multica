@@ -7,7 +7,6 @@ import {
   LayoutDashboard,
   ListTodo,
   MessageSquare,
-  Network,
   Settings,
   SlidersHorizontal,
   Workflow,
@@ -134,14 +133,6 @@ export function ConsoleSidebar({
             icon={<Inbox className="size-[15px]" aria-hidden="true" />}
             label={CONSOLE_COPY.navInbox}
             badge={waiting}
-          />
-        </div>
-        <div className="min-w-[140px] min-[1180px]:min-w-0">
-          <NavButton
-            active={view === "trace"}
-            onClick={() => onNavigate("trace")}
-            icon={<Network className="size-[15px]" aria-hidden="true" />}
-            label={CONSOLE_COPY.navTrace}
           />
         </div>
       </div>
