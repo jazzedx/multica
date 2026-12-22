@@ -9,6 +9,7 @@ func init() {
 		"download/{goarch}":       {why: "the architecture of a CLI build"},
 		"directories/{requestId}": {why: "a runtime directory-listing request"},
 		"squad-templates/{key}":   {why: "a squad template in the server's catalog"},
+		"site/{slug}":             {why: "a site app in the server's catalog"},
 	} {
 		routeParamsOutsideProjects[key] = param
 	}
