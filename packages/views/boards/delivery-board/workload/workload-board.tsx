@@ -9,6 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useAuthStore } from "@multica/core/auth";
+import { mergeWorkloadCode } from "@multica/core/dashboard";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { useCustomPricingStore } from "@multica/core/runtimes/custom-pricing-store";
 import { useBoardDay } from "../../use-board-day";
@@ -85,12 +86,16 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const granularity = range === "daily" ? ("hour" as const) : undefined;
   const [sort, setSort] = useState<SortState>({ key: "issues_created", direction: "desc" });
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today, granularity));
-  // Pin the second read to the exact server window, including the cutoff.
+  // Pin the second read to the exact server window, including the cutoff. It
+  // brings the code figures alone, which join the roster by user id; while a
+  // refresh waits for them, the previous figures stay beside the new roster.
   // Older servers ignore the hint and return the complete snapshot at once.
-  // While a refresh's second read is on its way, the previous one stays up.
   const pending = workload.data?.code_status === "pending" ? workload.data : undefined;
-  const complete = useQuery(dashboardWorkloadCodeOptions(scope, pending?.from ?? "", pending?.to ?? "", granularity));
-  const report = pending && complete.data ? complete.data : workload.data;
+  const code = useQuery(dashboardWorkloadCodeOptions(scope, pending?.from ?? "", pending?.to ?? "", granularity));
+  const report = useMemo(
+    () => (pending && code.data ? mergeWorkloadCode(pending, code.data) : workload.data),
+    [pending, code.data, workload.data],
+  );
   const [compareMode, setCompareMode] = useState(false);
   const [exportError, setExportError] = useState(false);
   const exportRef = useRef<HTMLDivElement>(null);
@@ -111,7 +116,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         };
   }, [report, t, pricings]);
   const { rows, summary, codeCoverage } = snapshot;
-  const codeStatus = snapshot.codeStatus === "pending" && complete.isError ? "unavailable" : snapshot.codeStatus;
+  const codeStatus = snapshot.codeStatus === "pending" && code.isError ? "unavailable" : snapshot.codeStatus;
   const details = useWorkloadDetails(snapshot);
   const cutoff = useCutoff(report?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);

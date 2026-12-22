@@ -370,6 +370,12 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	// The board already has its roster and only asks for the part that waits on
+	// code hosts; none of the task reads below is needed for it.
+	if r.URL.Query().Get("code") == "only" {
+		h.writeWorkloadCodeOnly(w, r, member, since, until, project.Valid)
+		return
+	}
 	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
 	if !ok {
 		return

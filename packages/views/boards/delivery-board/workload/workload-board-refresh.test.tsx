@@ -5,9 +5,9 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DashboardWorkload, DashboardWorkloadPerson } from "@multica/core/types";
 
-const { getDashboardWorkload } = vi.hoisted(() => ({ getDashboardWorkload: vi.fn() }));
+const { getDashboardWorkload, request } = vi.hoisted(() => ({ getDashboardWorkload: vi.fn(), request: vi.fn() }));
 
-vi.mock("@multica/core/api", () => ({ api: { getDashboardWorkload } }));
+vi.mock("@multica/core/api", () => ({ api: { getDashboardWorkload, request } }));
 vi.mock("./workload-plot", () => ({ WorkloadPlot: () => <div data-testid="plot" /> }));
 vi.mock("./workload-trend", () => ({ WorkloadTrendPanel: () => null }));
 vi.mock("./workload-compare-view", () => ({ WorkloadCompareView: () => null }));
@@ -40,7 +40,10 @@ vi.mock("../../../i18n", async () => {
 import { workloadRefreshFilter } from "./queries";
 import { WorkloadBoard } from "./workload-board";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.resetAllMocks();
+});
 
 const from = "2026-12-12T00:00:00Z";
 const first = "2026-12-18T10:00:00Z";
@@ -59,37 +62,63 @@ function report(to: string, over: Partial<DashboardWorkload> = {}): DashboardWor
   return { from, to, days: 7, people: [person()], code_status: "pending", ...over };
 }
 
-const code = { commits: 4, code_merges: 1, code_additions: 30, code_deletions: 2, code_repos: 1 };
+const volume = { user_id: "u1", commits: 4, code_merges: 1, code_additions: 30, code_deletions: 2, code_repos: 1 };
 
-it("keeps the code columns and the export through an automatic refresh", async () => {
-  let finishSecondCode: (data: DashboardWorkload) => void = () => {};
-  let rosterReads = 0;
-  getDashboardWorkload.mockImplementation((params: { to?: string }) => {
-    if (!params.to) return Promise.resolve(report(++rosterReads === 1 ? first : second));
-    if (params.to === first) return Promise.resolve(report(first, { people: [person(code)], code_status: "ok" }));
-    return new Promise((resolve) => { finishSecondCode = resolve; });
-  });
+function codeAnswer(to: string, over: Record<string, unknown> = {}) {
+  return { from, to, code_status: "ok", code_repos_connected: 1, code_repos_read: 1, code: [{ ...volume, ...over }] };
+}
+
+const cutoffOf = (path: string) => new URL(path, "https://example.test").searchParams.get("to");
+
+function renderBoard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
       <WorkloadBoard wsId="ws" workspaceName="Vertex AI" />
     </QueryClientProvider>,
   );
-  const commits = () => screen.queryByRole("button", { name: "Commits" });
-  const exportButton = () => screen.getByRole("button", { name: "Export data" });
+  return client;
+}
+
+const commits = () => screen.queryByRole("button", { name: "Commits" });
+const exportButton = () => screen.getByRole("button", { name: "Export data" });
+
+it("keeps the code columns and the export through an automatic refresh", async () => {
+  let finishSecondCode: (data: unknown) => void = () => {};
+  getDashboardWorkload
+    .mockResolvedValueOnce(report(first))
+    .mockResolvedValueOnce(report(second, { people: [person({ issues_created: 7 })] }));
+  request.mockImplementation((path: string) =>
+    cutoffOf(path) === first
+      ? Promise.resolve(codeAnswer(first))
+      : new Promise((resolve) => { finishSecondCode = resolve; }));
+  const client = renderBoard();
   await waitFor(() => expect(commits()).toBeInTheDocument());
   expect(exportButton()).toBeEnabled();
 
   await act(() => client.refetchQueries(workloadRefreshFilter("ws")));
-  await waitFor(() => expect(getDashboardWorkload).toHaveBeenCalledWith(expect.objectContaining({ to: second })));
-  // The second half of the refresh is still loading.
+  await waitFor(() => expect(request.mock.calls.map(([path]) => cutoffOf(path))).toEqual([first, second]));
+  // The code half of the refresh is still loading; the roster is already new.
   expect(commits()).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "4" })).toBeInTheDocument();
+  expect(screen.getByRole("cell", { name: "7" })).toBeInTheDocument();
   expect(exportButton()).toBeEnabled();
-  // The cutoff belongs to the roster on screen, not to the answer in flight.
-  expect(screen.getByText(/^Cutoff /).textContent).toContain("10:00");
-
-  await act(async () => finishSecondCode(report(second, { people: [person({ ...code, commits: 9 })], code_status: "ok" })));
-  await waitFor(() => expect(screen.getByRole("cell", { name: "9" })).toBeInTheDocument());
+  // The cutoff belongs to the roster on screen.
   expect(screen.getByText(/^Cutoff /).textContent).toContain("10:01");
+
+  await act(async () => finishSecondCode(codeAnswer(second, { commits: 9 })));
+  await waitFor(() => expect(screen.getByRole("cell", { name: "9" })).toBeInTheDocument());
+  // One roster read per refresh; the code read never repeats it.
+  expect(getDashboardWorkload).toHaveBeenCalledTimes(2);
+  client.clear();
+});
+
+it("keeps the roster and unlocks the export when the code figures cannot be read", async () => {
+  getDashboardWorkload.mockResolvedValueOnce(report(first));
+  request.mockRejectedValueOnce(new Error("bad gateway"));
+  const client = renderBoard();
+  await waitFor(() => expect(exportButton()).toBeEnabled());
+  expect(screen.getByText("Ada")).toBeInTheDocument();
+  expect(commits()).not.toBeInTheDocument();
   client.clear();
 });

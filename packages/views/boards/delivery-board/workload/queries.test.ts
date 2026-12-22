@@ -2,9 +2,9 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
-import { dashboardWorkloadRangeOptions } from "./queries";
+import { dashboardWorkloadCodeOptions, dashboardWorkloadRangeOptions } from "./queries";
 
-vi.mock("@multica/core/api", () => ({ api: { getDashboardWorkload: vi.fn() } }));
+vi.mock("@multica/core/api", () => ({ api: { getDashboardWorkload: vi.fn(), request: vi.fn() } }));
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -43,15 +43,28 @@ it("defers repository reads only for the initial board, then pins the server's e
   const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
   const from = "2026-05-11T00:00:00Z";
   const to = "2026-05-17T11:12:13.456Z";
-  const data = { from, to, days: 7, people: [] };
-  const request = vi.mocked(api.getDashboardWorkload)
-    .mockResolvedValueOnce({ ...data, code_status: "pending" })
-    .mockResolvedValueOnce({ ...data, code_status: "ok" });
+  const roster = vi.mocked(api.getDashboardWorkload)
+    .mockResolvedValueOnce({ from, to, days: 7, people: [], code_status: "pending" });
+  const code = vi.mocked(api.request).mockResolvedValueOnce({ from, to, code_status: "ok", code: [] });
   const preview = await client.fetchQuery(dashboardWorkloadOptions(scope, 7, "2026-05-17"));
-  expect(request).toHaveBeenCalledWith({ days: 7, tz: "UTC", deferCode: true });
-  const full = await client.fetchQuery(dashboardWorkloadRangeOptions(scope, preview.from, preview.to));
-  expect(request).toHaveBeenLastCalledWith({ from, to, tz: "UTC" });
-  expect(full.code_status).toBe("ok");
+  expect(roster).toHaveBeenCalledWith({ days: 7, tz: "UTC", deferCode: true });
+  const figures = await client.fetchQuery(dashboardWorkloadCodeOptions(scope, preview.from, preview.to));
+  // The roster is read once: the second request asks for the code figures only.
+  expect(roster).toHaveBeenCalledTimes(1);
+  const search = new URL(code.mock.calls[0]![0], "https://example.test").searchParams;
+  expect(Object.fromEntries(search)).toEqual({ from, to, tz: "UTC", code: "only" });
+  expect(figures.code_status).toBe("ok");
+  client.clear();
+});
+
+it("fails instead of showing zero code when the answer is not for this window", async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
+  const option = dashboardWorkloadCodeOptions(scope, "2026-05-11T00:00:00Z", "2026-05-17T00:00:00Z");
+  vi.mocked(api.request)
+    .mockResolvedValueOnce({ error: "odd" })
+    .mockResolvedValueOnce({ from: "2026-01-01T00:00:00Z", to: "2026-01-02T00:00:00Z", code_status: "ok", code: [] });
+  for (let i = 0; i < 2; i++) await expect(client.fetchQuery(option)).rejects.toThrow("Invalid workload code");
   client.clear();
 });
 
@@ -76,14 +89,13 @@ it("asks the server for hourly buckets only when the daily range requests them",
 });
 
 it("keeps the last code figures only while the cutoff is all that moved", async () => {
-  const { dashboardWorkloadCodeOptions } = await import("./queries");
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
   const from = "2026-05-11T00:00:00Z";
   const to = "2026-05-17T11:12:13Z";
   const later = "2026-05-17T11:13:13Z";
-  vi.mocked(api.getDashboardWorkload)
-    .mockResolvedValueOnce({ from, to, days: 7, people: [], code_status: "ok" })
+  vi.mocked(api.request)
+    .mockResolvedValueOnce({ from, to, code_status: "ok", code: [] })
     .mockReturnValue(new Promise(() => {}));
   const observer = new QueryObserver(client, dashboardWorkloadCodeOptions(scope, from, to));
   const stop = observer.subscribe(() => {});

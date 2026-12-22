@@ -48,10 +48,8 @@ vi.mock("./queries", () => ({
     },
   }),
   dashboardWorkloadCodeOptions: (_scope: unknown, from: string, to: string) => ({
-    queryKey: ["dashboard", "workload", "range", from, to],
-    queryFn: async (): Promise<DashboardWorkload> => ({
-      from, to, days: 1, people: [person()],
-    }),
+    queryKey: ["dashboard", "workload", "code", from, to],
+    queryFn: async () => null,
     enabled: false,
   }),
 }));

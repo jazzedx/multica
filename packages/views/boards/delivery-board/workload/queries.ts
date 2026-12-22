@@ -1,6 +1,7 @@
 import { queryOptions, type QueryKey } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import type { DashboardWorkload, DashboardWorkloadGranularity } from "@multica/core/types";
+import { getDashboardWorkloadCode, type DashboardWorkloadCode } from "@multica/core/dashboard";
+import type { DashboardWorkloadGranularity } from "@multica/core/types";
 
 export interface WorkloadScope {
   wsId: string;
@@ -35,9 +36,9 @@ function workloadKey({ wsId, viewerId, projectId, timeZone }: WorkloadScope) {
 
 /**
  * What a board refresh refetches: the rolling-window reads on screen. The
- * pinned range read is left alone; the refreshed window answers with a new
- * cutoff, so the board asks for the matching range once instead of re-running
- * the old window's repository sweep as well.
+ * pinned code read is left alone; the refreshed window answers with a new
+ * cutoff, so the board asks for the matching code figures once instead of
+ * re-running the old window's repository sweep as well.
  */
 export function workloadRefreshFilter(wsId: string) {
   return {
@@ -89,11 +90,11 @@ function sameWindowStart(previous: QueryKey | undefined, next: QueryKey): boolea
 }
 
 /**
- * The second half of a deferred board read. Every refresh moves the cutoff and
- * with it the key, so the previous answer stays up while the next one loads.
- * It is never carried to another workspace, viewer, project, zone, range start
- * or bucket size. The comparison panes use the plain range read instead: there
- * the end date is the reader's choice, not a moving clock.
+ * The second half of a deferred board read: the code figures of the exact
+ * window the roster covers, without reading the roster again. Every refresh
+ * moves the cutoff and with it the key, so the previous figures stay up while
+ * the next ones load. They are never carried to another workspace, viewer,
+ * project, zone, range start or bucket size.
  */
 export function dashboardWorkloadCodeOptions(
   scope: WorkloadScope,
@@ -101,10 +102,20 @@ export function dashboardWorkloadCodeOptions(
   to: string,
   granularity?: DashboardWorkloadGranularity,
 ) {
-  const base = dashboardWorkloadRangeOptions(scope, from, to, granularity);
+  const queryKey = [...workloadKey(scope), "code", from, to, granularity ?? "day"] as const;
   return queryOptions({
-    ...base,
-    placeholderData: (previous: DashboardWorkload | undefined, query: { queryKey: QueryKey } | undefined) =>
-      sameWindowStart(query?.queryKey, base.queryKey) ? previous : undefined,
+    queryKey,
+    queryFn: async () => {
+      const data = await getDashboardWorkloadCode({
+        from, to, tz: scope.timeZone, project_id: scope.projectId ?? undefined,
+      });
+      if (!data || Date.parse(data.from) !== Date.parse(from)) throw new Error("Invalid workload code response");
+      return data;
+    },
+    enabled: !!scope.wsId && !!scope.viewerId && !!from && !!to,
+    retry: false,
+    refetchOnMount: "always",
+    placeholderData: (previous: DashboardWorkloadCode | undefined, query: { queryKey: QueryKey } | undefined) =>
+      sameWindowStart(query?.queryKey, queryKey) ? previous : undefined,
   });
 }
