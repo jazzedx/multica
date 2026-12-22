@@ -294,10 +294,12 @@ function BackgroundLayer({
 // lookup `undefined` for every custom key, so the bar lost its color entirely.
 // (MUL-6243)
 const STATUS_BAR_BG: Record<IssueStatusCategory, string> = {
-  unstarted: "bg-muted-foreground/70",
-  started: "bg-warning",
-  done: "bg-info",
-  closed: "bg-muted-foreground/40",
+  // The title sits on the bar: the semantic fills are light in dark mode, so
+  // their title takes the page colour instead of a fixed white.
+  unstarted: "bg-muted-foreground/70 text-white",
+  started: "bg-warning text-background",
+  done: "bg-info text-background",
+  closed: "bg-muted-foreground/40 text-white",
 };
 
 // One row — left label cell + right timeline track with absolute bar.
@@ -425,7 +427,7 @@ function ScheduledRow({
                     style={{ left: bar.left, width: bar.width }}
                   >
                     {!bar.isMarker && bar.width > 60 && (
-                      <span className="block truncate px-2 py-0.5 text-micro leading-4 text-white">
+                      <span className="block truncate px-2 py-0.5 text-micro leading-4">
                         {issue.title}
                       </span>
                     )}

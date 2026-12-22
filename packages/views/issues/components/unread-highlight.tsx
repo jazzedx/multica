@@ -71,7 +71,7 @@ export function UnreadDivider({ count, className }: { count: number; className?:
 export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: number | null; onDismiss: () => void }) {
   const { t } = useT("issues");
   const { seconds, warning } = useUnreadCountdown(expiresAt);
-  const tone = warning ? "bg-warning text-foreground" : "bg-brand text-brand-foreground";
+  const tone = warning ? "bg-warning text-background" : "bg-brand text-brand-foreground";
   return (
     <div data-unread-highlight-chrome="" className="relative flex items-center gap-2 pl-3 pr-14 pt-2">
       <span

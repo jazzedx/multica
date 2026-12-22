@@ -3,9 +3,11 @@ import { useBoardsT } from "../i18n";
 import { formatWaitSpan } from "./task-board-format";
 import type { DurationSegments } from "./task-stats-data";
 
+// --success and --warning share one lightness in light mode, so the human
+// segment uses the categorical orange to stay distinct without hue vision.
 const PARTS = [
   { key: "agentMs" as const, className: "bg-success" },
-  { key: "humanMs" as const, className: "bg-warning" },
+  { key: "humanMs" as const, className: "bg-chart-cat-2" },
   { key: "runtimeMs" as const, className: "bg-chart-4" },
   { key: "queueMs" as const, className: "bg-muted-foreground/35" },
 ] satisfies ReadonlyArray<{ key: keyof DurationSegments; className: string }>;
@@ -58,7 +60,7 @@ export function TaskDurationSplitLegend({ className }: { className?: string }) {
   const { t } = useBoardsT();
   const items = [
     { className: "bg-success", label: t(($) => $.task.stats.legend_agent) },
-    { className: "bg-warning", label: t(($) => $.task.stats.legend_human) },
+    { className: "bg-chart-cat-2", label: t(($) => $.task.stats.legend_human) },
     { className: "bg-chart-4", label: t(($) => $.task.stats.legend_runtime) },
     { className: "bg-muted-foreground/35", label: t(($) => $.task.stats.legend_queue) },
   ];

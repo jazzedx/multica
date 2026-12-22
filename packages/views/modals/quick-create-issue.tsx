@@ -750,7 +750,7 @@ export function AgentCreatePanel({
       className={cn(
         "justify-self-end min-w-28",
         versionBlocked && "aria-disabled:cursor-not-allowed aria-disabled:opacity-50",
-        justSent && "!bg-success !text-brand-foreground",
+        justSent && "!bg-success !text-background",
       )}
     >
       {submitting ? t(($) => $.create_issue.agent.sending) : gate.uploading ? t(($) => $.create_issue.agent.uploading) : justSent ? (

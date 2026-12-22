@@ -47,7 +47,8 @@ describe("UnreadHighlightChrome", () => {
 
     act(() => { vi.advanceTimersByTime(50_000); });
     expect(countdown).toHaveTextContent("Unread · clears in 10s");
-    expect(countdown.className).toContain("bg-warning");
+    // The page colour stays readable on --warning in both themes; --foreground does not.
+    expect(countdown).toHaveClass("bg-warning", "text-background");
   });
 
   it("stays at the full time while the countdown has not started", () => {

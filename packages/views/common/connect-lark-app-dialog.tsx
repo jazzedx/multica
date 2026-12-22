@@ -642,7 +642,7 @@ function LarkSteps({ step }: { step: "register" | "auth" }) {
   const active = "bg-brand text-brand-foreground";
   return (
     <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-caption">
-      <span className={cn(marker, creating ? active : "bg-success text-white")}>
+      <span className={cn(marker, creating ? active : "bg-success text-background")}>
         {creating ? "1" : <Check className="size-3" />}
       </span>
       <span className={creating ? "font-medium" : "text-muted-foreground"}>
