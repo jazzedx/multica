@@ -396,6 +396,7 @@ var openConnectorCommonApps = map[string]bool{
 	"sonarqube":  true,
 	"dingtalk":   true,
 	"feishu":     true,
+	"mastergo":   true,
 }
 
 // catalogCurated returns the curated metadata for slug. Under OpenConnector

@@ -50,6 +50,13 @@ describe("ComposioToolkitLogo", () => {
     expect(container.querySelector('[data-testid="dingtalk-mark"]')).toBeTruthy();
   });
 
+  it("renders the official MasterGo mark instead of the Composio placeholder", () => {
+    const { container } = render(<ComposioToolkitLogo slug="mastergo" name="MasterGo" />);
+
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="mastergo-mark"]')).toBeTruthy();
+  });
+
   it("renders the official Ones and Confluence marks", () => {
     const ones = render(<ComposioToolkitLogo slug="ones" name="Ones" />);
     expect(ones.container.querySelectorAll("img")).toHaveLength(0);

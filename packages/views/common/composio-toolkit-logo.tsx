@@ -5,6 +5,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { ConfluenceMark } from "../settings/components/confluence-mark";
 import { DingTalkMark } from "../settings/components/dingtalk-mark";
 import { LarkMark } from "../settings/components/lark-mark";
+import { MasterGoMark } from "../settings/components/mastergo-mark";
 import { OnesMark } from "../settings/components/ones-mark";
 
 const COMPOSIO_LOGO_BASE_URL = "https://logos.composio.dev/api";
@@ -104,6 +105,22 @@ export function ComposioToolkitLogo({
 
   if (normalizedSlug === "confluence") {
     return <ConfluenceMark className={cn("h-8 w-8 shrink-0", className)} />;
+  }
+
+  // MasterGo is a built-in remote MCP app with no logo URL in the catalog; the
+  // Composio logo endpoint has no artwork for the slug either. Draw the
+  // vendor's own mark so the card shows MasterGo's branding.
+  if (normalizedSlug === "mastergo") {
+    return (
+      <div
+        className={cn(
+          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-surface-border bg-surface",
+          className,
+        )}
+      >
+        <MasterGoMark className="h-[58%] w-auto" />
+      </div>
+    );
   }
 
   const imgClassName = cn("h-8 w-8 shrink-0 rounded-xs bg-muted object-contain", className);
