@@ -266,7 +266,61 @@ LIMIT $2`, wsUUID, limit, repoUUID)
 		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items})
+	stats, err := h.buildDurationStats(r.Context(), wsUUID, repoUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to summarize build durations")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items, "duration_stats": stats})
+}
+
+// Build duration summary for the pipeline board: the typical (median), fastest
+// and slowest successful build. Computed over every matching row, not the
+// listed page. Only real successful builds count: a failed build has no
+// meaningful duration, and a backfilled record whose finish predates its start
+// (negative elapsed) is not a measurement and would drag any average negative.
+type buildDurationStats struct {
+	Samples int `json:"samples"`
+	// Seconds; null when there is no usable sample.
+	Median  *int `json:"median_seconds"`
+	Fastest *int `json:"fastest_seconds"`
+	Slowest *int `json:"slowest_seconds"`
+	// Version of the fastest and slowest build, for a link back to the row.
+	FastestVersion string `json:"fastest_version,omitempty"`
+	SlowestVersion string `json:"slowest_version,omitempty"`
+}
+
+func (h *Handler) buildDurationStats(ctx context.Context, ws, repo pgtype.UUID) (buildDurationStats, error) {
+	var stats buildDurationStats
+	var median, fastest, slowest *int
+	// The version subselects are NULL for a workspace without a usable build,
+	// so they scan through pointers and not into the response's strings.
+	var fastestVersion, slowestVersion *string
+	err := h.DB.QueryRow(ctx, `WITH d AS (
+	SELECT version, started_at, extract(epoch FROM (finished_at - started_at))::bigint AS secs
+	FROM build_deployments
+	WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2)
+	  AND status = 'succeeded' AND finished_at IS NOT NULL
+	  AND finished_at > started_at
+)
+SELECT count(*),
+	(SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY secs)::bigint FROM d),
+	(SELECT min(secs) FROM d),
+	(SELECT max(secs) FROM d),
+	(SELECT version FROM d ORDER BY secs ASC, started_at DESC LIMIT 1),
+	(SELECT version FROM d ORDER BY secs DESC, started_at DESC LIMIT 1)
+FROM d`, ws, repo).Scan(&stats.Samples, &median, &fastest, &slowest, &fastestVersion, &slowestVersion)
+	if err != nil {
+		return stats, err
+	}
+	stats.Median, stats.Fastest, stats.Slowest = median, fastest, slowest
+	if fastestVersion != nil {
+		stats.FastestVersion = *fastestVersion
+	}
+	if slowestVersion != nil {
+		stats.SlowestVersion = *slowestVersion
+	}
+	return stats, nil
 }
 
 // expireStaleBuild reports a build that has been 'building' for longer than

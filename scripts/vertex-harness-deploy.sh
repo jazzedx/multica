@@ -103,6 +103,12 @@ if [[ -x scripts/build-report.sh ]]; then
   fi
   export MULTICA_BUILD_REPORT_TOKEN MULTICA_BUILD_REPORT_URL MULTICA_BUILD_WORKSPACE_ID \
     MULTICA_BUILD_REPOSITORY_ID
+  # The board's image and environment columns used to stay empty because these
+  # were never set; derive them from this build so every report carries them.
+  # An explicit value from the shell or .env still wins.
+  MULTICA_BUILD_IMAGE=${MULTICA_BUILD_IMAGE:-${MULTICA_BUILD_IMAGE_NAME:-ghcr.io/multica-ai/multica-backend}:$VERSION}
+  MULTICA_BUILD_ENVIRONMENT=${MULTICA_BUILD_ENVIRONMENT:-${MULTICA_BUILD_ENVIRONMENT_NAME:-vertex-harness}}
+  export MULTICA_BUILD_IMAGE MULTICA_BUILD_ENVIRONMENT
   report_output=$(MULTICA_BUILD_COMMIT_SHA="${MULTICA_BUILD_COMMIT_SHA:-$COMMIT}" \
     scripts/build-report.sh start || true)
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
