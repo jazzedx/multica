@@ -1579,12 +1579,6 @@ export function DocsWorkbench({
             retryText: message,
           },
         ]);
-        setActionToast({
-          tone: "error",
-          message: `${DOCS_COPY.guidance.toast.failed}：${reply.reason}`,
-          next: DOCS_COPY.guidance.toast.retry,
-          onNext: () => void requestAssistant(message, intent, route),
-        });
       }
     } catch (error) {
       if (controller.signal.aborted || isAbortError(error)) {
@@ -1603,12 +1597,6 @@ export function DocsWorkbench({
           retryText: message,
         },
       ]);
-      setActionToast({
-        tone: "error",
-        message: `${DOCS_COPY.guidance.toast.failed}：${errorText(error)}`,
-        next: DOCS_COPY.guidance.toast.retry,
-        onNext: () => void requestAssistant(message, intent, route),
-      });
     } finally {
       if (requestAbortRef.current === controller) requestAbortRef.current = null;
       setSending(false);
@@ -1776,9 +1764,9 @@ export function DocsWorkbench({
         data-auto-advance-paused={autoAdvancePreference.paused ? "true" : "false"}
         className="shrink-0 border-t bg-muted/20 px-4 py-2 sm:px-6"
       >
-        <div className="mx-auto flex w-full max-w-3xl min-w-0 flex-wrap items-start justify-between gap-2">
-          <div className="grid min-w-0 flex-1 gap-0.5">
-            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+        <div className="mx-auto grid w-full max-w-3xl min-w-0 gap-1">
+          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
               {phase === "loading" ? (
                 <LoaderCircle
                   className="size-3.5 shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none"
@@ -1798,101 +1786,132 @@ export function DocsWorkbench({
               >
                 {DOCS_COPY.autoAdvance.heading}
               </p>
+              {stateTitle !== DOCS_COPY.autoAdvance.heading ? (
+                <p
+                  data-auto-advance-state
+                  className={cn(
+                    "break-words text-caption font-medium",
+                    phase === "unavailable" ? "text-destructive" : "text-foreground",
+                  )}
+                >
+                  {stateTitle}
+                </p>
+              ) : null}
             </div>
-            {stateTitle !== DOCS_COPY.autoAdvance.heading ? (
+            <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+              {stopGate ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="outline"
+                  data-auto-advance-pending-entry
+                  aria-label={DOCS_COPY.autoAdvance.pendingEntryAria}
+                  onClick={openPendingFromAutoAdvance}
+                  className={focusRing()}
+                >
+                  {DOCS_COPY.autoAdvance.pendingEntry}
+                </Button>
+              ) : null}
+              <Button
+                type="button"
+                size="xs"
+                variant={autoAdvancePreference.enabled ? "brandSubtle" : "outline"}
+                role="switch"
+                aria-checked={autoAdvancePreference.enabled}
+                aria-label={DOCS_COPY.autoAdvance.toggleAria}
+                data-auto-advance-toggle
+                onClick={toggleAutoAdvance}
+                className={focusRing()}
+              >
+                {autoAdvancePreference.enabled
+                  ? DOCS_COPY.autoAdvance.statusOn
+                  : DOCS_COPY.autoAdvance.statusOff}
+              </Button>
+              {sending ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="destructive"
+                  data-auto-advance-interrupt
+                  onClick={pauseAutoAdvance}
+                  className={focusRing()}
+                >
+                  {DOCS_COPY.autoAdvance.interruptAction}
+                </Button>
+              ) : autoAdvancePreference.paused ? (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="brand"
+                  data-auto-advance-resume
+                  onClick={resumeAutoAdvance}
+                  className={focusRing()}
+                >
+                  {DOCS_COPY.autoAdvance.resumeAction}
+                </Button>
+              ) : (
+                <Button
+                  type="button"
+                  size="xs"
+                  variant="brand"
+                  data-auto-advance-pause
+                  onClick={pauseAutoAdvance}
+                  className={focusRing()}
+                >
+                  {DOCS_COPY.autoAdvance.pauseAction}
+                </Button>
+              )}
+            </div>
+          </div>
+          {phase === "unavailable" ? (
+            <div className="grid gap-0.5">
               <p
-                data-auto-advance-state
+                data-auto-advance-detail
+                role="alert"
+                className="break-words text-caption text-destructive"
+              >
+                {detail}
+              </p>
+              {autoAdvanceState.stopGate ? (
+                <p
+                  data-auto-advance-human-gate
+                  className="break-words text-caption text-muted-foreground"
+                >
+                  {DOCS_COPY.autoAdvance.humanGateNotice}
+                </p>
+              ) : null}
+            </div>
+          ) : (
+            <details
+              data-auto-advance-explanation
+              className="min-w-0 text-caption text-muted-foreground"
+            >
+              <summary
                 className={cn(
-                  "break-words text-caption font-medium",
-                  phase === "unavailable" ? "text-destructive" : "text-foreground",
+                  "inline-flex cursor-pointer items-center rounded-md hover:text-foreground",
+                  focusRing(),
                 )}
               >
-                {stateTitle}
-              </p>
-            ) : null}
-            <p
-              data-auto-advance-detail
-              role={phase === "unavailable" ? "alert" : undefined}
-              className={cn(
-                "break-words text-caption",
-                phase === "unavailable" ? "text-destructive" : "text-muted-foreground",
-              )}
-            >
-              {detail}
-            </p>
-            {autoAdvanceState.stopGate ? (
-              <p
-                data-auto-advance-human-gate
-                className="break-words text-caption text-muted-foreground"
-              >
-                {DOCS_COPY.autoAdvance.humanGateNotice}
-              </p>
-            ) : null}
-          </div>
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {stopGate ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="outline"
-                data-auto-advance-pending-entry
-                aria-label={DOCS_COPY.autoAdvance.pendingEntryAria}
-                onClick={openPendingFromAutoAdvance}
-                className={focusRing()}
-              >
-                {DOCS_COPY.autoAdvance.pendingEntry}
-              </Button>
-            ) : null}
-            <Button
-              type="button"
-              size="xs"
-              variant={autoAdvancePreference.enabled ? "brandSubtle" : "outline"}
-              role="switch"
-              aria-checked={autoAdvancePreference.enabled}
-              aria-label={DOCS_COPY.autoAdvance.toggleAria}
-              data-auto-advance-toggle
-              onClick={toggleAutoAdvance}
-              className={focusRing()}
-            >
-              {autoAdvancePreference.enabled
-                ? DOCS_COPY.autoAdvance.statusOn
-                : DOCS_COPY.autoAdvance.statusOff}
-            </Button>
-            {sending ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="destructive"
-                data-auto-advance-interrupt
-                onClick={pauseAutoAdvance}
-                className={focusRing()}
-              >
-                {DOCS_COPY.autoAdvance.interruptAction}
-              </Button>
-            ) : autoAdvancePreference.paused ? (
-              <Button
-                type="button"
-                size="xs"
-                variant="brand"
-                data-auto-advance-resume
-                onClick={resumeAutoAdvance}
-                className={focusRing()}
-              >
-                {DOCS_COPY.autoAdvance.resumeAction}
-              </Button>
-            ) : (
-              <Button
-                type="button"
-                size="xs"
-                variant="brand"
-                data-auto-advance-pause
-                onClick={pauseAutoAdvance}
-                className={focusRing()}
-              >
-                {DOCS_COPY.autoAdvance.pauseAction}
-              </Button>
-            )}
-          </div>
+                {DOCS_COPY.autoAdvance.explainToggle}
+              </summary>
+              <div className="mt-1 grid gap-0.5">
+                <p
+                  data-auto-advance-detail
+                  className="break-words text-caption text-muted-foreground"
+                >
+                  {detail}
+                </p>
+                {autoAdvanceState.stopGate ? (
+                  <p
+                    data-auto-advance-human-gate
+                    className="break-words text-caption text-muted-foreground"
+                  >
+                    {DOCS_COPY.autoAdvance.humanGateNotice}
+                  </p>
+                ) : null}
+              </div>
+            </details>
+          )}
         </div>
       </section>
     );
@@ -2165,6 +2184,8 @@ export function DocsWorkbench({
       data-home-view
       className="mx-auto grid w-full max-w-3xl gap-6"
     >
+      {turns.length === 0 ? (
+        <>
       <div data-home-hero className="grid justify-items-center gap-2 py-4 text-center">
         <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
           <Sparkles className="size-5" aria-hidden="true" />
@@ -2179,7 +2200,11 @@ export function DocsWorkbench({
       </div>
 
       <CockpitHomeGuidance
-        cards={guidanceStarterCards}
+        cards={
+          continueData
+            ? guidanceStarterCards.filter((card) => card.id !== "continue")
+            : guidanceStarterCards
+        }
         onStarter={(id) => {
           if (id === "continue") resumeLastSession();
           else if (id === "newRequirement") {
@@ -2389,6 +2414,8 @@ export function DocsWorkbench({
             </div>
           ) : null}
         </section>
+      ) : null}
+        </>
       ) : null}
     </section>
   );
@@ -3197,9 +3224,11 @@ export function DocsWorkbench({
                   <Plus aria-hidden="true" />
                   {DOCS_COPY.shell.addSource}
                 </Button>
-                <span className="text-caption text-muted-foreground">
-                  {DOCS_COPY.shell.dropHint}
-                </span>
+                {dragActive ? (
+                  <span className="text-caption text-muted-foreground">
+                    {DOCS_COPY.shell.dropHint}
+                  </span>
+                ) : null}
                 {composerError ? (
                   <p role="alert" className="text-caption text-destructive">
                     {composerError}

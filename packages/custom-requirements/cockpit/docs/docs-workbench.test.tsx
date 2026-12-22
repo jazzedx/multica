@@ -9434,4 +9434,41 @@ describe("MULT-233 docs workbench home layout", () => {
     fireEvent.click(tree.querySelector("[data-split-tree-hint-toggle]") as HTMLElement);
     expect(tree.querySelector("[data-split-tree-hint]")?.textContent).toContain("真实子 Issue");
   });
+
+  it("已有对话时不再叠显示首屏引导，助手失败只保留一处重试", async () => {
+    mocks.assistantError = new Error("接口不可用");
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-home-hero]")).toBeTruthy());
+    fireEvent.change(composerInput(container), { target: { value: "生成接口契约" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    const alert = await waitFor(() => {
+      const found = container.querySelector(
+        '[data-turn="assistant"] [role="alert"]',
+      ) as HTMLElement | null;
+      if (!found) throw new Error("assistant alert missing");
+      return found;
+    });
+    expect(alert.textContent).toContain("助手请求失败：接口不可用");
+    expect(container.querySelector("[data-home-view]")).toBeTruthy();
+    expect(container.querySelector("[data-home-hero]")).toBeNull();
+    expect(container.querySelector("[data-home-primary]")).toBeNull();
+    expect(container.querySelector("[data-guidance-home]")).toBeNull();
+    expect(container.querySelector("[data-home-more]")).toBeNull();
+    expect(container.querySelector("[data-continue-last]")).toBeNull();
+    expect(container.querySelectorAll("[data-retry-assistant]")).toHaveLength(1);
+    expect(container.querySelector('[data-guidance-toast="error"]')).toBeNull();
+  });
+
+  it("示例与自动推进说明默认收起，拖拽前不常驻拖拽提示", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-ai-composer]")).toBeTruthy());
+    const composer = container.querySelector("[data-ai-composer]") as HTMLElement;
+    const more = composer.querySelector("[data-guidance-composer-more]") as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    expect(composer.textContent).not.toContain("也可以把素材拖到这里引用");
+    const explanation = container.querySelector(
+      "[data-auto-advance-explanation]",
+    ) as HTMLDetailsElement;
+    expect(explanation.open).toBe(false);
+  });
 });

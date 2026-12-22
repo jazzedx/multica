@@ -214,6 +214,7 @@ export const DOCS_COPY = {
     pauseAction: "暂停自动推进",
     resumeAction: "恢复自动推进",
     interruptAction: "中断生成",
+    explainToggle: "规则说明",
     interruptedNotice: "已中断当前生成，未产生回复。",
     pendingEntry: "待你拍板",
     pendingEntryAria: "打开待我拍板处理当前门禁",
@@ -1818,7 +1819,7 @@ export const DOCS_COPY = {
       "把当前交互稿和契约冲突的地方列出来",
     ],
     composerHint: "点击示例只会填入输入框，不会发送。",
-    composerMoreExamples: "更多示例",
+    composerMoreExamples: "示例",
     starterLabel: "从这里开始",
     review: {
       checklistTitle: "确认前请你看一眼这 3 件事",

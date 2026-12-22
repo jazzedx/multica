@@ -48,7 +48,10 @@ export function CockpitHomeGuidance({
         role="group"
         aria-label={copy.starterLabel}
         data-guidance-starters
-        className="grid gap-2 sm:grid-cols-3"
+        className={cn(
+          "grid gap-2",
+          cards.length >= 3 ? "sm:grid-cols-3" : "sm:grid-cols-2",
+        )}
       >
         {cards.map((card) => (
           <button
@@ -356,34 +359,36 @@ export function ContextualComposer({
 }) {
   return (
     <div data-guidance-composer className="grid min-w-0 max-w-full gap-1.5">
-      <details data-guidance-composer-more open className="min-w-0 max-w-full">
+      <details data-guidance-composer-more className="min-w-0 max-w-full">
         <summary className={cn("cursor-pointer text-caption text-muted-foreground", focusRing())}>
           <span className="font-medium text-foreground">{copy.composerMoreExamples}</span>
-          <span className="ml-1.5">{copy.composerHint}</span>
         </summary>
-        <div
-          role="group"
-          aria-label={copy.composerHint}
-          className="mt-1.5 flex min-w-0 max-w-full flex-wrap gap-1.5"
-        >
-          {examples.map((example) => (
-            <button
-              key={example}
-              type="button"
-              disabled={disabled}
-              title={example}
-              data-composer-example={example}
-              onClick={() => onPick(example)}
-              className={cn(
-                "min-w-0 max-w-full whitespace-normal break-words rounded-md border bg-card px-2 py-1 text-caption text-foreground transition-colors duration-150",
-                "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
-                focusRing(),
-                "motion-reduce:transition-none",
-              )}
-            >
-              {example}
-            </button>
-          ))}
+        <div className="mt-1.5 grid min-w-0 gap-1.5">
+          <p className="text-caption text-muted-foreground">{copy.composerHint}</p>
+          <div
+            role="group"
+            aria-label={copy.composerHint}
+            className="flex min-w-0 max-w-full flex-wrap gap-1.5"
+          >
+            {examples.map((example) => (
+              <button
+                key={example}
+                type="button"
+                disabled={disabled}
+                title={example}
+                data-composer-example={example}
+                onClick={() => onPick(example)}
+                className={cn(
+                  "min-w-0 max-w-full whitespace-normal break-words rounded-md border bg-card px-2 py-1 text-caption text-foreground transition-colors duration-150",
+                  "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                  focusRing(),
+                  "motion-reduce:transition-none",
+                )}
+              >
+                {example}
+              </button>
+            ))}
+          </div>
         </div>
       </details>
     </div>
