@@ -113,15 +113,15 @@ func (h *Handler) directSquadLeader(r *http.Request, source db.Agent) (db.Agent,
 }
 
 func (h *Handler) sharedLeaderExecutor(ctx context.Context, source db.Agent, requester pgtype.UUID, invoker string) (db.Agent, error) {
-	if !requester.Valid || uuidToString(requester) != invoker || !h.canUseSquadDefinition(ctx, source, requester) {
+	if !source.ShareDefinition || !requester.Valid || uuidToString(requester) != invoker {
 		return db.Agent{}, errWorkflowSquadAccess
 	}
-	worker, bound, err := agentinvoke.PersonalSquadAgent(ctx, h.Queries, source, requester)
-	if err != nil && !errors.Is(err, agentinvoke.ErrSquadBindingConflict) {
-		return db.Agent{}, err
-	}
-	if !bound || (worker.ID != source.ID && worker.DefinitionSourceID != source.ID) {
+	executor, err := agentinvoke.ResolveExecutor(ctx, h.Queries, agentinvoke.ExecutorRequest{WorkspaceID: source.WorkspaceID, Target: source, Person: requester})
+	switch {
+	case errors.Is(err, agentinvoke.ErrNotAllowed), errors.Is(err, agentinvoke.ErrDefinitionUnavailable):
+		return db.Agent{}, errWorkflowSquadAccess
+	case errors.Is(err, agentinvoke.ErrSetupRequired), errors.Is(err, agentinvoke.ErrBindingConflict):
 		return db.Agent{}, errWorkflowSquadSetup
 	}
-	return worker, nil
+	return executor.Agent, err
 }

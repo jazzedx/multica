@@ -1157,11 +1157,11 @@ func (s *IssueService) createdIssueLeader(ctx context.Context, issue db.Issue, s
 		default:
 			return db.Agent{}, false
 		}
-		executor, bound, err := agentinvoke.PersonalSquadAgent(ctx, s.Queries, leader, user)
-		if err != nil || !bound || !agentinvoke.Invocable(ctx, s.Queries, executor, kind, actor, util.UUIDToString(user), util.UUIDToString(issue.WorkspaceID)) {
+		executor, err := agentinvoke.ResolveExecutor(ctx, s.Queries, agentinvoke.ExecutorRequest{WorkspaceID: issue.WorkspaceID, Target: leader, Squad: &squad, Person: user})
+		if err != nil {
 			return db.Agent{}, false
 		}
-		leader = executor
+		leader = executor.Agent
 	}
 	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), leader)
 	return leader, err == nil && verdict.Ready()
