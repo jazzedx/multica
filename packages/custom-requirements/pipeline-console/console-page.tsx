@@ -18,7 +18,7 @@ import {
   type SnapshotEnvelope,
 } from "./model";
 import { EvidenceView } from "./evidence-view";
-import { InboxView } from "./inbox-view";
+import { InboxView, type InboxIssueLink } from "./inbox-view";
 import { OverviewView } from "./overview-view";
 import { buttonClass, Panel, TonePill } from "./primitives";
 import { RunDetailView } from "./run-detail-view";
@@ -250,6 +250,10 @@ export function PipelineConsolePage({
     return snapshot.runs.find((run) => run.id === wanted) ?? null;
   }, [snapshot, location, initialRun]);
 
+  const issueHref = workspaceSlug
+    ? (issue: InboxIssueLink) => paths.workspace(workspaceSlug).issueDetail(issueRouteRef(issue))
+    : undefined;
+
   let content: ReactNode;
   if (location.view === "workspace") {
     content = (
@@ -316,6 +320,7 @@ export function PipelineConsolePage({
         onGoInbox={() => go({ view: "inbox", run: null, node: null, tab: "dag" })}
         onSelectNode={(nodeId) => go({ view: "run", run: activeRun.id, node: nodeId })}
         onSelectTab={(tab: RunTab) => go({ view: "run", run: activeRun.id, tab })}
+        issueHref={issueHref}
       />
     ) : (
       <EmptyState
@@ -331,11 +336,7 @@ export function PipelineConsolePage({
         snapshot={snapshot}
         onRefresh={() => void query.refetch()}
         onOpenRun={(runId, nodeId) => go({ view: "run", run: runId, node: nodeId, tab: "evidence" })}
-        issueHref={
-          workspaceSlug
-            ? (issue) => paths.workspace(workspaceSlug).issueDetail(issueRouteRef(issue))
-            : undefined
-        }
+        issueHref={issueHref}
       />
     );
   } else if (location.view === "trace") {

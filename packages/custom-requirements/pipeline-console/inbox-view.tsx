@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { api } from "@multica/core/api";
 import { Markdown } from "@multica/ui/markdown";
 import {
@@ -34,6 +34,7 @@ import {
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  isDesignGate,
   nodeAcceptanceRefs,
   type InboxArtifactRef,
 } from "./inbox-model";
@@ -101,10 +102,6 @@ function runForItem(snapshot: ConsoleSnapshot, item: InboxSignoff | InboxEscalat
   return snapshot.runs.find((run) => run.id === runId) ?? snapshot.runs[0] ?? null;
 }
 
-function conditionKey(condition: InboxCondition, index: number): string {
-  return `${condition.id}:${index}`;
-}
-
 async function postDecision(payload: DecisionRequest): Promise<void> {
   const response = await api.request(DECISION_ENDPOINT, {
     method: "POST",
@@ -147,15 +144,21 @@ function ConfirmPanel({
   disabled,
   onConfirm,
   onCancel,
+  title = CONSOLE_COPY.inboxConfirmTitle,
+  confirmLabel = CONSOLE_COPY.inboxConfirmYes,
+  cancelLabel = CONSOLE_COPY.inboxConfirmNo,
 }: {
   text: string;
   disabled: boolean;
   onConfirm: () => void;
   onCancel: () => void;
+  title?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
 }) {
   return (
-    <div className="mt-2 rounded-lg border border-[#f7c77a] bg-[#fffaeb] p-2.5" role="group" aria-label={CONSOLE_COPY.inboxConfirmTitle}>
-      <div className="text-[11px] font-bold tracking-[0.4px] text-[#b54708]">{CONSOLE_COPY.inboxConfirmTitle}</div>
+    <div className="mt-2 rounded-lg border border-[#f7c77a] bg-[#fffaeb] p-2.5" role="group" aria-label={title}>
+      <div className="text-[11px] font-bold tracking-[0.4px] text-[#b54708]">{title}</div>
       <p className="mt-1 text-[11.5px] leading-5 text-[#475569]">{text}</p>
       <div className="mt-2 flex flex-wrap gap-2">
         <button
@@ -164,7 +167,7 @@ function ConfirmPanel({
           onClick={onConfirm}
           className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
         >
-          {disabled ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxConfirmYes}
+          {disabled ? CONSOLE_COPY.inboxSubmitting : confirmLabel}
         </button>
         <button
           type="button"
@@ -172,7 +175,7 @@ function ConfirmPanel({
           onClick={onCancel}
           className={cn(buttonClass.base, buttonClass.default, buttonClass.small)}
         >
-          {CONSOLE_COPY.inboxConfirmNo}
+          {cancelLabel}
         </button>
       </div>
     </div>
@@ -387,19 +390,28 @@ function ArtifactCard({
   artifact,
   runId,
   demo,
+  designDoc = false,
+  defaultOpen = false,
 }: {
   entry: InboxEntry;
   artifact: InboxArtifactRef;
   runId: string;
   demo: boolean;
+  designDoc?: boolean;
+  defaultOpen?: boolean;
 }) {
   const item = entry.data;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [state, setState] = useState<ArtifactLoadState>({ status: "idle" });
   const kind = artifactKindForPath(artifact.path) ?? "text";
-  const kindLabel = kind === "markdown" ? CONSOLE_COPY.inboxArtifactMarkdown : CONSOLE_COPY.inboxArtifactText;
+  const kindLabel =
+    designDoc && kind === "markdown"
+      ? CONSOLE_COPY.inboxArtifactDesignDoc
+      : kind === "markdown"
+        ? CONSOLE_COPY.inboxArtifactMarkdown
+        : CONSOLE_COPY.inboxArtifactText;
 
-  const load = async () => {
+  const load = useCallback(async () => {
     if (!runId) {
       setState({
         status: "loaded",
@@ -421,7 +433,11 @@ function ArtifactCard({
         message: caught instanceof Error ? caught.message : CONSOLE_COPY.inboxArtifactInvalid,
       });
     }
-  };
+  }, [artifact.path, demo, item.node_id, runId]);
+
+  useEffect(() => {
+    if (open && state.status === "idle") void load();
+  }, [load, open, state.status]);
 
   const toggle = () => {
     if (open) {
@@ -429,7 +445,7 @@ function ArtifactCard({
       return;
     }
     setOpen(true);
-    if (state.status === "idle" || state.status === "error") void load();
+    if (state.status === "error") void load();
   };
 
   return (
@@ -578,7 +594,7 @@ function EvidenceAuditDetails({
   );
 }
 
-function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
+function EvidenceCard({ evidence, designGate = false }: { evidence: EvidenceDetail; designGate?: boolean }) {
   const [open, setOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const commands = useMemo(() => evidenceCommands(evidence), [evidence]);
@@ -587,7 +603,10 @@ function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
   const verification = useMemo(() => evidenceVerificationSummary(commands), [commands]);
   const gateChecks = useMemo(() => evidenceGateChecks(evidence), [evidence]);
   const review = useMemo(() => evidenceReviewInfo(evidence), [evidence]);
-  const typeLabel = evidence.type_label || EVIDENCE_TYPE_LABEL[evidence.type];
+  const typeLabel =
+    designGate && evidence.type === "implementation"
+      ? CONSOLE_COPY.inboxDesignEvidenceLabel
+      : evidence.type_label || EVIDENCE_TYPE_LABEL[evidence.type];
   const meta = evidence.summary || typeLabel;
   const chainOk = evidence.chain_ok;
   const author = payloadString(evidence, "author");
@@ -684,7 +703,9 @@ function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
                 <div>
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-[10.5px] font-bold text-[#475569]">
-                      {CONSOLE_COPY.inboxEvidenceTestsTitle(commands.length)}
+                      {designGate
+                        ? CONSOLE_COPY.inboxDesignEvidenceChecksTitle(commands.length)
+                        : CONSOLE_COPY.inboxEvidenceTestsTitle(commands.length)}
                     </span>
                     <button
                       type="button"
@@ -744,7 +765,9 @@ function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
                 </div>
               ) : (
                 <div className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1 text-[10.5px] font-semibold text-[#b54708]">
-                  {CONSOLE_COPY.inboxEvidenceTestsNone}
+                  {designGate
+                    ? CONSOLE_COPY.inboxDesignEvidenceChecksNone
+                    : CONSOLE_COPY.inboxEvidenceTestsNone}
                 </div>
               )}
             </>
@@ -890,6 +913,11 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
   const changedFiles = useMemo(() => inboxChangedFiles(item, evidence), [item, evidence]);
   const otherFiles = changedFiles.filter((file) => !isPreviewableArtifactPath(file.path));
   const isEmpty = artifacts.length === 0 && otherFiles.length === 0 && evidence.length === 0;
+  const designGate = isDesignGate(item);
+  const primaryArtifactIndex = Math.max(
+    artifacts.findIndex((artifact) => artifactKindForPath(artifact.path) === "markdown"),
+    0,
+  );
 
   return (
     <Section
@@ -908,8 +936,16 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
         </div>
       ) : (
         <div className="space-y-2">
-          {artifacts.map((artifact) => (
-            <ArtifactCard key={artifact.path} entry={entry} artifact={artifact} runId={runId} demo={demo} />
+          {artifacts.map((artifact, index) => (
+            <ArtifactCard
+              key={artifact.path}
+              entry={entry}
+              artifact={artifact}
+              runId={runId}
+              demo={demo}
+              designDoc={designGate}
+              defaultOpen={index === primaryArtifactIndex}
+            />
           ))}
           {otherFiles.length > 0 ? (
             <div className="flex flex-wrap items-center gap-1.5 rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2 text-[11px] text-[#64748b]">
@@ -920,7 +956,7 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
             </div>
           ) : null}
           {evidence.map((record) => (
-            <EvidenceCard key={record.id} evidence={record} />
+            <EvidenceCard key={record.id} evidence={record} designGate={designGate} />
           ))}
         </div>
       )}
@@ -928,17 +964,7 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
   );
 }
 
-function GateCheckRow({
-  condition,
-  confirmed,
-  disabled,
-  onToggle,
-}: {
-  condition: InboxCondition;
-  confirmed: boolean;
-  disabled: boolean;
-  onToggle: (next: boolean) => void;
-}) {
+function GateCheckRow({ condition }: { condition: InboxCondition }) {
   const state = gateConditionState(condition);
   return (
     <div
@@ -972,30 +998,25 @@ function GateCheckRow({
           {condition.detail || CONSOLE_COPY.uncertainty}
         </span>
       </span>
-      {state === "pass" ? (
-        <label className="inline-flex shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-1.5 py-0.5 text-[11px] font-semibold text-[#475569]">
-          <input
-            type="checkbox"
-            checked={confirmed}
-            disabled={disabled}
-            onChange={(event) => onToggle(event.target.checked)}
-            aria-label={CONSOLE_COPY.inboxGatePassNoteAria(condition.label)}
-            className="size-3.5 accent-[#4f46e5]"
-          />
-          <span>{CONSOLE_COPY.inboxGatePassNote}</span>
-        </label>
-      ) : state === "fail" ? (
+      {state === "fail" ? (
         <span className="shrink-0 self-center text-[10.5px] font-semibold text-[#b42318]">
           {CONSOLE_COPY.inboxGateFailNote}
         </span>
-      ) : (
-        <span className="shrink-0 self-center text-[10.5px] text-[#64748b]">{CONSOLE_COPY.inboxGateSkipNote}</span>
-      )}
+      ) : null}
     </div>
   );
 }
 
-function SignoffDetail({
+export interface SignoffResult {
+  choice: "approve" | "reject";
+  actor: string;
+  gateName: string;
+  nodeIdentifier: string;
+  nextStatusKey: string | null;
+  backStatusKey: string | null;
+}
+
+export function SignoffDetail({
   entry,
   snapshot,
   onOpenRun,
@@ -1006,7 +1027,7 @@ function SignoffDetail({
   snapshot: ConsoleSnapshot;
   onOpenRun?: (runId: string, nodeId: string) => void;
   issueHref?: (issue: InboxIssueLink) => string | null;
-  onDone: (message: string) => void;
+  onDone: (message: string, result: SignoffResult) => void;
 }) {
   const item = entry.data;
   const run = runForItem(snapshot, item);
@@ -1015,21 +1036,18 @@ function SignoffDetail({
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
-  const [confirmed, setConfirmed] = useState<Record<string, boolean>>({});
+  const [showGateDetails, setShowGateDetails] = useState(false);
   const [pendingChoice, setPendingChoice] = useState<"approve" | "reject" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const conditionStates = item.conditions.map((condition) => gateConditionState(condition));
-  const passCount = conditionStates.filter((state) => state === "pass").length;
-  const failedCount = conditionStates.filter((state) => state === "fail").length;
-  const skippedConditions = item.conditions.filter(
-    (_condition, index) => conditionStates[index] === "skip",
-  );
-  const remaining = item.conditions.reduce((count, condition, index) => {
-    if (conditionStates[index] !== "pass") return count;
-    return confirmed[conditionKey(condition, index)] === true ? count : count + 1;
-  }, 0);
+  const passedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "pass");
+  const failedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "fail");
+  const skippedConditions = item.conditions.filter((_condition, index) => conditionStates[index] === "skip");
+  const passCount = passedConditions.length;
+  const failedCount = failedConditions.length;
+  const skippedCount = skippedConditions.length;
   const hasActor = actor.trim().length > 0;
   const targetName =
     pendingChoice === "reject"
@@ -1039,19 +1057,18 @@ function SignoffDetail({
       : autoAdvance && item.next_status_key
         ? stationName(snapshot, item.next_status_key)
         : null;
-  const canApprove = hasActor && !submitting && failedCount === 0 && remaining === 0;
+  const canApprove = hasActor && !submitting && failedCount === 0;
   const canReject = hasActor && !submitting;
-  const canSubmit = hasActor && !submitting && (pendingChoice === "reject" || (failedCount === 0 && remaining === 0));
+  const canSubmit = hasActor && !submitting && (pendingChoice === "reject" || failedCount === 0);
   const hint = !hasActor
     ? CONSOLE_COPY.inboxHintActor
     : failedCount > 0
       ? CONSOLE_COPY.inboxHintFailed(failedCount)
-      : remaining > 0
-        ? CONSOLE_COPY.inboxHintRemaining(remaining)
-        : "";
+      : "";
 
   const submit = async () => {
     if (!pendingChoice || !canSubmit) return;
+    const choice = pendingChoice;
     setSubmitting(true);
     setError(null);
     const payload: DecisionRequest = {
@@ -1065,18 +1082,13 @@ function SignoffDetail({
       status_from: item.status_key,
       next_status_key: item.next_status_key,
       back_status_key: item.back_status_key,
-      choice: pendingChoice,
+      choice,
       actor: actor.trim(),
       comment,
       auto_advance: autoAdvance,
       conditions: item.conditions.map((condition, index) => {
         const state = conditionStates[index];
-        const checked =
-          state === "skip"
-            ? condition.checked
-            : state === "pass"
-              ? confirmed[conditionKey(condition, index)] === true
-              : false;
+        const checked = state === "skip" ? condition.checked : state === "pass";
         return { label: condition.label, checked };
       }),
       evidence_path: item.evidence_path,
@@ -1086,7 +1098,15 @@ function SignoffDetail({
       await postDecision(payload);
       setPendingChoice(null);
       onDone(
-        `${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${pendingChoice === "approve" ? "通过签认" : "退回修改"}`,
+        `${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${choice === "approve" ? "通过签认" : "退回修改"}`,
+        {
+          choice,
+          actor: actor.trim(),
+          gateName: item.gate_name,
+          nodeIdentifier: item.node_identifier,
+          nextStatusKey: item.next_status_key,
+          backStatusKey: item.back_status_key,
+        },
       );
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "决策写回失败");
@@ -1104,14 +1124,9 @@ function SignoffDetail({
         <Section
           title={CONSOLE_COPY.inboxGateTitle}
           right={
-            <>
-              {passCount > 0 ? (
-                <SummaryChip tone="green">{CONSOLE_COPY.inboxGatePassSummary(passCount)}</SummaryChip>
-              ) : null}
-              {failedCount > 0 ? (
-                <SummaryChip tone="red">{CONSOLE_COPY.inboxGateFailSummary(failedCount)}</SummaryChip>
-              ) : null}
-            </>
+            failedCount > 0 ? (
+              <SummaryChip tone="red">{CONSOLE_COPY.inboxGateFailSummary(failedCount)}</SummaryChip>
+            ) : null
           }
           hint={
             <>
@@ -1125,22 +1140,39 @@ function SignoffDetail({
           }
         >
           <div className="space-y-1.5">
-            {item.conditions.map((condition, index) => {
-              if (conditionStates[index] === "skip") return null;
-              const key = conditionKey(condition, index);
-              return (
-                <GateCheckRow
-                  key={key}
-                  condition={condition}
-                  confirmed={confirmed[key] === true}
-                  disabled={submitting}
-                  onToggle={(next) => {
-                    setConfirmed((previous) => ({ ...previous, [key]: next }));
-                    setPendingChoice(null);
-                  }}
-                />
-              );
-            })}
+            {failedConditions.map((condition, index) => (
+              <GateCheckRow key={`${condition.id}:${index}`} condition={condition} />
+            ))}
+            {passCount > 0 ? (
+              <div className="overflow-hidden rounded-lg border border-[#eef2f7] bg-[#fbfcfe]">
+                <div className="flex flex-wrap items-center gap-2 px-2.5 py-2">
+                  <CheckCircle2 className="size-3.5 shrink-0 text-[#16a34a]" aria-hidden="true" />
+                  <span className="min-w-0 flex-1 text-[11.5px] font-semibold text-[#334155]">
+                    {CONSOLE_COPY.inboxGateSelfCheck(passCount, skippedCount)}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowGateDetails((value) => !value)}
+                    aria-expanded={showGateDetails}
+                    className="inline-flex shrink-0 items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                  >
+                    {showGateDetails ? CONSOLE_COPY.inboxGateDetailsHide : CONSOLE_COPY.inboxGateDetailsShow}
+                    {showGateDetails ? (
+                      <ChevronUp className="size-3" aria-hidden="true" />
+                    ) : (
+                      <ChevronDown className="size-3" aria-hidden="true" />
+                    )}
+                  </button>
+                </div>
+                {showGateDetails ? (
+                  <div className="space-y-1 border-t border-[#eef2f7] px-2.5 py-2">
+                    {passedConditions.map((condition, index) => (
+                      <GateCheckRow key={`${condition.id}:${index}`} condition={condition} />
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
             {skippedConditions.length > 0 ? (
               <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#f8fafc] px-2.5 py-1.5 text-[10.5px] text-[#64748b]">
                 <CircleSlash className="size-3 shrink-0 text-[#94a3b8]" aria-hidden="true" />
@@ -1201,41 +1233,50 @@ function SignoffDetail({
                   : CONSOLE_COPY.inboxAutoAdvanceNone}
               </label>
             </div>
-            <div className="flex flex-wrap items-center justify-end gap-2">
-              {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
-              <button
-                type="button"
-                disabled={!canReject}
-                onClick={() => {
-                  setPendingChoice("reject");
-                  setError(null);
-                }}
-                className={cn(buttonClass.base, buttonClass.default)}
-              >
-                {CONSOLE_COPY.inboxReject}
-              </button>
-              <button
-                type="button"
-                disabled={!canApprove}
-                onClick={() => {
-                  setPendingChoice("approve");
-                  setError(null);
-                }}
-                className={cn(buttonClass.base, buttonClass.primary)}
-              >
-                <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                {CONSOLE_COPY.inboxApprove}
-              </button>
-            </div>
+            {pendingChoice ? null : (
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
+                <button
+                  type="button"
+                  disabled={!canReject}
+                  onClick={() => {
+                    setPendingChoice("reject");
+                    setError(null);
+                  }}
+                  className={cn(buttonClass.base, buttonClass.default)}
+                >
+                  {CONSOLE_COPY.inboxReject}
+                </button>
+                <button
+                  type="button"
+                  disabled={!canApprove}
+                  onClick={() => {
+                    setPendingChoice("approve");
+                    setError(null);
+                  }}
+                  className={cn(buttonClass.base, buttonClass.primary)}
+                >
+                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                  {CONSOLE_COPY.inboxApprove}
+                </button>
+              </div>
+            )}
           </div>
 
           {pendingChoice ? (
             <ConfirmPanel
+              title={CONSOLE_COPY.inboxConfirmSignoffTitle}
               text={CONSOLE_COPY.inboxConfirmSignoff(
                 pendingChoice === "approve" ? "通过签认" : "退回修改",
                 targetName,
                 snapshot.source.state_branch,
               )}
+              confirmLabel={
+                pendingChoice === "approve"
+                  ? CONSOLE_COPY.inboxConfirmApprove
+                  : CONSOLE_COPY.inboxConfirmReject
+              }
+              cancelLabel={CONSOLE_COPY.inboxConfirmBack}
               disabled={submitting || !canSubmit}
               onConfirm={() => void submit()}
               onCancel={() => setPendingChoice(null)}

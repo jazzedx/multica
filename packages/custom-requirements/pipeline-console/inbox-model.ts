@@ -16,6 +16,13 @@ import {
 
 export type GateConditionState = "pass" | "skip" | "fail";
 
+const DESIGN_GATE_PATTERN = /设计/;
+
+/** Design-review gates are judged on the design document rather than code verification. */
+export function isDesignGate(item: { gate_name: string; status_name?: string }): boolean {
+  return DESIGN_GATE_PATTERN.test(item.gate_name) || DESIGN_GATE_PATTERN.test(item.status_name ?? "");
+}
+
 /**
  * `checked` carries the system self-check result. Disabled rules and skipped
  * CI rules pass as "skip": they need no manual confirmation and do not block

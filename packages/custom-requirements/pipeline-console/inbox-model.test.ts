@@ -14,6 +14,7 @@ import {
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  isDesignGate,
   nodeAcceptanceRefs,
 } from "./inbox-model";
 import type { EvidenceDetail, InboxEscalation, InboxSignoff } from "./model";
@@ -334,5 +335,12 @@ describe("evidence decision basis", () => {
         skipped: false,
       },
     ]);
+  });
+
+  it("treats design-review gates by name as design gates and other gates as code gates", () => {
+    expect(isDesignGate({ gate_name: "G3 方案设计确认", status_name: "方案设计确认" })).toBe(true);
+    expect(isDesignGate({ gate_name: "G4 UED 设计确认", status_name: "人工审核" })).toBe(true);
+    expect(isDesignGate({ gate_name: "G5 人工审核", status_name: "人工审核" })).toBe(false);
+    expect(isDesignGate({ gate_name: "G6", status_name: "方案确认" })).toBe(false);
   });
 });

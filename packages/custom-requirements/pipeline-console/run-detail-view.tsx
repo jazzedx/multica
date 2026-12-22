@@ -1,7 +1,9 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { prefersReducedMotion } from "@multica/core/appearance";
 import {
   AlertTriangle,
   ArrowLeft,
+  ChevronDown,
   ChevronRight,
   CircleDot,
   Clock,
@@ -14,6 +16,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import { layoutDag } from "./dag-layout";
+import { SignoffDetail, type InboxIssueLink, type SignoffResult } from "./inbox-view";
 import {
   contractRefsForNode,
   evidenceForNode,
@@ -34,6 +37,7 @@ import {
   type EvidenceSyncGap,
   type GateCheck,
   type GateReport,
+  type InboxSignoff,
   type RunSummary,
   type RunTab,
   type Tone,
@@ -91,11 +95,9 @@ function Chevron() {
 function Stepper({
   run,
   snapshot,
-  onOpenInbox,
 }: {
   run: RunSummary;
   snapshot: ConsoleSnapshot;
-  onOpenInbox: () => void;
 }) {
   const manualStationKeys = new Set(
     snapshot.workflow.stations.filter((station) => station.manual_gate).map((station) => station.status_key),
@@ -111,73 +113,51 @@ function Stepper({
           const stateClass = STEPPER_STATE_CLASS[station.state] ?? STEPPER_STATE_CLASS.pending;
           const iconClass = STEPPER_ICON_CLASS[station.state] ?? STEPPER_ICON_CLASS.pending;
           const isManual = manualStationKeys.has(station.status_key);
-          const card = (
-            <>
-              <span
-                className={cn(
-                  "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
-                  iconClass,
-                )}
-                aria-hidden="true"
-              >
-                {station.state === "done" ? (
-                  <Check className="size-3.5" />
-                ) : station.state === "fail" ? (
-                  <X className="size-3.5" />
-                ) : (
-                  String(index + 1)
-                )}
-              </span>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-1">
-                  <span className="truncate text-[12px] font-semibold text-[#0f172a]">
-                    {station.name}
-                  </span>
-                  {isManual ? (
-                    <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] font-semibold text-[#b54708]">
-                      {CONSOLE_COPY.manualReviewMarker}
-                    </span>
-                  ) : null}
-                </div>
-                <div className="truncate text-[10.5px] text-[#64748b]">
-                  {`${station.gate} ${CONSOLE_COPY.gateStateLabels[station.state] ?? station.detail}`}
-                </div>
-              </div>
-              {isManual ? (
-                <ChevronRight className="size-3.5 shrink-0 text-[#94a3b8]" aria-hidden="true" />
-              ) : null}
-            </>
-          );
           return (
             <div
               key={station.status_key}
               role="listitem"
               data-station-state={station.state}
+              title={isManual ? CONSOLE_COPY.manualReviewStepperTitle : undefined}
               className="flex min-w-[128px] flex-1"
             >
-              {isManual ? (
-                <button
-                  type="button"
-                  onClick={onOpenInbox}
-                  aria-label={CONSOLE_COPY.manualReviewStepperAria(station.name)}
-                  title={CONSOLE_COPY.manualReviewStepperTitle}
+              <div
+                className={cn(
+                  "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2",
+                  stateClass,
+                )}
+              >
+                <span
                   className={cn(
-                    "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left transition-colors duration-150 hover:border-[#818cf8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none",
-                    stateClass,
+                    "grid size-6 shrink-0 place-items-center rounded-full text-[11px] font-bold",
+                    iconClass,
                   )}
+                  aria-hidden="true"
                 >
-                  {card}
-                </button>
-              ) : (
-                <div
-                  className={cn(
-                    "flex w-full items-center gap-2 rounded-lg border px-2.5 py-2",
-                    stateClass,
+                  {station.state === "done" ? (
+                    <Check className="size-3.5" />
+                  ) : station.state === "fail" ? (
+                    <X className="size-3.5" />
+                  ) : (
+                    String(index + 1)
                   )}
-                >
-                  {card}
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-1">
+                    <span className="truncate text-[12px] font-semibold text-[#0f172a]">
+                      {station.name}
+                    </span>
+                    {isManual ? (
+                      <span className="shrink-0 rounded bg-white/70 px-1 text-[9px] font-semibold text-[#b54708]">
+                        {CONSOLE_COPY.manualReviewMarker}
+                      </span>
+                    ) : null}
+                  </div>
+                  <div className="truncate text-[10.5px] text-[#64748b]">
+                    {`${station.gate} ${CONSOLE_COPY.gateStateLabels[station.state] ?? station.detail}`}
+                  </div>
                 </div>
-              )}
+              </div>
             </div>
           );
         })}
@@ -334,20 +314,52 @@ function GateReportBlock({
   );
 }
 
+function AcceptanceRefs({ refs }: { refs: string[] }) {
+  const [expanded, setExpanded] = useState(false);
+  if (refs.length === 0) {
+    return <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.acceptanceEmpty}</div>;
+  }
+  const visible = expanded ? refs : refs.slice(0, 4);
+  return (
+    <>
+      <ul className="mt-1.5 space-y-1">
+        {visible.map((ref) => (
+          <li
+            key={ref}
+            className="flex items-start gap-1.5 rounded-md bg-[#f8fafc] px-2 py-1 text-[11px] text-[#334155]"
+          >
+            <span className="mt-1.5 size-1 shrink-0 rounded-full bg-[#4f46e5]" aria-hidden="true" />
+            <span className="font-mono break-words">{ref}</span>
+          </li>
+        ))}
+      </ul>
+      {refs.length > 4 ? (
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          className="mt-1.5 text-[10.5px] font-semibold text-[#4f46e5] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        >
+          {expanded ? CONSOLE_COPY.acceptanceCollapse : CONSOLE_COPY.acceptanceExpandMore(refs.length - 4)}
+        </button>
+      ) : null}
+    </>
+  );
+}
+
 function NodeDetailPanel({
   snapshot,
   node,
   syncGap,
+  pendingSignoff,
   onSelectNode,
   onOpenEvidenceTab,
-  onOpenInbox,
 }: {
   snapshot: ConsoleSnapshot;
   node: ConsoleNode | null;
   syncGap: EvidenceSyncGap | null;
+  pendingSignoff: InboxSignoff | null;
   onSelectNode: (nodeId: string) => void;
   onOpenEvidenceTab: () => void;
-  onOpenInbox: () => void;
 }) {
   if (!node) {
     return (
@@ -363,8 +375,6 @@ function NodeDetailPanel({
   const nextStation = currentStation?.next_status_key
     ? stationsByKey.get(currentStation.next_status_key) ?? null
     : null;
-  const pendingSignoff =
-    snapshot.inbox.waiting_signoffs.find((item) => item.node_id === node.id) ?? null;
   const upcomingManualStation =
     !currentStation?.manual_gate && nextStation?.manual_gate ? nextStation : null;
   const showsManualGate = Boolean(pendingSignoff || currentStation?.manual_gate || upcomingManualStation);
@@ -385,7 +395,7 @@ function NodeDetailPanel({
     { label: CONSOLE_COPY.nodeMetaUpdated, value: formatClock(node.updated_at) },
   ];
   return (
-    <Panel className="overflow-hidden">
+    <Panel className="min-[1180px]:sticky min-[1180px]:top-4 min-[1180px]:max-h-[calc(100vh-2rem)] min-[1180px]:overflow-y-auto">
       <PanelHeader
         title={CONSOLE_COPY.nodeDetailTitle}
         action={
@@ -418,21 +428,7 @@ function NodeDetailPanel({
 
         <section>
           <div className="text-[11.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.acceptanceTitle}</div>
-          {refs.length === 0 ? (
-            <div className="mt-1 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.acceptanceEmpty}</div>
-          ) : (
-            <ul className="mt-1.5 space-y-1">
-              {refs.map((ref) => (
-                <li
-                  key={ref}
-                  className="flex items-start gap-1.5 rounded-md bg-[#f8fafc] px-2 py-1 text-[11px] text-[#334155]"
-                >
-                  <span className="mt-1.5 size-1 shrink-0 rounded-full bg-[#4f46e5]" aria-hidden="true" />
-                  <span className="font-mono break-words">{ref}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+          <AcceptanceRefs key={node.id} refs={refs} />
         </section>
 
         {showsManualGate ? (
@@ -441,20 +437,18 @@ function NodeDetailPanel({
             {pendingSignoff ? (
               <div className="mt-1.5 rounded-lg border border-[#f7c77a] bg-[#fffcf5] p-2.5">
                 <div className="flex flex-wrap items-center justify-between gap-1.5">
-                  <TonePill tone="amber">{CONSOLE_COPY.manualReviewPending}</TonePill>
+                  <TonePill tone="amber">{CONSOLE_COPY.manualReviewCurrentTodo}</TonePill>
                   <span className="text-[10.5px] text-[#64748b]">{pendingSignoff.gate_name}</span>
+                </div>
+                <div className="mt-1 text-[11px] font-medium text-[#92400e]">
+                  {CONSOLE_COPY.manualReviewEntryHint(nextStation?.name ?? null)}
                 </div>
                 <div className="mt-1 text-[11px] text-[#475569]">
                   {CONSOLE_COPY.manualReviewWaiting(formatClock(pendingSignoff.waiting_since))}
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenInbox}
-                  className={cn(buttonClass.base, buttonClass.primary, buttonClass.small, "mt-2")}
-                >
-                  {CONSOLE_COPY.manualReviewGoSign}
-                  <Chevron />
-                </button>
+                <div className="mt-1.5 text-[10.5px] leading-4 text-[#94a3b8]">
+                  {CONSOLE_COPY.manualReviewEntryLocation}
+                </div>
               </div>
             ) : (
               <div className="mt-1.5 rounded-lg border border-dashed border-[#f7c77a] bg-[#fffcf5] p-2.5">
@@ -463,14 +457,6 @@ function NodeDetailPanel({
                     ? CONSOLE_COPY.manualReviewNextHint(upcomingManualStation.name)
                     : CONSOLE_COPY.manualReviewHint}
                 </div>
-                <button
-                  type="button"
-                  onClick={onOpenInbox}
-                  className={cn(buttonClass.base, buttonClass.default, buttonClass.small, "mt-2")}
-                >
-                  {CONSOLE_COPY.manualReviewGoInbox}
-                  <Chevron />
-                </button>
               </div>
             )}
           </section>
@@ -598,6 +584,138 @@ function NodeDetailPanel({
         </div>
       </div>
     </Panel>
+  );
+}
+
+interface SignoffOutcome extends SignoffResult {
+  signoffId: string;
+  at: string;
+}
+
+function SignoffOutcomePanel({
+  snapshot,
+  outcome,
+  onGoInbox,
+}: {
+  snapshot: ConsoleSnapshot;
+  outcome: SignoffOutcome;
+  onGoInbox: () => void;
+}) {
+  const approve = outcome.choice === "approve";
+  const targetKey = approve ? outcome.nextStatusKey : outcome.backStatusKey;
+  const targetName = targetKey
+    ? snapshot.workflow.stations.find((station) => station.status_key === targetKey)?.name ?? targetKey
+    : approve
+      ? "下一工位"
+      : "上一工位";
+  const steps = approve ? CONSOLE_COPY.signoffNextApproveSteps : CONSOLE_COPY.signoffNextRejectSteps;
+  const title = approve
+    ? CONSOLE_COPY.signoffOutcomeApproveTitle(outcome.gateName)
+    : CONSOLE_COPY.signoffOutcomeRejectTitle(outcome.gateName);
+  const body = approve
+    ? CONSOLE_COPY.signoffOutcomeApproveBody(
+        outcome.nodeIdentifier,
+        targetName,
+        snapshot.source.state_branch,
+      )
+    : CONSOLE_COPY.signoffOutcomeRejectBody(
+        outcome.nodeIdentifier,
+        targetName,
+        snapshot.source.state_branch,
+      );
+  return (
+    <>
+      <Panel className="overflow-hidden">
+        <div className="px-4 py-6 text-center">
+          <span
+            className={cn(
+              "mx-auto grid size-9 place-items-center rounded-full text-[16px] font-bold",
+              approve ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fffaeb] text-[#b54708]",
+            )}
+            aria-hidden="true"
+          >
+            {approve ? "✓" : "↩"}
+          </span>
+          <div className="mt-2 text-[14px] font-bold text-[#0f172a]">{title}</div>
+          <div className="mx-auto mt-1 max-w-[640px] text-[11.5px] leading-5 text-[#64748b]">{body}</div>
+        </div>
+      </Panel>
+
+      <Panel className="overflow-hidden">
+        <PanelHeader
+          title={approve ? CONSOLE_COPY.signoffNextApproveTitle : CONSOLE_COPY.signoffNextRejectTitle}
+          action={
+            <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5]">
+              {CONSOLE_COPY.signoffNextAutoBadge}
+            </span>
+          }
+        />
+        <div className="grid gap-2 p-3 min-[760px]:grid-cols-3">
+          {steps.map((step, index) => (
+            <div key={step.title} className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-2.5 py-2">
+              <span className="grid size-4 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">
+                {index + 1}
+              </span>
+              <span className="mt-1.5 block text-[11.5px] font-semibold text-[#334155]">{step.title}</span>
+              <span className="mt-0.5 block text-[10.5px] leading-4 text-[#64748b]">{step.detail}</span>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
+      <Panel className="overflow-hidden">
+        <PanelHeader
+          title={CONSOLE_COPY.signoffRecordTitle}
+          action={
+            <span
+              className={cn(
+                "rounded-md border px-1.5 py-0.5 text-[10.5px] font-semibold",
+                approve
+                  ? "border-[#abefc6] bg-[#ecfdf3] text-[#067647]"
+                  : "border-[#fedf89] bg-[#fffaeb] text-[#b54708]",
+              )}
+            >
+              {CONSOLE_COPY.signoffRecordWritten}
+            </span>
+          }
+        />
+        <div className="grid grid-cols-2 gap-x-3 gap-y-2 p-4 min-[760px]:grid-cols-4">
+          <div>
+            <div className={cardLabelClass}>{CONSOLE_COPY.signoffRecordSigner}</div>
+            <div className="text-[11.5px] font-medium text-[#334155]">{outcome.actor || CONSOLE_COPY.nodeMetaNone}</div>
+          </div>
+          <div>
+            <div className={cardLabelClass}>{CONSOLE_COPY.signoffRecordTime}</div>
+            <div className="text-[11.5px] font-medium text-[#334155]">{formatClock(outcome.at)}</div>
+          </div>
+          <div>
+            <div className={cardLabelClass}>{CONSOLE_COPY.signoffRecordChoice}</div>
+            <div className="text-[11.5px] font-medium text-[#334155]">
+              {approve ? CONSOLE_COPY.signoffRecordApprove : CONSOLE_COPY.signoffRecordReject}
+            </div>
+          </div>
+          <div>
+            <div className={cardLabelClass}>
+              {approve ? CONSOLE_COPY.signoffRecordTargetApprove : CONSOLE_COPY.signoffRecordTargetReject}
+            </div>
+            <div className="text-[11.5px] font-medium text-[#334155]">{targetName}</div>
+          </div>
+          <div className="col-span-2 mt-1 flex flex-wrap items-center justify-between gap-2 border-t border-[#eef2f7] pt-2.5 min-[760px]:col-span-4">
+            <span className="text-[10.5px] text-[#64748b]">
+              {CONSOLE_COPY.signoffRecordMeta(snapshot.source.state_branch)}
+            </span>
+            <button
+              type="button"
+              onClick={onGoInbox}
+              className={cn(buttonClass.base, buttonClass.ghost, buttonClass.small)}
+            >
+              {CONSOLE_COPY.signoffRecordView}
+              <Chevron />
+            </button>
+          </div>
+        </div>
+      </Panel>
+    </>
   );
 }
 
@@ -863,6 +981,7 @@ export function RunDetailView({
   onGoInbox,
   onSelectNode,
   onSelectTab,
+  issueHref,
 }: {
   snapshot: ConsoleSnapshot;
   run: RunSummary;
@@ -875,7 +994,10 @@ export function RunDetailView({
   onGoInbox: () => void;
   onSelectNode: (nodeId: string) => void;
   onSelectTab: (tab: RunTab) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
 }) {
+  const [signoffOutcome, setSignoffOutcome] = useState<SignoffOutcome | null>(null);
+  const [locateRequest, setLocateRequest] = useState(0);
   const runNodes = useMemo(
     () => snapshot.nodes.filter((node) => run.node_ids.includes(node.id)),
     [snapshot.nodes, run.node_ids],
@@ -899,8 +1021,50 @@ export function RunDetailView({
   const runSignoffs = snapshot.inbox.waiting_signoffs.filter(
     (item) => !item.run_id || item.run_id === run.id,
   );
+  const pendingRunSignoffs = signoffOutcome
+    ? runSignoffs.filter((item) => item.id !== signoffOutcome.signoffId)
+    : runSignoffs;
+  const activeSignoff = useMemo(() => {
+    if (pendingRunSignoffs.length === 0) return null;
+    if (resolvedNode) {
+      const hit = pendingRunSignoffs.find((item) => item.node_id === resolvedNode.id);
+      if (hit) return hit;
+    }
+    return pendingRunSignoffs[0] ?? null;
+  }, [pendingRunSignoffs, resolvedNode]);
+  const pendingSignoffForNode = resolvedNode
+    ? pendingRunSignoffs.find((item) => item.node_id === resolvedNode.id) ?? null
+    : null;
   const syncGap = evidenceSyncGap(snapshot, run);
   const statusTone: Tone = RUN_STATUS_TONE[run.status];
+
+  useEffect(() => {
+    setSignoffOutcome(null);
+  }, [run.id]);
+
+  useEffect(() => {
+    if (!locateRequest || tab !== "dag") return;
+    const target = document.getElementById("run-signoff-panel");
+    if (!target || typeof target.scrollIntoView !== "function") return;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [locateRequest, tab]);
+
+  const handleLocateSignoff = () => {
+    if (tab !== "dag") onSelectTab("dag");
+    setLocateRequest((value) => value + 1);
+  };
+
+  const handleSignoffDone = (_message: string, result: SignoffResult) => {
+    setSignoffOutcome({
+      ...result,
+      signoffId: activeSignoff?.id ?? "",
+      at: new Date().toISOString(),
+    });
+    onRefresh();
+  };
 
   const tabs: Array<{ key: RunTab; label: string; count: number }> = [
     { key: "dag", label: CONSOLE_COPY.tabs.dag, count: runNodes.length },
@@ -968,22 +1132,22 @@ export function RunDetailView({
         </div>
       </div>
 
-      {runSignoffs.length > 0 ? (
+      {pendingRunSignoffs.length > 0 && activeSignoff ? (
         <div
           role="status"
           className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#f7c77a] bg-[#fffaeb] px-3 py-2 text-[11.5px] text-[#b54708]"
         >
           <span className="inline-flex items-center gap-1.5">
             <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
-            {CONSOLE_COPY.manualReviewBanner(runSignoffs.length)}
+            {CONSOLE_COPY.manualReviewBanner(pendingRunSignoffs.length, activeSignoff.gate_name)}
           </span>
           <button
             type="button"
-            onClick={onGoInbox}
+            onClick={handleLocateSignoff}
             className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
           >
-            {CONSOLE_COPY.manualReviewGoSign}
-            <Chevron />
+            {CONSOLE_COPY.manualReviewLocate}
+            <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
           </button>
         </div>
       ) : null}
@@ -1008,7 +1172,7 @@ export function RunDetailView({
         </div>
       ) : null}
 
-      <Stepper run={run} snapshot={snapshot} onOpenInbox={onGoInbox} />
+      <Stepper run={run} snapshot={snapshot} />
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div
@@ -1048,52 +1212,74 @@ export function RunDetailView({
 
       {tab === "dag" ? (
         <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_360px]">
-          <Panel className="overflow-hidden">
-            <PanelHeader
-              title={
-                <>
-                  {CONSOLE_COPY.dagTitle}
-                  <span className="rounded-md bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5]">
-                    {run.stations[run.station_index]?.name ?? CONSOLE_COPY.uncertainty}
-                  </span>
-                </>
-              }
-              subtitle={CONSOLE_COPY.dagSub}
-              action={
-                <div className="hidden flex-wrap items-center gap-2.5 text-[10.5px] text-[#64748b] min-[1180px]:flex">
-                  {[
-                    { label: CONSOLE_COPY.dagLegendDone, dot: "bg-[#41c98a]" },
-                    { label: CONSOLE_COPY.dagLegendRunning, dot: "bg-[#6366f1]" },
-                    { label: CONSOLE_COPY.dagLegendRework, dot: "bg-[#f59e0b]" },
-                    { label: CONSOLE_COPY.dagLegendPending, dot: "bg-[#d0d5dd]" },
-                  ].map((legend) => (
-                    <span key={legend.label} className="inline-flex items-center gap-1">
-                      <span className={cn("size-2 rounded-full", legend.dot)} aria-hidden="true" />
-                      {legend.label}
+          <div className="flex min-w-0 flex-col gap-3.5">
+            <Panel className="overflow-hidden">
+              <PanelHeader
+                title={
+                  <>
+                    {CONSOLE_COPY.dagTitle}
+                    <span className="rounded-md bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5]">
+                      {run.stations[run.station_index]?.name ?? CONSOLE_COPY.uncertainty}
                     </span>
-                  ))}
-                </div>
-              }
-            />
-            <DagCanvas
-              snapshot={snapshot}
-              run={run}
-              selectedNodeId={resolvedNode?.id ?? null}
-              onSelectNode={onSelectNode}
-            />
-            <div className="flex items-center gap-1.5 border-t border-[#eef2f7] px-4 py-2 text-[10.5px] text-[#94a3b8]">
-              <GitMerge className="size-3" aria-hidden="true" />
-              {CONSOLE_COPY.dagCanvasHint(snapshot.source.revision_short || CONSOLE_COPY.uncertainty)}
-            </div>
-          </Panel>
+                  </>
+                }
+                subtitle={CONSOLE_COPY.dagSub}
+                action={
+                  <div className="hidden flex-wrap items-center gap-2.5 text-[10.5px] text-[#64748b] min-[1180px]:flex">
+                    {[
+                      { label: CONSOLE_COPY.dagLegendDone, dot: "bg-[#41c98a]" },
+                      { label: CONSOLE_COPY.dagLegendRunning, dot: "bg-[#6366f1]" },
+                      { label: CONSOLE_COPY.dagLegendRework, dot: "bg-[#f59e0b]" },
+                      { label: CONSOLE_COPY.dagLegendPending, dot: "bg-[#d0d5dd]" },
+                    ].map((legend) => (
+                      <span key={legend.label} className="inline-flex items-center gap-1">
+                        <span className={cn("size-2 rounded-full", legend.dot)} aria-hidden="true" />
+                        {legend.label}
+                      </span>
+                    ))}
+                  </div>
+                }
+              />
+              <DagCanvas
+                snapshot={snapshot}
+                run={run}
+                selectedNodeId={resolvedNode?.id ?? null}
+                onSelectNode={onSelectNode}
+              />
+              <div className="flex items-center gap-1.5 border-t border-[#eef2f7] px-4 py-2 text-[10.5px] text-[#94a3b8]">
+                <GitMerge className="size-3" aria-hidden="true" />
+                {CONSOLE_COPY.dagCanvasHint(snapshot.source.revision_short || CONSOLE_COPY.uncertainty)}
+              </div>
+            </Panel>
+
+            {activeSignoff ? (
+              <Panel id="run-signoff-panel" className="overflow-hidden">
+                <SignoffDetail
+                  key={activeSignoff.id}
+                  entry={{ kind: "signoff", key: `signoff:${activeSignoff.id}`, data: activeSignoff }}
+                  snapshot={snapshot}
+                  issueHref={issueHref}
+                  onDone={handleSignoffDone}
+                />
+              </Panel>
+            ) : null}
+
+            {signoffOutcome ? (
+              <SignoffOutcomePanel
+                snapshot={snapshot}
+                outcome={signoffOutcome}
+                onGoInbox={onGoInbox}
+              />
+            ) : null}
+          </div>
 
           <NodeDetailPanel
             snapshot={snapshot}
             node={resolvedNode}
             syncGap={syncGap}
+            pendingSignoff={pendingSignoffForNode}
             onSelectNode={onSelectNode}
             onOpenEvidenceTab={() => onSelectTab("evidence")}
-            onOpenInbox={onGoInbox}
           />
         </div>
       ) : null}

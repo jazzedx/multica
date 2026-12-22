@@ -156,27 +156,28 @@ describe("Stage 2 inbox view", () => {
     expect(body.comment).toBe("人工接管处理");
   });
 
-  it("renders a sign-off card, requires all conditions, and writes back approve", async () => {
+  it("renders a sign-off card, summarizes passing self-checks, and writes back approve", async () => {
     envelope = withSignoffEnvelope();
     await openView(/^待我确认/);
     expect(await screen.findByText(/MULT-220 契约确认节点/)).toBeTruthy();
     expect(screen.getAllByText("G5 人工审核").length).toBeGreaterThan(0);
     expect(screen.getByText("contracts/billing.openapi.yaml")).toBeTruthy();
 
+    // System self-checks are read-only and summarized; no per-condition confirmation is required.
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 0))).toBeTruthy();
     const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
-    // System results are read-only; every passing condition needs a manual confirmation.
-    expect(approve.disabled).toBe(true);
-    expect(screen.getByText(CONSOLE_COPY.inboxHintRemaining(2))).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: CONSOLE_COPY.inboxGatePassNoteAria("独立评审") }));
-    expect(approve.disabled).toBe(true);
-    fireEvent.click(screen.getByRole("checkbox", { name: CONSOLE_COPY.inboxGatePassNoteAria("证据哈希链") }));
     expect(approve.disabled).toBe(false);
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxGateDetailsShow }));
+    expect(screen.getByText(CONSOLE_COPY.inboxGateDetailsHide)).toBeTruthy();
+    expect(screen.getAllByText("独立评审").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("证据哈希链").length).toBeGreaterThan(0);
 
     fireEvent.change(screen.getByLabelText("签认意见"), { target: { value: "同意冻结契约" } });
     fireEvent.click(approve);
-    expect(screen.getByText(new RegExp("通过签认"))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxConfirmSignoffTitle)).toBeTruthy();
     expect(screen.getByText(/写回状态分支 pipeline\/state/)).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxApprove })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmApprove }));
 
     await waitFor(() => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
@@ -270,25 +271,88 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPrevHash))).toBeTruthy();
     expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPath))).toBeTruthy();
 
-    // Two manual confirmations (the skipped rule has none) plus auto-advance.
-    expect(screen.getAllByRole("checkbox")).toHaveLength(3);
-    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
-    expect(approve.disabled).toBe(true);
-    expect(screen.getByText(CONSOLE_COPY.inboxHintRemaining(2))).toBeTruthy();
-    fireEvent.click(screen.getByRole("checkbox", { name: CONSOLE_COPY.inboxGatePassNoteAria("必需证据") }));
-    fireEvent.click(screen.getByRole("checkbox", { name: CONSOLE_COPY.inboxGatePassNoteAria("证据哈希链") }));
-    expect(approve.disabled).toBe(false);
-
-    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.inboxArtifactExpand) }));
+    // The primary Markdown artifact opens by default, so the artifact body loads without a click.
     await waitFor(() => {
       expect(screen.getByText(/MULT-220 设计稿/)).toBeTruthy();
     });
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxArtifactExpand })).toBeNull();
+
+    // Only auto-advance remains as a checkbox; passing self-checks are summarized without confirmation.
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 1))).toBeTruthy();
+    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+
     const artifactCall = apiMock.request.mock.calls.find((call) =>
       String(call[0]).includes("/pipeline-console/artifact"),
     );
     expect(String(artifactCall?.[0])).toContain("path=docs%2FMULT-220-design.md");
     expect(String(artifactCall?.[0])).toContain("node=node-sign");
     expect(String(artifactCall?.[0])).toContain("mode=demo");
+  });
+
+  it("presents design gates around the design document and labels evidence as design output", async () => {
+    const base = demoSnapshot();
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      id: "signoff:node-design:flow_design_review",
+      node_id: "node-design",
+      node_identifier: "MULT-229",
+      node_title: "方案设计评审",
+      issue_id: "issue-design",
+      issue_identifier: "MULT-229",
+      gate_name: "G3 方案设计确认",
+      station_key: "flow_design_review",
+      status_key: "flow_design_review",
+      status_name: "方案设计确认",
+      next_status_key: "station_7",
+      back_status_key: "flow_design",
+      conditions: [
+        { id: "required_evidence", label: "必需证据", detail: "required evidence present: implementation", checked: true },
+        { id: "evidence_chain", label: "证据哈希链", detail: "2 / 2 条校验一致", checked: true },
+        { id: "ci", label: "CI 状态", detail: "CI conclusion unavailable; rule skipped", checked: true },
+      ],
+      changed_files: [{ path: "docs/MULT-229-design.md", note: "变更文件" }],
+    };
+    const design: EvidenceDetail = {
+      ...base.evidence[0]!,
+      id: "evidence/run-m1-196/node-design/1.json",
+      seq: 1,
+      type: "implementation",
+      type_label: "实现证据",
+      node_id: "node-design",
+      node_identifier: "MULT-229",
+      path: "evidence/run-m1-196/node-design/1.json",
+      summary: "FlowDesigner · 1 个变更文件",
+      payload: {
+        type: "implementation",
+        node_id: "node-design",
+        author: "FlowDesigner",
+        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
+        changed_files: ["docs/MULT-229-design.md"],
+        commands: [{ cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" }],
+      },
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        evidence: [design, ...base.evidence],
+        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByRole("heading", { level: 2, name: "MULT-229 方案设计评审" })).toBeTruthy();
+    // The design document is inlined on first paint and labeled as the design body.
+    expect(await screen.findByText(/MULT-220 设计稿/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxArtifactDesignDoc)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceChecksTitle(1))).toBeTruthy();
+
+    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 1))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "CI 状态"))).toBeTruthy();
   });
 
   it("presents decision basis in the sign-off panel: acceptance, doc-only tests, review and gate outcome", async () => {
@@ -414,7 +478,7 @@ describe("Stage 2 inbox view", () => {
     const reject = screen.getByRole("button", { name: CONSOLE_COPY.inboxReject }) as HTMLButtonElement;
     expect(reject.disabled).toBe(false);
     fireEvent.click(reject);
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmReject }));
     await waitFor(() => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
     });
@@ -453,7 +517,7 @@ describe("Stage 2 inbox view", () => {
 });
 
 describe("run detail manual gate actions", () => {
-  it("surfaces pending sign-offs on the run detail and jumps to the inbox", async () => {
+  it("renders pending sign-off inline on the run detail with a single locate action", async () => {
     const base = demoSnapshot();
     const signoff = {
       ...signoffItem(),
@@ -470,21 +534,68 @@ describe("run detail manual gate actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
     await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
 
-    expect(screen.getByText(CONSOLE_COPY.manualReviewBanner(1))).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.manualReviewPending).length).toBeGreaterThan(0);
-    const actions = screen.getAllByRole("button", {
-      name: new RegExp(`^${CONSOLE_COPY.manualReviewGoSign}$`),
-    });
-    expect(actions.length).toBeGreaterThan(0);
-    fireEvent.click(actions[0]!);
+    expect(screen.getByText(CONSOLE_COPY.manualReviewBanner(1, signoff.gate_name))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.manualReviewCurrentTodo)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.manualReviewEntryLocation)).toBeTruthy();
+    expect(document.getElementById("run-signoff-panel")).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: /MULT-201 契约确认节点/ })).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSelfCheck(2, 0))).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /人工门禁/ })).toBeNull();
 
-    await waitFor(() => {
-      expect(window.location.hash).toContain("view=inbox");
-    });
-    expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.manualReviewLocate }));
+    expect(window.location.hash).toContain("view=run");
+    expect(window.location.hash).not.toContain("view=inbox");
   });
 
-  it("marks manual gate stations as actionable and points upcoming manual gates to the inbox", async () => {
+  it("requires final confirmation before writing sign-off back", async () => {
+    const base = demoSnapshot();
+    const signoff = {
+      ...signoffItem(),
+      run_id: "run-m1-196",
+      node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+      node_identifier: "MULT-201",
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [signoff] } },
+    };
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+
+    const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
+    expect(approve.disabled).toBe(false);
+
+    fireEvent.click(approve);
+    expect(screen.getByText(CONSOLE_COPY.inboxConfirmSignoffTitle)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxApprove })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmApprove }));
+
+    await waitFor(() => {
+      expect(screen.getByText(CONSOLE_COPY.signoffOutcomeApproveTitle(signoff.gate_name))).toBeTruthy();
+    });
+    expect(screen.queryByText(CONSOLE_COPY.inboxGateTitle)).toBeNull();
+    expect(screen.getByText(CONSOLE_COPY.signoffNextApproveTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.signoffRecordTitle)).toBeTruthy();
+
+    const decisionCall = apiMock.request.mock.calls.find((call) => String(call[0]).includes("/pipeline-console/decision"));
+    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      kind: "signoff",
+      run_id: "run-m1-196",
+      node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+      choice: "approve",
+      actor: "XHB",
+    });
+    expect(body.conditions).toEqual([
+      { label: "独立评审", checked: true },
+      { label: "证据哈希链", checked: true },
+    ]);
+  });
+
+  it("keeps manual gates informational and points upcoming manual gates to the inline panel", async () => {
     const base = demoSnapshot();
     const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";
     envelope = {
@@ -501,15 +612,10 @@ describe("run detail manual gate actions", () => {
     fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
     await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
 
-    const stepperButton = screen.getByRole("button", {
-      name: CONSOLE_COPY.manualReviewStepperAria("人工审核"),
-    });
     expect(screen.getByText(CONSOLE_COPY.manualReviewNextHint("人工审核"))).toBeTruthy();
-    fireEvent.click(stepperButton);
-
-    await waitFor(() => {
-      expect(window.location.hash).toContain("view=inbox");
-    });
+    expect(document.querySelector("[data-manual-gate]")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /人工门禁/ })).toBeNull();
+    expect(window.location.hash).toContain("view=run");
   });
 });
 
