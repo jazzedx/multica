@@ -139,15 +139,34 @@ func workspaceRepoListIncludes(repos []RepoData, url string) bool {
 	return false
 }
 
+// relayMCPResumeProviders lists the built-in runtimes whose launch hands the
+// new process this task's MCP config, credentials included, when it resumes a
+// session. Claude writes a new --mcp-config file for each process and passes
+// --resume separately. Add a runtime only after checking that its resumed
+// session uses the new config and not the one stored with the session.
+var relayMCPResumeProviders = map[string]bool{
+	"claude": true,
+}
+
+// keepsSessionWithRelayMCP reports whether this launch may resume a session
+// while its MCP config carries per-task relay credentials. A custom profile
+// command only speaks the provider's protocol, so nothing is known about how it
+// resumes.
+func keepsSessionWithRelayMCP(provider string, customProfileCommand bool) bool {
+	return !customProfileCommand && relayMCPResumeProviders[provider]
+}
+
 // gateResumeForTaskScopedRelayMCP drops provider session resume when the claim
-// carries per-task relay MCP broker credentials. A resumed DSH/HTTP MCP client
-// would otherwise keep Authorization for a completed task row and every tool
-// call would fail with broker 403.
-func gateResumeForTaskScopedRelayMCP(task *Task, taskCtx *execenv.TaskContextForEnv, mcpConfig json.RawMessage, taskLog *slog.Logger) {
-	if task.PriorSessionID == "" || !relay.ConfigIncludesBrokerMCP(mcpConfig) {
+// carries per-task relay MCP broker credentials and the runtime is not known to
+// load the new task's config on resume. A resumed DSH/HTTP MCP client would
+// otherwise keep Authorization for a completed task row and every tool call
+// would fail with broker 403.
+func gateResumeForTaskScopedRelayMCP(task *Task, taskCtx *execenv.TaskContextForEnv, provider string, customProfileCommand bool, mcpConfig json.RawMessage, taskLog *slog.Logger) {
+	if task.PriorSessionID == "" || !relay.ConfigIncludesBrokerMCP(mcpConfig) || keepsSessionWithRelayMCP(provider, customProfileCommand) {
 		return
 	}
 	taskLog.Info("dropping prior session: relay MCP credentials are scoped to one task row",
+		"provider", provider,
 		"session_id", task.PriorSessionID,
 	)
 	task.PriorSessionID = ""

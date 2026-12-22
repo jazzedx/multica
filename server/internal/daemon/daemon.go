@@ -10069,7 +10069,7 @@ func (d *Daemon) runTask(ctx context.Context, task Task, provider string, slot i
 		gateCodexResumeToRolloutPresence(&task, &taskCtx, provider, env.CodexHome, taskLog)
 	}
 	if resumeReachable && task.PriorSessionID != "" {
-		gateResumeForTaskScopedRelayMCP(&task, &taskCtx, effectiveMcpConfig, taskLog)
+		gateResumeForTaskScopedRelayMCP(&task, &taskCtx, provider, usesCustomProfileCommand, effectiveMcpConfig, taskLog)
 		if task.PriorSessionID == "" {
 			resumeReachable = false
 		}
