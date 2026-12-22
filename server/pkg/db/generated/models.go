@@ -480,26 +480,32 @@ type AutopilotTrigger struct {
 }
 
 type BuildDeployment struct {
-	ID            pgtype.UUID        `json:"id"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	RepositoryID  pgtype.UUID        `json:"repository_id"`
-	Version       string             `json:"version"`
-	YearOffset    int32              `json:"year_offset"`
-	Month         int32              `json:"month"`
-	Seq           int32              `json:"seq"`
-	CommitSha     string             `json:"commit_sha"`
-	CommitSubject string             `json:"commit_subject"`
-	Branch        string             `json:"branch"`
-	Status        string             `json:"status"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
-	DeployedAt    pgtype.Timestamptz `json:"deployed_at"`
-	Image         string             `json:"image"`
-	Environment   string             `json:"environment"`
-	TriggeredBy   string             `json:"triggered_by"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	CommitAuthor  string             `json:"commit_author"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	RepositoryID      pgtype.UUID        `json:"repository_id"`
+	Version           string             `json:"version"`
+	YearOffset        int32              `json:"year_offset"`
+	Month             int32              `json:"month"`
+	Seq               int32              `json:"seq"`
+	CommitSha         string             `json:"commit_sha"`
+	CommitSubject     string             `json:"commit_subject"`
+	Branch            string             `json:"branch"`
+	Status            string             `json:"status"`
+	StartedAt         pgtype.Timestamptz `json:"started_at"`
+	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
+	DeployedAt        pgtype.Timestamptz `json:"deployed_at"`
+	Image             string             `json:"image"`
+	Environment       string             `json:"environment"`
+	TriggeredBy       string             `json:"triggered_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CommitAuthor      string             `json:"commit_author"`
+	SupersededBy      pgtype.UUID        `json:"superseded_by"`
+	IsExpress         bool               `json:"is_express"`
+	ExpressDowngraded bool               `json:"express_downgraded"`
+	QueuedAt          pgtype.Timestamptz `json:"queued_at"`
+	BatchHeadSha      string             `json:"batch_head_sha"`
+	BatchCommitCount  int32              `json:"batch_commit_count"`
 }
 
 type ChannelBindingToken struct {
