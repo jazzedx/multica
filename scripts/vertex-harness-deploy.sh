@@ -105,6 +105,7 @@ LATEST_HEAD=""
 LATEST_VERSION=""
 batch_head=""
 batch_count=0
+batch_commits=""
 if [[ -x scripts/build-report.sh ]]; then
   # The report token is a backend setting: reuse it so the operator sets it
   # once, and report to the local backend unless told otherwise.
@@ -215,7 +216,28 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
       [[ $window =~ ^[0-9]+$ ]] || window=300
       if (( window > 0 )); then
         echo "==> Docking the merge window for ${window}s: commits landing meanwhile ride this build"
-        sleep "$window"
+        # Poll for new commits instead of sleeping the window away: a quiet
+        # vertex-dev departs as soon as the HEAD has been stable for a while,
+        # while a stream of commits keeps the bus docked to collect them.
+        DOCK_POLL=${DEPLOY_DOCK_POLL:-10}
+        DOCK_STABLE=${DEPLOY_DOCK_STABLE:-30}
+        dock_head=$(git rev-parse origin/vertex-dev 2>/dev/null || true)
+        dock_stable_since=$(date +%s)
+        dock_deadline=$(( $(date +%s) + window ))
+        while :; do
+          (( $(date +%s) >= dock_deadline )) && break
+          sleep "$DOCK_POLL"
+          git fetch origin vertex-dev --quiet 2>/dev/null || true
+          dock_new_head=$(git rev-parse origin/vertex-dev 2>/dev/null || true)
+          dock_now=$(date +%s)
+          if [[ -n $dock_new_head && $dock_new_head != "$dock_head" ]]; then
+            dock_head=$dock_new_head
+            dock_stable_since=$dock_now
+          elif (( dock_now - dock_stable_since >= DOCK_STABLE )); then
+            echo "==> vertex-dev unchanged for ${DOCK_STABLE}s; departing the window early"
+            break
+          fi
+        done
       fi
     fi
     # Build the vertex-dev HEAD as of the end of the window, not the commit
@@ -231,6 +253,11 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
     fi
     if [[ -n $turn_latest_head && $turn_latest_head != "$batch_head" ]]; then
       batch_count=$(git rev-list --count "$turn_latest_head..$batch_head" 2>/dev/null || echo 0)
+      # What this bus carries past the previous build, for the board's hover:
+      # {sha, author, subject} objects straight from the commit range.
+      batch_commits=$(git log --format='%H%x1f%an%x1f%s' "$turn_latest_head..$batch_head" 2>/dev/null |
+        jq -R -s 'split("\n") | map(select(length > 0)) |
+          map(split("\u001f") | {sha: .[0], author: .[1], subject: .[2]})' 2>/dev/null || true)
     fi
   fi
   COMMIT=$(git rev-parse HEAD)
@@ -252,6 +279,7 @@ if [[ -x scripts/build-report.sh && -n ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
   report_output=$(MULTICA_BUILD_RECORD_ID="$QUEUE_ID" \
     MULTICA_BUILD_BATCH_HEAD_SHA="$batch_head" \
     MULTICA_BUILD_BATCH_COMMIT_COUNT="$batch_count" \
+    MULTICA_BUILD_BATCH_COMMITS="${batch_commits:-}" \
     scripts/build-report.sh start || true)
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
 fi
@@ -264,7 +292,45 @@ if [[ ${MIRROR:-$mirror_default} == 1 ]]; then
   echo "==> Using China mirror configuration for build dependencies"
 fi
 echo "==> Building ${VERSION} (${COMMIT})"
-docker compose "${build[@]}" build "${services[@]}"
+# A build whose output stops flowing (a stalled registry or CDN fetch) would
+# hold the release lock forever: watch the build log and kill the builder when
+# nothing has been written for BUILD_STALL_TIMEOUT, then retry once — a
+# stalled fetch usually clears. Two stalls in a row fail the build.
+BUILD_STALL_TIMEOUT=${BUILD_STALL_TIMEOUT:-900}
+BUILD_STALL_POLL=${BUILD_STALL_POLL:-60}
+build_log=$PWD/.deploy-build.log
+run_build_under_watchdog() {
+  docker compose "${build[@]}" build "${services[@]}" >"$build_log" 2>&1 &
+  local pid=$! rc=0 now last_output
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "$BUILD_STALL_POLL"
+    now=$(date +%s)
+    last_output=$(stat -c %Y "$build_log" 2>/dev/null || echo "$now")
+    if (( now - last_output >= BUILD_STALL_TIMEOUT )); then
+      echo "==> No build output for ${BUILD_STALL_TIMEOUT}s; killing the stalled build" >&2
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 2
+    fi
+  done
+  wait "$pid" || rc=$?
+  # Keep the build output in the deploy log; the mtime watch needs it on disk.
+  cat "$build_log"
+  return "$rc"
+}
+build_rc=0
+run_build_under_watchdog || build_rc=$?
+if (( build_rc == 2 )); then
+  echo "==> Retrying the build once after the stall"
+  run_build_under_watchdog || build_rc=$?
+fi
+if (( build_rc == 2 )); then
+  export MULTICA_BUILD_FAILURE_REASON=build_stalled
+  echo "==> Build stalled without output twice; failing the deploy" >&2
+  exit 1
+elif (( build_rc != 0 )); then
+  exit "$build_rc"
+fi
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
   # No exec: the EXIT trap must run so a failed cutover reports finish=failed.
   bash scripts/vertex-harness-switch.sh "${services[@]}"

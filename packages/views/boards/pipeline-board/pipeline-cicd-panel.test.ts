@@ -5,6 +5,7 @@ import type { BuildDeployment } from "@multica/core/resources";
 import {
   activeBuild,
   busCommitCount,
+  busCommitLines,
   busPassengers,
   carriedByRow,
   queuedCount,
@@ -104,6 +105,37 @@ describe("busPassengers and busCommitCount", () => {
 
   it("shows no +N for a build that carried nothing", () => {
     expect(busCommitCount(build({ id: "bus", status: "succeeded" }), [])).toBe(0);
+  });
+});
+
+describe("busCommitLines", () => {
+  it("prefers the commit list the deploy reported over the passengers", () => {
+    const bus = build({
+      id: "bus",
+      status: "succeeded",
+      batch_commits: [
+        { sha: "aaabbb111111111111111111111111111111111", author: "Ada", subject: "fix one" },
+        { sha: "cccddd222222222222222222222222222222222", author: "Lin", subject: "fix two" },
+      ],
+    });
+    const passenger = build({ id: "p1", status: "superseded", superseded_by: "bus", commit_sha: "bbbb" });
+    expect(busCommitLines(bus, [passenger])).toEqual([
+      "aaabbb1 fix one（Ada）",
+      "cccddd2 fix two（Lin）",
+    ]);
+  });
+
+  it("falls back to the passengers linked to the build", () => {
+    const bus = build({ id: "bus", status: "succeeded", batch_commit_count: 2 });
+    const passenger = build({
+      id: "p1",
+      status: "superseded",
+      superseded_by: "bus",
+      commit_sha: "bbbb111",
+      commit_subject: "fix the outage",
+      commit_author: "Ada",
+    });
+    expect(busCommitLines(bus, [passenger])).toEqual(["bbbb111 fix the outage（Ada）"]);
   });
 });
 

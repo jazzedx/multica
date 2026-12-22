@@ -8,6 +8,7 @@ import { Copy, HelpCircle, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -97,13 +98,32 @@ export function busCommitCount(row: BuildDeployment, passengers: BuildDeployment
   return 0;
 }
 
-/** "abc1234 fix the outage (Ada)" per queued record a build carried. */
+/** "abc1234 fix the outage（Ada）" per queued record a build carried. */
 function passengerLines(passengers: BuildDeployment[]): string[] {
   return passengers.map((record) => {
     const sha = record.commit_sha ? `${record.commit_sha.slice(0, 7)} ` : "";
-    const author = record.commit_author ? ` (${record.commit_author})` : "";
+    const author = record.commit_author ? `（${record.commit_author}）` : "";
     return `${sha}${record.commit_subject ?? ""}${author}`;
   });
+}
+
+/**
+ * The hover lines for a build's +N badge: what the deploy reported as the
+ * commits this bus carried, falling back to the passengers linked to it when
+ * the deploy predates the commit list.
+ */
+export function busCommitLines(
+  row: BuildDeployment,
+  passengers: BuildDeployment[],
+): string[] {
+  if (row.batch_commits && row.batch_commits.length > 0) {
+    return row.batch_commits.map((commit) => {
+      const sha = commit.sha ? `${commit.sha.slice(0, 7)} ` : "";
+      const author = commit.author ? `（${commit.author}）` : "";
+      return `${sha}${commit.subject ?? ""}${author}`;
+    });
+  }
+  return passengerLines(passengers);
 }
 
 export function PipelineCicdPanel({
@@ -224,20 +244,49 @@ export function PipelineCicdPanel({
                         <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">
                           {row.version}
                           {batchCount > 1 ? (
-                            <span
-                              className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
-                              title={
-                                `${t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}\n` +
-                                passengerLines(passengers).join("\n")
-                              }
-                            >
-                              {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
-                            </span>
+                            <Tooltip>
+                              <TooltipTrigger
+                                render={
+                                  <span className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground" />
+                                }
+                              >
+                                {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
+                              </TooltipTrigger>
+                              <TooltipContent
+                                side="top"
+                                align="start"
+                                className="max-w-80 flex-col items-start text-left"
+                              >
+                                <span className="font-medium">
+                                  {t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}
+                                </span>
+                                {busCommitLines(row, passengers).map((line) => (
+                                  <span key={line} className="font-mono">
+                                    {line}
+                                  </span>
+                                ))}
+                              </TooltipContent>
+                            </Tooltip>
                           ) : null}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2">
                           {row.status === "failed" ? (
-                            <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
+                            row.failure_reason ? (
+                              <Tooltip>
+                                <TooltipTrigger render={<Badge variant="destructive" />}>
+                                  {t(($) => $.pipeline.cicd_status.failed)}
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {row.failure_reason === "build_stalled"
+                                    ? t(($) => $.pipeline.cicd_failure_stalled)
+                                    : row.failure_reason}
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <Badge variant="destructive">
+                                {t(($) => $.pipeline.cicd_status.failed)}
+                              </Badge>
+                            )
                           ) : (
                             <span
                               className={cn(
