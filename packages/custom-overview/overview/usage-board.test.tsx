@@ -2,7 +2,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@multica/core/i18n/react";
@@ -14,6 +14,7 @@ const ISSUE_ON_PAGE_TWO = "9f6c1a2e-0000-4000-8000-000000000021";
 const apiMock = vi.hoisted(() => ({
   listIssues: vi.fn(),
   getIssue: vi.fn(),
+  listTasksByIssue: vi.fn().mockResolvedValue([]),
 }));
 
 vi.mock("@multica/core/api", async (importOriginal) => {
@@ -116,5 +117,42 @@ describe("usage board task level", () => {
 
     expect(await screen.findByText("Task")).toBeTruthy();
     expect(screen.queryByText(ISSUE_ON_PAGE_TWO.slice(0, 8))).toBeNull();
+  });
+});
+
+describe("usage board run stages", () => {
+  const run = {
+    id: "run-00000001", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", status: "completed", priority: 0,
+    created_at: "2026-01-01T10:00:00Z", dispatched_at: "2026-01-01T10:00:05Z",
+    started_at: "2026-01-01T10:00:35Z", completed_at: "2026-01-01T10:02:00Z", result: null, error: null,
+  };
+
+  async function openStages(task: object) {
+    apiMock.listIssues.mockResolvedValue({ issues: [issue(1)], total: 1 });
+    apiMock.listTasksByIssue.mockResolvedValue([task]);
+    renderBoard("usage_project=p1&usage_issue=issue-1");
+    fireEvent.click(await screen.findByRole("button", { name: "Stages" }));
+    await screen.findByText("Stage breakdown · why · how to improve");
+  }
+
+  it("leaves the phase card out when the run reported no phases", async () => {
+    await openStages(run);
+    expect(screen.queryByTestId("phase-breakdown")).toBeNull();
+    expect(screen.queryByText(/predates phase collection/)).toBeNull();
+  });
+
+  it("shows the phase card once a daemon reports phases", async () => {
+    await openStages({
+      ...run,
+      phase_timings: [{ kind: "activity", phase: "prepare", phase_elapsed_ms: 4000, total_elapsed_ms: 4000 }],
+    });
+    expect(screen.getByTestId("phase-breakdown")).toBeTruthy();
+    expect(screen.getByTestId("phase-row-prepare")).toBeTruthy();
+  });
+
+  it("calls the time between dispatch and start preparation", async () => {
+    await openStages(run);
+    expect(screen.getByText("Preparation")).toBeTruthy();
+    expect(screen.queryByText(/Dispatch/)).toBeNull();
   });
 });

@@ -43,7 +43,6 @@ import {
 } from "./stage-model";
 import {
   buildPhaseBreakdown,
-  phaseBreakdownReported,
   type PhaseBreakdownRow,
 } from "./phase-model";
 import {
@@ -417,10 +416,11 @@ function stageSignalValue(signal: StageSignal, unreported: string): string {
 
 /**
  * The measured phase breakdown — the answer to "why did this run take 34
- * minutes". Every row is a daemon measurement; a run that never reported phases
- * shows the historical notice instead of a fabricated zero breakdown.
+ * minutes". Every row is a daemon measurement. The board leaves the card out
+ * for a run that reported no phases, which today is every run: no daemon sends
+ * them yet.
  */
-function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; reported: boolean }) {
+function PhaseBreakdownCard({ rows }: { rows: PhaseBreakdownRow[] }) {
   const { t } = useT("overview");
   const unreported = t(($) => $.usage_unreported);
   const phaseLabel = (phase: string): string => {
@@ -453,11 +453,7 @@ function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; rep
         <p className="text-caption text-muted-foreground">{t(($) => $.usage_phase_hint)}</p>
       </CardHeader>
       <CardContent className="space-y-2">
-        {!reported ? (
-          <p className="rounded-md border border-dashed p-3 text-caption text-muted-foreground" data-testid="phase-unreported">
-            {t(($) => $.usage_phase_historical)}
-          </p>
-        ) : rows.map((row) => (
+        {rows.map((row) => (
           <div key={row.phase} className="rounded-lg border p-3" data-testid={`phase-row-${row.phase}`}>
             <div className="flex flex-wrap items-start justify-between gap-3">
               <div className="min-w-0 flex-1">
@@ -1101,7 +1097,6 @@ export function UsageBoard({ wsId, agents, squads }: {
     () => (selectedRun ? buildPhaseBreakdown(selectedRun) : []),
     [selectedRun],
   );
-  const phaseReported = selectedRun ? phaseBreakdownReported(selectedRun) : false;
   const siblingIssues = useMemo(
     () => projectIssues
       .filter((issue) => issue.project_id === state.projectId && issue.id !== state.issueId)
@@ -1441,7 +1436,7 @@ export function UsageBoard({ wsId, agents, squads }: {
               )}
               {selectedRun && (
                 <>
-                  <PhaseBreakdownCard rows={phaseRows} reported={phaseReported} />
+                  {phaseRows.length > 0 && <PhaseBreakdownCard rows={phaseRows} />}
                   <StageBreakdownCard
                     rows={stageRows}
                     messagesLoaded={!!stageMessagesQuery.data}

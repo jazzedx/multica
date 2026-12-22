@@ -15,7 +15,9 @@ import { runUsage, type TokenBreakdown } from "./usage-model";
  * model covers the surrounding lifecycle stages and never invents a phase
  * duration or a per-stage token split:
  *
- * - queue / dispatch / execution durations are real timestamp spans;
+ * - queue / dispatch / execution durations are real timestamp spans. The
+ *   daemon reports `started_at` only after skills and the environment are
+ *   ready, so the `dispatch` stage is preparation and is labelled as such;
  * - the context stage has no duration boundary, so its time is `null`;
  * - tokens exist at run level (per task/provider/model), so they are shown on
  *   the execution stage with `tokenScope: "run"` and are `null` everywhere

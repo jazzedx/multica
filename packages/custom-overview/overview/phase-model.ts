@@ -10,7 +10,7 @@ import { emptyBreakdown, type TokenBreakdown } from "./usage-model";
  * measurement, so the rules are strict:
  *
  * - a run that never reported phases produces NO rows at all — the caller must
- *   render "not reported", never a zero breakdown;
+ *   show no phase breakdown at all, never a zero one;
  * - a phase that reported no tokens has `tokens: null`, not zero;
  * - a measurement that is negative or non-finite is treated as unreported
  *   rather than clamped to a misleading zero.
@@ -42,8 +42,8 @@ function measuredSeconds(entry: TaskPhaseTiming): number | null {
 }
 
 /**
- * Whether this run reported any phase data at all. `false` is the historical
- * case: the run predates phase collection, or its daemon is older.
+ * Whether this run reported any phase timings at all. No daemon sends them
+ * yet, so `false` says nothing about the run's age.
  */
 export function phaseBreakdownReported(task: AgentTask): boolean {
   return (task.phase_timings?.length ?? 0) > 0;
@@ -57,7 +57,7 @@ function phaseRank(phase: string): number {
 
 /**
  * Phase breakdown for one run. An empty array means the run reported no phase
- * data — which the caller must show as "not reported".
+ * data, and the caller must leave the breakdown out.
  */
 export function buildPhaseBreakdown(task: AgentTask): PhaseBreakdownRow[] {
   const timings = (task.phase_timings ?? []).filter((entry) => entry.phase !== "");
