@@ -1,7 +1,10 @@
 import {
+  attachInboxRequirements,
+  fetchInboxRequirements,
   loadConsoleEnvelope,
   resolveConsoleConfig,
 } from "@multica/custom-requirements/server/pipeline-console";
+import type { SnapshotEnvelope } from "@multica/custom-requirements/pipeline-console";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -23,6 +26,19 @@ function apiBase(): string {
   return `http://localhost:${port}`;
 }
 
+function forwardedHeaders(request: Request): Record<string, string> {
+  const headers: Record<string, string> = {};
+  const cookie = request.headers.get("cookie");
+  const authorization = request.headers.get("authorization");
+  if (cookie) headers.Cookie = cookie;
+  if (authorization) headers.Authorization = authorization;
+  const workspaceId = request.headers.get("x-workspace-id");
+  if (workspaceId) headers["X-Workspace-ID"] = workspaceId;
+  const workspaceSlug = request.headers.get("x-workspace-slug");
+  if (workspaceSlug) headers["X-Workspace-Slug"] = workspaceSlug;
+  return headers;
+}
+
 /**
  * Confirms the caller can reach a workspace through the Multica API. The
  * snapshot only exposes local read-only state-branch facts, but it must not be
@@ -31,16 +47,10 @@ function apiBase(): string {
  */
 async function authorizeLive(request: Request): Promise<{ ok: true } | { ok: false; status: number; message: string }> {
   if (process.env.PIPELINE_CONSOLE_SKIP_AUTH === "1") return { ok: true };
-  const cookie = request.headers.get("cookie");
-  const authorization = request.headers.get("authorization");
-  if (!cookie && !authorization) {
+  const headers = forwardedHeaders(request);
+  if (!headers.Cookie && !headers.Authorization) {
     return { ok: false, status: 401, message: "请先登录后再查看流水线数据" };
   }
-  const headers: Record<string, string> = {};
-  if (cookie) headers.Cookie = cookie;
-  if (authorization) headers.Authorization = authorization;
-  const workspaceId = request.headers.get("x-workspace-id");
-  if (workspaceId) headers["X-Workspace-ID"] = workspaceId;
   try {
     const res = await fetch(`${apiBase()}/api/workspaces`, {
       headers,
@@ -59,6 +69,24 @@ async function authorizeLive(request: Request): Promise<{ ok: true } | { ok: fal
   }
 }
 
+async function withIssueRequirements(
+  request: Request,
+  envelope: SnapshotEnvelope,
+): Promise<SnapshotEnvelope> {
+  if (!envelope.available) return envelope;
+  const signoffs = envelope.snapshot.inbox.waiting_signoffs;
+  if (signoffs.length === 0) return envelope;
+  const requirements = await fetchInboxRequirements({
+    apiBase: apiBase(),
+    headers: forwardedHeaders(request),
+    issues: signoffs.map((item) => ({
+      issueId: item.issue_id,
+      issueIdentifier: item.issue_identifier,
+    })),
+  });
+  return attachInboxRequirements(envelope, requirements);
+}
+
 export async function GET(request: Request): Promise<Response> {
   const url = new URL(request.url);
   const mode = url.searchParams.get("mode") === "demo" ? "demo" : "live";
@@ -75,7 +103,9 @@ export async function GET(request: Request): Promise<Response> {
       run: url.searchParams.get("run"),
       issue: url.searchParams.get("issue"),
     });
-    return json(envelope);
+    const enriched =
+      mode === "live" ? await withIssueRequirements(request, envelope) : envelope;
+    return json(enriched);
   } catch (error) {
     return json(
       {

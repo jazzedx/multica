@@ -63,6 +63,14 @@ export {
   serializeConfigYaml,
 } from "@multica/custom-omac/server/pipeline/config";
 export {
+  attachInboxRequirements,
+  fetchInboxRequirements,
+  parseIssueRequirements,
+  type FetchInboxRequirementsOptions,
+  type InboxRequirementIssue,
+  type ParseIssueRequirementsInput,
+} from "./requirements";
+export {
   buildWorkspaceEnvelope,
   handlePipelineWorkspaceRequest,
   parseWorkspaceInfo,

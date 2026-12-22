@@ -294,6 +294,17 @@ export interface InboxChangedFile {
   note: string;
 }
 
+export interface InboxRequirementClause {
+  title: string;
+  content: string;
+}
+
+/** Issue requirement text attached to a sign-off by the snapshot route. */
+export interface InboxRequirements {
+  description: string;
+  clauses: InboxRequirementClause[];
+}
+
 export interface InboxSignoff {
   id: string;
   run_id?: string;
@@ -313,6 +324,7 @@ export interface InboxSignoff {
   changed_files: InboxChangedFile[];
   evidence_path: string | null;
   gate_hash: string | null;
+  requirements?: InboxRequirements;
 }
 
 export interface InboxEscalation {
@@ -649,8 +661,23 @@ function parseInboxCondition(raw: unknown): InboxCondition {
   };
 }
 
+function parseInboxRequirements(raw: unknown): InboxRequirements | undefined {
+  if (!isRecord(raw)) return undefined;
+  const description = asString(raw.description).trim();
+  const clauses = asArray(raw.clauses)
+    .filter(isRecord)
+    .map((clause) => ({
+      title: asString(clause.title).trim(),
+      content: asString(clause.content).trim(),
+    }))
+    .filter((clause) => clause.title.length > 0 && clause.content.length > 0);
+  if (!description && clauses.length === 0) return undefined;
+  return { description, clauses };
+}
+
 function parseInboxSignoff(raw: unknown): InboxSignoff {
   const record = isRecord(raw) ? raw : {};
+  const requirements = parseInboxRequirements(record.requirements);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -672,6 +699,7 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
       .map((file) => ({ path: asString(file.path), note: asString(file.note) })),
     evidence_path: asNullableString(record.evidence_path),
     gate_hash: asNullableString(record.gate_hash),
+    ...(requirements ? { requirements } : {}),
   };
 }
 

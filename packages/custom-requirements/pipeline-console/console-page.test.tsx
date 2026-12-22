@@ -142,6 +142,32 @@ describe("pipeline console model helpers", () => {
       message: "broken",
     });
   });
+
+  it("preserves issue requirement text on sign-off entries", () => {
+    const parsed = parseSnapshotEnvelope({
+      available: true,
+      snapshot: {
+        inbox: {
+          waiting_signoffs: [
+            {
+              id: "signoff:node-1:gate",
+              issue_id: "issue-1",
+              requirements: {
+                description: "任务描述",
+                clauses: [{ title: "验收标准", content: "- 要求一" }],
+              },
+            },
+          ],
+        },
+      },
+    });
+    expect(parsed?.available).toBe(true);
+    if (!parsed?.available) return;
+    expect(parsed.snapshot.inbox.waiting_signoffs[0]?.requirements).toEqual({
+      description: "任务描述",
+      clauses: [{ title: "验收标准", content: "- 要求一" }],
+    });
+  });
 });
 
 describe("PipelineConsolePage", () => {

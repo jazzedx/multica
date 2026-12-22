@@ -55,6 +55,7 @@ import {
   type EvidenceDetail,
   type InboxCondition,
   type InboxEscalation,
+  type InboxRequirements,
   type InboxSignoff,
 } from "./model";
 import {
@@ -144,49 +145,6 @@ function ActorInput({
   );
 }
 
-function ConfirmPanel({
-  text,
-  disabled,
-  onConfirm,
-  onCancel,
-  title = CONSOLE_COPY.inboxConfirmTitle,
-  confirmLabel = CONSOLE_COPY.inboxConfirmYes,
-  cancelLabel = CONSOLE_COPY.inboxConfirmNo,
-}: {
-  text: string;
-  disabled: boolean;
-  onConfirm: () => void;
-  onCancel: () => void;
-  title?: string;
-  confirmLabel?: string;
-  cancelLabel?: string;
-}) {
-  return (
-    <div className="mt-2 rounded-lg border border-[#f7c77a] bg-[#fffaeb] p-2.5" role="group" aria-label={title}>
-      <div className="text-[11px] font-bold tracking-[0.4px] text-[#b54708]">{title}</div>
-      <p className="mt-1 text-[11.5px] leading-5 text-[#475569]">{text}</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onConfirm}
-          className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
-        >
-          {disabled ? CONSOLE_COPY.inboxSubmitting : confirmLabel}
-        </button>
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={onCancel}
-          className={cn(buttonClass.base, buttonClass.default, buttonClass.small)}
-        >
-          {cancelLabel}
-        </button>
-      </div>
-    </div>
-  );
-}
-
 function Section({
   title,
   right,
@@ -238,14 +196,17 @@ function DetailHeader({
   entry,
   snapshot,
   onOpenRun,
+  issueHref,
 }: {
   entry: InboxEntry;
   snapshot: ConsoleSnapshot;
   onOpenRun?: (runId: string, nodeId: string) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
 }) {
   const item = entry.data;
   const runId = runIdForItem(snapshot, item);
   const isSignoff = entry.kind === "signoff";
+  const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
   const title = isSignoff
     ? `${item.node_identifier} ${item.node_title}`
     : `${item.node_identifier}「${item.node_title}」${(entry.data as InboxEscalation).attempts.length} 次尝试未通过，需要人工决策`;
@@ -303,8 +264,141 @@ function DetailHeader({
           </button>
         ) : null}
       </div>
-      <h2 className="mt-2 text-[15px] font-bold text-[#0f172a]">{title}</h2>
+      <h2 className="mt-2 text-[15px] font-bold text-[#0f172a]">
+        {href ? (
+          <a
+            href={href}
+            className="inline-flex items-center gap-1 text-[#0f172a] hover:text-[#3730a3] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            <span>{title}</span>
+            <ExternalLink className="size-3.5" aria-hidden="true" />
+          </a>
+        ) : (
+          title
+        )}
+      </h2>
       <p className="mt-1 text-[11.5px] leading-5 text-[#64748b]">{flowLine}</p>
+    </div>
+  );
+}
+
+function RequirementsBlock({
+  item,
+  href,
+  acceptance,
+  declaredRefs,
+  requirements,
+}: {
+  item: InboxSignoff | InboxEscalation;
+  href: string | null;
+  acceptance: string[];
+  declaredRefs: string[];
+  requirements?: InboxRequirements;
+}) {
+  const description = requirements?.description?.trim() ?? "";
+  const clauses = requirements?.clauses ?? [];
+  const openIssueLink = href ? (
+    <a
+      href={href}
+      className="inline-flex items-center gap-1 px-1 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+    >
+      {CONSOLE_COPY.inboxTaskAcceptanceOpenIssue}
+      <ExternalLink className="size-3" aria-hidden="true" />
+    </a>
+  ) : null;
+
+  const fallback = (
+    <>
+      <div className="flex flex-wrap items-baseline gap-1.5 text-[11px]">
+        <span className="font-semibold text-[#475569]">
+          {CONSOLE_COPY.inboxTaskAcceptance}
+          {acceptance.length > 0 ? `（${CONSOLE_COPY.inboxTaskAcceptanceCount(acceptance.length)}）` : ""}
+        </span>
+        {acceptance.length > 0 ? (
+          <span className="text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptanceHint}</span>
+        ) : null}
+      </div>
+      {acceptance.length > 0 ? (
+        <div className="mt-1 text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.inboxTaskRequirementsFallback}</div>
+      ) : null}
+      <div className="mt-1.5 flex flex-wrap items-start gap-1.5 text-[11px]">
+        {acceptance.length > 0 ? (
+          <>
+            {acceptance.map((ref) => (
+              <span
+                key={ref}
+                className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]"
+              >
+                {ref}
+              </span>
+            ))}
+            {openIssueLink}
+          </>
+        ) : (
+          <span
+            title={CONSOLE_COPY.inboxTaskAcceptanceGapTitle}
+            className="rounded-md border border-dashed border-[#e2e8f0] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#92400e]"
+          >
+            {CONSOLE_COPY.inboxTaskAcceptanceGap}
+          </span>
+        )}
+      </div>
+    </>
+  );
+
+  return (
+    <div className="mt-2 border-t border-dashed border-[#e6ebf2] pt-2">
+      {description ? (
+        <div>
+          <div className="text-[11px] font-semibold text-[#475569]">{CONSOLE_COPY.inboxTaskDescription}</div>
+          <div className="mt-1 max-h-[220px] overflow-auto rounded-md border border-[#eef2f7] bg-white px-2.5 py-2 text-[11.5px] leading-5 text-[#334155]">
+            <Markdown mode="minimal">{description}</Markdown>
+          </div>
+        </div>
+      ) : null}
+      {clauses.length > 0 ? (
+        <div className={description ? "mt-2" : ""}>
+          <div className="flex flex-wrap items-baseline gap-1.5 text-[11px]">
+            <span className="font-semibold text-[#475569]">
+              {`${CONSOLE_COPY.inboxTaskAcceptance}（${CONSOLE_COPY.inboxTaskAcceptanceCount(clauses.length)}）`}
+            </span>
+            <span className="text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptanceHint}</span>
+          </div>
+          <div className="mt-1.5 space-y-2">
+            {clauses.map((clause) => {
+              const ref = `${item.issue_identifier}#${clause.title}`;
+              const declared = declaredRefs.some(
+                (candidate) => candidate === ref || candidate.endsWith(`#${clause.title}`),
+              );
+              return (
+                <div key={ref} className="rounded-md border border-[#eef2f7] bg-white px-2.5 py-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#3730a3]">
+                      {ref}
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-md px-1.5 py-0.5 text-[10px] font-semibold",
+                        declared ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fffaeb] text-[#b54708]",
+                      )}
+                    >
+                      {declared
+                        ? CONSOLE_COPY.inboxTaskRequirementDeclared
+                        : CONSOLE_COPY.inboxTaskRequirementUndeclared}
+                    </span>
+                  </div>
+                  <div className="mt-1.5 text-[11.5px] leading-5 text-[#334155]">
+                    <Markdown mode="minimal">{clause.content}</Markdown>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {openIssueLink ? <div className="mt-1.5">{openIssueLink}</div> : null}
+        </div>
+      ) : (
+        <div className={description ? "mt-2" : ""}>{fallback}</div>
+      )}
     </div>
   );
 }
@@ -321,17 +415,23 @@ function TaskContext({
   const item = entry.data;
   const node = snapshot.nodes.find((candidate) => candidate.id === item.node_id) ?? null;
   const run = runForItem(snapshot, item);
-  const issueTitle = node?.title || run?.root_issue.title || item.node_title || item.issue_identifier;
   const rawStatus = node?.issue_status || run?.root_issue.status || "";
   const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
   const assigneeInfo = formatAssignee(node?.assignee || run?.root_issue.assignee || "");
   const assigneeLabel = assigneeInfo.label || CONSOLE_COPY.uncertainty;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
+  const declaredRefs = useMemo(
+    () =>
+      nodeAcceptanceRefs(
+        snapshot.evidence.filter((candidate) => candidate.node_id === item.node_id),
+      ),
+    [item.node_id, snapshot.evidence],
+  );
   const acceptance = useMemo(() => {
     const declared = node?.acs ?? [];
     if (declared.length > 0) return declared;
-    return nodeAcceptanceRefs(snapshot.evidence.filter((candidate) => candidate.node_id === item.node_id));
-  }, [item.node_id, node, snapshot.evidence]);
+    return declaredRefs;
+  }, [declaredRefs, node]);
   const signoff = entry.kind === "signoff" ? entry.data : null;
   const currentNodeLabel = signoff
     ? `${signoff.status_name || stationName(snapshot, signoff.status_key)}（${signoff.status_key}）`
@@ -339,20 +439,7 @@ function TaskContext({
   return (
     <Section title={CONSOLE_COPY.inboxTaskTitle} right={<span>{CONSOLE_COPY.inboxTaskSource}</span>}>
       <div className="rounded-lg border border-[#eef2f7] bg-[#fbfcfe] px-3 py-2.5">
-        <div className="text-[12.5px] font-bold text-[#0f172a]">
-          {href ? (
-            <a
-              href={href}
-              className="inline-flex items-center gap-1 text-[#3730a3] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-            >
-              <span>{`${item.issue_identifier} ${issueTitle}`}</span>
-              <ExternalLink className="size-3.5" aria-hidden="true" />
-            </a>
-          ) : (
-            <span>{`${item.issue_identifier} ${issueTitle}`}</span>
-          )}
-        </div>
-        <div className="mt-2 flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
+        <div className="flex flex-wrap gap-x-5 gap-y-1.5 text-[11px]">
           <KV label={CONSOLE_COPY.inboxTaskIssueStatus} value={statusLabel} />
           <KV
             label={CONSOLE_COPY.inboxTaskAssignee}
@@ -361,68 +448,13 @@ function TaskContext({
           />
           <KV label={CONSOLE_COPY.inboxTaskCurrentNode} value={currentNodeLabel} mono />
         </div>
-        {signoff && (signoff.next_status_key || signoff.back_status_key) ? (
-          <div className="mt-2 flex flex-wrap items-center gap-1.5 border-t border-dashed border-[#e6ebf2] pt-2 text-[11px]">
-            <span className="shrink-0 text-[#94a3b8]">{CONSOLE_COPY.inboxTaskFlow}</span>
-            {signoff.next_status_key ? (
-              <span className="rounded-md border border-[#abefc6] bg-[#ecfdf3] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#067647]">
-                {CONSOLE_COPY.inboxTaskFlowApprove(
-                  stationName(snapshot, signoff.next_status_key),
-                  signoff.next_status_key,
-                )}
-              </span>
-            ) : null}
-            {signoff.back_status_key ? (
-              <span className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]">
-                {CONSOLE_COPY.inboxTaskFlowReject(
-                  stationName(snapshot, signoff.back_status_key),
-                  signoff.back_status_key,
-                )}
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-        <div className="mt-2 border-t border-dashed border-[#e6ebf2] pt-2">
-          <div className="flex flex-wrap items-baseline gap-1.5 text-[11px]">
-            <span className="font-semibold text-[#475569]">
-              {CONSOLE_COPY.inboxTaskAcceptance}
-              {acceptance.length > 0 ? `（${CONSOLE_COPY.inboxTaskAcceptanceCount(acceptance.length)}）` : ""}
-            </span>
-            {acceptance.length > 0 ? (
-              <span className="text-[10.5px] text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptanceHint}</span>
-            ) : null}
-          </div>
-          <div className="mt-1.5 flex flex-wrap items-start gap-1.5 text-[11px]">
-            {acceptance.length > 0 ? (
-              <>
-                {acceptance.map((ref) => (
-                  <span
-                    key={ref}
-                    className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]"
-                  >
-                    {ref}
-                  </span>
-                ))}
-                {href ? (
-                  <a
-                    href={href}
-                    className="inline-flex items-center gap-1 px-1 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                  >
-                    {CONSOLE_COPY.inboxTaskAcceptanceOpenIssue}
-                    <ExternalLink className="size-3" aria-hidden="true" />
-                  </a>
-                ) : null}
-              </>
-            ) : (
-              <span
-                title={CONSOLE_COPY.inboxTaskAcceptanceGapTitle}
-                className="rounded-md border border-dashed border-[#e2e8f0] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#92400e]"
-              >
-                {CONSOLE_COPY.inboxTaskAcceptanceGap}
-              </span>
-            )}
-          </div>
-        </div>
+        <RequirementsBlock
+          item={item}
+          href={href}
+          acceptance={acceptance}
+          declaredRefs={declaredRefs}
+          requirements={signoff?.requirements}
+        />
       </div>
     </Section>
   );
@@ -1112,6 +1144,13 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
   const otherFiles = changedFiles.filter((file) => !isPreviewableArtifactPath(file.path));
   const isEmpty = artifacts.length === 0 && otherFiles.length === 0 && evidence.length === 0;
   const designGate = isDesignGate(item);
+  const [showAuditRecords, setShowAuditRecords] = useState(false);
+  const primaryEvidence = designGate
+    ? evidence.filter((record) => record.type === "review")
+    : evidence;
+  const auditEvidence = designGate
+    ? evidence.filter((record) => record.type !== "review")
+    : [];
   const primaryArtifactIndex = Math.max(
     artifacts.findIndex((artifact) => artifactKindForPath(artifact.path) === "markdown"),
     0,
@@ -1160,7 +1199,7 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
               ))}
             </div>
           ) : null}
-          {evidence.map((record) => (
+          {primaryEvidence.map((record) => (
             <EvidenceCard
               key={record.id}
               evidence={record}
@@ -1168,6 +1207,40 @@ function EvidenceSection({ entry, snapshot }: { entry: InboxEntry; snapshot: Con
               changedFiles={changedFiles.map((file) => file.path)}
             />
           ))}
+          {auditEvidence.length > 0 ? (
+            <div className="overflow-hidden rounded-lg border border-[#e2e8f0] bg-white">
+              <button
+                type="button"
+                onClick={() => setShowAuditRecords((value) => !value)}
+                aria-expanded={showAuditRecords}
+                className="flex w-full items-center gap-2 px-2.5 py-2 text-left hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+              >
+                <span className="min-w-0 flex-1 truncate text-[11px] text-[#64748b]">
+                  {CONSOLE_COPY.inboxEvidenceAuditToggle(auditEvidence.length)}
+                </span>
+                <span className="inline-flex shrink-0 items-center gap-0.5 text-[10.5px] text-[#64748b]">
+                  {showAuditRecords ? CONSOLE_COPY.inboxEvidenceCollapse : CONSOLE_COPY.inboxEvidenceExpand}
+                  {showAuditRecords ? (
+                    <ChevronUp className="size-3" aria-hidden="true" />
+                  ) : (
+                    <ChevronDown className="size-3" aria-hidden="true" />
+                  )}
+                </span>
+              </button>
+              {showAuditRecords ? (
+                <div className="space-y-2 border-t border-[#eef2f7] p-2">
+                  {auditEvidence.map((record) => (
+                    <EvidenceCard
+                      key={record.id}
+                      evidence={record}
+                      designGate={designGate}
+                      changedFiles={changedFiles.map((file) => file.path)}
+                    />
+                  ))}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
         </div>
       )}
     </Section>
@@ -1247,7 +1320,7 @@ export function SignoffDetail({
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [showGateDetails, setShowGateDetails] = useState(false);
-  const [pendingChoice, setPendingChoice] = useState<"approve" | "reject" | null>(null);
+  const [submittingChoice, setSubmittingChoice] = useState<"approve" | "reject" | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -1259,27 +1332,19 @@ export function SignoffDetail({
   const failedCount = failedConditions.length;
   const skippedCount = skippedConditions.length;
   const hasActor = actor.trim().length > 0;
-  const targetName =
-    pendingChoice === "reject"
-      ? item.back_status_key
-        ? stationName(snapshot, item.back_status_key)
-        : null
-      : autoAdvance && item.next_status_key
-        ? stationName(snapshot, item.next_status_key)
-        : null;
   const canApprove = hasActor && !submitting && failedCount === 0;
   const canReject = hasActor && !submitting;
-  const canSubmit = hasActor && !submitting && (pendingChoice === "reject" || failedCount === 0);
   const hint = !hasActor
     ? CONSOLE_COPY.inboxHintActor
     : failedCount > 0
       ? CONSOLE_COPY.inboxHintFailed(failedCount)
       : "";
 
-  const submit = async () => {
-    if (!pendingChoice || !canSubmit) return;
-    const choice = pendingChoice;
+  const submit = async (choice: "approve" | "reject") => {
+    if (!hasActor || submitting) return;
+    if (choice === "approve" && failedCount > 0) return;
     setSubmitting(true);
+    setSubmittingChoice(choice);
     setError(null);
     const payload: DecisionRequest = {
       kind: "signoff",
@@ -1306,7 +1371,6 @@ export function SignoffDetail({
     };
     try {
       await postDecision(payload);
-      setPendingChoice(null);
       onDone(
         `${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${choice === "approve" ? "同意" : CONSOLE_COPY.inboxReject}`,
         {
@@ -1322,12 +1386,13 @@ export function SignoffDetail({
       setError(caught instanceof Error ? caught.message : "决策写回失败");
     } finally {
       setSubmitting(false);
+      setSubmittingChoice(null);
     }
   };
 
   return (
     <>
-      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} />
+      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} issueHref={issueHref} />
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
         <TaskContext entry={entry} snapshot={snapshot} issueHref={issueHref} />
         <EvidenceSection entry={entry} snapshot={snapshot} />
@@ -1426,7 +1491,6 @@ export function SignoffDetail({
                 value={actor}
                 onChange={(value) => {
                   setActor(value);
-                  setPendingChoice(null);
                 }}
                 disabled={submitting}
               />
@@ -1443,55 +1507,27 @@ export function SignoffDetail({
                   : CONSOLE_COPY.inboxAutoAdvanceNone}
               </label>
             </div>
-            {pendingChoice ? null : (
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
-                <button
-                  type="button"
-                  disabled={!canReject}
-                  onClick={() => {
-                    setPendingChoice("reject");
-                    setError(null);
-                  }}
-                  className={cn(buttonClass.base, buttonClass.default)}
-                >
-                  {CONSOLE_COPY.inboxReject}
-                </button>
-                <button
-                  type="button"
-                  disabled={!canApprove}
-                  onClick={() => {
-                    setPendingChoice("approve");
-                    setError(null);
-                  }}
-                  className={cn(buttonClass.base, buttonClass.primary)}
-                >
-                  <CheckCircle2 className="size-3.5" aria-hidden="true" />
-                  {CONSOLE_COPY.inboxApprove}
-                </button>
-              </div>
-            )}
+            <div className="flex flex-wrap items-center justify-end gap-2">
+              {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
+              <button
+                type="button"
+                disabled={!canReject}
+                onClick={() => void submit("reject")}
+                className={cn(buttonClass.base, buttonClass.default)}
+              >
+                {submittingChoice === "reject" ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxReject}
+              </button>
+              <button
+                type="button"
+                disabled={!canApprove}
+                onClick={() => void submit("approve")}
+                className={cn(buttonClass.base, buttonClass.primary)}
+              >
+                <CheckCircle2 className="size-3.5" aria-hidden="true" />
+                {submittingChoice === "approve" ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxApprove}
+              </button>
+            </div>
           </div>
-
-          {pendingChoice ? (
-            <ConfirmPanel
-              title={CONSOLE_COPY.inboxConfirmSignoffTitle}
-              text={CONSOLE_COPY.inboxConfirmSignoff(
-                pendingChoice === "approve" ? "同意" : "退回修改",
-                targetName,
-                snapshot.source.state_branch,
-              )}
-              confirmLabel={
-                pendingChoice === "approve"
-                  ? CONSOLE_COPY.inboxConfirmApprove
-                  : CONSOLE_COPY.inboxConfirmReject
-              }
-              cancelLabel={CONSOLE_COPY.inboxConfirmBack}
-              disabled={submitting || !canSubmit}
-              onConfirm={() => void submit()}
-              onCancel={() => setPendingChoice(null)}
-            />
-          ) : null}
         </section>
       </div>
     </>
@@ -1525,7 +1561,6 @@ function EscalationDetail({
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
   const [choice, setChoice] = useState<DecisionChoice | null>(null);
-  const [confirming, setConfirming] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedOption = ESCALATION_OPTIONS.find((option) => option.choice === choice) ?? null;
@@ -1559,7 +1594,6 @@ function EscalationDetail({
     };
     try {
       await postDecision(payload);
-      setConfirming(false);
       onDone(`${CONSOLE_COPY.inboxSubmitted} · ${item.node_identifier} · ${selectedOption?.label ?? choice}`);
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : "决策写回失败");
@@ -1570,7 +1604,7 @@ function EscalationDetail({
 
   return (
     <>
-      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} />
+      <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} issueHref={issueHref} />
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
         <TaskContext entry={entry} snapshot={snapshot} issueHref={issueHref} />
         <Section
@@ -1633,7 +1667,6 @@ function EscalationDetail({
                       disabled={submitting}
                       onChange={() => {
                         setChoice(option.choice);
-                        setConfirming(false);
                       }}
                       className="mt-1 size-3.5 accent-[#4f46e5]"
                     />
@@ -1681,7 +1714,6 @@ function EscalationDetail({
               value={actor}
               onChange={(value) => {
                 setActor(value);
-                setConfirming(false);
               }}
               disabled={submitting}
             />
@@ -1691,7 +1723,6 @@ function EscalationDetail({
                 disabled={submitting}
                 onClick={() => {
                   setChoice(null);
-                  setConfirming(false);
                   setComment("");
                 }}
                 className={cn(buttonClass.base, buttonClass.default)}
@@ -1701,22 +1732,13 @@ function EscalationDetail({
               <button
                 type="button"
                 disabled={submitting || !choice || !actor.trim()}
-                onClick={() => setConfirming(true)}
+                onClick={() => void submit()}
                 className={cn(buttonClass.base, buttonClass.primary)}
               >
-                {CONSOLE_COPY.inboxSubmitDecision}
+                {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxSubmitDecision}
               </button>
             </div>
           </div>
-
-          {confirming && selectedOption ? (
-            <ConfirmPanel
-              text={CONSOLE_COPY.inboxConfirmEscalation(selectedOption.label, snapshot.source.state_branch)}
-              disabled={submitting}
-              onConfirm={() => void submit()}
-              onCancel={() => setConfirming(false)}
-            />
-          ) : null}
         </Section>
       </div>
     </>

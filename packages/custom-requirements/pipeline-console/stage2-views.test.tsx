@@ -122,26 +122,23 @@ describe("Stage 2 inbox view", () => {
     fireEvent.click(radio);
     fireEvent.change(screen.getByLabelText("决策说明"), { target: { value: "人工接管处理" } });
 
-    const submit = screen.getByRole("button", { name: CONSOLE_COPY.inboxSubmitDecision });
-    expect((submit as HTMLButtonElement).disabled).toBe(false);
-    fireEvent.click(submit);
-    expect(screen.getByText(CONSOLE_COPY.inboxConfirmTitle)).toBeTruthy();
-    expect(screen.getAllByText(/人工接管/).length).toBeGreaterThan(0);
-
     apiMock.request.mockImplementation(async (url: unknown) => {
       if (String(url).includes("/pipeline-console/decision")) {
         return { ok: false, error: "状态分支只读，无法写入决策" };
       }
       return envelope;
     });
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    const submit = screen.getByRole("button", { name: CONSOLE_COPY.inboxSubmitDecision });
+    expect((submit as HTMLButtonElement).disabled).toBe(false);
+    expect(screen.getAllByText(/人工接管/).length).toBeGreaterThan(0);
+    fireEvent.click(submit);
     expect(await screen.findByText("状态分支只读，无法写入决策")).toBeTruthy();
 
     apiMock.request.mockImplementation(async (url: unknown) => {
       if (String(url).includes("/pipeline-console/decision")) return { ok: true };
       return envelope;
     });
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmYes }));
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxSubmitDecision }));
     await waitFor(() => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
     });
@@ -174,10 +171,6 @@ describe("Stage 2 inbox view", () => {
 
     fireEvent.change(screen.getByLabelText("签认意见"), { target: { value: "同意冻结契约" } });
     fireEvent.click(approve);
-    expect(screen.getByText(CONSOLE_COPY.inboxConfirmSignoffTitle)).toBeTruthy();
-    expect(screen.getByText(/写回状态分支 pipeline\/state/)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxApprove })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmApprove }));
 
     await waitFor(() => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
@@ -313,6 +306,13 @@ describe("Stage 2 inbox view", () => {
         { id: "ci", label: "CI 状态", detail: "CI conclusion unavailable; rule skipped", checked: true },
       ],
       changed_files: [{ path: "docs/MULT-229-design.md", note: "变更文件" }],
+      requirements: {
+        description: "把方案设计确认页的要求正文与产出物放在最前面。",
+        clauses: [
+          { title: "验收标准", content: "- 方案覆盖范围边界、技术方案与实施步骤。" },
+          { title: "工位要求", content: "- 纯文档交付：提交限定在 docs/ 白名单内。" },
+        ],
+      },
     };
     const design: EvidenceDetail = {
       ...base.evidence[0]!,
@@ -330,6 +330,7 @@ describe("Stage 2 inbox view", () => {
         author: "FlowDesigner",
         commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
         changed_files: ["docs/MULT-229-design.md"],
+        contract_refs: ["MULT-229#验收标准"],
         commands: [{ cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "c".repeat(64), tail: "" }],
       },
     };
@@ -343,9 +344,24 @@ describe("Stage 2 inbox view", () => {
     };
     await openView(/^待我确认/);
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-229 方案设计评审" })).toBeTruthy();
+    // The task description and requirement clauses come first, and the flow consequence is stated once.
+    expect(screen.getByText(CONSOLE_COPY.inboxTaskDescription)).toBeTruthy();
+    expect(screen.getByText(/把方案设计确认页的要求正文与产出物放在最前面/)).toBeTruthy();
+    expect(screen.getAllByText("MULT-229#验收标准").length).toBeGreaterThan(0);
+    expect(screen.getByText(/方案覆盖范围边界、技术方案与实施步骤/)).toBeTruthy();
+    expect(screen.getByText(/纯文档交付：提交限定在 docs\/ 白名单内/)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxTaskRequirementDeclared)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxTaskRequirementUndeclared)).toBeTruthy();
+    expect(screen.getAllByText(/退回后回到「方案设计」/)).toHaveLength(1);
+    expect(screen.queryByText("你的决定会怎样")).toBeNull();
     // The design document is inlined on first paint and labeled as the design body.
     expect(await screen.findByText(/MULT-220 设计稿/)).toBeTruthy();
     expect(screen.getAllByText(CONSOLE_COPY.inboxArtifactDesignDoc).length).toBeGreaterThan(0);
+    // Raw evidence records stay folded as audit material, not judgment inputs.
+    expect(screen.queryByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.inboxEvidenceAuditToggle(1)) }),
+    );
     expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceLabel)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxDesignEvidenceChecksTitle(1))).toBeTruthy();
 
@@ -488,7 +504,6 @@ describe("Stage 2 inbox view", () => {
     const reject = screen.getByRole("button", { name: CONSOLE_COPY.inboxReject }) as HTMLButtonElement;
     expect(reject.disabled).toBe(false);
     fireEvent.click(reject);
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmReject }));
     await waitFor(() => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
     });
@@ -558,7 +573,7 @@ describe("run detail manual gate actions", () => {
     expect(window.location.hash).not.toContain("view=inbox");
   });
 
-  it("requires final confirmation before writing sign-off back", async () => {
+  it("writes the sign-off back when the approve action is used", async () => {
     const base = demoSnapshot();
     const signoff = {
       ...signoffItem(),
@@ -579,9 +594,6 @@ describe("run detail manual gate actions", () => {
     expect(approve.disabled).toBe(false);
 
     fireEvent.click(approve);
-    expect(screen.getByText(CONSOLE_COPY.inboxConfirmSignoffTitle)).toBeTruthy();
-    expect(screen.queryByRole("button", { name: CONSOLE_COPY.inboxApprove })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxConfirmApprove }));
 
     await waitFor(() => {
       expect(screen.getByText(CONSOLE_COPY.signoffOutcomeApproveTitle(signoff.gate_name))).toBeTruthy();
