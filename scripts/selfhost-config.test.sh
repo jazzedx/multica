@@ -470,7 +470,11 @@ chmod +x "$stub_dir/docker" "$stub_dir/curl"
 recipe_dir="$tmp_dir/recipe"
 mkdir -p "$recipe_dir/scripts"
 cp Makefile .env.example docker-compose.selfhost.yml docker-compose.selfhost.build.yml docker-compose.selfhost.build.mirror.yml "$recipe_dir/"
-cp scripts/selfhost-wait.sh "$recipe_dir/scripts/"
+cp scripts/persist-selfhost-lark-key.sh scripts/selfhost-upstream-notice.sh scripts/selfhost-wait.sh "$recipe_dir/scripts/"
+
+# Keep the recipe's key persistence step inside the throwaway checkout.
+unset MULTICA_ENV_FILE MULTICA_LARK_SECRET_KEY MULTICA_LARK_SECRET_REQUIRED
+export MULTICA_LARK_SECRET_FILE="$recipe_dir/private/lark-secret-key"
 
 record="$tmp_dir/published"
 curl_log="$tmp_dir/probed"
