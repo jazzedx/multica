@@ -10,6 +10,7 @@ import type { InboxDecision } from "@multica/core/api/schemas";
 import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { ListChecks } from "@multica/ui/icons";
+import { RefreshNotice } from "../../common/refresh-notice";
 import { AppLink } from "../../navigation";
 import { useT } from "../../i18n";
 
@@ -47,14 +48,15 @@ export function InboxDecisions({ wsId }: { wsId: string }) {
         onClick={() => { setOpen(true); void query.refetch(); }}>
         <ListChecks className="size-4" />
         {t(($) => $.decisions.title)}
-        {!query.isError && query.data && <span className="ml-auto text-brand tabular-nums">{rows.length}</span>}
+        {query.data && <span className="ml-auto text-brand tabular-nums">{rows.length}</span>}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogTitle>{t(($) => $.decisions.title)}</DialogTitle>
-          {query.isError ? (
-            <Button variant="outline" onClick={() => void query.refetch()}>{t(($) => $.list.retry)}</Button>
-          ) : query.isPending ? (
+          {query.isError && (
+            <RefreshNotice stale={!!query.data} busy={query.isFetching} onRetry={() => void query.refetch()} />
+          )}
+          {!query.data ? !query.isError && (
             <p role="status">{t(($) => $.list.loading_selection)}</p>
           ) : !rows.length ? (
             <p className="text-body text-muted-foreground">{t(($) => $.decisions.empty)}</p>
