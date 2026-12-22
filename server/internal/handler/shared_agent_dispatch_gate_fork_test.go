@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/service"
+	"github.com/multica-ai/multica/server/internal/testutil"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 var (
@@ -13,15 +15,66 @@ var (
 		m.tickWakeups(t)
 		return reply
 	})
+	quickActionSquad       = sharedSquadQuickAction("public quick action for squad", testHandlerRunQuickAction)
+	renderQuickActionSquad = sharedSquadQuickAction("preview of a quick action for squad", testHandlerRenderQuickAction)
 )
 
+func testHandlerRunQuickAction(w http.ResponseWriter, r *http.Request) {
+	testHandler.RunQuickAction(w, r)
+}
+
+func testHandlerRenderQuickAction(w http.ResponseWriter, r *http.Request) {
+	testHandler.RenderQuickAction(w, r)
+}
+
+func (m *sharedAgentMatrix) shareWithWorkspace(t *testing.T) {
+	t.Helper()
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": m.source, "target_type": "workspace", "target_id": testWorkspaceID})
+}
+
+// saveQuickAction saves one as the workspace owner.
+func (m *sharedAgentMatrix) saveQuickAction(t *testing.T, visibility, kind, id string) dispatchReply {
+	t.Helper()
+	saved := m.send(t, testHandler.CreateQuickAction, newRequest(http.MethodPost, "/api/quick-actions", map[string]any{
+		"name": "Shared " + workflowTestSuffix(), "prompt": "go", "visibility": visibility, "assignee_type": kind, "assignee_id": id,
+	}))
+	if saved.ID != "" {
+		dbfx.Cleanup(t, "DELETE FROM quick_action WHERE id=$1", saved.ID)
+	}
+	return saved
+}
+
+func sharedSquadQuickAction(name string, handle http.HandlerFunc) matrixEntry {
+	return matrixEntry{name, false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.shareWithWorkspace(t)
+		saved := m.saveQuickAction(t, "public", "squad", m.squad)
+		if saved.status != http.StatusCreated {
+			t.Fatalf("save quick action: %d", saved.status)
+		}
+		return func() dispatchReply {
+			return m.send(t, handle, testutil.WithURLParams(newRequestAs(m.user, http.MethodPost, "/api/issues/"+m.issue+"/quick-actions/"+saved.ID, nil), "id", m.issue, "quickActionId", saved.ID))
+		}
+	}}
+}
+
 func TestSharedAgentDispatchGate(t *testing.T) {
+	const forbidden, conflict = http.StatusForbidden, http.StatusConflict
+	setup, denied := string(ReasonAgentRuntimeRequired), string(ReasonInvocationNotAllowed)
 	runSharedAgentMatrix(t, []matrixRow{
 		{autopilotOwnCopy, grantRevoked, matrixWant{}},
 		{wakeupOwnCopy, grantRevoked, matrixWant{}},
 		{wakeupOwnCopy, definitionUnshared, matrixWant{}},
 		{wakeupOwnCopy, definitionArchived, matrixWant{}},
-		{wakeupSharedAgent, copyReady, matrixWant{status: http.StatusForbidden, code: "wakeup_agent_not_invocable"}},
+		{wakeupSharedAgent, copyReady, matrixWant{status: forbidden, code: "wakeup_agent_not_invocable"}},
+
+		{quickActionSquad, copyReady, matrixWant{status: http.StatusCreated, onLeader: true, leaderRole: true}},
+		{quickActionSquad, noCopy, matrixWant{status: conflict, code: setup}},
+		{quickActionSquad, copyUnbound, matrixWant{status: conflict, code: setup}},
+		{quickActionSquad, twoCopies, matrixWant{status: conflict, code: setup}},
+		{quickActionSquad, grantRevoked, matrixWant{status: forbidden, code: denied}},
+		{renderQuickActionSquad, copyReady, matrixWant{status: http.StatusOK}},
+		{renderQuickActionSquad, noCopy, matrixWant{status: conflict, code: setup}},
+		{renderQuickActionSquad, grantRevoked, matrixWant{status: forbidden, code: denied}},
 	})
 }
 
@@ -135,5 +188,90 @@ func TestSharedAgentGateKeepsLookupFailures(t *testing.T) {
 		if allowed, err := svc.MemberMayInvokeAgent(t.Context(), parseUUID(id), parseUUID(m.user)); err == nil || allowed {
 			t.Fatalf("%s: a failed lookup read as allowed=%v, err=%v", name, allowed, err)
 		}
+	}
+}
+
+// An action saved before its agent was shared can still be retired or renamed.
+func TestSharedAgentQuickActionUpdate(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	m.shareWithWorkspace(t)
+	dbfx.Cleanup(t, "DELETE FROM quick_action WHERE assignee_id=$1", m.source)
+
+	action := func(t *testing.T, visibility, status, kind, target string) string {
+		return dbfx.Insert(t, "quick_action", testutil.Cols{"workspace_id": testWorkspaceID, "name": "Old " + workflowTestSuffix(), "prompt": "go",
+			"visibility": visibility, "status": status, "assignee_type": kind, "assignee_id": target, "created_by_type": "member", "created_by_id": testUserID})
+	}
+	for _, tc := range []struct {
+		name, visibility, status, kind, target string
+		change                                 map[string]any
+		want                                   int
+	}{
+		{"archive", "public", "active", "agent", m.source, map[string]any{"status": "archived"}, http.StatusOK},
+		{"rename", "public", "active", "agent", m.source, map[string]any{"name": "Renamed"}, http.StatusOK},
+		// The edit dialog sends every field.
+		{"rename from the dialog", "public", "active", "agent", m.source, map[string]any{
+			"name": "Renamed", "prompt": "go", "visibility": "public", "assignee_type": "agent", "assignee_id": m.source}, http.StatusOK},
+		{"rename an archived one", "public", "archived", "agent", m.source, map[string]any{"name": "Renamed"}, http.StatusOK},
+		{"make private", "public", "active", "agent", m.source, map[string]any{"visibility": "private"}, http.StatusOK},
+		{"point at the shared agent", "public", "active", "squad", m.squad, map[string]any{"assignee_type": "agent", "assignee_id": m.source}, http.StatusBadRequest},
+		{"make public", "private", "active", "agent", m.source, map[string]any{"visibility": "public"}, http.StatusBadRequest},
+		{"restore", "public", "archived", "agent", m.source, map[string]any{"status": "active"}, http.StatusBadRequest},
+		{"restore and rename", "public", "archived", "agent", m.source, map[string]any{"status": "active", "name": "Back"}, http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			id := action(t, tc.visibility, tc.status, tc.kind, tc.target)
+			reply := m.send(t, testHandler.UpdateQuickAction, withURLParam(newRequest(http.MethodPatch, "/api/quick-actions/"+id, tc.change), "id", id))
+			code := ""
+			if tc.want == http.StatusBadRequest {
+				code = codeQuickActionSharedAgent
+			}
+			if reply.status != tc.want || reply.Code != code {
+				t.Fatalf("got %d %q, want %d %q", reply.status, reply.Code, tc.want, code)
+			}
+		})
+	}
+	if r := m.saveQuickAction(t, "public", "agent", m.source); r.status != http.StatusBadRequest || r.Code != codeQuickActionSharedAgent {
+		t.Fatalf("create: %d %q", r.status, r.Code)
+	}
+}
+
+func TestSharedAgentPublicQuickActionTarget(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	m.shareWithWorkspace(t)
+
+	if r := m.saveQuickAction(t, "public", "agent", m.source); r.status != http.StatusBadRequest {
+		t.Fatalf("public quick action on the shared agent: %d, want 400", r.status)
+	}
+	if r := m.saveQuickAction(t, "private", "agent", m.source); r.status != http.StatusCreated {
+		t.Fatalf("private quick action on the shared agent: %d", r.status)
+	}
+	if r := m.saveQuickAction(t, "public", "squad", m.squad); r.status != http.StatusCreated {
+		t.Fatalf("public quick action on the squad: %d", r.status)
+	}
+	// Saved before the agent was shared.
+	dbfx.Cleanup(t, "DELETE FROM quick_action WHERE assignee_id=$1", m.source)
+	dbfx.Insert(t, "quick_action", testutil.Cols{"workspace_id": testWorkspaceID, "name": "Old " + workflowTestSuffix(), "prompt": "go", "visibility": "public",
+		"assignee_type": "agent", "assignee_id": m.source, "created_by_type": "member", "created_by_id": testUserID})
+
+	// The list and the single-row answer must agree.
+	var list ListQuickActionsResponse
+	testutil.Call(t, testHandler.ListQuickActions, newRequest(http.MethodGet, "/api/quick-actions?workspace_id="+testWorkspaceID, nil)).Want(http.StatusOK).JSON(&list)
+	seen := 0
+	for _, qa := range list.QuickActions {
+		if qa.AssigneeID != m.source && qa.AssigneeID != m.squad {
+			continue
+		}
+		seen++
+		row, err := testHandler.Queries.GetQuickAction(t.Context(), db.GetQuickActionParams{ID: parseUUID(qa.ID), WorkspaceID: parseUUID(testWorkspaceID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := qa.AssigneeType == "squad"
+		if single := testHandler.quickActionToResponse(t.Context(), row).TargetPublic; qa.TargetPublic != want || single != want {
+			t.Errorf("%s target public: list=%v single=%v, want %v", qa.AssigneeType, qa.TargetPublic, single, want)
+		}
+	}
+	if seen != 3 {
+		t.Fatalf("listed %d quick actions, want 3", seen)
 	}
 }

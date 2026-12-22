@@ -6,6 +6,7 @@ import { dispatchReasonCode } from "@multica/core/api";
 import { useRunQuickAction } from "@multica/core/quick-actions";
 import type { QuickAction } from "@multica/core/types";
 import { outcomeMessage } from "../components/quick-actions-section";
+import { useQuickActionSetupMessage } from "../../agents/shared-agent-use";
 import { useT } from "../../i18n";
 
 /**
@@ -20,6 +21,7 @@ import { useT } from "../../i18n";
 export function useQuickActionRunner(issueId: string) {
   const { t } = useT("issues");
   const { mutateAsync } = useRunQuickAction(issueId);
+  const setupMessage = useQuickActionSetupMessage();
 
   return useCallback(
     /** Resolves whether the action's comment was posted. */
@@ -38,11 +40,11 @@ export function useQuickActionRunner(issueId: string) {
             toast.error(t(($) => $.detail.quick_action_blocked_body, { name: action.name }));
             return false;
           }
-          toast.error(error instanceof Error ? error.message : String(error));
+          toast.error(setupMessage(dispatchReasonCode(error), action.name) ?? (error instanceof Error ? error.message : String(error)));
           return false;
         },
       );
     },
-    [mutateAsync, t],
+    [mutateAsync, setupMessage, t],
   );
 }

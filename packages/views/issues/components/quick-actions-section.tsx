@@ -31,6 +31,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { ActionShortcutKeycaps } from "../../common/shortcut-keycaps";
 import { IssueSidebarCollapsible, IssueSidebarSectionHeader } from "./issue-sidebar-section";
+import { useQuickActionSetupMessage } from "../../agents/shared-agent-use";
 import { useT } from "../../i18n";
 
 // Quick Actions sidebar section (MUL-5465).
@@ -150,6 +151,7 @@ export function outcomeMessage(
 function useQuickActionRun(issueId: string, onBlocked: (action: QuickAction) => void) {
   const { t } = useT("issues");
   const runMutation = useRunQuickAction(issueId);
+  const setupMessage = useQuickActionSetupMessage();
 
   /** Resolves to whether the action's comment was posted. */
   const run = async (action: QuickAction): Promise<boolean> => {
@@ -169,7 +171,7 @@ function useQuickActionRun(issueId: string, onBlocked: (action: QuickAction) => 
         onBlocked(action);
         return false;
       }
-      toast.error(error instanceof Error ? error.message : String(error));
+      toast.error(setupMessage(dispatchReasonCode(error), action.name) ?? (error instanceof Error ? error.message : String(error)));
       return false;
     }
   };
