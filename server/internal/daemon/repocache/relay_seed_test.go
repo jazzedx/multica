@@ -70,7 +70,7 @@ func testRelaySeed(t *testing.T, partial bool) {
 	git("-C", remote, "checkout", "dev")
 
 	var denied sync.Map
-	var uploads atomic.Int32
+	var uploads, sessions atomic.Int32
 	handler := &cgi.Handler{Path: backend, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	relay := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		id, _, _ := strings.Cut(strings.TrimPrefix(r.URL.Path, "/api/relay/git/"), "/")
@@ -82,6 +82,10 @@ func testRelaySeed(t *testing.T, partial bool) {
 		if _, ok := denied.Load(id); ok {
 			http.Error(w, "revoked", http.StatusForbidden)
 			return
+		}
+		// Every Git command that contacts the remote opens with this request.
+		if strings.HasSuffix(r.URL.Path, "/info/refs") {
+			sessions.Add(1)
 		}
 		if r.Method == http.MethodPost {
 			body, err := io.ReadAll(r.Body)
@@ -198,7 +202,25 @@ func testRelaySeed(t *testing.T, partial bool) {
 	check(fresh, head, "updated")
 	repeat := next()
 	repeat.RelayBranch = "dev"
+	// Preparing a run from a warm seed contacts the relay once, for the fetch
+	// that authorizes this task. The run's own refs come from the seed.
+	contacted := sessions.Load()
 	update(ws, repeat)
+	if n := sessions.Load() - contacted; n != 1 {
+		t.Fatalf("preparing a run from a warm seed contacted the relay %d times, want 1", n)
+	}
+	bareRepeat := cache.Lookup(ws, repeat.URL)
+	for ref, want := range map[string]string{"dev": head, "temporary": hidden} {
+		if got := git("-C", bareRepeat, "rev-parse", "refs/remotes/origin/"+ref); got != want {
+			t.Fatalf("origin/%s = %s, want %s", ref, got, want)
+		}
+	}
+	if got := git("-C", bareRepeat, "symbolic-ref", "refs/remotes/origin/HEAD"); got != "refs/remotes/origin/dev" {
+		t.Fatal("unexpected default branch", got)
+	}
+	if got := git("-C", bareRepeat, "config", "--get-all", "remote.origin.fetch"); got != modernFetchRefspec {
+		t.Fatal("unexpected fetch refspec", got)
+	}
 	check(repeat, head, "updated")
 	if n := uploads.Load() - before; n != 0 {
 		t.Fatalf("identical branch checkout requested %d additional object transfers", n)
@@ -206,6 +228,17 @@ func testRelaySeed(t *testing.T, partial bool) {
 	if strings.Count(logs.String(), "repo cache: cloning") != 1 {
 		t.Fatal("fast-forward did not reuse cache", logs.String())
 	}
+
+	// The seed keeps the default branch it was cloned with. A checkout must
+	// still follow the remote when that has changed.
+	git("-C", remote, "checkout", "temporary")
+	moved := next()
+	update(ws, moved)
+	result, err := cache.CreateWorktree(WorktreeParams{WorkspaceID: ws, RepoURL: moved.URL, WorkDir: t.TempDir(), AgentName: "test", TaskID: wire.GitTaskID(moved.URL)})
+	if err != nil || git("-C", result.Path, "rev-parse", "HEAD") != hidden {
+		t.Fatalf("checkout did not follow the new default branch: %+v, %v", result, err)
+	}
+	git("-C", remote, "checkout", "dev")
 
 	clones := func() int { return strings.Count(logs.String(), "repo cache: cloning") }
 	// A branch merged and then deleted leaves nothing unreachable: keep the seed.

@@ -210,6 +210,9 @@ func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
 			return err
 		}
 	}
+	if err := copyRelayTrackingRefs(ctx, tmp); err != nil {
+		return err
+	}
 	if err := finishBareCloneContext(ctx, tmp); err != nil {
 		return err
 	}
@@ -217,4 +220,39 @@ func cloneRelaySeed(ctx context.Context, seed, dest, url string) error {
 		return err
 	}
 	return os.Rename(tmp, dest)
+}
+
+// copyRelayTrackingRefs gives a run's clone the remote-tracking layout from the
+// refs it just copied from the seed. The seed was refreshed with this task's
+// authorization a moment ago, so fetching the same refs again would only add a
+// round trip. This authorizes nothing: a checkout still has to fetch from the
+// relay, and that fetch also corrects a default branch that has since changed.
+func copyRelayTrackingRefs(ctx context.Context, bare string) error {
+	refs, err := seedRefs(ctx, bare)
+	if err != nil {
+		return err
+	}
+	var updates strings.Builder
+	for ref, oid := range refs {
+		if branch, ok := strings.CutPrefix(ref, "refs/heads/"); ok {
+			fmt.Fprintf(&updates, "update refs/remotes/origin/%s %s\n", branch, oid)
+		}
+	}
+	updateCtx, cancel := context.WithTimeout(ctx, repoCacheGitTimeout)
+	defer cancel()
+	cmd := newGitCommandContext(updateCtx, "-C", bare, "update-ref", "--stdin")
+	cmd.Stdin = strings.NewReader(updates.String())
+	if err := processtree.Run(updateCtx, cmd, 5*time.Second); err != nil {
+		return fmt.Errorf("copy relay tracking refs: %w", err)
+	}
+	// Without a usable HEAD the default branch stays unset, as it does when the
+	// remote does not name one.
+	if head := bareHeadBranchContext(ctx, bare); head != "" {
+		target := "refs/remotes/origin/" + strings.TrimPrefix(head, "refs/heads/")
+		if err := runGitContext(ctx, "-C", bare, "symbolic-ref", "refs/remotes/origin/HEAD", target); err != nil {
+			return fmt.Errorf("copy relay default branch: %w", err)
+		}
+	}
+	// Set last: this is what marks the layout as complete.
+	return setFetchRefspecContext(ctx, bare, modernFetchRefspec)
 }
