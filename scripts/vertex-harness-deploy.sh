@@ -264,7 +264,45 @@ if [[ ${MIRROR:-$mirror_default} == 1 ]]; then
   echo "==> Using China mirror configuration for build dependencies"
 fi
 echo "==> Building ${VERSION} (${COMMIT})"
-docker compose "${build[@]}" build "${services[@]}"
+# A build whose output stops flowing (a stalled registry or CDN fetch) would
+# hold the release lock forever: watch the build log and kill the builder when
+# nothing has been written for BUILD_STALL_TIMEOUT, then retry once — a
+# stalled fetch usually clears. Two stalls in a row fail the build.
+BUILD_STALL_TIMEOUT=${BUILD_STALL_TIMEOUT:-900}
+BUILD_STALL_POLL=${BUILD_STALL_POLL:-60}
+build_log=$PWD/.deploy-build.log
+run_build_under_watchdog() {
+  docker compose "${build[@]}" build "${services[@]}" >"$build_log" 2>&1 &
+  local pid=$! rc=0 now last_output
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep "$BUILD_STALL_POLL"
+    now=$(date +%s)
+    last_output=$(stat -c %Y "$build_log" 2>/dev/null || echo "$now")
+    if (( now - last_output >= BUILD_STALL_TIMEOUT )); then
+      echo "==> No build output for ${BUILD_STALL_TIMEOUT}s; killing the stalled build" >&2
+      kill "$pid" 2>/dev/null || true
+      wait "$pid" 2>/dev/null || true
+      return 2
+    fi
+  done
+  wait "$pid" || rc=$?
+  # Keep the build output in the deploy log; the mtime watch needs it on disk.
+  cat "$build_log"
+  return "$rc"
+}
+build_rc=0
+run_build_under_watchdog || build_rc=$?
+if (( build_rc == 2 )); then
+  echo "==> Retrying the build once after the stall"
+  run_build_under_watchdog || build_rc=$?
+fi
+if (( build_rc == 2 )); then
+  export MULTICA_BUILD_FAILURE_REASON=build_stalled
+  echo "==> Build stalled without output twice; failing the deploy" >&2
+  exit 1
+elif (( build_rc != 0 )); then
+  exit "$build_rc"
+fi
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
   # No exec: the EXIT trap must run so a failed cutover reports finish=failed.
   bash scripts/vertex-harness-switch.sh "${services[@]}"

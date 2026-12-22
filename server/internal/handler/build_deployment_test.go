@@ -384,6 +384,58 @@ func TestFinishBuildDeploymentSuperseded(t *testing.T) {
 	})).Want(http.StatusOK)
 }
 
+func TestFinishBuildDeploymentFailureReason(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build failure reason", "build-fail-reason-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	start := func(id string) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments",
+			map[string]any{"queued_id": id})
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	finish := func(id string, body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/"+id+"/finish", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("workspaceId", ws)
+		rctx.URLParams.Add("id", id)
+		return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	}
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	var queued queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe03"})).
+		Want(http.StatusOK).JSON(&queued)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(queued.ID)).Want(http.StatusOK)
+
+	// A stalled build is failed with the watchdog's reason attached.
+	var done BuildDeploymentResponse
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(queued.ID, map[string]any{
+		"status":         buildDeploymentStatusFailed,
+		"failure_reason": "build_stalled",
+	})).Want(http.StatusOK).JSON(&done)
+	if done.Status != buildDeploymentStatusFailed || done.FailureReason == nil ||
+		*done.FailureReason != "build_stalled" {
+		t.Fatalf("failed = %+v, want failure_reason build_stalled", done)
+	}
+
+	// A failure reason only describes a failed build: a fresh record finishing
+	// as succeeded with one attached is rejected.
+	var second queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe04"})).
+		Want(http.StatusOK).JSON(&second)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(second.ID)).Want(http.StatusOK)
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(second.ID, map[string]any{
+		"status":         buildDeploymentStatusSucceeded,
+		"failure_reason": "build_stalled",
+	})).Want(http.StatusBadRequest)
+}
+
 func TestLatestBuildDeployment(t *testing.T) {
 	ws := dbfx.Workspace(t, "Build latest", "build-latest-"+uuid.NewString())
 	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)

@@ -24,7 +24,7 @@ import (
 const buildDeploymentColumns = `id, workspace_id, repository_id, version, year_offset, month, seq,
 commit_sha, commit_subject, commit_author, branch, status, started_at, finished_at, deployed_at,
 image, environment, triggered_by, superseded_by, is_express, express_downgraded, queued_at,
-batch_head_sha, batch_commit_count, created_at`
+batch_head_sha, batch_commit_count, failure_reason, created_at`
 
 const (
 	buildDeploymentStatusBuilding   = "building"
@@ -83,7 +83,10 @@ type BuildDeploymentResponse struct {
 	QueuedAt          *string `json:"queued_at"`
 	BatchHeadSHA      string  `json:"batch_head_sha"`
 	BatchCommitCount  int     `json:"batch_commit_count"`
-	CreatedAt         string  `json:"created_at"`
+	// FailureReason classifies a failed build, e.g. build_stalled when the
+	// deploy watchdog killed it for producing no output.
+	FailureReason *string `json:"failure_reason"`
+	CreatedAt     string  `json:"created_at"`
 }
 
 type buildDeploymentRow struct {
@@ -111,6 +114,7 @@ type buildDeploymentRow struct {
 	QueuedAt          pgtype.Timestamptz
 	BatchHeadSHA      string
 	BatchCommitCount  int32
+	FailureReason     pgtype.Text
 	CreatedAt         pgtype.Timestamptz
 }
 
@@ -120,7 +124,7 @@ func scanBuildDeployment(scanner interface{ Scan(...any) error }) (buildDeployme
 		&row.ID, &row.WorkspaceID, &row.RepositoryID, &row.Version, &row.YearOffset, &row.Month, &row.Seq,
 		&row.CommitSHA, &row.CommitSubject, &row.CommitAuthor, &row.Branch, &row.Status, &row.StartedAt, &row.FinishedAt, &row.DeployedAt,
 		&row.Image, &row.Environment, &row.TriggeredBy, &row.SupersededBy, &row.IsExpress, &row.ExpressDowngraded, &row.QueuedAt,
-		&row.BatchHeadSHA, &row.BatchCommitCount, &row.CreatedAt,
+		&row.BatchHeadSHA, &row.BatchCommitCount, &row.FailureReason, &row.CreatedAt,
 	)
 	return row, err
 }
@@ -151,6 +155,7 @@ func buildDeploymentToResponse(row buildDeploymentRow) BuildDeploymentResponse {
 		QueuedAt:          timestampToPtr(row.QueuedAt),
 		BatchHeadSHA:      row.BatchHeadSHA,
 		BatchCommitCount:  int(row.BatchCommitCount),
+		FailureReason:     textToPtr(row.FailureReason),
 		CreatedAt:         timestampToString(row.CreatedAt),
 	}
 }
@@ -791,6 +796,9 @@ type finishBuildDeploymentRequest struct {
 	// SupersededBy names the later build that carried this one's commit live;
 	// only accepted with the superseded status.
 	SupersededBy *string `json:"superseded_by"`
+	// FailureReason classifies a failed build, e.g. build_stalled; only
+	// accepted with the failed status.
+	FailureReason *string `json:"failure_reason"`
 }
 
 func parseOptionalTime(raw *string, field string) (pgtype.Timestamptz, string) {
@@ -858,6 +866,15 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		}
 		supersededBy = parsed
 	}
+	// A failure reason only describes a failed build.
+	var failureReason pgtype.Text
+	if req.FailureReason != nil && strings.TrimSpace(*req.FailureReason) != "" {
+		if req.Status != buildDeploymentStatusFailed {
+			writeError(w, http.StatusBadRequest, "failure_reason requires the failed status")
+			return
+		}
+		failureReason = pgtype.Text{String: strings.TrimSpace(*req.FailureReason), Valid: true}
+	}
 	// A superseded report arrives for a build still queued (it never reached
 	// the lock) or one that had already started; succeeded and failed finish
 	// a running build only.
@@ -872,10 +889,11 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
     deployed_at = COALESCE($5::timestamptz, deployed_at),
     image = CASE WHEN $6::text IS NOT NULL THEN $6::text ELSE image END,
     superseded_by = COALESCE($7::uuid, superseded_by),
+    failure_reason = CASE WHEN $9::text IS NOT NULL THEN $9::text ELSE failure_reason END,
     updated_at = now()
 WHERE id = $1 AND workspace_id = $2 AND status = ANY($8::text[])
 RETURNING `+buildDeploymentColumns, idUUID, wsUUID, req.Status, finishedAt, deployedAt, req.Image,
-		supersededBy, allowedStatuses))
+		supersededBy, allowedStatuses, failureReason))
 	if err != nil {
 		if isNotFound(err) {
 			var existing string

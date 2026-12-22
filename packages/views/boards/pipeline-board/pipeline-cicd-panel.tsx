@@ -8,6 +8,7 @@ import { Copy, HelpCircle, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -237,7 +238,22 @@ export function PipelineCicdPanel({
                         </td>
                         <td className="whitespace-nowrap px-3 py-2">
                           {row.status === "failed" ? (
-                            <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
+                            row.failure_reason ? (
+                              <Tooltip>
+                                <TooltipTrigger render={<Badge variant="destructive" />}>
+                                  {t(($) => $.pipeline.cicd_status.failed)}
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {row.failure_reason === "build_stalled"
+                                    ? t(($) => $.pipeline.cicd_failure_stalled)
+                                    : row.failure_reason}
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <Badge variant="destructive">
+                                {t(($) => $.pipeline.cicd_status.failed)}
+                              </Badge>
+                            )
                           ) : (
                             <span
                               className={cn(

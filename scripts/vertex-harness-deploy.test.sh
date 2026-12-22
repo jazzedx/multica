@@ -321,6 +321,92 @@ bus_case() {
   if grep -q '^START_TS=' report.env; then echo "Superseded-at-turn deploy started a build" >&2; exit 1; fi
 )
 
+# A build that stops producing output is killed by the stall watchdog, and a
+# second stalled attempt fails the deploy as build_stalled.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0
+  cat >scripts/build-report.sh <<'REPORT'
+#!/usr/bin/env bash
+case "$1" in
+  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
+  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
+  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
+  finish) printf 'FINISH=%s REASON=%s\n' "$2" "${MULTICA_BUILD_FAILURE_REASON:-}" >>report.env ;;
+esac
+REPORT
+  chmod +x scripts/build-report.sh
+  docker() {
+    [[ "$1" == compose ]] || return 1
+    shift
+    local files=()
+    while [[ "$1" == -f ]]; do
+      files+=("$1" "$2")
+      shift 2
+    done
+    case "$1" in
+      config) command docker compose "${files[@]}" "$@" ;;
+      build)
+        echo "$*" >>calls
+        # Every attempt stalls: one line of output, then silence forever.
+        echo 'building'
+        sleep 30
+        ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f docker
+  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  [[ $(grep -c '^build ' calls) -eq 2 ]]
+  grep -q 'Build stalled without output twice; failing the deploy' output
+  grep -q 'FINISH=failed REASON=build_stalled' report.env
+  if grep -q 'Multica is running' output; then echo "Stalled deploy continued" >&2; exit 1; fi
+  rm -f "$fixture/calls" "$fixture/report.env"
+)
+
+# A stall the retry clears does not fail the deploy.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0
+  VERTEX_NGINX_DEFAULT_SITE=$VERTEX_NGINX_SITE
+  unset VERTEX_NGINX_SITE
+  cat >scripts/build-report.sh <<'REPORT'
+#!/usr/bin/env bash
+case "$1" in
+  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
+  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
+  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
+esac
+REPORT
+  chmod +x scripts/build-report.sh
+  docker() {
+    [[ "$1" == compose ]] || return 1
+    shift
+    local files=()
+    while [[ "$1" == -f ]]; do
+      files+=("$1" "$2")
+      shift 2
+    done
+    case "$1" in
+      config) command docker compose "${files[@]}" "$@" ;;
+      build)
+        echo "$*" >>calls
+        # The first attempt stalls; the retry finishes.
+        if [[ -f stall-seen ]]; then echo 'built'; else touch stall-seen; sleep 30; fi
+        ;;
+      up) echo "$*" >>calls ;;
+      exec) echo "$*" >>calls ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f docker
+  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  [[ $(grep -c '^build ' calls) -eq 2 ]]
+  grep -q 'Retrying the build once after the stall' output
+  grep -q 'Multica is running' output
+  rm -f "$fixture/stall-seen" "$fixture/calls"
+)
+
 # Releasing the queue lock must not swallow the script's stderr: silencing on
 # the `exec` line would otherwise hide every later build-report warning (a
 # dead report slot, say) from the deploy log.

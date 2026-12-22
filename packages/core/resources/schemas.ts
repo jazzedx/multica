@@ -275,6 +275,7 @@ export const buildDeploymentSchema = z.object({
   queued_at: optionalText,
   batch_head_sha: optionalText,
   batch_commit_count: count.default(0),
+  failure_reason: optionalText,
   created_at: optionalText,
 });
 // Build duration figures over a workspace's successful builds. Every figure is

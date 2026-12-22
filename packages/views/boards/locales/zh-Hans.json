@@ -549,6 +549,7 @@
     "cicd_express_chip": "加急",
     "cicd_express_note": "本次由提交信息【加急】触发 · 跳过合并窗口",
     "cicd_express_downgraded": "加急已降级：30 分钟内已使用过",
+    "cicd_failure_stalled": "构建停滞：连续 15 分钟没有构建输出，已被终止",
     "cicd_help_title": "部署构建规则",
     "cicd_help_window": "构建发车前会停靠合并窗口，窗口内到达的提交合成一班构建：构建目标是 vertex-dev 的最新提交，不只是你自己的提交。",
     "cicd_help_express": "提交信息含【加急】或 Deploy-Express: true 可跳过合并窗口立即构建；同一提交者 30 分钟内限一次，超限的加急按普通构建排队。",

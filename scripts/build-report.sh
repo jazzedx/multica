@@ -316,6 +316,9 @@ cmd_finish() {
   if [[ -n ${MULTICA_BUILD_SUPERSEDED_BY:-} ]]; then
     body+=",\"superseded_by\":\"$(json_escape "$MULTICA_BUILD_SUPERSEDED_BY")\""
   fi
+  if [[ $status == "failed" && -n ${MULTICA_BUILD_FAILURE_REASON:-} ]]; then
+    body+=",\"failure_reason\":\"$(json_escape "$MULTICA_BUILD_FAILURE_REASON")\""
+  fi
   if [[ $status == "succeeded" ]]; then
     body+=",\"deployed_at\":\"$(date -u +%Y-%m-%dT%H:%M:%SZ)\""
   fi
