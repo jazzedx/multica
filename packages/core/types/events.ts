@@ -84,6 +84,7 @@ export type WSEventType =
   | "project_resource:created"
   | "project_resource:updated"
   | "project_resource:deleted"
+  | "project_issue_order:changed"
   | "squad:created"
   | "squad:updated"
   | "squad:deleted"

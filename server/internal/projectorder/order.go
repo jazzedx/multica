@@ -126,30 +126,30 @@ func List(ctx context.Context, tx pgx.Tx, workspaceID, projectID pgtype.UUID) ([
 // rank. The first pinned issue takes rank 1; a later pin takes rank 2 and
 // pushes the pins that already sat at rank 2 or lower down by one, so the
 // newest pin always sits right after the first one. Pinning an already pinned
-// issue is a no-op that returns the rank it already holds.
-func Pin(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.UUID, now time.Time) (int32, error) {
+// issue is a no-op that returns the rank it already holds and changed = false.
+func Pin(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.UUID, now time.Time) (rank int32, changed bool, err error) {
 	if err := lockProject(ctx, tx, projectID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := assertIssueInProject(ctx, tx, workspaceID, projectID, issueID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var pinnedRank pgtype.Int4
-	err := tx.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		SELECT pinned_rank FROM project_issue_order
 		WHERE project_id = $1 AND issue_id = $2
 		FOR UPDATE`, projectID, issueID).Scan(&pinnedRank)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-		return 0, fmt.Errorf("read pinned rank: %w", err)
+		return 0, false, fmt.Errorf("read pinned rank: %w", err)
 	}
 	if pinnedRank.Valid {
-		return pinnedRank.Int32, nil
+		return pinnedRank.Int32, false, nil
 	}
 	var pinnedCount int
 	if err := tx.QueryRow(ctx, `
 		SELECT COUNT(*) FROM project_issue_order
 		WHERE project_id = $1 AND pinned_rank IS NOT NULL`, projectID).Scan(&pinnedCount); err != nil {
-		return 0, fmt.Errorf("count pinned issues: %w", err)
+		return 0, false, fmt.Errorf("count pinned issues: %w", err)
 	}
 	next := int32(1)
 	if pinnedCount > 0 {
@@ -159,7 +159,7 @@ func Pin(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.
 			SET pinned_rank = pinned_rank + 1, updated_at = now()
 			WHERE project_id = $1 AND pinned_rank IS NOT NULL AND pinned_rank >= $2`,
 			projectID, next); err != nil {
-			return 0, fmt.Errorf("shift pinned ranks: %w", err)
+			return 0, false, fmt.Errorf("shift pinned ranks: %w", err)
 		}
 	}
 	if _, err := tx.Exec(ctx, `
@@ -170,45 +170,47 @@ func Pin(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.
 			pinned_at = EXCLUDED.pinned_at,
 			updated_at = now()`,
 		workspaceID, projectID, issueID, next, now); err != nil {
-		return 0, fmt.Errorf("pin issue: %w", err)
+		return 0, false, fmt.Errorf("pin issue: %w", err)
 	}
-	return next, nil
+	return next, true, nil
 }
 
 // Unpin clears the issue's pinned rank. A manual position it had before the pin
 // is kept, so it returns there; an issue that never had one joins the unranked
-// tasks above the manual order.
-func Unpin(ctx context.Context, tx pgx.Tx, projectID, issueID pgtype.UUID) error {
+// tasks above the manual order. It reports whether the issue was pinned.
+func Unpin(ctx context.Context, tx pgx.Tx, projectID, issueID pgtype.UUID) (changed bool, err error) {
 	if err := lockProject(ctx, tx, projectID); err != nil {
-		return err
+		return false, err
 	}
-	if _, err := tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE project_issue_order
 		SET pinned_rank = NULL, pinned_at = NULL, updated_at = now()
 		WHERE project_id = $1 AND issue_id = $2 AND pinned_rank IS NOT NULL`,
-		projectID, issueID); err != nil {
-		return fmt.Errorf("unpin issue: %w", err)
+		projectID, issueID)
+	if err != nil {
+		return false, fmt.Errorf("unpin issue: %w", err)
 	}
-	return nil
+	return tag.RowsAffected() > 0, nil
 }
 
 // Move places a non-pinned issue before or after the anchor issue inside the
 // project's unpinned block and returns its new manual rank. Exactly one of
 // before/after is expected; the anchor must be an unpinned issue of the same
-// project.
-func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.UUID, before, after *pgtype.UUID) (int64, error) {
+// project. A move to the place the issue already holds still ranks the block,
+// but reports changed = false: every list shows the same order as before.
+func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype.UUID, before, after *pgtype.UUID) (rank int64, changed bool, err error) {
 	if (before == nil) == (after == nil) {
-		return 0, ErrAnchorConflict
+		return 0, false, ErrAnchorConflict
 	}
 	if err := lockProject(ctx, tx, projectID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := assertIssueInProject(ctx, tx, workspaceID, projectID, issueID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	entries, err := List(ctx, tx, workspaceID, projectID)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	activeIndex := -1
 	for i, e := range entries {
@@ -218,10 +220,10 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 		}
 	}
 	if activeIndex < 0 {
-		return 0, ErrNotInProject
+		return 0, false, ErrNotInProject
 	}
 	if entries[activeIndex].Pinned() {
-		return 0, ErrPinnedIssue
+		return 0, false, ErrPinnedIssue
 	}
 
 	var anchorID pgtype.UUID
@@ -231,7 +233,7 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 		anchorID = *after
 	}
 	if anchorID == issueID {
-		return 0, ErrAnchorConflict
+		return 0, false, ErrAnchorConflict
 	}
 	anchorIndex := -1
 	for i, e := range entries {
@@ -241,7 +243,7 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 		}
 	}
 	if anchorIndex < 0 || entries[anchorIndex].Pinned() {
-		return 0, ErrAnchorConflict
+		return 0, false, ErrAnchorConflict
 	}
 
 	// Unpinned tasks in their current order, active removed, then inserted
@@ -264,7 +266,7 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 		}
 	}
 	if insertAt < 0 {
-		return 0, ErrAnchorConflict
+		return 0, false, ErrAnchorConflict
 	}
 	reordered := make([]pgtype.UUID, 0, len(unpinned)+1)
 	reordered = append(reordered, unpinned[:insertAt]...)
@@ -287,7 +289,18 @@ func Move(ctx context.Context, tx pgx.Tx, workspaceID, projectID, issueID pgtype
 			manual_rank = EXCLUDED.manual_rank,
 			updated_at = now()`,
 		workspaceID, projectID, reordered, ranks); err != nil {
-		return 0, fmt.Errorf("write manual ranks: %w", err)
+		return 0, false, fmt.Errorf("write manual ranks: %w", err)
 	}
-	return activeRank, nil
+	position := 0
+	for _, e := range entries {
+		if e.Pinned() {
+			continue
+		}
+		if e.IssueID != reordered[position] {
+			changed = true
+			break
+		}
+		position++
+	}
+	return activeRank, changed, nil
 }

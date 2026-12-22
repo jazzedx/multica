@@ -12,6 +12,7 @@ import (
 
 	"github.com/multica-ai/multica/server/internal/projectorder"
 	"github.com/multica-ai/multica/server/internal/util"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // loadProjectIssueForOrder resolves the project route param and an issue that
@@ -46,6 +47,17 @@ func writeProjectOrderError(w http.ResponseWriter, err error) {
 	}
 }
 
+// publishProjectIssueOrderChanged tells the project's other viewers, and the
+// actor's other tabs, to re-read its task order. Call it after the commit and
+// only when the visible order changed.
+func (h *Handler) publishProjectIssueOrderChanged(r *http.Request, workspaceID, projectID pgtype.UUID) {
+	wsID := uuidToString(workspaceID)
+	actorType, actorID := h.resolveActor(r, requestUserID(r), wsID)
+	h.publish(protocol.EventProjectIssueOrderChanged, wsID, actorType, actorID, map[string]any{
+		"project_id": uuidToString(projectID),
+	})
+}
+
 // PinProjectIssue pins the issue in its project: on top when it is the first
 // pin, otherwise right after the first one.
 func (h *Handler) PinProjectIssue(w http.ResponseWriter, r *http.Request) {
@@ -59,7 +71,7 @@ func (h *Handler) PinProjectIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	rank, err := projectorder.Pin(r.Context(), tx, workspaceID, projectID, issueID, time.Now().UTC())
+	rank, changed, err := projectorder.Pin(r.Context(), tx, workspaceID, projectID, issueID, time.Now().UTC())
 	if err != nil {
 		writeProjectOrderError(w, err)
 		return
@@ -68,13 +80,16 @@ func (h *Handler) PinProjectIssue(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to pin issue")
 		return
 	}
+	if changed {
+		h.publishProjectIssueOrderChanged(r, workspaceID, projectID)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"pinned_rank": rank})
 }
 
 // UnpinProjectIssue clears the issue's pinned rank, keeping the manual place it
 // had, if any.
 func (h *Handler) UnpinProjectIssue(w http.ResponseWriter, r *http.Request) {
-	issueID, projectID, _, ok := h.loadProjectIssueForOrder(w, r, chi.URLParam(r, "issueId"))
+	issueID, projectID, workspaceID, ok := h.loadProjectIssueForOrder(w, r, chi.URLParam(r, "issueId"))
 	if !ok {
 		return
 	}
@@ -84,13 +99,17 @@ func (h *Handler) UnpinProjectIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	if err := projectorder.Unpin(r.Context(), tx, projectID, issueID); err != nil {
+	changed, err := projectorder.Unpin(r.Context(), tx, projectID, issueID)
+	if err != nil {
 		writeProjectOrderError(w, err)
 		return
 	}
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to unpin issue")
 		return
+	}
+	if changed {
+		h.publishProjectIssueOrderChanged(r, workspaceID, projectID)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -139,7 +158,7 @@ func (h *Handler) MoveProjectIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer tx.Rollback(r.Context())
-	rank, err := projectorder.Move(r.Context(), tx, workspaceID, projectID, issueID, before, after)
+	rank, changed, err := projectorder.Move(r.Context(), tx, workspaceID, projectID, issueID, before, after)
 	if err != nil {
 		writeProjectOrderError(w, err)
 		return
@@ -147,6 +166,9 @@ func (h *Handler) MoveProjectIssue(w http.ResponseWriter, r *http.Request) {
 	if err := tx.Commit(r.Context()); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to move issue")
 		return
+	}
+	if changed {
+		h.publishProjectIssueOrderChanged(r, workspaceID, projectID)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"manual_rank": rank})
 }

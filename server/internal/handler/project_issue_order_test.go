@@ -9,7 +9,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
 // projectOrderFixture builds one project with issues whose updated_at values
@@ -252,6 +254,47 @@ func TestIssueCreatedAfterMoveListsAboveManualOrder(t *testing.T) {
 		t.Fatalf("unpin d: expected 204, got %d: %s", w.Code, w.Body.String())
 	}
 	wantOrder(t, listProjectOrder(t, projectID), []string{d, newer, b, older, c, a}, "after unpinning d")
+}
+
+// Everyone viewing the project shares its order, so each change is announced
+// once, and a request that changes nothing is not.
+func TestProjectOrderChangesArePublished(t *testing.T) {
+	projectID, ids := projectOrderFixture(t, "a", "b", "c")
+	a, b, c := ids[0], ids[1], ids[2]
+	var got []events.Event
+	testHandler.Bus.Subscribe(protocol.EventProjectIssueOrderChanged, func(e events.Event) {
+		if payload, ok := e.Payload.(map[string]any); ok && payload["project_id"] == projectID {
+			got = append(got, e)
+		}
+	})
+
+	steps := []struct {
+		name, method, issue string
+		body                any
+		status, published   int
+	}{
+		{"pin", http.MethodPost, a, nil, http.StatusOK, 1},
+		{"pin again", http.MethodPost, a, nil, http.StatusOK, 0},
+		{"move", http.MethodPost, c, map[string]any{"before_issue_id": b}, http.StatusOK, 1},
+		{"move to the same place", http.MethodPost, c, map[string]any{"before_issue_id": b}, http.StatusOK, 0},
+		{"rejected move", http.MethodPost, a, map[string]any{"before_issue_id": b}, http.StatusBadRequest, 0},
+		{"unpin", http.MethodDelete, a, nil, http.StatusNoContent, 1},
+		{"unpin again", http.MethodDelete, a, nil, http.StatusNoContent, 0},
+	}
+	for _, step := range steps {
+		got = nil
+		if w := callProjectOrder(t, step.method, projectID, step.issue, step.body); w.Code != step.status {
+			t.Fatalf("%s: expected %d, got %d: %s", step.name, step.status, w.Code, w.Body.String())
+		}
+		if len(got) != step.published {
+			t.Fatalf("%s: published %d events, want %d", step.name, len(got), step.published)
+		}
+		for _, e := range got {
+			if e.WorkspaceID != testWorkspaceID || e.ActorType != "member" || e.ActorID != testUserID {
+				t.Fatalf("%s: event = %+v, want the member's in the test workspace", step.name, e)
+			}
+		}
+	}
 }
 
 // The list endpoint and the table rows endpoint build the order from two

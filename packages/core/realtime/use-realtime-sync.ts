@@ -137,6 +137,7 @@ import {
   removePendingChatTask,
 } from "../chat/pending";
 import { resolvePostAuthDestination, useHasOnboarded } from "../paths";
+import { useProjectIssueOrderSync } from "./use-project-issue-order-sync";
 import type {
   IssueTableFacetsRequest,
   IssueTableQuerySpec,
@@ -1027,6 +1028,8 @@ export function useRealtimeSync(
   const hasOnboarded = useHasOnboarded();
   const hasOnboardedRef = useRef(hasOnboarded);
   hasOnboardedRef.current = hasOnboarded;
+
+  useProjectIssueOrderSync(client);
 
   // Main sync: onAny -> refreshMap with debounce
   useEffect(() => {
