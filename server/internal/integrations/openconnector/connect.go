@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -100,6 +101,29 @@ type ProviderSetup struct {
 	Auth    []setupAuth `json:"auth"`
 }
 
+// credentialAuthType reports whether the connect form can collect this auth
+// type. The catalog, the connect link and the form all follow this one rule.
+func credentialAuthType(t string) bool {
+	return t == "api_key" || t == "custom_credential"
+}
+
+func acceptsCredentials(p providerInfo) bool {
+	return slices.ContainsFunc(p.AuthTypes, credentialAuthType)
+}
+
+// connectable reports whether slug names a provider members can connect.
+func (c *Client) connectable(ctx context.Context, slug string) (bool, error) {
+	m, ok, err := c.mappingForSlug(ctx, slug)
+	if err != nil || !ok {
+		return false, err
+	}
+	providers, err := c.runtimeProviders(ctx)
+	if err != nil {
+		return false, err
+	}
+	return acceptsCredentials(providers[m.Service]), nil
+}
+
 // CredentialForm returns the first credential-entry auth type (API key or
 // custom credential) and its fields for slug. OAuth-only providers return
 // ok=false.
@@ -117,8 +141,7 @@ func (c *Client) CredentialForm(ctx context.Context, slug string) (authType stri
 		return "", nil, false, err
 	}
 	for _, a := range setup.Auth {
-		switch a.Type {
-		case "api_key", "custom_credential":
+		if credentialAuthType(a.Type) {
 			return a.Type, a.Fields, true, nil
 		}
 	}
@@ -135,9 +158,7 @@ func (c *Client) CreateConnection(ctx context.Context, slug, ownerID, authType s
 	if !found {
 		return "", errors.New("openconnector: unknown app")
 	}
-	switch authType {
-	case "api_key", "custom_credential":
-	default:
+	if !credentialAuthType(authType) {
 		return "", errors.New("openconnector: unsupported auth type")
 	}
 	body := map[string]any{

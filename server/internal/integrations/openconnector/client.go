@@ -353,11 +353,8 @@ func (c *Client) AppName(ctx context.Context, slug string) string {
 }
 
 func authSchemeFor(p providerInfo) string {
-	for _, t := range p.AuthTypes {
-		switch strings.ToLower(strings.TrimSpace(t)) {
-		case "api_key", "custom_credential":
-			return "API_KEY"
-		}
+	if acceptsCredentials(p) {
+		return "API_KEY"
 	}
 	return "OAUTH2"
 }
@@ -429,7 +426,8 @@ func (c *Client) GetToolkit(ctx context.Context, slug string) (*sdk.Toolkit, err
 }
 
 // ListAuthConfigs returns one synthetic, always-enabled auth config per
-// toolkit. OpenConnector keeps credentials per connection, not per auth
+// toolkit members can connect with credentials; an app is offered only when it
+// has one, so OAuth-only providers stay out of the catalog. OpenConnector keeps credentials per connection, not per auth
 // config, so the id just carries the slug.
 func (c *Client) ListAuthConfigs(ctx context.Context, req sdk.ListAuthConfigsRequest) (*sdk.ListAuthConfigsResponse, error) {
 	mappings, err := c.allMappings(ctx)
@@ -451,6 +449,9 @@ func (c *Client) ListAuthConfigs(ctx context.Context, req sdk.ListAuthConfigsReq
 			continue
 		}
 		if len(allow) > 0 && !allow[m.Slug] {
+			continue
+		}
+		if !acceptsCredentials(p) {
 			continue
 		}
 		items = append(items, sdk.AuthConfig{
@@ -477,13 +478,13 @@ func slugFromAuthConfigID(id string) (string, bool) {
 }
 
 // CreateManagedAuthConfig and CreateCustomAuthConfig are no-ops: the
-// synthetic auth config already exists for every toolkit.
+// synthetic auth config already exists for every toolkit members can connect.
 func (c *Client) CreateManagedAuthConfig(ctx context.Context, toolkitSlug string) (string, error) {
 	slug := strings.ToLower(strings.TrimSpace(toolkitSlug))
-	if _, ok, err := c.mappingForSlug(ctx, slug); err != nil {
+	if ok, err := c.connectable(ctx, slug); err != nil {
 		return "", err
 	} else if !ok {
-		return "", &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found"}
+		return "", &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found or not connectable with credentials"}
 	}
 	return authConfigID(slug), nil
 }
@@ -500,7 +501,7 @@ func (c *Client) CreateLink(ctx context.Context, req sdk.CreateLinkRequest) (*sd
 	if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusBadRequest, Message: "unknown auth config"}
 	}
-	if _, ok, err := c.mappingForSlug(ctx, slug); err != nil {
+	if ok, err := c.connectable(ctx, slug); err != nil {
 		return nil, err
 	} else if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusBadRequest, Message: "unknown auth config"}
