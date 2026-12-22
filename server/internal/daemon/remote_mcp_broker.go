@@ -349,6 +349,18 @@ func (proxy *remoteMCPProxy) ServeHTTP(w http.ResponseWriter, request *http.Requ
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
+	} else if rpcRequest.Method == "initialize" {
+		responseBody, err = remotemcp.CapInitializeInstructions(responseBody)
+		if err != nil {
+			resultClass = "remote_error"
+			writeRemoteMCPError(w, rpcRequest.ID, -32000, "Remote MCP service returned an invalid response")
+			return
+		}
+		if decodedSSE {
+			w.Header().Set("Content-Type", "application/json")
+		} else if contentType := response.Header.Get("Content-Type"); contentType != "" {
+			w.Header().Set("Content-Type", contentType)
+		}
 	} else if decodedSSE {
 		w.Header().Set("Content-Type", "application/json")
 	} else if contentType := response.Header.Get("Content-Type"); contentType != "" {

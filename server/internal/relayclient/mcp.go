@@ -139,6 +139,15 @@ func runMCP(ctx context.Context, client *http.Client, r resource, auth relayprot
 		response["result"], _ = json.Marshal(list)
 		result, _ = json.Marshal(response)
 	}
+	if rpc.Method == "initialize" && response["result"] != nil {
+		// Runtimes cap the handshake guidance they accept; keep an oversized
+		// upstream instructions field from making the server unloadable.
+		capped, capErr := remotemcp.CapInitializeInstructions(result)
+		if capErr != nil {
+			return nil, errUpstream
+		}
+		result = capped
+	}
 	return withToken(rpcResult(http.StatusOK, result), issued), nil
 }
 

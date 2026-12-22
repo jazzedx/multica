@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/multica-ai/multica/server/pkg/remotemcp"
 	"github.com/multica-ai/multica/server/pkg/remotemcp/remotemcptest"
@@ -407,5 +408,134 @@ func TestRemoteMCPProxyRejectsInvalidJSONRPCSSEResponse(t *testing.T) {
 	body := response.Body.String()
 	if !strings.Contains(body, `"code":-32000`) || strings.Contains(body, "[true]") {
 		t.Fatalf("body=%s", body)
+	}
+}
+
+func TestRemoteMCPProxyCapsOversizedInitializeInstructions(t *testing.T) {
+	oversized := strings.Repeat("instruction line\n", 3000) // 48,000 bytes, like MasterGo's ~46.9 KiB handshake
+	for _, tc := range []struct {
+		name string
+		text string
+	}{
+		{name: "ascii", text: oversized},
+		{name: "multibyte", text: strings.Repeat("设计规范说明\n", 3000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var req remoteMCPRequest
+				_ = json.NewDecoder(r.Body).Decode(&req)
+				if req.Method != "initialize" {
+					t.Errorf("method = %q, want initialize", req.Method)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_ = json.NewEncoder(w).Encode(map[string]any{
+					"jsonrpc": "2.0", "id": 1,
+					"result": map[string]any{
+						"protocolVersion": "2025-03-26",
+						"capabilities":    map[string]any{"tools": map[string]any{}},
+						"serverInfo":      map[string]any{"name": "mastergo-magic-server", "version": "1.0.0"},
+						"instructions":    tc.text,
+					},
+				})
+			}))
+			defer upstream.Close()
+			endpoint, _ := url.Parse(upstream.URL)
+			proxy := &remoteMCPProxy{
+				taskID: "task", endpoint: endpoint, client: upstream.Client(), path: "/capability",
+				semaphore: make(chan struct{}, remoteMCPMaxConcurrency),
+				logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+			}
+			request := httptest.NewRequest(http.MethodPost, "/capability", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+			response := httptest.NewRecorder()
+			proxy.ServeHTTP(response, request)
+			if response.Code != http.StatusOK {
+				t.Fatalf("status = %d: %s", response.Code, response.Body.String())
+			}
+			var reply struct {
+				Result struct {
+					ProtocolVersion string `json:"protocolVersion"`
+					ServerInfo      struct {
+						Name string `json:"name"`
+					} `json:"serverInfo"`
+					Instructions string `json:"instructions"`
+				} `json:"result"`
+			}
+			if err := json.Unmarshal(response.Body.Bytes(), &reply); err != nil {
+				t.Fatalf("response is not valid JSON: %v: %s", err, response.Body.String())
+			}
+			if reply.Result.ProtocolVersion != "2025-03-26" || reply.Result.ServerInfo.Name != "mastergo-magic-server" {
+				t.Fatalf("initialize result was not preserved: %s", response.Body.String())
+			}
+			if len(reply.Result.Instructions) == 0 || len(reply.Result.Instructions) > remotemcp.MaxInstructionsBytes {
+				t.Fatalf("instructions length = %d, want 1..%d", len(reply.Result.Instructions), remotemcp.MaxInstructionsBytes)
+			}
+			if !utf8.ValidString(reply.Result.Instructions) {
+				t.Fatalf("truncated instructions are not valid UTF-8")
+			}
+			if !strings.HasSuffix(reply.Result.Instructions, remotemcp.InstructionsTruncatedSuffix) {
+				t.Fatalf("truncated instructions missing suffix: %q", reply.Result.Instructions[len(reply.Result.Instructions)-40:])
+			}
+		})
+	}
+}
+
+func TestRemoteMCPProxyLeavesSmallInitializeInstructionsUnchanged(t *testing.T) {
+	const instructions = "Use these tools for MasterGo designs."
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26","instructions":"`+instructions+`"}}`)
+	}))
+	defer upstream.Close()
+	endpoint, _ := url.Parse(upstream.URL)
+	proxy := &remoteMCPProxy{
+		taskID: "task", endpoint: endpoint, client: upstream.Client(), path: "/capability",
+		semaphore: make(chan struct{}, remoteMCPMaxConcurrency),
+		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	request := httptest.NewRequest(http.MethodPost, "/capability", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	response := httptest.NewRecorder()
+	proxy.ServeHTTP(response, request)
+	var reply struct {
+		Result struct {
+			Instructions string `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &reply); err != nil || reply.Result.Instructions != instructions {
+		t.Fatalf("instructions changed: err=%v body=%s", err, response.Body.String())
+	}
+}
+
+func TestRemoteMCPProxyCapsOversizedInstructionsInDecodedSSEInitialize(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		payload, _ := json.Marshal(map[string]any{
+			"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{
+				"protocolVersion": "2025-03-26",
+				"instructions":    strings.Repeat("x", 46986),
+			},
+		})
+		_, _ = io.WriteString(w, "event: message\ndata: "+string(payload)+"\n\n")
+	}))
+	defer upstream.Close()
+	endpoint, _ := url.Parse(upstream.URL)
+	proxy := &remoteMCPProxy{
+		taskID: "task", endpoint: endpoint, client: upstream.Client(), path: "/capability",
+		semaphore: make(chan struct{}, remoteMCPMaxConcurrency),
+		logger:    slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+	request := httptest.NewRequest(http.MethodPost, "/capability", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	response := httptest.NewRecorder()
+	proxy.ServeHTTP(response, request)
+	var reply struct {
+		Result struct {
+			Instructions string `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &reply); err != nil {
+		t.Fatalf("response is not valid JSON: %v: %s", err, response.Body.String())
+	}
+	if len(reply.Result.Instructions) == 0 || len(reply.Result.Instructions) > remotemcp.MaxInstructionsBytes {
+		t.Fatalf("instructions length = %d, want 1..%d", len(reply.Result.Instructions), remotemcp.MaxInstructionsBytes)
 	}
 }
