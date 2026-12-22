@@ -47,14 +47,25 @@ export function formatBuildDuration(
 const BUILD_STALE_MS = 2 * 60 * 60 * 1000;
 
 /**
+ * A deploy that stopped while it was still queued: it failed without a build.
+ * Starting a queued build moves started_at and names the head it builds, so
+ * neither has changed on such a row.
+ */
+export function neverBuilt(row: BuildDeployment): boolean {
+  return row.status === "failed" && !row.batch_head_sha && row.started_at === row.queued_at;
+}
+
+/**
  * The build the "building" badge stands for: the newest record that reached
  * the build step, while it is still building and started recently. Deploys
- * that queued behind it, or never built because a later build carried them,
- * sort above it and are skipped. An older row left in "building" by a deploy
+ * that queued behind it, or never built because a later build carried them or
+ * they stopped while waiting, sort above it and are skipped. An older row left in "building" by a deploy
  * that died before reporting finish must not keep the badge up.
  */
 export function activeBuild(records: BuildDeployment[], now: number): BuildDeployment | null {
-  const newest = records.find((row) => row.status !== "queued" && row.status !== "superseded");
+  const newest = records.find(
+    (row) => row.status !== "queued" && row.status !== "superseded" && !neverBuilt(row),
+  );
   if (!newest || newest.status !== "building") return null;
   const started = Date.parse(newest.started_at);
   if (!Number.isFinite(started) || now - started > BUILD_STALE_MS) return null;
@@ -337,7 +348,7 @@ export function PipelineCicdPanel({
                           {formatTime(row.started_at, tz, locale)}
                         </td>
                         <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
-                          {row.status === "queued" || row.status === "superseded"
+                          {row.status === "queued" || row.status === "superseded" || neverBuilt(row)
                             ? "—"
                             : (formatBuildDuration(row.started_at, row.finished_at) ?? "—")}
                         </td>

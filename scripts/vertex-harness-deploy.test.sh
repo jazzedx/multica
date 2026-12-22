@@ -199,6 +199,7 @@ case "$1" in
   start)
     printf "START_TS=%s\n" "$(date +%s)" >>report.env
     env | grep -E "^MULTICA_BUILD_(RECORD_ID|BATCH_HEAD_SHA|BATCH_COMMIT_COUNT|BATCH_COMMITS|IS_EXPRESS)=" | sort >>report.env
+    if (( $(grep -c "^START_TS=" report.env) <= ${START_LOST:-0} )); then exit 0; fi
     printf "ID=%s\nVERSION=v0.12.9\n" "$Q_ID"
     ;;
   finish)
@@ -258,6 +259,7 @@ bus_case() {
   grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
   if [[ -s calls ]]; then echo "Deduplicated deploy still built" >&2; exit 1; fi
   if grep -q '^START_TS=' report.env; then echo "Deduplicated deploy started a build" >&2; exit 1; fi
+  if grep -q '^FINISH=' report.env; then echo "Deduplicated deploy settled another deploy's record" >&2; exit 1; fi
 )
 
 # A commit a later bus already carried live is reported superseded at queue
@@ -267,6 +269,7 @@ bus_case() {
   Q_LATEST_HEAD=carried-head bus_carried_head=carried-head bus_case
   grep -q 'was already carried live by v0.12.8; marking superseded' output
   grep -qx 'FINISH=q1 superseded SUPERSEDED_BY=late-b1' report.env
+  [[ $(grep -c '^FINISH=' report.env) == 1 ]]
   if [[ -s calls ]]; then echo "Superseded deploy still built" >&2; exit 1; fi
 )
 
@@ -456,6 +459,66 @@ REPORT
   if grep -q 'marking superseded' output; then echo "Superseded by a dead build" >&2; exit 1; fi
   grep -qx 'MULTICA_BUILD_BATCH_COMMIT_COUNT=0' report.env
   grep -q '^build ' calls
+)
+
+# Without a cutover the queued record still learns which commit is built.
+(
+  bus_env
+  unset VERTEX_NGINX_SITE
+  bus_case
+  grep -qx 'MULTICA_BUILD_RECORD_ID=q1' report.env
+  grep -qx 'MULTICA_BUILD_BATCH_HEAD_SHA=111111111' report.env
+)
+
+# A deploy interrupted while it waits settles its queued record.
+(
+  bus_env
+  : >calls
+  : >report.env
+  DEPLOY_BATCH_WINDOW=5 COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output 2>&1 &
+  deploy=$!
+  for _ in $(seq 100); do
+    if grep -q 'Docking the merge window' output 2>/dev/null; then break; fi
+    sleep 0.1
+  done
+  kill -TERM "$deploy"
+  if wait "$deploy"; then echo "Interrupted deploy exited cleanly" >&2; exit 1; fi
+  grep -qx 'FINISH=q1 failed SUPERSEDED_BY=' report.env
+  if grep -q '^START_TS=' report.env; then echo "Interrupted deploy started a build" >&2; exit 1; fi
+)
+
+# Once the build has started, its record is settled exactly once.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0 bus_case
+  grep -q '^build ' calls
+  [[ $(grep -c '^FINISH=' report.env) == 1 ]]
+  grep -qx 'FINISH=q1 failed SUPERSEDED_BY=' report.env
+)
+
+# A start report without an answer is repeated for the same record before the
+# build, and once more before success when none was confirmed: the server
+# refuses to mark a queued record as succeeded.
+(
+  bus_env
+  printf '#!/usr/bin/env bash\necho switch >>report.env\n' >scripts/vertex-harness-switch.sh
+  check_reports() {
+    : >calls
+    : >report.env
+    START_LOST=$1 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output
+    reports=$(grep -E '^(START_TS|MULTICA_BUILD_RECORD_ID|switch|FINISH)' report.env |
+      sed 's/^START_TS=.*/start/' | tr '\n' ';')
+    if [[ $reports != "$2" ]]; then
+      echo "Unexpected reports with $1 lost start answers: $reports" >&2
+      exit 1
+    fi
+  }
+  start='start;MULTICA_BUILD_RECORD_ID=q1;'
+  finish='FINISH=q1 succeeded SUPERSEDED_BY=;'
+  check_reports 0 "${start}switch;$finish"
+  check_reports 1 "$start${start}switch;$finish"
+  check_reports 3 "$start$start${start}switch;$start$finish"
+  rm scripts/vertex-harness-switch.sh
 )
 
 # Releasing the queue lock must not swallow the script's stderr: silencing on

@@ -51,9 +51,30 @@ export MULTICA_BUILD_COMMIT_AUTHOR=${MULTICA_BUILD_COMMIT_AUTHOR:-$(git log -1 -
 # quietly when MULTICA_BUILD_REPORT_URL/TOKEN/WORKSPACE_ID are not set, so
 # deploys without reporting configured behave exactly as before.
 REPORT_ID=""
+# The record this deploy registered on the bus, until its build starts or it is
+# superseded. Never a record that belongs to another deploy.
+QUEUE_ID=""
+# 1 while the server has not confirmed that the queued record is building.
+START_UNCONFIRMED=0
+# Move a queued record to building, or create one when the id is empty, and
+# print the record's id. Prints nothing when the server gave no usable answer.
+report_start() {
+  local output
+  output=$(MULTICA_BUILD_RECORD_ID="$1" \
+    MULTICA_BUILD_BATCH_HEAD_SHA="$batch_head" \
+    MULTICA_BUILD_BATCH_COMMIT_COUNT="$batch_count" \
+    MULTICA_BUILD_BATCH_COMMITS="${batch_commits:-}" \
+    scripts/build-report.sh start || true)
+  sed -n 's/^ID=//p' <<<"$output" | head -n 1
+}
 report_finish() {
   local status="$1"
   if [[ -n $REPORT_ID && -x scripts/build-report.sh ]]; then
+    # The server refuses succeeded for a record that is still queued.
+    if [[ $status == succeeded && $START_UNCONFIRMED == 1 ]]; then
+      report_start "$REPORT_ID" >/dev/null || true
+      START_UNCONFIRMED=0
+    fi
     scripts/build-report.sh finish "$REPORT_ID" "$status" || true
     REPORT_ID=""
   fi
@@ -66,6 +87,11 @@ report_fail_on_exit() {
     else
       report_finish failed
     fi
+  elif [[ -n $QUEUE_ID ]]; then
+    # Failed or interrupted while waiting: without this the board counts a
+    # waiting deploy that nobody is running.
+    scripts/build-report.sh finish "$QUEUE_ID" failed || true
+    QUEUE_ID=""
   fi
 }
 trap report_fail_on_exit EXIT
@@ -99,7 +125,6 @@ if grep -qx collab <<<"$enabled"; then
   collab_enabled=true
 fi
 
-QUEUE_ID=""
 LATEST_ID=""
 LATEST_HEAD=""
 LATEST_STATUS=""
@@ -148,9 +173,12 @@ if [[ -x scripts/build-report.sh ]]; then
     # sure they are in this checkout before comparing.
     git fetch origin vertex-dev --quiet 2>/dev/null || true
     queue_output=$(scripts/build-report.sh queue || true)
-    QUEUE_ID=$(sed -n 's/^ID=//p' <<<"$queue_output" | head -n 1)
     queue_version=$(sed -n 's/^VERSION=//p' <<<"$queue_output" | head -n 1)
     deduplicated=$(sed -n 's/^DEDUPLICATED=//p' <<<"$queue_output" | head -n 1)
+    # A deduplicated answer names the other deploy's record; leave it alone.
+    if [[ $deduplicated != 1 ]]; then
+      QUEUE_ID=$(sed -n 's/^ID=//p' <<<"$queue_output" | head -n 1)
+    fi
     EXPRESS_DOWNGRADED=$(sed -n 's/^EXPRESS_DOWNGRADED=//p' <<<"$queue_output" | head -n 1)
     LATEST_ID=$(sed -n 's/^LATEST_ID=//p' <<<"$queue_output" | head -n 1)
     LATEST_HEAD=$(sed -n 's/^LATEST_HEAD=//p' <<<"$queue_output" | head -n 1)
@@ -175,6 +203,7 @@ if [[ -x scripts/build-report.sh ]]; then
       echo "==> Commit ${TRIGGER_SHA:0:9} was already carried live by ${LATEST_VERSION:-a later build}; marking superseded"
       if [[ -n $QUEUE_ID ]]; then
         MULTICA_BUILD_SUPERSEDED_BY="$LATEST_ID" scripts/build-report.sh finish "$QUEUE_ID" superseded || true
+        QUEUE_ID=""
       fi
       exit 0
     fi
@@ -215,6 +244,7 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
       echo "==> Commit ${TRIGGER_SHA:0:9} was carried live by ${turn_latest_version:-a later build}; marking superseded"
       if [[ -n ${QUEUE_ID:-} ]]; then
         MULTICA_BUILD_SUPERSEDED_BY="${turn_latest_id:-}" scripts/build-report.sh finish "$QUEUE_ID" superseded || true
+        QUEUE_ID=""
       fi
       exit 0
     fi
@@ -275,6 +305,8 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
 else
   # No cutover configured on this host: no release lock, no bus.
   COMMIT=$TRIGGER_SHA
+  # The board tells a build that started from one that only waited by its head.
+  batch_head=$TRIGGER_SHA
 fi
 VERSION=${VERSION:-"${base}-vtx.$(git rev-parse --short=9 HEAD)"}
 export COMMIT VERSION DATE CLI_VERSION="$VERSION" NEXT_PUBLIC_APP_VERSION="$VERSION"
@@ -285,12 +317,24 @@ export MULTICA_BUILD_IMAGE
 if [[ -x scripts/build-report.sh && -n ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
   # Move the queued record to building, or (older flow, no queue step) create
   # the record now. The board learns what the bus actually builds.
-  report_output=$(MULTICA_BUILD_RECORD_ID="$QUEUE_ID" \
-    MULTICA_BUILD_BATCH_HEAD_SHA="$batch_head" \
-    MULTICA_BUILD_BATCH_COMMIT_COUNT="$batch_count" \
-    MULTICA_BUILD_BATCH_COMMITS="${batch_commits:-}" \
-    scripts/build-report.sh start || true)
-  REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
+  REPORT_ID=$(report_start "$QUEUE_ID")
+  # Starting the same queued record again is answered with that record, so a
+  # lost report can be repeated. Without a queued record a repeat could create
+  # a second one.
+  if [[ -n $QUEUE_ID ]]; then
+    for _ in 1 2; do
+      [[ -z $REPORT_ID ]] || break
+      sleep 2
+      REPORT_ID=$(report_start "$QUEUE_ID")
+    done
+    if [[ -z $REPORT_ID ]]; then
+      # From here on the build's outcome settles the queued record. The start
+      # is repeated once more before a success is reported.
+      REPORT_ID=$QUEUE_ID
+      START_UNCONFIRMED=1
+    fi
+  fi
+  QUEUE_ID=""
 fi
 
 # The runtime files select the exact images that up will start. The optional

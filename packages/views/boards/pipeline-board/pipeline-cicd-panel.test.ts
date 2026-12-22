@@ -71,6 +71,28 @@ describe("activeBuild", () => {
     expect(activeBuild([queued, merged, running, done], NOW)).toBe(running);
   });
 
+  it("sees the running build behind a deploy that stopped while queued", () => {
+    const running = build({
+      id: "b1",
+      status: "building",
+      started_at: "2026-12-18T11:30:00Z",
+      queued_at: "2026-12-18T11:20:00Z",
+      batch_head_sha: "aaaa",
+    });
+    const stopped = build({
+      id: "b2",
+      status: "failed",
+      started_at: "2026-12-18T11:40:00Z",
+      queued_at: "2026-12-18T11:40:00Z",
+      finished_at: "2026-12-18T11:45:00Z",
+      batch_head_sha: "",
+    });
+    expect(activeBuild([stopped, running], NOW)).toBe(running);
+    // One that failed after its build started is the newest build.
+    expect(activeBuild([{ ...stopped, batch_head_sha: "bbbb" }, running], NOW)).toBeNull();
+    expect(activeBuild([{ ...stopped, started_at: "2026-12-18T11:41:00Z" }, running], NOW)).toBeNull();
+  });
+
   it("keeps ignoring a finished or stale build behind a queued deploy", () => {
     const queued = build({ id: "b3", status: "queued", started_at: "2026-12-18T11:50:00Z" });
     const done = build({ id: "b2", status: "succeeded", started_at: "2026-12-18T10:30:00Z" });

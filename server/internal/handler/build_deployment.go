@@ -920,11 +920,11 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		}
 		failureReason = pgtype.Text{String: strings.TrimSpace(*req.FailureReason), Valid: true}
 	}
-	// A superseded report arrives for a build still queued (it never reached
-	// the lock) or one that had already started; succeeded and failed finish
-	// a running build only.
+	// A superseded or failed report arrives for a build still queued (another
+	// bus carried it, or its deploy stopped before the build) or one that had
+	// already started; only a running build can succeed.
 	allowedStatuses := []string{buildDeploymentStatusBuilding}
-	if req.Status == buildDeploymentStatusSuperseded {
+	if req.Status != buildDeploymentStatusSucceeded {
 		allowedStatuses = append(allowedStatuses, buildDeploymentStatusQueued)
 	}
 

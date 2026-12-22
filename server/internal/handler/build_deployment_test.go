@@ -374,6 +374,21 @@ func TestFinishBuildDeploymentSuperseded(t *testing.T) {
 		"superseded_by": uuid.NewString(),
 	})).Want(http.StatusBadRequest)
 
+	// A deploy that stops while it waits settles its queued record as failed;
+	// a build that never started cannot succeed.
+	var stopped queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe03"})).
+		Want(http.StatusOK).JSON(&stopped)
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(stopped.ID, map[string]any{
+		"status": buildDeploymentStatusSucceeded,
+	})).Want(http.StatusConflict)
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(stopped.ID, map[string]any{
+		"status": buildDeploymentStatusFailed,
+	})).Want(http.StatusOK).JSON(&done)
+	if done.Status != buildDeploymentStatusFailed || done.FinishedAt == nil {
+		t.Fatalf("stopped = %+v, want it failed with a finish time", done)
+	}
+
 	// The carrying bus starts and then finishes normally.
 	startReq := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments",
 		map[string]any{"queued_id": carried.ID})
