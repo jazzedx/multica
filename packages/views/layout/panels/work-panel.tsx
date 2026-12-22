@@ -140,6 +140,7 @@ export function WorkPanel() {
     pathname === p.inbox() && inboxTabFromParam(searchParams.get("view")) === "inbox"
       ? searchParams.get("issue")
       : null;
+  const inboxOpenIssueId = inboxOpenKey && isIssueUuid(inboxOpenKey) ? inboxOpenKey : null;
   const inboxRows = useInboxSectionRows(wsId, inboxOpenKey);
   const treeClaimsIssue = clickedList !== undefined && clickedList !== PINS_LIST;
   const pins = usePanelPins(wsId, userId, pathname, treeClaimsIssue ? null : currentIssueId);
@@ -222,12 +223,23 @@ export function WorkPanel() {
   const locate = useSidebarTreeStore((s) => s.locate);
   const setExpanded = useSidebarTreeStore((s) => s.setExpanded);
   const setProjectsCollapsed = useSidebarTreeStore((s) => s.setProjectsCollapsed);
+  // The issue a recent locate request named, kept listed in its expanded
+  // project even off an issue route (Inbox detail, workbench drawer). Cleared
+  // once the page changes so an old locate never lingers in the tree.
+  const [locatedIssueId, setLocatedIssueId] = useState<string | null>(null);
   useEffect(() => {
-    if (!locate || locate.issueId !== currentIssueId) return;
+    if (!locate) return;
+    setLocatedIssueId(locate.issueId);
     setProjectsCollapsed(false);
     setExpanded(locate.source, true);
-    setClickedIssue({ segment: locate.issueId, list: locate.source });
+    if (locate.issueId === currentIssueId) {
+      setClickedIssue({ segment: locate.issueId, list: locate.source });
+    }
   }, [locate, currentIssueId, setExpanded, setProjectsCollapsed]);
+  useEffect(() => {
+    setLocatedIssueId(null);
+  }, [pathname, currentIssueId, inboxOpenKey]);
+  const openIssueId = currentIssueId ?? locatedIssueId ?? inboxOpenIssueId;
 
   return (
     <>
@@ -268,6 +280,7 @@ export function WorkPanel() {
               totalProjects={activeProjectCount}
               plainRowsLit={plainRowsLit}
               activeIssueId={currentIssueId}
+              openIssueId={openIssueId}
               litSource={litSource}
               locatedSource={locatedSource}
             />

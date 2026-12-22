@@ -21,8 +21,9 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@multica/ui/components/ui/sheet";
-import { AlertTriangle, ArrowUpRight, Check, CircleUser, Users } from "@multica/ui/icons";
+import { AlertTriangle, ArrowUpRight, Check, CircleUser, LocateFixed, Users } from "@multica/ui/icons";
 import { useIssueActions } from "../../issues/actions/use-issue-actions";
+import { useShowInSidebar } from "../../layout/panels/show-in-sidebar";
 import { TaskReviewPanel } from "./task-review-panel";
 import { cn } from "@multica/ui/lib/utils";
 import { BoardStatusIcon } from "../board-issue-link";
@@ -125,6 +126,7 @@ export function TaskDetailDrawer({
   const reviewEnabled = open && !issueUnavailable && !!issueDetail?.revision && !!role && role !== "guest" && !!userId;
   const review = useQuery({...issueReviewOptions(wsId, userId ?? "", issueId,issueDetail?.revision), enabled:reviewEnabled});
   const enrichedIssue = issueDetail ?? issues?.find((i) => i.id === issueId);
+  const showInSidebar = useShowInSidebar(enrichedIssue ?? null);
 
   const project = useMemo(() => {
     const pid = enrichedIssue?.project_id;
@@ -466,6 +468,12 @@ export function TaskDetailDrawer({
               {t(($) => $.workbench.claim)}
             </Button>
           ) : null}
+          {showInSidebar && (
+            <Button variant="outline" type="button" onClick={showInSidebar}>
+              <LocateFixed className="size-3.5" aria-hidden />
+              {t(($) => $.workbench.locate)}
+            </Button>
+          )}
           <Button
             variant={claimable ? "outline" : "secondary"}
             nativeButton={false}

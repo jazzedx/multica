@@ -98,8 +98,10 @@ describe("useShowInSidebar", () => {
     expect(useSidebarTreeStore.getState().locate?.issueId).toBe(ISSUE_ID);
   });
 
-  it("is not offered off an issue route, where the panel does not mark the issue", () => {
-    expect(render("/acme/inbox", PROJECT.id).current).toBeNull();
+  it("is offered off an issue route too, so a mention opened elsewhere can be located", () => {
+    const result = render("/acme/inbox", PROJECT.id);
+    result.current?.();
+    expect(useSidebarTreeStore.getState().locate).toEqual({ issueId: ISSUE_ID, source: `project:${PROJECT.id}` });
   });
 
   it("shows an issue without a project under No project", () => {

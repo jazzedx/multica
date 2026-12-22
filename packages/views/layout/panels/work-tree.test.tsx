@@ -247,6 +247,7 @@ function renderSection(
         totalProjects={4}
         plainRowsLit
         activeIssueId={null}
+        openIssueId={null}
         litSource={null}
         locatedSource={null}
       />

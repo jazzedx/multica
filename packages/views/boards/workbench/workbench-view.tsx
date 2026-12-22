@@ -1,11 +1,14 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentMember } from "@multica/core/permissions";
-import { useWorkspacePaths } from "@multica/core/paths";
+import { issueRouteRef, useWorkspacePaths } from "@multica/core/paths";
 import { collaborationOptions } from "@multica/core/collaboration";
+import { inboxListOptions } from "@multica/core/inbox/queries";
+import { issueDetailOptions } from "@multica/core/issues/queries";
+import { selectRecentIssues, useRecentIssuesStore } from "@multica/core/issues/stores";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
 import { projectListOptions } from "@multica/core/projects/queries";
 import {
@@ -31,7 +34,8 @@ import { cn } from "@multica/ui/lib/utils";
 import { useDebouncedValue } from "../../common/use-debounced-value";
 import { TablePager } from "../../common/table-pager";
 import { SegmentedToggle } from "../../common/segmented-toggle";
-import { useNavigation } from "../../navigation";
+import { AppLink, useNavigation } from "../../navigation";
+import { unreadIssueMentions } from "../task-board/task-mine-data";
 import { useBoardDay } from "../use-board-day";
 import { useBoardsT } from "../i18n";
 import type { BoardHeaderSyncState } from "../board-header-sync";
@@ -89,6 +93,25 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
     }),
   );
   const data = query.data;
+  // A mention row's "View mention" goes to the comment itself. The active
+  // inbox carries the unread mention's comment id; once read it leaves the
+  // inbox, while the recent-viewed strip below still keeps the task one click
+  // away.
+  const inbox = useQuery({ ...inboxListOptions(wsId), enabled: !!wsId });
+  const mentionsByIssue = useMemo(() => unreadIssueMentions(inbox.data ?? []), [inbox.data]);
+  const openMention = useCallback(
+    (item: WorkbenchIssue) => {
+      const commentId = mentionsByIssue.get(item.id)?.details?.comment_id;
+      const base = paths.issueDetail(issueRouteRef(item));
+      navigation.push(commentId ? `${base}#comment-${commentId}` : base);
+    },
+    [mentionsByIssue, navigation, paths],
+  );
+  const recentEntries = useRecentIssuesStore(selectRecentIssues(wsId));
+  const recentQueries = useQueries({
+    queries: recentEntries.slice(0, 5).map((entry) => issueDetailOptions(wsId, entry.id)),
+  });
+  const recentIssues = recentQueries.flatMap((result) => (result.data ? [result.data] : []));
   const refresh = useCallback(() => {
     refreshDay();
     void client.refetchQueries({ queryKey: workbenchKeys.all(wsId), type: "active" });
@@ -261,6 +284,26 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
           </Button>
         ) : null}
       </div>
+      {recentIssues.length > 0 && (
+        <div
+          className="flex flex-wrap items-center gap-1.5 text-caption"
+          aria-label={t(($) => $.workbench.recent)}
+        >
+          <span className="shrink-0 text-muted-foreground">{t(($) => $.workbench.recent)}</span>
+          {recentIssues.map((issue) => (
+            <AppLink
+              key={issue.id}
+              href={paths.issueDetail(issueRouteRef(issue))}
+              className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-md border bg-surface px-2 py-0.5 text-label text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <span className="shrink-0 font-mono text-caption font-medium tabular-nums text-muted-foreground">
+                {issue.identifier}
+              </span>
+              <span className="max-w-40 truncate">{issue.title}</span>
+            </AppLink>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-baseline justify-between gap-1 text-caption text-muted-foreground">
         <p>{t(($) => $.workbench.hints[scope])}</p>
         {data?.oldest_wait ? (
@@ -320,6 +363,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               now={data.generated_at}
               projects={projects.data}
               onOpen={setSelected}
+              onOpenMention={openMention}
             />
             <TablePager
               total={data.total}

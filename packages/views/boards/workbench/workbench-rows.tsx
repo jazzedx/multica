@@ -55,12 +55,15 @@ export function WorkbenchRows({
   projects,
   now,
   onOpen,
+  onOpenMention,
   compact = false,
 }: {
   items: readonly WorkbenchIssue[];
   projects: readonly Project[] | undefined;
   now: string;
   onOpen: (item: WorkbenchIssue) => void;
+  /** Opens a mention row at the comment that mentioned the viewer. */
+  onOpenMention?: (item: WorkbenchIssue) => void;
   compact?: boolean;
 }) {
   const { t } = useBoardsT();
@@ -68,6 +71,10 @@ export function WorkbenchRows({
   const statusLabel = useStatusLabel(useWorkspaceId());
   const { getActorName } = useActorName();
   const projectNames = useMemo(() => new Map(projects?.map((p) => [p.id, p.title])), [projects]);
+  const openItem = (item: WorkbenchIssue) => {
+    if (item.mentioned && onOpenMention) onOpenMention(item);
+    else onOpen(item);
+  };
   return (
     <>
       {!compact && (
@@ -108,7 +115,7 @@ export function WorkbenchRows({
                   type="button"
                   title={item.title}
                   className="block w-full truncate rounded-sm text-left text-label font-medium hover:text-brand focus-visible:ring-2 focus-visible:ring-ring"
-                  onClick={() => onOpen(item)}
+                  onClick={() => openItem(item)}
                 >
                   {item.title}
                 </button>
@@ -155,7 +162,7 @@ export function WorkbenchRows({
               <div className="min-w-0 space-y-1 text-caption">
                 <button
                   type="button"
-                  onClick={() => onOpen(item)}
+                  onClick={() => openItem(item)}
                   className={cn(
                     "block max-w-full truncate rounded-sm text-left font-medium text-brand hover:underline focus-visible:ring-2 focus-visible:ring-ring",
                     item.reason === "failed" && "text-destructive",

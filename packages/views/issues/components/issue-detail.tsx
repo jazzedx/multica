@@ -31,6 +31,7 @@ import {
   ChevronLeft,
   FileQuestion,
   Loader2,
+  LocateFixed,
   Lock,
   Milestone,
   MoreHorizontal,
@@ -1711,6 +1712,9 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
     },
   });
   const { data: issue = null, isLoading: issueLoading, refetch: refetchIssue } = issueQuery;
+  // Available from any host showing the issue (inbox detail, issue page) so a
+  // mention opened here can always be found again in its project's list.
+  const showInSidebar = useShowInSidebar(issue);
   const titleContainerRef = useRef<HTMLDivElement | null>(null);
   const hasInbox = !!inbox;
   const [inboxScrolledPastTitle, setInboxScrolledPastTitle] = useState(false);
@@ -4425,6 +4429,16 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
                   side="bottom"
                 />
               </div>
+            )}
+            {inbox && showInSidebar && (
+              <IconButton
+                label={t(($) => $.actions.locate_in_sidebar)}
+                tooltipSide="bottom"
+                className="text-muted-foreground"
+                onClick={showInSidebar}
+              >
+                <LocateFixed />
+              </IconButton>
             )}
             {inboxBar ? (
               <div className="flex min-w-0 items-center gap-1 empty:hidden after:ml-1 after:h-4 after:w-px after:bg-border">

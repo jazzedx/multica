@@ -905,6 +905,7 @@
   "loading": "正在加载看板…",
   "workbench": {
     "title": "个人工作台",
+    "recent": "最近查看",
     "filters": "按最新状态筛选任务",
     "scopes": {
       "mine": "待我处理",
@@ -964,6 +965,7 @@
     "parent": "上级任务 {{id}} · {{title}}",
     "due": "截止 {{day}}",
     "open_issue": "打开任务 {{id}}",
+    "locate": "在侧边栏中定位",
     "wait": "已等 {{age}}",
     "last": "{{age}}前有活动",
     "actions": {
