@@ -4,7 +4,7 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { inboxKeys } from "@multica/core/inbox/queries";
-import { useIsGuest } from "@multica/core/permissions";
+import { useCurrentMember } from "@multica/core/permissions";
 import { issueRouteRef, useWorkspacePaths, type WorkspacePaths } from "@multica/core/paths";
 import type { InboxDecision } from "@multica/core/api/schemas";
 import { Button } from "@multica/ui/components/ui/button";
@@ -21,19 +21,20 @@ export function decisionHref(p: WorkspacePaths, item: InboxDecision) {
 }
 
 export function InboxDecisions({ wsId }: { wsId: string }) {
-  const guest = useIsGuest(wsId);
+  const { role } = useCurrentMember(wsId);
+  const allowed = role === "member" || role === "admin" || role === "owner";
   const paths = useWorkspacePaths();
   const { t } = useT("inbox");
   const [open, setOpen] = useState(false);
   const query = useQuery({
     queryKey: [...inboxKeys.all(wsId), "decisions"],
     queryFn: ({ signal }) => api.listInboxDecisions(signal),
-    enabled: !!wsId && !guest,
+    enabled: !!wsId && allowed,
     staleTime: 15_000,
     refetchInterval: open ? 15_000 : 90_000,
     retry: false,
   });
-  if (guest || !wsId) return null;
+  if (!allowed || !wsId) return null;
   const rows = query.data ?? [];
   const labels = {
     action: t(($) => $.types.app_action_requested),
