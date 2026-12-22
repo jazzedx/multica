@@ -431,6 +431,11 @@ func (u *httpDingTalkUpstream) callMCP(ctx context.Context, endpoint, accessToke
 		return nil, err
 	}
 	defer resp.Body.Close()
+	// Checked before the body: a 401 often carries a JSON-RPC error, which must
+	// not hide that the token was refused.
+	if resp.StatusCode == http.StatusUnauthorized {
+		return nil, &DingTalkReplyError{Method: method, Status: resp.StatusCode}
+	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
 		return nil, err
@@ -444,18 +449,21 @@ func (u *httpDingTalkUpstream) callMCP(ctx context.Context, endpoint, accessToke
 	}
 	if err := json.Unmarshal(body, &env); err != nil {
 		if resp.StatusCode >= 400 {
-			return nil, fmt.Errorf("dingtalk mcp %s failed: HTTP %d", method, resp.StatusCode)
+			return nil, &DingTalkReplyError{Method: method, Status: resp.StatusCode}
 		}
-		return nil, fmt.Errorf("dingtalk mcp %s returned non-JSON", method)
+		return nil, &DingTalkReplyError{Method: method, Status: resp.StatusCode, Message: "non-JSON reply"}
 	}
 	if env.Error != nil {
-		return nil, fmt.Errorf("dingtalk mcp %s failed: %s", method, firstNonEmpty(env.Error.Message, fmt.Sprintf("code %d", env.Error.Code)))
+		return nil, &DingTalkReplyError{
+			Method: method, Status: resp.StatusCode, Code: env.Error.Code,
+			Message: firstNonEmpty(env.Error.Message, fmt.Sprintf("code %d", env.Error.Code)),
+		}
 	}
 	if len(env.Result) == 0 || string(env.Result) == "null" {
 		if resp.StatusCode >= 400 {
-			return nil, fmt.Errorf("dingtalk mcp %s failed: HTTP %d", method, resp.StatusCode)
+			return nil, &DingTalkReplyError{Method: method, Status: resp.StatusCode}
 		}
-		return nil, fmt.Errorf("dingtalk mcp %s returned no result", method)
+		return nil, &DingTalkReplyError{Method: method, Status: resp.StatusCode, Message: "no result"}
 	}
 	return env.Result, nil
 }
@@ -533,16 +541,13 @@ type dingtalkSupport struct {
 	db       TxStarter
 	upstream DingTalkUpstream
 	servers  []DingTalkServer
+	// fetchWindow bounds one round of tools/list calls.
+	fetchWindow time.Duration
 
 	mu       sync.Mutex
-	tools    map[string]dingtalkServerTools
+	tools    map[string]dingtalkServerTools // by dingtalkToolCacheKey
 	clientID string
 	clientAt time.Time
-}
-
-type dingtalkServerTools struct {
-	at    time.Time
-	tools []DingTalkMCPTool
 }
 
 func newDingTalkSupport(cfg Config, publicBase string) *dingtalkSupport {
@@ -563,6 +568,8 @@ func newDingTalkSupport(cfg Config, publicBase string) *dingtalkSupport {
 		upstream: upstream,
 		servers:  append([]DingTalkServer(nil), servers...),
 		tools:    map[string]dingtalkServerTools{},
+
+		fetchWindow: dingtalkToolFetchWindow,
 	}
 }
 
@@ -927,6 +934,7 @@ func (s *Service) DisconnectDingTalk(ctx context.Context, id pgtype.UUID, scope 
 	if err := s.q.SetDingTalkAppConnectionStatus(ctx, db.SetDingTalkAppConnectionStatusParams{ID: row.ID, Status: "revoked"}); err != nil {
 		return row, fmt.Errorf("connectedapps: revoke dingtalk account: %w", err)
 	}
+	s.dingtalk.dropTools(row.ID)
 	row.Status = "revoked"
 	return row, nil
 }
@@ -1077,85 +1085,67 @@ type dingtalkToolEntry struct {
 	RemoteName string
 }
 
-func dingtalkToolSlug(serverID, remoteName string) string {
-	sanitize := func(s string) string {
-		s = strings.ToUpper(strings.TrimSpace(s))
-		var b strings.Builder
-		for _, r := range s {
-			switch {
-			case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
-				b.WriteRune(r)
-			default:
-				b.WriteByte('_')
-			}
+func dingtalkSlugPart(s string) string {
+	s = strings.ToUpper(strings.TrimSpace(s))
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('_')
 		}
-		return strings.Trim(b.String(), "_")
 	}
-	return "DINGTALK_" + sanitize(serverID) + "_" + sanitize(remoteName)
+	return strings.Trim(b.String(), "_")
 }
 
-func (s *Service) dingtalkEntries(ctx context.Context, token string) ([]dingtalkToolEntry, error) {
+func dingtalkServerSlugPrefix(serverID string) string {
+	return "DINGTALK_" + dingtalkSlugPart(serverID) + "_"
+}
+
+func dingtalkToolSlug(serverID, remoteName string) string {
+	return dingtalkServerSlugPrefix(serverID) + dingtalkSlugPart(remoteName)
+}
+
+// dingtalkEntries lists the tools servers offer to the account in row, from the
+// cache where it is current. retry reports that nothing could be listed and a
+// refreshed token may help; lastTry says the caller will not do that again.
+func (s *Service) dingtalkEntries(ctx context.Context, row db.DingtalkAppConnection, token string, servers []DingTalkServer, lastTry bool) (entries []dingtalkToolEntry, retry bool, err error) {
 	d := s.dingtalk
 	now := s.now()
-	d.mu.Lock()
-	stale := make([]DingTalkServer, 0, len(d.servers))
-	for _, srv := range d.servers {
-		c, ok := d.tools[srv.ID]
-		if !ok || now.Sub(c.at) > dingtalkToolCacheTTL {
-			stale = append(stale, srv)
-		}
-	}
-	d.mu.Unlock()
-	var firstErr error
-	if len(stale) > 0 {
-		fetchCtx, cancel := context.WithTimeout(ctx, dingtalkToolFetchWindow)
-		defer cancel()
-		type fetched struct {
-			srv   DingTalkServer
-			tools []DingTalkMCPTool
-			err   error
-		}
-		results := make([]fetched, len(stale))
-		var wg sync.WaitGroup
-		for i, srv := range stale {
-			wg.Add(1)
-			go func(i int, srv DingTalkServer) {
-				defer wg.Done()
-				tools, err := d.upstream.ListTools(fetchCtx, srv.Endpoint, token)
-				results[i] = fetched{srv: srv, tools: tools, err: err}
-			}(i, srv)
-		}
-		wg.Wait()
+	lists := make([]dingtalkServerTools, len(servers))
+	asked := make([]bool, len(servers))
+	failed := make([]error, len(servers))
+	fetchCtx, cancel := context.WithTimeout(ctx, d.fetchWindow)
+	defer cancel()
+	var wg sync.WaitGroup
+	for i, srv := range servers {
 		d.mu.Lock()
-		for _, r := range results {
-			if r.err != nil {
-				if firstErr == nil {
-					firstErr = r.err
-				}
-				slog.Warn("connectedapps: dingtalk tools/list failed", "server", r.srv.ID, "error", r.err)
-				continue
-			}
-			d.tools[r.srv.ID] = dingtalkServerTools{at: now, tools: r.tools}
-		}
+		lists[i] = d.tools[dingtalkToolCacheKey(row, srv.ID)]
 		d.mu.Unlock()
-	}
-	d.mu.Lock()
-	cache := make(map[string]dingtalkServerTools, len(d.tools))
-	for k, v := range d.tools {
-		cache[k] = v
-	}
-	d.mu.Unlock()
-	var entries []dingtalkToolEntry
-	for _, srv := range d.servers {
-		c, ok := cache[srv.ID]
-		if !ok {
+		if lists[i].current(now) {
 			continue
 		}
-		for _, t := range c.tools {
-			slug := dingtalkToolSlug(srv.ID, t.Name)
+		asked[i] = true
+		wg.Add(1)
+		go func(i int, srv DingTalkServer) {
+			defer wg.Done()
+			tools, err := d.upstream.ListTools(fetchCtx, srv.Endpoint, token)
+			if err != nil {
+				slog.Warn("connectedapps: dingtalk tools/list failed", "server", srv.ID, "error", err)
+				lists[i].failedAt, lists[i].err, failed[i] = s.now(), err, err
+				return
+			}
+			lists[i] = dingtalkServerTools{at: s.now(), tools: tools}
+		}(i, srv)
+	}
+	wg.Wait()
+
+	for i, srv := range servers {
+		for _, t := range lists[i].tools {
 			entries = append(entries, dingtalkToolEntry{
 				Tool: sdk.Tool{
-					Slug:            slug,
+					Slug:            dingtalkToolSlug(srv.ID, t.Name),
 					Name:            t.Name,
 					Description:     t.Description,
 					InputParameters: t.InputSchema,
@@ -1166,17 +1156,42 @@ func (s *Service) dingtalkEntries(ctx context.Context, token string) ([]dingtalk
 				RemoteName: t.Name,
 			})
 		}
+		if err == nil {
+			err = lists[i].err
+		}
+		retry = retry || dingtalkListRetryable(failed[i])
 	}
-	if len(entries) == 0 && firstErr != nil {
-		return nil, firstErr
+	retry = retry && len(entries) == 0 && !lastTry
+
+	d.mu.Lock()
+	for key, cached := range d.tools {
+		if cached.unused(now) {
+			delete(d.tools, key)
+		}
+	}
+	for i, srv := range servers {
+		// A refused token says nothing about the service, a caller that gave up
+		// says nothing either, and an error about to be retried is not settled.
+		fail := failed[i]
+		if !asked[i] || fail != nil &&
+			(dingtalkAuthRejected(fail) || ctx.Err() != nil || retry && dingtalkListRetryable(fail)) {
+			continue
+		}
+		d.tools[dingtalkToolCacheKey(row, srv.ID)] = lists[i]
+	}
+	d.mu.Unlock()
+
+	if len(entries) == 0 && err != nil {
+		return nil, retry, err
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Tool.Slug < entries[j].Tool.Slug })
-	return entries, nil
+	return entries, false, nil
 }
 
-// dingtalkEntriesForAccount resolves the connected account and lists its tools,
-// refreshing the access token once if the DingTalk gateway rejects it.
-func (s *Service) dingtalkEntriesForAccount(ctx context.Context, workspaceID, triggeredBy pgtype.UUID, scope string) ([]dingtalkToolEntry, account, db.DingtalkAppConnection, error) {
+// dingtalkEntriesForAccount resolves the connected account and lists the tools
+// of servers, refreshing the access token once if the DingTalk gateway answers
+// with an error.
+func (s *Service) dingtalkEntriesForAccount(ctx context.Context, workspaceID, triggeredBy pgtype.UUID, scope string, servers []DingTalkServer) ([]dingtalkToolEntry, account, db.DingtalkAppConnection, error) {
 	acct, row, err := s.resolveDingTalkAccount(ctx, workspaceID, triggeredBy, scope)
 	if err != nil {
 		return nil, acct, row, err
@@ -1185,21 +1200,27 @@ func (s *Service) dingtalkEntriesForAccount(ctx context.Context, workspaceID, tr
 	if err != nil {
 		return nil, acct, row, err
 	}
-	entries, err := s.dingtalkEntries(ctx, token)
-	if err == nil {
-		return entries, acct, row, nil
+	entries, retry, err := s.dingtalkEntries(ctx, row, token, servers, false)
+	if err == nil || !retry {
+		return entries, acct, row, err
 	}
 	refreshed, nextRow, refreshErr := s.refreshDingTalkToken(ctx, acct.connectionID, row.AuthVersion, token)
+	if errors.Is(refreshErr, ErrAccountMissing) {
+		return nil, acct, row, refreshErr
+	}
 	if refreshErr != nil {
 		return nil, acct, row, err
 	}
-	entries, err = s.dingtalkEntries(ctx, refreshed)
+	entries, _, err = s.dingtalkEntries(ctx, nextRow, refreshed, servers, true)
 	return entries, acct, nextRow, err
 }
 
 // ListDingTalkTools lists every tool the connected DingTalk account can use.
 func (s *Service) ListDingTalkTools(ctx context.Context, workspaceID, triggeredBy pgtype.UUID, scope string) ([]sdk.Tool, error) {
-	entries, _, _, err := s.dingtalkEntriesForAccount(ctx, workspaceID, triggeredBy, scope)
+	if s.dingtalk == nil {
+		return nil, ErrAccountMissing
+	}
+	entries, _, _, err := s.dingtalkEntriesForAccount(ctx, workspaceID, triggeredBy, scope, s.dingtalk.servers)
 	if err != nil {
 		return nil, err
 	}
@@ -1221,19 +1242,17 @@ func (s *Service) dingtalkFindTool(entries []dingtalkToolEntry, toolSlug string)
 
 // DingTalkTool returns one tool of the connected DingTalk account.
 func (s *Service) DingTalkTool(ctx context.Context, workspaceID, triggeredBy pgtype.UUID, scope, toolSlug string) (sdk.Tool, error) {
-	entries, _, _, err := s.dingtalkEntriesForAccount(ctx, workspaceID, triggeredBy, scope)
+	entry, err := s.dingtalkEntryForAccount(ctx, workspaceID, triggeredBy, scope, toolSlug)
 	if err != nil {
 		return sdk.Tool{}, err
-	}
-	entry, ok := s.dingtalkFindTool(entries, toolSlug)
-	if !ok {
-		return sdk.Tool{}, errDingTalkToolNotFound
 	}
 	return entry.Tool, nil
 }
 
 // CallDingTalkTool executes one tool of the connected DingTalk account through
-// the DingTalk MCP gateway, refreshing the token once on a rejected call.
+// the DingTalk MCP gateway. The call is repeated, once and with a refreshed
+// token, only when DingTalk refused the token; after a timeout or any other
+// error the first call may already have sent or changed something.
 func (s *Service) CallDingTalkTool(ctx context.Context, acct account, toolSlug string, args map[string]any) (json.RawMessage, error) {
 	if s.dingtalk == nil || !acct.dingtalk {
 		return nil, ErrAccountMissing
@@ -1242,28 +1261,30 @@ func (s *Service) CallDingTalkTool(ctx context.Context, acct account, toolSlug s
 	if err != nil || row.Status != "active" {
 		return nil, ErrAccountMissing
 	}
-	entries, _, _, err := s.dingtalkEntriesForAccount(ctx, row.WorkspaceID, acct.owner, acct.scope)
+	entry, err := s.dingtalkEntryForAccount(ctx, row.WorkspaceID, acct.owner, acct.scope, toolSlug)
 	if err != nil {
 		return nil, err
-	}
-	entry, ok := s.dingtalkFindTool(entries, toolSlug)
-	if !ok {
-		return nil, errDingTalkToolNotFound
 	}
 	token, _, err := s.dingtalkAccessToken(ctx, acct.connectionID, row.AuthVersion, "")
 	if err != nil {
 		return nil, err
 	}
 	raw, err := s.dingtalk.upstream.CallTool(ctx, entry.Server.Endpoint, token, entry.RemoteName, args)
-	if err == nil {
-		return raw, nil
+	if !dingtalkAuthRejected(err) {
+		return raw, err
 	}
 	refreshed, nextRow, refreshErr := s.refreshDingTalkToken(ctx, acct.connectionID, row.AuthVersion, token)
+	if errors.Is(refreshErr, ErrAccountMissing) {
+		return nil, refreshErr
+	}
 	if refreshErr != nil {
 		return nil, err
 	}
-	_ = nextRow
-	return s.dingtalk.upstream.CallTool(ctx, entry.Server.Endpoint, refreshed, entry.RemoteName, args)
+	raw, err = s.dingtalk.upstream.CallTool(ctx, entry.Server.Endpoint, refreshed, entry.RemoteName, args)
+	if dingtalkAuthRejected(err) {
+		return nil, s.expireRejectedDingTalkToken(ctx, nextRow, err)
+	}
+	return raw, err
 }
 
 // dingtalkToolResultError inspects a raw MCP tools/call result for isError and
