@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/multica-ai/multica/server/pkg/redact"
 	"github.com/multica-ai/multica/server/pkg/taskfailure"
 )
 
@@ -573,6 +575,11 @@ type claudeTurn struct {
 	// promptDropped is the failure for a prompt Claude Code ended before the
 	// model saw it (prompt_submit_outcome).
 	promptDropped string
+	// warnedMCP holds the MCP startup problems already written to the
+	// transcript. Claude Code sends an init for every turn of a run, including
+	// those that handle a background task's report. Only the goroutine that
+	// calls handleMessage uses it.
+	warnedMCP map[claudeMCPProblem]struct{}
 	// done is set once the turn's outcome is final and resultCh is closed.
 	done bool
 	// final holds the outcome state as it was when the turn became done.
@@ -664,6 +671,12 @@ func (t *claudeTurn) handleMessage(msg claudeSDKMessage) {
 		sid := t.sessionID
 		t.mu.Unlock()
 		trySend(t.msgCh, Message{Type: MessageStatus, Status: "running", SessionID: sid})
+		if msg.Subtype == "init" && !t.opts.SuppressMCPStartupWarnings {
+			if t.warnedMCP == nil {
+				t.warnedMCP = make(map[claudeMCPProblem]struct{})
+			}
+			emitClaudeMCPWarnings(t.msgCh, msg.MCPServers, t.warnedMCP)
+		}
 		if end {
 			t.endTurn(failed)
 		}
@@ -1286,9 +1299,50 @@ func claudeMapHasAsyncLaunchStatus(value map[string]any) bool {
 	return ok && status == "async_launched"
 }
 
+var claudeMCPServerLabel = regexp.MustCompile(`^[a-zA-Z0-9_.: -]{1,128}$`)
+
+// claudeMCPProblem is one MCP server and the startup status it was reported with.
+type claudeMCPProblem struct{ name, status string }
+
+// emitClaudeMCPWarnings writes one warning per startup problem that is not in
+// warned yet, and adds it there.
+func emitClaudeMCPWarnings(ch chan<- Message, raw json.RawMessage, warned map[claudeMCPProblem]struct{}) {
+	var servers []struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	}
+	if len(raw) == 0 || json.Unmarshal(raw, &servers) != nil {
+		return
+	}
+	for _, server := range servers {
+		var detail string
+		switch server.Status {
+		case "needs-auth":
+			detail = " requires authentication. Reconnect it before using its tools."
+		case "failed":
+			detail = " failed to start."
+		default:
+			continue
+		}
+		problem := claudeMCPProblem{server.Name, server.Status}
+		if _, ok := warned[problem]; ok {
+			continue
+		}
+		warned[problem] = struct{}{}
+		// Never copy connection details or raw error text into the transcript.
+		label := "An MCP server"
+		server.Name = strings.TrimSpace(server.Name)
+		if claudeMCPServerLabel.MatchString(server.Name) && redact.Text(server.Name) == server.Name {
+			label = "MCP server " + server.Name
+		}
+		trySend(ch, Message{Type: MessageText, Content: "Warning: " + label + detail + "\n\n"})
+	}
+}
+
 // ── Claude SDK JSON types ──
 
 type claudeSDKMessage struct {
+	MCPServers      json.RawMessage `json:"mcp_servers,omitempty"`
 	Type            string          `json:"type"`
 	Message         json.RawMessage `json:"message,omitempty"`
 	Subtype         string          `json:"subtype,omitempty"`
