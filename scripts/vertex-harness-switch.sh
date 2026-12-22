@@ -78,6 +78,9 @@ applied_since() {
 recover() {
   local code=$?
   trap - EXIT
+  # A second Ctrl-C must not end the rollback halfway, with the proxy still
+  # pointing at the slot that failed. The waits below have their own limits.
+  trap '' HUP INT TERM
   if ! "$live"; then
     echo "Release failed. Restoring $old." >&2
     local schema_after= schema_changed=false

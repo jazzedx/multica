@@ -61,6 +61,8 @@ nginx() {
   echo "nginx $*" >>"$calls"
   if [[ "$1" == -t && "$failure" == syntax ]] && grep -q ":$next_web;" "$site_file"; then return 1; fi
   if [[ "$1" == -s ]]; then cp "$site_file" "$route"; fi
+  # A second Ctrl-C arrives while the rollback reloads the proxy.
+  if [[ "$1" == -s && "$failure" == interrupted && $(grep -c '^nginx -s' "$calls") == 2 ]]; then kill -INT $$; fi
 }
 curl() {
   echo "curl $*" >>"$calls"
@@ -83,7 +85,7 @@ curl() {
   fi
   if [[ "$url" == https:* ]]; then
     if ! grep -q ":$next_web;" "$route"; then echo '{"status":"ok","commit":"old"}';return 0;fi
-    if [[ "$failure" == public ]]; then return 1;fi
+    if [[ "$failure" == public || "$failure" == interrupted ]]; then return 1;fi
   elif [[ "$url" == *":$next_api/readyz" && "$failure" == readiness ]]; then
     return 1
   elif [[ "$url" != *":$next_api/"* && "$url" != *":$next_web/"* ]]; then
@@ -144,7 +146,7 @@ run_case() {
       grep -q ":$next_api/api/poisson/health" "$calls"
       if grep -Eq "^nginx -s|^docker stop .* $old-collab-1" "$calls"; then exit 1; fi
     fi
-    if [[ $failure == public ]];then
+    if [[ $failure == public || $failure == interrupted ]];then
       grep -q "^docker start $old-collab-1" "$calls"
       [[ $(grep -c '^nginx -s' "$calls") == 2 ]]
     fi
@@ -154,7 +156,7 @@ run_case() {
 }
 for direction in blue green; do
   run_case "$direction" '' disabled
-  for stage in '' up readiness collab query unconfigured proxy webproxy syntax public;do run_case "$direction" "$stage";done
+  for stage in '' up readiness collab query unconfigured proxy webproxy syntax public interrupted;do run_case "$direction" "$stage";done
   for stage in '' readiness query public;do run_case "$direction" "$stage" enabled yes;done
 done
 mkdir "$fixture/occupied"
