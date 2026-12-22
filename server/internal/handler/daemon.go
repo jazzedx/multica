@@ -7380,6 +7380,7 @@ func (h *Handler) GetActiveTaskForIssue(w http.ResponseWriter, r *http.Request) 
 	}
 	// Same issue-facing attribution surface as ListTasksByIssue — hydrate names.
 	h.hydrateTaskAttributions(r.Context(), attributionsOf(resp))
+	h.hideForeignWorkDirs(r, tasks, resp)
 
 	writeJSON(w, http.StatusOK, map[string]any{"tasks": resp})
 }
@@ -7430,6 +7431,7 @@ func (h *Handler) CancelTask(w http.ResponseWriter, r *http.Request) {
 	// Keep this issue-scoped surface consistent with the list endpoints so a
 	// cancelled row keeps its resolved "on behalf of" name in the UI.
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{resp.Attribution})
+	h.hideForeignWorkDir(r, *task, &resp)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -7673,6 +7675,7 @@ func (h *Handler) ListTasksByIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	h.hydrateIssueAgentNames(r, issue.WorkspaceID, nil, resp)
+	h.hideForeignWorkDirs(r, tasks, resp)
 	if view == "timeline" {
 		for i := range resp {
 			resp[i] = issueTimelineTaskResponse(resp[i])

@@ -98,3 +98,33 @@ func (q *Queries) ListPersonalCopyIdentities(ctx context.Context, workspaceID pg
 	}
 	return items, nil
 }
+
+const listRunRuntimeOwners = `-- name: ListRunRuntimeOwners :many
+SELECT id, owner_id FROM agent_runtime
+WHERE id = ANY($1::uuid[]) AND owner_id IS NOT NULL
+`
+
+type ListRunRuntimeOwnersRow struct {
+	ID      pgtype.UUID `json:"id"`
+	OwnerID pgtype.UUID `json:"owner_id"`
+}
+
+func (q *Queries) ListRunRuntimeOwners(ctx context.Context, runtimeIds []pgtype.UUID) ([]ListRunRuntimeOwnersRow, error) {
+	rows, err := q.db.Query(ctx, listRunRuntimeOwners, runtimeIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListRunRuntimeOwnersRow{}
+	for rows.Next() {
+		var i ListRunRuntimeOwnersRow
+		if err := rows.Scan(&i.ID, &i.OwnerID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}

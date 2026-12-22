@@ -520,6 +520,8 @@ func (h *Handler) ReassignTaskByUser(w http.ResponseWriter, r *http.Request) {
 
 	cancelledResp := taskToResponse(res.CancelledTask, workspaceIDStr)
 	newResp := taskToResponse(res.Task, workspaceIDStr)
+	h.hideForeignWorkDir(r, res.CancelledTask, &cancelledResp)
+	h.hideForeignWorkDir(r, res.Task, &newResp)
 	h.hydrateTaskAttributions(r.Context(), []*TaskAttribution{cancelledResp.Attribution, newResp.Attribution})
 
 	writeJSON(w, http.StatusOK, ReassignTaskResponse{

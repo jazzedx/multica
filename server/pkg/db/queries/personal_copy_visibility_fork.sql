@@ -19,3 +19,7 @@ LEFT JOIN agent source ON source.id = a.definition_source_id AND source.workspac
 WHERE a.workspace_id = sqlc.arg(workspace_id)
   AND a.definition_source_id IS NOT NULL AND a.kind = 'user'
 ORDER BY a.name, a.id;
+
+-- name: ListRunRuntimeOwners :many
+SELECT id, owner_id FROM agent_runtime
+WHERE id = ANY(sqlc.arg(runtime_ids)::uuid[]) AND owner_id IS NOT NULL;

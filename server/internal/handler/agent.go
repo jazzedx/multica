@@ -3693,6 +3693,7 @@ func (h *Handler) ListAgentTasks(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to list agent tasks")
 		return
 	}
+	h.hideForeignWorkDirs(r, tasks, resp)
 	h.hydrateTaskAttributions(r.Context(), attributionsOf(resp))
 	if includeUsage {
 		if err := h.hydrateAgentTaskUsage(r.Context(), taskIDs, resp); err != nil {
@@ -4094,6 +4095,8 @@ func (h *Handler) ListWorkspaceAgentTaskSnapshot(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
 		return
 	}
+	// Before the colleagues' rows: kept and resp are parallel only up to here.
+	h.hideForeignWorkDirs(r, kept, resp)
 	colleagues, err := h.colleagueCopySnapshot(r, workspaceID, member.Role, allowed, tasks)
 	if err != nil {
 		slog.Warn("agent task snapshot: resolve personal copies failed", append(logger.RequestAttrs(r), "error", err)...)
