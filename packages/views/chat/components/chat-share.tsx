@@ -117,7 +117,7 @@ export function ChatShareButton(props: ShareProps) {
         <Link2 aria-hidden className="size-3.5" />
         <span className="hidden @md:inline">{t(($) => $.share.short)}</span>
       </DialogTrigger>
-      <DialogContent className="flex max-h-[min(85dvh,48rem)] flex-col gap-3 overflow-hidden sm:max-w-xl">
+      <DialogContent className="flex max-h-[min(85%,48rem)] flex-col gap-3 overflow-hidden sm:max-w-xl">
         <DialogHeader>
           <DialogTitle>{label}</DialogTitle>
           <DialogDescription>{t(($) => $.share.scope)}</DialogDescription>
