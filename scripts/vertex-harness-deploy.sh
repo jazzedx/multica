@@ -79,14 +79,12 @@ report_finish() {
     REPORT_ID=""
   fi
 }
+# Success is only ever reported explicitly, once the release is verified. A
+# record still open here belongs to a deploy that did not get that far. $? cannot
+# tell: after a signal it holds the status of the last completed command.
 report_fail_on_exit() {
-  local rc=$?
   if [[ -n $REPORT_ID ]]; then
-    if (( rc == 0 )); then
-      report_finish succeeded
-    else
-      report_finish failed
-    fi
+    report_finish failed
   elif [[ -n $QUEUE_ID ]]; then
     # Failed or interrupted while waiting: without this the board counts a
     # waiting deploy that nobody is running.
@@ -387,7 +385,8 @@ fi
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then
   # No exec: the EXIT trap must run so a failed cutover reports finish=failed.
   bash scripts/vertex-harness-switch.sh "${services[@]}"
-  exit $?
+  report_finish succeeded
+  exit 0
 fi
 
 echo "==> Restarting ${services[*]}"

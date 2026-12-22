@@ -54,6 +54,7 @@ docker() {
       command docker compose "${files[@]}" config --images | sort > "$1.images"
       command docker compose "${files[@]}" config --format json > "$1.json"
       echo "$*" >>calls
+      if [[ "$1" == build ]]; then sleep "${build_seconds:-0}"; fi
       [[ "$1" != "${fail_at:-}" ]]
       ;;
     exec)
@@ -485,6 +486,38 @@ REPORT
   if wait "$deploy"; then echo "Interrupted deploy exited cleanly" >&2; exit 1; fi
   grep -qx 'FINISH=q1 failed SUPERSEDED_BY=' report.env
   if grep -q '^START_TS=' report.env; then echo "Interrupted deploy started a build" >&2; exit 1; fi
+)
+
+# So does one killed while its build runs: nothing went live, and a record
+# marked succeeded would make later deploys of the commit exit early.
+(
+  bus_env
+  : >calls
+  : >report.env
+  build_seconds=5 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab \
+    bash scripts/vertex-harness-deploy.sh >output 2>&1 &
+  deploy=$!
+  for _ in $(seq 100); do
+    if grep -q '^build ' calls; then break; fi
+    sleep 0.1
+  done
+  kill -TERM "$deploy"
+  if wait "$deploy"; then echo "Killed deploy exited cleanly" >&2; exit 1; fi
+  grep '^FINISH=' report.env >finishes
+  echo 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - finishes
+  rm finishes
+)
+
+# A failed cutover fails the record and keeps the switch script's exit code.
+(
+  bus_env
+  printf '#!/usr/bin/env bash\nexit 3\n' >scripts/vertex-harness-switch.sh
+  : >report.env
+  code=0
+  DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output || code=$?
+  if (( code != 3 )); then echo "Failed cutover exited with $code" >&2; exit 1; fi
+  grep -qx 'FINISH=q1 failed SUPERSEDED_BY=' report.env
+  rm scripts/vertex-harness-switch.sh
 )
 
 # Once the build has started, its record is settled exactly once.
