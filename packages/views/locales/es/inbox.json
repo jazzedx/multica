@@ -1,4 +1,8 @@
 {
+  "decisions": {
+    "title": "Pendiente de mí",
+    "empty": "No hay nada pendiente."
+  },
   "page": {
     "title": "Bandeja de entrada"
   },

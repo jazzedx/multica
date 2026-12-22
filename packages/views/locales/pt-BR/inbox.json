@@ -1,4 +1,8 @@
 {
+  "decisions": {
+    "title": "Aguardando minha ação",
+    "empty": "Nada pendente."
+  },
   "page": {
     "title": "Caixa de entrada"
   },

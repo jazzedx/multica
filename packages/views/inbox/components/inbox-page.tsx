@@ -105,6 +105,7 @@ import {
 } from "./use-mark-done-archive";
 import { useInboxUnsubscribable, useUnsubscribeArchive } from "./use-unsubscribe-archive";
 import { inboxTabFromParam, inboxTabHref, type InboxTab, type InboxView } from "./inbox-view";
+import { InboxDecisions } from "./inbox-decisions";
 import { InboxTabs } from "./inbox-tabs";
 import { InboxArchivedBar } from "./inbox-bar";
 import { SnoozedInboxList } from "./snoozed-inbox-list";
@@ -1090,6 +1091,7 @@ export function InboxPage() {
   const listPanel = (
     <>
       {listHeader}
+      {tab === "inbox" && <InboxDecisions wsId={wsId} />}
       {!isSnoozedView && <InboxFilterChipsBar wsId={wsId} filters={effectiveFilters} />}
       {lookupLoading && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-caption text-muted-foreground">

@@ -1,4 +1,8 @@
 {
+  "decisions": {
+    "title": "À traiter",
+    "empty": "Rien à traiter."
+  },
   "page": {
     "title": "Boîte de réception"
   },

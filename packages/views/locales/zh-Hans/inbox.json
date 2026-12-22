@@ -1,4 +1,8 @@
 {
+  "decisions": {
+    "title": "待我处理",
+    "empty": "暂无待处理事项"
+  },
   "page": {
     "title": "收件箱"
   },

@@ -46,6 +46,7 @@ import { useLocale, useT } from "../../i18n";
 import { INBOX_TYPE_ICONS } from "../../inbox/components/inbox-filter-options";
 import { getInboxDisplayTitle, inboxRowHref, isAutopilotQuotaNotice } from "../../inbox/components/inbox-display";
 import { inboxTabFromParam, inboxTabHref, type InboxTab, type InboxView } from "../../inbox/components/inbox-view";
+import { InboxDecisions } from "../../inbox/components/inbox-decisions";
 import { InboxTabs } from "../../inbox/components/inbox-tabs";
 import { InboxArchiveAllDialog } from "../../inbox/components/inbox-archive-all-dialog";
 import { InboxContextMenuProvider, useInboxContextMenu } from "../../inbox/components/inbox-context-menu";
@@ -507,6 +508,7 @@ export function InboxSection({
         </div>
       }
     >
+      {tab === "inbox" && !collapsed && <InboxDecisions wsId={wsId} />}
       <InboxTabBody tab={tab} loading={tabLoading} compact={compact}>
         <InboxContextMenuProvider view={contextView} actions={contextMenuActions}>
         {tab === "snoozed" ? (

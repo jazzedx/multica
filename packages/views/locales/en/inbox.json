@@ -1,4 +1,8 @@
 {
+  "decisions": {
+    "title": "Needs my attention",
+    "empty": "Nothing needs your attention."
+  },
   "page": {
     "title": "Inbox"
   },

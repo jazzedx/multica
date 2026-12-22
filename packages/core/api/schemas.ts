@@ -4101,6 +4101,21 @@ export const InvolvedSquadIdsSchema = z
 // screening the inbox. Both endpoints share this boundary because they return
 // the same row shape and both feed the status/priority filter UI.
 
+const InboxDecisionSchema = z.object({
+  kind: z.enum(["question", "action", "review"]),
+  id: z.string().uuid(),
+  title: z.string().default(""),
+  summary: z.string().default(""),
+  issue_id: z.string().default(""),
+  identifier: z.string().default(""),
+  session_id: z.string().default(""),
+}).refine((item) => item.session_id
+  ? item.kind === "action" && z.string().uuid().safeParse(item.session_id).success
+  : z.string().uuid().safeParse(item.issue_id).success && !!item.identifier);
+export type InboxDecision = z.infer<typeof InboxDecisionSchema>;
+export const InboxDecisionListSchema = z.array(InboxDecisionSchema.nullable().catch(null))
+  .transform((items) => items.filter((item): item is InboxDecision => item !== null));
+
 export const InboxItemListSchema = z.array(
   z
     .object({

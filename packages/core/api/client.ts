@@ -665,6 +665,8 @@ import {
   IssueInboxReadSchema,
   InboxDeleteSchema,
   InboxItemListSchema,
+  InboxDecisionListSchema,
+  type InboxDecision,
   SnoozedInboxListSchema,
   SnoozeInboxIssueSchema,
   UnsnoozeInboxItemSchema,
@@ -4477,6 +4479,12 @@ export class ApiClient {
   }
 
   // Inbox
+  async listInboxDecisions(signal?: AbortSignal): Promise<InboxDecision[]> {
+    const endpoint = "/api/inbox/decisions";
+    const raw = await this.fetch<unknown>(endpoint, { signal });
+    return parseWithFallback<InboxDecision[]>(raw, InboxDecisionListSchema, [], { endpoint });
+  }
+
   async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
     const raw = await this.fetch<unknown>("/api/inbox", { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
