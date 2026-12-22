@@ -6002,6 +6002,7 @@ export const AppsOverviewSchema = z.object({
     agent_ids: z.array(z.string()).default([]).catch([]),
     last_requested_at: z.string().default(""),
   }).loose()).default([]).catch([]),
+  native_apps: z.array(z.string()).optional().catch(undefined),
 }).loose();
 
 export const PersonalAppImpactSchema = z.object({

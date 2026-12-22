@@ -76,6 +76,8 @@ export interface AppsOverview {
   agent_apps: AgentApp[];
   /** Open requests for team accounts the workspace has not connected. */
   team_requests?: AppTeamRequest[];
+  /** Apps this server connects itself; absent on servers that do not say. */
+  native_apps?: string[];
 }
 
 /** What disconnecting one of the caller's accounts stops in its workspace. */

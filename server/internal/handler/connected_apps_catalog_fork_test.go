@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/integrations/composio"
@@ -54,6 +55,34 @@ func TestAppCatalogWithoutTheBackend(t *testing.T) {
 			}
 			if native != tc.native {
 				t.Errorf("site app listed = %v, want %v", native, tc.native)
+			}
+		})
+	}
+}
+
+// The client opens an app's own connect dialog only when the server lists it,
+// so a server without the apps secret key must not.
+func TestAppsOverviewListsNativeApps(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		fixture func(*testing.T) *appsFixture
+		want    bool
+	}{
+		{"with a secret key", func(t *testing.T) *appsFixture { return newSiteAppsFixture(t, nil) }, true},
+		{"without", func(t *testing.T) *appsFixture { return newAppsFixture(t) }, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := tc.fixture(t)
+			w := httptest.NewRecorder()
+			f.h.GetAppsOverview(w, appsReqAs(t, testUserID, http.MethodGet, "/api/apps", nil))
+			var got struct {
+				NativeApps []string `json:"native_apps"`
+			}
+			if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK || got.NativeApps == nil {
+				t.Fatalf("overview: %d %s", w.Code, w.Body.String())
+			}
+			if slices.Contains(got.NativeApps, "ones") != tc.want {
+				t.Errorf("native_apps = %v, want ones listed = %v", got.NativeApps, tc.want)
 			}
 		})
 	}

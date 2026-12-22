@@ -25,6 +25,7 @@ import type { Agent, AppCatalogEntry } from "@multica/core/types";
 import { appAccountStatus } from "../../common/app-status";
 import { ComposioToolkitLogo } from "../../common/composio-toolkit-logo";
 import { useT } from "../../i18n";
+import { isCLIApp } from "../../common/native-app";
 import { useTeamAppAccess } from "../../common/use-team-app-access";
 import { scopeForNewApp } from "./agent-app-status";
 import { useAppCategoryLabel } from "../../apps/hooks/use-app-category-label";
@@ -101,7 +102,7 @@ export function AddAgentAppDialog({
               overview.data,
               app.slug,
               app.recommended_scope,
-              teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && app.slug !== "feishu" && app.slug !== "dingtalk",
+              teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && !isCLIApp(app.slug, app, overview.data),
             ),
             level: "write",
           },
@@ -123,7 +124,7 @@ export function AddAgentAppDialog({
       overview.data,
       app.slug,
       app.recommended_scope,
-      teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && app.slug !== "feishu" && app.slug !== "dingtalk",
+      teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && !isCLIApp(app.slug, app, overview.data),
     );
     const status = scope === "team"
       ? t(($) => $.add_app_dialog.team_connected)

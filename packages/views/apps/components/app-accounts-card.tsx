@@ -8,6 +8,7 @@ import { useCurrentWorkspace } from "@multica/core/paths";
 import type { AppAccountScope, AppConnection, AppsOverview } from "@multica/core/types";
 import { accountFor } from "../../common/app-status";
 import { ConnectAppDialog } from "../../common/connect-app-dialog";
+import { nativeAppKind } from "../../common/native-app";
 import { ObjectSection, ObjectSectionCard } from "../../layout/object-page";
 import { useT } from "../../i18n";
 import { AccountRow, type AccountRowHandlers } from "./account-row";
@@ -38,10 +39,11 @@ export function AppAccountsSection({
     disconnect: (scope, connection) => setDisconnecting({ scope, connection }),
   };
 
-  const isLarkCLI = slug.trim().toLowerCase() === "feishu";
-  const isDingTalk = slug.trim().toLowerCase() === "dingtalk";
-  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug.trim().toLowerCase());
-  const isNativePersonal = isLarkCLI || isDingTalk || isSiteApp;
+  const nativeKind = nativeAppKind(slug, overview);
+  const isLarkCLI = nativeKind === "lark";
+  const isDingTalk = nativeKind === "dingtalk";
+  const isSiteApp = nativeKind === "site";
+  const isNativePersonal = nativeKind !== null;
   const personalAccount = isNativePersonal ? accountFor(overview, "personal", slug) : undefined;
   const larkMeta = personalAccount?.metadata;
   const grantedDomainCount = larkMeta?.granted_domains?.length ?? 0;

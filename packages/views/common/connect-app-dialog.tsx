@@ -23,6 +23,7 @@ import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { ConnectLarkAppDialog } from "./connect-lark-app-dialog";
 import { ConnectDingTalkAppDialog } from "./connect-dingtalk-app-dialog";
 import { ConnectSiteAppDialog } from "./connect-site-app-dialog";
+import { nativeAppKind } from "./native-app";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
 import { usePaidFeatureErrorMessage } from "../billing";
 import { useT } from "../i18n";
@@ -30,7 +31,6 @@ import { currentPath, useNavigation } from "../navigation";
 import { isDesktopShell, openExternal } from "../platform";
 
 const CLASSES: readonly AppActionClass[] = ["read", "write", "send", "delete", "share"];
-const SITE_APP_SLUGS = new Set(["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"]);
 
 /**
  * Says what agents will be able to do with an account before the hosted
@@ -61,7 +61,12 @@ export function ConnectAppDialog({
   /** Optional incremental scopes to pre-include for Feishu / Lark re-authorization. */
   requestedScopes?: string[];
 }) {
-  if (slug.trim().toLowerCase() === "feishu") {
+  const wsId = useWorkspaceId();
+  const overview = useQuery({ ...appsOverviewOptions(wsId), enabled: open });
+  const nativeKind = nativeAppKind(slug, overview.data);
+  // The overview says whether this server connects the app itself.
+  if (nativeKind && overview.isPending) return null;
+  if (nativeKind === "lark") {
     return (
       <ConnectLarkAppDialog
         open={open}
@@ -73,7 +78,7 @@ export function ConnectAppDialog({
       />
     );
   }
-  if (slug.trim().toLowerCase() === "dingtalk") {
+  if (nativeKind === "dingtalk") {
     return (
       <ConnectDingTalkAppDialog
         open={open}
@@ -84,7 +89,7 @@ export function ConnectAppDialog({
       />
     );
   }
-  if (SITE_APP_SLUGS.has(slug.trim().toLowerCase())) {
+  if (nativeKind === "site") {
     return (
       <ConnectSiteAppDialog
         open={open}

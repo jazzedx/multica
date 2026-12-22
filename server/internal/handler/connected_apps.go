@@ -69,6 +69,9 @@ type AppsOverviewResponse struct {
 	Personal        []AppConnectionResponse  `json:"personal"`
 	AgentApps       []AgentAppResponse       `json:"agent_apps"`
 	TeamRequests    []AppTeamRequestResponse `json:"team_requests"`
+	// NativeApps is the apps this server connects itself, so the client opens
+	// their own dialog only where it can work.
+	NativeApps []string `json:"native_apps"`
 }
 
 // AppCatalogEntry is one app in the add-app dialog.
@@ -343,6 +346,7 @@ func (h *Handler) GetAppsOverview(w http.ResponseWriter, r *http.Request) {
 		Personal:        make([]AppConnectionResponse, 0, len(personalRows)),
 		AgentApps:       make([]AgentAppResponse, 0, len(agentApps)),
 		TeamRequests:    make([]AppTeamRequestResponse, 0, len(teamRequests)),
+		NativeApps:      nativeAppSlugs(h.ConnectedApps),
 	}
 	activeTeam := map[string]bool{}
 	for _, connection := range teamRows {

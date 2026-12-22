@@ -1,6 +1,8 @@
 "use client";
 
 import { Check } from "@multica/ui/icons";
+import type { AppsOverview } from "@multica/core/types";
+import { nativeAppKind } from "../../common/native-app";
 import { useT } from "../../i18n";
 import { useForkAppsT } from "../i18n";
 import { ObjectPanelSection } from "../../layout/object-page";
@@ -8,12 +10,10 @@ import { ObjectPanelSection } from "../../layout/object-page";
 const CLASSES = ["read", "write", "send", "delete", "share"] as const;
 
 /** The kinds of action an agent with this app can take. */
-export function AppCapabilitiesCard({ slug }: { slug?: string }) {
+export function AppCapabilitiesCard({ slug, overview }: { slug?: string; overview?: AppsOverview }) {
   const { t } = useT("settings");
   const { t: tf } = useForkAppsT();
-  const isLarkCLI = slug?.trim().toLowerCase() === "feishu";
-  const isDingTalk = slug?.trim().toLowerCase() === "dingtalk";
-  const isSiteApp = ["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug?.trim().toLowerCase() ?? "");
+  const nativeKind = nativeAppKind(slug, overview);
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">
@@ -28,11 +28,11 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
         ))}
       </ul>
       <p className="pt-2 text-caption text-muted-foreground">
-        {isLarkCLI
+        {nativeKind === "lark"
           ? t(($) => $.connected_apps.lark_connect.capabilities_note)
-          : isDingTalk
+          : nativeKind === "dingtalk"
             ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
-            : isSiteApp
+            : nativeKind === "site"
               ? tf(($) => $.site.capabilities_note, { app: slug ?? "" })
               : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>

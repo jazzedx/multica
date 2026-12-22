@@ -28,6 +28,7 @@ import type {
 import { appAccountStatus } from "../../../common/app-status";
 import { ComposioToolkitLogo } from "../../../common/composio-toolkit-logo";
 import { ConnectAppDialog } from "../../../common/connect-app-dialog";
+import { isCLIApp } from "../../../common/native-app";
 import { SavedAppRestriction } from "../../../common/saved-app-restriction";
 import { AppLink } from "../../../navigation";
 import { PaidFeatureNotice, usePaidFeatureErrorMessage } from "../../../billing";
@@ -150,7 +151,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const app = apps.find((item) => item.toolkit_slug === slug);
             const entry = appBySlug.get(slug);
             const name = entry?.name || slug;
-            const isCLI = !["ones", "confluence", "sonarqube", "devops", "rbt", "nexus"].includes(slug) && (entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk");
+            const isCLI = isCLIApp(slug, entry, overview.data);
             const hasTeam = !isCLI && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
             const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));

@@ -55,9 +55,14 @@ vi.mock("../platform", () => ({
   openExternal: mockOpenExternal,
 }));
 
+vi.mock("./connect-lark-app-dialog", () => ({ ConnectLarkAppDialog: () => <p>lark dialog</p> }));
+vi.mock("./connect-dingtalk-app-dialog", () => ({ ConnectDingTalkAppDialog: () => <p>dingtalk dialog</p> }));
+vi.mock("./connect-site-app-dialog", () => ({ ConnectSiteAppDialog: () => <p>site dialog</p> }));
+
+import { api } from "@multica/core/api";
 import { ConnectAppDialog } from "./connect-app-dialog";
 
-function renderDialog(onOpenChange = vi.fn()) {
+function renderDialog(onOpenChange = vi.fn(), slug = "gmail", name = "Gmail") {
   const qc = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -71,8 +76,8 @@ function renderDialog(onOpenChange = vi.fn()) {
           open
           onOpenChange={onOpenChange}
           scope="personal"
-          slug="gmail"
-          name="Gmail"
+          slug={slug}
+          name={name}
         />
       </I18nProvider>
     </QueryClientProvider>,
@@ -115,4 +120,33 @@ describe("ConnectAppDialog", () => {
     });
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
+
+  const overview = { catalog_mode: "all" as const, can_manage: false, team: [], personal: [], agent_apps: [] };
+  const continueButton = () => screen.findByRole("button", { name: enSettings.connected_apps.disclosure.continue });
+
+  it.each([["feishu", "lark dialog"], ["dingtalk", "dingtalk dialog"], ["ones", "site dialog"]])(
+    "opens the native dialog for %s only where the server connects it itself",
+    async (slug, dialog) => {
+      vi.mocked(api.getAppsOverview).mockResolvedValue({ ...overview, native_apps: [slug] });
+      const enabled = renderDialog(undefined, slug, slug);
+      expect(await screen.findByText(dialog)).toBeInTheDocument();
+      enabled.unmount();
+
+      vi.mocked(api.getAppsOverview).mockResolvedValue({ ...overview, native_apps: [] });
+      const disabled = renderDialog(undefined, slug, slug);
+      fireEvent.click(await continueButton());
+      await waitFor(() => expect(mockConnectApp).toHaveBeenCalledWith("personal", slug, "/acme/apps", undefined));
+      expect(screen.queryByText(dialog)).not.toBeInTheDocument();
+      disabled.unmount();
+
+      // Older servers do not say, and an unreachable overview cannot.
+      vi.mocked(api.getAppsOverview).mockResolvedValue(overview);
+      const older = renderDialog(undefined, slug, slug);
+      expect(await screen.findByText(dialog)).toBeInTheDocument();
+      older.unmount();
+      vi.mocked(api.getAppsOverview).mockRejectedValue(new Error("down"));
+      renderDialog(undefined, slug, slug);
+      expect(await screen.findByText(dialog)).toBeInTheDocument();
+    },
+  );
 });
