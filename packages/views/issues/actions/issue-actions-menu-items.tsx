@@ -221,7 +221,7 @@ export function IssueActionsMenuItems({
 
   return (
     <>
-      {sidebar ? (
+      {sidebar && (
         <>
           <div className="px-2 pt-1 pb-1.5">
             <div className="text-caption text-muted-foreground">{issue.identifier}</div>
@@ -231,15 +231,15 @@ export function IssueActionsMenuItems({
           </div>
           <P.Separator />
         </>
-      ) : guest ? null : (
+      )}
+      {!guest && (
+        <P.Item onClick={openRename}>
+          <Pencil className="h-3.5 w-3.5" />
+          {t(($) => $.actions.rename_issue)}
+        </P.Item>
+      )}
+      {!sidebar && !guest && (
         <>
-          {/* Rename leads the menu: it is the only entry that changes what the
-              issue *is* rather than a property of it, and on list/board rows
-              it is the only way to reach the title at all. */}
-          <P.Item onClick={openRename}>
-            <Pencil className="h-3.5 w-3.5" />
-            {t(($) => $.actions.rename_issue)}
-          </P.Item>
           {/* Top level rather than under Relations: on a long issue the
               sub-issues section's own "+" is scrolled far out of reach, and
               this menu is pinned in the header. */}
