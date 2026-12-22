@@ -1,13 +1,16 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { useSearchStore } from "@multica/core/command-bar";
+import { useCommandBarContextStore, useSearchStore, type CommandBarContext } from "@multica/core/command-bar";
 import { configStore } from "@multica/core/config";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses/queries";
 import { createQueryClient } from "@multica/core/query-client";
+import { agentListOptions } from "@multica/core/workspace/queries";
+import { toast } from "sonner";
 import { RESOURCES } from "../locales";
+import enAgents from "../locales/en/agents.json";
 import { SearchCommand } from "./search-command";
 
 // Fork palette behaviour: the registry-backed Go to group, the feature map
@@ -88,8 +91,9 @@ vi.mock("../feature-map/feature-map-dialog", () => ({
   },
 }));
 
-function renderPalette(locale: "en" | "zh-Hans" = "en") {
+function renderPalette(locale: "en" | "zh-Hans" = "en", agents?: unknown[]) {
   const qc = createQueryClient();
+  if (agents) qc.setQueryData(agentListOptions("ws-1").queryKey, agents as never);
   useSearchStore.setState({ open: true });
   return render(
     <QueryClientProvider client={qc}>
@@ -312,5 +316,57 @@ describe("palette for guests", () => {
     renderPalette();
     type("feedback");
     expect(screen.getByRole("option", { name: /^Send feedback$/ })).toBeInTheDocument();
+  });
+});
+
+describe("palette commands on a shared agent somebody else wrote", () => {
+  const source = {
+    id: "source", workspace_id: "ws-1", name: "Reviewer", owner_id: "author", archived_at: null,
+    runtime_id: "rt-author", runtime_bound: true, share_definition: true, permission_mode: "public_to",
+    invocation_targets: [{ target_type: "workspace", target_id: "ws-1" }],
+  };
+  const copy = {
+    ...source, id: "copy", name: "Reviewer · Me", owner_id: "u1", runtime_id: "rt-me", share_definition: false,
+    definition_source_id: "source", permission_mode: "private", invocation_targets: [],
+  };
+  const choose = enAgents.definition;
+  const denied = enAgents.detail.dm_no_permission_toast;
+
+  function openOn(agents: unknown[], subject: unknown = source) {
+    const error = vi.spyOn(toast, "error").mockReturnValue("");
+    error.mockClear();
+    useCommandBarContextStore.getState().register("agent-page", { kind: "agent", agent: subject } as CommandBarContext);
+    renderPalette("en", agents);
+    return error;
+  }
+  const run = (name: string) => act(() => fireEvent.click(screen.getByRole("option", { name })));
+
+  afterEach(() => useCommandBarContextStore.getState().unregister("agent-page"));
+
+  it("chats with and assigns to the member's own copy", () => {
+    const error = openOn([source, copy]);
+    run("Chat with Reviewer");
+    expect(state.push).toHaveBeenCalledWith("/acme/chat?agent=copy");
+    act(() => useSearchStore.setState({ open: true }));
+    run("Assign an issue to Reviewer...");
+    act(() => fireEvent.click(screen.getAllByRole("option")[0]!));
+    expect(state.openModal).toHaveBeenCalledWith("quick-create-issue", { agent_id: "copy" });
+    expect(error).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["there is no copy", [source], choose.choose],
+    ["the copy has no computer", [source, { ...copy, runtime_id: "", runtime_bound: false }], choose.choose_runtime],
+    ["the agent is not shared with the member", [{ ...source, invocation_targets: [] }], denied],
+  ])("says what is missing when %s", (_, agents, text) => {
+    const error = openOn(agents, agents[0]);
+    run("Chat with Reviewer");
+    expect(error).toHaveBeenLastCalledWith(text);
+    act(() => useSearchStore.setState({ open: true }));
+    run("Assign an issue to Reviewer...");
+    expect(error).toHaveBeenCalledTimes(2);
+    expect(error).toHaveBeenLastCalledWith(text);
+    expect(state.push).not.toHaveBeenCalled();
+    expect(state.openModal).not.toHaveBeenCalled();
   });
 });

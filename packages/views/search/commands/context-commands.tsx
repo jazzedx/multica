@@ -32,7 +32,9 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { canAssignAgentToIssue, useCurrentMember, useIsGuest } from "@multica/core/permissions";
 import { pinListOptions, useCreatePin, useDeletePin } from "@multica/core/pins";
 import { getShortcut } from "@multica/core/shortcuts";
+import { agentListOptions } from "@multica/core/workspace/queries";
 import { copyText } from "@multica/ui/lib/clipboard";
+import { sharedAgentEntry } from "../../agents/shared/shared-agent-state";
 import { useRunAutopilotNow } from "../../autopilots/components/use-run-autopilot-now";
 import { useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
@@ -127,6 +129,10 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
     ...chatPinnedAgentsOptions(wsId),
     enabled: !!context,
   });
+  const { data: agents, isPending: agentsPending } = useQuery({
+    ...agentListOptions(wsId),
+    enabled: !!context?.agent.share_definition,
+  });
   const pinAgent = usePinChatAgent();
   const unpinAgent = useUnpinChatAgent();
 
@@ -134,11 +140,25 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
     if (!context) return null;
     const { agent } = context;
     if (agent.archived_at) return null;
-    const allowed = canAssignAgentToIssue(agent, { userId, role }).allowed;
-    const runtimeBound = isAgentRuntimeBound(agent);
+    // A shared agent someone else wrote is chatted with and assigned through
+    // the viewer's own copy, as on its page.
+    const personal = agents?.find(
+      (item) => item.definition_source_id === agent.id && item.owner_id === userId && !item.archived_at,
+    );
+    const shared = sharedAgentEntry(agent, personal, userId, role);
+    const runAgent = shared?.kind === "copy" && personal ? personal : agent;
+    const allowed = canAssignAgentToIssue(runAgent, { userId, role }).allowed;
+    const runtimeBound = isAgentRuntimeBound(runAgent);
+    const ready = allowed && runtimeBound;
     // Same gate as the agent page's own buttons: say why instead of opening
     // a chat or a form that cannot start a run.
     const guard = (proceed: () => void) => () => {
+      if (shared && agentsPending) return;
+      if (shared?.kind === "create" || shared?.kind === "bind") {
+        const bind = shared.kind === "bind";
+        toast.error(tAgents(($) => (bind ? $.definition.choose_runtime : $.definition.choose)));
+        return;
+      }
       if (!allowed) {
         toast.error(tAgents(($) => $.detail.dm_no_permission_toast));
         return;
@@ -156,7 +176,7 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
         label: t(($) => $.agent.chat, { name: agent.name }),
         icon: MessageSquare,
         keywords: ["chat", "dm", "message", "talk", "对话", "聊天"],
-        run: guard(() => navigation.push(p.chatWithAgent(agent.id))),
+        run: guard(() => navigation.push(p.chatWithAgent(runAgent.id))),
         primary: true,
       },
       {
@@ -164,8 +184,8 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
         label: t(($) => $.agent.assign_issue, { name: agent.name }),
         icon: UserPlus,
         keywords: ["assign", "issue", "指派", "任务"],
-        page: allowed && runtimeBound ? { type: "agent-assign-issue", agent } : undefined,
-        crumb: agent.name,
+        page: ready ? { type: "agent-assign-issue", agent: runAgent } : undefined,
+        crumb: runAgent.name,
         run: guard(() => {}),
         primary: true,
       },
@@ -175,7 +195,7 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
         icon: SquarePen,
         keywords: ["new", "issue", "create", "新建", "任务"],
         run: guard(() =>
-          useModalStore.getState().open("quick-create-issue", { agent_id: agent.id }),
+          useModalStore.getState().open("quick-create-issue", { agent_id: runAgent.id }),
         ),
       },
       {
@@ -202,7 +222,7 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
       heading: <ContextHeading label={t(($) => $.context.current_agent)} subject={agent.name} />,
       commands,
     };
-  }, [context, navigation, p, pinAgent, pinnedAgents, role, t, tAgents, unpinAgent, userId]);
+  }, [agents, agentsPending, context, navigation, p, pinAgent, pinnedAgents, role, t, tAgents, unpinAgent, userId]);
 }
 
 export function useAutopilotCommandGroup(
