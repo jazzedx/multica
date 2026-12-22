@@ -50,8 +50,11 @@ export async function askWorkbenchAssistant(input: {
   /** The step the reader has selected; null when nothing is selected. */
   stageId: string | null;
   message: string;
+  /** The selected agent; omitted when the reader has not picked one. */
+  agentId?: string | null;
   signal?: AbortSignal;
 }): Promise<AssistantReply> {
+  const agentId = typeof input.agentId === "string" ? input.agentId.trim() : "";
   const raw = await requestWorkbenchEndpoint(
     ENDPOINT,
     {
@@ -60,6 +63,7 @@ export async function askWorkbenchAssistant(input: {
         issueId: input.issueId,
         stageId: input.stageId ?? "",
         message: input.message,
+        ...(agentId ? { agentId } : {}),
       }),
     },
     { signal: input.signal },

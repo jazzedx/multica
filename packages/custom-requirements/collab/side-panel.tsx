@@ -256,6 +256,7 @@ export function ChatPanel({
   heading,
   hint,
   messageActions,
+  assistantPicker,
 }: {
   state: WorkbenchState;
   comments: readonly ChatMessage[];
@@ -266,6 +267,8 @@ export function ChatPanel({
   hint?: string;
   /** Optional per-message actions rendered under each comment, e.g. adopting it into a document. */
   messageActions?: (message: ChatMessage) => ReactNode;
+  /** Optional assistant agent picker rendered above the composer. */
+  assistantPicker?: ReactNode;
 }) {
   const copy = COLLAB_COPY.chat;
   const title = heading ?? copy.title;
@@ -396,6 +399,7 @@ export function ChatPanel({
                 </button>
               </p>
             ) : null}
+            {assistantPicker}
             <Textarea
               aria-label={copy.title}
               value={state.chatText}

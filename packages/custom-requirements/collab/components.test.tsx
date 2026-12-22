@@ -106,6 +106,7 @@ function renderWorkbench(
     materials?: { id: string; title: string; href: string }[];
     comments?: { id: string; author: string; at: string | null; text: string }[];
     research?: ResearchBrief;
+    assistantPicker?: ReactNode;
   } = {},
 ) {
   return renderToStaticMarkup(
@@ -286,6 +287,28 @@ describe("CollabWorkbench", () => {
     expect(markup).toContain("启动步骤");
     expect(markup).toContain("验收本步骤");
     expect(markup).not.toContain("保存配置");
+  });
+
+  it("调研工位把智能体选择器渲染到追问助手输入区，普通聊天不渲染", () => {
+    const picker = <button data-testid="research-assistant-picker">Mika</button>;
+    const research = renderWorkbench(
+      stateOf({ selection: { kind: "step", id: "research" } }),
+      snapshot(),
+      directory,
+      null,
+      { assistantPicker: picker },
+    );
+    expect(research).toContain("调研追问助手");
+    expect(research).toContain("research-assistant-picker");
+
+    const normal = renderWorkbench(
+      stateOf({ selection: { kind: "step", id: "prd" } }),
+      snapshot(),
+      directory,
+      null,
+      { assistantPicker: picker },
+    );
+    expect(normal).not.toContain("research-assistant-picker");
   });
 
   it("聊天区显示选中节点的上下文", () => {
@@ -718,6 +741,23 @@ describe("ChatPanel", () => {
     expect(markup).toContain("范围是否包含导出？");
     expect(markup).toContain('role="alert"');
     expect(markup).toContain("助手暂时不可用：服务端未配置模型，助手不可用。");
+  });
+
+  it("输入区有 assistantPicker 插槽时渲染选择器，不传时保持原样", () => {
+    const withPicker = renderToStaticMarkup(
+      <ChatPanel
+        state={stateOf()}
+        comments={[]}
+        dispatch={noop}
+        assistantPicker={<button data-testid="collab-assistant-picker">Mika</button>}
+      />,
+    );
+    expect(withPicker).toContain("collab-assistant-picker");
+
+    const withoutPicker = renderToStaticMarkup(
+      <ChatPanel state={stateOf()} comments={[]} dispatch={noop} />,
+    );
+    expect(withoutPicker).not.toContain("collab-assistant-picker");
   });
 
   it("消息超过上限时提示并禁用发送", () => {

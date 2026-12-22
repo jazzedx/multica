@@ -777,6 +777,61 @@ describe("MikaWorkbench drawer and graph", () => {
     expect(screen.queryByRole("complementary")).toBeNull();
   });
 
+  it("调研工位抽屉把智能体选择器渲染到调研追问助手输入区", () => {
+    const researchConfig = flowFromWorkflow(workflow as never, {
+      ...NAMES,
+      stage_1: "需求调研",
+    }).config;
+    const facts: RunFacts = {
+      currentStep: "stage_1",
+      approvedGates: [],
+      acceptedSteps: [],
+      tasks: [],
+      returns: [],
+      artifacts: [],
+    };
+    const snapshot: WorkbenchSnapshot = {
+      config: researchConfig,
+      squad: { roles: {}, squad: null, humanInSquad: false, unbound: [] },
+      squadLeaders: {},
+      facts,
+      handoffs: [],
+      taskLinks: {},
+      docHref: () => null,
+    };
+    const state = initialWorkbenchState({
+      config: researchConfig,
+      position: { currentStep: "stage_1", approvedGates: [] },
+      rootIssueId: "root-uuid",
+      rootIssueKey: "MULT-144",
+    });
+    state.selection = { kind: "step", id: "stage_1" };
+    renderWithClient(
+      <MikaWorkbench
+        state={state}
+        graph={projectCollabGraph(snapshot)}
+        snapshot={snapshot}
+        directory={DIRECTORY}
+        dispatch={vi.fn()}
+        chat={chatModel()}
+        analysisConfirmed={false}
+        onConfirmAnalysis={vi.fn()}
+        handoff={handoffModel()}
+        products={productsModel()}
+        review={reviewModel()}
+        mikaName="Mika"
+        wsId="ws-1"
+        requirement={{ title: "协同工作台改造", identifier: "MULT-144" }}
+        research={{ painPoints: [], flowNodes: [], questions: [] }}
+        assistantPicker={<button data-testid="mw-picker">Mika</button>}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "阶段详情" }));
+    const drawer = screen.getByRole("complementary", { name: "阶段详情" });
+    expect(within(drawer).getByText("调研追问助手")).toBeTruthy();
+    expect(within(drawer).getByTestId("mw-picker")).toBeTruthy();
+  });
+
   it("聊天中的门禁确认卡与人工审核阶段操作联动：点击查看人工审核切到阶段 5", () => {
     const review = reviewModel();
     setup({ review }, { currentStep: "stage_6", tasks: [] });

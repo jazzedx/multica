@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AlertCircle, Bot, Check, ChevronDown, ChevronRight, FileText, Info, Loader2, Send, ShieldCheck, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -152,6 +152,8 @@ export interface MikaWorkbenchProps {
   review: MikaReviewModel;
   mikaName?: string | null;
   wsId?: string;
+  /** Optional assistant agent picker for the research station's questioning composer. */
+  assistantPicker?: ReactNode;
 }
 
 /**
@@ -1489,6 +1491,7 @@ export function MikaWorkbench({
   review,
   mikaName = null,
   wsId = "",
+  assistantPicker,
 }: MikaWorkbenchProps) {
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const [drawerView, setDrawerView] = useState<"panel" | "graph" | null>(null);
@@ -1787,6 +1790,7 @@ export function MikaWorkbench({
                     setupIssues={setupIssues}
                     gatekeeper={gatekeeper}
                     research={research}
+                    assistantPicker={assistantPicker}
                   />
                 ) : analysisMode && analysisBrief && research ? (
                   <AnalysisWorkspace

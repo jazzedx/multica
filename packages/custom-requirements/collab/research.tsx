@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef } from "react";
+import { useRef, type ReactNode } from "react";
 import { ArrowRight, FileText, Info, Loader2, Upload } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
@@ -326,6 +326,7 @@ export function ResearchWorkspace({
   setupIssues,
   gatekeeper,
   research,
+  assistantPicker,
 }: {
   state: WorkbenchState;
   graph: CollabGraph;
@@ -340,6 +341,8 @@ export function ResearchWorkspace({
   setupIssues: readonly string[];
   gatekeeper: Gatekeeper | null;
   research: ResearchBrief;
+  /** Optional assistant agent picker shown above the questioning composer. */
+  assistantPicker?: ReactNode;
 }) {
   const copy = COLLAB_COPY.research;
   const selectedId = state.selection?.kind === "step" ? state.selection.id : "";
@@ -407,6 +410,7 @@ export function ResearchWorkspace({
           layout="column"
           heading={copy.assistantTitle}
           hint={copy.assistantHint}
+          assistantPicker={assistantPicker}
         />
       </aside>
     </div>

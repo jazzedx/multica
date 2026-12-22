@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { MulticaCollabAdapter } from "../dispatch/adapter";
 import type { AssistantReply } from "./assistant";
-import { runWorkbenchEffect, settleThrownDispatch } from "./workbench-effects";
+import { runWorkbenchEffect, settleThrownDispatch, withAssistantAgent } from "./workbench-effects";
 import { gateReturnCommand } from "./materials";
 import { createDefaultFlow } from "./template";
 import type { DispatchCommand, FlowConfig, StepArtifact } from "./contract";
@@ -383,6 +383,38 @@ describe("门禁、验收与对话", () => {
       );
       expect(sent).toEqual([testCase.outcome]);
     }
+  });
+
+  it("选择智能体后端口收到的 agentId 随追问透传，未选择时不带 agentId", async () => {
+    const received: { issueId: string; stageId: string | null; message: string; agentId?: string | null }[] = [];
+    const ask = async (input: {
+      issueId: string;
+      stageId: string | null;
+      message: string;
+      agentId?: string | null;
+    }): Promise<AssistantReply> => {
+      received.push(input);
+      return { available: true, reply: "助手回答" };
+    };
+    let selected: string | null = "agent-expert";
+    const { ports } = makePorts();
+    ports.askAssistant = withAssistantAgent(ask, () => selected);
+    const { send } = collect();
+    await runWorkbenchEffect(
+      { type: "send_chat", text: "范围是否包含导出？", context: null, stageId: "research" },
+      ports,
+      send,
+    );
+    selected = null;
+    await runWorkbenchEffect(
+      { type: "send_chat", text: "那导入呢？", context: null, stageId: "research" },
+      ports,
+      send,
+    );
+    expect(received).toEqual([
+      { issueId: "root-uuid", stageId: "research", message: "范围是否包含导出？", agentId: "agent-expert" },
+      { issueId: "root-uuid", stageId: "research", message: "那导入呢？", agentId: undefined },
+    ]);
   });
 
   it("助手回答写入失败时如实回报，不显示为已回答", async () => {

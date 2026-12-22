@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
 import { AlertCircle, Check, Info, X } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
@@ -173,6 +173,8 @@ export interface CollabWorkbenchProps {
   ued?: { id: string; title: string; href: string } | null;
   /** Writes an adopted review comment into the PRD or the requirement issue. */
   onAdoptComment?: (request: AnalysisWriteBackRequest) => Promise<AnalysisWriteBackResult>;
+  /** Optional assistant agent picker for the research station's questioning composer. */
+  assistantPicker?: ReactNode;
 }
 
 /**
@@ -203,6 +205,7 @@ export function CollabWorkbench({
   prd = null,
   ued = null,
   onAdoptComment,
+  assistantPicker,
 }: CollabWorkbenchProps) {
   const reduced = useReducedMotion();
   const moving = animate ?? !reduced;
@@ -348,6 +351,7 @@ export function CollabWorkbench({
             setupIssues={setupIssues}
             gatekeeper={gatekeeper}
             research={research}
+            assistantPicker={assistantPicker}
           />
         ) : (
           <AnalysisWorkspace

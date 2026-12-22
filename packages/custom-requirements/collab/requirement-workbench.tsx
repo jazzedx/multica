@@ -27,7 +27,8 @@ import { COLLAB_COPY } from "./copy";
 import { gateReturnCommand, resolveGatekeeper, returnRounds, type Gatekeeper } from "./materials";
 import type { FlowConfig, HandlerRef, RunFacts } from "./contract";
 import type { StepMaterial, WorkbenchDirectory, WorkbenchSnapshot } from "./workbench-types";
-import { errorText, gateApprovalComment, runWorkbenchEffect } from "./workbench-effects";
+import { errorText, gateApprovalComment, runWorkbenchEffect, withAssistantAgent } from "./workbench-effects";
+import { useAssistantAgent } from "../cockpit/assistant-picker";
 import { projectCollabGraph } from "./projection";
 import { researchBriefFromDescription, type ResearchBrief } from "./research-brief";
 import { analysisBriefFromSources } from "./analysis-brief";
@@ -965,6 +966,18 @@ function WorkbenchSession({
     [workflowId, directory, qc, wsId],
   );
 
+  // The research questioning assistant's agent selection is stored per
+  // workspace, requirement and assistant kind; the request reads it through a
+  // ref so switching agents never rebuilds the effect runner.
+  const researchAssistant = useAssistantAgent({
+    wsId,
+    requirementKey: issueId,
+    kind: "research_question",
+    compact: true,
+  });
+  const researchAssistantAgentIdRef = useRef<string | null>(researchAssistant.agentId);
+  researchAssistantAgentIdRef.current = researchAssistant.agentId;
+
   // Every write the workbench makes goes through the adapter; the runner
   // only sequences the calls and reports what came back.
   const snapshotRef = useRef(snapshot);
@@ -977,7 +990,7 @@ function WorkbenchSession({
           adapter,
           rootIssueId: issueId,
           post,
-          askAssistant: askWorkbenchAssistant,
+          askAssistant: withAssistantAgent(askWorkbenchAssistant, () => researchAssistantAgentIdRef.current),
           saveHandler,
           instructions: () => instructionsRef.current,
           config: () => configRef.current,
@@ -1095,6 +1108,7 @@ function WorkbenchSession({
         products={productModel}
         review={reviewModel}
         mikaName={mikaName}
+        assistantPicker={researchAssistant.picker}
         source={`${COLLAB_COPY.workflow.source}${COLLAB_COPY.separator}${workflowName}${COLLAB_COPY.dot}${workflowId}`}
       />
     </>

@@ -70,6 +70,44 @@ describe("askWorkbenchAssistant", () => {
     });
   });
 
+  it("sends the selected agent id with the question", async () => {
+    request.mockResolvedValue({ available: true, reply: "可以派发。" });
+    await askWorkbenchAssistant({
+      issueId: "issue-1",
+      stageId: "research",
+      message: "访谈里最痛的环节是什么？",
+      agentId: "agent-expert",
+    });
+    expect(request.mock.calls[0]?.[1]).toEqual({
+      method: "POST",
+      body: JSON.stringify({
+        issueId: "issue-1",
+        stageId: "research",
+        message: "访谈里最痛的环节是什么？",
+        agentId: "agent-expert",
+      }),
+    });
+  });
+
+  it("omits agentId when no agent is selected", async () => {
+    request.mockResolvedValue({ available: true, reply: "可以派发。" });
+    for (const agentId of [undefined, null, "", "   "]) {
+      request.mockClear();
+      await askWorkbenchAssistant({
+        issueId: "issue-1",
+        stageId: null,
+        message: "现在到哪一步了？",
+        agentId,
+      });
+      const body = JSON.parse(String((request.mock.calls[0]?.[1] as { body?: string })?.body)) as Record<
+        string,
+        unknown
+      >;
+      expect(body).toEqual({ issueId: "issue-1", stageId: "", message: "现在到哪一步了？" });
+      expect("agentId" in body).toBe(false);
+    }
+  });
+
   it("lets a non-2xx refusal reject rather than reading it as unavailable", async () => {
     request.mockRejectedValue(Object.assign(new Error("forbidden"), { status: 403 }));
     await expect(askWorkbenchAssistant({ issueId: "issue-1", stageId: null, message: "问题" })).rejects.toThrow(

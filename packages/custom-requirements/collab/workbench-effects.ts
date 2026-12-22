@@ -42,6 +42,8 @@ export interface WorkbenchPorts {
     issueId: string;
     stageId: string | null;
     message: string;
+    /** The selected agent; omitted leaves the server default (Mika). */
+    agentId?: string | null;
   }) => Promise<AssistantReply>;
   /** Uploads one file to the root issue and names it for the step inputs. */
   uploadMaterial: (file: File) => Promise<StepMaterial>;
@@ -67,6 +69,19 @@ export interface WorkbenchPorts {
   position: () => FlowPosition;
   /** The products registered on the root issue; the scope gate checks them. */
   artifacts: () => readonly StepArtifact[];
+}
+
+/**
+ * Binds the current assistant selection to the chat port. The selected agent
+ * is read at request time, so switching agents never rebuilds the effect
+ * runner; no selection leaves `agentId` unset and the server falls back to its
+ * default (Mika).
+ */
+export function withAssistantAgent(
+  ask: WorkbenchPorts["askAssistant"],
+  getAgentId: () => string | null | undefined,
+): WorkbenchPorts["askAssistant"] {
+  return (input) => ask({ ...input, agentId: getAgentId() ?? undefined });
 }
 
 /** The platform's own note prefix: a note is stored like any comment and never starts a run. */
