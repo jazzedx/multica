@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { QueryClient } from "@tanstack/react-query";
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, expect, it, vi } from "vitest";
 import { api } from "@multica/core/api";
 import { dashboardWorkloadRangeOptions } from "./queries";
@@ -72,5 +72,37 @@ it("asks the server for hourly buckets only when the daily range requests them",
   expect(full.granularity).toBe("hour");
   expect(dashboardWorkloadOptions(scope, 1, "2026-12-21", "hour").queryKey)
     .not.toEqual(dashboardWorkloadOptions(scope, 1, "2026-12-21").queryKey);
+  client.clear();
+});
+
+it("keeps the last code figures only while the cutoff is all that moved", async () => {
+  const { dashboardWorkloadCodeOptions } = await import("./queries");
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const scope = { wsId: "ws", viewerId: "member", projectId: null, timeZone: "UTC" };
+  const from = "2026-05-11T00:00:00Z";
+  const to = "2026-05-17T11:12:13Z";
+  const later = "2026-05-17T11:13:13Z";
+  vi.mocked(api.getDashboardWorkload)
+    .mockResolvedValueOnce({ from, to, days: 7, people: [], code_status: "ok" })
+    .mockReturnValue(new Promise(() => {}));
+  const observer = new QueryObserver(client, dashboardWorkloadCodeOptions(scope, from, to));
+  const stop = observer.subscribe(() => {});
+  await vi.waitFor(() => expect(observer.getCurrentResult().data?.to).toBe(to));
+
+  observer.setOptions(dashboardWorkloadCodeOptions(scope, from, later));
+  expect(observer.getCurrentResult()).toMatchObject({ isPlaceholderData: true, data: { to, code_status: "ok" } });
+
+  for (const options of [
+    dashboardWorkloadCodeOptions({ ...scope, wsId: "other" }, from, later),
+    dashboardWorkloadCodeOptions({ ...scope, viewerId: "other" }, from, later),
+    dashboardWorkloadCodeOptions({ ...scope, projectId: "p" }, from, later),
+    dashboardWorkloadCodeOptions({ ...scope, timeZone: "Asia/Shanghai" }, from, later),
+    dashboardWorkloadCodeOptions(scope, "2026-04-18T00:00:00Z", later),
+    dashboardWorkloadCodeOptions(scope, from, later, "hour"),
+  ]) {
+    observer.setOptions(options);
+    expect(observer.getCurrentResult().data).toBeUndefined();
+  }
+  stop();
   client.clear();
 });

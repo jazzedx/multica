@@ -47,7 +47,7 @@ vi.mock("./queries", () => ({
       return { from: "2026-12-01T00:00:00Z", to: "2026-12-18T16:00:00Z", days, people: [person()] };
     },
   }),
-  dashboardWorkloadRangeOptions: (_scope: unknown, from: string, to: string) => ({
+  dashboardWorkloadCodeOptions: (_scope: unknown, from: string, to: string) => ({
     queryKey: ["dashboard", "workload", "range", from, to],
     queryFn: async (): Promise<DashboardWorkload> => ({
       from, to, days: 1, people: [person()],

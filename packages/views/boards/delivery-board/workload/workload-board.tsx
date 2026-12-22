@@ -15,7 +15,7 @@ import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
 import { BoardSelect } from "../../../common/board-select";
-import { dashboardWorkloadOptions, dashboardWorkloadRangeOptions } from "./queries";
+import { dashboardWorkloadCodeOptions, dashboardWorkloadOptions } from "./queries";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
   activeWorkloadRows,
@@ -87,8 +87,9 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const workload = useQuery(dashboardWorkloadOptions(scope, days, today, granularity));
   // Pin the second read to the exact server window, including the cutoff.
   // Older servers ignore the hint and return the complete snapshot at once.
+  // While a refresh's second read is on its way, the previous one stays up.
   const pending = workload.data?.code_status === "pending" ? workload.data : undefined;
-  const complete = useQuery(dashboardWorkloadRangeOptions(scope, pending?.from ?? "", pending?.to ?? "", granularity));
+  const complete = useQuery(dashboardWorkloadCodeOptions(scope, pending?.from ?? "", pending?.to ?? "", granularity));
   const report = pending && complete.data ? complete.data : workload.data;
   const [compareMode, setCompareMode] = useState(false);
   const [exportError, setExportError] = useState(false);
@@ -112,7 +113,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   const { rows, summary, codeCoverage } = snapshot;
   const codeStatus = snapshot.codeStatus === "pending" && complete.isError ? "unavailable" : snapshot.codeStatus;
   const details = useWorkloadDetails(snapshot);
-  const cutoff = useCutoff(workload.data?.to, calendar.timeZone);
+  const cutoff = useCutoff(report?.to, calendar.timeZone);
   const sorted = useMemo(() => sortWorkloadRows(rows, sort.key, sort.direction), [rows, sort]);
   const [selectedId,setSelectedId]=useState<string|null>(null);
   const [expandedMember,setExpandedMember]=useState<string|null>(null);

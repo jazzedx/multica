@@ -1,6 +1,6 @@
-import { queryOptions } from "@tanstack/react-query";
+import { queryOptions, type QueryKey } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
-import type { DashboardWorkloadGranularity } from "@multica/core/types";
+import type { DashboardWorkload, DashboardWorkloadGranularity } from "@multica/core/types";
 
 export interface WorkloadScope {
   wsId: string;
@@ -73,5 +73,38 @@ export function dashboardWorkloadRangeOptions(
     enabled: !!scope.wsId && !!scope.viewerId && !!from && !!to,
     retry: false,
     refetchOnMount: "always",
+  });
+}
+
+/** Position of the moving cutoff (`to`) in a pinned-window query key. */
+const CUTOFF_INDEX = 8;
+
+/** True when two pinned-window keys differ in nothing but the cutoff. */
+function sameWindowStart(previous: QueryKey | undefined, next: QueryKey): boolean {
+  return (
+    previous !== undefined &&
+    previous.length === next.length &&
+    next.every((part, index) => index === CUTOFF_INDEX || part === previous[index])
+  );
+}
+
+/**
+ * The second half of a deferred board read. Every refresh moves the cutoff and
+ * with it the key, so the previous answer stays up while the next one loads.
+ * It is never carried to another workspace, viewer, project, zone, range start
+ * or bucket size. The comparison panes use the plain range read instead: there
+ * the end date is the reader's choice, not a moving clock.
+ */
+export function dashboardWorkloadCodeOptions(
+  scope: WorkloadScope,
+  from: string,
+  to: string,
+  granularity?: DashboardWorkloadGranularity,
+) {
+  const base = dashboardWorkloadRangeOptions(scope, from, to, granularity);
+  return queryOptions({
+    ...base,
+    placeholderData: (previous: DashboardWorkload | undefined, query: { queryKey: QueryKey } | undefined) =>
+      sameWindowStart(query?.queryKey, base.queryKey) ? previous : undefined,
   });
 }
