@@ -1,5 +1,9 @@
 {
   "move": {
     "failed_other": "{{count}} 项未能移动"
+  },
+  "tree": {
+    "expand": "展开\"{{title}}\"",
+    "collapse": "折叠\"{{title}}\""
   }
 }

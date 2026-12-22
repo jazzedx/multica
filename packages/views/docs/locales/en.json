@@ -2,5 +2,9 @@
   "move": {
     "failed_one": "{{count}} item could not be moved",
     "failed_other": "{{count}} items could not be moved"
+  },
+  "tree": {
+    "expand": "Expand {{title}}",
+    "collapse": "Collapse {{title}}"
   }
 }

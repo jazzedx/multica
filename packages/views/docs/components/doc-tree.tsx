@@ -109,6 +109,7 @@ import { isImeComposing } from "@multica/core/utils";
 import type { DocFolder, DocSummary, DocVisibility } from "@multica/core/types";
 import { AppLink, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
+import { useDocsForkT } from "../i18n";
 import {
   PANEL_ROW_CLASS,
   PanelBody,
@@ -1533,7 +1534,7 @@ export function DocTree() {
             className="mb-1 flex items-center gap-1 rounded-md border border-surface-border bg-surface-raised px-1.5 py-1"
           >
             <span className="min-w-0 flex-1 truncate px-1 text-caption text-muted-foreground">
-              {t(($) => $.bulk.selected_count, { count: selectedRaw.length })}
+              {t(($) => $.bulk.selected_count, { count: selectedItems.length })}
             </span>
             <Button
               size="xs"
@@ -1904,6 +1905,7 @@ function DocFolderItem({
   children: ReactNode;
 }) {
   const { t } = useT("docs");
+  const { t: forkT } = useDocsForkT();
   const rowMenu = useRowMenu();
   const folder = item.item;
   const id = docTreeItemId(item);
@@ -1925,7 +1927,6 @@ function DocFolderItem({
   );
 
   const onKeyDown = (event: React.KeyboardEvent) => {
-    if (selectable) return;
     if (event.key === "ArrowRight" && !open) {
       event.preventDefault();
       onOpenChange(true);
@@ -1988,6 +1989,20 @@ function DocFolderItem({
                 "absolute size-3.5 text-muted-foreground opacity-0 transition-transform duration-150 ease-out group-hover/row:opacity-100 group-has-[:focus-visible]/row:opacity-100 motion-reduce:transition-none [@media(pointer:coarse)]:opacity-100",
                 open && "rotate-90",
               )}
+            />
+          )}
+          {/* While selecting, the row toggles the selection, so the chevron
+              opens the folder from its own button above the row's overlay. */}
+          {selectable && !isRenaming && (
+            <button
+              type="button"
+              aria-expanded={open}
+              aria-label={forkT(($) => (open ? $.tree.collapse : $.tree.expand), {
+                title: folder.title,
+              })}
+              onClick={() => onOpenChange(!open)}
+              onKeyDown={onKeyDown}
+              className="absolute -inset-1 z-10 cursor-pointer rounded-sm outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
             />
           )}
         </span>

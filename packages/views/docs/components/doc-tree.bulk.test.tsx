@@ -319,3 +319,32 @@ it("deselects a ticked doc that went along inside a moved folder", async () => {
   expect(apiMock.moveDoc).not.toHaveBeenCalled();
   useDocSidebarStore.setState({ expandedFolderIds: [] });
 });
+
+it("opens and closes a folder from its row while selecting, without ticking it", () => {
+  const inside = { ...tree.docs[0], id: "inside", title: "Inside", folderId: "specs" };
+  useDocSidebarStore.setState({ expandedFolderIds: [] });
+  qc.setQueryData(docKeys.tree("ws"), { folders: [specs], docs: [inside] });
+  mount();
+  enterSelection();
+
+  const expand = screen.getByRole("button", { name: "Expand Specs" });
+  expect(expand).toHaveAttribute("aria-expanded", "false");
+  fireEvent.click(expand);
+  expect(useDocSidebarStore.getState().expandedFolderIds).toEqual(["specs"]);
+  expect(screen.getByRole("button", { name: "Collapse Specs" })).toHaveAttribute("aria-expanded", "true");
+  expect(isTicked("Specs")).toBe(false);
+
+  const row = screen.getByRole("button", { name: "Specs" });
+  fireEvent.keyDown(row, { key: "ArrowLeft" });
+  expect(useDocSidebarStore.getState().expandedFolderIds).toEqual([]);
+  fireEvent.keyDown(row, { key: "ArrowRight" });
+  expect(useDocSidebarStore.getState().expandedFolderIds).toEqual(["specs"]);
+  expect(isTicked("Specs")).toBe(false);
+
+  // The toolbar counts what an action covers, as its dialogs do.
+  fireEvent.click(screen.getByRole("checkbox", { name: "Select Inside" }));
+  fireEvent.click(row);
+  expect(isTicked("Specs")).toBe(true);
+  expect(screen.getByText("1 selected")).toBeTruthy();
+  useDocSidebarStore.setState({ expandedFolderIds: [] });
+});
