@@ -186,10 +186,12 @@ describe("Stage 2 inbox view", () => {
       available: true,
       snapshot: {
         ...base,
+        metrics: { ...base.metrics, waiting_confirmation: 0 },
         inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [stuckItem()] },
       },
     };
     await openView(/^待我确认/);
+    expect(screen.getByRole("button", { name: /^待我确认/ }).textContent).toContain("1");
     expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
     expect(screen.getByText(stuckItem().reason)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxStuckContextTitle)).toBeTruthy();

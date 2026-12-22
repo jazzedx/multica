@@ -71,7 +71,9 @@ export function ConsoleSidebar({
   onNavigate: (view: ConsoleView) => void;
 }) {
   const inboxCount = snapshot
-    ? snapshot.inbox.waiting_signoffs.length + snapshot.inbox.escalations.length
+    ? snapshot.inbox.waiting_signoffs.length +
+      snapshot.inbox.escalations.length +
+      (snapshot.inbox.stuck?.length ?? 0)
     : 0;
   const waiting = inboxCount > 0 ? inboxCount : (snapshot?.metrics.waiting_confirmation ?? 0);
   const health = snapshot?.health;
