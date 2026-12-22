@@ -18,7 +18,7 @@ description: The Boards panel groups every board, plus Code activity and Servers
 The **Boards** page holds five views over the same workspace:
 
 - **My workbench** — your own queue: issues waiting on you and what your agents are doing.
-- **Project delivery** — one row per project, for reviewing a whole delivery rather than one task; it now includes the former workload board with a daily dimension, priority-weighted contribution, split-screen comparison, and a pinned risks and blockers section.
+- **Project delivery** — one row per project with its risks and blockers, for reviewing a whole delivery rather than one task. Below the projects it shows the team's workload: tasks created and completed, agent runs, tokens and reference cost, code, priority-weighted contribution, and split-screen comparison.
 - **Delivery efficiency** (formerly the task board) — the workspace's issues as columns by status, with the queue, a list view, and run statistics. Its stats show delivery KPIs, a daily run trend, and time per stage (summary and single-task views) with a stage-by-reason split for the selected workflow and period (7 days, 30 days, or all time).
 - **Code pipeline** (formerly the pipeline board) — activity on the linked repositories: a top strip with the current deployed version and the share of commits produced through Multica agents, CI/CD build and deployment records, daily commits by source, the commit list (filter by source and member, roll up by member), and merged and waiting merge requests.
 - **Ops board** — health of the connected servers: reachability, peak CPU, memory and disk, and the alerts that need attention (servers are connected in **Settings → Server connections**).
@@ -27,55 +27,52 @@ Each view has its own address, so a link you send opens the same one: `/boards?v
 
 ## Project delivery
 
-A row is a project, not a task. The table shows the projects you can see, in the order the project list returns them, and it keeps a project in the list even before anyone has filled in its delivery fields. Those three fields are the only thing stored for this board; a project with none shows `—`.
+A row is a project, not a task. The table shows the projects you can see, those at risk first and then by due date, and it keeps a project in the list even before anyone has filled in its delivery fields. Those three fields are the only thing stored for this board; a project with none shows `—`.
 
-Nine columns, left to right:
+Five columns, left to right:
 
 | Column | What it shows |
 | --- | --- |
-| Expand | Opens the project's tasks underneath the row |
-| Project | The project's title |
-| Owner | The project's lead |
-| Planned dates | The project's start and due dates |
-| Deliverable | Hand-filled: what is being handed over |
-| Delivered to | Hand-filled: who receives it |
-| Group | Hand-filled: Pipeline, Product, Delivery, Toolkit, or Ungrouped |
-| Progress | How far the project's tasks have got; it breathes while work is in flight and turns green and still when every task is done |
-| Actions | Edit the three hand-filled fields |
+| Project | The project's title and what needs attention: days late, due today or tomorrow, blocked or failed tasks, your reviews, or no tasks yet |
+| Risks & blockers | How many of the project's tasks are blocked, overdue, or due within three days; click to list them |
+| Owner / due date | The project's lead and its due date |
+| Tasks completed | Completed tasks out of the tasks in scope, with a progress bar; cancelled tasks are out of scope |
+| Next step | The task to deal with next and who has it; click to open it |
 
-The five cells above the table all count the **rows left after filtering**, not the whole workspace:
+Expanding a row shows the deliverable, who it is delivered to, the group and the planned dates, with the **Edit** button, above the project's tasks. Tasks that belong to no project share one **No project** row at the end of the table; filtering or searching hides it.
 
-| Cell | Counts |
+**Filter projects** narrows the table, and each option shows its count:
+
+| Option | Projects it keeps |
 | --- | --- |
-| Delivery rows | Visible projects |
-| Needs attention | Projects whose start date has passed with no task started, whose due date has passed unfinished, or that have a blocked or failed task |
-| Blocked or failed | Projects that are started, unfinished, and have a blocked or failed task |
-| No tasks | Projects with no tasks, or with every task cancelled |
-| Past due | Projects whose due date has passed and that are unfinished; a project with no due date never counts |
+| All projects | Every project you can see |
+| My reviews | Unfinished projects with a task waiting for your review |
+| Project past due | Unfinished projects with tasks whose due date has passed; a project with no due date never counts |
+| Blocked | Unfinished projects with a blocked task |
 
-Where the filters live: the group filter narrows the table to one group, and the search box narrows it by title.
+The group filter keeps one group. The search box matches the project title, the deliverable, who it is delivered to, and the next task. The counts follow the group and the search.
 
 ## Tasks under a project
 
 Expanding a row lists the project's tasks from the task list itself, newest activity first, with each task's status and how far through its workflow it sits. Clicking a task opens the task drawer on the same page.
 
-A project can have more tasks than one request returns, so the drill-down says how many it has — **Showing 50 of 137 tasks** — and **Load more** brings in the rest. The five cells above the table keep counting projects whether or not a row is expanded.
+A project can have more tasks than one request returns, so the drill-down says how many it has — **Showing 50 of 137 tasks** — and **Load more** brings in the rest.
 
 ## Editing a project's delivery fields
 
 **Edit** on a row opens the three fields in place. Saving writes them in one request: the first save creates the project's record, and later ones update it, so a refresh still shows what you saved.
 
-You can edit a project you lead, and a workspace owner or admin can edit any project. A project with no lead is editable by owners and admins only — that is deliberate: a project with nobody on it should not be readable-and-writable by whoever happens to open the page. Everyone else sees the button greyed out with the reason beside it, and the server rejects the write even if the request is made directly.
+You can edit a project you created or lead, and a workspace owner or admin can edit any project. Guests cannot edit these fields. Everyone else sees the button greyed out, with the reason when they hover over it, and the server rejects the write even if the request is made directly.
 
-## Risks and blockers, workload, and comparison
+## Risks, workload, and comparison
 
-The **Project delivery** board merges the delivery board with the former workload board, top to bottom:
+The **Project delivery** board merges the delivery board with the former workload board:
 
-- **Risks and blockers** — pinned first: open tasks that are blocked, past their due date, or due within three days, each with identifier, project, owner, due date, priority and risk kind; clicking opens the task. A task counts as blocked when its status is explicitly blocked, or when it has started and an open blocker or dependency still holds it; unstarted tasks such as todo are not counted even with a blocker link. Backed by `GET /api/workspaces/{id}/delivery-risks`.
+- **Risks and blockers** — a column of the project table, not a section of its own. Clicking a project's counts opens a panel with its open tasks that are blocked, past their due date, or due within three days, each with identifier, owner, due date, priority and risk kind; clicking a task opens it. A task counts as blocked when its status is explicitly blocked, or when it has started and an open blocker or dependency still holds it; unstarted tasks such as todo are not counted even with a blocker link. Backed by `GET /api/workspaces/{id}/delivery-risks`.
 - **Project rows** — the one-row-per-project table and inline delivery fields come before the figures about people, in compare mode too. The time range and the workload scope in the toolbar do not filter them.
 - **Workload** — attributed to the person who drove the task (requester first, else the human behind the task's first agent run or origin task, else its member creator). The range is **Daily** (today, by hour) or 7 / 30 / 90 days.
 - **Created and completed by day** — next to the backlog trend, newest first: how many tasks were created and how many completions happened on each day, or in each hour with **Daily**. It counts every move to done, so a task that is reopened and completed again counts twice here and once in **Tasks completed**, and a task created as done appears only in **Tasks completed**.
-- **Contribution and task value** — tasks are weighted by priority (urgent 5, high 4, medium 3, low 2, none 1); members are ranked by contribution score and completed score, and the highest-value tasks are listed.
+- **Contribution and task value** — tasks are weighted by priority (urgent 5, high 4, medium 3, low 2, none 1); the member table shows each member's contribution score and completed score and ranks members by the completed score. Expanding a member lists the latest tasks created in the range with their weights.
 - **Compare** — the **Compare** button in the toolbar switches to split-screen mode: left and right panes each pick a time range, load its data, and automatically list data differences, member differences and the tasks created in each range (shown with their current status, not as changes between the ranges), with quick presets for today vs yesterday, this week so far vs the same days last week, and this month so far vs the same days last month. The current week and month are still running, so the baseline runs to the same weekday of last week or the same day of last month; when last month is shorter it stops at that month's last day, so at a month's end the two sides can differ by a few days.
 - **Export data** — **Export data** downloads what the page currently renders as one standalone HTML file, following the selected range (Daily / 7 / 30 / 90 days); in compare mode the split-screen comparison is exported as shown.
 
@@ -115,4 +112,4 @@ The rows show the state (building with a pulse, queued, merged, failed), an **Ex
 ## Related
 
 - [Projects](/projects) — the project a row stands for, and its tasks.
-- [Analytics](/analytics) — agent cost, tokens and failures, which the delivery board does not show.
+- [Analytics](/analytics) — cost, tokens and failures by agent. The delivery board shows tokens and reference cost by member only.
