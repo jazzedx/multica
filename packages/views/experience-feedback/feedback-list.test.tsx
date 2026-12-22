@@ -81,6 +81,31 @@ describe("Feedback references", () => {
     expect(screen.getAllByText(row.title)).toHaveLength(1);
   });
 
+  // The title has no width of its own: it gets what the table's min-width
+  // leaves after the fixed columns, at every breakpoint that shows more columns.
+  it("leaves the title at least 208px at each breakpoint", () => {
+    setViewportWidth(1024);
+    renderList();
+    // The header and the body are two tables that share the same columns.
+    const table = screen.getAllByRole("table").find((el) => el.querySelector("col"))!;
+    const cols = Array.from(table.querySelectorAll("col"));
+    const spacing = (el: Element, prefix: string) => {
+      const match = new RegExp(`(?:^|\\s)${prefix}(\\d+)(?:\\s|$)`).exec(el.className);
+      return match ? Number(match[1]) * 4 : null;
+    };
+    const flexible = cols.filter((col) => spacing(col, "w-") === null);
+    expect(flexible).toHaveLength(1);
+    for (const tier of ["", "xl:", "2xl:"]) {
+      const hiddenAt = tier === "" ? ["xl:table-column", "2xl:table-column"] : tier === "xl:" ? ["2xl:table-column"] : [];
+      const fixed = cols
+        .filter((col) => !hiddenAt.some((cls) => col.className.includes(cls)))
+        .reduce((sum, col) => sum + (spacing(col, "w-") ?? 0), 0);
+      const minWidth = spacing(table, `${tier}min-w-`);
+      expect(minWidth, `min-width at "${tier}"`).not.toBeNull();
+      expect(minWidth! - fixed, `title width at "${tier}"`).toBeGreaterThanOrEqual(208);
+    }
+  });
+
   it("reports blocked clipboard access without opening the row", async () => {
     vi.mocked(copyText).mockResolvedValue(false);
     const open = renderList();

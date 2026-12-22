@@ -87,11 +87,16 @@ function buildFeedbackColumns({
   // content (a type tag, a status pill, at most three 28px action slots), and
   // the title takes the remainder. Percentages clipped the tag and the action
   // column as soon as the table was narrower than its min-width.
+  //
+  // The remainder is what is left of the table's min-width, so that min-width
+  // (`tableClassName` below) must be the fixed columns shown at each breakpoint
+  // plus a floor for the title; otherwise the title shrinks to nothing and the
+  // table scrolls sideways without it. Change a width and the min-width together.
   return [
     {
       key: "display_id",
       header: t(($) => $.feedback_ui.list.display_id),
-      width: "w-48",
+      width: "w-44",
       sortKey: "display_id",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-1">
@@ -234,7 +239,7 @@ function buildFeedbackColumns({
       ) : (
         t(($) => $.feedback_ui.list.linked_issue)
       ),
-      width: "w-48",
+      width: "w-40",
       cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell
@@ -454,7 +459,7 @@ export function ExperienceFeedbackList({
         footer={footer}
         onRowClick={onOpenRow && openUnlessSelecting}
         sort={sort}
-        tableClassName="min-w-256 xl:min-w-288 2xl:min-w-312"
+        tableClassName="min-w-294 xl:min-w-334 2xl:min-w-358"
         className="hidden sm:flex"
       />
     ) : null}
