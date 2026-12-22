@@ -78,7 +78,8 @@ export function WorkflowHandoffConfirmDialog({
   toStatus: string;
   toProject?: { id: string; title: string } | null;
   onCancel: () => void;
-  onConfirm: (options: { stopPreviousRuns: boolean }) => void;
+  /** `handoff` is false when nothing was asked, because the move hands off to nobody. */
+  onConfirm: (options: { stopPreviousRuns: boolean; handoff: boolean }) => void;
   onOpenChangeComplete?: (open: boolean) => void;
 }) {
   const { t } = useT("issues");
@@ -121,7 +122,7 @@ export function WorkflowHandoffConfirmDialog({
 
   // Nothing to confirm: apply as an ordinary status change.
   useEffect(() => {
-    if (open && skipConfirmation) onConfirm({ stopPreviousRuns: false });
+    if (open && skipConfirmation) onConfirm({ stopPreviousRuns: false, handoff: false });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, skipConfirmation]);
 
@@ -263,7 +264,7 @@ export function WorkflowHandoffConfirmDialog({
           </Button>
           <Button
             disabled={checking || isError}
-            onClick={() => onConfirm({ stopPreviousRuns: stop && runs.length > 0 && !sameHandler })}
+            onClick={() => onConfirm({ stopPreviousRuns: stop && runs.length > 0 && !sameHandler, handoff: true })}
           >
             {toProject
               ? t(($) => $.workflows.confirm.project_confirm, { project: toProject.title })

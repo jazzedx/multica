@@ -87,7 +87,7 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     expect(previewWorkflowHandoff).toHaveBeenCalledWith("issue-1", "code_review");
 
     fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
-    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: true });
+    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: true, handoff: true });
   });
 
   it("keeps the previous run when the stop box is cleared", async () => {
@@ -95,7 +95,7 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     const { onConfirm } = renderDialog();
     fireEvent.click(await screen.findByRole("checkbox"));
     fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
-    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: false });
+    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: false, handoff: true });
   });
 
   it.each(["queued", "deferred"])("words a %s run as waiting and cancels it", async (status) => {
@@ -109,7 +109,7 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     expect(screen.queryByText(/still running/)).toBeNull();
     expect(screen.getByText(/Cancel Forge’s queued run/)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
-    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: true });
+    expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: true, handoff: true });
   });
 
   it.each([
@@ -177,7 +177,7 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
   it("applies without asking when the server finds no handoff", async () => {
     previewWorkflowHandoff.mockResolvedValue({ ...handoff, handoff: false, handler_type: null, handler_id: null });
     const { onConfirm } = renderDialog();
-    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: false }));
+    await waitFor(() => expect(onConfirm).toHaveBeenCalledWith({ stopPreviousRuns: false, handoff: false }));
     expect(screen.queryByText(/Move MUL-8121/)).toBeNull();
   });
 });

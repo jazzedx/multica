@@ -3,7 +3,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { createPersonalCopy } from "@multica/core/agents";
-import { api } from "@multica/core/api";
+import { api, ApiError } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useIssueDraftStore } from "@multica/core/issues/stores/draft-store";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
@@ -94,7 +94,12 @@ export function useSquadSetup(wsId: string, { keepFormOpen = false } = {}) {
     pending.current?.(null);
   }, [wsId]);
 
-  async function prepare(squadId: string): Promise<boolean> {
+  /**
+   * `allowRefused` is for a write worth making even when nothing will run: a
+   * viewer who may not run the squad has nothing to set up, so a 403 from the
+   * first check resolves to true and the server declines the run by itself.
+   */
+  async function prepare(squadId: string, { allowRefused = false } = {}): Promise<boolean> {
     if (active.current) return false;
     active.current = true;
     const attempt = generation.current;
@@ -119,7 +124,13 @@ export function useSquadSetup(wsId: string, { keepFormOpen = false } = {}) {
         if (!current() || setup.workspace_id !== wsId || setup.user_id !== user.id) return null;
         return setup.missing;
       };
-      const items = await check();
+      let items: Setup["missing"] | null;
+      try {
+        items = await check();
+      } catch (err) {
+        if (allowRefused && current() && err instanceof ApiError && err.status === 403) return true;
+        throw err;
+      }
       if (!items) return false;
       if (!items.length) return true;
       const ownComputers = async () =>

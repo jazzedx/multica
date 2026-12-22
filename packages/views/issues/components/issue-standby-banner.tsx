@@ -6,6 +6,7 @@ import { CirclePause } from "@multica/ui/icons";
 import { toast } from "sonner";
 import type { Issue } from "@multica/core/types";
 import { isIssueWaiting } from "../utils/waiting";
+import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useIssueStatuses } from "@multica/core/issue-statuses/hooks";
 import { useProjectWorkflow, stepHandsOff, workflowStep } from "@multica/core/issue-workflows";
@@ -21,6 +22,9 @@ import {
   TooltipTrigger,
 } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
+import { definitionBindings } from "../../agents/definition-bindings";
+import { sharedRunner } from "../../agents/shared/shared-runner";
+import { useSquadSetup } from "../../squads/use-squad-setup";
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../utils/status-label";
 import { selectIssueTasks, type IssueTaskGroups } from "../surface/activity";
@@ -64,6 +68,9 @@ function IssueStandbyBannerContent({
   const { getActorName } = useActorName();
   const updateIssue = useUpdateIssue();
   const [handoffConfirmOpen, setHandoffConfirmOpen] = useState(false);
+  const userId = useAuthStore((s) => s.user?.id ?? null);
+  const squadSetup = useSquadSetup(wsId);
+  const [preparing, setPreparing] = useState(false);
 
   const selectTasks = useCallback(
     (snapshot: Parameters<typeof selectIssueTasks>[0]) => selectIssueTasks(snapshot, issue.id),
@@ -93,10 +100,15 @@ function IssueStandbyBannerContent({
         ? squads.find((s) => s.id === issue.assignee_id)?.leader_id ?? null
         : undefined
       : issue.assignee_id;
-  const runner =
+  const assigned =
     runnerId === undefined || !agents
       ? undefined
       : agents.find((a) => a.id === runnerId) ?? null;
+  // A squad led by a shared agent runs on the viewer's copy, not the author's.
+  const runner =
+    assigned && agents && issue.assignee_type === "squad"
+      ? sharedRunner(assigned, definitionBindings(agents, wsId, userId).workers, userId)
+      : assigned;
   const unavailable =
     runner !== undefined && (!runner || !runner.runtime_id || !!runner.archived_at);
 
@@ -115,6 +127,16 @@ function IssueStandbyBannerContent({
     (!!issue.project_id && !workflow) ||
     (!!workflow && stepHandsOff(workflowStep(workflow, "todo")));
 
+  const reportFailure = (err: unknown) => {
+    toast.error(
+      errorCode(err) === "revision_conflict"
+        ? t(($) => $.revision.conflict)
+        : err instanceof Error && err.message
+          ? err.message
+          : t(($) => $.detail.update_failed),
+    );
+  };
+
   const moveToTodo = (stopPreviousRuns = false) => {
     updateIssue.mutate(
       {
@@ -122,18 +144,25 @@ function IssueStandbyBannerContent({
         status: "todo",
         ...(stopPreviousRuns ? { stop_previous_assignee_runs: true } : {}),
       },
-      {
-        onError: (err) => {
-          toast.error(
-            errorCode(err) === "revision_conflict"
-              ? t(($) => $.revision.conflict)
-              : err instanceof Error && err.message
-                ? err.message
-                : t(($) => $.detail.update_failed),
-          );
-        },
-      },
+      { onError: reportFailure },
     );
+  };
+
+  // The squad's shared roles need the viewer's copies before a run can start. A
+  // waiting issue starts nothing yet, so moving it asks for nothing.
+  const prepareAndMove = async () => {
+    if (waiting || issue.assignee_type !== "squad" || !issue.assignee_id) {
+      moveToTodo();
+      return;
+    }
+    setPreparing(true);
+    try {
+      if (await squadSetup.prepare(issue.assignee_id, { allowRefused: true })) moveToTodo();
+    } catch (err) {
+      reportFailure(err);
+    } finally {
+      setPreparing(false);
+    }
   };
 
   return (
@@ -152,26 +181,29 @@ function IssueStandbyBannerContent({
           variant="secondary"
           size="sm"
           className="shrink-0"
-          disabled={updateIssue.isPending}
+          disabled={updateIssue.isPending || preparing}
           onClick={() => {
             if (todoMayHandOff) {
               setHandoffConfirmOpen(true);
               return;
             }
-            moveToTodo();
+            void prepareAndMove();
           }}
         >
           {actionLabel}
         </Button>
       </div>
+      {squadSetup.dialog}
       {todoMayHandOff && (
         <WorkflowHandoffConfirmDialog
           issue={handoffConfirmOpen ? issue : null}
           toStatus="todo"
           onCancel={() => setHandoffConfirmOpen(false)}
-          onConfirm={({ stopPreviousRuns }) => {
+          onConfirm={({ stopPreviousRuns, handoff }) => {
             setHandoffConfirmOpen(false);
-            moveToTodo(stopPreviousRuns);
+            // Without a handoff the issue keeps its assignee, as outside a workflow.
+            if (handoff) moveToTodo(stopPreviousRuns);
+            else void prepareAndMove();
           }}
         />
       )}
