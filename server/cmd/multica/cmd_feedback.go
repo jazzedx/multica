@@ -188,12 +188,12 @@ var feedbackTransitionCmd = &cobra.Command{
 	Use:   "transition <ref>",
 	Short: "Apply a status transition to a feedback item",
 	Long: "Apply a transition to an experience feedback item. --action is required.\n\n" +
-		"Optional: --to-status, --note, --handler-type member|agent with --handler-id, and --issue to link the " +
+		"Optional: --to-status, --note, --handler-type member with --handler-id (a user id; a feedback is always handled by a person, never by an agent), and --issue to link the " +
 		"primary issue (link_issue) or add or remove an additional one (add_issue, remove_issue). Read the item's available transitions first with `multica feedback get <ref> --output json` " +
 		"(transitions[{to_status,action}]); the printed result lists what is available afterwards. " +
 		"A non-empty --note is posted as your comment on the feedback, visible to everyone who can see it.",
 	Example: `  $ multica feedback transition VERT-FEAT-12 --action accept --to-status accepted --note "开始处理"
-  $ multica feedback transition VERT-FEAT-12 --action set_handler --handler-type agent --handler-id <agent-id>
+  $ multica feedback transition VERT-FEAT-12 --action set_handler --handler-type member --handler-id <user-id>
   $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ABC-123
   $ multica feedback transition VERT-FEAT-12 --action link_issue --issue ""
   $ multica feedback transition VERT-FEAT-12 --action add_issue --issue ABC-124
@@ -245,8 +245,8 @@ func init() {
 	feedbackTransitionCmd.Flags().String("action", "", "Transition action (required; see transitions in feedback get)")
 	feedbackTransitionCmd.Flags().String("to-status", "", "Target status")
 	feedbackTransitionCmd.Flags().String("note", "", "Note posted as a comment on the feedback, visible to everyone who can see it")
-	feedbackTransitionCmd.Flags().String("handler-type", "", "Handler type: member or agent (with --handler-id)")
-	feedbackTransitionCmd.Flags().String("handler-id", "", "Handler id (user id or agent id, with --handler-type)")
+	feedbackTransitionCmd.Flags().String("handler-type", "", "Handler type: member, the only kind of handler (with --handler-id)")
+	feedbackTransitionCmd.Flags().String("handler-id", "", "Handler user id (with --handler-type member)")
 	feedbackTransitionCmd.Flags().String("issue", "", "Issue ID or identifier for link_issue, add_issue or remove_issue (link_issue: an empty string unlinks)")
 	feedbackTransitionCmd.Flags().String("output", "table", "Output format: table or json")
 
@@ -256,7 +256,7 @@ func init() {
 		cmd.Flags().String("scene", "", "Filter by scene key")
 		cmd.Flags().StringSlice("status", nil, "Filter by status; repeat the flag or pass a comma-separated list")
 		cmd.Flags().String("reporter", "", "Filter by reporter user id")
-		cmd.Flags().String("handler", "", "Filter by handler (user or agent) id")
+		cmd.Flags().String("handler", "", "Filter by handler user id")
 	}
 	feedbackCreateCmd.Flags().StringArray("attach", nil, "Local file to attach (repeatable); each is uploaded first and sent in attachment_ids")
 }
@@ -1134,8 +1134,11 @@ func runFeedbackTransition(cmd *cobra.Command, args []string) error {
 	}
 	handlerType, _ := cmd.Flags().GetString("handler-type")
 	handlerID, _ := cmd.Flags().GetString("handler-id")
-	if handlerType != "" && handlerType != "member" && handlerType != "agent" {
-		return fmt.Errorf("--handler-type must be member or agent")
+	if handlerType == "agent" {
+		return fmt.Errorf("--handler-type agent is not supported: a feedback is handled by a person; pass --handler-type member with a user id")
+	}
+	if handlerType != "" && handlerType != "member" {
+		return fmt.Errorf("--handler-type must be member")
 	}
 	if handlerID != "" && handlerType == "" {
 		return fmt.Errorf("--handler-type is required when --handler-id is set")

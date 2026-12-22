@@ -1571,13 +1571,15 @@ multica feedback comment <ref> (--content "<text>" | --content-file ./reply.md)
 multica feedback comments <ref>
 multica feedback attach <ref> <file>...
 multica feedback transition <ref> --action <action> [--to-status <status>] [--note "<text>"] \
-  [--handler-type member|agent --handler-id <id>] [--issue <issue-id-or-identifier>]
-multica feedback transition <ref> --action set_handler --handler-type member --handler-id <id>
+  [--handler-type member --handler-id <user-id>] [--issue <issue-id-or-identifier>]
+multica feedback transition <ref> --action set_handler --handler-type member --handler-id <user-id>
 multica feedback transition <ref> --action link_issue --issue ABC-123
 multica feedback transition <ref> --action link_issue --issue ""  # unlink
 multica feedback transition <ref> --action add_issue --issue ABC-124     # additional linked issue
 multica feedback transition <ref> --action remove_issue --issue ABC-124
 ```
+
+A feedback is always handled by a person: `--handler-type` accepts only `member`, and `agent` is refused before any request is sent.
 
 `feedback transition --note` posts the note as the caller's comment on the feedback, visible to everyone who can see the item.
 

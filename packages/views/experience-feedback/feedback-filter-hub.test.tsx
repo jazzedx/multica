@@ -54,8 +54,10 @@ afterEach(() => {
 function renderHub(search = "", summaryOverrides: Record<string, unknown> = {}) {
   nav.searchParams = new URLSearchParams(search);
   const requests: URLSearchParams[] = [];
+  const paths: string[] = [];
   vi.stubGlobal("fetch", async (url: string) => {
     const { pathname, searchParams } = new URL(url);
+    paths.push(pathname);
     if (pathname.endsWith("/summary")) {
       return Response.json({
         all: 40,
@@ -89,7 +91,7 @@ function renderHub(search = "", summaryOverrides: Record<string, unknown> = {}) 
   setApiInstance(new ApiClient("https://example.test"));
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   renderWithI18n(<QueryClientProvider client={client}><FeedbackHubPage /></QueryClientProvider>, { locale: "zh-Hans" });
-  return { last: () => Object.fromEntries(requests.at(-1) ?? []) };
+  return { last: () => Object.fromEntries(requests.at(-1) ?? []), paths };
 }
 
 describe("Feedback hub filter model", () => {
@@ -150,18 +152,22 @@ describe("Feedback hub filter model", () => {
     await waitFor(() => expect(last()).toMatchObject({ statuses: "declined" }));
   });
 
-  it("finds historical handlers by pinyin alongside a submitter", async () => {
-    const { last } = renderHub();
+  it("finds a submitter and a handler by pinyin, and offers no agents as handlers", async () => {
+    const { last, paths } = renderHub();
     await screen.findByText("Total 40");
     fireEvent.click(screen.getByRole("button", { name: "高级筛选" }));
     const sheet = within(await screen.findByRole("dialog"));
     fireEvent.change(sheet.getByLabelText("搜索提交人"), { target: { value: "zhangsan" } });
     fireEvent.change(sheet.getByLabelText("搜索处理人"), { target: { value: "xiaoming" } });
+    // Only the submitter list has matches: 小明 is an agent.
     fireEvent.click(await sheet.findByText("张三"));
-    expect(sheet.getByText("已归档")).toBeInTheDocument();
-    fireEvent.click(sheet.getByText("小明"));
+    expect(sheet.queryByText("小明")).toBeNull();
+    fireEvent.change(sheet.getByLabelText("搜索处理人"), { target: { value: "zhangsan" } });
+    await waitFor(() => expect(sheet.getAllByText("张三")).toHaveLength(2));
+    fireEvent.click(sheet.getAllByText("张三")[1]!);
     fireEvent.click(sheet.getByRole("button", { name: "应用" }));
-    await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "u1", assignee_ids: "a1" }));
+    await waitFor(() => expect(last()).toMatchObject({ submitter_ids: "u1", assignee_ids: "u1" }));
+    expect(paths.some((path) => path.endsWith("/agents"))).toBe(false);
   });
 
   it("names the chip of a reporter from another workspace", async () => {

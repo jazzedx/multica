@@ -273,7 +273,7 @@ export function FeedbackHubPage() {
     mutationFn: ({
       row,
       handler,
-    }: { row: ExperienceFeedbackListItem; handler: { type: "member" | "agent"; id: string } }) =>
+    }: { row: ExperienceFeedbackListItem; handler: { type: "member"; id: string } }) =>
       api.transitionExperienceFeedback(wsId, row.display_id, {
         action: "set_handler",
         handler_type: handler.type,
@@ -400,7 +400,7 @@ export function FeedbackHubPage() {
   );
 
   const handleAssign = useCallback(
-    (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => {
+    (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => {
       assignHandler({ row, handler });
     },
     [assignHandler],

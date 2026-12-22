@@ -726,3 +726,40 @@ func TestFeedbackListShowsStatusSince(t *testing.T) {
 		t.Fatalf("status since is not on the item that has it:\n%s", out)
 	}
 }
+
+// Feedback is handled by people: the command says so itself instead of
+// passing an agent on for the server to refuse.
+func TestFeedbackTransitionHandlerIsAMember(t *testing.T) {
+	var got []map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		got = append(got, body)
+		_ = json.NewEncoder(w).Encode(feedbackTestItem("VERT-FEAT-1"))
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+	run := func(handlerType string) error {
+		cmd := newFeedbackTransitionTestCmd()
+		_ = cmd.Flags().Set("action", "set_handler")
+		_ = cmd.Flags().Set("handler-type", handlerType)
+		_ = cmd.Flags().Set("handler-id", "u-1")
+		_, err := captureStdout(t, func() error { return runFeedbackTransition(cmd, []string{"VERT-FEAT-1"}) })
+		return err
+	}
+	if err := run("agent"); err == nil || !strings.Contains(err.Error(), "--handler-type member") {
+		t.Fatalf("agent handler: err = %v, want a hint to use a member", err)
+	}
+	if len(got) != 0 {
+		t.Fatalf("agent handler reached the server: %v", got)
+	}
+	if err := run("member"); err != nil {
+		t.Fatalf("member handler: %v", err)
+	}
+	if len(got) != 1 || got[0]["handler_type"] != "member" || got[0]["handler_id"] != "u-1" {
+		t.Fatalf("payloads = %v, want the member handler", got)
+	}
+	if help := feedbackTransitionCmd.Long + feedbackTransitionCmd.Example; strings.Contains(help, "--handler-type agent") || strings.Contains(help, "member|agent") {
+		t.Fatalf("help still offers an agent handler:\n%s", help)
+	}
+}

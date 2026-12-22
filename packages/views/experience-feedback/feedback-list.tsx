@@ -76,7 +76,7 @@ function buildFeedbackColumns({
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onHandover?: (row: ExperienceFeedbackListItem) => void;
   statusPending?: boolean;
@@ -331,7 +331,7 @@ export interface ExperienceFeedbackListProps {
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem, onDone?: () => void) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
@@ -509,7 +509,7 @@ function FeedbackCardList({
   onOpenRow?: (row: ExperienceFeedbackListItem) => void;
   onEditRow?: (row: ExperienceFeedbackListItem) => void;
   onDeleteRow?: (row: ExperienceFeedbackListItem) => void;
-  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member" | "agent"; id: string }) => void;
+  onAssignRow?: (row: ExperienceFeedbackListItem, handler: { type: "member"; id: string }) => void;
   onLinkRow?: (row: ExperienceFeedbackListItem, issue: LinkedIssueChoice | null) => void;
   onTransitionStatus?: (row: ExperienceFeedbackListItem, choice: StatusChoice) => void;
   onViewWorkflow?: (row: ExperienceFeedbackListItem) => void;
