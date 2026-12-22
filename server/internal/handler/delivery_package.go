@@ -112,7 +112,7 @@ func isMemberActor(actorType, actorID *string, userID string) bool {
 // deliveryHiddenAgents lists the agents whose runs the caller may not see, as
 // the workbench does. Never nil: ANY over a NULL array would hide every run.
 func (h *Handler) deliveryHiddenAgents(w http.ResponseWriter, r *http.Request, workspaceID, role string) ([]pgtype.UUID, bool) {
-	restricted, ok := h.dashboardRestrictedAgents(w, r, workspaceID, role)
+	restricted, ok := h.issueWorkHiddenAgents(w, r, workspaceID, role)
 	if !ok {
 		return nil, false
 	}

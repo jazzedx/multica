@@ -11,6 +11,47 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countRunningIssueRuns = `-- name: CountRunningIssueRuns :many
+SELECT agent_id, COUNT(*)::int AS running
+FROM agent_task_queue
+WHERE agent_id = ANY($1::uuid[])
+  AND issue_id = ANY($2::uuid[])
+  AND status = 'running' AND chat_session_id IS NULL AND autopilot_run_id IS NULL
+GROUP BY agent_id
+`
+
+type CountRunningIssueRunsParams struct {
+	AgentIds []pgtype.UUID `json:"agent_ids"`
+	IssueIds []pgtype.UUID `json:"issue_ids"`
+}
+
+type CountRunningIssueRunsRow struct {
+	AgentID pgtype.UUID `json:"agent_id"`
+	Running int32       `json:"running"`
+}
+
+// Running issue work per agent on the given issues, by the same rule as
+// ListWorkspaceWorkingAgents with work_type 'issue'.
+func (q *Queries) CountRunningIssueRuns(ctx context.Context, arg CountRunningIssueRunsParams) ([]CountRunningIssueRunsRow, error) {
+	rows, err := q.db.Query(ctx, countRunningIssueRuns, arg.AgentIds, arg.IssueIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CountRunningIssueRunsRow{}
+	for rows.Next() {
+		var i CountRunningIssueRunsRow
+		if err := rows.Scan(&i.AgentID, &i.Running); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listPersonalCopyIdentities = `-- name: ListPersonalCopyIdentities :many
 SELECT a.id, a.name, a.owner_id, a.definition_source_id,
        COALESCE(NULLIF(a.avatar_url, ''), source.avatar_url, '')::text AS avatar_url

@@ -343,28 +343,28 @@ WITH picked AS (
     SELECT atq.id
     FROM agent_task_queue atq
     JOIN agent a ON a.id = atq.agent_id
-    WHERE a.workspace_id = $3
+    WHERE a.workspace_id = $5
       AND atq.issue_id IS NOT NULL
       AND atq.status IN ('queued', 'deferred', 'dispatched', 'running', 'waiting_local_directory')
-      AND ($4::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $4::uuid)
+      AND ($6::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $6::uuid)
     UNION
     SELECT atq.id
     FROM agent_task_queue atq
     JOIN agent a ON a.id = atq.agent_id
-    WHERE a.workspace_id = $3
+    WHERE a.workspace_id = $5
       AND atq.issue_id IS NOT NULL
-      AND atq.created_at >= $5::timestamptz
+      AND atq.created_at >= $7::timestamptz
       AND NOT (atq.escalation_for_task_id IS NOT NULL AND atq.started_at IS NULL AND atq.status IN ('deferred', 'cancelled'))
-      AND ($4::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $4::uuid)
+      AND ($6::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $6::uuid)
     UNION
     SELECT atq.id
     FROM agent_task_queue atq
     JOIN agent a ON a.id = atq.agent_id
-    WHERE a.workspace_id = $3
+    WHERE a.workspace_id = $5
       AND atq.issue_id IS NOT NULL
-      AND atq.completed_at >= $5::timestamptz
+      AND atq.completed_at >= $7::timestamptz
       AND atq.status IN ('completed', 'failed', 'cancelled')
-      AND ($4::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $4::uuid)
+      AND ($6::uuid IS NULL OR COALESCE(atq.usage_squad_id, atq.squad_id) = $6::uuid)
 )
 SELECT
     atq.id,
@@ -397,19 +397,24 @@ LEFT JOIN comment c
 LEFT JOIN agent_task_queue df
        ON df.id = atq.delegated_from_task_id
 WHERE NOT (atq.agent_id = ANY(COALESCE($1::uuid[], '{}'::uuid[])))
+  AND NOT (atq.agent_id = ANY(COALESCE($2::uuid[], '{}'::uuid[]))
+           AND EXISTS (SELECT 1 FROM issue i WHERE i.id = atq.issue_id
+                         AND COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($3::uuid[])))
 ORDER BY
     (atq.status IN ('queued', 'deferred', 'dispatched', 'running', 'waiting_local_directory')) DESC,
     atq.created_at DESC,
     atq.id DESC
-LIMIT $2
+LIMIT $4
 `
 
 type ListCollaborationRunsParams struct {
-	HiddenAgentIds []pgtype.UUID      `json:"hidden_agent_ids"`
-	RowLimit       int32              `json:"row_limit"`
-	WorkspaceID    pgtype.UUID        `json:"workspace_id"`
-	SquadID        pgtype.UUID        `json:"squad_id"`
-	Since          pgtype.Timestamptz `json:"since"`
+	HiddenAgentIds    []pgtype.UUID      `json:"hidden_agent_ids"`
+	IssueOnlyAgentIds []pgtype.UUID      `json:"issue_only_agent_ids"`
+	HiddenProjectIds  []pgtype.UUID      `json:"hidden_project_ids"`
+	RowLimit          int32              `json:"row_limit"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	SquadID           pgtype.UUID        `json:"squad_id"`
+	Since             pgtype.Timestamptz `json:"since"`
 }
 
 type ListCollaborationRunsRow struct {
@@ -447,7 +452,10 @@ type ListCollaborationRunsRow struct {
 // here, which also leaves out an escalation placeholder that never started),
 // and the terminal completed_at index for what finished.
 // Agents the caller may not see are left out here, not after the limit, so
-// they cannot crowd the caller's own runs out of it. The optional squad
+// they cannot crowd the caller's own runs out of it. So are the runs of
+// issue_only_agent_ids (colleagues' personal copies) on issues in projects the
+// caller may not see: those agents are shown only at work the caller can read.
+// The optional squad
 // filter is ahead of the limit for the same reason, and inside each of the
 // three sets rather than on the joined rows: a condition out there is not
 // pushed into them, and one squad's read would collect and fetch the whole
@@ -464,6 +472,8 @@ type ListCollaborationRunsRow struct {
 func (q *Queries) ListCollaborationRuns(ctx context.Context, arg ListCollaborationRunsParams) ([]ListCollaborationRunsRow, error) {
 	rows, err := q.db.Query(ctx, listCollaborationRuns,
 		arg.HiddenAgentIds,
+		arg.IssueOnlyAgentIds,
+		arg.HiddenProjectIds,
 		arg.RowLimit,
 		arg.WorkspaceID,
 		arg.SquadID,

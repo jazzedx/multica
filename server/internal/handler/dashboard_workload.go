@@ -380,7 +380,7 @@ func (h *Handler) GetDashboardWorkload(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	restricted, ok := h.dashboardRestrictedAgents(w, r, workspaceID, member.Role)
+	restricted, ok := h.issueWorkHiddenAgents(w, r, workspaceID, member.Role)
 	if !ok {
 		return
 	}

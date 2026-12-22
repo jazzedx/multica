@@ -1,3 +1,13 @@
+-- name: CountRunningIssueRuns :many
+-- Running issue work per agent on the given issues, by the same rule as
+-- ListWorkspaceWorkingAgents with work_type 'issue'.
+SELECT agent_id, COUNT(*)::int AS running
+FROM agent_task_queue
+WHERE agent_id = ANY(sqlc.arg(agent_ids)::uuid[])
+  AND issue_id = ANY(sqlc.arg(issue_ids)::uuid[])
+  AND status = 'running' AND chat_session_id IS NULL AND autopilot_run_id IS NULL
+GROUP BY agent_id;
+
 -- name: ListPersonalCopyIdentities :many
 -- Every personal copy in the workspace, with only what any non-guest member may
 -- know about it. Archived copies stay named: old issues still refer to them.

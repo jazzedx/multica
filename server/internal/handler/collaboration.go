@@ -242,8 +242,12 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	hiddenAgentIDs := make([]pgtype.UUID, 0, len(hiddenAgents))
-	for id := range hiddenAgents {
+	issueHiddenAgents, ok := h.withoutPersonalCopies(w, r, workspaceID, member.Role, hiddenAgents)
+	if !ok {
+		return
+	}
+	hiddenAgentIDs := make([]pgtype.UUID, 0, len(issueHiddenAgents))
+	for id := range issueHiddenAgents {
 		hiddenAgentIDs = append(hiddenAgentIDs, parseUUID(id))
 	}
 	hidden, ok := h.requestHiddenProjects(w, r, workspaceID)
@@ -257,6 +261,9 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 		HiddenAgentIds: hiddenAgentIDs,
 		SquadID:        squadID,
 		RowLimit:       int32(collaborationRunLimit + 1),
+
+		IssueOnlyAgentIds: issueOnlyAgents(hiddenAgents, issueHiddenAgents),
+		HiddenProjectIds:  hidden.Param(),
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list runs")
@@ -409,6 +416,14 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 	for _, run := range runs {
 		_, visible := visibleIssue[run.IssueID]
 		_, restricted := hiddenIssue[run.IssueID]
+		if restricted {
+			// A colleague's copy is shown only on issues the caller can read.
+			// The query leaves these out ahead of the limit; this is the same
+			// rule asked again.
+			if _, hidden := hiddenAgents[uuidToString(run.AgentID)]; hidden {
+				continue
+			}
+		}
 		if visible || restricted {
 			drawn = append(drawn, run)
 		}
@@ -423,15 +438,19 @@ func (h *Handler) GetCollaboration(w http.ResponseWriter, r *http.Request) {
 		// An agent the caller may not see is not named as an upstream, nor as
 		// the author of the comment that started the run.
 		run := &resp.Runs[i]
+		notNamed := issueHiddenAgents
+		if run.Restricted {
+			notNamed = hiddenAgents
+		}
 		sources := make([]CollaborationRunSource, 0, len(run.Sources))
 		for _, source := range run.Sources {
-			if _, restricted := hiddenAgents[source.AgentID]; !restricted {
+			if _, restricted := notNamed[source.AgentID]; !restricted {
 				sources = append(sources, source)
 			}
 		}
 		run.Sources = sources
 		if run.TriggerAuthorType != nil && *run.TriggerAuthorType == "agent" && run.TriggerAuthorID != nil {
-			if _, restricted := hiddenAgents[*run.TriggerAuthorID]; restricted {
+			if _, restricted := notNamed[*run.TriggerAuthorID]; restricted {
 				run.TriggerAuthorType, run.TriggerAuthorID = nil, nil
 			}
 		}

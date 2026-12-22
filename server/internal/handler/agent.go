@@ -3754,7 +3754,8 @@ type WorkspaceWorkingAgent struct {
 // member's selected My Issues relation; parent and project narrow it to one
 // issue's children or one project's issues. Access filtering mirrors the other
 // workspace-wide agent aggregations so a private/non-allow-listed agent is
-// never exposed by its name, avatar, count, or even presence.
+// never exposed by its name, avatar, count, or even presence. The exception is
+// a colleague's personal copy at work on a visible issue (colleagueCopyRuns).
 func (h *Handler) ListWorkspaceWorkingAgents(w http.ResponseWriter, r *http.Request) {
 	workspaceID := h.resolveWorkspaceID(r)
 	member, ok := h.workspaceMember(w, r, workspaceID)
@@ -3914,11 +3915,19 @@ func (h *Handler) ListWorkspaceWorkingAgents(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
+	copyRuns, err := h.colleagueCopyRuns(r, workspaceID, member.Role, workType, allowed, rows, hiddenIssues)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to resolve agent access")
+		return
+	}
+
 	resp := make([]WorkspaceWorkingAgent, 0, len(rows))
 	for _, row := range rows {
 		agentID := uuidToString(row.ID)
 		if _, ok := allowed[agentID]; !ok {
-			continue
+			if row.RunningTaskCount = copyRuns[row.ID]; row.RunningTaskCount == 0 {
+				continue
+			}
 		}
 		visibleIssues := row.IssueIds
 		if len(hiddenIssues) > 0 {
@@ -4085,6 +4094,13 @@ func (h *Handler) ListWorkspaceAgentTaskSnapshot(w http.ResponseWriter, r *http.
 		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
 		return
 	}
+	colleagues, err := h.colleagueCopySnapshot(r, workspaceID, member.Role, allowed, tasks)
+	if err != nil {
+		slog.Warn("agent task snapshot: resolve personal copies failed", append(logger.RequestAttrs(r), "error", err)...)
+		writeError(w, http.StatusInternalServerError, "failed to list agent task snapshot")
+		return
+	}
+	resp = append(resp, colleagues...)
 	h.hydrateSnapshotIssueMetadata(r.Context(), workspaceID, resp)
 	h.hydrateTaskAttributions(r.Context(), attributionsOf(resp))
 

@@ -884,6 +884,15 @@ func (h *Handler) compileIssueTableQuery(w http.ResponseWriter, r *http.Request,
 			writeIssueTableQueryFailure(w, r, "failed to resolve agent access")
 			return issueTableSQL{}, false
 		}
+		// Work of a colleague's personal copy counts, as it does for working_only.
+		copies, err := h.personalCopyIDs(r.Context(), workspaceID, member.Role)
+		if err != nil {
+			writeIssueTableQueryFailure(w, r, "failed to resolve agent access")
+			return issueTableSQL{}, false
+		}
+		for id := range copies {
+			allowed[id] = struct{}{}
+		}
 		agentIDs := make([]pgtype.UUID, 0, len(allowed))
 		for id := range allowed {
 			agentIDs = append(agentIDs, parseUUID(id))

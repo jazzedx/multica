@@ -104,7 +104,7 @@ func (h *Handler) reviewContext(w http.ResponseWriter, r *http.Request, issue db
 		writeError(w, http.StatusForbidden, humanActorOnlyMessage)
 		return member, source, false
 	}
-	hidden, ok := h.dashboardRestrictedAgents(w, r, workspaceID, member.Role)
+	hidden, ok := h.issueWorkHiddenAgents(w, r, workspaceID, member.Role)
 	if !ok {
 		return member, source, false
 	}

@@ -10,7 +10,10 @@
 -- here, which also leaves out an escalation placeholder that never started),
 -- and the terminal completed_at index for what finished.
 -- Agents the caller may not see are left out here, not after the limit, so
--- they cannot crowd the caller's own runs out of it. The optional squad
+-- they cannot crowd the caller's own runs out of it. So are the runs of
+-- issue_only_agent_ids (colleagues' personal copies) on issues in projects the
+-- caller may not see: those agents are shown only at work the caller can read.
+-- The optional squad
 -- filter is ahead of the limit for the same reason, and inside each of the
 -- three sets rather than on the joined rows: a condition out there is not
 -- pushed into them, and one squad's read would collect and fetch the whole
@@ -82,6 +85,9 @@ LEFT JOIN comment c
 LEFT JOIN agent_task_queue df
        ON df.id = atq.delegated_from_task_id
 WHERE NOT (atq.agent_id = ANY(COALESCE(sqlc.narg('hidden_agent_ids')::uuid[], '{}'::uuid[])))
+  AND NOT (atq.agent_id = ANY(COALESCE(sqlc.narg('issue_only_agent_ids')::uuid[], '{}'::uuid[]))
+           AND EXISTS (SELECT 1 FROM issue i WHERE i.id = atq.issue_id
+                         AND COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY(sqlc.narg('hidden_project_ids')::uuid[])))
 ORDER BY
     (atq.status IN ('queued', 'deferred', 'dispatched', 'running', 'waiting_local_directory')) DESC,
     atq.created_at DESC,
