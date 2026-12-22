@@ -190,6 +190,20 @@ func stampSquadDefinition(values map[string]any, definitionID pgtype.UUID) map[s
 	return values
 }
 
+// wakeupLeaderRole returns the squad a member's own rule wakes its agent as the
+// leader of, and the definition to stamp when that agent is a personal copy.
+// Both are invalid for an ordinary turn. It only names the role: the claim
+// rechecks the grant and that the copy is the one the squad would start.
+func wakeupLeaderRole(squad db.Squad, agent db.Agent) (squadID, definitionID pgtype.UUID) {
+	if squad.ArchivedAt.Valid || !agentinvoke.IsLeaderOrCopy(squad, agent) {
+		return pgtype.UUID{}, pgtype.UUID{}
+	}
+	if agent.ID != squad.LeaderID {
+		definitionID = squad.LeaderID
+	}
+	return squad.ID, definitionID
+}
+
 // SystemEventRun is how a system event outside the wakeup rules asks
 // WillEnqueueRun for a run on the issue's assignee.
 type SystemEventRun struct {

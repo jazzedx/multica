@@ -42,10 +42,20 @@ func TestSharedAgentWakeMatrix(t *testing.T) {
 		{childBlockedOthersIssue, copyReady, matrixWant{onLeader: true}},
 		{childBlockedOthersSquadIssue, copyReady, asLeader},
 		{childBlockedByLeader, copyReady, matrixWant{}},
+
+		{leaderCheckIn, copyReady, asLeader},
+		{leaderCheckIn, deviceOffline, asLeader},
 	})
 }
 
 var (
+	leaderCheckIn = matrixEntry{"check-in set by the leader copy", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		if r := m.scheduleWakeup(t, m.leader); r.status != http.StatusCreated {
+			t.Fatalf("schedule wakeup: %d", r.status)
+		}
+		return func() dispatchReply { m.tickWakeups(t); return dispatchReply{} }
+	}}
 	childDoneSquad = matrixEntry{"sub-issue done, parent assigned to squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
 		return m.childEvent(t, "squad", m.squad, "done")
 	}}
@@ -177,6 +187,33 @@ func TestSharedAgentEscalationAsksForSetup(t *testing.T) {
 				t.Fatalf("%d setup notices, want %d", notices, tc.want)
 			}
 		})
+	}
+}
+
+// The leader's scheduled run may read the squad's repositories only while it
+// proves the leader role, which a personal copy holds like the original.
+func TestSharedLeaderCheckInKeepsSquadGitRead(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	leaderCheckIn.prepare(t, m)()
+	id, _ := m.claim(t)
+	if id == "" {
+		t.Fatal("the initiator's computer received no run")
+	}
+	task, err := testHandler.Queries.GetAgentTask(t.Context(), parseUUID(id))
+	if err != nil {
+		t.Fatal(err)
+	}
+	squad, err := testHandler.Queries.GetSquad(t.Context(), parseUUID(m.squad))
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof := squadGitProof{h: testHandler, user: parseUUID(m.user), issue: parseUUID(m.issue), squad: squad, checkoutRead: true}
+	if !proof.verify(t.Context(), task) {
+		t.Fatal("the leader copy's check-in cannot read the squad's repositories")
+	}
+	grantRevoked.apply(t, m, m.source, m.leader)
+	if proof.verify(t.Context(), task) {
+		t.Fatal("the read outlived the grant")
 	}
 }
 
