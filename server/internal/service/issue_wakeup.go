@@ -528,6 +528,7 @@ func (s *IssueWakeupService) save(ctx context.Context, issueID, member, source, 
 			return out, fmt.Errorf("%w: comment not found", ErrWakeupInput)
 		}
 	}
+	var withdrawn []db.AgentTaskQueue
 	if existingID.Valid {
 		old, e := q.LockIssueWakeup(ctx, existingID)
 		if e != nil {
@@ -555,7 +556,7 @@ func (s *IssueWakeupService) save(ctx context.Context, issueID, member, source, 
 		if err = q.DiscardWakeupReceipts(ctx, old.ID); err != nil {
 			return out, err
 		}
-		if _, err = q.CancelUnstartedWakeupTasks(ctx, util.UUIDToString(old.ID)); err != nil {
+		if withdrawn, err = q.CancelUnstartedWakeupTasks(ctx, util.UUIDToString(old.ID)); err != nil {
 			return out, err
 		}
 	}
@@ -639,6 +640,7 @@ func (s *IssueWakeupService) save(ctx context.Context, issueID, member, source, 
 		return out, err
 	}
 	s.publishWakeupActivities(activities...)
+	s.publishWithdrawnRuns(ctx, withdrawn)
 	return out, nil
 }
 
@@ -1101,10 +1103,15 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 		if err = q.DiscardWakeupReceipts(ctx, w.ID); err != nil {
 			return err
 		}
-		if _, err = q.CancelUnstartedWakeupTasks(ctx, util.UUIDToString(w.ID)); err != nil {
+		withdrawn, err := q.CancelUnstartedWakeupTasks(ctx, util.UUIDToString(w.ID))
+		if err != nil {
 			return err
 		}
-		return tx.Commit(ctx)
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		s.publishWithdrawnRuns(ctx, withdrawn)
+		return nil
 	}
 	if _, err = tx.Exec(ctx, "UPDATE issue_wakeup_receipt SET processed_at=now() WHERE wakeup_id=$1 AND revision<>$2 AND processed_at IS NULL", w.ID, w.Revision); err != nil {
 		return err
