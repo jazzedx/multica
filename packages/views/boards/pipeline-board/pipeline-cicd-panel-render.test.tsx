@@ -56,3 +56,40 @@ describe("PipelineCicdPanel build pagination", () => {
     expect(screen.queryByText("v0.12.40")).toBeNull();
   });
 });
+
+describe("PipelineCicdPanel +N commits tooltip", () => {
+  it("lists every carried commit in the shared help tooltip on hover", async () => {
+    const { act } = await import("@testing-library/react");
+    const { TooltipProvider } = await import("@multica/ui/components/ui/tooltip");
+    const bus = build(0);
+    bus.version = "v0.12.40";
+    bus.batch_commit_count = 2;
+    bus.batch_commits = [
+      { sha: "aaabbb111111111111111111111111111111111", author: "Ada", subject: "fix one" },
+      { sha: "cccddd222222222222222222222222222222222", author: "Lin", subject: "fix two" },
+    ];
+
+    renderWithI18n(
+      <TooltipProvider delay={0}>
+        <PipelineCicdPanel deployments={[bus]} tz="UTC" />
+      </TooltipProvider>,
+    );
+
+    const chip = screen.getByRole("button", { name: "This build carried 2 commits" });
+    expect(chip).toHaveTextContent("+2 commits");
+    await act(async () => {
+      fireEvent.pointerEnter(chip, { pointerType: "mouse" });
+      fireEvent.mouseEnter(chip);
+      fireEvent.pointerMove(chip, { pointerType: "mouse" });
+      fireEvent.mouseMove(chip);
+    });
+
+    const content = document.querySelector("[data-slot='tooltip-content']") as HTMLElement | null;
+    expect(content).not.toBeNull();
+    expect(content!.querySelector("p")).toHaveTextContent("This build carried 2 commits");
+    expect(content!.querySelector("p")).toHaveClass("font-medium");
+    expect(
+      Array.from(content!.querySelectorAll("ul.list-disc > li")).map((li) => li.textContent),
+    ).toEqual(["aaabbb1 fix one（Ada）", "cccddd2 fix two（Lin）"]);
+  });
+});

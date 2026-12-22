@@ -168,6 +168,19 @@ MULTICA_BUILD_SUPERSEDED_BY=b-1 bash "$script" finish q-1 superseded
 grep -q '"status":"superseded"' requests
 grep -q '"superseded_by":"b-1"' requests
 
+# A failed finish carries the stall watchdog's reason.
+: >requests
+printf '%s\n' '200 {}' >responses
+MULTICA_BUILD_FAILURE_REASON=build_stalled bash "$script" finish b-1 failed
+grep -q '"status":"failed"' requests
+grep -q '"failure_reason":"build_stalled"' requests
+
+# A success never carries a failure reason, even when the variable lingers.
+: >requests
+printf '%s\n' '200 {}' >responses
+MULTICA_BUILD_FAILURE_REASON=build_stalled bash "$script" finish b-1 succeeded
+if grep -q failure_reason requests; then exit 1; fi
+
 # A loopback slot URL follows the slot the proxy routes to even before the
 # deploy script has decided on VERTEX_NGINX_SITE (queue time): the default
 # site is read then, and the configured port keeps winning while the proxy

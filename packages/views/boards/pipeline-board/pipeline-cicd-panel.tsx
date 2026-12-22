@@ -7,11 +7,7 @@ import { useWorkspaceId } from "@multica/core/hooks";
 import { Copy, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@multica/ui/components/ui/tooltip";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -102,13 +98,32 @@ export function busCommitCount(row: BuildDeployment, passengers: BuildDeployment
   return 0;
 }
 
-/** "abc1234 fix the outage (Ada)" per queued record a build carried. */
+/** "abc1234 fix the outage（Ada）" per queued record a build carried. */
 function passengerLines(passengers: BuildDeployment[]): string[] {
   return passengers.map((record) => {
     const sha = record.commit_sha ? `${record.commit_sha.slice(0, 7)} ` : "";
-    const author = record.commit_author ? ` (${record.commit_author})` : "";
+    const author = record.commit_author ? `（${record.commit_author}）` : "";
     return `${sha}${record.commit_subject ?? ""}${author}`;
   });
+}
+
+/**
+ * The hover lines for a build's +N badge: what the deploy reported as the
+ * commits this bus carried, falling back to the passengers linked to it when
+ * the deploy predates the commit list.
+ */
+export function busCommitLines(
+  row: BuildDeployment,
+  passengers: BuildDeployment[],
+): string[] {
+  if (row.batch_commits && row.batch_commits.length > 0) {
+    return row.batch_commits.map((commit) => {
+      const sha = commit.sha ? `${commit.sha.slice(0, 7)} ` : "";
+      const author = commit.author ? `（${commit.author}）` : "";
+      return `${sha}${commit.subject ?? ""}${author}`;
+    });
+  }
+  return passengerLines(passengers);
 }
 
 export function PipelineCicdPanel({
@@ -245,14 +260,12 @@ export function PipelineCicdPanel({
                           {row.version}
                           {batchCount > 1 ? (
                             <BoardHelpTooltip
-                              title={t(($) => $.pipeline.cicd_batch_tip_title, { count: batchCount })}
-                              items={
-                                passengers.length > 0 ? passengerLines(passengers) : ["—"]
-                              }
+                              title={t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}
+                              items={busCommitLines(row, passengers)}
                               trigger={
                                 <button
                                   type="button"
-                                  aria-label={t(($) => $.pipeline.cicd_batch_tip_title, {
+                                  aria-label={t(($) => $.pipeline.cicd_batch_tip, {
                                     count: batchCount,
                                   })}
                                   // eslint-disable-next-line no-restricted-syntax -- count chip: a named exception, counts stay round
@@ -266,7 +279,22 @@ export function PipelineCicdPanel({
                         </td>
                         <td className="px-3 py-2">
                           {row.status === "failed" ? (
-                            <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
+                            row.failure_reason ? (
+                              <Tooltip>
+                                <TooltipTrigger render={<Badge variant="destructive" />}>
+                                  {t(($) => $.pipeline.cicd_status.failed)}
+                                </TooltipTrigger>
+                                <TooltipContent side="top">
+                                  {row.failure_reason === "build_stalled"
+                                    ? t(($) => $.pipeline.cicd_failure_stalled)
+                                    : row.failure_reason}
+                                </TooltipContent>
+                              </Tooltip>
+                            ) : (
+                              <Badge variant="destructive">
+                                {t(($) => $.pipeline.cicd_status.failed)}
+                              </Badge>
+                            )
                           ) : (
                             <span
                               className={cn(

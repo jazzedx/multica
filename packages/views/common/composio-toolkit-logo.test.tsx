@@ -66,4 +66,20 @@ describe("ComposioToolkitLogo", () => {
     expect(confluence.container.querySelectorAll("img")).toHaveLength(0);
     expect(confluence.container.querySelector('[data-testid="confluence-mark"]')).toBeTruthy();
   });
+
+  it("renders the vendor marks for the native site apps", () => {
+    for (const [slug, name, testId] of [
+      ["rbt", "RBT", "review-board-mark"],
+      ["sonarqube", "SonarQube", "sonarqube-mark"],
+      ["nexus", "Nexus", "nexus-mark"],
+      ["devops", "DevOps", "devops-mark"],
+    ] as const) {
+      const { container, unmount } = render(<ComposioToolkitLogo slug={slug} name={name} />);
+      expect(container.querySelector(`[data-testid="${testId}"]`)).toBeTruthy();
+      for (const img of Array.from(container.querySelectorAll("img"))) {
+        expect(img.getAttribute("src")).not.toContain("logos.composio.dev");
+      }
+      unmount();
+    }
+  });
 });

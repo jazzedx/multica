@@ -2,6 +2,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"sort"
 	"strings"
@@ -382,6 +383,115 @@ func TestFinishBuildDeploymentSuperseded(t *testing.T) {
 	testutil.Call(t, testHandler.FinishBuildDeployment, finish(carried.ID, map[string]any{
 		"status": buildDeploymentStatusSucceeded,
 	})).Want(http.StatusOK)
+}
+
+func TestStartBuildDeploymentBatchCommits(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build batch commits", "build-batch-commits-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	start := func(id string, body map[string]any) *http.Request {
+		body["queued_id"] = id
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+
+	var queued queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe05"})).
+		Want(http.StatusOK).JSON(&queued)
+
+	// The start report stores the commit list the bus carries and returns it.
+	commits := []map[string]string{
+		{"sha": "aaabbb111", "author": "Ada", "subject": "fix one"},
+		{"sha": "cccddd222", "author": "Lin", "subject": "fix two"},
+	}
+	var started BuildDeploymentResponse
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(queued.ID, map[string]any{
+		"batch_head_sha":     "batchhead2",
+		"batch_commit_count": 3,
+		"batch_commits":      commits,
+	})).Want(http.StatusOK).JSON(&started)
+	var stored []byte
+	dbfx.QueryRow(t, `SELECT batch_commits FROM build_deployments WHERE id = $1`, queued.ID).Scan(&stored)
+	var parsed []map[string]string
+	if err := json.Unmarshal(stored, &parsed); err != nil {
+		t.Fatalf("stored batch_commits = %s: %v", stored, err)
+	}
+	if len(parsed) != 2 || parsed[0]["sha"] != "aaabbb111" {
+		t.Fatalf("stored batch_commits = %s, want the reported list", stored)
+	}
+	if started.BatchCommits == nil {
+		t.Fatalf("response = %+v, want batch_commits", started)
+	}
+
+	// A commit list that is not an array of {sha, author, subject} is refused.
+	var second queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe06"})).
+		Want(http.StatusOK).JSON(&second)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(second.ID, map[string]any{
+		"batch_commits": "not-an-array",
+	})).Want(http.StatusBadRequest)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(second.ID, map[string]any{
+		"batch_commits": []map[string]string{{"author": "no sha"}},
+	})).Want(http.StatusBadRequest)
+}
+
+func TestFinishBuildDeploymentFailureReason(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build failure reason", "build-fail-reason-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	start := func(id string) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments",
+			map[string]any{"queued_id": id})
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	finish := func(id string, body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/"+id+"/finish", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("workspaceId", ws)
+		rctx.URLParams.Add("id", id)
+		return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	}
+	queue := func(body map[string]any) *http.Request {
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", body)
+		req.Header.Set("Authorization", "Bearer "+token)
+		return withURLParam(req, "workspaceId", ws)
+	}
+	var queued queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe03"})).
+		Want(http.StatusOK).JSON(&queued)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(queued.ID)).Want(http.StatusOK)
+
+	// A stalled build is failed with the watchdog's reason attached.
+	var done BuildDeploymentResponse
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(queued.ID, map[string]any{
+		"status":         buildDeploymentStatusFailed,
+		"failure_reason": "build_stalled",
+	})).Want(http.StatusOK).JSON(&done)
+	if done.Status != buildDeploymentStatusFailed || done.FailureReason == nil ||
+		*done.FailureReason != "build_stalled" {
+		t.Fatalf("failed = %+v, want failure_reason build_stalled", done)
+	}
+
+	// A failure reason only describes a failed build: a fresh record finishing
+	// as succeeded with one attached is rejected.
+	var second queueBuildDeploymentResponse
+	testutil.Call(t, testHandler.QueueBuildDeployment, queue(map[string]any{"commit_sha": "cafe04"})).
+		Want(http.StatusOK).JSON(&second)
+	testutil.Call(t, testHandler.CreateBuildDeployment, start(second.ID)).Want(http.StatusOK)
+	testutil.Call(t, testHandler.FinishBuildDeployment, finish(second.ID, map[string]any{
+		"status":         buildDeploymentStatusSucceeded,
+		"failure_reason": "build_stalled",
+	})).Want(http.StatusBadRequest)
 }
 
 func TestLatestBuildDeployment(t *testing.T) {

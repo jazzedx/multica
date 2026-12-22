@@ -198,7 +198,7 @@ case "$1" in
     ;;
   start)
     printf "START_TS=%s\n" "$(date +%s)" >>report.env
-    env | grep -E "^MULTICA_BUILD_(RECORD_ID|BATCH_HEAD_SHA|BATCH_COMMIT_COUNT|IS_EXPRESS)=" | sort >>report.env
+    env | grep -E "^MULTICA_BUILD_(RECORD_ID|BATCH_HEAD_SHA|BATCH_COMMIT_COUNT|BATCH_COMMITS|IS_EXPRESS)=" | sort >>report.env
     printf "ID=%s\nVERSION=v0.12.9\n" "$Q_ID"
     ;;
   finish)
@@ -214,7 +214,13 @@ git() {
         *) echo "$bus_trigger_sha" ;;
       esac
       ;;
-    log) printf '%s\n' "$bus_commit_message" ;;
+    log)
+      if [[ "$2" == "--format=%H%x1f%an%x1f%s" ]]; then
+        printf '%s\n' "$bus_batch_log"
+      else
+        printf '%s\n' "$bus_commit_message"
+      fi
+      ;;
     fetch) return 0 ;;
     merge-base) [[ "$3" == "$bus_trigger_sha" && "$4" == "$bus_carried_head" ]] ;;
     rev-list) echo 3 ;;
@@ -227,8 +233,10 @@ bus_env() {
   export Q_ID=q1 Q_DEDUP=0 Q_DOWNGRADED=0 Q_LATEST_ID=late-b1 Q_LATEST_HEAD=old-head
   export TURN_LATEST_ID=turn-b1 TURN_LATEST_HEAD=old-head
   export bus_trigger_sha=111111111 bus_batch_head=aaabbb111 bus_commit_message='plain commit'
+  export bus_batch_log=$'aaabbb111111111111111111111111111111111\x1fAda\x1ffix one'
   export bus_carried_head=never-carried
   export VERTEX_NGINX_SITE="$fixture/site" DEPLOY_BATCH_WINDOW=2
+  export DEPLOY_DOCK_POLL=0.5 DEPLOY_DOCK_STABLE=30
   touch "$fixture/site"
   export MULTICA_BUILD_REPORT_TOKEN=bus-token MULTICA_BUILD_REPORT_URL=http://report.test \
     MULTICA_BUILD_WORKSPACE_ID=ws-1
@@ -276,8 +284,19 @@ bus_case() {
   grep -qx 'MULTICA_BUILD_BATCH_HEAD_SHA=aaabbb111' report.env
   grep -qx 'MULTICA_BUILD_BATCH_COMMIT_COUNT=3' report.env
   grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
+  # The hover list names every commit this bus carries past the last build.
+  grep -qx 'MULTICA_BUILD_BATCH_COMMITS=[{"sha":"aaabbb111111111111111111111111111111111","author":"Ada","subject":"fix one"}]' report.env
   waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
   (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
+)
+
+# A quiet vertex-dev departs the window early instead of waiting it out.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=30 DEPLOY_DOCK_POLL=0.5 DEPLOY_DOCK_STABLE=1 bus_case
+  grep -q 'departing the window early' output
+  waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
+  (( waited < 10 )) || { echo "Quiet dock waited out the window" >&2; exit 1; }
 )
 
 # A managed deployment can still opt out or override an individual mirror.
@@ -319,6 +338,92 @@ bus_case() {
   grep -qx 'FINISH=q1 superseded SUPERSEDED_BY=turn-b1' report.env
   if [[ -s calls ]]; then echo "Superseded-at-turn deploy still built" >&2; exit 1; fi
   if grep -q '^START_TS=' report.env; then echo "Superseded-at-turn deploy started a build" >&2; exit 1; fi
+)
+
+# A build that stops producing output is killed by the stall watchdog, and a
+# second stalled attempt fails the deploy as build_stalled.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0
+  cat >scripts/build-report.sh <<'REPORT'
+#!/usr/bin/env bash
+case "$1" in
+  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
+  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
+  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
+  finish) printf 'FINISH=%s REASON=%s\n' "$2" "${MULTICA_BUILD_FAILURE_REASON:-}" >>report.env ;;
+esac
+REPORT
+  chmod +x scripts/build-report.sh
+  docker() {
+    [[ "$1" == compose ]] || return 1
+    shift
+    local files=()
+    while [[ "$1" == -f ]]; do
+      files+=("$1" "$2")
+      shift 2
+    done
+    case "$1" in
+      config) command docker compose "${files[@]}" "$@" ;;
+      build)
+        echo "$*" >>calls
+        # Every attempt stalls: one line of output, then silence forever.
+        echo 'building'
+        sleep 30
+        ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f docker
+  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  [[ $(grep -c '^build ' calls) -eq 2 ]]
+  grep -q 'Build stalled without output twice; failing the deploy' output
+  grep -q 'FINISH=failed REASON=build_stalled' report.env
+  if grep -q 'Multica is running' output; then echo "Stalled deploy continued" >&2; exit 1; fi
+  rm -f "$fixture/calls" "$fixture/report.env"
+)
+
+# A stall the retry clears does not fail the deploy.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0
+  VERTEX_NGINX_DEFAULT_SITE=$VERTEX_NGINX_SITE
+  unset VERTEX_NGINX_SITE
+  cat >scripts/build-report.sh <<'REPORT'
+#!/usr/bin/env bash
+case "$1" in
+  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
+  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
+  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
+esac
+REPORT
+  chmod +x scripts/build-report.sh
+  docker() {
+    [[ "$1" == compose ]] || return 1
+    shift
+    local files=()
+    while [[ "$1" == -f ]]; do
+      files+=("$1" "$2")
+      shift 2
+    done
+    case "$1" in
+      config) command docker compose "${files[@]}" "$@" ;;
+      build)
+        echo "$*" >>calls
+        # The first attempt stalls; the retry finishes.
+        if [[ -f stall-seen ]]; then echo 'built'; else touch stall-seen; sleep 30; fi
+        ;;
+      up) echo "$*" >>calls ;;
+      exec) echo "$*" >>calls ;;
+      *) return 1 ;;
+    esac
+  }
+  export -f docker
+  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  [[ $(grep -c '^build ' calls) -eq 2 ]]
+  grep -q 'Retrying the build once after the stall' output
+  grep -q 'Multica is running' output
+  rm -f "$fixture/stall-seen" "$fixture/calls"
 )
 
 # Releasing the queue lock must not swallow the script's stderr: silencing on
