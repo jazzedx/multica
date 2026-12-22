@@ -109,4 +109,48 @@ func TestFeedbackMemberHandler(t *testing.T) {
 		t.Fatalf("live sync handlers: ok=%v err=%v", ok, err)
 	}
 
+	// Migration 956: a squad assignee keeps the person too, both when the
+	// linked task is reassigned and when a squad's task is linked.
+	applyMigrationFile(t, ctx, tx, "950_feedback_event_change_details.up.sql")
+	applyMigrationFile(t, ctx, tx, "956_feedback_squad_keeps_handler.up.sql")
+	squad := uuid.NewString()
+	exec(`INSERT INTO issue (workspace_id, assignee_type, assignee_id, label)
+		VALUES ($1,'member',$2,'moves'), ($1,'squad',$3,'unassigned-squad'), ($1,'squad',$3,'squad-task')`, ws, human, squad)
+	exec(`
+		INSERT INTO experience_feedback
+			(workspace_id, type_key, number, title, scene_key, reporter_user_id, status,
+			 handler_type, handler_id, linked_issue_id)
+		VALUES
+			($1,'problem',11,'moves','test',gen_random_uuid(),'accepted','member',$2,(SELECT id FROM issue WHERE label='moves')),
+			($1,'problem',12,'nobody','test',gen_random_uuid(),'accepted',NULL,NULL,(SELECT id FROM issue WHERE label='unassigned-squad')),
+			($1,'problem',13,'links','test',gen_random_uuid(),'accepted','member',$2,NULL),
+			($1,'problem',14,'links-unassigned','test',gen_random_uuid(),'accepted',NULL,NULL,NULL)`, ws, human)
+	wantHandler := func(step, title, want string) {
+		t.Helper()
+		var got string
+		if err := tx.QueryRow(ctx, `SELECT COALESCE(handler_type || ':' || handler_id, '') FROM experience_feedback WHERE title = $1`, title).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: handler = %q, want %q", step, got, want)
+		}
+	}
+	exec("UPDATE issue SET assignee_type='squad', assignee_id=$1 WHERE label='moves'", squad)
+	wantHandler("member to squad", "moves", "member:"+human)
+	exec("UPDATE issue SET assignee_type='member', assignee_id=$1 WHERE label='moves'", human2)
+	wantHandler("squad to member", "moves", "member:"+human2)
+	exec("UPDATE issue SET assignee_type='agent', assignee_id=$1 WHERE label='moves'", agent)
+	wantHandler("member to agent", "moves", "member:"+human2)
+	exec("UPDATE issue SET assignee_type=NULL, assignee_id=NULL WHERE label='moves'")
+	wantHandler("unassigned task", "moves", "")
+	exec("UPDATE issue SET status='todo' WHERE label='unassigned-squad'")
+	wantHandler("squad without a person", "nobody", "")
+	exec("UPDATE experience_feedback SET linked_issue_id=(SELECT id FROM issue WHERE label='squad-task') WHERE title IN ('links', 'links-unassigned')")
+	wantHandler("link a squad's task", "links", "member:"+human)
+	wantHandler("link a squad's task, nobody assigned", "links-unassigned", "")
+
+	// The down file brings back the previous rule.
+	applyMigrationFile(t, ctx, tx, "956_feedback_squad_keeps_handler.down.sql")
+	exec("UPDATE issue SET assignee_id=$1 WHERE label='squad-task'", uuid.NewString())
+	wantHandler("after rollback", "links", "")
 }
