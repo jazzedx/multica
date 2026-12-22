@@ -161,6 +161,7 @@ export function PipelineCicdPanel({
   durationStats,
   isError,
   isLoading,
+  onRetry,
   filtered,
   tz,
 }: {
@@ -171,6 +172,7 @@ export function PipelineCicdPanel({
   durationStats?: BuildDurationStats | null;
   isError?: boolean;
   isLoading?: boolean;
+  onRetry?: () => void;
   /** The list is narrowed to one repository by the board's filter. */
   filtered?: boolean;
   tz: string;
@@ -199,9 +201,14 @@ export function PipelineCicdPanel({
         <DurationFigures stats={durationStats} />
       </div>
       {isError ? (
-        <p className="px-4 py-8 text-center text-caption text-muted-foreground">
-          {t(($) => $.pipeline.cicd_load_failed)}
-        </p>
+        <div role="alert" className="flex flex-col items-center gap-2 px-4 py-8 text-center text-caption text-muted-foreground">
+          <p>{t(($) => $.pipeline.cicd_load_failed)}</p>
+          {onRetry ? (
+            <Button variant="outline" size="sm" onClick={onRetry}>
+              {t(($) => $.retry)}
+            </Button>
+          ) : null}
+        </div>
       ) : isLoading ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">
           {t(($) => $.pipeline.cicd_loading)}

@@ -50,18 +50,9 @@ describe("board skeletons", () => {
     expect(skeletonCount(container)).toBeGreaterThan(20);
   });
 
-  it("renders tab-appropriate geometry for the task board", () => {
-    const list = render(<TaskBoardSkeleton tab="list" />);
-    expect(list.container.querySelectorAll(".rounded-xl.border").length).toBeGreaterThanOrEqual(1);
-    list.unmount();
-
-    const stats = render(<TaskBoardSkeleton tab="stats" />);
-    expect(stats.container.querySelectorAll(".rounded-xl.border").length).toBeGreaterThanOrEqual(2);
-    stats.unmount();
-
-    const panel = render(<TaskBoardSkeleton tab="panel" />);
-    const columns = panel.container.querySelector(".min-\\[1280px\\]\\:grid-cols-7");
-    expect(columns).not.toBeNull();
-    expect(columns!.children.length).toBe(7);
+  it("announces loading and draws the filter bar, figures and panels of the task board", () => {
+    const { container } = render(<TaskBoardSkeleton />);
+    expect(screen.getByRole("status")).toHaveTextContent("Loading board…");
+    expect(container.querySelectorAll(".rounded-xl.border").length).toBe(3);
   });
 });

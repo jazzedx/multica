@@ -7,9 +7,11 @@ import {
   GitBranch,
   LayoutDashboard,
   Network,
+  TriangleAlert,
   Users,
   Workflow,
 } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
@@ -20,6 +22,7 @@ import { squadMembersOptions, workspaceOverviewIssuesOptions } from "../queries"
 import type { SquadMember } from "@multica/core/types";
 import { useOptionalNavigation } from "@multica/views/navigation";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
+import { CollectionPageState } from "@multica/views/layout/collection-page";
 import { PAGE_GUTTER, PageHeader } from "@multica/views/layout/page-header";
 import { useT } from "@multica/views/i18n";
 import { PageIntro, overviewBoardFeature } from "@multica/views/explain";
@@ -189,18 +192,23 @@ export function OverviewPage() {
                 </div>
               )}
               {failed ? (
-                <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-body">
-                  <p>{t(($) => $.load_error)}</p>
-                  <button
-                    type="button"
-                    className="mt-3 rounded-md border bg-surface px-3 py-1.5 text-label hover:bg-muted"
-                    onClick={() => { if (needsGraph) void issuesQuery.refetch(); void agentsQuery.refetch(); void squadsQuery.refetch(); }}
-                  >
-                    {t(($) => $.retry)}
-                  </button>
-                </div>
+                <CollectionPageState
+                  role="alert"
+                  icon={TriangleAlert}
+                  title={t(($) => $.load_error)}
+                  actions={
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => { if (needsGraph) void issuesQuery.refetch(); void agentsQuery.refetch(); void squadsQuery.refetch(); }}
+                    >
+                      {t(($) => $.retry)}
+                    </Button>
+                  }
+                />
               ) : loading ? (
-                <div className="space-y-4" aria-label={t(($) => $.loading)}>
+                <div role="status" className="space-y-4">
+                  <span className="sr-only">{t(($) => $.loading)}</span>
                   <Skeleton className="h-40 rounded-xl" />
                   <div className="grid gap-4 @4xl/overview:grid-cols-2">
                     <Skeleton className="h-64 rounded-xl" />

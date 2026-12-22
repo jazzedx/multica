@@ -1260,7 +1260,8 @@ export function UsageBoard({ wsId, agents, squads }: {
           </CardContent>
         </Card>
       ) : loading ? (
-        <div className="space-y-5" aria-label={t(($) => $.loading)}>
+        <div role="status" className="space-y-5">
+          <span className="sr-only">{t(($) => $.loading)}</span>
           <div className="grid grid-cols-2 gap-2 @3xl/overview:grid-cols-4">
             {[0, 1, 2, 3, 4, 5, 6].map((item) => <Skeleton key={item} className="h-16 rounded-lg" />)}
           </div>

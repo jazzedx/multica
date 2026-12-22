@@ -3,7 +3,7 @@
 import { Fragment, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useReducedMotion } from "@multica/core/appearance";
-import { ArrowLeftRight, ChevronRight, Download, Pin, Users } from "@multica/ui/icons";
+import { ArrowLeftRight, ChevronRight, Download, Pin, TriangleAlert, Users } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components/ui/card";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
@@ -17,6 +17,7 @@ import { useBoardDay } from "../../use-board-day";
 import { SegmentedToggle } from "../../../common/segmented-toggle";
 import { useT } from "../../../i18n";
 import { BoardSelect } from "../../../common/board-select";
+import { CollectionPageState } from "../../../layout/collection-page";
 import { dashboardWorkloadCodeOptions, dashboardWorkloadOptions } from "./queries";
 import { formatTokenCount } from "../../../common/format-token-count";
 import {
@@ -152,7 +153,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
 
   if (workload.isPending || (projectId && projects.isPending)) {
     return (
-      <div className="@container/workload space-y-4" aria-label={t(($) => $.wl_loading)}>
+      <div className="@container/workload space-y-4">
         <Skeleton className="h-9 rounded-lg" />
         {projectsLead}
         <div className="grid grid-cols-2 gap-2 @md/workload:grid-cols-3 @4xl/workload:grid-cols-6">
@@ -160,6 +161,9 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         </div>
         <Skeleton className="h-64 rounded-xl" />
         <Skeleton className="h-72 rounded-xl" />
+        {/* Beside the projects, not around them: that section stays editable
+            and its changes are no loading news. */}
+        <span role="status" className="sr-only">{t(($) => $.wl_loading)}</span>
       </div>
     );
   }
@@ -167,17 +171,19 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
   if (workload.isError || (projectId && !project)) {
     return (
       <div className="space-y-4">
-        <div role="alert" className="rounded-xl border border-destructive/30 bg-destructive/5 p-5 text-body">
-          <p>{t(($) => $.wl_failed)}</p>
-          <button
-            type="button"
-            className="mt-3 rounded-md border bg-surface px-3 py-1.5 text-label hover:bg-muted"
-            onClick={() => { void workload.refetch(); void projects.refetch(); }}
-          >
-            {t(($) => $.retry)}
-          </button>
-          {projectId ? <Button variant="ghost" size="sm" onClick={() => setProjectId(null)}>{t(($) => $.usage_back_global)}</Button> : null}
-        </div>
+        <CollectionPageState
+          role="alert"
+          icon={TriangleAlert}
+          title={t(($) => $.wl_failed)}
+          actions={
+            <>
+              <Button variant="outline" size="sm" onClick={() => { void workload.refetch(); void projects.refetch(); }}>
+                {t(($) => $.retry)}
+              </Button>
+              {projectId ? <Button variant="ghost" size="sm" onClick={() => setProjectId(null)}>{t(($) => $.usage_back_global)}</Button> : null}
+            </>
+          }
+        />
         {projectsSection}
       </div>
     );

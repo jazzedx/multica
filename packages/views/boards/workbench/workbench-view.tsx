@@ -37,6 +37,7 @@ import { SegmentedToggle } from "../../common/segmented-toggle";
 import { AppLink, useNavigation } from "../../navigation";
 import { unreadIssueMentions } from "../task-board/task-mine-data";
 import { useBoardDay } from "../use-board-day";
+import { BoardSkeletonFrame } from "../board-skeleton";
 import { useBoardsT } from "../i18n";
 import type { BoardHeaderSyncState } from "../board-header-sync";
 import { columnIdForStatus } from "../task-board/columns";
@@ -339,11 +340,11 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
         className="overflow-hidden rounded-xl border bg-card"
       >
         {(!data && query.isPending) || activeSearch ? (
-          <div className="space-y-3 p-4">
+          <BoardSkeletonFrame className="p-4">
             {[0, 1, 2, 3].map((i) => (
               <Skeleton key={i} className="h-12 rounded-lg" />
             ))}
-          </div>
+          </BoardSkeletonFrame>
         ) : data && data.total === 0 ? (
           <div className="flex flex-col items-center gap-3 px-4 py-12 text-center">
             <CheckCheck className="size-6 text-muted-foreground" />

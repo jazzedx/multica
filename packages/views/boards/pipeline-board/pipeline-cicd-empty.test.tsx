@@ -36,6 +36,16 @@ async function hover(element: HTMLElement) {
   });
 }
 
+describe("PipelineCicdPanel when builds cannot be read", () => {
+  it("offers a retry beside the error", () => {
+    const onRetry = vi.fn();
+    renderWithI18n(<PipelineCicdPanel deployments={undefined} isError onRetry={onRetry} tz="UTC" />);
+    expect(screen.getByRole("alert")).toHaveTextContent(en.pipeline.cicd_load_failed);
+    fireEvent.click(screen.getByRole("button", { name: en.retry }));
+    expect(onRetry).toHaveBeenCalledOnce();
+  });
+});
+
 describe("PipelineCicdPanel with no build reported", () => {
   it("says what reports builds and gives an admin the prerequisite and the workspace ID", async () => {
     access.role = "admin";

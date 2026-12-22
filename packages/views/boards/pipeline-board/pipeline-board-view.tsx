@@ -247,6 +247,7 @@ export function PipelineBoardView({
         durationStats={activity.durationStats}
         isError={activity.deploymentsError}
         isLoading={activity.deploymentsLoading}
+        onRetry={() => void handleRefresh()}
         filtered={activity.deploymentsFiltered}
         tz={activity.tz}
       />

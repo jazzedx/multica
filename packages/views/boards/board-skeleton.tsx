@@ -115,27 +115,30 @@ function SkeletonServerCard() {
   );
 }
 
-/** Matches PipelineBoardView: toolbar, one-line overview, CI/CD, commits, merges, daily chart. */
+/** Matches PipelineBoardView: toolbar, three-cell summary, CI/CD, daily chart, commits, merges. */
 export function PipelineBoardSkeleton() {
   return (
     <BoardSkeletonFrame>
       <BoardSkeletonToolbar />
-      <div className="flex items-center gap-3 rounded-xl border bg-card px-4 py-3">
-        <Skeleton className="size-8 rounded-md" />
-        <div className="flex flex-col gap-1.5">
-          <Skeleton className="h-3 w-16 rounded-sm" />
-          <Skeleton className="h-4 w-48 rounded-sm" />
-        </div>
-        <div className="ml-auto flex flex-col items-end gap-1.5">
-          <Skeleton className="h-3 w-36 rounded-sm" />
-          <Skeleton className="h-6 w-16 rounded-sm" />
-          <Skeleton className="h-3 w-28 rounded-sm" />
-        </div>
+      <div className="grid grid-cols-1 overflow-hidden rounded-xl border bg-card @2xl/board:grid-cols-3">
+        {Array.from({ length: 3 }, (_, index) => (
+          <div
+            key={index}
+            className={cn(
+              "flex flex-col gap-2 px-4 py-3",
+              index > 0 && "border-t @2xl/board:border-t-0 @2xl/board:border-l",
+            )}
+          >
+            <Skeleton className="h-3.5 w-24 rounded-sm" />
+            <Skeleton className="h-6 w-20 rounded-sm" />
+            <Skeleton className="h-3 w-28 rounded-sm" />
+          </div>
+        ))}
       </div>
       <BoardSkeletonCard className="h-55" rows={3} />
+      <BoardSkeletonCard className="h-45" rows={2} />
       <BoardSkeletonCard className="h-70" rows={6} />
       <BoardSkeletonCard className="h-55" rows={3} />
-      <BoardSkeletonCard className="h-45" rows={2} />
     </BoardSkeletonFrame>
   );
 }
@@ -172,43 +175,14 @@ export function OpsBoardSkeleton() {
   );
 }
 
-/** Matches the task board tabs: summary + filter bar + workflow columns / list rows. */
-export function TaskBoardSkeleton({ tab }: { tab: "panel" | "list" | "stats" }) {
-  if (tab === "stats") {
-    return (
-      <BoardSkeletonFrame>
-        <BoardSkeletonToolbar />
-        <BoardSkeletonCard className="h-64" rows={2} />
-        <BoardSkeletonCard className="h-80" rows={4} />
-      </BoardSkeletonFrame>
-    );
-  }
-
-  if (tab === "list") {
-    return (
-      <BoardSkeletonFrame>
-        <BoardSkeletonToolbar />
-        <BoardSkeletonCard className="h-105" rows={8} />
-      </BoardSkeletonFrame>
-    );
-  }
-
+/** Matches TaskBoardView: filter bar, KPI strip, trend chart, then the statistics panel. */
+export function TaskBoardSkeleton() {
   return (
     <BoardSkeletonFrame>
-      <BoardSkeletonStatStrip cells={5} />
       <BoardSkeletonToolbar />
-      <div className="grid gap-2.5 pt-2 min-[1280px]:grid-cols-7 max-[1279px]:grid-cols-[repeat(auto-fill,minmax(13.75rem,1fr))]">
-        {Array.from({ length: 7 }, (_, index) => (
-          <div key={index} className="min-w-0 space-y-2">
-            <div className="flex items-center gap-2">
-              <Skeleton className="h-4 w-16 rounded-sm" />
-              <Skeleton className="size-4 rounded-full" />
-            </div>
-            <Skeleton className="h-16 rounded-lg" />
-            <Skeleton className="h-16 rounded-lg" />
-          </div>
-        ))}
-      </div>
+      <BoardSkeletonStatStrip cells={4} />
+      <BoardSkeletonCard className="h-64" rows={2} />
+      <BoardSkeletonCard className="h-80" rows={4} />
     </BoardSkeletonFrame>
   );
 }

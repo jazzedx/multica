@@ -1,6 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
+import { Button } from "@multica/ui/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@multica/ui/components/ui/tabs";
 import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 import { cn } from "@multica/ui/lib/utils";
@@ -210,13 +211,9 @@ export function PipelineMergeTable({
             <div className="flex flex-col items-center gap-2 px-4 py-8 text-center text-caption text-muted-foreground">
               <p>{t(($) => $.pipeline.open_load_failed)}</p>
               {onRetry ? (
-                <button
-                  type="button"
-                  className="text-brand hover:underline"
-                  onClick={() => onRetry()}
-                >
+                <Button variant="outline" size="sm" onClick={() => onRetry()}>
                   {t(($) => $.retry)}
-                </button>
+                </Button>
               ) : null}
             </div>
           ) : openLoading ? (

@@ -66,6 +66,7 @@
     "./explain": "./explain/index.ts",
     "./dashboard": "./dashboard/index.ts",
     "./layout/page-header": "./layout/page-header.tsx",
+    "./layout/collection-page": "./layout/collection-page.tsx",
     "./issues/utils/status-label": "./issues/utils/status-label.ts",
     "./squads": "./squads/index.ts",
     "./squads/components": "./squads/components/index.ts",

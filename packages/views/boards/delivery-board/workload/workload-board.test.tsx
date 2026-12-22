@@ -262,7 +262,9 @@ describe("WorkloadBoard section order", () => {
   it("leads with the projects while loading, on the board and in compare mode", async () => {
     renderBoard(<input aria-label="projects" />);
     const projects = screen.getByLabelText("projects");
-    const loading = screen.getByLabelText("正在统计工作量");
+    const loading = screen.getByRole("status").parentElement!;
+    expect(screen.getByRole("status")).toHaveTextContent("正在统计工作量");
+    expect(screen.getByRole("status")).not.toContainElement(projects);
     // Only the toolbar placeholder stands above the projects while loading.
     expect([...loading.children].indexOf(projects)).toBe(1);
     expect(loading.children.length).toBeGreaterThan(2);

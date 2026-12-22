@@ -4,7 +4,6 @@ import { useCallback, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { TriangleAlert } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
-import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { issueWorkflowListOptions } from "@multica/core/issue-workflows/queries";
@@ -12,6 +11,7 @@ import { projectListOptions } from "@multica/core/projects/queries";
 import type { IssueWorkflow } from "@multica/core/types";
 import type { CollaborationIndex } from "../boards-model";
 import { CollectionPageState } from "../../layout/collection-page";
+import { TaskBoardSkeleton } from "../board-skeleton";
 import { useBoardsT } from "../i18n";
 import { TaskBoardToolbar } from "./task-board-toolbar";
 import { TaskKpiStrip } from "./task-kpi-strip";
@@ -30,6 +30,8 @@ import {
   type WorkflowScope,
 } from "./task-board-scope";
 import type { CollaborationWindow } from "@multica/core/collaboration";
+
+const taskBoardRail = "@container mx-auto w-full max-w-400 px-3 sm:px-5";
 
 export function TaskBoardView({
   index,
@@ -108,16 +110,11 @@ export function TaskBoardView({
 
   if (!index) {
     return (
-      <div aria-hidden="true" className="mx-auto max-w-400 space-y-3 px-5 py-4">
-        <Skeleton className="h-12 rounded-lg" />
-        <Skeleton className="h-16 rounded-xl" />
-        <Skeleton className="h-24 rounded-xl" />
-        <Skeleton className="h-80 rounded-xl" />
+      <div className={cn(taskBoardRail, "py-5")}>
+        <TaskBoardSkeleton />
       </div>
     );
   }
-
-  const taskBoardRail = "@container mx-auto w-full max-w-400 px-3 sm:px-5";
 
   return (
     <>
