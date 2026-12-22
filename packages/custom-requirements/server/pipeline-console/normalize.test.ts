@@ -272,6 +272,88 @@ describe("pipeline console normalization", () => {
     expect(invalid.inbox.stuck?.[0]?.chain_error).toContain("hash");
   });
 
+  it("reports a stuck fix node at its own station with origin failure context and delivered run status", () => {
+    const state: PipelineState = {
+      version: 1,
+      run: "run-mult-222",
+      root_issue: "root-1",
+      project: "测试",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-21T08:39:19.764Z",
+      updated_at: "2026-12-21T10:05:46.898Z",
+      issues: {
+        "root-1": { id: "root-1", identifier: "MULT-222", title: "需求", status: "done" },
+        "fix-1": {
+          id: "fix-1",
+          identifier: "MULT-224",
+          title: "修复 MULT-222 门禁失败 #1",
+          status: "todo",
+        },
+      },
+      nodes: {
+        "root-1": {
+          node_id: "root-1",
+          issue_id: "root-1",
+          identifier: "MULT-222",
+          title: "需求",
+          status: "passed",
+          attempts: [
+            {
+              attempt: 1,
+              verdict: "fail",
+              reason: "commands[0]: stdout_hash mismatch",
+              evidence_path: "evidence/run-mult-222/root-1/8.json",
+              fix_node_id: "fix-1",
+              at: "2026-12-21T09:44:14.013Z",
+            },
+          ],
+          updated_at: "2026-12-21T09:45:16.021Z",
+        },
+        "fix-1": {
+          node_id: "fix-1",
+          issue_id: "fix-1",
+          identifier: "MULT-224",
+          title: "修复 MULT-222 门禁失败 #1",
+          kind: "fix",
+          fix_of: "root-1",
+          status: "dispatched",
+          dispatched_at: "2026-12-21T09:44:14.013Z",
+          updated_at: "2026-12-21T09:44:14.013Z",
+        },
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T10:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+      now: Date.parse("2026-12-22T10:00:00.000Z"),
+    });
+    expect(snapshot.inbox.stuck).toHaveLength(1);
+    expect(snapshot.inbox.stuck?.[0]).toMatchObject({
+      node_identifier: "MULT-224",
+      node_kind: "fix",
+      station_key: "todo",
+      station_name: "待办",
+      status_key: "todo",
+      issue_status: "todo",
+      dispatched_at: "2026-12-21T09:44:14.013Z",
+      run_status: "delivered",
+      run_status_reason: "根 Issue 已完成",
+      origin_node_identifier: "MULT-222",
+      origin_node_status_label: "已完成",
+      origin_reason: "commands[0]: stdout_hash mismatch",
+    });
+  });
+
   it("ignores a stale manual-gate wakeup after the issue has moved on", () => {
     const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
     const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";

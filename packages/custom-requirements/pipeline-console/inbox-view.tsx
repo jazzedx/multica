@@ -45,6 +45,7 @@ import {
 } from "./inbox-model";
 import {
   EVIDENCE_TYPE_LABEL,
+  RUN_STATUS_LABEL,
   evidenceForNode,
   formatClock,
   formatDuration,
@@ -1829,6 +1830,36 @@ function StuckDetail({
       : item.kind === "evidence_pending"
         ? CONSOLE_COPY.inboxStuckKindEvidencePending
         : CONSOLE_COPY.inboxStuckKindChainInvalid;
+  const taskRun = item.latest_task_run ?? null;
+  const taskRunStatus = taskRun?.status
+    ? CONSOLE_COPY.inboxStuckTaskRunStatus[taskRun.status] ?? taskRun.status
+    : "";
+  const taskRunMeta = taskRun
+    ? [
+        taskRunStatus || CONSOLE_COPY.uncertainty,
+        taskRun.attempt !== null &&
+        taskRun.attempt !== undefined &&
+        taskRun.max_attempts !== null &&
+        taskRun.max_attempts !== undefined
+          ? CONSOLE_COPY.inboxStuckTaskRunAttempt(taskRun.attempt, taskRun.max_attempts)
+          : null,
+        taskRun.at ? formatClock(taskRun.at) : null,
+      ]
+        .filter(Boolean)
+        .join(" · ")
+    : "";
+  const latestComment = item.latest_comment ?? null;
+  const commentAuthor = latestComment
+    ? latestComment.author_type === "agent"
+      ? CONSOLE_COPY.inboxStuckCommentAgent
+      : latestComment.author_type === "member"
+        ? CONSOLE_COPY.inboxStuckCommentMember
+        : latestComment.author_type || CONSOLE_COPY.uncertainty
+    : "";
+  const runStatusLabel = item.run_status ? RUN_STATUS_LABEL[item.run_status] ?? item.run_status : "";
+  const originLabel = item.origin_node_identifier
+    ? `${item.origin_node_identifier}${item.origin_node_status_label ? `（${item.origin_node_status_label}）` : ""}`
+    : "";
 
   const submit = async () => {
     if (!choice || submitting || !actor.trim()) return;
@@ -1913,6 +1944,68 @@ function StuckDetail({
               <div className="break-words sm:col-span-2 text-[10.5px]">{item.chain_error}</div>
             ) : null}
           </div>
+        </Section>
+        <Section title={CONSOLE_COPY.inboxStuckContextTitle}>
+          <div className="grid gap-1.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-3 py-2.5 text-[11px] text-[#334155] sm:grid-cols-2">
+            {item.run_status ? (
+              <KV
+                label={CONSOLE_COPY.inboxStuckMetaRun}
+                value={`${runStatusLabel}${item.run_status_reason ? ` · ${item.run_status_reason}` : ""}`}
+              />
+            ) : null}
+            <KV
+              label={CONSOLE_COPY.inboxStuckMetaDispatched}
+              value={formatClock(item.dispatched_at ?? item.waiting_since)}
+            />
+            {originLabel ? (
+              <KV label={CONSOLE_COPY.inboxStuckMetaOrigin} value={originLabel} />
+            ) : null}
+            {item.origin_reason ? (
+              <div className="break-words text-[#475569] sm:col-span-2">
+                <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckOriginReason}：`}</span>
+                {item.origin_reason}
+              </div>
+            ) : null}
+          </div>
+          {item.latest_task_run !== undefined || item.latest_comment !== undefined ? (
+            <div className="mt-1.5 grid gap-1.5 rounded-lg border border-[#e2e8f0] bg-white px-3 py-2.5 text-[11px] text-[#334155]">
+              {item.latest_task_run !== undefined ? (
+                <div className="min-w-0 break-words">
+                  <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaTaskRun}：`}</span>
+                  {taskRun ? (
+                    <>
+                      <span className="font-semibold text-[#0f172a]">{taskRunMeta}</span>
+                      {taskRun.error ? (
+                        <div className="mt-0.5 break-words text-[#b42318]">{taskRun.error}</div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span>{CONSOLE_COPY.inboxStuckNoTaskRun}</span>
+                  )}
+                </div>
+              ) : null}
+              {item.latest_comment !== undefined ? (
+                <div className="min-w-0 break-words">
+                  <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxStuckMetaComment}：`}</span>
+                  {latestComment ? (
+                    <>
+                      <span className="font-semibold text-[#0f172a]">
+                        {`${commentAuthor} · ${formatClock(latestComment.at)}`}
+                      </span>
+                      <div className="mt-0.5 text-[#475569]">{latestComment.excerpt}</div>
+                    </>
+                  ) : (
+                    <span>{CONSOLE_COPY.inboxStuckNoComment}</span>
+                  )}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+          {item.run_status === "delivered" ? (
+            <p className="mt-1.5 text-[11px] leading-4 text-[#b54708]">
+              {CONSOLE_COPY.inboxStuckDeliveredHint}
+            </p>
+          ) : null}
         </Section>
         <Section title={CONSOLE_COPY.inboxStuckActionTitle}>
           <fieldset>

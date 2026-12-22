@@ -423,6 +423,20 @@ export type InboxStuckKind =
   | "evidence_pending"
   | "evidence_chain_invalid";
 
+export interface InboxStuckTaskRun {
+  status: string;
+  attempt: number | null;
+  max_attempts: number | null;
+  error: string | null;
+  at: string | null;
+}
+
+export interface InboxStuckComment {
+  author_type: string;
+  excerpt: string;
+  at: string;
+}
+
 /** A running node the control loop has left waiting without a sign-off or escalation. */
 export interface InboxStuck {
   id: string;
@@ -446,6 +460,17 @@ export interface InboxStuck {
   can_redispatch: boolean;
   can_takeover: boolean;
   can_terminate: boolean;
+  node_kind?: "task" | "fix";
+  node_station_key?: string;
+  node_station_name?: string;
+  dispatched_at?: string | null;
+  run_status?: RunStatus | "";
+  run_status_reason?: string;
+  origin_node_identifier?: string | null;
+  origin_node_status_label?: string | null;
+  origin_reason?: string | null;
+  latest_task_run?: InboxStuckTaskRun | null;
+  latest_comment?: InboxStuckComment | null;
 }
 
 export interface InboxSnapshot {
@@ -909,9 +934,36 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
   };
 }
 
+function parseNullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseInboxStuckTaskRun(raw: unknown): InboxStuckTaskRun | null {
+  if (!isRecord(raw)) return null;
+  return {
+    status: asString(raw.status),
+    attempt: parseNullableNumber(raw.attempt),
+    max_attempts: parseNullableNumber(raw.max_attempts),
+    error: asNullableString(raw.error),
+    at: asNullableString(raw.at),
+  };
+}
+
+function parseInboxStuckComment(raw: unknown): InboxStuckComment | null {
+  if (!isRecord(raw)) return null;
+  const excerpt = asString(raw.excerpt);
+  if (!excerpt) return null;
+  return {
+    author_type: asString(raw.author_type),
+    excerpt,
+    at: asString(raw.at),
+  };
+}
+
 function parseInboxStuck(raw: unknown): InboxStuck {
   const record = isRecord(raw) ? raw : {};
   const kind = asString(record.kind, "dispatched_no_evidence");
+  const runStatus = asString(record.run_status);
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
@@ -937,6 +989,43 @@ function parseInboxStuck(raw: unknown): InboxStuck {
     can_redispatch: record.can_redispatch !== false,
     can_takeover: record.can_takeover !== false,
     can_terminate: record.can_terminate !== false,
+    ...(record.node_kind === "fix" || record.node_kind === "task"
+      ? { node_kind: record.node_kind }
+      : {}),
+    ...(record.node_station_key !== undefined
+      ? { node_station_key: asString(record.node_station_key) }
+      : {}),
+    ...(record.node_station_name !== undefined
+      ? { node_station_name: asString(record.node_station_name) }
+      : {}),
+    ...(record.dispatched_at !== undefined
+      ? { dispatched_at: asNullableString(record.dispatched_at) }
+      : {}),
+    ...(runStatus === "in_progress" ||
+    runStatus === "waiting_confirmation" ||
+    runStatus === "escalated" ||
+    runStatus === "delivered" ||
+    runStatus === "cancelled"
+      ? { run_status: runStatus }
+      : {}),
+    ...(record.run_status_reason !== undefined
+      ? { run_status_reason: asString(record.run_status_reason) }
+      : {}),
+    ...(record.origin_node_identifier !== undefined
+      ? { origin_node_identifier: asNullableString(record.origin_node_identifier) }
+      : {}),
+    ...(record.origin_node_status_label !== undefined
+      ? { origin_node_status_label: asNullableString(record.origin_node_status_label) }
+      : {}),
+    ...(record.origin_reason !== undefined
+      ? { origin_reason: asNullableString(record.origin_reason) }
+      : {}),
+    ...(record.latest_task_run !== undefined
+      ? { latest_task_run: parseInboxStuckTaskRun(record.latest_task_run) }
+      : {}),
+    ...(record.latest_comment !== undefined
+      ? { latest_comment: parseInboxStuckComment(record.latest_comment) }
+      : {}),
   };
 }
 

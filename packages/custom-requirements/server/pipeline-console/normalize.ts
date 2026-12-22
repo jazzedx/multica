@@ -1189,10 +1189,16 @@ function buildStuckItems(input: {
     if (node.status !== "running") continue;
     const rawNode = state.nodes?.[node.id];
     const issueId = str(rawNode?.issue_id, str(rawNode?.node_id, node.id));
+    const ownIssue = state.issues?.[issueId];
     const lineage = resolveLineageIssue(state, node.id);
-    const ownerIssue = lineage.issue ?? state.issues?.[issueId];
-    const ownerStatus = str(ownerIssue?.status, node.issue_status);
-    const station = stationsByKey.get(ownerStatus);
+    const ownerIssue = lineage.issue ?? ownIssue;
+    const ownerStatus = str(ownIssue?.status, str(ownerIssue?.status, node.issue_status));
+    // Fix nodes carry their own Issue and station; the lineage root Issue can
+    // already be done while the fix node is still waiting in an earlier station.
+    const station =
+      stationsByKey.get(node.station_key) ??
+      stationsByKey.get(node.issue_status) ??
+      stationsByKey.get(ownerStatus);
     if (!station || station.manual_gate) continue;
     const nodeEvidence = evidence
       .filter((item) => item.node_id === node.id && item.type !== "gate")
@@ -1226,6 +1232,16 @@ function buildStuckItems(input: {
       reason = `节点已有 ${nodeEvidence.length} 份证据，但超过 ${Math.floor(waitedSeconds / 60)} 分钟仍未被控制循环判门或推进。`;
     }
     const issue = state.issues?.[issueId] ?? ownerIssue;
+    const originNode =
+      node.kind === "fix" && node.fix_of
+        ? nodes.find((candidate) => candidate.id === node.fix_of)
+        : undefined;
+    const originAttempt =
+      originNode?.attempts.find((attempt) => attempt.fix_node_id === node.id) ??
+      originNode?.attempts
+        .slice()
+        .reverse()
+        .find((attempt) => attempt.verdict === "fail");
     stuck.push({
       id: `stuck:${node.id}`,
       run_id: str(state.run),
@@ -1238,8 +1254,8 @@ function buildStuckItems(input: {
       gate_name: `${stationGateName(workflow, station.status_key)} · 卡住`,
       station_key: station.status_key,
       station_name: station.name,
-      status_key: ownerStatus,
-      issue_status: str(issue?.status),
+      status_key: str(issue?.status, node.issue_status) || station.status_key,
+      issue_status: str(issue?.status, node.issue_status),
       reason,
       waiting_since: since,
       waited_seconds: waitedSeconds,
@@ -1248,6 +1264,13 @@ function buildStuckItems(input: {
       can_redispatch: true,
       can_takeover: true,
       can_terminate: true,
+      node_kind: node.kind,
+      node_station_key: node.station_key,
+      node_station_name: node.station_name,
+      dispatched_at: node.dispatched_at,
+      origin_node_identifier: originNode?.identifier || null,
+      origin_node_status_label: originNode?.status_label ?? null,
+      origin_reason: originAttempt?.reason || null,
     });
   }
   return stuck.sort((left, right) => right.waited_seconds - left.waited_seconds);
@@ -1792,13 +1815,13 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
-  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, now });
-  const pendingSignoffKeys = new Set(inbox.waiting_signoffs.map((item) => item.station_key));
+  const rawInbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, now });
+  const pendingSignoffKeys = new Set(rawInbox.waiting_signoffs.map((item) => item.station_key));
   const runStatus = deriveRunStatus(
     state,
     nodes,
     escalations,
-    inbox.waiting_signoffs.length > 0,
+    rawInbox.waiting_signoffs.length > 0,
     runTerminated,
   );
   const { stations, stationIndex } = buildStationsProgress(
@@ -1851,6 +1874,14 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
       failed_nodes: nodes.filter((node) => node.status === "failed" || node.status === "blocked").length,
       attempts: nodes.reduce((sum, node) => sum + node.attempts.length, 0),
     },
+  };
+  const inbox: InboxSnapshot = {
+    ...rawInbox,
+    stuck: (rawInbox.stuck ?? []).map((item) => ({
+      ...item,
+      run_status: run.status,
+      run_status_reason: run.status_reason,
+    })),
   };
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);

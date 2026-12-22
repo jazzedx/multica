@@ -1,5 +1,6 @@
 import {
   attachInboxRequirements,
+  attachStuckIssueFacts,
   fetchInboxIssueFacts,
   loadConsoleEnvelope,
   resolveConsoleConfig,
@@ -79,23 +80,29 @@ async function withLiveIssueFacts(
 ): Promise<SnapshotEnvelope> {
   if (!envelope.available) return envelope;
   const signoffs = envelope.snapshot.inbox.waiting_signoffs;
-  if (signoffs.length === 0) return envelope;
+  const stuck = envelope.snapshot.inbox.stuck ?? [];
+  if (signoffs.length === 0 && stuck.length === 0) return envelope;
   const facts = await fetchInboxIssueFacts({
     apiBase: apiBase(),
     headers: forwardedHeaders(request),
-    issues: signoffs.map((item) => ({
+    issues: [...signoffs, ...stuck].map((item) => ({
       issueId: item.issue_id,
       issueIdentifier: item.issue_identifier,
     })),
+    includeTaskRuns: stuck.length > 0,
   });
   if (facts.size === 0) return envelope;
-  // A sign-off writes the new Issue status to Multica before the control loop
-  // syncs the state branch. Overriding with the live status clears the signed
-  // gate on the next refresh instead of showing stale state for up to a tick.
+  // A decision writes the new Issue status to Multica before the control loop
+  // syncs the state branch. Overriding with the live status clears signed gates
+  // and stale stuck items on the next refresh instead of showing old state.
   const overrides: Record<string, string> = {};
   for (const item of signoffs) {
     const status = facts.get(item.issue_id)?.status;
     if (status && status !== item.status_key) overrides[item.issue_id] = status;
+  }
+  for (const item of stuck) {
+    const status = facts.get(item.issue_id)?.status;
+    if (status && status !== item.issue_status) overrides[item.issue_id] = status;
   }
   let current = envelope;
   if (Object.keys(overrides).length > 0) {
@@ -106,7 +113,8 @@ async function withLiveIssueFacts(
   for (const [issueId, fact] of facts) {
     if (fact.requirements) requirements.set(issueId, fact.requirements);
   }
-  return attachInboxRequirements(current, requirements);
+  const withSignoffs = attachInboxRequirements(current, requirements);
+  return attachStuckIssueFacts(withSignoffs, facts);
 }
 
 export async function GET(request: Request): Promise<Response> {

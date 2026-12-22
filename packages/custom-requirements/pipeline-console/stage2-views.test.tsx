@@ -93,6 +93,27 @@ function stuckItem(): InboxStuck {
     can_redispatch: true,
     can_takeover: true,
     can_terminate: true,
+    node_kind: "fix",
+    node_station_key: "flow_design",
+    node_station_name: "方案设计",
+    dispatched_at: "2026-12-20T10:00:00.000Z",
+    run_status: "delivered",
+    run_status_reason: "根 Issue 已完成",
+    origin_node_identifier: "MULT-222",
+    origin_node_status_label: "已完成",
+    origin_reason: "commands[0]: stdout_hash mismatch",
+    latest_task_run: {
+      status: "failed",
+      attempt: 1,
+      max_attempts: 2,
+      error: "HTTP 429 使用量已超出频率限制",
+      at: "2026-12-20T10:14:32.000Z",
+    },
+    latest_comment: {
+      author_type: "agent",
+      excerpt: "本节点为过期返工节点，未追加证据",
+      at: "2026-12-20T10:14:32.000Z",
+    },
   };
 }
 
@@ -171,6 +192,13 @@ describe("Stage 2 inbox view", () => {
     await openView(/^待我确认/);
     expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
     expect(screen.getByText(stuckItem().reason)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckContextTitle)).toBeTruthy();
+    expect(screen.getByText(/已交付 · 根 Issue 已完成/)).toBeTruthy();
+    expect(screen.getByText("MULT-222（已完成）")).toBeTruthy();
+    expect(screen.getByText(/commands\[0\]: stdout_hash mismatch/)).toBeTruthy();
+    expect(screen.getByText(/HTTP 429 使用量已超出频率限制/)).toBeTruthy();
+    expect(screen.getByText("本节点为过期返工节点，未追加证据")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckDeliveredHint)).toBeTruthy();
     expect(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.inboxFilterStuck}`) })).toBeTruthy();
 
     fireEvent.click(

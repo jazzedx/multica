@@ -4,11 +4,12 @@ import { describe, expect, it, vi } from "vitest";
 import { loadDemoEnvelope } from "./git";
 import {
   attachInboxRequirements,
+  attachStuckIssueFacts,
   fetchInboxIssueFacts,
   fetchInboxRequirements,
   parseIssueRequirements,
 } from "./requirements";
-import type { InboxRequirements, SnapshotEnvelope } from "../../pipeline-console/model";
+import type { InboxRequirements, InboxStuck, SnapshotEnvelope } from "../../pipeline-console/model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -142,6 +143,84 @@ describe("fetchInboxRequirements", () => {
       { title: "验收标准", content: "- 要求一" },
     ]);
   });
+
+  it("loads the latest failed task run and latest comment for stuck handling", async () => {
+    const requested: string[] = [];
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      if (url.endsWith("/api/issues/issue-1")) return response({ id: "issue-1", status: "todo" });
+      if (url.endsWith("/api/issues/issue-1/comments")) {
+        return response([
+          {
+            author_type: "member",
+            content: "## 流水线派发\n- Node: MULT-224",
+            created_at: "2026-12-21T09:44:14Z",
+          },
+          {
+            author_type: "agent",
+            content: "## MULT-224 结论：过期返工节点\n\n无需重做。",
+            created_at: "2026-12-21T09:58:32Z",
+          },
+        ]);
+      }
+      if (url.endsWith("/api/issues/issue-1/task-runs")) {
+        return response([
+          {
+            status: "failed",
+            attempt: 1,
+            max_attempts: 2,
+            error: "HTTP 429 使用量已超出频率限制",
+            started_at: "2026-12-21T09:58:19Z",
+            completed_at: "2026-12-21T09:58:32Z",
+          },
+        ]);
+      }
+      return response({}, 404);
+    });
+
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-224" }],
+      includeTaskRuns: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(requested.some((url) => url.endsWith("/api/issues/issue-1/task-runs"))).toBe(true);
+    expect(facts.get("issue-1")).toMatchObject({
+      status: "todo",
+      latest_task_run: {
+        status: "failed",
+        attempt: 1,
+        max_attempts: 2,
+        error: "HTTP 429 使用量已超出频率限制",
+        at: "2026-12-21T09:58:32Z",
+      },
+      latest_comment: {
+        author_type: "agent",
+        excerpt: "MULT-224 结论：过期返工节点 无需重做。",
+        at: "2026-12-21T09:58:32Z",
+      },
+    });
+  });
+
+  it("omits task-run and comment fields when their API calls fail", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) return response({ id: "issue-1", status: "todo" });
+      return response({}, 500);
+    });
+    const facts = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-224" }],
+      includeTaskRuns: true,
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+    const fact = facts.get("issue-1");
+    expect(fact?.status).toBe("todo");
+    expect(fact?.latest_task_run).toBeUndefined();
+    expect(fact?.latest_comment).toBeUndefined();
+  });
 });
 
 describe("attachInboxRequirements", () => {
@@ -187,5 +266,75 @@ describe("attachInboxRequirements", () => {
 
     const untouched = attachInboxRequirements(envelope, new Map([["issue-other", requirement]]));
     expect(untouched).toBe(envelope);
+  });
+});
+
+describe("attachStuckIssueFacts", () => {
+  it("attaches task-run and comment facts to matching stuck items only", () => {
+    if (!demoEnvelope.available) throw new Error("demo unavailable");
+    const baseSnapshot = demoEnvelope.snapshot;
+    const stuck: InboxStuck = {
+      id: "stuck:node-1",
+      run_id: "run-1",
+      kind: "dispatched_no_evidence",
+      node_id: "node-1",
+      node_identifier: "MULT-224",
+      node_title: "修复 MULT-222 门禁失败 #1",
+      issue_id: "issue-1",
+      issue_identifier: "MULT-224",
+      gate_name: "G1 待办 · 卡住",
+      station_key: "todo",
+      station_name: "待办",
+      status_key: "todo",
+      issue_status: "todo",
+      reason: "节点已派发到「待办」超过 10 分钟仍未收到证据",
+      waiting_since: "2026-12-21T09:44:14.000Z",
+      waited_seconds: 900,
+      evidence_count: 0,
+      chain_error: null,
+      can_redispatch: true,
+      can_takeover: true,
+      can_terminate: true,
+    };
+    const envelope: SnapshotEnvelope = {
+      available: true,
+      snapshot: {
+        ...baseSnapshot,
+        inbox: { ...baseSnapshot.inbox, waiting_signoffs: [], escalations: [], stuck: [stuck] },
+      },
+    };
+    const taskRun = {
+      status: "failed",
+      attempt: 1,
+      max_attempts: 2,
+      error: "HTTP 429",
+      at: "2026-12-21T09:58:32.000Z",
+    };
+    const comment = {
+      author_type: "agent",
+      excerpt: "过期返工节点",
+      at: "2026-12-21T09:58:32.000Z",
+    };
+    const facts = new Map([
+      [
+        "issue-1",
+        {
+          status: "todo",
+          latest_task_run: taskRun,
+          latest_comment: comment,
+        },
+      ],
+    ]);
+
+    const attached = attachStuckIssueFacts(envelope, facts);
+    if (!attached.available) throw new Error("expected available envelope");
+    expect(attached.snapshot.inbox.stuck?.[0]?.latest_task_run).toEqual(taskRun);
+    expect(attached.snapshot.inbox.stuck?.[0]?.latest_comment).toEqual(comment);
+    expect(envelope.available && envelope.snapshot.inbox.stuck?.[0]?.latest_task_run).toBeUndefined();
+
+    const emptyFacts = attachStuckIssueFacts(envelope, new Map());
+    expect(emptyFacts).toBe(envelope);
+    const unmatched = attachStuckIssueFacts(envelope, new Map([["issue-other", { status: "todo", latest_task_run: null }]]));
+    expect(unmatched).toBe(envelope);
   });
 });

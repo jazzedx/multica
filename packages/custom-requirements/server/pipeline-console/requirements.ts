@@ -5,8 +5,10 @@ import type {
 } from "../../pipeline-console/model";
 
 const HEADING_PATTERN = /^(#{1,6})\s+(.+?)\s*#*\s*$/;
-const MAX_REQUIREMENT_ISSUES = 8;
+const MAX_REQUIREMENT_ISSUES = 16;
 const DEFAULT_TIMEOUT_MS = 5000;
+const MAX_TASK_RUN_ERROR_CHARS = 240;
+const MAX_COMMENT_EXCERPT_CHARS = 180;
 
 const ACCEPTANCE_BLOCK = { pattern: /验收标准|验收口径/, title: "验收标准" } as const;
 const STATION_BLOCK = { pattern: /工位要求/, title: "工位要求" } as const;
@@ -183,6 +185,21 @@ export interface FetchInboxRequirementsOptions {
   issues: readonly InboxRequirementIssue[];
   fetchImpl?: typeof fetch;
   timeoutMs?: number;
+  includeTaskRuns?: boolean;
+}
+
+export interface InboxTaskRunFact {
+  status: string;
+  attempt: number | null;
+  max_attempts: number | null;
+  error: string | null;
+  at: string | null;
+}
+
+export interface InboxCommentFact {
+  author_type: string;
+  excerpt: string;
+  at: string;
 }
 
 async function fetchOptionalJson(
@@ -204,16 +221,87 @@ async function fetchOptionalJson(
   }
 }
 
+function truncateText(text: string, maxChars: number): string {
+  const compact = text.replace(/\s+/g, " ").trim();
+  return compact.length > maxChars ? `${compact.slice(0, maxChars - 1)}…` : compact;
+}
+
+function nullableNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function parseLatestTaskRun(raw: unknown): InboxTaskRunFact | null {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.task_runs)
+      ? raw.task_runs
+      : [];
+  const runs = list
+    .filter(isRecord)
+    .map((run) => {
+      const at =
+        (typeof run.completed_at === "string" && run.completed_at) ||
+        (typeof run.started_at === "string" && run.started_at) ||
+        (typeof run.dispatched_at === "string" && run.dispatched_at) ||
+        (typeof run.created_at === "string" && run.created_at) ||
+        null;
+      const errorText =
+        (typeof run.error === "string" && run.error) ||
+        (typeof run.failure_reason === "string" && run.failure_reason) ||
+        "";
+      return {
+        status: typeof run.status === "string" ? run.status : "",
+        attempt: nullableNumber(run.attempt),
+        max_attempts: nullableNumber(run.max_attempts),
+        error: errorText ? truncateText(errorText, MAX_TASK_RUN_ERROR_CHARS) : null,
+        at,
+      };
+    })
+    .sort((left, right) => (left.at ?? "").localeCompare(right.at ?? ""));
+  return runs.length > 0 ? runs[runs.length - 1]! : null;
+}
+
+function parseLatestComment(raw: unknown): InboxCommentFact | null {
+  const list = Array.isArray(raw)
+    ? raw
+    : isRecord(raw) && Array.isArray(raw.comments)
+      ? raw.comments
+      : [];
+  const comments = list
+    .filter(isRecord)
+    .map((comment) => ({
+      authorType: typeof comment.author_type === "string" ? comment.author_type : "",
+      content: typeof comment.content === "string" ? comment.content : "",
+      at:
+        (typeof comment.created_at === "string" && comment.created_at) ||
+        (typeof comment.updated_at === "string" && comment.updated_at) ||
+        "",
+    }))
+    .sort((left, right) => left.at.localeCompare(right.at));
+  const latest = comments[comments.length - 1];
+  if (!latest) return null;
+  const excerpt = truncateText(
+    latest.content.replace(/^#{1,6}\s+/gm, ""),
+    MAX_COMMENT_EXCERPT_CHARS,
+  );
+  if (!excerpt) return null;
+  return { author_type: latest.authorType, excerpt, at: latest.at };
+}
+
 export interface InboxIssueFact {
   status: string;
   requirements?: InboxRequirements;
+  latest_task_run?: InboxTaskRunFact | null;
+  latest_comment?: InboxCommentFact | null;
 }
 
 /**
  * Loads the live Issue status plus description and dispatch comments for
- * pending sign-offs. The console uses the status to reflect a write-back
+ * inbox items. The console uses the status to reflect a write-back
  * immediately instead of waiting for the control loop to sync the state
- * branch. Failures return no entry and never fail the snapshot request.
+ * branch. With `includeTaskRuns`, the latest task run and comment give the
+ * stuck-handling card the facts needed to decide. Failures omit fields and
+ * never fail the snapshot request.
  */
 export async function fetchInboxIssueFacts(
   options: FetchInboxRequirementsOptions,
@@ -222,6 +310,7 @@ export async function fetchInboxIssueFacts(
   const apiBase = options.apiBase.replace(/\/+$/, "");
   const headers = options.headers ?? {};
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const includeTaskRuns = options.includeTaskRuns === true;
   const issueIds = new Set<string>();
   for (const issue of options.issues) {
     if (!issue.issueId || issueIds.has(issue.issueId) || issueIds.size >= MAX_REQUIREMENT_ISSUES) continue;
@@ -231,9 +320,12 @@ export async function fetchInboxIssueFacts(
   const entries = await Promise.all(
     [...issueIds].map(async (issueId) => {
       const encoded = encodeURIComponent(issueId);
-      const [issueRaw, commentsRaw] = await Promise.all([
+      const [issueRaw, commentsRaw, taskRunsRaw] = await Promise.all([
         fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}`, headers, timeoutMs),
         fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}/comments`, headers, timeoutMs),
+        includeTaskRuns
+          ? fetchOptionalJson(fetchImpl, `${apiBase}/api/issues/${encoded}/task-runs`, headers, timeoutMs)
+          : Promise.resolve(null),
       ]);
       const issueRecord = isRecord(issueRaw)
         ? isRecord(issueRaw.issue)
@@ -250,7 +342,15 @@ export async function fetchInboxIssueFacts(
           : [];
       const parsed = parseIssueRequirements({ description, comments });
       if (!status && !parsed) return null;
-      return [issueId, { status, ...(parsed ? { requirements: parsed } : {}) }] as const;
+      const fact: InboxIssueFact = { status };
+      if (parsed) fact.requirements = parsed;
+      if (includeTaskRuns && taskRunsRaw !== null) {
+        fact.latest_task_run = parseLatestTaskRun(taskRunsRaw);
+      }
+      if (commentsRaw !== null) {
+        fact.latest_comment = parseLatestComment(commentsRaw);
+      }
+      return [issueId, fact] as const;
     }),
   );
 
@@ -295,6 +395,42 @@ export function attachInboxRequirements(
           return requirement ? { ...item, requirements: requirement } : item;
         }),
       },
+    },
+  };
+}
+
+/**
+ * Attaches the latest task-run outcome and comment to stuck items so the
+ * handling card explains why no evidence arrived. Missing facts leave the item
+ * untouched.
+ */
+export function attachStuckIssueFacts(
+  envelope: SnapshotEnvelope,
+  facts: ReadonlyMap<string, InboxIssueFact>,
+): SnapshotEnvelope {
+  if (!envelope.available || facts.size === 0) return envelope;
+  const stuck = envelope.snapshot.inbox.stuck ?? [];
+  if (stuck.length === 0) return envelope;
+  let changed = false;
+  const nextStuck = stuck.map((item) => {
+    const fact = facts.get(item.issue_id);
+    if (!fact) return item;
+    const withTaskRun = fact.latest_task_run !== undefined;
+    const withComment = fact.latest_comment !== undefined;
+    if (!withTaskRun && !withComment) return item;
+    changed = true;
+    return {
+      ...item,
+      ...(withTaskRun ? { latest_task_run: fact.latest_task_run } : {}),
+      ...(withComment ? { latest_comment: fact.latest_comment } : {}),
+    };
+  });
+  if (!changed) return envelope;
+  return {
+    ...envelope,
+    snapshot: {
+      ...envelope.snapshot,
+      inbox: { ...envelope.snapshot.inbox, stuck: nextStuck },
     },
   };
 }

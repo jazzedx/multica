@@ -1483,3 +1483,12 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 | `packages/views/package.json` | 导出 `./chat/components/*` 的控制器、会话列表、消息列表、输入框、队列、唤醒条与状态横幅，供定制包复用 | Low. Registry lines only; 无上游逻辑改动。 |
 | `packages/custom-requirements/assets.d.ts` | 补充 `*.png` / `*.svg` / `*.css` 环境声明，使定制包 tsconfig 引入的上游聊天组件所引用的图片资源可通过类型检查 | Low. Own custom package type declaration. |
 
+## 流水线控制台卡住处理决策依据（FlowPilot console stuck context）
+
+卡住（`inbox.stuck`）卡片补充决策所需事实：所属运行状态、派发时间、返工来源节点与失败原因，以及实时查询到的最近 Agent 执行结果和最近评论；归一化同时修正返工节点按自身 Issue 状态确定所在工位。
+
+| File | Change | Risk |
+| --- | --- | --- |
+| `apps/web/app/pipeline-console/snapshot/route.ts` | 薄适配：实时查询卡住 Issue 的状态/任务执行/评论并附加到快照，逻辑全部在 custom 包 | Low. Route remains thin adapter; 只增加对 custom 包导出函数的调用。 |
+| `packages/custom-requirements/{pipeline-console,server/pipeline-console}/*` | 卡住项模型、归一化上下文、实时任务执行与评论补齐、卡片展示与测试 | Low. Own custom package. |
+
