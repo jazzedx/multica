@@ -66,6 +66,7 @@ import { RICH_TABLE_CHROME_ATTRIBUTE } from "../../rich-content/rich-table";
 import { focusTableActions } from "./table-edit-controls";
 import { PatchedListItem, PatchedOrderedList, PatchedTaskItem, PatchedTaskList } from "./list-item";
 import { createMarkdownPasteExtension } from "./markdown-paste";
+import { createPlainPasteExtension } from "./plain-paste";
 import { createMarkdownCopyExtension } from "./markdown-copy";
 import { createBlurShortcutExtension } from "./blur-shortcut";
 import { createSubmitShortcutExtension } from "./submit-shortcut";
@@ -314,6 +315,11 @@ export function createEditorExtensions(
     Typography,
     Placeholder.configure({ placeholder: placeholderText }),
     createMarkdownPasteExtension(),
+    // Fork: external text pastes enter as plain input text. Keep this before
+    // fileUpload in the array (fileUpload is consulted first, so files and
+    // paste-as-file still win) and after markdownPaste (this one claims plain
+    // text before the Markdown parser sees it).
+    createPlainPasteExtension(),
     createSubmitShortcutExtension(() => {
       const fn = options.onSubmitRef?.current;
       if (!fn) return false;
