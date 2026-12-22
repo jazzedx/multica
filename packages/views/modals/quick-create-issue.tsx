@@ -169,7 +169,6 @@ export function AgentCreatePanel({
   const workspaceName = useCurrentWorkspace()?.name;
   const workspacePaths = useWorkspacePaths();
   const wsId = useWorkspaceId();
-  const squadSetup = useSquadSetup(wsId);
   const anchorCommentId = typeof data?.anchor_comment_id === "string" ? data.anchor_comment_id : null;
   const sourcePreview = data?.source_context_preview as SourceContextPreview | undefined;
   const sourceContextLoading = data?.source_context_loading === true;
@@ -380,6 +379,8 @@ export function AgentCreatePanel({
   // Identifier is best-effort display context only — the UUID is the
   // authoritative reference the backend/agent uses for `--parent <uuid>`.
   const parentIssueId = (data?.parent_issue_id as string | undefined) ?? undefined;
+  // The draft does not keep the parent.
+  const squadSetup = useSquadSetup(wsId, { keepFormOpen: !!parentIssueId });
   const parentIssueIdentifier =
     (data?.parent_issue_identifier as string | undefined) ?? undefined;
 

@@ -239,7 +239,6 @@ export function ManualCreatePanel({
     onDrop: (files) => files.forEach((f) => descEditorRef.current?.uploadFile(f)),
   });
   const wsId = useWorkspaceId();
-  const squadSetup = useSquadSetup(wsId);
   const queryClient = useQueryClient();
   const { categoryOf: draftStatusCategory, colorOf, iconOf, isParked } = useIssueStatuses(wsId);
   const statusLabelOf = useStatusLabel(wsId);
@@ -325,6 +324,8 @@ export function ManualCreatePanel({
   // object, and we never need to hydrate from an ID the way we do for parent.
   const [childIssues, setChildIssues] = useState<Issue[]>([]);
   const [childPickerOpen, setChildPickerOpen] = useState(false);
+  // The draft keeps neither the parent (with its stage) nor the child issues.
+  const squadSetup = useSquadSetup(wsId, { keepFormOpen: !!parentIssueId || childIssues.length > 0 });
   // Fetch parent issue details for the chip (status/identifier/title).
   // List cache usually has it already, so this resolves synchronously.
   const { data: workspaceProperties = [] } = useQuery(propertyListOptions(wsId));

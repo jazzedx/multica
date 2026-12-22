@@ -45,8 +45,7 @@ import {
   workspaceKeys,
 } from "@multica/core/workspace/queries";
 import { useDefinitionUsageLabel } from "../shared-agent-use";
-import { RuntimePicker } from "./inspector/runtime-picker";
-import { isRuntimeUsableForUser, runtimeListOptions } from "@multica/core/runtimes";
+import { runtimeListOptions } from "@multica/core/runtimes";
 import { AGENT_ACCESS_COMPOSIO_OWNER_ONLY_CODE } from "@multica/core/runtimes/management";
 import { useAgentPermissions } from "@multica/core/permissions";
 import { Button } from "@multica/ui/components/ui/button";
@@ -96,6 +95,8 @@ import {
   isAdvancedSection,
   type AdvancedSection,
 } from "./agent-advanced-settings";
+import { SharedAgentMemberSetup } from "../shared/shared-agent-member-setup";
+import { sharedAgentEntry } from "../shared/shared-agent-state";
 import { AgentAppsSection } from "./agent-apps-section";
 import { AgentInstructionsSection } from "./agent-instructions-section";
 import { AgentPropertiesPanel } from "./agent-properties-panel";
@@ -144,7 +145,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     error: agentsError,
     refetch: refetchAgents,
   } = useQuery(agentListOptions(wsId));
-  const { data: runtimes = [] } = useQuery(runtimeListOptions(wsId));
+  const { data: runtimes = [], isSuccess: runtimesLoaded } = useQuery(runtimeListOptions(wsId));
   const { data: members = [] } = useQuery(memberListOptions(wsId));
 
   // Single workspace-level presence pass; this page just reads its slot.
@@ -469,6 +470,14 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     : null;
   const currentUserId = currentUser?.id ?? null;
   const personal = agents.find((item) => item.definition_source_id === agent.id && item.owner_id === currentUserId && !item.archived_at);
+  const currentRole = members.find((m) => m.user_id === currentUserId)?.role;
+  // A shared agent someone else wrote is chatted with and assigned through the
+  // viewer's own copy.
+  const sharedEntry = sharedAgentEntry(agent, personal, currentUserId, currentRole);
+  const runAgentId = sharedEntry?.kind === "copy" ? sharedEntry.id : agent.id;
+  const sharedSetup = sharedEntry?.kind === "create"
+    ? t(($) => $.definition.choose)
+    : sharedEntry?.kind === "bind" ? t(($) => $.definition.choose_runtime) : null;
   const bindDefinition = async (runtimeId: string) => {
     if (!agent || !currentUserId || binding || !runtimeId) return;
     setBinding(true);
@@ -504,6 +513,12 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       e.preventDefault();
       return;
     }
+    if (sharedEntry?.kind === "copy") return;
+    if (sharedSetup) {
+      e.preventDefault();
+      toast.error(sharedSetup);
+      return;
+    }
     if (!canAssign.allowed) {
       e.preventDefault();
       toast.error(t(($) => $.detail.dm_no_permission_toast));
@@ -515,13 +530,17 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     }
   };
   const handleAssign = () => {
-    if (!runtimeBound) {
+    if (sharedSetup) {
+      toast.error(sharedSetup);
+      return;
+    }
+    if (sharedEntry?.kind !== "copy" && !runtimeBound) {
       toast.error(t(($) => $.detail.runtime_required_toast));
       return;
     }
     useModalStore
       .getState()
-      .open("quick-create-issue", { agent_id: agent.id });
+      .open("quick-create-issue", { agent_id: runAgentId });
   };
   const handleCopy = (text: string, toastText: string) => {
     void copyText(text).then((ok) => {
@@ -538,7 +557,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           className="text-muted-foreground data-disabled:pointer-events-none data-disabled:opacity-50"
           disabled={permissionsLoading}
           render={
-            <AppLink href={`${paths.chat()}?agent=${agent.id}`} onClick={handleDm} />
+            <AppLink href={`${paths.chat()}?agent=${runAgentId}`} onClick={handleDm} />
           }
           nativeButton={false}
         >
@@ -553,7 +572,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
       >
         <Settings2 />
       </IconButton>
-      {!isArchived && canAssign.allowed && (
+      {!isArchived && (canAssign.allowed || sharedSetup || sharedEntry?.kind === "copy") && (
         <Button type="button" size="sm" onClick={handleAssign}>
           <Plus />
           {t(($) => $.detail.assign_work)}
@@ -758,13 +777,10 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
                   <Button variant="outline" size="sm" onClick={() => navigation.push(paths.agentDetail(personal.id))}>
                     {t(($) => $.definition.open)}
                   </Button>
-                ) : (
-                  <div className="space-y-2">
-                    <p className="text-body text-muted-foreground">{t(($) => $.definition.choose)}</p>
-                    <RuntimePicker value="" variant="field" currentUserId={currentUserId}
-                      members={members} canEdit={!binding} onChange={bindDefinition}
-                      runtimes={runtimes.filter((item) => item.owner_id === currentUserId && isRuntimeUsableForUser(item, currentUserId))} />
-                  </div>
+                ) : permissionsLoading ? null : (
+                  <SharedAgentMemberSetup allowed={sharedEntry?.kind === "create"} currentUserId={currentUserId}
+                    members={members} runtimes={runtimes} runtimesLoaded={runtimesLoaded}
+                    busy={binding} onChoose={bindDefinition} />
                 )
               ) : null
             )}

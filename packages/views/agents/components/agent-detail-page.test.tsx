@@ -18,6 +18,7 @@ import { I18nProvider } from "@multica/core/i18n/react";
 import { RESOURCES } from "../../locales";
 import enAgents from "../../locales/en/agents.json";
 import enBilling from "../../locales/en/billing.json";
+import enShared from "../shared/locales/en.json";
 import {
   NavigationProvider,
   type NavigationAdapter,
@@ -221,6 +222,12 @@ vi.mock("@multica/core/runtimes", () => ({
     queryKey: ["runtimes", wsId],
     queryFn: () => Promise.resolve(runtimesRef.current),
   }),
+  isRuntimeUsableForUser: () => true,
+}));
+vi.mock("./inspector/runtime-picker", () => ({
+  RuntimePicker: ({ runtimes }: { runtimes: { id: string }[] }) => (
+    <div>computers:{runtimes.map((item) => item.id).join(",")}</div>
+  ),
 }));
 vi.mock("@multica/core/auth", () => {
   type AuthState = { user: { id: string } | null };
@@ -243,6 +250,7 @@ vi.mock("@multica/core/paths", () => ({
     agentDetail: (id: string) => `/acme/agents/${id}`,
     newAgentManual: () => "/acme/agents/new/manual",
     chat: () => "/acme/chat",
+    runtimes: () => "/acme/runtimes",
   }),
 }));
 vi.mock("@multica/core/api", () => {
@@ -965,5 +973,72 @@ describe("AgentDetailPage more actions", () => {
     expect(
       within(openMoreActions()).queryByRole("menuitem", { name: /Cancel all/ }),
     ).not.toBeInTheDocument();
+  });
+});
+
+describe("AgentDetailPage shared agents", () => {
+  const source = { ...baseAgent, share_definition: true };
+  const copy = {
+    ...baseAgent,
+    id: "copy-1",
+    name: "Lambda · Me",
+    owner_id: "user-1",
+    permission_mode: "private",
+    invocation_targets: [],
+    definition_source_id: "agent-1",
+  };
+
+  it("sends chat and assignment to the member's own copy", async () => {
+    // The author's computer has no bearing on the member's copy.
+    agentsRef.current = [{ ...source, runtime_id: "" }, copy];
+    const { push } = renderPage();
+    const dm = await screen.findByRole("button", { name: "DM" });
+    await waitFor(() => expect(dm).toHaveAttribute("href", "/acme/chat?agent=copy-1"));
+    fireEvent.click(dm);
+    expect(push).toHaveBeenCalledWith("/acme/chat?agent=copy-1");
+    fireEvent.click(screen.getByRole("button", { name: "Assign work" }));
+    expect(mockModalOpen).toHaveBeenCalledWith("quick-create-issue", { agent_id: "copy-1" });
+    expect(mockToastError).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["has no copy", [source], enAgents.definition.choose],
+    ["has a copy without a computer", [source, { ...copy, runtime_id: "" }], enAgents.definition.choose_runtime],
+  ])("asks for a computer when the member %s", async (_case, agents, message) => {
+    agentsRef.current = agents;
+    const { push } = renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Assign work" }));
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    expect(mockToastError.mock.calls).toEqual([[message], [message]]);
+    expect(mockModalOpen).not.toHaveBeenCalled();
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it("offers only the member's own computers, or a way to connect one", async () => {
+    agentsRef.current = [source];
+    runtimesRef.current = [{ id: "mine", owner_id: "user-1" }, { id: "theirs", owner_id: "user-2" }];
+    const view = renderPage();
+    expect(await screen.findByText("computers:mine")).toBeInTheDocument();
+    view.unmount();
+
+    runtimesRef.current = [{ id: "theirs", owner_id: "user-2" }];
+    renderPage();
+    expect(await screen.findByRole("link", { name: enShared.own_computer.connect })).toHaveAttribute("href", "/acme/runtimes");
+    expect(screen.queryByText(/^computers:/)).toBeNull();
+  });
+
+  it.each([
+    ["is not on the list", { invocation_targets: [{ target_type: "member", target_id: "someone" }] }],
+    ["is an admin and Access is Only me", { permission_mode: "private", invocation_targets: [] }],
+  ])("does not offer a copy to someone who %s", async (_case, access) => {
+    membersRef.current = [{ user_id: "user-1", role: "admin" }];
+    runtimesRef.current = [{ id: "mine", owner_id: "user-1" }];
+    agentsRef.current = [{ ...source, ...access }];
+    renderPage();
+    expect(await screen.findByText(enAgents.definition.revoked)).toBeInTheDocument();
+    expect(screen.queryByText(/^computers:/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Assign work" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "DM" }));
+    expect(mockToastError).toHaveBeenCalledWith("You don't have access to chat with this agent.");
   });
 });

@@ -5,13 +5,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { createPersonalCopy } from "@multica/core/agents";
 import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
+import { useIssueDraftStore } from "@multica/core/issues/stores/draft-store";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
+import { useModalStore } from "@multica/core/modals";
 import { isRuntimeUsableForUser, runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import type { Agent, AgentRuntime, SquadMember } from "@multica/core/types";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@multica/ui/components/ui/dialog";
+import { OwnComputerRequired } from "../agents/shared/own-computer-required";
 import { useT } from "../i18n";
 
 type Setup = Awaited<ReturnType<typeof api.getSquadPersonalSetup>>;
@@ -22,10 +25,17 @@ type Prompt = {
   finish: (choice: Choice | null) => void;
 };
 
-function ComputerDialog({ items, computers, finish }: Prompt) {
+function ComputerDialog({ items, computers, finish, keepFormOpen }: Prompt & { keepFormOpen: boolean }) {
   const { t } = useT("squads");
   const [selected, select] = useState(computers.length === 1 ? computers[0]?.id : undefined);
   const [remember, setRemember] = useState(true);
+  // The ordinary issue draft outlives its form. An isolated one (opened from a
+  // comment or a document) ends with it, so that form has to stay open.
+  const draftEndsWithForm = useIssueDraftStore((s) => s.isolatedDraftBackup !== undefined);
+  const leaveForRuntimes = () => {
+    finish(null);
+    useModalStore.getState().close();
+  };
 
   return (
     <Dialog open onOpenChange={(open) => { if (!open) finish(null); }}>
@@ -39,7 +49,7 @@ function ComputerDialog({ items, computers, finish }: Prompt) {
         </ul>
         {items.some((item) => item.existing_id) && <p className="text-body">{t(($) => $.setup.restore)}</p>}
         {computers.length === 0 ? (
-          <p className="text-body">{t(($) => $.setup.empty)}</p>
+          <OwnComputerRequired newTab={draftEndsWithForm || keepFormOpen} onNavigate={leaveForRuntimes} />
         ) : (
           <>
             <div className="flex max-h-56 flex-col gap-2 overflow-y-auto">
@@ -70,7 +80,9 @@ function ComputerDialog({ items, computers, finish }: Prompt) {
 
 // The calling composer keeps its normal single-flight guard and draft. Only
 // the caller submits the issue, and only after setup has been verified.
-export function useSquadSetup(wsId: string) {
+// `keepFormOpen` is for a form holding input its draft does not keep, such as a
+// new issue's parent: the way to the Runtimes page must not close it.
+export function useSquadSetup(wsId: string, { keepFormOpen = false } = {}) {
   const { t } = useT("squads");
   const qc = useQueryClient();
   const [prompt, setPrompt] = useState<Prompt | null>(null);
@@ -161,5 +173,5 @@ export function useSquadSetup(wsId: string) {
     }
   }
 
-  return { prepare, dialog: prompt && <ComputerDialog {...prompt} /> };
+  return { prepare, dialog: prompt && <ComputerDialog {...prompt} keepFormOpen={keepFormOpen} /> };
 }

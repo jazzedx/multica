@@ -6,16 +6,18 @@ import { ApiError } from "@multica/core/api";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
 import { renderWithI18n } from "../test/i18n";
+import { NavigationProvider } from "../navigation";
 import { useSquadSetup } from "./use-squad-setup";
 
 const calls = vi.hoisted(() => ({
   check: vi.fn(), list: vi.fn(), create: vi.fn(), update: vi.fn(), send: vi.fn(), fail: vi.fn(),
-  user: { id: "person", name: "Casey" },
+  user: { id: "person", name: "Casey" }, push: vi.fn(),
 }));
 vi.mock("@multica/core/api", async (original) => ({
   ...await original<typeof import("@multica/core/api")>(),
   api: { getSquadPersonalSetup: calls.check, listRuntimes: calls.list, createAgent: calls.create, updateAgent: calls.update },
 }));
+vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ runtimes: () => "/acme/runtimes" }) }));
 vi.mock("@multica/core/auth", () => ({ useAuthStore: { getState: () => ({ user: calls.user }) } }));
 
 function Composer() {
@@ -29,7 +31,8 @@ const own = { id: "own", workspace_id: "ws", owner_id: "person", name: "Laptop",
 let missing: { id: string; name: string; existing_id?: string }[];
 function setup(qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
   const user = userEvent.setup();
-  renderWithI18n(<QueryClientProvider client={qc}><Composer /></QueryClientProvider>);
+  const navigation = { push: calls.push, replace: vi.fn(), back: vi.fn(), pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path: string) => path };
+  renderWithI18n(<NavigationProvider value={navigation}><QueryClientProvider client={qc}><Composer /></QueryClientProvider></NavigationProvider>);
   return (name: string) => user.click(screen.getByRole("button", { name }));
 }
 
@@ -72,10 +75,20 @@ describe("first squad assignment", () => {
     calls.list.mockResolvedValue([{ ...own, owner_id: "other", visibility: "public" }]);
     const click = setup();
     await click("Assign");
-    expect(await screen.findByText(/Start Multica CLI/)).toBeVisible();
+    expect(await screen.findByText(/run only on your own computer/)).toBeVisible();
     expect(screen.getByRole("button", { name: "Confirm and assign" })).toBeDisabled();
     await click("Cancel");
     expect(calls.create).not.toHaveBeenCalled();
+    expect(calls.send).not.toHaveBeenCalled();
+  });
+
+  it("closes without assigning when the member goes to connect a computer", async () => {
+    calls.list.mockResolvedValue([]);
+    const click = setup();
+    await click("Assign");
+    await userEvent.click(await screen.findByRole("link", { name: "Connect a computer" }));
+    expect(calls.push).toHaveBeenCalledWith("/acme/runtimes");
+    await waitFor(() => expect(screen.queryByText("Reviewer")).toBeNull());
     expect(calls.send).not.toHaveBeenCalled();
   });
 
