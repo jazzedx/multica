@@ -1500,6 +1500,9 @@ func (s *TaskService) enqueueIssueTaskWithCommentPlan(ctx context.Context, issue
 			return db.AgentTaskQueue{}, err
 		}
 	}
+	if err := guardCopyRunsForOwner(agent, attr.UserID); err != nil {
+		return db.AgentTaskQueue{}, err
+	}
 	// No precise human resolved → owner_fallback (accountable = agent owner), or
 	// refuse the enqueue if the workspace is fail-closed (MUL-4302 §3.5).
 	attr, err = s.applyAttributionFallback(ctx, attr, agent)

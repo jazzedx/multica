@@ -20,11 +20,8 @@ const maxPreviewTriggerIssues = 500
 
 func (h *Handler) issueLeaderResolver(r *http.Request, issue db.Issue, kind, actor string) func(db.Agent) (db.Agent, bool) {
 	return func(source db.Agent) (db.Agent, bool) {
-		if kind == "agent" {
-			run := h.agentRunOnIssue(r, kind, issue)
-			if run == nil || run.Status != "running" || uuidToString(run.AgentID) != actor || !run.OriginatorUserID.Valid {
-				return db.Agent{}, false
-			}
+		if kind == "agent" && !h.callingRunForPerson(r, issue.WorkspaceID, actor) {
+			return db.Agent{}, false
 		}
 		leader, err := h.directSquadLeader(r, source)
 		return leader, err == nil
