@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import query_tools
-from adapters import account as _account, confluence_mcp, mcp_client, ones_official, ones_wiki, relay_wiki, sonar_tools
+from adapters import account as _account, confluence_mcp, devops as _devops, mcp_client, ones_official, ones_wiki, relay_wiki, sonar_tools
 
 TOOLS = {
     'ones': {'ones_search_tasks'},
@@ -16,6 +16,11 @@ TOOLS = {
     'confluence': {'confluence_search_pages', 'confluence_get_page', 'confluence_sync_spaces',
                    'confluence_sync_pages', 'confluence_sync_page', 'confluence_sync_attachment'},
     'sonarqube': {'sonarqube_search_projects', 'sonarqube_get_quality_gate'},
+    'devops': {'devops_list_apps', 'devops_get_options', 'devops_list_logs', 'devops_get_build',
+               'devops_build', 'devops_merge', 'devops_stop_build', 'devops_get_ai_review'},
+    'rbt': {'reviewboard_get_review', 'reviewboard_search_reviews', 'reviewboard_list_reviews',
+            'reviewboard_create_review', 'reviewboard_update_review', 'reviewboard_add_comment',
+            'reviewboard_ship_it'},
 }
 # Built-in Confluence reads. Everything else on this adapter is proxied to
 # mcp-atlassian when it is installed; these stay local because the knowledge
@@ -257,6 +262,28 @@ def _provision_ones(username, secret):
     return {'mcp_token': mcp_token, 'api_key': api_key}
 
 
+def _provision_devops(username, secret):
+    try:
+        api = _devops.DevOpsClient(username, secret).login()
+        api.apps()
+    except _devops.QueryError as exc:
+        raise ValueError(str(exc)) from None
+    return {}
+
+
+def _provision_rbt(username, secret):
+    try:
+        sess = _devops.ReviewBoardClient(username, secret).get('/session/')
+    except _devops.QueryError as exc:
+        raise ValueError(str(exc)) from None
+    session = sess.get('session') or sess
+    links = session.get('links') if isinstance(session, dict) else None
+    title = ((links or {}).get('user') or {}).get('title') or (session.get('user') if isinstance(session, dict) else None)
+    if not isinstance(title, str) or not title:
+        raise ValueError('Review Board session did not return a user identity.')
+    return {}
+
+
 def _site_provision(adapter, username, secret, account):
     if adapter == 'ones':
         return _provision_ones(username, secret)
@@ -264,6 +291,10 @@ def _site_provision(adapter, username, secret, account):
         return _provision_confluence(username, secret)
     if adapter == 'sonarqube':
         return _provision_sonarqube(username, secret, account)
+    if adapter == 'devops':
+        return _provision_devops(username, secret)
+    if adapter == 'rbt':
+        return _provision_rbt(username, secret)
     raise ValueError('Unknown tool for this service')
 
 
@@ -321,7 +352,7 @@ def _dispatch(envelope, account):
         if type(name) is not str or not name:
             return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
         if name == 'site_provision':
-            if adapter not in ('ones', 'confluence', 'sonarqube') or envelope.get('pat'):
+            if adapter not in ('ones', 'confluence', 'sonarqube', 'devops', 'rbt') or envelope.get('pat'):
                 return {**reply, 'error': {'code': -32602, 'message': 'Unknown tool for this service'}}
             try:
                 value = _site_provision(adapter, envelope['username'], envelope['secret'], account)

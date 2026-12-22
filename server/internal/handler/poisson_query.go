@@ -578,10 +578,12 @@ func (h *Handler) PoissonQueryMCP(w http.ResponseWriter, r *http.Request) {
 func poissonRelayAdapter(tool string) string {
 	prefix, _, _ := strings.Cut(tool, "_")
 	switch prefix {
-	case "ones", "confluence", "sonarqube":
+	case "ones", "confluence", "sonarqube", "devops":
 		return prefix
 	case "wiki":
 		return "ones-wiki"
+	case "reviewboard":
+		return "rbt"
 	}
 	return ""
 }
@@ -658,6 +660,9 @@ var poissonFields = map[string][]string{
 	"reviewboard_search_reviews":  {"query", "status"},
 	"reviewboard_create_review":   {"repository", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "confirm"},
 	"reviewboard_update_review":   {"review_id", "commit_id", "summary", "description", "testing_done", "target_people", "bugs_closed", "publish", "confirm"},
+	"reviewboard_list_reviews":    {"review_id"},
+	"reviewboard_add_comment":     {"review_id", "comment", "reply_to", "confirm"},
+	"reviewboard_ship_it":         {"review_id", "comment", "confirm"},
 }
 
 var poissonIDs = map[string]*regexp.Regexp{
@@ -678,6 +683,7 @@ var poissonIDs = map[string]*regexp.Regexp{
 	"file_path":     regexp.MustCompile(`^[A-Za-z0-9_./-]{1,400}$`),
 	"build_id":      regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
 	"review_id":     regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
+	"reply_to":      regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
 	"iid":           regexp.MustCompile(`^[1-9][0-9]{0,8}$`),
 	"size":          regexp.MustCompile(`^[1-9][0-9]{0,1}$`),
 	"tail":          regexp.MustCompile(`^[0-9]{1,4}$`),
@@ -938,6 +944,15 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 	case "reviewboard_update_review":
 		required["review_id"] = true
 		required["confirm"] = true
+	case "reviewboard_list_reviews":
+		required["review_id"] = true
+	case "reviewboard_add_comment":
+		required["review_id"] = true
+		required["comment"] = true
+		required["confirm"] = true
+	case "reviewboard_ship_it":
+		required["review_id"] = true
+		required["confirm"] = true
 	}
 	if name == "devops_stop_build" {
 		required["confirm"] = true
@@ -961,7 +976,7 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 			if string(value) != "true" && string(value) != "false" {
 				return false
 			}
-		case "query", "summary", "description", "testing_done", "env", "deploy", "repository", "title", "commit_message", "actions":
+		case "query", "summary", "description", "testing_done", "comment", "env", "deploy", "repository", "title", "commit_message", "actions":
 			var text string
 			if len(value) == 0 || value[0] != '"' || json.Unmarshal(value, &text) != nil {
 				return false
@@ -971,7 +986,7 @@ func poissonArgumentsAllowed(name string, args map[string]json.RawMessage) bool 
 			switch key {
 			case "summary", "env", "deploy", "repository", "title", "commit_message":
 				limit = 120
-			case "description", "testing_done":
+			case "description", "testing_done", "comment":
 				limit = 2000
 				newlines = true
 			case "actions":

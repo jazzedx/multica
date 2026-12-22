@@ -85,6 +85,54 @@ class SiteProvisionTest(unittest.TestCase):
         self.assertTrue(reply['result']['isError'])
         self.assertIn('ONES sign-in failed', reply['result']['content'][0]['text'])
 
+    def test_devops_provision_verifies_login_and_application_access(self):
+        class Client:
+            def __init__(self, username, password):
+                self.username, self.password = username, password
+            def login(self):
+                return self
+            def apps(self):
+                return []
+        with patch.object(relay_mcp._devops, 'DevOpsClient', Client):
+            reply, issued = relay_mcp.respond(envelope('devops'))
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        self.assertIsNone(issued)
+
+    def test_rbt_provision_verifies_session_identity(self):
+        class Client:
+            def __init__(self, username, password):
+                self.username, self.password = username, password
+            def get(self, path, **_):
+                self.path = path
+                return {'session': {'links': {'user': {'title': 'alice'}}}}
+        with patch.object(relay_mcp._devops, 'ReviewBoardClient', Client):
+            reply, issued = relay_mcp.respond(envelope('rbt'))
+        self.assertNotIn('error', reply)
+        self.assertEqual(json.loads(reply['result']['content'][0]['text']), {})
+        self.assertIsNone(issued)
+
+    def test_devops_and_rbt_provision_refuse_missing_identity(self):
+        class RBT:
+            def __init__(self, username, password):
+                pass
+            def get(self, path, **_):
+                return {'session': {}}
+        with patch.object(relay_mcp._devops, 'ReviewBoardClient', RBT):
+            reply = relay_mcp.dispatch(envelope('rbt'))
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('user identity', reply['result']['content'][0]['text'])
+
+        class DevOps:
+            def __init__(self, username, password):
+                pass
+            def login(self):
+                raise relay_mcp._devops.QueryError('DevOps domain login failed.')
+        with patch.object(relay_mcp._devops, 'DevOpsClient', DevOps):
+            reply = relay_mcp.dispatch(envelope('devops'))
+        self.assertTrue(reply['result']['isError'])
+        self.assertIn('DevOps domain login failed', reply['result']['content'][0]['text'])
+
 
 if __name__ == '__main__':
     unittest.main()

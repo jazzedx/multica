@@ -170,7 +170,7 @@ func validResource(r resource) bool {
 		switch r.Adapter {
 		case "":
 			return r.Python == "" && r.BundleDir == "" && (r.CredentialHeader == "" || safeCredentialHeader(r.CredentialHeader))
-		case "ones", "ones-wiki", "confluence", "sonarqube":
+		case "ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt":
 			// Omitted python and bundle_dir select python on PATH and the bundle built into this binary.
 			return (r.Python == "" || filepath.IsAbs(r.Python)) && (r.BundleDir == "" || filepath.IsAbs(r.BundleDir)) && r.CredentialHeader == ""
 		}

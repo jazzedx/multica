@@ -1165,6 +1165,103 @@
     }
   },
   {
+    "name": "reviewboard_list_reviews",
+    "description": "Read a Review Board request reviews, comments and replies.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        }
+      },
+      "required": [
+        "review_id"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": true
+    }
+  },
+  {
+    "name": "reviewboard_add_comment",
+    "description": "Preview or post a Review Board comment or reply. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "reply_to": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "review_id",
+        "comment",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
+    "name": "reviewboard_ship_it",
+    "description": "Preview or mark Ship It on a Review Board request with an optional comment. confirm=true submits.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]{0,8}$",
+          "minLength": 1,
+          "maxLength": 9,
+          "description": "Numeric identifier."
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 2000,
+          "pattern": "^(?!.*//)[^\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f\\ud800-\\udfff]*$",
+          "description": "Longer text field; newlines allowed."
+        },
+        "confirm": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "review_id",
+        "confirm"
+      ],
+      "additionalProperties": false
+    },
+    "annotations": {
+      "readOnlyHint": false
+    }
+  },
+  {
     "name": "wiki_tool_info",
     "description": "Describe ONES wiki tools. Does not connect to ONES or return secrets.",
     "inputSchema": {

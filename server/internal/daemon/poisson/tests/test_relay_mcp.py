@@ -327,3 +327,42 @@ class AdapterToolsetTest(unittest.TestCase):
             reply = relay_mcp.confluence_mcp.call('confluence_upload_attachment', {'content_id': '1'}, 'u', 'p')
             session.assert_not_called()
         self.assertIn('error', reply)
+
+
+class DevopsRbtAdapterTest(unittest.TestCase):
+    def rpc(self, adapter, method, params):
+        return relay_mcp.dispatch({'adapter': adapter, 'username': 'alice', 'secret': 'pw',
+                                   'rpc': {'jsonrpc': '2.0', 'id': 1, 'method': method, 'params': params}})
+
+    def test_devops_adapter_lists_and_calls_ci_cd_tools(self):
+        listed = self.rpc('devops', 'tools/list', {})
+        names = {tool['name'] for tool in listed['result']['tools']}
+        self.assertIn('devops_list_apps', names)
+        self.assertIn('devops_get_build', names)
+        self.assertIn('devops_build', names)
+        self.assertIn('devops_merge', names)
+        self.assertNotIn('reviewboard_get_review', names)
+        with patch.object(relay_mcp.query_tools, 'call_tool', return_value={'ok': True}) as call:
+            reply = self.rpc('devops', 'tools/call', {'name': 'devops_get_build',
+                                                       'arguments': {'build_id': '12', 'tail': '20'}})
+        self.assertNotIn('error', reply)
+        self.assertEqual(reply['result']['content'][0]['text'], '{"ok": true}')
+        call.assert_called_once_with('devops_get_build', {'build_id': '12', 'tail': '20'}, 'alice', 'pw')
+
+    def test_rbt_adapter_lists_and_calls_reviewboard_tools(self):
+        listed = self.rpc('rbt', 'tools/list', {})
+        names = {tool['name'] for tool in listed['result']['tools']}
+        for name in ('reviewboard_list_reviews', 'reviewboard_add_comment', 'reviewboard_ship_it',
+                     'reviewboard_create_review', 'reviewboard_search_reviews'):
+            self.assertIn(name, names)
+        self.assertNotIn('devops_list_apps', names)
+        with patch.object(relay_mcp.query_tools, 'call_tool', return_value={'ok': True}) as call:
+            reply = self.rpc('rbt', 'tools/call', {'name': 'reviewboard_list_reviews',
+                                                    'arguments': {'review_id': '42'}})
+        self.assertNotIn('error', reply)
+        call.assert_called_once_with('reviewboard_list_reviews', {'review_id': '42'}, 'alice', 'pw')
+        with patch.object(relay_mcp.query_tools, 'call_tool', return_value={'ok': True}) as call:
+            reply = self.rpc('rbt', 'tools/call', {'name': 'reviewboard_ship_it',
+                                                    'arguments': {'review_id': '42', 'confirm': True}})
+        self.assertNotIn('error', reply)
+        call.assert_called_once_with('reviewboard_ship_it', {'review_id': '42', 'confirm': True}, 'alice', 'pw')

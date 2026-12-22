@@ -25,7 +25,7 @@ export interface Workspace {
   pinned_at?: string | null;
 }
 
-export const relayAdapters = ["ones", "ones-wiki", "confluence", "sonarqube"] as const;
+export const relayAdapters = ["ones", "ones-wiki", "confluence", "sonarqube", "devops", "rbt"] as const;
 export type RelayAdapter = (typeof relayAdapters)[number];
 
 export interface McpRouting {

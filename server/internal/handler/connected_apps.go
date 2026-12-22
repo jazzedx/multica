@@ -394,6 +394,8 @@ var openConnectorCommonApps = map[string]bool{
 	"ones":       true,
 	"confluence": true,
 	"sonarqube":  true,
+	"devops":     true,
+	"rbt":        true,
 	"dingtalk":   true,
 	"feishu":     true,
 	"mastergo":   true,
