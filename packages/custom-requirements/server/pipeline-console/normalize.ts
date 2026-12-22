@@ -1,25 +1,28 @@
 import { createHash } from "node:crypto";
-import type {
-  ConsoleEdge,
-  ConsoleNode,
-  ConsoleSnapshot,
-  ConsoleStation,
-  ConsoleTimelineItem,
-  DecisionCondition,
-  DecisionRecord,
-  EvidenceDetail,
-  GateFinding,
-  GateReport,
-  InboxEscalation,
-  InboxSignoff,
-  InboxSnapshot,
-  IssueRef,
-  NodeCheck,
-  PassRate7d,
-  RunSummary,
-  StationProgress,
-  Tone,
-  WorkflowInfo,
+import {
+  gateCheckDetailText,
+  gateCheckLabel,
+  isSkippedGateRule,
+  type ConsoleEdge,
+  type ConsoleNode,
+  type ConsoleSnapshot,
+  type ConsoleStation,
+  type ConsoleTimelineItem,
+  type DecisionCondition,
+  type DecisionRecord,
+  type EvidenceDetail,
+  type GateFinding,
+  type GateReport,
+  type InboxEscalation,
+  type InboxSignoff,
+  type InboxSnapshot,
+  type IssueRef,
+  type NodeCheck,
+  type PassRate7d,
+  type RunSummary,
+  type StationProgress,
+  type Tone,
+  type WorkflowInfo,
 } from "../../pipeline-console/model";
 
 const ZERO_HASH = "0".repeat(64);
@@ -398,7 +401,7 @@ function describeEvidence(input: {
   if (type === "implementation") {
     const commands = arr(record.commands);
     const changedFiles = strArr(record.changed_files);
-    summary = `${str(record.author, "未知作者")} · ${changedFiles.length} 个变更文件 · ${commands.length} 条命令`;
+    summary = `${str(record.author, "未知作者")} 提交 ${changedFiles.length} 个变更文件 · 运行 ${commands.length} 条自测命令`;
     facts.push({ label: "作者", value: str(record.author, "—") });
     facts.push({ label: "提交", value: shortHash(record.commit) });
     facts.push({ label: "变更文件", value: `${changedFiles.length} 个` });
@@ -430,19 +433,22 @@ function describeEvidence(input: {
     verdict = str(record.verdict, "fail");
     statusLabel = pass ? "通过" : "未通过";
     tone = pass ? "green" : "red";
-    summary = `${passed} / ${checks.length} 项检查通过`;
+    summary = pass
+      ? `门禁通过：${passed} / ${checks.length} 项检查`
+      : `门禁未通过：${passed} / ${checks.length} 项检查通过`;
     const failed = checks
       .filter((check) => isRecord(check) && check.passed !== true)
-      .map((check) => (isRecord(check) ? str(check.id) : ""))
+      .map((check) => (isRecord(check) ? gateCheckLabel(str(check.id)) : ""))
       .filter(Boolean);
-    facts.push({ label: "检查项", value: `${passed} / ${checks.length} 通过` });
+    facts.push({ label: "判定结果", value: pass ? "通过" : "未通过" });
+    facts.push({ label: "检查项", value: `${passed} / ${checks.length} 项通过` });
     facts.push({ label: "未通过项", value: failed.join("、") || "无" });
     facts.push({ label: "判定时间", value: str(record.timestamp, "—") });
   } else {
     verdict = "merged";
     statusLabel = "已合并";
     tone = "green";
-    summary = `${str(record.strategy, "squash")} → ${str(record.target_branch, "—")} · ${shortHash(record.commit)}`;
+    summary = `已合并：${str(record.strategy, "squash")} → ${str(record.target_branch, "—")} · ${shortHash(record.commit)}`;
     facts.push({ label: "合并提交", value: shortHash(record.commit) });
     facts.push({ label: "合并策略", value: str(record.strategy, "—") });
     facts.push({ label: "源分支", value: str(record.source_branch, "—") });
@@ -495,11 +501,15 @@ function buildGateReports(analysis: EvidenceAnalysis, parsed: ParsedEvidence[]):
     const verdict = str(item.record.verdict) === "pass" ? "pass" : "fail";
     const checks = arr(item.record.checks)
       .filter(isRecord)
-      .map((check) => ({
-        id: str(check.id),
-        passed: check.passed === true,
-        detail: str(check.detail),
-      }));
+      .map((check) => {
+        const id = str(check.id);
+        const passed = check.passed === true;
+        return {
+          id,
+          passed,
+          detail: gateCheckDetailText(id, passed, str(check.detail)),
+        };
+      });
     const hashes = strArr(item.record.evidence_hashes);
     const findings: GateFinding[] = [];
     for (const hash of hashes) {
@@ -517,9 +527,9 @@ function buildGateReports(analysis: EvidenceAnalysis, parsed: ParsedEvidence[]):
       hash: str(item.record.hash),
       reason:
         verdict === "pass"
-          ? `${checks.filter((check) => check.passed).length} / ${checks.length} 检查项通过`
+          ? `${checks.filter((check) => check.passed).length} / ${checks.length} 项检查通过`
           : failedCheck
-            ? `${failedCheck.id}: ${failedCheck.detail}`
+            ? `${gateCheckLabel(failedCheck.id)}未通过：${failedCheck.detail}`
             : "门禁未通过",
       findings,
     });
@@ -554,26 +564,14 @@ function nodeStatusLabel(status: ConsoleNode["status"], escalated: boolean): str
   return "待开始";
 }
 
-const GATE_CHECK_LABELS: Record<string, string> = {
-  schema: "证据 Schema",
-  evidence_chain: "证据哈希链",
-  required_evidence: "必需证据",
-  independent_review: "独立评审",
-  commands: "自测命令",
-  ci: "CI 状态",
-  changed_files: "路径白名单",
-  dependency: "依赖状态",
-};
-
 function buildNodeChecks(
   status: ConsoleNode["status"],
   gate: GateReport | null,
   evidence: EvidenceDetail[],
 ): NodeCheck[] {
   if (gate) {
-    const labels = GATE_CHECK_LABELS;
     const checks = gate.checks.map((check) => ({
-      label: labels[check.id] ?? check.id,
+      label: gateCheckLabel(check.id),
       ok: check.passed,
       detail: check.detail,
     }));
@@ -1126,7 +1124,7 @@ function buildInbox(input: {
     if (gate) {
       conditions = gate.checks.map((check) => ({
         id: check.id,
-        label: GATE_CHECK_LABELS[check.id] ?? check.id,
+        label: gateCheckLabel(check.id),
         detail: check.detail,
         checked: check.passed,
       }));
@@ -1151,13 +1149,27 @@ function buildInbox(input: {
       }));
     }
     if (nodeEvidence.length > 0) {
-      const ok = nodeEvidence.filter((item) => item.chain_ok).length;
-      conditions.push({
-        id: "evidence_chain",
-        label: "证据哈希链",
-        detail: `${ok} / ${nodeEvidence.length} 条校验一致`,
-        checked: ok === nodeEvidence.length,
-      });
+      const verified = nodeEvidence.filter((item) => item.chain_ok).length;
+      const total = nodeEvidence.length;
+      const chainDetail = `${verified} / ${total} 份节点证据哈希链一致`;
+      const existingChain = conditions.find((condition) => condition.id === "evidence_chain");
+      if (existingChain) {
+        const ruleWasSkipped = isSkippedGateRule(existingChain.detail);
+        existingChain.checked = verified === total;
+        existingChain.detail =
+          verified === total
+            ? ruleWasSkipped
+              ? `${total} 份节点证据哈希链一致`
+              : `门禁记录与 ${total} 份节点证据哈希链均一致`
+            : chainDetail;
+      } else {
+        conditions.push({
+          id: "evidence_chain",
+          label: gateCheckLabel("evidence_chain"),
+          detail: chainDetail,
+          checked: verified === total,
+        });
+      }
     }
     const latestEvidence = nodeEvidence[nodeEvidence.length - 1];
     waitingSignoffs.push({

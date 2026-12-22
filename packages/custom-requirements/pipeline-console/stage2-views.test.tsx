@@ -258,7 +258,7 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(/pnpm --filter @multica\/web typecheck/)).toBeTruthy();
     expect(screen.getByText(/pnpm --filter @multica\/web test/)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceExit(1))).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSkipNote)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "独立评审"))).toBeTruthy();
 
     // Two manual confirmations (the skipped rule has none) plus auto-advance.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
@@ -301,7 +301,7 @@ describe("Stage 2 inbox view", () => {
     };
     await openView(/^待我确认/);
     expect(await screen.findByText(CONSOLE_COPY.inboxGateFailNote)).toBeTruthy();
-    expect(screen.getByText(CONSOLE_COPY.inboxGateSkipNote)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "CI 状态"))).toBeTruthy();
     const approve = screen.getByRole("button", { name: CONSOLE_COPY.inboxApprove }) as HTMLButtonElement;
     expect(approve.disabled).toBe(true);
     expect(screen.getByText(CONSOLE_COPY.inboxHintFailed(1))).toBeTruthy();

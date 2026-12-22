@@ -11,6 +11,7 @@ import {
   inboxChangedFiles,
 } from "./inbox-model";
 import type { EvidenceDetail, InboxEscalation, InboxSignoff } from "./model";
+import { gateCheckDetailText } from "./model";
 
 function evidence(overrides: Partial<EvidenceDetail>): EvidenceDetail {
   return {
@@ -104,6 +105,27 @@ describe("gateConditionState", () => {
     expect(
       gateConditionState({ id: "ci", label: "CI 状态", detail: "rule disabled", checked: false }),
     ).toBe("fail");
+    expect(
+      gateConditionState({ id: "ci", label: "CI 状态", detail: "未获取到 CI 结论，规则跳过", checked: true }),
+    ).toBe("skip");
+  });
+
+  it("localizes raw gate diagnostics into readable Chinese results", () => {
+    expect(gateCheckDetailText("schema", true, "all records match the evidence schema")).toBe(
+      "全部证据记录符合证据 Schema 结构",
+    );
+    expect(
+      gateCheckDetailText("commands", true, "2 command(s) exited 0 with verified stdout_hash"),
+    ).toBe("2 条自测命令全部通过（exit 0），输出哈希已复核");
+    expect(gateCheckDetailText("changed_files", true, "1 changed file(s) within allowlist")).toBe(
+      "1 个变更文件均在路径白名单内",
+    );
+    expect(gateCheckDetailText("ci", true, "CI conclusion unavailable; rule skipped")).toBe(
+      "未获取到 CI 结论，规则跳过",
+    );
+    expect(
+      gateCheckDetailText("independent_review", false, "reviewer reviewer-qa is independent; verdict=reject"),
+    ).toBe("独立评审未通过：reviewer reviewer-qa is independent; verdict=reject");
   });
 });
 

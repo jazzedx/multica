@@ -851,6 +851,79 @@ export const EVIDENCE_TYPE_LABEL: Record<EvidenceType, string> = {
   merge: "合并证据",
 };
 
+export const GATE_CHECK_LABEL: Record<string, string> = {
+  schema: "证据 Schema",
+  evidence_chain: "证据哈希链",
+  required_evidence: "必需证据",
+  independent_review: "独立评审",
+  commands: "自测命令",
+  ci: "CI 状态",
+  changed_files: "路径白名单",
+  dependency: "依赖状态",
+};
+
+export function gateCheckLabel(id: string): string {
+  return GATE_CHECK_LABEL[id] ?? id;
+}
+
+const SKIPPED_GATE_RULE_PATTERN = /rule (?:disabled|skipped)|规则未启用|规则跳过|规则已跳过/i;
+
+/** Disabled gate rules and CI rules without a conclusion need no manual confirmation. */
+export function isSkippedGateRule(detail: string): boolean {
+  return SKIPPED_GATE_RULE_PATTERN.test(detail);
+}
+
+/** Translates raw gate-engine diagnostics into result-oriented Chinese copy for signers. */
+export function gateCheckDetailText(id: string, passed: boolean, detail: string): string {
+  const text = detail.trim();
+  if (isSkippedGateRule(text)) {
+    return /unavailable/i.test(text) ? "未获取到 CI 结论，规则跳过" : "规则未启用，已跳过";
+  }
+  switch (id) {
+    case "schema":
+      return passed ? "全部证据记录符合证据 Schema 结构" : `证据记录不符合 Schema 结构：${text || "校验失败"}`;
+    case "evidence_chain":
+      return passed ? "证据哈希链校验通过" : `证据哈希链校验失败：${text || "链不一致"}`;
+    case "required_evidence": {
+      if (passed) {
+        const present = text.replace(/^required evidence present:\s*/i, "").trim();
+        return present ? `必需证据齐全：${present}` : "必需证据齐全";
+      }
+      const missing = text.replace(/^missing required evidence:\s*/i, "").trim();
+      return `缺少必需证据：${missing || "未提交"}`;
+    }
+    case "independent_review":
+      return passed
+        ? `独立评审通过：${text || "评审人已确认"}`
+        : `独立评审未通过：${text || "评审未通过或评审人与作者相同"}`;
+    case "commands": {
+      if (/^no commands declared$/i.test(text)) return "未声明自测命令";
+      const match = /^(\d+)\s+command\(s\)\s+exited 0 with verified stdout_hash$/i.exec(text);
+      if (passed) {
+        return match
+          ? `${match[1]} 条自测命令全部通过（exit 0），输出哈希已复核`
+          : "自测命令全部通过，输出哈希已复核";
+      }
+      return `自测命令未通过：${text || "exit_code 非 0 或输出哈希不一致"}`;
+    }
+    case "ci": {
+      const match = /^CI status=([^\s(]+)/i.exec(text);
+      if (passed) return match ? `CI 状态：${match[1]}` : "CI 检查通过";
+      return match ? `CI 未通过（${match[1]}）` : `CI 未通过${text ? `：${text}` : ""}`;
+    }
+    case "changed_files": {
+      const match = /^(\d+)\s+changed file\(s\)\s+within allowlist$/i.exec(text);
+      if (passed) {
+        return match ? `${match[1]} 个变更文件均在路径白名单内` : "变更文件均在路径白名单内";
+      }
+      const outside = text.replace(/^files outside allowlist:\s*/i, "").trim();
+      return `存在路径白名单之外的变更文件${outside ? `：${outside}` : ""}`;
+    }
+    default:
+      return text || (passed ? "检查通过" : "检查未通过");
+  }
+}
+
 export function formatDuration(seconds: number | null | undefined): string {
   if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
     return "—";

@@ -823,8 +823,10 @@ function SignoffDetail({
 
   const conditionStates = item.conditions.map((condition) => gateConditionState(condition));
   const passCount = conditionStates.filter((state) => state === "pass").length;
-  const skipCount = conditionStates.filter((state) => state === "skip").length;
   const failedCount = conditionStates.filter((state) => state === "fail").length;
+  const skippedConditions = item.conditions.filter(
+    (_condition, index) => conditionStates[index] === "skip",
+  );
   const remaining = item.conditions.reduce((count, condition, index) => {
     if (conditionStates[index] !== "pass") return count;
     return confirmed[conditionKey(condition, index)] === true ? count : count + 1;
@@ -907,9 +909,6 @@ function SignoffDetail({
               {passCount > 0 ? (
                 <SummaryChip tone="green">{CONSOLE_COPY.inboxGatePassSummary(passCount)}</SummaryChip>
               ) : null}
-              {skipCount > 0 ? (
-                <SummaryChip tone="gray">{CONSOLE_COPY.inboxGateSkipSummary(skipCount)}</SummaryChip>
-              ) : null}
               {failedCount > 0 ? (
                 <SummaryChip tone="red">{CONSOLE_COPY.inboxGateFailSummary(failedCount)}</SummaryChip>
               ) : null}
@@ -928,6 +927,7 @@ function SignoffDetail({
         >
           <div className="space-y-1.5">
             {item.conditions.map((condition, index) => {
+              if (conditionStates[index] === "skip") return null;
               const key = conditionKey(condition, index);
               return (
                 <GateCheckRow
@@ -942,6 +942,17 @@ function SignoffDetail({
                 />
               );
             })}
+            {skippedConditions.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-1.5 rounded-lg bg-[#f8fafc] px-2.5 py-1.5 text-[10.5px] text-[#64748b]">
+                <CircleSlash className="size-3 shrink-0 text-[#94a3b8]" aria-hidden="true" />
+                <span>
+                  {CONSOLE_COPY.inboxGateSkippedSummary(
+                    skippedConditions.length,
+                    skippedConditions.map((condition) => condition.label).join("、"),
+                  )}
+                </span>
+              </div>
+            ) : null}
             {item.conditions.length === 0 ? (
               <div className="text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxNoConditions}</div>
             ) : null}

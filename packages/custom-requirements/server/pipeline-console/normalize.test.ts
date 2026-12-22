@@ -169,6 +169,9 @@ describe("pipeline console normalization", () => {
     expect(signoff?.waiting_since).toBe("2026-12-20T11:30:00.000Z");
     expect(signoff?.conditions.length).toBeGreaterThan(0);
     expect(signoff?.conditions.some((condition) => condition.label.includes("独立评审"))).toBe(true);
+    expect(signoff?.conditions.filter((condition) => condition.id === "evidence_chain")).toHaveLength(1);
+    const independentReview = signoff?.conditions.find((condition) => condition.id === "independent_review");
+    expect(independentReview?.detail).toBe("独立评审未通过：reviewer reviewer-qa is independent; verdict=reject");
     expect(signoff?.changed_files.map((file) => file.path)).toContain("packages/custom-omac/server/pipeline/schemas.ts");
   });
 

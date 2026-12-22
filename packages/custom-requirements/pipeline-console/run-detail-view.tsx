@@ -21,6 +21,7 @@ import {
   formatClock,
   formatDuration,
   formatRelative,
+  gateCheckLabel,
   NODE_STATUS_LABEL,
   NODE_STATUS_TONE,
   RUN_STATUS_LABEL,
@@ -784,13 +785,15 @@ function EvidenceTab({
                         )}
                       >
                         <CheckIcon ok={check.passed} />
-                        {check.id}
+                        {gateCheckLabel(check.id)}
                       </span>
                     ))}
                   </div>
                   {failedChecks.length > 0 ? (
                     <div className="mt-1.5 text-[10.5px] text-[#b42318]">
-                      {failedChecks.map((check) => `${check.id}: ${check.detail}`).join("；")}
+                      {failedChecks
+                        .map((check) => `${gateCheckLabel(check.id)}：${check.detail}`)
+                        .join("；")}
                     </div>
                   ) : null}
                   <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px] text-[#94a3b8]">

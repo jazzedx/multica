@@ -4,11 +4,9 @@
  * parsing matrices stay unit-testable.
  */
 import { isPreviewableArtifactPath } from "./artifact-model";
-import type { EvidenceDetail, InboxCondition, InboxEscalation, InboxSignoff } from "./model";
+import { isSkippedGateRule, type EvidenceDetail, type InboxCondition, type InboxEscalation, type InboxSignoff } from "./model";
 
 export type GateConditionState = "pass" | "skip" | "fail";
-
-const SKIPPED_RULE_PATTERN = /rule (?:disabled|skipped)/i;
 
 /**
  * `checked` carries the system self-check result. Disabled rules and skipped
@@ -17,7 +15,7 @@ const SKIPPED_RULE_PATTERN = /rule (?:disabled|skipped)/i;
  */
 export function gateConditionState(condition: InboxCondition): GateConditionState {
   if (!condition.checked) return "fail";
-  return SKIPPED_RULE_PATTERN.test(condition.detail) ? "skip" : "pass";
+  return isSkippedGateRule(condition.detail) ? "skip" : "pass";
 }
 
 export interface InboxChangedFileRef {

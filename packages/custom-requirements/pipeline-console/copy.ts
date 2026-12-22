@@ -403,6 +403,7 @@ export const CONSOLE_COPY = {
   inboxGatePath: (path: string) => `门禁报告：${path}`,
   inboxGatePassSummary: (count: number) => `系统通过 ${count}`,
   inboxGateSkipSummary: (count: number) => `规则跳过 ${count}`,
+  inboxGateSkippedSummary: (count: number, labels: string) => `已跳过 ${count} 项规则：${labels}`,
   inboxGateFailSummary: (count: number) => `未通过 ${count}`,
   inboxGatePassNote: "已核对",
   inboxGatePassNoteAria: (label: string) => `已核对 ${label}`,

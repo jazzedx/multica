@@ -101,7 +101,7 @@ describe("evidence model", () => {
     const gate = itemBySuffix("01a29313-cb4a-7168-97f8-1e65d7c1269a/7.json");
     const checks = evidenceVerificationItems(gate);
     expect(checks[0]?.label).toContain("哈希链");
-    expect(checks.some((check) => check.label.includes("independent_review"))).toBe(true);
+    expect(checks.some((check) => check.label.includes("独立评审"))).toBe(true);
     expect(evidencePayloadExcerpt(gate, 40)).toContain("已截取前 40 字符");
     const implementation = itemBySuffix("01a29313-8f27-7566-8f67-69fa04edf11d/1.json");
     const implChecks = evidenceVerificationItems(implementation);

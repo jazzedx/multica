@@ -1,5 +1,5 @@
 import type { EvidenceDetail, EvidenceType, Tone } from "./model";
-import { formatRelative, shortHash } from "./model";
+import { formatRelative, gateCheckDetailText, gateCheckLabel, shortHash } from "./model";
 
 export type EvidenceVerdict = "pass" | "fail" | "pending";
 export type EvidenceWindow = "all" | "24h" | "7d" | "30d";
@@ -190,10 +190,12 @@ export function evidenceVerificationItems(item: EvidenceDetail): EvidenceVerific
     for (const check of checks) {
       if (!check || typeof check !== "object") continue;
       const record = check as Record<string, unknown>;
+      const id = typeof record.id === "string" ? record.id : "check";
+      const passed = record.passed === true;
       items.push({
-        label: `检查项 · ${typeof record.id === "string" ? record.id : "check"}`,
-        ok: record.passed === true,
-        detail: typeof record.detail === "string" ? record.detail : "",
+        label: gateCheckLabel(id),
+        ok: passed,
+        detail: gateCheckDetailText(id, passed, typeof record.detail === "string" ? record.detail : ""),
       });
     }
   } else if (item.type === "review") {
