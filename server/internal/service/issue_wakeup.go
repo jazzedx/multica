@@ -654,10 +654,7 @@ func (s *IssueWakeupService) authorize(ctx context.Context, q *db.Queries, ws, m
 		}
 		return err
 	}
-	if a.ArchivedAt.Valid || !a.RuntimeID.Valid || !CanMemberInvokeAgent(ctx, q, a, member, ws) {
-		return ErrWakeupAgentNotInvocable
-	}
-	return nil
+	return authorizeWakeupAgent(ctx, q, ws, member, a)
 }
 
 // authorizeRun is authorize plus the private-project rule every issue run
@@ -1092,6 +1089,17 @@ func (s *IssueWakeupService) dispatch(ctx context.Context, prev db.IssueWakeup) 
 		return tx.Commit(ctx)
 	}
 	authErr := s.authorizeRun(ctx, q, issue, w.CreatedBy, agent)
+	if !w.DisabledAt.Valid && active && errors.Is(authErr, errWakeupDefinitionUnavailable) {
+		activities, err := holdWakeup(ctx, q, w)
+		if err != nil {
+			return err
+		}
+		if err = tx.Commit(ctx); err != nil {
+			return err
+		}
+		s.publishWakeupActivities(activities...)
+		return nil
+	}
 	if w.DisabledAt.Valid || !active || authErr != nil {
 		if authErr != nil && !errors.Is(authErr, ErrWakeupForbidden) {
 			return authErr
