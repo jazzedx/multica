@@ -89,27 +89,17 @@ afterEach(() => {
 });
 
 describe("useCollaborationLive", () => {
-  it("counts a streamed tool call on the run it belongs to, without refetching", async () => {
+  it("does not let a streamed tool call pass for a refresh", async () => {
     mount();
-    emit("task:message", { task_id: "run-1", issue_id: "issue-1", seq: 6, type: "tool_use", tool: "bash" });
-
-    const patched = qc.getQueryData<Collaboration>(collaborationKeys.window("ws-1", 24))!;
-    expect(patched.runs[0]).toMatchObject({ tool_calls: 3, last_tool: "bash", last_tool_seq: 6 });
-    // A squad's snapshot of the same workspace holds the same run.
-    expect(qc.getQueryData<Collaboration>(SQUAD_KEY)!.runs[0]).toMatchObject({ tool_calls: 3, last_tool: "bash" });
-    // Not now, and not once a gathered refetch would have fired.
+    const key = collaborationKeys.window("ws-1", 24);
+    const before = qc.getQueryState(key)!;
+    vi.advanceTimersByTime(30_000);
+    // Heard only when this tab has the run's transcript open.
+    handlers.get("task:message")?.({ task_id: "run-1", issue_id: "issue-1", seq: 6, type: "tool_use", tool: "bash" });
+    handlers.get("task:message")?.({ task_id: "run-9", issue_id: "issue-9", seq: 1, type: "tool_use", tool: "bash" });
     await nextWindow();
+    expect(qc.getQueryState(key)).toMatchObject({ data: before.data, dataUpdatedAt: before.dataUpdatedAt });
     expect(invalidated()).toBe(false);
-    // Another workspace's snapshot is not this one's.
-    expect(qc.getQueryData<Collaboration>(collaborationKeys.window("ws-2", 24))!.runs[0]!.tool_calls).toBe(2);
-  });
-
-  it("leaves the snapshot alone for a frame it already counted or that is not a tool call", () => {
-    mount();
-    const before = qc.getQueryData(collaborationKeys.window("ws-1", 24));
-    emit("task:message", { task_id: "run-1", issue_id: "issue-1", seq: 5, type: "tool_use", tool: "bash" });
-    emit("task:message", { task_id: "run-1", issue_id: "issue-1", seq: 9, type: "text" });
-    expect(qc.getQueryData(collaborationKeys.window("ws-1", 24))).toBe(before);
   });
 
   it("answers a burst of issue events with one refetch", async () => {

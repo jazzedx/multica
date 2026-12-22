@@ -121,8 +121,7 @@ type CollaborationRun struct {
 	// a finished run's calls are in its transcript.
 	ToolCalls int     `json:"tool_calls"`
 	LastTool  *string `json:"last_tool"`
-	// LastToolSeq is the task_message seq of LastTool, so a client applying
-	// streamed task:message frames can skip the ones already counted here.
+	// LastToolSeq is the task_message seq of LastTool.
 	LastToolSeq int `json:"last_tool_seq"`
 }
 

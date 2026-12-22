@@ -4,15 +4,12 @@ import { QueryClient } from "@tanstack/react-query";
 import { setApiInstance } from "../api";
 import { ApiClient } from "../api/client";
 import { COALESCED_REFRESH_WINDOW_MS } from "../realtime/coalesced-refresh";
-import type { TaskMessagePayload } from "../types";
 import {
-  applyToolCallToCollaboration,
   collaborationKeys,
   collaborationOptions,
   fetchCollaboration,
   invalidateCollaborationQueries,
 } from "./index";
-import type { Collaboration, CollaborationRun } from "./schema";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -25,51 +22,6 @@ const fetchSnapshot = (body: unknown, squadId?: string) => {
   setApiInstance(new ApiClient("https://api.example.test"));
   return { fetch, snapshot: fetchCollaboration(168, squadId) };
 };
-
-const run = (over: Partial<CollaborationRun> = {}): CollaborationRun => ({
-  id: "run-1",
-  agent_id: "agent-1",
-  squad_id: null,
-  restricted: false,
-  runtime_id: "runtime-1",
-  issue_id: "issue-1",
-  status: "running",
-  is_leader_task: false,
-  sources: [],
-  trigger_author_type: null,
-  trigger_author_id: null,
-  retry_of_task_id: null,
-  rerun_of_task_id: null,
-  originator_user_id: null,
-  accountable_user_id: null,
-  created_at: "2026-12-01T10:00:00Z",
-  started_at: null,
-  completed_at: null,
-  failure_reason: null,
-  tool_calls: 2,
-  last_tool: "read_file",
-  last_tool_seq: 5,
-  ...over,
-});
-
-const collaboration = (runs: CollaborationRun[]): Collaboration => ({
-  window_hours: 24,
-  issue_durations: {},
-  generated_at: "2026-12-01T10:05:00Z",
-  issues: [],
-  runs,
-  unattached: [],
-  truncated: false,
-});
-
-const frame = (over: Partial<TaskMessagePayload> = {}): TaskMessagePayload => ({
-  task_id: "run-1",
-  issue_id: "issue-1",
-  seq: 6,
-  type: "tool_use",
-  tool: "bash",
-  ...over,
-});
 
 describe("fetchCollaboration", () => {
   it("asks for the window and fills what an older server leaves out", async () => {
@@ -189,25 +141,6 @@ describe("collaborationOptions", () => {
     await qc.cancelQueries({ queryKey: options.queryKey });
     expect(signals[0]?.aborted).toBe(true);
     await request;
-  });
-});
-
-describe("applyToolCallToCollaboration", () => {
-  it("counts a new tool call and names it", () => {
-    const before = collaboration([run(), run({ id: "run-2" })]);
-    const after = applyToolCallToCollaboration(before, frame());
-
-    expect(after.runs[0]).toMatchObject({ tool_calls: 3, last_tool: "bash", last_tool_seq: 6 });
-    expect(after.runs[1]).toBe(before.runs[1]);
-  });
-
-  it.each([
-    ["a frame the snapshot already counted", frame({ seq: 5 })],
-    ["a frame that is not a tool call", frame({ type: "text" })],
-    ["a run that is not in the snapshot", frame({ task_id: "run-9" })],
-  ])("ignores %s", (_name, ignored) => {
-    const before = collaboration([run()]);
-    expect(applyToolCallToCollaboration(before, ignored)).toBe(before);
   });
 });
 

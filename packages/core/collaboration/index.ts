@@ -2,7 +2,7 @@ import { useCallback } from "react";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { api, parseWithFallback } from "../api";
 import { useWSEvent, useWSReconnect } from "../realtime/hooks";
-import type { IssueUpdatedPayload, TaskMessagePayload } from "../types";
+import type { IssueUpdatedPayload } from "../types";
 import { collaborationKeys, invalidateCollaborationQueries } from "./keys";
 import { CollaborationSchema, type Collaboration } from "./schema";
 
@@ -64,52 +64,20 @@ export function collaborationOptions(wsId: string, windowHours: CollaborationWin
 }
 
 /**
- * Folds one streamed tool call into a snapshot: the run's counter goes up and
- * its newest tool changes. Frames the snapshot already counted, frames of
- * other kinds and frames for runs that are not in it leave it untouched,
- * returning the same object so nothing re-renders.
- */
-export function applyToolCallToCollaboration(snapshot: Collaboration, frame: TaskMessagePayload): Collaboration {
-  if (frame.type !== "tool_use") return snapshot;
-  const index = snapshot.runs.findIndex((run) => run.id === frame.task_id);
-  if (index === -1) return snapshot;
-  const run = snapshot.runs[index]!;
-  if (frame.seq <= run.last_tool_seq) return snapshot;
-  const runs = snapshot.runs.slice();
-  runs[index] = {
-    ...run,
-    tool_calls: run.tool_calls + 1,
-    last_tool: frame.tool ?? run.last_tool,
-    last_tool_seq: frame.seq,
-  };
-  return { ...snapshot, runs };
-}
-
-/**
  * Keeps every mounted snapshot of a workspace current between the task-event
- * refetches: the boards' and each squad's. Tool calls are too frequent to
- * refetch for, so each one patches the cached snapshots in place. An issue
- * change that moves something on a picture (status, assignee, blockers,
- * parent, title, a new or deleted issue) refetches them; a burst of them, as
- * when an agent files a batch of sub-issues, is answered by one refetch. So
- * is a reconnect, for what was missed while it was down. A hidden page
- * refetches nothing until it is shown.
+ * refetches: the boards' and each squad's. An issue change that moves something
+ * on a picture (status, assignee, blockers, parent, title, a new or deleted
+ * issue) refetches them; a burst of them, as when an agent files a batch of
+ * sub-issues, is answered by one refetch. So is a reconnect, for what was
+ * missed while it was down. A hidden page refetches nothing until it is shown.
+ *
+ * `task:message` frames are left alone. The server sends a run's frames only to
+ * clients subscribed to that run, no board draws the per-run tool counters, and
+ * writing a frame into the cache would restart the boards' one-minute refresh
+ * and their "updated just now" for data that was not read again.
  */
 export function useCollaborationLive(wsId: string): void {
   const qc = useQueryClient();
-
-  const onMessage = useCallback(
-    (payload: unknown) => {
-      const frame = payload as TaskMessagePayload;
-      if (frame?.type !== "tool_use") return;
-      qc.setQueriesData<Collaboration>({ queryKey: collaborationKeys.all(wsId) }, (snapshot) =>
-        snapshot ? applyToolCallToCollaboration(snapshot, frame) : snapshot,
-      );
-    },
-    [qc, wsId],
-  );
-  useWSEvent("task:message", onMessage);
-
   const refetch = useCallback(() => invalidateCollaborationQueries(qc, wsId), [qc, wsId]);
   const onIssueUpdated = useCallback(
     (payload: unknown) => {

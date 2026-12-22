@@ -208,10 +208,10 @@ export interface CollaborationRun {
   /** When an admin cleared the run's log, and who; unset on a run nobody cleared. */
   transcript_purged_at?: string | null;
   transcript_purged_by?: string;
-  /** Counted while the run is in flight; zero once it has finished. */
+  /** As of the snapshot, for a run in flight; zero once it has finished. */
   tool_calls: number;
   last_tool: string | null;
-  /** `seq` of `last_tool`; streamed frames at or below it are already counted. */
+  /** `seq` of `last_tool`. */
   last_tool_seq: number;
 }
 
