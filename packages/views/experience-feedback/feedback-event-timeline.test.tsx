@@ -1,4 +1,4 @@
-import { cleanup, screen } from "@testing-library/react";
+import { cleanup, fireEvent, screen } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { FeedbackEventTimeline } from "./feedback-event-timeline";
@@ -102,8 +102,7 @@ it("shows operator, exact time, initial state and change details for each event"
   expect(screen.getByText("Ada edited the feedback")).toBeInTheDocument();
   expect(screen.getByText("Old title", { selector: "del" })).toBeInTheDocument();
   expect(screen.getByText("New title")).toBeInTheDocument();
-  expect(screen.getByText("Old body", { selector: "del" })).toBeInTheDocument();
-  expect(screen.getByText("New body")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Details edited" })).toBeInTheDocument();
 
   expect(screen.getByText('Linked task changed from "VTX-1" to "VTX-2"')).toBeInTheDocument();
   expect(screen.getByText('Added linked task "VTX-3"')).toBeInTheDocument();
@@ -188,4 +187,37 @@ it("does not claim a task was unlinked when the server sent no state", () => {
   );
   expect(screen.getByText("Ada changed the linked task")).toBeInTheDocument();
   expect(screen.queryByText(/None|can't view/)).toBeNull();
+});
+
+it("folds an edit of the details and keeps short fields inline", () => {
+  const from = `${"old line\n".repeat(400)}![shot](https://example.test/before.png)`;
+  const to = `${"new line\n".repeat(400)}`;
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[{
+        ...base, id: "edit", kind: "system", action: "updated",
+        changes: [
+          { field: "title", from: "旧标题", to: "新标题" },
+          { field: "body", from, to },
+          { field: "scene_key", from: "a", to: "b" },
+          { field: "type_key", from: "problem", to: "requirement" },
+        ],
+      }]}
+      sceneLabel={(key) => `场景 ${key}`}
+    />,
+    { locale: "zh-Hans" },
+  );
+  for (const text of ["旧标题", "新标题", "场景 a", "场景 b", "问题", "需求"]) {
+    expect(screen.getByText(text)).toBeInTheDocument();
+  }
+  const toggle = screen.getByRole("button", { name: "详情已修改" });
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(document.body.textContent).not.toMatch(/old line|new line/);
+
+  fireEvent.click(toggle);
+  const before = screen.getByRole("region", { name: "修改前" });
+  const after = screen.getByRole("region", { name: "修改后" });
+  expect(before).toHaveTextContent("https://example.test/before.png");
+  expect(after).toHaveTextContent("new line");
+  for (const side of [before, after]) expect(side.className).toMatch(/\bmax-h-\d+\b.*\boverflow-y-auto\b/);
 });

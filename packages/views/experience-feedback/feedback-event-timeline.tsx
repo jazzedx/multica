@@ -15,6 +15,7 @@ import {
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeLabel,
 } from "./feedback-labels";
+import { FeedbackBodyChange } from "./feedback-body-change";
 import { useFeedbackHubT } from "./i18n";
 
 type TimelineEvent = ExperienceFeedbackDetail["events"][number];
@@ -118,6 +119,9 @@ function changeDiff(
   sceneLabel?: (sceneKey: string) => string,
 ): ReactNode {
   const { label, from, to } = changeText(change, t, sceneLabel);
+  if (change.field === "body") {
+    return <FeedbackBodyChange key={`${ev.id}-change-${index}`} from={from} to={to} />;
+  }
   return (
     <div
       key={`${ev.id}-change-${index}`}
