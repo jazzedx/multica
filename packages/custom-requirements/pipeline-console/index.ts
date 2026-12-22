@@ -128,6 +128,7 @@ export type {
   InboxChangedFile,
   InboxCondition,
   InboxEscalation,
+  InboxRequirements,
   InboxSignoff,
   InboxSnapshot,
 } from "./model";

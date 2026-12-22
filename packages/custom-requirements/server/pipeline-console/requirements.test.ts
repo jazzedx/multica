@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { loadDemoEnvelope } from "./git";
 import {
   attachInboxRequirements,
+  fetchInboxIssueFacts,
   fetchInboxRequirements,
   parseIssueRequirements,
 } from "./requirements";
@@ -114,6 +115,32 @@ describe("fetchInboxRequirements", () => {
     expect(requested).toHaveLength(4);
     expect(requested.every((item) => item.url.startsWith("http://api.test/api/issues/"))).toBe(true);
     expect(requested[0]!.headers).toEqual({ Cookie: "session=abc" });
+  });
+
+  it("returns the live Issue status together with requirement text", async () => {
+    const fetchImpl = vi.fn(async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/issues/issue-1")) {
+        return response({
+          id: "issue-1",
+          status: "station_7",
+          description: "## 验收标准\n- 要求一\n",
+        });
+      }
+      if (url.endsWith("/api/issues/issue-1/comments")) return response([]);
+      return response({}, 404);
+    });
+
+    const result = await fetchInboxIssueFacts({
+      apiBase: "http://api.test",
+      issues: [{ issueId: "issue-1", issueIdentifier: "MULT-1" }],
+      fetchImpl: fetchImpl as typeof fetch,
+    });
+
+    expect(result.get("issue-1")?.status).toBe("station_7");
+    expect(result.get("issue-1")?.requirements?.clauses).toEqual([
+      { title: "验收标准", content: "- 要求一" },
+    ]);
   });
 });
 

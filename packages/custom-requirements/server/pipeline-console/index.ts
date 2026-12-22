@@ -64,9 +64,11 @@ export {
 } from "@multica/custom-omac/server/pipeline/config";
 export {
   attachInboxRequirements,
+  fetchInboxIssueFacts,
   fetchInboxRequirements,
   parseIssueRequirements,
   type FetchInboxRequirementsOptions,
+  type InboxIssueFact,
   type InboxRequirementIssue,
   type ParseIssueRequirementsInput,
 } from "./requirements";

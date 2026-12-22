@@ -1,10 +1,13 @@
 import {
   attachInboxRequirements,
-  fetchInboxRequirements,
+  fetchInboxIssueFacts,
   loadConsoleEnvelope,
   resolveConsoleConfig,
 } from "@multica/custom-requirements/server/pipeline-console";
-import type { SnapshotEnvelope } from "@multica/custom-requirements/pipeline-console";
+import type {
+  InboxRequirements,
+  SnapshotEnvelope,
+} from "@multica/custom-requirements/pipeline-console";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -69,14 +72,15 @@ async function authorizeLive(request: Request): Promise<{ ok: true } | { ok: fal
   }
 }
 
-async function withIssueRequirements(
+async function withLiveIssueFacts(
   request: Request,
   envelope: SnapshotEnvelope,
+  reload: (overrides: Readonly<Record<string, string>>) => Promise<SnapshotEnvelope>,
 ): Promise<SnapshotEnvelope> {
   if (!envelope.available) return envelope;
   const signoffs = envelope.snapshot.inbox.waiting_signoffs;
   if (signoffs.length === 0) return envelope;
-  const requirements = await fetchInboxRequirements({
+  const facts = await fetchInboxIssueFacts({
     apiBase: apiBase(),
     headers: forwardedHeaders(request),
     issues: signoffs.map((item) => ({
@@ -84,7 +88,25 @@ async function withIssueRequirements(
       issueIdentifier: item.issue_identifier,
     })),
   });
-  return attachInboxRequirements(envelope, requirements);
+  if (facts.size === 0) return envelope;
+  // A sign-off writes the new Issue status to Multica before the control loop
+  // syncs the state branch. Overriding with the live status clears the signed
+  // gate on the next refresh instead of showing stale state for up to a tick.
+  const overrides: Record<string, string> = {};
+  for (const item of signoffs) {
+    const status = facts.get(item.issue_id)?.status;
+    if (status && status !== item.status_key) overrides[item.issue_id] = status;
+  }
+  let current = envelope;
+  if (Object.keys(overrides).length > 0) {
+    const refreshed = await reload(overrides);
+    if (refreshed.available) current = refreshed;
+  }
+  const requirements = new Map<string, InboxRequirements>();
+  for (const [issueId, fact] of facts) {
+    if (fact.requirements) requirements.set(issueId, fact.requirements);
+  }
+  return attachInboxRequirements(current, requirements);
 }
 
 export async function GET(request: Request): Promise<Response> {
@@ -95,16 +117,21 @@ export async function GET(request: Request): Promise<Response> {
     if (!auth.ok) return json({ available: false, code: "unauthorized", message: auth.message }, auth.status);
   }
   const { repoPath, branch } = resolveConsoleConfig();
+  const loadOptions = {
+    mode,
+    repoPath,
+    branch,
+    run: url.searchParams.get("run"),
+    issue: url.searchParams.get("issue"),
+  };
   try {
-    const envelope = await loadConsoleEnvelope({
-      mode,
-      repoPath,
-      branch,
-      run: url.searchParams.get("run"),
-      issue: url.searchParams.get("issue"),
-    });
+    const envelope = await loadConsoleEnvelope(loadOptions);
     const enriched =
-      mode === "live" ? await withIssueRequirements(request, envelope) : envelope;
+      mode === "live"
+        ? await withLiveIssueFacts(request, envelope, (issueStatusOverrides) =>
+            loadConsoleEnvelope({ ...loadOptions, issueStatusOverrides }),
+          )
+        : envelope;
     return json(enriched);
   } catch (error) {
     return json(

@@ -310,6 +310,89 @@ describe("pipeline console multi-run snapshot", () => {
     expect(snapshot.health.hash_chain_verified).toBe(2);
   });
 
+  it("clears a signed manual gate when live Issue status overrides the state branch", async () => {
+    const dir = await createRepo();
+    const store = new GitStateBranch({ cwd: dir, branch: "pipeline/state" });
+    const state = {
+      version: 1,
+      run: "run-gate",
+      root_issue: "issue-1",
+      project: "流水线定制",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-21T08:00:00.000Z",
+      updated_at: "2026-12-21T09:00:00.000Z",
+      last_sync_at: "2026-12-21T09:00:00.000Z",
+      issues: {
+        "issue-1": {
+          id: "issue-1",
+          identifier: "MULT-401",
+          title: "待签认节点",
+          status: "flow_design_review",
+          status_category: "in_progress",
+          blocked_by: [],
+        },
+      },
+      drift: [],
+      nodes: {
+        "node-1": {
+          node_id: "node-1",
+          issue_id: "issue-1",
+          identifier: "MULT-401",
+          title: "待签认节点",
+          deps: [],
+          status: "dispatched",
+          retries: 0,
+          attempts: [],
+          evidence_seq: 0,
+          last_gate_hash: null,
+          last_gate_verdict: null,
+          handled_gate_hash: null,
+          dispatched_at: "2026-12-21T08:30:00.000Z",
+          merge_commit: null,
+          merge_pr_url: null,
+          updated_at: "2026-12-21T08:30:00.000Z",
+        },
+      },
+      dispatch: {},
+      wakeups: {
+        "node-1": {
+          at: "2026-12-21T08:31:00.000Z",
+          issue_id: "issue-1",
+          status_key: "flow_design_review",
+        },
+      },
+      escalations: [],
+    };
+    await store.writeFiles(
+      [
+        { path: "pipeline/workflow.yaml", content: DEMO_WORKFLOW_YAML },
+        { path: "runs/index.json", content: `${indexWith(["run-gate"])}\n` },
+        { path: "runs/run-gate/state.json", content: `${JSON.stringify(state, null, 2)}\n` },
+      ],
+      "seed manual gate state",
+    );
+
+    const before = await loadLiveEnvelope({ repoPath: dir, branch: "pipeline/state" });
+    expect(before.available).toBe(true);
+    if (!before.available) return;
+    expect(before.snapshot.inbox.waiting_signoffs.map((item) => item.status_key)).toEqual([
+      "flow_design_review",
+    ]);
+
+    const after = await loadLiveEnvelope({
+      repoPath: dir,
+      branch: "pipeline/state",
+      issueStatusOverrides: { "issue-1": "station_7" },
+    });
+    expect(after.available).toBe(true);
+    if (!after.available) return;
+    expect(after.snapshot.inbox.waiting_signoffs).toHaveLength(0);
+    expect(after.snapshot.nodes.find((node) => node.identifier === "MULT-401")).toMatchObject({
+      station_key: "station_7",
+      issue_status: "station_7",
+    });
+  }, 60000);
+
   it("uses the runs/index.json title until the root issue has its own title", () => {
     const state = {
       version: 1,

@@ -126,6 +126,25 @@ export interface LoadLiveOptions {
   repoPath: string;
   branch?: string;
   now?: number;
+  /** Live Multica Issue statuses by Issue id, used to override state-branch facts. */
+  issueStatusOverrides?: Readonly<Record<string, string>>;
+}
+
+function applyIssueStatusOverrides(
+  state: PipelineState,
+  overrides: Readonly<Record<string, string>>,
+): PipelineState {
+  const issues = state.issues;
+  if (!issues) return state;
+  let changed = false;
+  const nextIssues = { ...issues };
+  for (const [issueId, issue] of Object.entries(issues)) {
+    const override = overrides[issueId];
+    if (!override || !issue || issue.status === override) continue;
+    nextIssues[issueId] = { ...issue, status: override };
+    changed = true;
+  }
+  return changed ? { ...state, issues: nextIssues } : state;
 }
 
 function parseRunIndexEntries(
@@ -274,6 +293,12 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
   const workflowYaml = await source.readText(DEFAULT_WORKFLOW_FILE);
   const decisions = await readDecisions(source);
   const fileTimes = await source.fileTimes("evidence/");
+  const overrides = options.issueStatusOverrides;
+  if (overrides && Object.keys(overrides).length > 0) {
+    for (const item of runStates) {
+      item.state = applyIssueStatusOverrides(item.state, overrides);
+    }
+  }
   const runs: RunSnapshotInput[] = [];
   for (const item of runStates) {
     runs.push({ state: item.state, evidence: await readRunEvidence(source, item.runId) });

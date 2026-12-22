@@ -204,14 +204,20 @@ async function fetchOptionalJson(
   }
 }
 
+export interface InboxIssueFact {
+  status: string;
+  requirements?: InboxRequirements;
+}
+
 /**
- * Loads Issue description and dispatch comments for pending sign-offs so the
- * console can show requirement text. Failures return no entry and never fail
- * the snapshot request.
+ * Loads the live Issue status plus description and dispatch comments for
+ * pending sign-offs. The console uses the status to reflect a write-back
+ * immediately instead of waiting for the control loop to sync the state
+ * branch. Failures return no entry and never fail the snapshot request.
  */
-export async function fetchInboxRequirements(
+export async function fetchInboxIssueFacts(
   options: FetchInboxRequirementsOptions,
-): Promise<Map<string, InboxRequirements>> {
+): Promise<Map<string, InboxIssueFact>> {
   const fetchImpl = options.fetchImpl ?? fetch;
   const apiBase = options.apiBase.replace(/\/+$/, "");
   const headers = options.headers ?? {};
@@ -235,6 +241,7 @@ export async function fetchInboxRequirements(
           : issueRaw
         : null;
       if (!issueRecord) return null;
+      const status = typeof issueRecord.status === "string" ? issueRecord.status : "";
       const description = typeof issueRecord.description === "string" ? issueRecord.description : "";
       const comments = Array.isArray(commentsRaw)
         ? commentsRaw
@@ -242,13 +249,30 @@ export async function fetchInboxRequirements(
           ? commentsRaw.comments
           : [];
       const parsed = parseIssueRequirements({ description, comments });
-      return parsed ? ([issueId, parsed] as const) : null;
+      if (!status && !parsed) return null;
+      return [issueId, { status, ...(parsed ? { requirements: parsed } : {}) }] as const;
     }),
   );
 
-  const result = new Map<string, InboxRequirements>();
+  const result = new Map<string, InboxIssueFact>();
   for (const entry of entries) {
     if (entry) result.set(entry[0], entry[1]);
+  }
+  return result;
+}
+
+/**
+ * Loads Issue description and dispatch comments for pending sign-offs so the
+ * console can show requirement text. Failures return no entry and never fail
+ * the snapshot request.
+ */
+export async function fetchInboxRequirements(
+  options: FetchInboxRequirementsOptions,
+): Promise<Map<string, InboxRequirements>> {
+  const facts = await fetchInboxIssueFacts(options);
+  const result = new Map<string, InboxRequirements>();
+  for (const [issueId, fact] of facts) {
+    if (fact.requirements) result.set(issueId, fact.requirements);
   }
   return result;
 }
