@@ -182,6 +182,57 @@ func (q *Queries) ListEditorSkillBindings(ctx context.Context, agentID pgtype.UU
 	return items, nil
 }
 
+const listOwnedAgentEditors = `-- name: ListOwnedAgentEditors :many
+SELECT e.agent_id, e.user_id FROM agent_editor e
+JOIN agent a ON a.id = e.agent_id AND a.workspace_id = e.workspace_id AND a.owner_id = e.owner_id
+JOIN member m ON m.id = e.member_id AND m.user_id = e.user_id AND m.workspace_id = e.workspace_id
+JOIN "user" u ON u.id = m.user_id
+WHERE e.workspace_id = $1 AND e.owner_id = $2 AND e.user_id <> e.owner_id
+  AND a.kind = 'user' AND a.archived_at IS NULL AND a.system_key IS NULL
+  AND a.definition_source_id IS NULL AND a.permission_mode = 'public_to'
+  AND m.role = 'member' AND u.kind = 'human' AND u.deleted_at IS NULL
+  AND EXISTS (
+      SELECT 1 FROM agent_invocation_target t
+      WHERE t.agent_id = e.agent_id AND (
+          (t.target_type = 'workspace' AND t.target_id = e.workspace_id)
+          OR (t.target_type = 'member' AND t.target_id = e.user_id)
+      )
+  )
+ORDER BY e.agent_id, e.created_at, e.user_id
+`
+
+type ListOwnedAgentEditorsParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	OwnerID     pgtype.UUID `json:"owner_id"`
+}
+
+type ListOwnedAgentEditorsRow struct {
+	AgentID pgtype.UUID `json:"agent_id"`
+	UserID  pgtype.UUID `json:"user_id"`
+}
+
+// The list shows only explicit grants on originals owned by the caller.
+// Recheck the live audience as well as the membership that received each grant.
+func (q *Queries) ListOwnedAgentEditors(ctx context.Context, arg ListOwnedAgentEditorsParams) ([]ListOwnedAgentEditorsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnedAgentEditors, arg.WorkspaceID, arg.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOwnedAgentEditorsRow{}
+	for rows.Next() {
+		var i ListOwnedAgentEditorsRow
+		if err := rows.Scan(&i.AgentID, &i.UserID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const pruneAgentEditors = `-- name: PruneAgentEditors :exec
 DELETE FROM agent_editor e
 WHERE e.workspace_id = $1 AND e.agent_id = $2

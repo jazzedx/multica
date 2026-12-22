@@ -70,6 +70,45 @@ func TestAgentEditorBoundariesAndUndo(t *testing.T) {
 	call(testUserID, b, "", testHandler.SetAgentEditor, map[string]bool{"enabled": true}, 204, "userID", peer)
 	call(peer, b, "", update, map[string]string{"name": "Only the second agent"}, 200)
 	call(peer, a, "", update, edit, 403)
+	roster := func(uid, ws, actor string, want int) map[string]string {
+		t.Helper()
+		r := newRequestAs(uid, "GET", "/api/agents/editor-roster?owner_id="+testUserID, nil)
+		r.Header.Set("X-Workspace-ID", ws)
+		r.Header.Set("X-Actor-Source", actor)
+		w := httptest.NewRecorder()
+		testHandler.ListOwnedAgentEditors(w, r)
+		if w.Code != want {
+			t.Fatalf("expected roster status %d, got %d: %s", want, w.Code, w.Body.String())
+		}
+		if want != 200 {
+			return nil
+		}
+		var data struct {
+			Editors []struct {
+				Agent string `json:"agent_id"`
+				User  string `json:"user_id"`
+			} `json:"editors"`
+		}
+		if json.Unmarshal(w.Body.Bytes(), &data) != nil || data.Editors == nil || w.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("unexpected roster response: %s", w.Body.String())
+		}
+		result := make(map[string]string)
+		for _, e := range data.Editors {
+			result[e.Agent] = e.User
+		}
+		return result
+	}
+	if got := roster(testUserID, testWorkspaceID, "", 200); got[a] != editor || got[b] != peer {
+		t.Fatalf("unexpected editor roster: %v", got)
+	}
+	for _, uid := range []string{editor, peer, admin} {
+		if got := roster(uid, testWorkspaceID, "", 200); len(got) != 0 {
+			t.Fatal("other member can see the owner's roster")
+		}
+	}
+	roster(testUserID, b, "", 404)
+	roster(testUserID, testWorkspaceID, "task_token", 403)
+	roster(testUserID, testWorkspaceID, "mcp", 403)
 	call(editor, b, "", update, edit, 403)
 	call(editor, a, "task_token", update, edit, 403)
 	call(editor, a, "mcp", update, edit, 403)
@@ -132,6 +171,9 @@ func TestAgentEditorBoundariesAndUndo(t *testing.T) {
 	}
 	call(testUserID, a, "", update, map[string]bool{"share_definition": false}, 200)
 	grant(testUserID, editor, false, 204)
+	if got := roster(testUserID, testWorkspaceID, "", 200); got[a] != "" || got[b] != peer {
+		t.Fatalf("revoked grant remained or unrelated grant lost: %v", got)
+	}
 	call(editor, a, "", update, edit, 403)
 	call(editor, a, "", testHandler.SetAgentSkills, add, 403)
 	if !canMemberInvoke(t, a, editor) {

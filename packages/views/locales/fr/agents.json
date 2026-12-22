@@ -835,6 +835,16 @@
       "tooltip": "Espace de travail · tout le monde dans cet espace de travail peut utiliser cet agent"
     }
   },
+  "editor_roster": {
+    "title": "Éditeurs",
+    "show": "Qui peut modifier {{name}}",
+    "owner": "Propriétaire de l’agent",
+    "admins": "Administrateurs de l’espace de travail",
+    "explicit": "Accès individuels",
+    "empty": "Aucun accès individuel",
+    "manage": "Gérer les accès",
+    "retry": "Réessayer"
+  },
   "editors": {
     "title": "Qui peut modifier cet agent",
     "hint": "Les éditeurs peuvent modifier le nom, la description, les instructions et les compétences. Cela affecte les prochaines exécutions de tous, y compris les applications connectées. Choisissez des personnes de confiance.",

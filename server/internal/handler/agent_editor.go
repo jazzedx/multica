@@ -79,6 +79,30 @@ func (h *Handler) beginAgentContentEdit(w http.ResponseWriter, r *http.Request, 
 	return tx, locked, true
 }
 
+// ListOwnedAgentEditors keeps the owner-only roster out of shared agent
+// responses, broadcasts and per-row requests. Never accept an owner ID as input.
+func (h *Handler) ListOwnedAgentEditors(w http.ResponseWriter, r *http.Request) {
+	ws := h.resolveWorkspaceID(r)
+	m, ok := h.requireWorkspaceRole(w, r, ws, "workspace not found", "owner", "admin", "member")
+	if !ok {
+		return
+	}
+	actor, _ := h.resolveActor(r, requestUserID(r), ws)
+	if actsAsAgent(r, actor) || !h.requestIsUser(r, m.UserID) {
+		writeError(w, http.StatusForbidden, "only a person can view their agent editors")
+		return
+	}
+	rows, err := h.Queries.ListOwnedAgentEditors(r.Context(), db.ListOwnedAgentEditorsParams{
+		WorkspaceID: m.WorkspaceID, OwnerID: m.UserID,
+	})
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load agent editors")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"editors": rows})
+}
+
 func (h *Handler) GetAgentEditors(w http.ResponseWriter, r *http.Request) {
 	a, ok := h.loadAgentForUser(w, r, chi.URLParam(r, "id"))
 	if !ok {

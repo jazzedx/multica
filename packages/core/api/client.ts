@@ -448,6 +448,7 @@ import {
   IssueTriggerPreviewSchema,
   AgentBuilderRuntimeSwitchSchema,
   AgentEditorsSchema,
+  OwnedAgentEditorsSchema,
   AgentBuilderSessionSchema,
   AgentBuilderSessionListSchema,
   AgentAvatarSuggestionSchema,
@@ -3135,6 +3136,18 @@ export class ApiClient {
       headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
     });
+  }
+
+  async listOwnedAgentEditors(workspaceId: string) {
+    const raw = await this.fetch<unknown>("/api/agents/editor-roster", {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    const data = parseWithFallback<z.infer<typeof OwnedAgentEditorsSchema> | null>(
+      raw, OwnedAgentEditorsSchema, null,
+      { endpoint: "GET /api/agents/editor-roster", sensitive: true },
+    );
+    if (!data) throw new Error("Invalid agent editor roster");
+    return data.editors;
   }
 
   async getAgentEditors(id: string, workspaceId: string) {

@@ -835,6 +835,16 @@
       "tooltip": "Workspace · everyone in this workspace can use this agent"
     }
   },
+  "editor_roster": {
+    "title": "Editors",
+    "show": "Who can edit {{name}}",
+    "owner": "Agent owner",
+    "admins": "Workspace admins",
+    "explicit": "Individually granted",
+    "empty": "No individual grants",
+    "manage": "Manage access",
+    "retry": "Retry"
+  },
   "editors": {
     "title": "Who can edit this agent",
     "hint": "Editors can change its name, description, instructions and skills. Only choose people you trust. Changes affect future runs for everyone, including how connected apps are used.",

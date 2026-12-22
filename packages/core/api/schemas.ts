@@ -3423,6 +3423,10 @@ export const EMPTY_AGENT_BUILDER_SESSION_LIST: {
   sessions: AgentBuilderSessionSummary[];
 } = { sessions: [] };
 
+export const OwnedAgentEditorsSchema = z.object({
+  editors: z.array(z.object({ agent_id: z.string(), user_id: z.string() })),
+});
+
 export const AgentEditorsSchema = z.object({
   can_edit: z.boolean().default(false),
   editor_ids: z.array(z.string()).nullish().transform((ids) => ids ?? []),
