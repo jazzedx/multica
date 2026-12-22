@@ -91,6 +91,9 @@ describe("StepProgress", () => {
     expect(screen.getByText("按真实规则生成 PRD，逐条核对验收标准。")).toBeTruthy();
     expect(document.querySelector('[data-step="scope"][data-step-state="done"]')).toBeTruthy();
     expect(document.querySelector('[data-step="prd"][data-step-state="current"]')).toBeTruthy();
+    expect(
+      (document.querySelector("[data-guidance-checklist]") as HTMLDetailsElement).open,
+    ).toBe(false);
     expect(document.querySelector('[data-guidance-checklist]')).toBeTruthy();
     expect(
       document.querySelector('[data-guidance-checklist-item="scope"]')?.getAttribute("data-checklist-done"),

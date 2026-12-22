@@ -1798,25 +1798,18 @@ export function DocsWorkbench({
               >
                 {DOCS_COPY.autoAdvance.heading}
               </p>
-              <Badge
-                variant="outline"
-                data-auto-advance-status
-                className="shrink-0 text-caption"
-              >
-                {autoAdvancePreference.enabled
-                  ? DOCS_COPY.autoAdvance.statusOn
-                  : DOCS_COPY.autoAdvance.statusOff}
-              </Badge>
             </div>
-            <p
-              data-auto-advance-state
-              className={cn(
-                "break-words text-caption font-medium",
-                phase === "unavailable" ? "text-destructive" : "text-foreground",
-              )}
-            >
-              {stateTitle}
-            </p>
+            {stateTitle !== DOCS_COPY.autoAdvance.heading ? (
+              <p
+                data-auto-advance-state
+                className={cn(
+                  "break-words text-caption font-medium",
+                  phase === "unavailable" ? "text-destructive" : "text-foreground",
+                )}
+              >
+                {stateTitle}
+              </p>
+            ) : null}
             <p
               data-auto-advance-detail
               role={phase === "unavailable" ? "alert" : undefined}
@@ -1853,7 +1846,7 @@ export function DocsWorkbench({
             <Button
               type="button"
               size="xs"
-              variant={autoAdvancePreference.enabled ? "brand" : "outline"}
+              variant={autoAdvancePreference.enabled ? "brandSubtle" : "outline"}
               role="switch"
               aria-checked={autoAdvancePreference.enabled}
               aria-label={DOCS_COPY.autoAdvance.toggleAria}
@@ -2613,7 +2606,12 @@ export function DocsWorkbench({
   const renderReviewWorkspaces = () => (
     <>
       {view === "studio" ? (
-        <div className="grid gap-4">
+        <div
+          className={cn(
+            "grid min-w-0 gap-4",
+            contextOpen && "xl:grid-cols-[minmax(0,1fr)_360px]",
+          )}
+        >
           <StudioWorkspace
             wsId={wsId}
             project={project}
@@ -2719,7 +2717,12 @@ export function DocsWorkbench({
       ) : null}
 
       {view === "workshop" ? (
-        <div className="grid gap-4">
+        <div
+          className={cn(
+            "grid min-w-0 gap-4",
+            contextOpen && "xl:grid-cols-[minmax(0,1fr)_360px]",
+          )}
+        >
           <section
             aria-label={DOCS_COPY.workTypes.workshop}
             data-work-workspace="workshop"
@@ -2951,7 +2954,7 @@ export function DocsWorkbench({
             className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
           >
             {focusReview ? (
-              <div data-focus-review-content className="mx-auto grid w-full max-w-5xl gap-4">
+              <div data-focus-review-content className="mx-auto grid w-full max-w-7xl gap-4">
                 {focusSelectedRow ? (
                   <StepProgress
                     state={guidanceState}
@@ -3049,16 +3052,6 @@ export function DocsWorkbench({
             </div>
           ) : null}
 
-          <ContextualComposer
-            examples={contextualExamples(selectedRow?.title ?? null)}
-            disabled={sending}
-            onPick={(text) => {
-              setComposerText(text);
-              setComposerError(null);
-              composerRef.current?.focus();
-            }}
-          />
-
           <form
             aria-label={DOCS_COPY.shell.composerLabel}
             data-ai-composer
@@ -3141,6 +3134,16 @@ export function DocsWorkbench({
                   )}
                 </div>
               ) : null}
+
+              <ContextualComposer
+                examples={contextualExamples(selectedRow?.title ?? null)}
+                disabled={sending}
+                onPick={(text) => {
+                  setComposerText(text);
+                  setComposerError(null);
+                  composerRef.current?.focus();
+                }}
+              />
 
               <div
                 className={cn(
@@ -3374,7 +3377,6 @@ function DocsCategorySidebar({
         onOpenTrace={onOpenSplitTrace}
         childrenLoadState={splitChildrenLoadState}
       />
-      <p className="text-caption text-muted-foreground">{DOCS_COPY.shell.sidebarHint}</p>
       <div className="mt-auto grid gap-2 border-t pt-3">
         <TourReplayButton
           onClick={onReplayTour}
@@ -3480,24 +3482,39 @@ function StudioWorkspace({
             </p>
           ) : null}
         </div>
-        <div
-          role="group"
-          aria-label={DOCS_COPY.studioModesLabel}
-          className="flex flex-wrap items-center gap-2"
-        >
-          {(["analysis", "manual"] as const).map((mode) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div
+            role="group"
+            aria-label={DOCS_COPY.studioModesLabel}
+            className="flex flex-wrap items-center gap-2"
+          >
+            {(["analysis", "manual"] as const).map((mode) => (
+              <Button
+                key={mode}
+                type="button"
+                size="sm"
+                variant={studioMode === mode ? "default" : "outline"}
+                aria-pressed={studioMode === mode}
+                data-studio-mode={mode}
+                onClick={() => onSelectStudioMode(mode)}
+              >
+                {DOCS_COPY.studioModes[mode]}
+              </Button>
+            ))}
+          </div>
+          {selectedRow ? (
             <Button
-              key={mode}
               type="button"
               size="sm"
-              variant={studioMode === mode ? "default" : "outline"}
-              aria-pressed={studioMode === mode}
-              data-studio-mode={mode}
-              onClick={() => onSelectStudioMode(mode)}
+              variant="outline"
+              data-open-collab
+              onClick={() =>
+                onOpenWorkbench(selectedRow.href ?? selectedRow.issueId ?? selectedRow.id)
+              }
             >
-              {DOCS_COPY.studioModes[mode]}
+              {DOCS_COPY.analysisOpenCollab}
             </Button>
-          ))}
+          ) : null}
         </div>
       </header>
 
@@ -3528,7 +3545,6 @@ function StudioWorkspace({
                 prd={prd}
                 onChanged={onChanged}
                 onRefreshCatalog={catalogState.onRetry}
-                onOpenWorkbench={onOpenWorkbench}
                 onOpenResearchWorkbench={onOpenResearchWorkbench}
                 onOpenStageDoc={onOpenStageDoc}
                 onOpenKnowledge={onOpenKnowledge}

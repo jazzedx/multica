@@ -4541,6 +4541,42 @@ describe("MULT-131 studio workspace, G3 risk signing and right-rail artifacts/ve
     expect(document.querySelector('[data-studio-mode="manual"]')).toBeTruthy();
   });
 
+  it("collapses the analysis package into a compact summary and keeps the collaboration entry in the single studio head", async () => {
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+
+    const head = container.querySelector("[data-studio-head]") as HTMLElement;
+    const collab = head.querySelector("[data-open-collab]") as HTMLElement;
+    expect(collab).toBeTruthy();
+    fireEvent.click(collab);
+    expect(mocks.onOpenWorkbench).toHaveBeenCalled();
+
+    const session = await screen.findByRole("region", { name: "分析会话" });
+    const pkg = session.querySelector("[data-analysis-package]") as HTMLDetailsElement;
+    expect(pkg).toBeTruthy();
+    expect(pkg.open).toBe(false);
+    const summary = pkg.querySelector("summary") as HTMLElement;
+    expect(summary.textContent).toContain("需求分析包");
+    expect(summary.textContent).toContain("来源追溯已记录");
+    expect(summary.textContent).toContain("素材 1");
+    expect(container.querySelectorAll("[data-analysis-package]")).toHaveLength(1);
+
+    const panel = container.querySelector('[data-work-workspace="studio"]') as HTMLElement;
+    expect(within(panel).getAllByRole("heading", { name: ROWS[0]!.title })).toHaveLength(1);
+  });
+
+  it("labels a missing trace as a compact package warning without reopening the full package", async () => {
+    mocks.issueDescription = "没有来源追溯";
+    const { container } = renderWorkbench({ selected: ROWS[0]! });
+    openStudio();
+
+    const session = await screen.findByRole("region", { name: "分析会话" });
+    const pkg = session.querySelector("[data-analysis-package]") as HTMLDetailsElement;
+    expect(pkg.open).toBe(false);
+    expect(pkg.querySelector("summary")?.textContent).toContain("来源追溯缺失");
+    expect(container.querySelector('[data-analysis-package] [data-analysis-gap]')).toBeTruthy();
+  });
+
   it("labels G3 with the real soft-risk count, records the summary in the gate note and keeps it after refresh", async () => {
     mocks.persistGateComment = true;
     mocks.catalogRaw = g3CatalogRaw(G3_STAGE_DOCS);
@@ -9376,5 +9412,26 @@ describe("MULT-233 docs workbench home layout", () => {
     const suggestions = container.querySelector("[data-home-suggestions]") as HTMLElement;
     expect(suggestions.className).toContain("min-w-0");
     expect(suggestions.querySelector("button")?.className).toContain("break-words");
+  });
+
+  it("示例块并入居中的输入区，空闲刹车不重复标题，侧栏不再常驻机制说明", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-ai-composer]")).toBeTruthy());
+    const composer = container.querySelector("[data-ai-composer]") as HTMLElement;
+    expect(composer.querySelector("[data-guidance-composer]")).toBeTruthy();
+
+    const bar = container.querySelector("[data-auto-advance-bar]") as HTMLElement;
+    expect(bar.querySelector("[data-auto-advance-title]")?.textContent).toBe(
+      "自动推进到下一门禁前停下",
+    );
+    expect(bar.querySelector("[data-auto-advance-state]")).toBeNull();
+
+    const sidebar = container.querySelector("[data-category-sidebar]") as HTMLElement;
+    expect(sidebar.textContent).not.toContain("分类只筛选对话与其中的产物");
+    const tree = sidebar.querySelector("[data-split-tree]") as HTMLElement;
+    expect(tree).toBeTruthy();
+    expect(tree.querySelector("[data-split-tree-hint]")).toBeNull();
+    fireEvent.click(tree.querySelector("[data-split-tree-hint-toggle]") as HTMLElement);
+    expect(tree.querySelector("[data-split-tree-hint]")?.textContent).toContain("真实子 Issue");
   });
 });

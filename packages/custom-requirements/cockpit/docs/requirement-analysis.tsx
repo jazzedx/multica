@@ -14,7 +14,6 @@ import { cn } from "@multica/ui/lib/utils";
 import { parseSpecItems } from "../../collab/analysis-brief";
 import { readRootMarkers } from "../../dispatch/markers";
 import {
-  ANALYSIS_GATE_SEQUENCE,
   ANALYSIS_GATE_TITLES,
   analysisArtifacts,
   nextAnalysisGate,
@@ -146,7 +145,6 @@ export interface RequirementAnalysisProps {
   prd: RequirementPrdSource | null;
   onChanged: () => void;
   onRefreshCatalog: () => void;
-  onOpenWorkbench: (href: string | undefined) => void;
   onOpenResearchWorkbench: (target: ResearchWorkbenchTarget) => void;
   onOpenStageDoc?: (docId: string) => void;
   onOpenKnowledge?: (categoryKey?: string | null) => void;
@@ -694,7 +692,6 @@ export function RequirementAnalysis({
   prd,
   onChanged,
   onRefreshCatalog,
-  onOpenWorkbench,
   onOpenResearchWorkbench,
   onOpenStageDoc,
   onOpenKnowledge,
@@ -2687,13 +2684,6 @@ export function RequirementAnalysis({
     () => buildStudioContextCapsules(analysisPackage),
     [analysisPackage],
   );
-  const openCollab = () => {
-    const href =
-      requirement.href ??
-      requirement.issueId ??
-      requirement.id;
-    onOpenWorkbench(href);
-  };
   const timelineFailed = timeline.isError || issueDetail.isError;
   const timelinePending = timeline.isLoading || issueDetail.isLoading;
   const timelineErrorText = errorText(timeline.error ?? issueDetail.error);
@@ -2842,24 +2832,6 @@ export function RequirementAnalysis({
         >
           {DOCS_COPY.studioContextOpenEvidence}
         </Button>
-      </div>
-
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div className="min-w-0">
-          <p className="font-mono text-caption text-muted-foreground">{requirement.id}</p>
-          <h3 className="mt-0.5 break-words text-title-sm font-semibold">{requirement.title}</h3>
-          <p className="mt-1 text-caption text-muted-foreground">{requirement.status}</p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <Badge variant="outline">
-            {approvedGates.length > 0
-              ? `G2–G5 ${approvedGates.filter((gate) => ANALYSIS_GATE_SEQUENCE.includes(gate as AnalysisGateId)).length}/4`
-              : DOCS_COPY.sliceTodo}
-          </Badge>
-          <Button type="button" size="sm" variant="outline" onClick={openCollab}>
-            {DOCS_COPY.analysisOpenCollab}
-          </Button>
-        </div>
       </div>
 
       <AnalysisSessionPanel

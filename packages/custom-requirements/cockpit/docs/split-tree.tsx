@@ -175,6 +175,7 @@ export function SplitTreeSection({
   childrenLoadState,
 }: SplitTreeSectionProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
+  const [hintOpen, setHintOpen] = useState(false);
   const toggle = (id: string) => {
     setCollapsed((current) => {
       const next = new Set(current);
@@ -184,22 +185,45 @@ export function SplitTreeSection({
     });
   };
   const itemClass = cn(
-    "flex min-w-0 flex-1 flex-col gap-0.5 rounded-lg border bg-background px-2.5 py-1.5 text-left transition-colors duration-150",
+    "flex min-w-0 flex-1 flex-col gap-1 rounded-lg border bg-background px-2 py-1.5 text-left transition-colors duration-150",
     "hover:bg-muted/40",
     focusRing(),
     "motion-reduce:transition-none",
   );
 
   return (
-    <section aria-label={DOCS_COPY.splitTreeTitle} data-split-tree className="grid gap-2">
-      <div>
+    <section
+      aria-label={DOCS_COPY.splitTreeTitle}
+      data-split-tree
+      className="grid min-w-0 gap-2 border-t pt-3"
+    >
+      <div className="flex min-w-0 items-center justify-between gap-2">
         <h3 className="text-label font-semibold">{DOCS_COPY.splitTreeTitle}</h3>
-        <p className="mt-0.5 text-caption text-muted-foreground">{DOCS_COPY.splitTreeHint}</p>
+        <button
+          type="button"
+          data-split-tree-hint-toggle
+          aria-label={DOCS_COPY.splitTreeHint}
+          aria-expanded={hintOpen}
+          onClick={() => setHintOpen((value) => !value)}
+          className={cn(
+            "inline-flex size-5 shrink-0 items-center justify-center rounded-md border text-caption text-muted-foreground transition-colors duration-150",
+            "hover:bg-muted/40",
+            focusRing(),
+            "motion-reduce:transition-none",
+          )}
+        >
+          ?
+        </button>
       </div>
+      {hintOpen ? (
+        <p data-split-tree-hint className="text-caption text-muted-foreground">
+          {DOCS_COPY.splitTreeHint}
+        </p>
+      ) : null}
       {trees.length === 0 ? (
         <p className="text-caption text-muted-foreground">{DOCS_COPY.splitTreeEmpty}</p>
       ) : (
-        <ul className="grid gap-2">
+        <ul className="grid min-w-0 gap-2">
           {trees.map((root) => {
             const rootId = root.requirement.id;
             const expanded = !collapsed.has(rootId);
@@ -210,9 +234,9 @@ export function SplitTreeSection({
                 key={rootId}
                 data-split-root={rootId}
                 data-split-level="L0"
-                className="grid gap-1.5 rounded-xl border bg-card/60 p-2"
+                className="grid min-w-0 gap-1.5"
               >
-                <div className="flex min-w-0 items-start gap-1.5">
+                <div className="flex min-w-0 items-start gap-1">
                   <button
                     type="button"
                     data-split-root-toggle={rootId}
@@ -220,7 +244,7 @@ export function SplitTreeSection({
                     aria-label={DOCS_COPY.splitTreeToggleLabel(root.requirement.title, expanded)}
                     onClick={() => toggle(rootId)}
                     className={cn(
-                      "mt-0.5 grid size-5 shrink-0 place-items-center rounded-md border bg-background text-muted-foreground transition-colors duration-150",
+                      "mt-1 grid size-5 shrink-0 place-items-center rounded-md border bg-background text-muted-foreground transition-colors duration-150",
                       "hover:bg-muted/40",
                       focusRing(),
                       "motion-reduce:transition-none",
@@ -243,20 +267,22 @@ export function SplitTreeSection({
                     onClick={() => onSelect(rootId)}
                     className={cn(itemClass, rootSelected && "border-primary/40 bg-primary/5")}
                   >
-                    <span className="flex min-w-0 items-center gap-1.5">
+                    <span className="flex min-w-0 items-start gap-1.5">
                       <LevelBadge level={root.level} />
-                      <span className="min-w-0 break-words text-label font-medium">
-                        <span className="mr-1 font-mono text-caption text-muted-foreground">
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-mono text-caption text-muted-foreground">
                           {rootId}
                         </span>
-                        {root.requirement.title}
+                        <span className="block break-words text-label font-medium leading-snug">
+                          {root.requirement.title}
+                        </span>
                       </span>
                     </span>
                     <NodeMeta node={root} />
                   </button>
                 </div>
                 {expanded ? (
-                  <div data-split-children={rootId} className="grid gap-1.5 pl-4">
+                  <div data-split-children={rootId} className="grid min-w-0 gap-1.5 pl-6">
                     {root.children.length === 0 ? (
                       <p
                         data-split-children-state={rootId}
@@ -269,7 +295,7 @@ export function SplitTreeSection({
                             : DOCS_COPY.splitTreeChildrenEmpty}
                       </p>
                     ) : (
-                      <ul className="grid gap-1.5">
+                      <ul className="grid min-w-0 gap-1.5">
                         {root.children.map((child) => {
                           const childId = child.requirement.id;
                           const childSelected = selectedId === childId;
@@ -280,7 +306,7 @@ export function SplitTreeSection({
                               data-split-node={childId}
                               data-split-level="L1"
                               data-split-node-kind={childKind}
-                              className="grid gap-1.5"
+                              className="grid min-w-0 gap-1.5"
                             >
                               <button
                                 type="button"
@@ -292,7 +318,7 @@ export function SplitTreeSection({
                                   childSelected && "border-primary/40 bg-primary/5",
                                 )}
                               >
-                                <span className="flex min-w-0 items-center gap-1.5">
+                                <span className="flex min-w-0 items-start gap-1.5">
                                   {childKind === "child_issue" ? (
                                     <Badge
                                       variant="outline"
@@ -304,11 +330,13 @@ export function SplitTreeSection({
                                   ) : (
                                     <LevelBadge level={child.level} />
                                   )}
-                                  <span className="min-w-0 break-words text-label font-medium">
-                                    <span className="mr-1 font-mono text-caption text-muted-foreground">
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block font-mono text-caption text-muted-foreground">
                                       {childId}
                                     </span>
-                                    {child.requirement.title}
+                                    <span className="block break-words text-label font-medium leading-snug">
+                                      {child.requirement.title}
+                                    </span>
                                   </span>
                                 </span>
                                 <NodeMeta node={child} />

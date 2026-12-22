@@ -180,7 +180,7 @@ export function SmartEmptyState({
   );
 }
 
-/** 任务页常驻 5 步进度 + 单一主操作。 */
+/** 任务页常驻 5 步进度 + 单一主操作；打勾清单默认收起，避免与步骤条重复占屏。 */
 export function StepProgress({
   state,
   onPrimaryAction,
@@ -188,36 +188,45 @@ export function StepProgress({
   state: GuidanceState;
   onPrimaryAction: () => void;
 }) {
+  const current = state.steps.find((step) => step.state === "current") ?? null;
+  const doneCount = state.checklist.filter((item) => item.done).length;
+  const checklistSummary = `${copy.checklistTitle}（${doneCount}/${state.checklist.length}）`;
   return (
-    <section data-guidance-progress className="grid gap-2 rounded-xl border bg-card p-3">
-      <ol className="grid gap-1.5">
-        {state.steps.map((step) => (
-          <li
-            key={step.id}
-            data-step={step.id}
-            data-step-state={step.state}
-            className={cn(
-              "flex flex-wrap items-baseline gap-x-2 rounded-lg px-2 py-1.5 text-label",
-              step.state === "current" && "bg-primary/10 text-primary",
-              step.state === "done" && "text-muted-foreground",
-              step.state === "upcoming" && "text-muted-foreground opacity-70",
-            )}
-          >
-            <span className="font-mono text-caption">{step.order}</span>
-            <span className="font-medium">{step.title}</span>
-            {step.state === "current" ? (
-              <>
-                <span className="text-caption">{copy.currentStep}</span>
-                <span className="text-caption">{step.hint}</span>
-              </>
-            ) : null}
-          </li>
-        ))}
-      </ol>
-      <SinglePrimaryAction action={state.nextAction} onAction={onPrimaryAction} />
-      <div data-guidance-checklist className="grid gap-1 border-t pt-2">
-        <h3 className="text-caption font-semibold text-foreground">{copy.checklistTitle}</h3>
-        <ul className="grid gap-0.5">
+    <section data-guidance-progress className="grid gap-2 rounded-xl border bg-card p-2.5">
+      <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+        <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          {state.steps.map((step) => (
+            <li
+              key={step.id}
+              data-step={step.id}
+              data-step-state={step.state}
+              className={cn(
+                "inline-flex min-w-0 items-center gap-1 rounded-full border px-2 py-0.5 text-caption",
+                step.state === "current" && "border-primary/40 bg-primary/10 font-medium text-primary",
+                step.state === "done" && "text-muted-foreground",
+                step.state === "upcoming" && "border-dashed text-muted-foreground opacity-70",
+              )}
+            >
+              <span className="font-mono text-caption" aria-hidden="true">
+                {step.state === "done" ? "✓" : step.order}
+              </span>
+              <span className="min-w-0 break-words">{step.title}</span>
+            </li>
+          ))}
+        </ol>
+        <SinglePrimaryAction action={state.nextAction} onAction={onPrimaryAction} />
+      </div>
+      {current ? (
+        <p data-guidance-current className="break-words text-caption text-muted-foreground">
+          <span className="font-medium text-foreground">{copy.currentStep}</span>{" "}
+          <span>{current.hint}</span>
+        </p>
+      ) : null}
+      <details data-guidance-checklist className="text-caption">
+        <summary className={cn("cursor-pointer text-muted-foreground", focusRing())}>
+          {checklistSummary}
+        </summary>
+        <ul className="mt-1 grid gap-0.5">
           {state.checklist.map((item) => (
             <li
               key={item.id}
@@ -234,7 +243,7 @@ export function StepProgress({
             </li>
           ))}
         </ul>
-      </div>
+      </details>
     </section>
   );
 }
@@ -346,16 +355,16 @@ export function ContextualComposer({
   disabled?: boolean;
 }) {
   return (
-    <div data-guidance-composer className="grid min-w-0 max-w-full gap-1">
-      <span className="text-caption text-muted-foreground">{copy.composerHint}</span>
+    <div data-guidance-composer className="grid min-w-0 max-w-full gap-1.5">
       <details data-guidance-composer-more open className="min-w-0 max-w-full">
         <summary className={cn("cursor-pointer text-caption text-muted-foreground", focusRing())}>
-          {copy.composerMoreExamples}
+          <span className="font-medium text-foreground">{copy.composerMoreExamples}</span>
+          <span className="ml-1.5">{copy.composerHint}</span>
         </summary>
         <div
           role="group"
           aria-label={copy.composerHint}
-          className="mt-1 flex min-w-0 max-w-full flex-wrap gap-1.5"
+          className="mt-1.5 flex min-w-0 max-w-full flex-wrap gap-1.5"
         >
           {examples.map((example) => (
             <button

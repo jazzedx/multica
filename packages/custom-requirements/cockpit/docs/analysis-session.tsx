@@ -292,16 +292,44 @@ export function AnalysisSessionPanel({
 
       <section
         aria-label={DOCS_COPY.analysisPackageTitle}
-        className="grid gap-3 rounded-lg border bg-background p-3"
+        className="rounded-lg border bg-background"
       >
-        <div>
-          <h5 className="text-caption font-semibold text-foreground">
-            {DOCS_COPY.analysisPackageTitle}
-          </h5>
-          <p className="mt-0.5 text-caption text-muted-foreground">
-            {DOCS_COPY.analysisPackageHint}
-          </p>
-        </div>
+        <details data-analysis-package className="group">
+          <summary
+            className={cn(
+              "flex cursor-pointer flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2",
+              "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+            )}
+          >
+            <span className="text-caption font-semibold text-foreground">
+              {DOCS_COPY.analysisPackageTitle}
+            </span>
+            {pkg.trace.present ? (
+              <Badge variant="secondary" className="shrink-0">
+                {DOCS_COPY.analysisTraceReady}
+              </Badge>
+            ) : (
+              <Badge variant="destructive" className="shrink-0">
+                {DOCS_COPY.analysisTraceMissingShort}
+              </Badge>
+            )}
+            <span className="min-w-0 flex-1 text-caption text-muted-foreground">
+              {DOCS_COPY.analysisPackageSummary(
+                pkg.materials.length,
+                pkg.knowledge.length,
+                pkg.openQuestions.length,
+                pkg.stageDocs.length,
+              )}
+            </span>
+            <span className="shrink-0 text-caption text-primary group-open:hidden">
+              {DOCS_COPY.analysisPackageExpand}
+            </span>
+            <span className="hidden shrink-0 text-caption text-primary group-open:inline">
+              {DOCS_COPY.analysisPackageCollapse}
+            </span>
+          </summary>
+          <div className="grid gap-3 border-t p-3">
+            <p className="text-caption text-muted-foreground">{DOCS_COPY.analysisPackageHint}</p>
 
         <div className="grid gap-2">
           <p className="text-caption font-medium text-foreground">{DOCS_COPY.analysisTraceTitle}</p>
@@ -604,6 +632,8 @@ export function AnalysisSessionPanel({
             </ul>
           )}
         </div>
+          </div>
+        </details>
       </section>
 
       <AnalysisMaterialUsageSection citations={citations} materialUsage={materialUsage} />

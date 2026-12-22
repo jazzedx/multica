@@ -5,7 +5,6 @@
 export const DOCS_COPY = {
   shell: {
     sidebarLabel: "文档分类",
-    sidebarHint: "分类只筛选对话与其中的产物，不再单独管理文件。",
     categoryNavLabel: "产物分类",
     newConversation: "新对话",
     newConversationLabel: "开始新对话",
@@ -181,7 +180,7 @@ export const DOCS_COPY = {
   focusReview: {
     label: "专注审阅模式",
     title: "专注审阅模式",
-    hint: "从产物卡片头部进入的低频高密度审阅视图，可查看原多栏工作台的证据、版本与队列能力；退出后回到对话流。",
+    hint: "集中审阅当前需求的门禁、证据与产出；完成后退回对话继续推进。",
     exit: "退出专注审阅",
     workTabsLabel: "专注审阅工作类型",
   },
@@ -623,8 +622,19 @@ export const DOCS_COPY = {
   analysisMaterialUsageTruncatedTitle: "上下文截断提示",
   analysisPackageTitle: "需求分析包",
   analysisPackageHint: "来自需求正文「## 来源追溯」与项目知识库；缺失与未知引用已标出。",
+  analysisPackageExpand: "展开明细",
+  analysisPackageCollapse: "收起明细",
+  analysisPackageSummary: (
+    materials: number,
+    knowledge: number,
+    openQuestions: number,
+    stageDocs: number,
+  ) =>
+    `素材 ${materials} · 知识 ${knowledge} · 未决 OQ ${openQuestions} · 阶段文档 ${stageDocs}`,
   analysisTraceTitle: "来源追溯",
   analysisTraceMissing: "缺少「## 来源追溯」",
+  analysisTraceMissingShort: "来源追溯缺失",
+  analysisTraceReady: "来源追溯已记录",
   analysisTraceSource: (source: string) => `来源：${source}`,
   analysisTraceFeedback: (feedback: string) => `外部反馈：${feedback}`,
   analysisTraceDirectInput: (value: string) => `工程师直接输入：${value}`,
@@ -1591,8 +1601,7 @@ export const DOCS_COPY = {
   evidenceLocateOpenLibrary: "去文档库查看",
 
   splitTreeTitle: "L0→L1 拆分树",
-  splitTreeHint:
-    "L0 母需求下逐个 L1 子需求推进；每个 L1 独立生成与打开 PRD/UED。真实子 Issue（返工/修复等）按父子关系展示并单独标注，不计入 L1 子需求。",
+  splitTreeHint: "逐个推进 L1 子需求，各自生成 PRD/UED；真实子 Issue 单独标注，不计入 L1。",
   splitTreeEmpty: "当前项目暂无需求拆分树",
   splitTreeToggleLabel: (title: string, expanded: boolean) =>
     `${expanded ? "收起" : "展开"} ${title} 的 L1 子需求`,
