@@ -10,6 +10,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import { useTaskMessages } from "@multica/core/chat/queries";
 import { useCancelIssueRun, useRetryIssueRun } from "@multica/core/issues/mutations";
 import { issueTasksOptions } from "@multica/core/issues/queries";
+import { isWithdrawnWakeupRun } from "@multica/core/issues/run-cancellation-fork";
 import { agentTaskSnapshotOptions, deriveAgentPresenceDetail } from "@multica/core/agents";
 import { runtimeListOptions } from "@multica/core/runtimes/queries";
 import { agentListOptions } from "@multica/core/workspace/queries";
@@ -413,7 +414,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
         {task.status === "queued" && <SwitchQueuedAgentPicker task={task} issueId={task.issue_id} variant="button" compactOnNarrow={showIdentity} />}
         {hasTranscript && fullLogButton}
         {stopButton}
-        {(!hasReply || replacesFailureNotice) && ended && <Button
+        {(!hasReply || replacesFailureNotice) && ended && !isWithdrawnWakeupRun(task) && <Button
           size="xs" variant="outline" className={cn(showIdentity && "@max-[32rem]/run:size-6 @max-[32rem]/run:p-0")} disabled={retry.isPending || retry.isSuccess}
           onClick={() => retry.mutate(task.id, { onError: (error) => toast.error(
             dispatchReasonCode(error) === "invocation_not_allowed" ? t(($) => $.execution_log.retry_blocked) : t(($) => $.execution_log.retry_failed),

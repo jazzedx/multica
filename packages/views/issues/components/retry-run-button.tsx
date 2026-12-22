@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Loader2, RotateCcw } from "@multica/ui/icons";
 import { toast } from "sonner";
 import { api, dispatchReasonCode } from "@multica/core/api";
+import { isWithdrawnWakeupRun } from "@multica/core/issues/run-cancellation-fork";
 import type { AgentTask } from "@multica/core/types";
 import {
   Tooltip,
@@ -12,9 +13,9 @@ import {
 } from "@multica/ui/components/ui/tooltip";
 import { useT } from "../../i18n";
 
-/** Retry only makes sense for terminal-but-not-success runs that weren't switched away. */
+/** Retry only makes sense for terminal-but-not-success runs that weren't switched away or withdrawn. */
 export function canRetryRun(task: AgentTask): boolean {
-  return (task.status === "failed" || task.status === "cancelled") && !task.reassigned_to_task_id;
+  return (task.status === "failed" || task.status === "cancelled") && !task.reassigned_to_task_id && !isWithdrawnWakeupRun(task);
 }
 
 // Re-runs one specific past run. Shared by the execution log's rows and the

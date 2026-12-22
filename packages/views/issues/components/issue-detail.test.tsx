@@ -6152,6 +6152,35 @@ describe("IssueDetail (shared)", () => {
     await waitFor(() => expect(container.querySelector("[data-issue-waiting-float]")).toBeNull());
   });
 
+  it.each<[string, Partial<AgentTask>]>([
+    ["a wakeup run withdrawn before it started", { wakeup_id: "wakeup-1", error: "Wakeup disabled or updated" }],
+    ["a run an agent cancelled", { cancelled_by: { type: "agent", id: "agent-2" }, error: "stopped" }],
+  ])("shows no failure hint for %s", async (_name, cancellation) => {
+    const queuedTask: AgentTask = {
+      id: "run-withdrawn", agent_id: "agent-1", runtime_id: "rt-1", issue_id: "issue-1", kind: "direct",
+      status: "queued", priority: 0,
+      created_at: "2026-01-17T00:00:00Z", dispatched_at: null,
+      started_at: null, completed_at: null, result: null, error: null,
+      delivered_comment_ids: [],
+    };
+    mockApiObj.listTimeline.mockResolvedValue([]);
+    mockApiObj.listTasksByIssue.mockResolvedValue([queuedTask]);
+
+    const { container, queryClient } = renderIssueDetail();
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).not.toBeNull(),
+    );
+    act(() => {
+      queryClient.setQueryData(issueKeys.tasks("issue-1"), [
+        { ...queuedTask, status: "cancelled", completed_at: "2026-01-17T00:01:00Z", ...cancellation },
+      ]);
+    });
+    await waitFor(() =>
+      expect(container.querySelector('[data-issue-waiting-float="processing"]')).toBeNull(),
+    );
+    expect(container.querySelector("[data-issue-waiting-float]")).toBeNull();
+  });
+
   function longActivityTimeline(): TimelineEntry[] {
     return [
       {

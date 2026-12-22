@@ -489,6 +489,15 @@ describe("InlineCommentRun", () => {
     expect(screen.getByRole("button", { name: "Retry run" })).toBeInTheDocument();
   });
 
+  it("offers no retry for a wakeup run withdrawn before it started, but does for one a member stopped", () => {
+    const withdrawn = task({ status: "cancelled", wakeup_id: "wakeup", started_at: null,
+      completed_at: "2026-09-07T00:01:23Z" });
+    const { rerender } = setup(withdrawn);
+    expect(screen.queryByRole("button", { name: "Retry run" })).not.toBeInTheDocument();
+    rerender({ ...withdrawn, cancelled_by: { type: "member", id: "user-1", name: "Jiayuan" } });
+    expect(screen.getByRole("button", { name: "Retry run" })).toBeInTheDocument();
+  });
+
   it("shows who cancelled the run and keeps legacy rows readable", () => {
     const { rerender } = setup(task({
       status: "cancelled",

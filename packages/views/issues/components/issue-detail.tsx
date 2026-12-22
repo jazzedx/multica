@@ -1,6 +1,7 @@
 "use client";
 
 import { subIssueCreateDefaults } from "@multica/core/issues";
+import { isIntentionalCancellation } from "@multica/core/issues/run-cancellation-fork";
 import {
   issueBehavesAs,
   issueBehavesAsAny,
@@ -1137,17 +1138,6 @@ export function IssueLoadError({
 }
 
 // Loading skeleton
-
-// A cancellation someone chose (a member stopped the run, the triggering
-// comment changed, the run moved to another agent) is not a failure, so the
-// waiting hint must not offer to retry it.
-function isIntentionalCancellation(task: AgentTask): boolean {
-  return (
-    task.cancelled_by?.type === "member" ||
-    task.cancelled_by_comment_change === true ||
-    !!task.reassigned_to_task_id
-  );
-}
 
 const ISSUE_DETAIL_LAYOUT_ID = "multica_issue_detail_layout";
 const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-medium";

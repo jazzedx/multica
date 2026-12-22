@@ -64,6 +64,7 @@
     "./issues/pinned-comments": "./issues/pinned-comments.ts",
     "./issues/comment-trigger-outcomes": "./issues/comment-trigger-outcomes.ts",
     "./issues/run-steering": "./issues/run-steering.ts",
+    "./issues/run-cancellation-fork": "./issues/run-cancellation-fork.ts",
     "./issues/unread": "./issues/unread.ts",
     "./issues/subscribed": "./issues/subscribed.ts",
     "./issues/ownership": "./issues/ownership.ts",
