@@ -88,6 +88,15 @@ func TestChatShareSelectionAndBoundaries(t *testing.T) {
 	if !strings.Contains(raw, "question") || !strings.Contains(raw, "answer") {
 		t.Fatal(raw)
 	}
+	// A read that could not finish is not a revoked link.
+	stopped, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, _, err := h.liveChatShare(stopped, parseUUID(testWorkspaceID), parseUUID(id), parseUUID(peer)); err == nil {
+		t.Fatal("a failed read looked like an unavailable link")
+	}
+	if _, visible, err := h.liveChatShare(t.Context(), parseUUID(testWorkspaceID), parseUUID(sid), parseUUID(peer)); visible || err != nil {
+		t.Fatalf("unknown link: %v %v", visible, err)
+	}
 	call(h.ReadChatShare, "GET", peer, "mcp", testWorkspaceID, nil, 403)
 	call(h.ReadChatShare, "GET", outsider, "", testWorkspaceID, nil, 404)
 	call(h.ReadChatShare, "GET", peer, "", other, nil, 404)

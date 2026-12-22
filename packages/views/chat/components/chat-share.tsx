@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "@multica/core/api";
+import { api, ApiError } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
@@ -16,6 +16,7 @@ import {
 import { ArrowLeft, Copy, Download, Link2, Lock } from "@multica/ui/icons";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { downloadBlob } from "../../editor/utils/mermaid-export";
+import { RefreshNotice } from "../../common/refresh-notice";
 import { useLocale, useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
 import { chatShareImage, excerptRows } from "../share-image";
@@ -49,6 +50,18 @@ function Transcript({ messages }: { messages: ShareMessage[] }) {
   );
 }
 
+// The server answers 403 or 404 for a link that was revoked, expired or is not
+// open to this viewer. That is a result, not a failed read: returning it
+// replaces the loaded excerpt, so a later network error cannot bring it back.
+async function readSharedChat(wsId: string, shareId: string) {
+  try {
+    return await api.readChatShare(wsId, shareId);
+  } catch (error) {
+    if (error instanceof ApiError && (error.status === 403 || error.status === 404)) return null;
+    throw error;
+  }
+}
+
 // Do not mount the personal chat controller on a shared link. Opening a
 // review must never select, mark read or send into a private conversation.
 export function SharedChatPage({ shareId }: { shareId: string }) {
@@ -61,13 +74,13 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
   const valid = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(shareId);
   const share = useQuery({
     queryKey: ["workspaces", wsId, "shared-chat", viewer, shareId],
-    queryFn: () => api.readChatShare(wsId, shareId),
+    queryFn: () => readSharedChat(wsId, shareId),
     enabled: valid && !!wsId && !!viewer,
     gcTime: 0,
     retry: false,
     refetchOnMount: "always",
     refetchOnWindowFocus: "always",
-    refetchInterval: (query) => query.state.status === "error" ? false : 15000,
+    refetchInterval: (query) => query.state.data === null ? false : 15000,
   });
   const expires = Date.parse(share.data?.expires_at ?? "");
   const [expired, setExpired] = useState(false);
@@ -88,12 +101,17 @@ export function SharedChatPage({ shareId }: { shareId: string }) {
           <Lock className="size-4 text-muted-foreground" />
           <h1 className="text-heading font-medium">{t(($) => $.share.readonly)}</h1>
         </div>
-        {!valid || share.isError || expired ? (
+        {!valid || share.data === null || expired ? (
           <p role="alert">{t(($) => $.share.unavailable)}</p>
+        ) : !share.data && share.isError ? (
+          <RefreshNotice stale={false} busy={share.isFetching} onRetry={() => void share.refetch()} />
         ) : !share.data || !share.isFetchedAfterMount ? (
           <p aria-busy="true">{t(($) => $.share.loading)}</p>
         ) : (
           <>
+            {share.isError && (
+              <RefreshNotice stale busy={share.isFetching} onRetry={() => void share.refetch()} />
+            )}
             <p className="text-caption text-muted-foreground">
               {t(($) => $.share.expires, { date: new Date(expires).toLocaleString(locale) })}
             </p>

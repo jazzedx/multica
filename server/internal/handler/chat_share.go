@@ -4,10 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -196,8 +198,12 @@ func (h *Handler) ReadChatShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	s, err := h.Queries.GetLiveChatShare(ctx, db.GetLiveChatShareParams{WorkspaceID: m.WorkspaceID, ID: id})
-	if err != nil || !h.chatShareVisible(ctx, s, m.UserID) {
+	s, visible, err := h.liveChatShare(ctx, m.WorkspaceID, id, m.UserID)
+	if err != nil {
+		writeError(w, 500, "could not read chat share")
+		return
+	}
+	if !visible {
 		writeError(w, 404, "chat share unavailable")
 		return
 	}
@@ -213,26 +219,45 @@ func (h *Handler) ReadChatShare(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{"messages": preview.Messages, "expires_at": s.ExpiresAt, "created_at": s.CreatedAt})
 }
 
-func (h *Handler) chatShareVisible(ctx context.Context, s db.ChatShare, viewer pgtype.UUID) bool {
+// liveChatShare tells a link that is gone or closed to this viewer apart from a
+// failed read. Readers treat the first as final and retry the second.
+func (h *Handler) liveChatShare(ctx context.Context, ws, id, viewer pgtype.UUID) (db.ChatShare, bool, error) {
+	s, err := h.Queries.GetLiveChatShare(ctx, db.GetLiveChatShareParams{WorkspaceID: ws, ID: id})
+	if err != nil {
+		return s, false, ignoreNoRows(err)
+	}
+	visible, err := h.chatShareVisible(ctx, s, viewer)
+	return s, visible, err
+}
+
+func ignoreNoRows(err error) error {
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	return err
+}
+
+func (h *Handler) chatShareVisible(ctx context.Context, s db.ChatShare, viewer pgtype.UUID) (bool, error) {
 	a, err := h.Queries.GetAgent(ctx, s.AgentID)
 	if err != nil || a.WorkspaceID != s.WorkspaceID {
-		return false
+		return false, ignoreNoRows(err)
 	}
 	for _, uid := range []pgtype.UUID{s.CreatorID, viewer} {
 		if !h.canAccessPrivateAgent(ctx, a, "member", uuidToString(uid), uuidToString(s.WorkspaceID)) {
-			return false
+			// The check answers no when its own read was cut short.
+			return false, ctx.Err()
 		}
 	}
 	if !s.ProjectID.Valid {
-		return true
+		return true, nil
 	}
 	if _, err := h.Queries.GetProjectInWorkspace(ctx, db.GetProjectInWorkspaceParams{ID: s.ProjectID, WorkspaceID: s.WorkspaceID}); err != nil {
-		return false
+		return false, ignoreNoRows(err)
 	}
 	principals := []pgtype.UUID{s.CreatorID, viewer}
 	if a.OwnerID.Valid {
 		principals = append(principals, a.OwnerID)
 	}
 	hidden, err := projectaccess.ForPrincipals(ctx, h.Queries, s.WorkspaceID, principals...)
-	return err == nil && hidden.CanSeeProject(s.ProjectID)
+	return err == nil && hidden.CanSeeProject(s.ProjectID), err
 }
