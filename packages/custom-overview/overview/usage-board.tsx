@@ -638,7 +638,7 @@ function StageBreakdownCard({
                   <span
                     key={signal.id}
                     className={cn(
-                      "rounded border px-1.5 py-0.5 text-caption",
+                      "rounded-sm border px-1.5 py-0.5 text-caption",
                       signal.reported ? "bg-muted/40" : "border-dashed text-muted-foreground",
                     )}
                   >
