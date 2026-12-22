@@ -205,6 +205,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     share,
     collaborationIndex,
     deployments: deploymentsQuery.data?.build_deployments,
+    durationStats: deploymentsQuery.data?.duration_stats ?? null,
     deploymentsError: deploymentsQuery.isError,
     deploymentsLoading: deploymentsQuery.isPending,
     // An empty list under a repository filter says nothing about whether

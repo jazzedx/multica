@@ -534,7 +534,10 @@
     "total_commits": "Total commits",
     "cicd_col_author": "Last committer",
     "daily_window_total": "Window total: {{commits}} commits",
-    "cicd_pager_label": "Build and deployment pages"
+    "cicd_pager_label": "Build and deployment pages",
+    "cicd_duration_typical": "Typical",
+    "cicd_duration_fastest": "Fastest",
+    "cicd_duration_slowest": "Slowest"
   },
   "ops": {
     "drawer_server_detail": "Server details",

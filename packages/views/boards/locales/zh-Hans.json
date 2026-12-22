@@ -534,7 +534,10 @@
     "total_commits": "总提交",
     "cicd_col_author": "最后提交人",
     "daily_window_total": "时间窗合计：{{commits}} 次提交",
-    "cicd_pager_label": "构建与部署记录页码"
+    "cicd_pager_label": "构建与部署记录页码",
+    "cicd_duration_typical": "典型时长",
+    "cicd_duration_fastest": "最快",
+    "cicd_duration_slowest": "最慢"
   },
   "ops": {
     "drawer_server_detail": "服务器详情",

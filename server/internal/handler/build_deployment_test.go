@@ -110,6 +110,53 @@ VALUES ($1, $2, 0, 1, $3, 'building', now() - $4::interval, now(), now())`,
 	}
 }
 
+func TestListBuildDeploymentsSummarizesDurations(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build durations", "build-durations-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	insert := func(seq int, status, elapsed string) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, started_at, finished_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, $4, now() - interval '1 hour',
+        now() - interval '1 hour' + $5::interval, now(), now())`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, status, elapsed)
+	}
+	// Real builds: 3 minutes, 10 minutes, 40 minutes. The median must win over
+	// the mean (18 minutes), which the 40-minute build drags up.
+	insert(1, buildDeploymentStatusSucceeded, "3 minutes")
+	insert(2, buildDeploymentStatusSucceeded, "10 minutes")
+	insert(3, buildDeploymentStatusSucceeded, "40 minutes")
+	// A failed build has no meaningful duration.
+	insert(4, buildDeploymentStatusFailed, "90 minutes")
+	// A backfilled record whose finish predates its start: negative elapsed is
+	// not a measurement and must never reach the figures.
+	dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, started_at, finished_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, 5, 'succeeded', now() - interval '1 hour',
+        now() - interval '46 hours', now(), now())`,
+		ws, deployment.FormatVersion(0, 1, 5))
+
+	req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments?limit=1", nil), "workspaceId", ws)
+	var got struct {
+		BuildDeployments []BuildDeploymentResponse `json:"build_deployments"`
+		DurationStats    buildDurationStats        `json:"duration_stats"`
+	}
+	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+	// The summary covers every row, not the one row the page lists.
+	if len(got.BuildDeployments) != 1 {
+		t.Fatalf("listed %d rows, want the 1 the limit asks for", len(got.BuildDeployments))
+	}
+	stats := got.DurationStats
+	if stats.Samples != 3 || stats.Median == nil || *stats.Median != 600 {
+		t.Fatalf("stats = %+v, want 3 samples with a 600s median", stats)
+	}
+	if stats.Fastest == nil || *stats.Fastest != 180 || stats.FastestVersion != deployment.FormatVersion(0, 1, 1) {
+		t.Fatalf("fastest = %+v, want 180s from the first build", stats)
+	}
+	if stats.Slowest == nil || *stats.Slowest != 2400 || stats.SlowestVersion != deployment.FormatVersion(0, 1, 3) {
+		t.Fatalf("slowest = %+v, want 2400s from the third build", stats)
+	}
+}
+
 func TestListBuildDeploymentsFiltersByRepository(t *testing.T) {
 	ws := dbfx.Workspace(t, "Build filter", "build-filter-"+uuid.NewString())
 	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
