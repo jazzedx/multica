@@ -7,6 +7,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@multica/ui/components
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { cn } from "@multica/ui/lib/utils";
 import { Button } from "@multica/ui/components/ui/button";
+import { Input } from "@multica/ui/components/ui/input";
 import { useBoardDay } from "@multica/views/boards/use-board-day";
 import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { useT } from "@multica/views/i18n";
@@ -882,12 +883,13 @@ function UsageDetailTable({
           />
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <input
+          <Input
+            type="search"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
             placeholder={t(($) => $.usage_search_placeholder)}
             aria-label={t(($) => $.usage_search)}
-            className="h-8 min-w-40 flex-1 rounded-md border bg-transparent px-2 text-body outline-none focus:border-foreground"
+            className="h-7 min-w-40 flex-1 md:text-label"
           />
           <label className="flex items-center gap-1 text-caption text-muted-foreground">
             <span>{t(($) => $.usage_filter_model)}</span>

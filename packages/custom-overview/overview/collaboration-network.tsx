@@ -161,9 +161,19 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
                 aria-pressed={isActive}
                 onClick={() => setSelectedId(item.agent.id)}
                 onKeyDown={(event) => selectOnKey(event, item.agent.id)}
-                className="cursor-pointer outline-none"
+                // Full opacity while focused, or the ring of a dimmed node
+                // would be dimmed with it.
+                className="group/node cursor-pointer outline-none focus-visible:opacity-100"
                 opacity={connected ? 1 : 0.3}
               >
+                <circle
+                  data-slot="focus-ring"
+                  r={radius + 4}
+                  fill="none"
+                  stroke="var(--ring)"
+                  strokeWidth="2"
+                  className="opacity-0 group-focus-visible/node:opacity-100"
+                />
                 {isActive && (
                   <circle r={radius + 9} fill="none" stroke="var(--info)" strokeWidth="1.5" strokeDasharray="3 4" />
                 )}
