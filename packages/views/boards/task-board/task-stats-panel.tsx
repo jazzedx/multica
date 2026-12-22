@@ -100,7 +100,7 @@ export function TaskStatsPanel({
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-col gap-2 px-4 pt-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h3 className="text-label font-medium">{t(($) => $.task.stats.stage_title)}</h3>
+            <h3 className="text-label font-semibold">{t(($) => $.task.stats.stage_title)}</h3>
             <p className="text-caption text-muted-foreground">
               {view === "summary"
                 ? t(($) => $.task.stats.stage_cap)
@@ -365,7 +365,7 @@ function SummaryStageRow({
                     className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
                     onClick={() => onSelectTask(taskRow.id)}
                   >
-                    <span className="font-mono text-caption font-medium tabular-nums text-foreground">
+                    <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
                       {taskRow.issue.identifier}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -518,7 +518,7 @@ function SingleTaskView({
                         setSearch("");
                       }}
                     >
-                      <span className="font-mono text-caption font-medium tabular-nums text-foreground">
+                      <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
                         {row.issue.identifier}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-body text-foreground">
