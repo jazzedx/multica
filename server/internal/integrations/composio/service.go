@@ -378,16 +378,7 @@ func (s *Service) CompleteCallback(ctx context.Context, state, status, connected
 	if err != nil {
 		return CallbackResult{}, err
 	}
-	result := CallbackResult{
-		ToolkitSlug: claims.ToolkitSlug,
-		WorkspaceID: claims.WorkspaceID,
-		ConnectedBy: claims.ConnectedBy,
-		ReturnTo:    claims.ReturnTo,
-		Desktop:     claims.Desktop,
-	}
-	if claims.WorkspaceID == "" {
-		result.UserID, result.PersonalWorkspaceID = claims.UserID, claims.PersonalWorkspaceID
-	}
+	result := callbackResultFromClaims(claims)
 
 	if !strings.EqualFold(strings.TrimSpace(status), "success") {
 		// Honor the state for the redirect slug, but do not write an active row.
