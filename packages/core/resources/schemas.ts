@@ -257,8 +257,21 @@ export const buildDeploymentSchema = z.object({
   triggered_by: optionalText,
   created_at: optionalText,
 });
+// Build duration figures over a workspace's successful builds. Every figure is
+// optional: a workspace without a usable build reports no samples, and an older
+// backend omits the object entirely, which reads the same on the board.
+export const buildDurationStatsSchema = z.object({
+  samples: count.default(0),
+  median_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  fastest_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  slowest_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  fastest_version: optionalText,
+  slowest_version: optionalText,
+});
+export type BuildDurationStats = z.infer<typeof buildDurationStatsSchema>;
 export const buildDeploymentsSchema = z.object({
   build_deployments: z.array(buildDeploymentSchema).default([]),
+  duration_stats: buildDurationStatsSchema.nullish().transform((value) => value ?? null).catch(null),
 });
 // One malformed row drops out instead of failing the whole lookup.
 const issueOwner = z.object({

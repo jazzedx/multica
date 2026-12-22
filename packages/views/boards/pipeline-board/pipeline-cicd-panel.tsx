@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { toast } from "sonner";
-import type { BuildDeployment } from "@multica/core/resources";
+import type { BuildDeployment, BuildDurationStats } from "@multica/core/resources";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { Copy, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
@@ -80,12 +80,15 @@ export function groupDeploymentsByCommit(records: BuildDeployment[]): BuildDeplo
 
 export function PipelineCicdPanel({
   deployments,
+  durationStats,
   isError,
   isLoading,
   filtered,
   tz,
 }: {
   deployments: BuildDeployment[] | undefined;
+  /** Typical / fastest / slowest successful build over the whole window. */
+  durationStats?: BuildDurationStats | null;
   isError?: boolean;
   isLoading?: boolean;
   /** The list is narrowed to one repository by the board's filter. */
@@ -114,6 +117,7 @@ export function PipelineCicdPanel({
             {t(($) => $.pipeline.cicd_building)}
           </span>
         ) : null}
+        <DurationFigures stats={durationStats} />
       </div>
       {isError ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">
@@ -257,6 +261,52 @@ export function PipelineCicdPanel({
         </>
       )}
     </section>
+  );
+}
+
+/** `4m22s` / `40m00s` / `1h05m` from whole seconds; "—" without a figure. */
+export function formatDurationSeconds(seconds: number | null | undefined): string {
+  if (seconds == null) return "—";
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
+  return `${minutes}m${String(secs).padStart(2, "0")}s`;
+}
+
+/**
+ * The deploy-health summary beside the block title: the typical build (a
+ * median, so one slow build cannot speak for the rest), and the fastest and
+ * slowest with the version to find them in the table. Hidden until the backend
+ * reports a usable sample.
+ */
+function DurationFigures({ stats }: { stats?: BuildDurationStats | null }) {
+  const { t } = useBoardsT();
+  if (!stats || stats.samples === 0 || stats.median_seconds == null) return null;
+  const label = "text-caption text-muted-foreground";
+  const value = "font-mono font-medium tabular-nums text-foreground";
+  return (
+    <dl className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-caption">
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_typical)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.median_seconds)}</dd>
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_fastest)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.fastest_seconds)}</dd>
+        {stats.fastest_version ? (
+          <dd className={`${label} font-mono`}>({stats.fastest_version})</dd>
+        ) : null}
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_slowest)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.slowest_seconds)}</dd>
+        {stats.slowest_version ? (
+          <dd className={`${label} font-mono`}>({stats.slowest_version})</dd>
+        ) : null}
+      </div>
+    </dl>
   );
 }
 
