@@ -64,6 +64,7 @@ vi.mock("./queries", () => ({
           person({
             issues_created: 2,
             issues_done: 1,
+            issues_reopened: 0,
             recent_issues: [issue("1", { status: "todo", status_category: "unstarted", priority: "low" })] as never,
           }),
         ]);
@@ -74,6 +75,7 @@ vi.mock("./queries", () => ({
             issues_created: 5,
             issues_done: 3,
             tokens: 250,
+            issues_reopened: 2,
             recent_issues: [
               issue("1", { status: "done", status_category: "done", priority: "high" }),
               issue("2", { status: "in_progress", status_category: "started" }),
@@ -142,6 +144,17 @@ describe("WorkloadCompareView", () => {
     expect(screen.getByText("两个区间都有")).toBeInTheDocument();
     expect(screen.getAllByText("仅对比").length).toBeGreaterThan(0);
     expect(screen.queryByText("变化")).not.toBeInTheDocument();
+  });
+
+  it("colours a rise by what it means: reopened tasks as worse, tokens as neither", async () => {
+    renderCompare("today-yesterday");
+    const diffCell = async (metric: string) => {
+      const header = await screen.findByRole("rowheader", { name: metric });
+      return header.closest("tr")!.querySelectorAll("td")[2]!;
+    };
+    expect(await diffCell("新建任务")).toHaveClass("text-success");
+    expect(await diffCell("重新打开的任务")).toHaveClass("text-destructive");
+    expect(await diffCell("Token 用量")).toHaveClass("text-muted-foreground");
   });
 
   it("switches both ranges when a quick preset is chosen", async () => {

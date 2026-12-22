@@ -23,6 +23,7 @@ import {
 import {
   compareMembers,
   comparePresetRanges,
+  deltaVerdict,
   summaryDiffs,
   tasksCreatedInRanges,
   type ComparePreset,
@@ -111,15 +112,20 @@ function signed(delta: number): string {
   return delta > 0 ? `+${delta.toLocaleString()}` : delta.toLocaleString();
 }
 
-function deltaTone(delta: number | null): string {
-  if (delta === null || delta === 0) return "text-muted-foreground";
-  return delta > 0 ? "text-success" : "text-destructive";
+const VERDICT_TONE = {
+  better: "text-success",
+  worse: "text-destructive",
+  neutral: "text-muted-foreground",
+} as const;
+
+function deltaTone({ key, delta }: MetricDiff): string {
+  return VERDICT_TONE[deltaVerdict(key, delta)];
 }
 
 function DeltaChip({ diff }: { diff: MetricDiff }) {
   if (diff.delta === null) return null;
   return (
-    <span className={cn("text-caption tabular-nums", deltaTone(diff.delta))}>
+    <span className={cn("text-caption tabular-nums", deltaTone(diff))}>
       {signed(diff.delta)}
       {diff.percent !== null ? ` (${diff.percent > 0 ? "+" : ""}${diff.percent}%)` : ""}
     </span>
@@ -351,7 +357,7 @@ function MemberDiffTable({ rows }: { rows: MemberDiff[] }) {
                     <span className="text-muted-foreground"> → </span>
                     <span>{formatMetric(column, diff.right, locale)}</span>
                     {diff.delta !== null && diff.delta !== 0 ? (
-                      <span className={cn("ml-1.5", deltaTone(diff.delta))}>{signed(diff.delta)}</span>
+                      <span className={cn("ml-1.5", deltaTone(diff))}>{signed(diff.delta)}</span>
                     ) : null}
                   </td>
                 );
@@ -492,14 +498,14 @@ export function WorkloadCompareView({
                   {diffs.map((diff) => (
                     <tr key={diff.key} className="border-b border-border/50 last:border-b-0">
                       <th scope="row" className="px-2 py-2 text-left font-medium">
-                        {t(($) => $[summaryLabel(diff.key as SummaryDiffMetric)])}
+                        {t(($) => $[summaryLabel(diff.key)])}
                       </th>
                       <td className="px-2 py-2 text-right tabular-nums">{formatMetric(diff.key, diff.left, locale)}</td>
                       <td className="px-2 py-2 text-right tabular-nums">{formatMetric(diff.key, diff.right, locale)}</td>
-                      <td className={cn("px-2 py-2 text-right tabular-nums", deltaTone(diff.delta))}>
+                      <td className={cn("px-2 py-2 text-right tabular-nums", deltaTone(diff))}>
                         {diff.delta === null ? "—" : signed(diff.delta)}
                       </td>
-                      <td className={cn("px-2 py-2 text-right tabular-nums", deltaTone(diff.delta))}>
+                      <td className={cn("px-2 py-2 text-right tabular-nums", deltaTone(diff))}>
                         {diff.percent === null ? "—" : `${diff.percent > 0 ? "+" : ""}${diff.percent}%`}
                       </td>
                     </tr>

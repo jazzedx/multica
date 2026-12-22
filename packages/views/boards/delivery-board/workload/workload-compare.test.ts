@@ -6,6 +6,7 @@ import {
   compareMembers,
   comparePresetRanges,
   defaultComparePreset,
+  deltaVerdict,
   metricDiff,
   summaryDiffs,
   tasksCreatedInRanges,
@@ -193,5 +194,26 @@ describe("tasksCreatedInRanges", () => {
     const right = workloadRows([person({ member_id: "b", name: "Bo", issues_created: 1, recent_issues: [issue("9")] as never })]);
     expect(tasksCreatedInRanges(left, right)).toMatchObject([{ id: "9", side: "both" }]);
     expect(tasksCreatedInRanges(workloadRows([person({ member_id: "a", issues_created: 1 })]), [])).toEqual([]);
+  });
+});
+
+describe("deltaVerdict", () => {
+  it("reads more reopened tasks as worse and fewer as better", () => {
+    expect(deltaVerdict("issues_reopened", 3)).toBe("worse");
+    expect(deltaVerdict("issues_reopened", -3)).toBe("better");
+  });
+
+  it("gives no verdict on how much was used or said", () => {
+    for (const key of ["tokens", "runs", "comments", "activeMembers"] as const) {
+      expect(deltaVerdict(key, 5)).toBe("neutral");
+      expect(deltaVerdict(key, -5)).toBe("neutral");
+    }
+  });
+
+  it("reads more completed work as better, and no change or no data as neither", () => {
+    expect(deltaVerdict("issues_completed", 1)).toBe("better");
+    expect(deltaVerdict("success", -0.1)).toBe("worse");
+    expect(deltaVerdict("issues_completed", 0)).toBe("neutral");
+    expect(deltaVerdict("issues_completed", null)).toBe("neutral");
   });
 });

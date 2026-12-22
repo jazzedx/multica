@@ -69,7 +69,7 @@ export function defaultComparePreset(range: "daily" | 7 | 30 | 90): ComparePrese
 }
 
 export interface MetricDiff {
-  key: string;
+  key: SummaryDiffMetric;
   left: number | null;
   right: number | null;
   /** right − left, null when either side is missing. */
@@ -79,7 +79,7 @@ export interface MetricDiff {
 }
 
 export function metricDiff(
-  key: string,
+  key: SummaryDiffMetric,
   left: number | null | undefined,
   right: number | null | undefined,
 ): MetricDiff {
@@ -108,6 +108,37 @@ export const SUMMARY_DIFF_METRICS = [
 ] as const;
 
 export type SummaryDiffMetric = (typeof SUMMARY_DIFF_METRICS)[number];
+
+/** Whether a larger figure is good news, bad news, or neither. */
+export type MetricPolarity = "higher" | "lower" | "neutral";
+
+/**
+ * Runs, tokens, comments and active members describe how much happened, not
+ * how well it went, so a change in them is shown without a verdict.
+ */
+const METRIC_POLARITY: Record<SummaryDiffMetric, MetricPolarity> = {
+  activeMembers: "neutral",
+  issues_created: "higher",
+  issues_done: "higher",
+  issues_completed: "higher",
+  issues_reopened: "lower",
+  priorityScoreCompleted: "higher",
+  runs: "neutral",
+  tokens: "neutral",
+  codeLines: "higher",
+  prs_merged: "higher",
+  comments: "neutral",
+  completion: "higher",
+  success: "higher",
+};
+
+export type DeltaVerdict = "better" | "worse" | "neutral";
+
+export function deltaVerdict(key: SummaryDiffMetric, delta: number | null): DeltaVerdict {
+  const polarity = METRIC_POLARITY[key];
+  if (delta === null || delta === 0 || polarity === "neutral") return "neutral";
+  return delta > 0 === (polarity === "higher") ? "better" : "worse";
+}
 
 export function summaryDiffs(left: WorkloadSummary, right: WorkloadSummary): MetricDiff[] {
   return SUMMARY_DIFF_METRICS.map((key) => metricDiff(key, left[key], right[key]));
