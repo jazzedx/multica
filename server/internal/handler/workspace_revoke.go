@@ -350,6 +350,14 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 		return empty, err
 	}
 
+	// The member's own app accounts hold sealed credentials; a re-invite must
+	// not make them usable again.
+	if err := qtx.DeleteMemberAppConnections(ctx, db.DeleteMemberAppConnectionsParams{
+		UserID: userID, WorkspaceID: workspaceID,
+	}); err != nil {
+		return empty, err
+	}
+
 	// Member row deletion lives inside the same tx so a successful revoke is
 	// never followed by a failed member-delete (which would leave the user
 	// still a member with a dead runtime), and a failed revoke never leaves
