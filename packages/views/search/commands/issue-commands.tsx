@@ -51,6 +51,7 @@ import { useLocale, useT } from "../../i18n";
 import { usePalette } from "../palette-context";
 import type { IssueTarget, PaletteCommand, PaletteCommandGroup } from "../types";
 import { ContextHeading } from "./context-heading";
+import { useToggleSidebarPin } from "./pin-commands-fork";
 
 const ACTIVE_TASK_STATUSES = new Set<AgentTask["status"]>([
   "queued",
@@ -89,6 +90,7 @@ export function useIssueCommandGroup(
   const single: Issue | null = target?.kind === "single" ? target.issue : null;
   const singleId = single?.id ?? "";
   const actions = useIssueActions(single);
+  const togglePin = useToggleSidebarPin();
   // A guest (MUL-9420) changes nothing about an issue and cannot read its
   // runs or the workspace's quick actions.
   const guest = useIsGuest(wsId);
@@ -307,7 +309,7 @@ export function useIssueCommandGroup(
             : tIssues(($) => $.actions.pin_to_sidebar),
           icon: actions.isPinned ? PinOff : Pin,
           keywords: ["pin", "sidebar", "固定"],
-          run: actions.togglePin,
+          run: () => togglePin("issue", single.id, actions.isPinned),
         },
         {
           id: "issue-snooze",
@@ -454,6 +456,7 @@ export function useIssueCommandGroup(
     tIssues,
     target,
     tasks,
+    togglePin,
     toggleSubscriber,
     userId,
   ]);

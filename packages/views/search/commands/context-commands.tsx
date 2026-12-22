@@ -30,7 +30,7 @@ import { openCreateIssueWithPreference } from "@multica/core/issues/stores";
 import { useModalStore } from "@multica/core/modals";
 import { useWorkspacePaths } from "@multica/core/paths";
 import { canAssignAgentToIssue, useCurrentMember, useIsGuest } from "@multica/core/permissions";
-import { pinListOptions, useCreatePin, useDeletePin } from "@multica/core/pins";
+import { pinListOptions } from "@multica/core/pins";
 import { getShortcut } from "@multica/core/shortcuts";
 import { agentListOptions } from "@multica/core/workspace/queries";
 import { copyText } from "@multica/ui/lib/clipboard";
@@ -41,6 +41,7 @@ import { useT } from "../../i18n";
 import { useSharedSaveError } from "../../agents/shared/save-error";
 import type { PaletteCommand, PaletteCommandGroup } from "../types";
 import { ContextHeading } from "./context-heading";
+import { useToggleSidebarPin, useUpdateFailedToast } from "./pin-commands-fork";
 
 type ContextOf<K extends CommandBarContext["kind"]> = Extract<CommandBarContext, { kind: K }>;
 
@@ -56,8 +57,7 @@ export function useProjectCommandGroup(
     ...pinListOptions(wsId, userId),
     enabled: !!context && !!userId,
   });
-  const createPin = useCreatePin();
-  const deletePin = useDeletePin();
+  const togglePin = useToggleSidebarPin();
   const guest = useIsGuest(wsId);
 
   return useMemo(() => {
@@ -92,10 +92,7 @@ export function useProjectCommandGroup(
         label: pinned ? t(($) => $.project.unpin) : t(($) => $.project.pin),
         icon: pinned ? PinOff : Pin,
         keywords: ["pin", "sidebar", "固定"],
-        run: () => {
-          if (pinned) deletePin.mutate({ itemType: "project", itemId: project.id });
-          else createPin.mutate({ item_type: "project", item_id: project.id });
-        },
+        run: () => togglePin("project", project.id, pinned),
       },
       {
         id: "project-copy-link",
@@ -115,7 +112,7 @@ export function useProjectCommandGroup(
       heading: <ContextHeading label={t(($) => $.context.current_project)} subject={project.title} />,
       commands,
     };
-  }, [context, createPin, deletePin, getShareableUrl, guest, p, pins, t]);
+  }, [context, getShareableUrl, guest, p, pins, t, togglePin]);
 }
 
 export function useAgentCommandGroup(context: ContextOf<"agent"> | null): PaletteCommandGroup | null {
@@ -135,6 +132,7 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
   });
   const pinAgent = usePinChatAgent();
   const unpinAgent = useUnpinChatAgent();
+  const reportFailure = useUpdateFailedToast();
 
   return useMemo(() => {
     if (!context) return null;
@@ -204,8 +202,8 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
         icon: pinned ? PinOff : Pin,
         keywords: ["pin", "chat", "固定", "聊天"],
         run: () => {
-          if (pinned) unpinAgent.mutate(agent.id);
-          else pinAgent.mutate(agent.id);
+          const write: Promise<unknown> = (pinned ? unpinAgent : pinAgent).mutateAsync(agent.id);
+          void write.catch(reportFailure);
         },
       },
       {
@@ -222,7 +220,7 @@ export function useAgentCommandGroup(context: ContextOf<"agent"> | null): Palett
       heading: <ContextHeading label={t(($) => $.context.current_agent)} subject={agent.name} />,
       commands,
     };
-  }, [agents, agentsPending, context, navigation, p, pinAgent, pinnedAgents, role, t, tAgents, unpinAgent, userId]);
+  }, [agents, agentsPending, context, navigation, p, pinAgent, pinnedAgents, reportFailure, role, t, tAgents, unpinAgent, userId]);
 }
 
 export function useAutopilotCommandGroup(
@@ -324,6 +322,7 @@ export function useInboxCommandGroup(context: ContextOf<"inbox"> | null): Palett
 export function useChatCommandGroup(context: ContextOf<"chat"> | null): PaletteCommandGroup | null {
   const { t } = useT("search");
   const setPinned = useSetChatSessionPinned();
+  const reportFailure = useUpdateFailedToast();
   return useMemo(() => {
     if (!context) return null;
     const { session } = context;
@@ -344,7 +343,7 @@ export function useChatCommandGroup(context: ContextOf<"chat"> | null): PaletteC
         label: pinned ? t(($) => $.chat.unpin) : t(($) => $.chat.pin),
         icon: pinned ? PinOff : Pin,
         keywords: ["pin", "固定"],
-        run: () => setPinned.mutate({ sessionId: session.id, pinned: !pinned }),
+        run: () => void setPinned.mutateAsync({ sessionId: session.id, pinned: !pinned }).catch(reportFailure),
         primary: true,
       },
       {
@@ -361,5 +360,5 @@ export function useChatCommandGroup(context: ContextOf<"chat"> | null): PaletteC
       heading: <ContextHeading label={t(($) => $.context.current_chat)} detail={session.title} />,
       commands,
     };
-  }, [context, setPinned, t]);
+  }, [context, reportFailure, setPinned, t]);
 }
