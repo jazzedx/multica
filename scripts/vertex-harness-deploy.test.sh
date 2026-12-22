@@ -215,6 +215,10 @@ case "$1" in
     printf "ID=%s\nVERSION=v0.12.9\n" "$Q_ID"
     ;;
   finish)
+    if [[ $3 == succeeded && -n ${FINISH_SECONDS:-} ]]; then
+      echo FINISHING >>report.env
+      sleep "$FINISH_SECONDS"
+    fi
     if [[ -n ${MULTICA_BUILD_FAILURE_REASON:-} ]]; then printf "FAILURE_REASON=%s\n" "$MULTICA_BUILD_FAILURE_REASON" >>report.env; fi
     printf "FINISH=%s SUPERSEDED_BY=%s\n" "$2 ${3:-}" "${MULTICA_BUILD_SUPERSEDED_BY:-}" >>report.env
     ;;
@@ -551,6 +555,30 @@ repeat_signal_case() {
 }
 (repeat_signal_case INT slow)
 (repeat_signal_case TERM ignore)
+
+# A deploy killed while its success report is on the way does not contradict
+# it: the release is live, and the report goes on without the deploy.
+(
+  bus_env
+  unset VERTEX_NGINX_SITE
+  : >calls
+  : >report.env
+  FINISH_SECONDS=2 COMPOSE_PROFILES=collab bash scripts/vertex-harness-deploy.sh >output 2>&1 &
+  deploy=$!
+  for _ in $(seq 100); do
+    if grep -q '^FINISHING' report.env; then break; fi
+    sleep 0.1
+  done
+  kill -TERM "$deploy"
+  wait "$deploy" || true
+  for _ in $(seq 50); do
+    if grep -q '^FINISH=q1 succeeded' report.env; then break; fi
+    sleep 0.1
+  done
+  grep '^FINISH=' report.env >finishes
+  echo 'FINISH=q1 succeeded SUPERSEDED_BY=' | cmp - finishes
+  rm finishes
+)
 
 # A failed cutover fails the record and keeps the switch script's exit code.
 (

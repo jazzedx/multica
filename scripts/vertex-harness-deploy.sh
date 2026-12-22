@@ -68,15 +68,22 @@ report_start() {
   sed -n 's/^ID=//p' <<<"$output" | head -n 1
 }
 report_finish() {
-  local status="$1"
-  if [[ -n $REPORT_ID && -x scripts/build-report.sh ]]; then
+  local status="$1" id="$REPORT_ID"
+  if [[ -n $id && -x scripts/build-report.sh ]]; then
+    # Give the record up before the first call. A signal during it runs the exit
+    # handler, whose failed report could overtake the succeeded one and mark a
+    # live release as failed for good. A report that gets lost instead leaves
+    # the record open until the server treats it as stale.
+    REPORT_ID=""
+    # The release is live and only this report is left. A signal to the whole
+    # process group would end the report itself, so it is ignored from here on.
+    [[ $status != succeeded ]] || trap '' HUP INT TERM
     # The server refuses succeeded for a record that is still queued.
     if [[ $status == succeeded && $START_UNCONFIRMED == 1 ]]; then
-      report_start "$REPORT_ID" >/dev/null || true
+      report_start "$id" >/dev/null || true
       START_UNCONFIRMED=0
     fi
-    scripts/build-report.sh finish "$REPORT_ID" "$status" || true
-    REPORT_ID=""
+    scripts/build-report.sh finish "$id" "$status" || true
   fi
 }
 # The process group of the image build while one runs.
