@@ -1864,6 +1864,10 @@ func taskCoversReplyParent(task db.AgentTaskQueue, parentID pgtype.UUID) bool {
 	return false
 }
 
+// commentFollowUpTimeout bounds what a request still does once its comment is
+// saved: telling clients and starting agents.
+const commentFollowUpTimeout = 2 * time.Minute
+
 func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 	r = h.withWakeupActor(r)
 	issueID := chi.URLParam(r, "id")
@@ -2210,6 +2214,12 @@ func (h *Handler) CreateComment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	comment := created.Comment()
+
+	// The comment is committed. From here the work must finish even if the
+	// client goes away, or the agents it addresses never start.
+	savedCtx, cancelSaved := context.WithTimeout(context.WithoutCancel(r.Context()), commentFollowUpTimeout)
+	defer cancelSaved()
+	r = r.WithContext(savedCtx)
 
 	// Fetch linked attachments so the response includes them.
 	groupedAtt := h.groupAttachments(r, []pgtype.UUID{comment.ID})
@@ -4166,6 +4176,12 @@ func (h *Handler) UpdateComment(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to update comment")
 		return
 	}
+
+	// As in CreateComment. The edit has also cancelled the runs the old text
+	// started, so stopping here would leave the comment with none.
+	savedCtx, cancelSaved := context.WithTimeout(context.WithoutCancel(r.Context()), commentFollowUpTimeout)
+	defer cancelSaved()
+	r = r.WithContext(savedCtx)
 	retriggerEditedComment := func() []CommentTriggerOutcome {
 		if oldContent == comment.Content {
 			return nil
