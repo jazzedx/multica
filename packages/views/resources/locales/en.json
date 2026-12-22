@@ -1,0 +1,3 @@
+{
+  "coverage": "Covers pushes from task runs that update an existing branch, force pushes included, and merged task branches. The first push of a new branch and pushes from chats are not covered. Through a relay or an SSH report, only the default history is checked."
+}

@@ -10,6 +10,7 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@multica/ui/components/ui/dialog";
 import { Input } from "@multica/ui/components/ui/input";
 import { useT } from "../i18n";
+import { useWatchT } from "./i18n";
 import { selectClass } from "./shared";
 
 type Target = { ws: string; id: string };
@@ -42,6 +43,7 @@ export function WatchButton({ ws, id }: Target) {
 function WatchForm({ ws, id, settings, close }: Target & { settings: RepositoryWatch; close: () => void }) {
   const { t } = useT("inbox");
   const { t: common } = useT("common");
+  const { t: watch } = useWatchT();
   const client = useQueryClient();
   const [initial] = useState(settings);
   const [preference, setPreference] = useState(initial.preference);
@@ -103,6 +105,7 @@ function WatchForm({ ws, id, settings, close }: Target & { settings: RepositoryW
           <label className="flex items-center gap-2"><Checkbox checked={lark} onCheckedChange={setLark} />{t(($) => $.watch.lark)}</label>
         </div>
       </fieldset>
+      <p className="text-caption text-muted-foreground">{watch(($) => $.coverage)}</p>
       {!available && <p role="status">{t(($) => $.watch.unavailable)}</p>}
       {save.isError && <p role="alert" className="text-destructive">{t(($) => $.watch.error)}</p>}
       <div className="flex justify-end gap-2">

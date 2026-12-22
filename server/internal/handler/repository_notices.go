@@ -183,7 +183,10 @@ type watchPush struct {
 	remote, tip, branch string
 }
 
-var watchPushLine = regexp.MustCompile(`^[ \t]*[0-9a-f]{7,64}\.\.([0-9a-f]{7,64})[ \t]+[^ \t]+[ \t]+->[ \t]+([^ \t]+)$`)
+// Git's ref update line: "old..new" for a fast-forward, or a "+" flag with
+// "old...new" for a forced update. The closing note in parentheses is
+// translated by git, so only its shape counts.
+var watchPushLine = regexp.MustCompile(`^(?:[0-9a-f]{7,64}\.\.([0-9a-f]{7,64})[ \t]+[^ \t]+[ \t]+->[ \t]+([^ \t]+)|\+[ \t]+[0-9a-f]{7,64}\.\.\.([0-9a-f]{7,64})[ \t]+[^ \t]+[ \t]+->[ \t]+([^ \t]+)(?:[ \t]+\([^()]+\))?)$`)
 
 func sameWatchRemote(remote *url.URL, raw string) bool {
 	u, err := url.Parse(raw)
@@ -212,12 +215,21 @@ func watchPushes(output string, issue pgtype.UUID, at time.Time) []watchPush {
 			remote = raw
 			continue
 		}
+		// A fetch prints the same kind of lines under "From".
+		if strings.HasPrefix(line, "From ") {
+			remote = ""
+			continue
+		}
 		if remote == "" {
 			continue
 		}
 		parts := watchPushLine.FindStringSubmatch(line)
-		if len(parts) == 3 && parts[2] != "*" && validWatchBranches([]string{parts[2]}) {
-			pushes = append(pushes, watchPush{issue, at, remote, parts[1], parts[2]})
+		if parts == nil {
+			continue
+		}
+		tip, branch := parts[1]+parts[3], parts[2]+parts[4]
+		if branch != "*" && validWatchBranches([]string{branch}) {
+			pushes = append(pushes, watchPush{issue, at, remote, tip, branch})
 		}
 	}
 	return pushes

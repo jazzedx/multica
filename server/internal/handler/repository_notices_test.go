@@ -232,3 +232,38 @@ func TestReportedPushesSelectRecentRuns(t *testing.T) {
 		t.Fatalf("pushes from %v", got)
 	}
 }
+
+func TestWatchPushLines(t *testing.T) {
+	const remote = "To https://git.example.test/org/repo\n"
+	for _, tc := range []struct{ name, output, want string }{
+		{"fast-forward", remote + "   0000000..1111111  main -> main", "1111111 main"},
+		{"forced", remote + " + 0000000...2222222 agent/x -> agent/x (forced update)", "2222222 agent/x"},
+		{"forced, translated note", remote + " + 0000000...2222222 agent/x -> agent/x (强制更新)", "2222222 agent/x"},
+		{"new branch has no commit", remote + " * [new branch]      agent/x -> agent/x", ""},
+		{"rejected", remote + " ! [rejected]        main -> main (non-fast-forward)", ""},
+		{"three dots without the flag", remote + "   0000000...2222222 main -> main", ""},
+		{"note on a plain update", remote + "   0000000..2222222  main -> main (note)", ""},
+		{"fetched after a push", remote + "From https://git.example.test/org/repo\n + 0000000...2222222 main -> origin/main (forced update)", ""},
+		{"no remote", " + 0000000...2222222 main -> main (forced update)", ""},
+	} {
+		got := ""
+		for _, p := range watchPushes(tc.output, parseUUID(uuid.NewString()), time.Now()) {
+			got += p.tip + " " + p.branch
+		}
+		if got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestRepositoryWatchForcedPushDelivers(t *testing.T) {
+	host := newWatchHost(t, strings.Repeat("a", 40), nil)
+	f := newWatchFixture(t, host, "main")
+	f.push(t, 1, " + 0000000...aaaaaaa main -> main (forced update)")
+	if err := f.poll(t); err != nil {
+		t.Fatal(err)
+	}
+	if got := f.delivered(t); !slices.Equal(got, []string{"main"}) {
+		t.Fatalf("delivered %v", got)
+	}
+}
