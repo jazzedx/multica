@@ -7,7 +7,7 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import query_tools
-from adapters import account as _account, confluence_mcp, mcp_client, ones_official, relay_wiki, sonar_tools
+from adapters import account as _account, confluence_mcp, mcp_client, ones_official, ones_wiki, relay_wiki, sonar_tools
 
 TOOLS = {
     'ones': {'ones_search_tasks'},
