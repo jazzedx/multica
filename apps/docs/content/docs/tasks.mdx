@@ -148,6 +148,8 @@ Clicking the retry button on a row in the execution log invokes **the agent that
 
 A retry keeps the files the previous run already wrote to the local directory whenever possible. If the original session is still safe and the same runtime claims the retry, it continues that session. Errors that poison the session, such as context overflow or invalid requests, start a new session on top of the original working directory instead. When the original directory no longer exists, a fresh working directory is used.
 
+Retrying a run that an [issue wakeup](/issue-wakeups) started passes the wakeup's instruction and the original trigger facts to the new run. The new run belongs to you, not to the wakeup, so stopping the wakeup later does not cancel it. A wakeup attached to a comment thread is the exception: its retry works from that comment.
+
 Find the source run and retry it from the CLI:
 
 ```bash
