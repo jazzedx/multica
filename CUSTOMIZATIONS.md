@@ -586,11 +586,14 @@ absent.
 
 For a deployed server the bridge runs as its own container (`Dockerfile.omac-bridge`)
 bound to loopback, and the public nginx includes `deploy/nginx-omac-bridge.conf`
-to expose it at the same-origin `/omac-bridge/` path. The web build receives
-`NEXT_PUBLIC_OMAC_BRIDGE_URL=/omac-bridge` and `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN`;
-the bridge receives the matching `OMAC_BRIDGE_TOKEN`, a non-loopback
-`OMAC_ALLOWED_ORIGINS`, and the mounted repository as `OMAC_WORKSPACE_DIR`.
-Local defaults are unchanged when neither variable is set. Wish Studio refreshes
+to expose it at the same-origin `/omac-bridge/` path. The nginx snippet renders
+the bridge's `OMAC_BRIDGE_TOKEN` into its upstream HTTP header and WebSocket
+token argument, so frontend builds do not need `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN`
+and a browser on a non-loopback origin falls back to `/omac-bridge` at runtime
+when `NEXT_PUBLIC_OMAC_BRIDGE_URL` is absent. The bridge also receives a
+non-loopback `OMAC_ALLOWED_ORIGINS` and the mounted repository as
+`OMAC_WORKSPACE_DIR`. Local defaults are unchanged: loopback origins without
+the URL variable keep using `http://127.0.0.1:4399`. Wish Studio refreshes
 the task blueprint each turn through the bridge's `/api/wish/plan` endpoint,
 using an OpenAI-compatible planner configured by `OMAC_PLANNER_BASE_URL`,
 `OMAC_PLANNER_MODEL`, optional `OMAC_PLANNER_API_KEY` and
@@ -623,7 +626,7 @@ Seams in upstream files:
 | --- | --- | --- |
 | `apps/web/app/[workspaceSlug]/(dashboard)/omac/page.tsx` | thin redirect to the cockpit engineering cabin for the retired OMAC entry path | Low. Own route. |
 | `apps/web/package.json` | workspace dependency on `@multica/custom-omac` | Low. Dependency registration only. |
-| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution, and accept the `NEXT_PUBLIC_OMAC_BRIDGE_URL` / `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN` build args | Low. Build registration only. |
+| `Dockerfile.web`, `Dockerfile.web.heap` | copy the custom package manifest during dependency resolution, and accept optional `NEXT_PUBLIC_OMAC_BRIDGE_URL` / `NEXT_PUBLIC_OMAC_BRIDGE_TOKEN` build args | Low. Build registration only. |
 | `apps/web/next.config.ts` | `transpilePackages` entry for the custom package | Low. Build registration only. |
 | `apps/web/app/globals.css` | Tailwind `@source` entry for the custom package | Low. Style scanning only. |
 | `packages/core/diagnostics/diagnostic-context.ts` | `omac` workspace route pattern | Low. Diagnostic route registration only; keeps the legacy redirect path bucketable. |

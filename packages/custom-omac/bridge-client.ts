@@ -48,14 +48,18 @@ export interface OmacBridgeErrorInfo {
   detail?: string;
 }
 
+function isLoopbackHostname(hostname: string): boolean {
+  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  return normalized === "localhost" || normalized === "127.0.0.1" || normalized === "::1";
+}
+
 function fallbackUrlHint(target: string): string | undefined {
   if (target !== DEFAULT_OMAC_BRIDGE_URL) return undefined;
   const env = typeof process === "undefined" ? undefined : process.env.NODE_ENV;
   if (typeof window !== "undefined") {
     try {
       const host = new URL(window.location.origin).hostname;
-      const loopback = host === "localhost" || host === "127.0.0.1" || host === "::1" || host === "[::1]";
-      if (!loopback) return OMAC_COPY.fallbackUrlHint;
+      if (!isLoopbackHostname(host)) return OMAC_COPY.fallbackUrlHint;
       return undefined;
     } catch {
       // Fall through to the production check below.
@@ -164,7 +168,19 @@ export interface OmacBridge {
 }
 
 function configuredBridgeUrl(): string {
-  return process.env.NEXT_PUBLIC_OMAC_BRIDGE_URL?.trim() || DEFAULT_OMAC_BRIDGE_URL;
+  const configured = process.env.NEXT_PUBLIC_OMAC_BRIDGE_URL?.trim();
+  if (configured) return configured;
+  if (typeof window !== "undefined") {
+    try {
+      const host = new URL(window.location.origin).hostname;
+      // Deployed builds serve the bridge through a same-origin reverse proxy;
+      // keeping this runtime fallback avoids relying on build-time env injection.
+      if (!isLoopbackHostname(host)) return "/omac-bridge";
+    } catch {
+      // Fall through to the loopback default.
+    }
+  }
+  return DEFAULT_OMAC_BRIDGE_URL;
 }
 
 function configuredBridgeToken(): string {

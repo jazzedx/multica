@@ -288,17 +288,24 @@ describe("OmacBridgeClient error classification", () => {
     expect(reasons[2]?.message).toContain("Multica is not configured");
   });
 
-  it("classifies network failures and hints at the build-time URL fallback", async () => {
+  it("falls back to the same-origin reverse proxy on non-loopback origins", async () => {
     vi.stubGlobal("window", { location: { origin: "https://app.example.test" } });
-    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("fetch failed")));
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contracts: [] }));
+    vi.stubGlobal("fetch", fetchMock);
     const client = new OmacBridgeClient();
 
-    await expect(client.getState()).rejects.toMatchObject({
-      kind: "unreachable",
-      phase: "http",
-      target: "http://127.0.0.1:4399",
-    });
-    await expect(client.getState()).rejects.toThrow(/NEXT_PUBLIC_OMAC_BRIDGE_URL/);
+    await client.getState();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("/omac-bridge/api/state");
+  });
+
+  it("keeps the loopback default for local development origins", async () => {
+    vi.stubGlobal("window", { location: { origin: "http://localhost:3000" } });
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ contracts: [] }));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new OmacBridgeClient();
+
+    await client.getState();
+    expect(fetchMock.mock.calls[0]?.[0]).toBe("http://127.0.0.1:4399/api/state");
   });
 
   it("classifies malformed successful payloads as invalid responses", async () => {
