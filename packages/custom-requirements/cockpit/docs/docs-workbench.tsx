@@ -1,10 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@multica/core/api";
 import { useCreateDoc, useUpdateDoc } from "@multica/core/docs";
-import { issueTimelineOptions } from "@multica/core/issues";
+import {
+  childIssueProgressOptions,
+  childrenByParentsOptions,
+  issueTimelineOptions,
+} from "@multica/core/issues";
 import type { Project } from "@multica/core/types";
 import type { ContractRecord } from "@multica/custom-omac/model";
 import { AlertCircle, FileText, LoaderCircle, Plus, Search, Send, Sparkles } from "@multica/ui/icons";
@@ -66,7 +70,7 @@ import {
 } from "./queue-model";
 import { RequirementAnalysis } from "./requirement-analysis";
 import { SpecStudio } from "./spec-studio";
-import { SplitTreeSection } from "./split-tree";
+import { SplitTreeSection, type SplitChildrenLoadState } from "./split-tree";
 import {
   buildSplitTrees,
   parentRequirementIdOf,
@@ -648,9 +652,50 @@ export function DocsWorkbench({
     setAutoAdvanceLocalApprovals([]);
   }, [selectedRowId, autoAdvanceIssueId]);
 
-  const splitTrees = useMemo(
+  const queryClient = useQueryClient();
+  const baseSplitTrees = useMemo(
     () => buildSplitTrees(allRequirements, catalog),
     [allRequirements, catalog],
+  );
+  const splitRootParentIds = useMemo(
+    () =>
+      Array.from(
+        new Set(
+          baseSplitTrees
+            .map((root) => (root.requirement.issueId || root.requirement.id || "").trim())
+            .filter(Boolean),
+        ),
+      ).sort(),
+    [baseSplitTrees],
+  );
+  const childrenByParentsQuery = useQuery(
+    childrenByParentsOptions(wsId, splitRootParentIds, queryClient),
+  );
+  const childProgressQuery = useQuery(childIssueProgressOptions(wsId));
+  const splitChildrenLoadState = useMemo<Readonly<Record<string, SplitChildrenLoadState>>>(() => {
+    const state: Record<string, SplitChildrenLoadState> = {};
+    if (splitRootParentIds.length === 0) return state;
+    const pending = childrenByParentsQuery.isPending || childrenByParentsQuery.isFetching;
+    const failed = childrenByParentsQuery.isError;
+    const progress = childProgressQuery.data;
+    for (const root of baseSplitTrees) {
+      const issueRef = (root.requirement.issueId || root.requirement.id || "").trim();
+      const total = progress?.get(issueRef)?.total ?? 0;
+      if (total > 0 && pending) state[root.requirement.id] = "loading";
+      else if (total > 0 && failed) state[root.requirement.id] = "error";
+    }
+    return state;
+  }, [
+    baseSplitTrees,
+    splitRootParentIds.length,
+    childrenByParentsQuery.isPending,
+    childrenByParentsQuery.isFetching,
+    childrenByParentsQuery.isError,
+    childProgressQuery.data,
+  ]);
+  const splitTrees = useMemo(
+    () => buildSplitTrees(allRequirements, catalog, childrenByParentsQuery.data),
+    [allRequirements, catalog, childrenByParentsQuery.data],
   );
   const parentRequirementId = useMemo(
     () => (selectedRow ? parentRequirementIdOf(selectedRow, allRequirements) : null),
@@ -2793,6 +2838,7 @@ export function DocsWorkbench({
           onClose={() => setSidebarOpen(false)}
           selectedRequirementId={selectedRowId}
           splitTrees={splitTrees}
+          splitChildrenLoadState={splitChildrenLoadState}
           onSelectRequirement={selectRequirementForStudio}
           onOpenSplitDoc={openSplitDoc}
           onRequestSplitArtifact={requestSplitArtifact}
@@ -3216,6 +3262,7 @@ interface DocsCategorySidebarProps {
   onClose: () => void;
   selectedRequirementId: string | null;
   splitTrees: readonly RequirementSplitNode[];
+  splitChildrenLoadState?: Readonly<Record<string, SplitChildrenLoadState>>;
   onSelectRequirement: (requirementId: string) => void;
   onOpenSplitDoc: (docId: string, category: "PRD" | "UED") => void;
   onRequestSplitArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
@@ -3234,6 +3281,7 @@ function DocsCategorySidebar({
   onClose,
   selectedRequirementId,
   splitTrees,
+  splitChildrenLoadState,
   onSelectRequirement,
   onOpenSplitDoc,
   onRequestSplitArtifact,
@@ -3324,6 +3372,7 @@ function DocsCategorySidebar({
         onOpenDoc={onOpenSplitDoc}
         onRequestArtifact={onRequestSplitArtifact}
         onOpenTrace={onOpenSplitTrace}
+        childrenLoadState={splitChildrenLoadState}
       />
       <p className="text-caption text-muted-foreground">{DOCS_COPY.shell.sidebarHint}</p>
       <div className="mt-auto grid gap-2 border-t pt-3">

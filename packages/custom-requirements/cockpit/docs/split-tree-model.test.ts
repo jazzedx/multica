@@ -1,6 +1,7 @@
 // @vitest-environment node
 
 import { describe, expect, it } from "vitest";
+import type { Issue } from "@multica/core/types";
 import type { WorkbenchRequirement } from "../workbench-model";
 import { parseDocsCatalog } from "./model";
 import {
@@ -209,5 +210,100 @@ describe("L0→L1 split tree projection", () => {
     expect(findSplitNode(trees, "REQ-A1")?.requirement.title).toBe("子需求一");
     expect(findSplitNode(trees, "REQ-B")?.level).toBe("L0");
     expect(findSplitNode(trees, "REQ-MISSING")).toBeNull();
+  });
+
+  it("MULT-228: derives readable Chinese stage, real next action and no fake G2 for linear pipeline", () => {
+    const linearRoot = requirementRow({
+      id: "MULT-228",
+      issueId: "issue-228",
+      title: "线性研发流水线 需求",
+      statusKey: "flow_design",
+      status: "方案设计",
+    });
+    const trees = buildSplitTrees([linearRoot], null);
+    const presentation = trees[0]!.presentation;
+    expect(presentation.stageLabel).toBe("方案设计");
+    expect(presentation.gate).toBeNull();
+    expect(presentation.nextActionLabel).toBe("方案设计确认");
+    expect(presentation.prdApplicable).toBe(false);
+    expect(presentation.uedApplicable).toBe(false);
+    expect(presentation.nodeKind).toBe("l1");
+  });
+
+  it("MULT-222: completed research L0 shows no fake gate or PRD/UED applicability", () => {
+    const doneRoot = requirementRow({
+      id: "MULT-222",
+      issueId: "issue-222",
+      title: "调研 oh-my-multica",
+      statusKey: "done",
+      status: "已完成",
+      requirementType: "轻量",
+      startPhase: "调研",
+    });
+    const trees = buildSplitTrees([doneRoot], null);
+    const presentation = trees[0]!.presentation;
+    expect(presentation.stageLabel).toBe("已完成");
+    expect(presentation.gate).toBeNull();
+    expect(presentation.nextActionLabel).toBeNull();
+    expect(presentation.prdApplicable).toBe(false);
+    expect(presentation.uedApplicable).toBe(false);
+  });
+
+  it("MULT-224: merges real child issues, labels rework nodes and avoids duplicates", () => {
+    const doneRoot = requirementRow({
+      id: "MULT-222",
+      issueId: "issue-222",
+      title: "调研 oh-my-multica",
+      statusKey: "done",
+      status: "已完成",
+    });
+    const childIssues = new Map<string, Issue[]>([
+      [
+        "issue-222",
+        [
+          {
+            id: "issue-224",
+            identifier: "MULT-224",
+            title: "修复 MULT-222 门禁失败 #1",
+            status: "done",
+            status_name: "已完成",
+            parent_issue_id: "issue-222",
+            project_id: "p1",
+          } as unknown as Issue,
+          {
+            // Same child already present in the requirement pool: must be deduped.
+            id: "issue-225",
+            identifier: "MULT-225",
+            title: "已有 L1 子需求",
+            status: "done",
+            status_name: "已完成",
+            parent_issue_id: "issue-222",
+            project_id: "p1",
+          } as unknown as Issue,
+        ],
+      ],
+    ]);
+    const poolL1 = requirementRow({
+      id: "MULT-225",
+      issueId: "issue-225",
+      title: "已有 L1 子需求",
+      parentIssueId: "issue-222",
+      statusKey: "done",
+      status: "已完成",
+    });
+    const trees = buildSplitTrees([doneRoot, poolL1], null, childIssues);
+    expect(trees[0]!.children.map((child) => child.requirement.id)).toEqual([
+      "MULT-225",
+      "MULT-224",
+    ]);
+    const l1 = trees[0]!.children[0]!;
+    expect(l1.presentation.nodeKind).toBe("l1");
+    expect(l1.presentation.childKindLabel).toBeNull();
+    const childIssue = trees[0]!.children[1]!;
+    expect(childIssue.presentation.nodeKind).toBe("child_issue");
+    expect(childIssue.presentation.childKindLabel).toBe("子 Issue（返工/修复）");
+    expect(childIssue.presentation.stageLabel).toBe("已完成");
+    expect(childIssue.presentation.gate).toBeNull();
+    expect(childIssue.presentation.nextActionLabel).toBeNull();
   });
 });

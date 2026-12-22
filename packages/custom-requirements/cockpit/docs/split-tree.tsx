@@ -5,9 +5,10 @@ import { ChevronRight } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
 import { cn } from "@multica/ui/lib/utils";
-import { ANALYSIS_GATE_TITLES } from "../../lifecycle";
 import { DOCS_COPY } from "./copy";
 import type { RequirementSplitNode } from "./split-tree-model";
+
+export type SplitChildrenLoadState = "loading" | "error" | "ready";
 
 export interface SplitTreeSectionProps {
   trees: readonly RequirementSplitNode[];
@@ -16,6 +17,8 @@ export interface SplitTreeSectionProps {
   onOpenDoc: (docId: string, category: "PRD" | "UED") => void;
   onRequestArtifact: (node: RequirementSplitNode, kind: "prd" | "ued") => void;
   onOpenTrace: (requirementId: string) => void;
+  /** Per-L0 state for real child issue loading so empty state is never fabricated. */
+  childrenLoadState?: Readonly<Record<string, SplitChildrenLoadState>>;
 }
 
 function focusRing() {
@@ -24,29 +27,48 @@ function focusRing() {
 
 function NodeMeta({ node }: { node: RequirementSplitNode }) {
   const id = node.requirement.id;
-  const gateTitle = node.nextGate ? ANALYSIS_GATE_TITLES[node.nextGate] : null;
+  const { presentation } = node;
   return (
     <div
       data-split-meta={id}
       className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground"
     >
-      <span data-split-gate={id}>{DOCS_COPY.splitTreeGate(gateTitle)}</span>
-      <Badge
-        variant={node.prd ? "secondary" : "outline"}
-        data-split-prd={id}
-        data-split-doc-state={node.prd ? "present" : "missing"}
-      >
-        {node.prd ? DOCS_COPY.splitTreePrdPresent : DOCS_COPY.splitTreePrdMissing}
+      {presentation.gate ? (
+        <span data-split-gate={id}>
+          {DOCS_COPY.splitTreeGate(presentation.gate.title, presentation.gate.kind)}
+        </span>
+      ) : null}
+      {presentation.prdApplicable || node.prd ? (
+        <Badge
+          variant={node.prd ? "secondary" : "outline"}
+          data-split-prd={id}
+          data-split-doc-state={node.prd ? "present" : "missing"}
+        >
+          {node.prd ? DOCS_COPY.splitTreePrdPresent : DOCS_COPY.splitTreePrdMissing}
+        </Badge>
+      ) : null}
+      {presentation.uedApplicable || node.ued ? (
+        <Badge
+          variant={node.ued ? "secondary" : "outline"}
+          data-split-ued={id}
+          data-split-doc-state={node.ued ? "present" : "missing"}
+        >
+          {node.ued ? DOCS_COPY.splitTreeUedPresent : DOCS_COPY.splitTreeUedMissing}
+        </Badge>
+      ) : null}
+      {node.pendingCount > 0 ? (
+        <Badge variant="outline" data-split-pending={id}>
+          {DOCS_COPY.splitTreePending(node.pendingCount)}
+        </Badge>
+      ) : null}
+      <Badge variant="outline" data-split-status={id}>
+        {presentation.stageLabel}
       </Badge>
-      <Badge
-        variant={node.ued ? "secondary" : "outline"}
-        data-split-ued={id}
-        data-split-doc-state={node.ued ? "present" : "missing"}
-      >
-        {node.ued ? DOCS_COPY.splitTreeUedPresent : DOCS_COPY.splitTreeUedMissing}
-      </Badge>
-      <span data-split-pending={id}>{DOCS_COPY.splitTreePending(node.pendingCount)}</span>
-      <span data-split-status={id}>{node.requirement.status}</span>
+      {presentation.nextActionLabel ? (
+        <span data-split-next-action={id}>
+          {DOCS_COPY.splitTreeNextAction(presentation.nextActionLabel)}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -75,36 +97,43 @@ function SplitNodeActions({
   const id = node.requirement.id;
   const prdLabel = node.prd ? DOCS_COPY.splitTreeOpenPrd : DOCS_COPY.splitTreeGeneratePrd;
   const uedLabel = node.ued ? DOCS_COPY.splitTreeOpenUed : DOCS_COPY.splitTreeGenerateUed;
+  const isChildIssue = node.presentation.nodeKind === "child_issue";
+  const showPrd = !isChildIssue && (node.presentation.prdApplicable || Boolean(node.prd));
+  const showUed = !isChildIssue && (node.presentation.uedApplicable || Boolean(node.ued));
   return (
     <div className="flex flex-wrap items-center gap-1">
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        data-split-action="prd"
-        data-split-action-requirement={id}
-        aria-label={`${prdLabel} ${id}`}
-        onClick={() => {
-          if (node.prd?.docId) onOpenDoc(node.prd.docId, "PRD");
-          else onRequestArtifact(node, "prd");
-        }}
-      >
-        {prdLabel}
-      </Button>
-      <Button
-        type="button"
-        size="xs"
-        variant="outline"
-        data-split-action="ued"
-        data-split-action-requirement={id}
-        aria-label={`${uedLabel} ${id}`}
-        onClick={() => {
-          if (node.ued?.docId) onOpenDoc(node.ued.docId, "UED");
-          else onRequestArtifact(node, "ued");
-        }}
-      >
-        {uedLabel}
-      </Button>
+      {showPrd ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-split-action="prd"
+          data-split-action-requirement={id}
+          aria-label={`${prdLabel} ${id}`}
+          onClick={() => {
+            if (node.prd?.docId) onOpenDoc(node.prd.docId, "PRD");
+            else onRequestArtifact(node, "prd");
+          }}
+        >
+          {prdLabel}
+        </Button>
+      ) : null}
+      {showUed ? (
+        <Button
+          type="button"
+          size="xs"
+          variant="outline"
+          data-split-action="ued"
+          data-split-action-requirement={id}
+          aria-label={`${uedLabel} ${id}`}
+          onClick={() => {
+            if (node.ued?.docId) onOpenDoc(node.ued.docId, "UED");
+            else onRequestArtifact(node, "ued");
+          }}
+        >
+          {uedLabel}
+        </Button>
+      ) : null}
       <Button
         type="button"
         size="xs"
@@ -143,6 +172,7 @@ export function SplitTreeSection({
   onOpenDoc,
   onRequestArtifact,
   onOpenTrace,
+  childrenLoadState,
 }: SplitTreeSectionProps) {
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const toggle = (id: string) => {
@@ -174,6 +204,7 @@ export function SplitTreeSection({
             const rootId = root.requirement.id;
             const expanded = !collapsed.has(rootId);
             const rootSelected = selectedId === rootId;
+            const loadState = childrenLoadState?.[rootId] ?? "ready";
             return (
               <li
                 key={rootId}
@@ -227,19 +258,28 @@ export function SplitTreeSection({
                 {expanded ? (
                   <div data-split-children={rootId} className="grid gap-1.5 pl-4">
                     {root.children.length === 0 ? (
-                      <p className="text-caption text-muted-foreground">
-                        {DOCS_COPY.splitTreeChildrenEmpty}
+                      <p
+                        data-split-children-state={rootId}
+                        className="text-caption text-muted-foreground"
+                      >
+                        {loadState === "loading"
+                          ? DOCS_COPY.splitTreeChildrenLoading
+                          : loadState === "error"
+                            ? DOCS_COPY.splitTreeChildrenError
+                            : DOCS_COPY.splitTreeChildrenEmpty}
                       </p>
                     ) : (
                       <ul className="grid gap-1.5">
                         {root.children.map((child) => {
                           const childId = child.requirement.id;
                           const childSelected = selectedId === childId;
+                          const childKind = child.presentation.nodeKind;
                           return (
                             <li
                               key={childId}
                               data-split-node={childId}
                               data-split-level="L1"
+                              data-split-node-kind={childKind}
                               className="grid gap-1.5"
                             >
                               <button
@@ -253,7 +293,17 @@ export function SplitTreeSection({
                                 )}
                               >
                                 <span className="flex min-w-0 items-center gap-1.5">
-                                  <LevelBadge level={child.level} />
+                                  {childKind === "child_issue" ? (
+                                    <Badge
+                                      variant="outline"
+                                      className="shrink-0"
+                                      data-split-child-kind={childId}
+                                    >
+                                      {child.presentation.childKindLabel}
+                                    </Badge>
+                                  ) : (
+                                    <LevelBadge level={child.level} />
+                                  )}
                                   <span className="min-w-0 break-words text-label font-medium">
                                     <span className="mr-1 font-mono text-caption text-muted-foreground">
                                       {childId}

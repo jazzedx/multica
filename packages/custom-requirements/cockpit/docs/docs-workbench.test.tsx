@@ -76,6 +76,9 @@ const mocks = vi.hoisted(() => ({
   persistGateComment: false,
   timelineError: null as unknown,
   issueDetailError: null as unknown,
+  childrenByParents: {} as Record<string, unknown[]>,
+  childrenByParentsError: null as unknown,
+  childProgress: {} as Record<string, { done: number; total: number }>,
 }));
 
 vi.mock("@multica/core/docs", () => ({
@@ -130,6 +133,30 @@ vi.mock("@multica/core/issues", () => ({
       if (mocks.timelineError) throw mocks.timelineError;
       return mocks.timelineComments;
     },
+  }),
+  childrenByParentsOptions: (
+    _wsId: string,
+    parentIds: readonly string[],
+    qc: { setQueryData: (key: readonly unknown[], data: unknown) => void },
+  ) => ({
+    queryKey: ["test-children-by-parents", [...parentIds].sort()],
+    queryFn: async () => {
+      if (mocks.childrenByParentsError) throw mocks.childrenByParentsError;
+      const grouped = new Map<string, unknown[]>();
+      for (const [parentId, children] of Object.entries(mocks.childrenByParents)) {
+        if (parentIds.includes(parentId)) {
+          grouped.set(parentId, children);
+          qc.setQueryData(["test-children", parentId], children);
+        }
+      }
+      return grouped;
+    },
+    enabled: parentIds.length > 0,
+  }),
+  childIssueProgressOptions: () => ({
+    queryKey: ["test-child-progress"],
+    queryFn: async () => new Map(Object.entries(mocks.childProgress)),
+    initialData: new Map(Object.entries(mocks.childProgress)),
   }),
 }));
 
@@ -9187,6 +9214,102 @@ describe("MULT-226 docs workbench guidance integration", () => {
   });
 });
 
+describe("MULT-231 L0→L1 split tree status accuracy", () => {
+  function splitTree() {
+    openStudio();
+    openContext();
+    const sidebar = screen.getByRole("complementary", { name: "文档分类" });
+    return within(sidebar).getByRole("region", { name: "L0→L1 拆分树" });
+  }
+
+  beforeEach(() => {
+    mocks.childrenByParents = {};
+    mocks.childrenByParentsError = null;
+    mocks.childProgress = {};
+    mocks.catalogRaw = baseCatalogRaw();
+  });
+
+  it("MULT-222 done research shows no fake G2/PRD/UED and renders real child issue MULT-224", async () => {
+    const doneRoot = requirementRow({
+      id: "MULT-222",
+      issueId: "issue-222",
+      title: "调研 oh-my-multica",
+      statusKey: "done",
+      status: "已完成",
+      requirementType: "轻量",
+      startPhase: "调研",
+    });
+    mocks.childrenByParents = {
+      "issue-222": [
+        {
+          id: "issue-224",
+          identifier: "MULT-224",
+          title: "修复 MULT-222 门禁失败 #1",
+          status: "done",
+          status_name: "已完成",
+          parent_issue_id: "issue-222",
+          project_id: "p1",
+        },
+      ],
+    };
+    renderWorkbench({ requirements: [doneRoot], projectRequirements: [doneRoot], selected: doneRoot });
+    const tree = splitTree();
+    await waitFor(() => expect(tree.querySelector('[data-split-node="MULT-224"]')).toBeTruthy());
+    expect(tree.querySelector('[data-split-gate="MULT-222"]')).toBeNull();
+    expect(tree.querySelector('[data-split-prd="MULT-222"]')).toBeNull();
+    expect(tree.querySelector('[data-split-ued="MULT-222"]')).toBeNull();
+    expect(tree.querySelector('[data-split-status="MULT-222"]')?.textContent).toBe("已完成");
+    expect(tree.querySelector('[data-split-pending="MULT-222"]')).toBeNull();
+    expect(tree.textContent).not.toContain("暂无 L1 子需求");
+    expect(tree.querySelector('[data-split-child-kind="MULT-224"]')?.textContent).toBe(
+      "子 Issue（返工/修复）",
+    );
+    expect(tree.querySelector('[data-split-status="MULT-224"]')?.textContent).toBe("已完成");
+    expect(tree.querySelector('[data-split-action="prd"][data-split-action-requirement="MULT-224"]')).toBeNull();
+  });
+
+  it("MULT-228 linear pipeline shows Chinese stage and real next action without G2 or PRD/UED fake missing", () => {
+    const root = requirementRow({
+      id: "MULT-228",
+      issueId: "issue-228",
+      title: "线性研发流水线 需求",
+      statusKey: "flow_design",
+      status: "方案设计",
+    });
+    renderWorkbench({ requirements: [root], projectRequirements: [root], selected: root });
+    const tree = splitTree();
+    expect(tree.querySelector('[data-split-gate="MULT-228"]')).toBeNull();
+    expect(tree.querySelector('[data-split-prd="MULT-228"]')).toBeNull();
+    expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
+    expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
+    expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
+      "方案设计确认",
+    );
+    expect(tree.querySelector('[data-split-pending="MULT-228"]')).toBeNull();
+    expect(tree.textContent).not.toContain("待确认 0");
+    expect(tree.textContent).not.toContain("flow_design");
+  });
+
+  it("distinguishes child issue loading and error from true empty state", async () => {
+    const root = requirementRow({
+      id: "MULT-222",
+      issueId: "issue-222",
+      title: "调研 oh-my-multica",
+      statusKey: "done",
+      status: "已完成",
+    });
+    mocks.childProgress = { "issue-222": { done: 0, total: 1 } };
+    mocks.childrenByParentsError = new Error("网络错误");
+    renderWorkbench({ requirements: [root], projectRequirements: [root], selected: root });
+    const tree = splitTree();
+    await waitFor(() =>
+      expect(tree.querySelector('[data-split-children-state="MULT-222"]')?.textContent).toContain(
+        "加载失败",
+      ),
+    );
+    expect(tree.textContent).not.toContain("暂无 L1 子需求");
+  });
+});
 describe("MULT-233 docs workbench home layout", () => {
   function composerInput(container: HTMLElement): HTMLTextAreaElement {
     return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;

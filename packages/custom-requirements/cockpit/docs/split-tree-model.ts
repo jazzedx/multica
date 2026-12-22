@@ -1,5 +1,8 @@
-import type { AnalysisGateId } from "../../lifecycle";
+import type { Issue } from "@multica/core/types";
+import { requirementFromIssue } from "../../delivery-control/model";
+import { ANALYSIS_GATE_TITLES, statusNeedsGateEvidence, type AnalysisGateId } from "../../lifecycle";
 import type { WorkbenchRequirement } from "../workbench-model";
+import { DOCS_COPY } from "./copy";
 import {
   knowledgeLinkedToRequirement,
   nextGateForStatus,
@@ -14,9 +17,30 @@ import {
  * L1 nodes are the direct sub-requirements hanging under an L0. Each node
  * carries its own gate, PRD/UED stage docs and pending confirmation count so
  * the split tree can drive per-L1 studio and artifact actions.
+ *
+ * MULT-231 extends the projection with applicability rules derived from real
+ * status/workflow data and merges real child issues (e.g. rework/fix tickets)
+ * that are not part of the labelled requirement pool.
  */
 
 export type SplitLevel = "L0" | "L1";
+export type SplitNodeKind = "l1" | "child_issue";
+
+export interface SplitNodePresentation {
+  /** Readable Chinese stage label; never mixes raw status keys with Chinese. */
+  stageLabel: string;
+  /** Next or current gate, null when gates do not apply to this node. */
+  gate: { title: string; kind: "next" | "current" } | null;
+  /** Real next action for linear pipeline stages, null otherwise. */
+  nextActionLabel: string | null;
+  /** Whether PRD/UED stages apply to this requirement. */
+  prdApplicable: boolean;
+  uedApplicable: boolean;
+  /** Source of the node: requirement pool L1 vs real child issue. */
+  nodeKind: SplitNodeKind;
+  /** Distinct label for child_issue nodes, null for L1/L0. */
+  childKindLabel: string | null;
+}
 
 export interface RequirementSplitNode {
   requirement: WorkbenchRequirement;
@@ -29,7 +53,24 @@ export interface RequirementSplitNode {
   nextGate: AnalysisGateId | null;
   /** Linked knowledge entries / open questions still waiting for confirmation. */
   pendingCount: number;
+  /** MULT-231 applicability projection used by the split-tree renderer. */
+  presentation: SplitNodePresentation;
 }
+
+const LINEAR_STATUS_KEYS = new Set([
+  "todo",
+  "flow_design",
+  "flow_design_review",
+  "station_7",
+  "stage_4",
+  "flow_review",
+  "flow_merge",
+]);
+
+const TERMINAL_STATUS_KEYS = new Set(["done", "released", "archived", "cancelled"]);
+
+const CHINESE_TEXT = /[\u4e00-\u9fff]/;
+const REWORK_TEXT = /修复|返工|fix|bug/i;
 
 function normalizeRef(value: string | null | undefined): string {
   return (value ?? "").trim().toLowerCase();
@@ -42,6 +83,59 @@ function requirementRefs(requirement: WorkbenchRequirement): string[] {
     if (normalized && !refs.includes(normalized)) refs.push(normalized);
   }
   return refs;
+}
+
+function isChinese(value: string | null | undefined): boolean {
+  return Boolean(value && CHINESE_TEXT.test(value));
+}
+
+function stageLabelOf(requirement: WorkbenchRequirement): string {
+  const statusKey = (requirement.statusKey ?? "").trim();
+  const mapped = DOCS_COPY.splitTreeStageLabels[statusKey];
+  if (mapped) return mapped;
+  const status = (requirement.status ?? "").trim();
+  if (isChinese(status)) return status;
+  return status || statusKey;
+}
+
+function childKindLabelOf(requirement: WorkbenchRequirement): string {
+  return REWORK_TEXT.test(`${requirement.title} ${requirement.status ?? ""}`)
+    ? DOCS_COPY.splitTreeChildKindLabels.rework_child_issue
+    : DOCS_COPY.splitTreeChildKindLabels.child_issue;
+}
+
+function presentationOf(
+  requirement: WorkbenchRequirement,
+  nodeKind: SplitNodeKind,
+  nextGate: AnalysisGateId | null,
+): SplitNodePresentation {
+  const statusKey = (requirement.statusKey ?? "").trim();
+  const analysisApplicable =
+    nodeKind === "l1" &&
+    statusNeedsGateEvidence(statusKey) &&
+    requirement.requirementType !== "轻量";
+  const linear = LINEAR_STATUS_KEYS.has(statusKey);
+  const terminal = TERMINAL_STATUS_KEYS.has(statusKey);
+
+  let gate: SplitNodePresentation["gate"] = null;
+  let nextActionLabel: string | null = null;
+  if (analysisApplicable && nextGate) {
+    gate = { title: ANALYSIS_GATE_TITLES[nextGate], kind: "next" };
+  } else if (linear) {
+    nextActionLabel = DOCS_COPY.splitTreeNextActions[statusKey] ?? null;
+  } else if (!terminal && !analysisApplicable) {
+    // Unknown status: show only the real stage label, never invent a gate.
+  }
+
+  return {
+    stageLabel: stageLabelOf(requirement),
+    gate,
+    nextActionLabel,
+    prdApplicable: analysisApplicable,
+    uedApplicable: analysisApplicable,
+    nodeKind,
+    childKindLabel: nodeKind === "child_issue" ? childKindLabelOf(requirement) : null,
+  };
 }
 
 /**
@@ -74,8 +168,10 @@ function makeNode(
   parentId: string | null,
   catalog: DocsCatalog | null,
   children: readonly RequirementSplitNode[] = [],
+  nodeKind: SplitNodeKind = "l1",
 ): RequirementSplitNode {
   const stageDocs = catalog?.stageDocs ?? [];
+  const nextGate = nextGateForStatus(requirement.statusKey);
   return {
     requirement,
     level,
@@ -83,8 +179,9 @@ function makeNode(
     children,
     prd: stageDocForRequirement(stageDocs, requirement.id, "PRD"),
     ued: stageDocForRequirement(stageDocs, requirement.id, "UED"),
-    nextGate: nextGateForStatus(requirement.statusKey),
+    nextGate,
     pendingCount: pendingConfirmations(catalog, requirement.id),
+    presentation: presentationOf(requirement, nodeKind, nextGate),
   };
 }
 
@@ -92,10 +189,16 @@ function makeNode(
  * Builds one tree per L0 root in pool order. A requirement whose parent is
  * itself an L0-level requirement becomes its L1 child; anything whose parent
  * is missing, self, or nested deeper stays a root so no requirement vanishes.
+ *
+ * `childIssuesByParentId` supplies real child issues keyed by parent issue
+ * UUID; direct children absent from the labelled requirement pool are appended
+ * as `child_issue` nodes (max two levels) and deduped by id/issueId.
  */
 export function buildSplitTrees(
   requirements: readonly WorkbenchRequirement[],
   catalog: DocsCatalog | null,
+  childIssuesByParentId?: ReadonlyMap<string, readonly Issue[]>,
+  options: { statusNames?: Readonly<Record<string, string>> } = {},
 ): RequirementSplitNode[] {
   const seen = new Set<string>();
   const pool = requirements.filter((requirement) => {
@@ -104,6 +207,10 @@ export function buildSplitTrees(
     seen.add(key);
     return true;
   });
+  const poolRefs = new Set<string>();
+  for (const requirement of pool) {
+    for (const ref of requirementRefs(requirement)) poolRefs.add(ref);
+  }
   const parentById = new Map<string, string | null>();
   for (const requirement of pool) {
     parentById.set(requirement.id, parentRequirementIdOf(requirement, pool));
@@ -122,16 +229,37 @@ export function buildSplitTrees(
     list.push(requirement);
     childrenByParent.set(parent, list);
   }
+  const normalizedChildIssues = new Map<string, readonly Issue[]>();
+  if (childIssuesByParentId) {
+    for (const [parentId, issues] of childIssuesByParentId) {
+      const key = normalizeRef(parentId);
+      if (key) normalizedChildIssues.set(key, issues);
+    }
+  }
   const roots = pool.filter(isRoot);
   const attached = new Set<string>();
   const trees: RequirementSplitNode[] = [];
   for (const root of roots) {
     const childRows = childrenByParent.get(root.id) ?? [];
-    const children = childRows.map((child) => {
+    const children: RequirementSplitNode[] = childRows.map((child) => {
       attached.add(child.id);
+      for (const ref of requirementRefs(child)) attached.add(ref);
       return makeNode(child, "L1", root.id, catalog);
     });
+    const parentIssueKey = normalizeRef(root.issueId || root.id);
+    const realChildren = normalizedChildIssues.get(parentIssueKey) ?? [];
+    for (const issue of realChildren) {
+      const childRequirement = requirementFromIssue(issue, {
+        statusNames: options.statusNames,
+      });
+      const refs = requirementRefs(childRequirement);
+      if (refs.some((ref) => poolRefs.has(ref) || attached.has(ref))) continue;
+      attached.add(childRequirement.id);
+      for (const ref of refs) attached.add(ref);
+      children.push(makeNode(childRequirement, "L1", root.id, catalog, [], "child_issue"));
+    }
     attached.add(root.id);
+    for (const ref of requirementRefs(root)) attached.add(ref);
     trees.push(makeNode(root, "L0", null, catalog, children));
   }
   for (const requirement of pool) {
