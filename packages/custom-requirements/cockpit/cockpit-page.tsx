@@ -187,7 +187,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <PageHeader className="bg-background">
+      <PageHeader className="h-auto min-h-12 flex-wrap bg-background py-1.5 min-[1180px]:h-12 min-[1180px]:flex-nowrap min-[1180px]:py-0">
         <h1 className="sr-only">{COCKPIT_COPY.title}</h1>
         <div
           role="group"
@@ -216,7 +216,8 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
                     : "text-muted-foreground",
                 )}
               >
-                {label}
+                <span className="sm:hidden">{COCKPIT_COPY.workbenchShortLabels[key]}</span>
+                <span className="hidden sm:inline">{label}</span>
                 <span
                   aria-hidden="true"
                   className={cn(
@@ -237,7 +238,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
         >
           {COCKPIT_COPY.pipelineConsole}
         </button>
-        <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+        <label className="flex min-w-0 shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
           <span className="shrink-0" aria-hidden="true">
             {COCKPIT_COPY.projectFieldLabel}
           </span>
@@ -263,7 +264,7 @@ export function CockpitPage({ workbench = "research" }: CockpitPageProps) {
           </select>
         </label>
         {sliceRows.length > 0 || selected ? (
-          <label className="flex min-w-0 items-center gap-1.5 text-caption text-muted-foreground">
+          <label className="flex min-w-0 shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
             <span className="shrink-0" aria-hidden="true">
               {COCKPIT_COPY.requirementFieldLabel}
             </span>

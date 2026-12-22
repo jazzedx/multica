@@ -208,14 +208,27 @@ describe("ConsoleChatView", () => {
     expect(state.handleSelectSession).toHaveBeenCalledWith(SESSION);
   });
 
-  it("starts a new chat with the picked agent and sends through the controller", () => {
+  it("opens a new-chat composer by default when an agent is available", () => {
     render(<ConsoleChatView />);
-    expect(screen.getByText(CONSOLE_COPY.chatSelectPrompt)).toBeTruthy();
+    expect(screen.getByText("input-agent-Mika")).toBeTruthy();
+    expect(screen.queryByText(CONSOLE_COPY.chatSelectPrompt)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "send-message" }));
+    expect(state.handleSend).toHaveBeenCalledWith("ping");
+  });
+
+  it("starts a new chat with the picked agent", () => {
+    render(<ConsoleChatView />);
     fireEvent.click(screen.getByRole("button", { name: "new-chat" }));
     expect(state.handleStartNewChat).toHaveBeenCalledWith(AGENT);
     expect(screen.getByText("input-agent-Mika")).toBeTruthy();
-    fireEvent.click(screen.getByRole("button", { name: "send-message" }));
-    expect(state.handleSend).toHaveBeenCalledWith("ping");
+  });
+
+  it("falls back to the select prompt while no agent is available yet", () => {
+    state.agents = [];
+    state.availableAgents = [];
+    state.activeAgent = null;
+    render(<ConsoleChatView />);
+    expect(screen.getByText(CONSOLE_COPY.chatSelectPrompt)).toBeTruthy();
   });
 
   it("renders the active conversation and archives it through the controller", () => {

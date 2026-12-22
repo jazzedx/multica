@@ -64,7 +64,11 @@ export function ConsoleChatView() {
   const queuedTasks = c.pendingTask?.queued_tasks ?? [];
   const hasActiveWakeup =
     !!c.activeSessionId && wakeups.some((w) => w.status === "active");
-  const hasTarget = !!c.activeSessionId || composingNew;
+  // Land directly in the new-chat composer when an agent is available, rather
+  // than an empty select prompt. The session is still created lazily on the
+  // first send, so opening the menu never mutates shared session state.
+  const canComposeNew = !c.noAgent && c.availableAgents.length > 0;
+  const hasTarget = !!c.activeSessionId || composingNew || canComposeNew;
   const noAgentPage = c.noAgent && c.sessions.length === 0;
 
   const statusBanner = c.isAgentAccessRevoked ? (
