@@ -190,8 +190,15 @@ export const activityWindowOptions = (
 });
 
 const buildDeployments = (ws: string) => `${base(ws)}/build-deployments`;
+/**
+ * Most build records one request can return; matches the server's
+ * `buildDeploymentsMaxLimit`. The board pages these on the client at 10 rows
+ * per page; history beyond this cap is not paged for — the deploy cadence
+ * will not reach it for months.
+ */
+export const BUILD_DEPLOYMENTS_MAX_LIMIT = 100;
 /** Recent builds; `repositoryId` narrows them to one repository's builds. */
-export const buildDeploymentsOptions = (ws: string, limit = 20, repositoryId?: string) =>
+export const buildDeploymentsOptions = (ws: string, limit = BUILD_DEPLOYMENTS_MAX_LIMIT, repositoryId?: string) =>
   queryOptions({
     queryKey: ["build-deployments", ws, limit, repositoryId ?? ""],
     queryFn: ({ signal }) => {

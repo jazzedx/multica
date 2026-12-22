@@ -6,6 +6,7 @@ import { collaborationOptions } from "@multica/core/collaboration";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useCurrentWorkspace } from "@multica/core/paths";
 import {
+  BUILD_DEPLOYMENTS_MAX_LIMIT,
   activityWindowOptions,
   buildDeploymentsOptions,
   repositoryListOptions,
@@ -113,7 +114,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
       ? repositoryId
       : undefined;
   const deploymentsQuery = useQuery({
-    ...buildDeploymentsOptions(wsId, 20, buildRepositoryId),
+    ...buildDeploymentsOptions(wsId, BUILD_DEPLOYMENTS_MAX_LIMIT, buildRepositoryId),
     enabled: !!wsId,
   });
 

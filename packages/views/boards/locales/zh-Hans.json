@@ -541,7 +541,7 @@
     "cicd_duration_slowest": "最慢",
     "cicd_superseded_by": "→ 由 {{version}} 带上线",
     "cicd_batch_commits": "+{{count}} 个提交",
-    "cicd_batch_tip": "本班携带 {{count}} 个提交：",
+    "cicd_batch_tip_title": "这一班携带 {{count}} 个提交",
     "cicd_bus_queued": "班车：排队中 {{count}} 个提交",
     "cicd_bus_next": "下一班待发车",
     "cicd_bus_building": "班车：本班载 {{count}} 个提交",

@@ -92,6 +92,8 @@ The Code pipeline's CI/CD block lists every build the deploy process reported. D
 
 A queued deploy whose commit a later build already carried live is marked **Merged**, with a link to the build that carried it, and never builds. The same commit never builds twice while a build of it is running or has succeeded. A commit message with 【加急】 or a `Deploy-Express: true` trailer skips the window; one express ride per commit author per 30 minutes, and a throttled one queues normally with the row noting the downgrade. A build that carries several commits shows **+N commits** with each carried commit on hover.
 
+The build table pages at 10 builds per page (it asks the server for up to 100 records). Every help trigger on the panel — the `?` icons, the **Express** chip and **+N commits** — opens a dark tooltip on hover with a bold heading and one bullet per rule.
+
 The rows show the state (building with a pulse, queued, merged, failed), an **Express** chip explaining how an express build was triggered, and a bus line beside the title: how many deploys are waiting, what the running build carries, or — when nothing is in flight — a hint that 【加急】 exists for urgent fixes. The duration figures count successful builds only and note how many samples came through the express lane. The panel never triggers a deploy; it only shows what the deploy process reports.
 
 ## Related

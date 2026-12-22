@@ -92,6 +92,8 @@ O bloco de CI/CD do pipeline de código lista cada build reportado pelo processo
 
 Uma implantação na fila cujo commit um build mais recente já colocou no ar é marcada como **Mesclada**, com um link para o build que a levou, e nunca constrói. O mesmo commit não é construído duas vezes enquanto um build dele está em execução ou teve sucesso. Uma mensagem de commit com 【加急】 ou um trailer `Deploy-Express: true` pula a janela; um embarque expresso por autor de commit a cada 30 minutos, e os seguintes entram na fila normalmente, com a linha indicando a redução. Um build que carrega vários commits mostra **+N commits** com cada commit carregado ao passar o mouse.
 
+A tabela mostra 10 builds por página (pede até 100 registros ao servidor). Todas as ajudas do painel — os ícones `?`, o selo **Express** e **+N commits** — abrem ao passar o mouse uma dica escura, com título em negrito e uma marca por regra.
+
 As linhas mostram o estado (construindo com pulsação, na fila, mesclado, falhou), um selo **Express** explicando como o build expresso foi acionado, e uma linha de ônibus ao lado do título: quantas implantações esperam, o que o build em execução carrega ou — sem nada em andamento — uma dica de que 【加急】 existe para correções urgentes. As figuras de duração contam apenas builds bem-sucedidos e indicam quantas amostras vieram pela via expressa. O painel nunca dispara uma implantação; ele apenas mostra o que o processo de implantação reporta.
 
 ## Relacionado

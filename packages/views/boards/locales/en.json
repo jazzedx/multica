@@ -541,7 +541,7 @@
     "cicd_duration_slowest": "Slowest",
     "cicd_superseded_by": "→ carried live by {{version}}",
     "cicd_batch_commits": "+{{count}} commits",
-    "cicd_batch_tip": "This build carried {{count}} commits:",
+    "cicd_batch_tip_title": "This build carried {{count}} commits",
     "cicd_bus_queued": "Bus: {{count}} commits waiting",
     "cicd_bus_next": "next bus waiting to depart",
     "cicd_bus_building": "Bus: carrying {{count}} commits",

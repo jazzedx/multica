@@ -4,10 +4,9 @@ import { Fragment, useState } from "react";
 import { toast } from "sonner";
 import type { BuildDeployment, BuildDurationStats } from "@multica/core/resources";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { Copy, HelpCircle, Rocket } from "@multica/ui/icons";
+import { Copy, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
-import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -16,8 +15,9 @@ import { useBoardsT } from "../i18n";
 import { useLocale } from "../../i18n/use-locale";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
 import { EllipsisText } from "../ellipsis-text";
+import { BoardHelpTooltip } from "../board-help-tooltip";
 import { pipelinePage } from "./pipeline-board-model";
-import { PIPELINE_PAGE_SIZES } from "./pipeline-page-size";
+import { DEFAULT_PIPELINE_PAGE_SIZE, PIPELINE_PAGE_SIZES, type PipelinePageSize } from "./pipeline-page-size";
 import { deploymentStatusClass } from "./pipeline-summary-strip";
 
 function formatTime(iso: string | null | undefined, tz: string, locale: string): string {
@@ -133,7 +133,7 @@ export function PipelineCicdPanel({
     null;
   const groups = sortDeployments(records).map((row) => [row]);
   const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const [pageSize, setPageSize] = useState<PipelinePageSize>(DEFAULT_PIPELINE_PAGE_SIZE);
   const paged = pipelinePage(groups, page, pageSize);
 
   return (
@@ -224,15 +224,24 @@ export function PipelineCicdPanel({
                         <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">
                           {row.version}
                           {batchCount > 1 ? (
-                            <span
-                              className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
-                              title={
-                                `${t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}\n` +
-                                passengerLines(passengers).join("\n")
+                            <BoardHelpTooltip
+                              title={t(($) => $.pipeline.cicd_batch_tip_title, { count: batchCount })}
+                              items={
+                                passengers.length > 0 ? passengerLines(passengers) : ["—"]
                               }
-                            >
-                              {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
-                            </span>
+                              trigger={
+                                <button
+                                  type="button"
+                                  aria-label={t(($) => $.pipeline.cicd_batch_tip_title, {
+                                    count: batchCount,
+                                  })}
+                                  // eslint-disable-next-line no-restricted-syntax -- count chip: a named exception, counts stay round
+                                  className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
+                                >
+                                  {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
+                                </button>
+                              }
+                            />
                           ) : null}
                         </td>
                         <td className="whitespace-nowrap px-3 py-2">
@@ -313,7 +322,7 @@ export function PipelineCicdPanel({
             pageSizeOptions={PIPELINE_PAGE_SIZES}
             onPageChange={setPage}
             onPageSizeChange={(size) => {
-              setPageSize(size);
+              setPageSize(size as PipelinePageSize);
               setPage(1);
             }}
             ariaLabel={t(($) => $.pipeline.cicd_pager_label)}
@@ -373,26 +382,19 @@ function BusStatusLine({
  */
 function BusHelp({ stats }: { stats?: BuildDurationStats | null }) {
   const { t } = useBoardsT();
+  const statsLine = t(($) => $.pipeline.cicd_help_stats);
   return (
-    <Popover>
-      <PopoverTrigger
-        aria-label={t(($) => $.pipeline.cicd_help_title)}
-        className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-hover hover:text-foreground"
-      >
-        <HelpCircle aria-hidden="true" className="size-3.5" />
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-72 space-y-2 p-3 text-caption">
-        <div className="font-medium text-foreground">{t(($) => $.pipeline.cicd_help_title)}</div>
-        <p>{t(($) => $.pipeline.cicd_help_window)}</p>
-        <p>{t(($) => $.pipeline.cicd_help_express)}</p>
-        <p>
-          {t(($) => $.pipeline.cicd_help_stats)}
-          {stats && stats.express_count > 0
-            ? ` ${t(($) => $.pipeline.cicd_help_express_count, { count: stats.express_count })}`
-            : ""}
-        </p>
-      </PopoverContent>
-    </Popover>
+    <BoardHelpTooltip
+      title={t(($) => $.pipeline.cicd_help_title)}
+      align="start"
+      items={[
+        t(($) => $.pipeline.cicd_help_window),
+        t(($) => $.pipeline.cicd_help_express),
+        stats && stats.express_count > 0
+          ? `${statsLine} ${t(($) => $.pipeline.cicd_help_express_count, { count: stats.express_count })}`
+          : statsLine,
+      ]}
+    />
   );
 }
 
@@ -404,19 +406,24 @@ function BusHelp({ stats }: { stats?: BuildDurationStats | null }) {
 function ExpressChip({ downgraded }: { downgraded: boolean }) {
   const { t } = useBoardsT();
   return (
-    <Popover>
-      <PopoverTrigger
-        className="ml-1.5 inline-flex h-4.5 items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
-        aria-label={t(($) => $.pipeline.cicd_express_chip)}
-      >
-        {t(($) => $.pipeline.cicd_express_chip)}
-      </PopoverTrigger>
-      <PopoverContent align="start" className="w-64 p-3 text-caption">
-        {downgraded
+    <BoardHelpTooltip
+      title={t(($) => $.pipeline.cicd_express_chip)}
+      items={[
+        downgraded
           ? t(($) => $.pipeline.cicd_express_downgraded)
-          : t(($) => $.pipeline.cicd_express_note)}
-      </PopoverContent>
-    </Popover>
+          : t(($) => $.pipeline.cicd_express_note),
+      ]}
+      trigger={
+        <button
+          type="button"
+          // eslint-disable-next-line no-restricted-syntax -- status chip: an existing round pill trigger, unchanged in shape
+          className="ml-1.5 inline-flex h-4.5 items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
+          aria-label={t(($) => $.pipeline.cicd_express_chip)}
+        >
+          {t(($) => $.pipeline.cicd_express_chip)}
+        </button>
+      }
+    />
   );
 }
 

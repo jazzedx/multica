@@ -76,7 +76,7 @@ it("scopes the build list to the selected repository", async () => {
   await client.fetchQuery(buildDeploymentsOptions("ws"));
   await client.fetchQuery(buildDeploymentsOptions("ws", 20, "repo-b"));
   expect(request.mock.calls.map(([url]) => url)).toEqual([
-    "/api/workspaces/ws/build-deployments?limit=20",
+    "/api/workspaces/ws/build-deployments?limit=100",
     "/api/workspaces/ws/build-deployments?limit=20&repository_id=repo-b",
   ]);
   expect(buildDeploymentsOptions("ws").queryKey).not.toEqual(
