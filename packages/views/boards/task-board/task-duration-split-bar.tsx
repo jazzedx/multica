@@ -23,7 +23,7 @@ export function TaskDurationSplitBar({
   const total =
     segments.agentMs + segments.humanMs + segments.runtimeMs + segments.queueMs;
   if (total <= 0) {
-    return <span className="text-caption text-faint-foreground">—</span>;
+    return <span className="text-caption text-muted-foreground">—</span>;
   }
   const aria = t(($) => $.task.stats.split_aria, {
     agent: formatWaitSpan(segments.agentMs),
