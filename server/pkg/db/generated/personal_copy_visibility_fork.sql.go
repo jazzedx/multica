@@ -128,3 +128,21 @@ func (q *Queries) ListRunRuntimeOwners(ctx context.Context, runtimeIds []pgtype.
 	}
 	return items, nil
 }
+
+const startCopyWithSourceToolDetails = `-- name: StartCopyWithSourceToolDetails :one
+UPDATE agent
+SET tool_details_visibility = source.tool_details_visibility
+FROM agent source
+WHERE agent.id = $1
+  AND source.id = agent.definition_source_id AND source.workspace_id = agent.workspace_id
+RETURNING agent.tool_details_visibility
+`
+
+// A new personal copy starts with its shared agent's tool-detail setting. The
+// copy's owner may change it afterwards.
+func (q *Queries) StartCopyWithSourceToolDetails(ctx context.Context, copyID pgtype.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, startCopyWithSourceToolDetails, copyID)
+	var tool_details_visibility string
+	err := row.Scan(&tool_details_visibility)
+	return tool_details_visibility, err
+}

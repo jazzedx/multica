@@ -2009,6 +2009,13 @@ func (h *Handler) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to create agent")
 		return
 	}
+	if sourceID.Valid {
+		created.ToolDetailsVisibility, err = qtx.StartCopyWithSourceToolDetails(r.Context(), created.ID)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to apply the shared agent's tool detail setting")
+			return
+		}
+	}
 	if err := replaceInvocationTargetsWithQueries(r.Context(), qtx, created.ID, parseUUID(ownerID), perm.targets); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to save agent access")
 		return

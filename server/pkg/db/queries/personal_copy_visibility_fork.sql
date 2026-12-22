@@ -23,3 +23,13 @@ ORDER BY a.name, a.id;
 -- name: ListRunRuntimeOwners :many
 SELECT id, owner_id FROM agent_runtime
 WHERE id = ANY(sqlc.arg(runtime_ids)::uuid[]) AND owner_id IS NOT NULL;
+
+-- name: StartCopyWithSourceToolDetails :one
+-- A new personal copy starts with its shared agent's tool-detail setting. The
+-- copy's owner may change it afterwards.
+UPDATE agent
+SET tool_details_visibility = source.tool_details_visibility
+FROM agent source
+WHERE agent.id = sqlc.arg(copy_id)
+  AND source.id = agent.definition_source_id AND source.workspace_id = agent.workspace_id
+RETURNING agent.tool_details_visibility;
