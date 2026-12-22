@@ -28,6 +28,9 @@ const (
 	SiteAppCodeRelayOffline     = "relay_offline"
 	SiteAppCodeRelayFailed      = "relay_failed"
 	SiteAppCodeConnectFailed    = "connect_failed"
+	// SiteAppCodeMembershipRequired: the person was removed or became a guest
+	// while the sign-in ran, so the account was not saved.
+	SiteAppCodeMembershipRequired = "membership_required"
 )
 
 var (
@@ -35,6 +38,9 @@ var (
 	ErrSiteAppRelayOffline = errors.New("connectedapps: relay offline")
 	// ErrSiteAppRelayFailed means the relay station did not complete the call.
 	ErrSiteAppRelayFailed = errors.New("connectedapps: relay call failed")
+	// ErrSiteAppMembershipRequired means the person signing in is no longer a
+	// member of the workspace, or is a guest.
+	ErrSiteAppMembershipRequired = errors.New("connectedapps: workspace membership required")
 )
 
 func siteAddressError(message string) error {

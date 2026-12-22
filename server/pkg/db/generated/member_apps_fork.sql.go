@@ -47,3 +47,25 @@ func (q *Queries) DeleteMemberAppConnections(ctx context.Context, arg DeleteMemb
 	_, err := q.db.Exec(ctx, deleteMemberAppConnections, arg.UserID, arg.WorkspaceID)
 	return err
 }
+
+const lockMemberRoleForAppConnection = `-- name: LockMemberRoleForAppConnection :one
+SELECT role FROM member
+WHERE workspace_id = $1 AND user_id = $2
+FOR KEY SHARE
+`
+
+type LockMemberRoleForAppConnectionParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	UserID      pgtype.UUID `json:"user_id"`
+}
+
+// Read the role in the statement that takes the lock. The member revocation
+// locks this row FOR UPDATE before it deletes the member's accounts, so an
+// account saved after this lock is either deleted by a later revocation or
+// refused because an earlier one has committed.
+func (q *Queries) LockMemberRoleForAppConnection(ctx context.Context, arg LockMemberRoleForAppConnectionParams) (string, error) {
+	row := q.db.QueryRow(ctx, lockMemberRoleForAppConnection, arg.WorkspaceID, arg.UserID)
+	var role string
+	err := row.Scan(&role)
+	return role, err
+}

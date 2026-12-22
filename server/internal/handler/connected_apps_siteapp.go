@@ -149,6 +149,8 @@ func writeSiteAppConnectError(w http.ResponseWriter, r *http.Request, err error)
 		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeRelayOffline, "the relay is offline")
 	case errors.Is(err, connectedapps.ErrSiteAppRelayFailed):
 		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeRelayFailed, "the relay did not complete the request")
+	case errors.Is(err, connectedapps.ErrSiteAppMembershipRequired):
+		writeErrorCode(w, http.StatusForbidden, connectedapps.SiteAppCodeMembershipRequired, "you are no longer a member of this workspace, so the account was not saved")
 	default:
 		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeConnectFailed, "could not connect; check the account and password, then try again")
 	}

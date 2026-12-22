@@ -10,11 +10,13 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/multica-ai/multica/server/internal/connectedapps"
 	"github.com/multica-ai/multica/server/internal/relay"
 	"github.com/multica-ai/multica/server/internal/testutil"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
+	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
 type siteAdapterStub func(adapter, method, tool string) (reply string, issued string, err error)
@@ -120,6 +122,109 @@ func TestSiteAppConnectErrorsAreTyped(t *testing.T) {
 	t.Setenv("MULTICA_RELAY_PERSONAL_TARGETS", `{"`+offline+`":[]}`)
 	if w := f.connectSite(t, "ones", body(map[string]any{"use_relay": true, "relay_id": offline})); w.Code != 403 || !strings.Contains(w.Body.String(), `"relay_not_allowed"`) {
 		t.Errorf("opted-out relay: %d %s", w.Code, w.Body.String())
+	}
+}
+
+// The sign-in takes a while. A person who is removed or becomes a guest in the
+// meantime must not get the account, and its sealed password, saved after the
+// revocation has deleted their accounts.
+func TestSiteAppConnectAfterMembershipEnds(t *testing.T) {
+	var during func()
+	f := newSiteAppsFixture(t, func(_, _, _ string) (string, string, error) {
+		if during != nil {
+			during()
+		}
+		return `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`, "", nil
+	})
+	connect := func(user string) *httptest.ResponseRecorder {
+		t.Helper()
+		w := httptest.NewRecorder()
+		req := appsReqAs(t, user, http.MethodPost, "/api/apps/site/sonarqube/connect", map[string]any{"username": "alice", "password": "pw"})
+		f.h.ConnectSiteApp(w, withURLParam(req, "slug", "sonarqube"))
+		return w
+	}
+	saved := func(user string) (n int) {
+		t.Helper()
+		dbfx.QueryRow(t, `SELECT count(*) FROM site_app_connection WHERE owner_id = $1 AND workspace_id = $2`, user, testWorkspaceID).Scan(&n)
+		return n
+	}
+	lookup := func(user string) db.Member {
+		t.Helper()
+		m, err := f.h.Queries.GetMemberByUserAndWorkspace(t.Context(), db.GetMemberByUserAndWorkspaceParams{UserID: parseUUID(user), WorkspaceID: parseUUID(testWorkspaceID)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	remove := func(user string) {
+		t.Helper()
+		m := lookup(user)
+		if _, err := f.h.revokeAndRemoveMember(t.Context(), m.WorkspaceID, m.UserID, m.ID, parseUUID(testUserID)); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	for name, change := range map[string]func(t *testing.T, user string){
+		"removed": func(_ *testing.T, user string) { remove(user) },
+		"now a guest": func(t *testing.T, user string) {
+			dbfx.Exec(t, `UPDATE member SET role = 'guest' WHERE user_id = $1 AND workspace_id = $2`, user, testWorkspaceID)
+		},
+		// The save waits for a revocation that has not committed yet.
+		"removal in progress": func(t *testing.T, user string) {
+			tx, err := testPool.Begin(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			var pid int
+			if err := tx.QueryRow(t.Context(), `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+				t.Fatal(err)
+			}
+			for _, sql := range []string{
+				`SELECT 1 FROM member WHERE user_id = $1 AND workspace_id = $2 FOR UPDATE`,
+				`DELETE FROM site_app_connection WHERE owner_id = $1 AND workspace_id = $2`,
+				`DELETE FROM member WHERE user_id = $1 AND workspace_id = $2`,
+			} {
+				if _, err := tx.Exec(t.Context(), sql, user, testWorkspaceID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			done := make(chan error, 1)
+			t.Cleanup(func() {
+				if err := <-done; err != nil {
+					t.Error(err)
+				}
+			})
+			// Commit once the save waits for the member row, or has gone past it.
+			go func() {
+				for {
+					var ready bool
+					if err := testPool.QueryRow(t.Context(), `SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid)))
+						OR EXISTS (SELECT 1 FROM site_app_connection WHERE owner_id = $2)`, pid, user).Scan(&ready); err != nil || ready {
+						done <- errors.Join(err, tx.Commit(context.Background()))
+						return
+					}
+					time.Sleep(5 * time.Millisecond)
+				}
+			}()
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			user := seedMemberInWorkspace(t, testWorkspaceID, "member")
+			during = nil
+			if w := connect(user); w.Code != http.StatusOK || saved(user) != 1 {
+				t.Fatalf("connect as a member: %d %s, %d saved", w.Code, w.Body.String(), saved(user))
+			}
+			dbfx.Exec(t, `DELETE FROM site_app_connection WHERE owner_id = $1`, user)
+
+			during = func() { change(t, user) }
+			w := connect(user)
+			if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"membership_required"`) {
+				t.Errorf("connect: %d %s, want 403 membership_required", w.Code, w.Body.String())
+			}
+			if n := saved(user); n != 0 {
+				t.Errorf("%d accounts saved, want none", n)
+			}
+		})
 	}
 }
 

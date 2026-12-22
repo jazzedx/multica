@@ -177,6 +177,7 @@ describe("ConnectSiteAppDialog", () => {
   it.each([
     ["relay_offline", enApps.site.errors.relay_offline],
     ["site_address_invalid", "Ones only connects to https://ones.example.test. Enter that address."],
+    ["membership_required", "You are no longer a full member of this workspace, so the Ones account was not saved."],
     ["some_future_code", enApps.site.errors.connect_failed.replace("{{app}}", "Ones")],
     [undefined, enApps.site.errors.connect_failed.replace("{{app}}", "Ones")],
   ])("explains a failure with code %s without the server's text", async (code, message) => {

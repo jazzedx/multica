@@ -317,14 +317,14 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 	if err != nil {
 		return db.SiteAppConnection{}, err
 	}
-	row, err := s.q.UpsertSiteAppConnection(ctx, db.UpsertSiteAppConnectionParams{
+	row, err := s.saveSiteAppConnection(ctx, db.UpsertSiteAppConnectionParams{
 		AppSlug: spec.Slug, Scope: ScopePersonal, OwnerID: ownerID, WorkspaceID: workspaceID,
 		ConnectedBy: actorID, SiteUrl: site, Username: username,
 		Password: sealedPassword, McpToken: sealedMCP, ApiKey: sealedAPI, AccessToken: sealedAccess,
 		RelayID: relayID,
 	})
 	if err != nil {
-		return db.SiteAppConnection{}, fmt.Errorf("connectedapps: save site app connection: %w", err)
+		return db.SiteAppConnection{}, err
 	}
 	s.ResolveConnectRequests(ctx, workspaceID, ownerID, spec.Slug)
 	return row, nil
