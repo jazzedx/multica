@@ -292,6 +292,9 @@ import type {
   LarkRegisterPollResponse,
   LarkAuthBeginResponse,
   LarkAuthPollResponse,
+  DingTalkAppInfoResponse,
+  DingTalkAuthBeginResponse,
+  DingTalkAuthPollResponse,
   AppCatalogResponse,
   AppRule,
   AppToolCall,
@@ -639,6 +642,11 @@ import {
   LarkManualAppResponseSchema,
   LarkRegisterBeginResponseSchema,
   LarkRegisterPollResponseSchema,
+  DingTalkAppInfoResponseSchema,
+  EMPTY_DINGTALK_APP_INFO,
+  DingTalkManualAppResponseSchema,
+  DingTalkAuthBeginResponseSchema,
+  DingTalkAuthPollResponseSchema,
   AppRequestListSchema,
   AppRequestSchema,
   AppRulesResponseSchema,
@@ -7882,6 +7890,54 @@ export class ApiClient {
     });
     const endpoint = "POST /api/apps/lark/auth/poll";
     const parsed = parseWithFallback<LarkAuthPollResponse | null>(raw, LarkAuthPollResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  // Native DingTalk app connect flow (VTX-255).
+  async getDingTalkAppInfo(): Promise<DingTalkAppInfoResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/info");
+    return parseWithFallback<DingTalkAppInfoResponse>(raw, DingTalkAppInfoResponseSchema, EMPTY_DINGTALK_APP_INFO, {
+      endpoint: "GET /api/apps/dingtalk/info",
+    });
+  }
+
+  async saveDingTalkManualApp(
+    scope: AppAccountScope,
+    clientId: string,
+    clientSecret: string,
+  ): Promise<{ status: string; app_id: string; auth_mode: string }> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/manual-app", {
+      method: "POST",
+      body: JSON.stringify({ scope, client_id: clientId, client_secret: clientSecret }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/manual-app";
+    const parsed = parseWithFallback<{ status: string; app_id: string; auth_mode: string } | null>(raw, DingTalkManualAppResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async beginDingTalkAppAuth(scope: AppAccountScope): Promise<DingTalkAuthBeginResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/begin", {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/begin";
+    const parsed = parseWithFallback<DingTalkAuthBeginResponse | null>(raw, DingTalkAuthBeginResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async pollDingTalkAppAuth(
+    scope: AppAccountScope,
+    sessionToken: string,
+  ): Promise<DingTalkAuthPollResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/poll", {
+      method: "POST",
+      body: JSON.stringify({ scope, session_token: sessionToken }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/poll";
+    const parsed = parseWithFallback<DingTalkAuthPollResponse | null>(raw, DingTalkAuthPollResponseSchema, null, { endpoint });
     if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
     return parsed;
   }

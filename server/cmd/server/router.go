@@ -3339,6 +3339,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/lark/manual-app", h.SaveLarkManualApp)
 				r.Post("/lark/auth/begin", h.BeginLarkAppAuth)
 				r.Post("/lark/auth/poll", h.PollLarkAppAuth)
+				// Native DingTalk app connect flow (VTX-255).
+				r.Get("/dingtalk/info", h.GetDingTalkAppInfo)
+				r.Post("/dingtalk/manual-app", h.SaveDingTalkManualApp)
+				r.Post("/dingtalk/auth/begin", h.BeginDingTalkAppAuth)
+				r.Post("/dingtalk/auth/poll", h.PollDingTalkAppAuth)
 			})
 			r.With(handler.RequireHumanActor).Get("/api/app-calls", h.ListIssueAppCalls)
 			r.Route("/api/app-requests", func(r chi.Router) {

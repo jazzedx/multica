@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/auth"
 	"github.com/multica-ai/multica/server/internal/runtimeapps"
 	"github.com/multica-ai/multica/server/internal/util"
+	sdk "github.com/multica-ai/multica/server/pkg/composio"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
@@ -421,6 +423,8 @@ func (s *Service) toolListApps(ctx context.Context, rn *run) map[string]any {
 			view.Name, view.Server = remote.Name, remote.Slug
 		} else if s.IsCLIApp(slug) {
 			view.Name, view.Server = LarkAppName, "lark-cli"
+		} else if s.IsDingTalkApp(slug) {
+			view.Name = DingTalkAppName
 		}
 		out = append(out, view)
 	}
@@ -468,7 +472,16 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 	if s.IsCLIApp(slug) {
 		return cliAppHint()
 	}
-	tools, err := s.composio.ListToolkitTools(ctx, slug)
+	var tools []sdk.Tool
+	var err error
+	if s.IsDingTalkApp(slug) {
+		tools, err = s.ListDingTalkTools(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope)
+		if err != nil && errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
+		}
+	} else {
+		tools, err = s.composio.ListToolkitTools(ctx, slug)
+	}
 	if err != nil {
 		slog.Warn("connectedapps: list tools failed", "toolkit", slug, "error", err)
 		return textResult("could not load this app's tools right now; try again later", true)
@@ -529,7 +542,18 @@ func (s *Service) toolGet(ctx context.Context, rn *run, toolSlug string) map[str
 	if s.IsCLIApp(app.ToolkitSlug) {
 		return cliAppHint()
 	}
-	tool, err := s.composio.GetTool(ctx, app.ToolkitSlug, toolSlug)
+	var tool *sdk.Tool
+	var err error
+	if s.IsDingTalkApp(app.ToolkitSlug) {
+		var dt sdk.Tool
+		dt, err = s.DingTalkTool(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope, toolSlug)
+		tool = &dt
+		if errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, app.ToolkitSlug, toolRequestConnection), true)
+		}
+	} else {
+		tool, err = s.composio.GetTool(ctx, app.ToolkitSlug, toolSlug)
+	}
 	if err != nil {
 		return textResult("tool not found", true)
 	}
@@ -559,7 +583,18 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 	if s.IsCLIApp(slug) {
 		return cliAppHint()
 	}
-	tool, err := s.composio.GetTool(ctx, slug, toolSlug)
+	var tool *sdk.Tool
+	var err error
+	if s.IsDingTalkApp(slug) {
+		var dt sdk.Tool
+		dt, err = s.DingTalkTool(ctx, rn.workspaceID, rn.triggeredBy, app.AccountScope, toolSlug)
+		tool = &dt
+		if errors.Is(err, ErrAccountMissing) {
+			return textResult(fmt.Sprintf("the %s account for %s is not connected. Call %s to ask for it, then end your turn.", app.AccountScope, slug, toolRequestConnection), true)
+		}
+	} else {
+		tool, err = s.composio.GetTool(ctx, slug, toolSlug)
+	}
 	if err != nil {
 		return textResult("tool not found", true)
 	}
@@ -583,6 +618,29 @@ func (s *Service) toolRun(ctx context.Context, rn *run, toolSlug string, args ma
 	// Last: it counts the call, which runs as soon as this returns nil.
 	if exceeded := s.overQuota(ctx, &call); exceeded != nil {
 		return textResult(exceeded.Message(), true)
+	}
+	if s.IsDingTalkApp(slug) {
+		raw, callErr := s.CallDingTalkTool(ctx, acct, tool.Slug, args)
+		s.touch(ctx, rn.workspaceID, acct)
+		if callErr != nil {
+			call.outcome, call.err = "error", truncate(callErr.Error(), 500)
+			logExecutionFailure(ctx, call, "request_failed")
+			s.recordCall(ctx, call)
+			return textResult("the app call failed: "+truncate(callErr.Error(), 500), true)
+		}
+		if isErr, msg := dingtalkToolResultError(raw); isErr {
+			call.outcome, call.err = "error", truncate(msg, 500)
+			logExecutionFailure(ctx, call, "tool_unsuccessful")
+			s.recordCall(ctx, call)
+			return textResult("the app returned an error: "+truncate(msg, 2000), true)
+		}
+		call.outcome = "ok"
+		s.recordCall(ctx, call)
+		var data any
+		if err := json.Unmarshal(raw, &data); err != nil {
+			data = string(raw)
+		}
+		return jsonResult(data)
 	}
 	resp, err := s.composio.ExecuteTool(ctx, acct.connectedAccountID, acct.composioUserID, *tool, args)
 	s.touch(ctx, rn.workspaceID, acct)
@@ -734,7 +792,7 @@ func (s *Service) requestNewApp(ctx context.Context, rn *run, slug, summary stri
 // knownToolkit reports whether slug names a real app: a curated one, or one
 // the provider lists tools for.
 func (s *Service) knownToolkit(ctx context.Context, slug string) (bool, error) {
-	if s.IsCLIApp(slug) {
+	if s.IsCLIApp(slug) || s.IsDingTalkApp(slug) {
 		return true, nil
 	}
 	if _, ok := Curated(slug); ok {

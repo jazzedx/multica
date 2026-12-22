@@ -997,6 +997,32 @@ type DeliveryPackage struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DingtalkAppConnection struct {
+	ID               pgtype.UUID        `json:"id"`
+	AppSlug          string             `json:"app_slug"`
+	Scope            string             `json:"scope"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConnectedBy      pgtype.UUID        `json:"connected_by"`
+	AuthMode         string             `json:"auth_mode"`
+	ClientID         string             `json:"client_id"`
+	ClientSecret     []byte             `json:"client_secret"`
+	AccessToken      []byte             `json:"access_token"`
+	RefreshToken     []byte             `json:"refresh_token"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	RefreshExpiresAt pgtype.Timestamptz `json:"refresh_expires_at"`
+	CorpID           string             `json:"corp_id"`
+	CorpName         string             `json:"corp_name"`
+	UserID           string             `json:"user_id"`
+	AccountName      string             `json:"account_name"`
+	Status           string             `json:"status"`
+	ConnectedAt      pgtype.Timestamptz `json:"connected_at"`
+	LastUsedAt       pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	AuthVersion      int64              `json:"auth_version"`
+}
+
 type DingtalkBotIdentity struct {
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
 	InstallationID   pgtype.UUID        `json:"installation_id"`

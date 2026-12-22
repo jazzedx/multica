@@ -146,7 +146,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
             const app = apps.find((item) => item.toolkit_slug === slug);
             const entry = appBySlug.get(slug);
             const name = entry?.name || slug;
-            const isCLI = entry?.provider === "multica_cli" || slug === "feishu";
+            const isCLI = entry?.provider === "multica_cli" || entry?.provider === "multica_native" || slug === "feishu" || slug === "dingtalk";
             const hasTeam = !isCLI && connected.has(`team:${slug}`);
             const hasPersonal = connected.has(`personal:${slug}`);
             const availableScopes = SCOPES.filter((scope) => (scope !== "team" || !isCLI) && connected.has(`${scope}:${slug}`));

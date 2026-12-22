@@ -2675,6 +2675,25 @@
       "toast_retry_failed": "Не удалось запустить установку lark-cli.",
       "toast_copied": "Команда для ручной установки скопирована.",
       "toast_copy_failed": "Буфер обмена недоступен. Скопируйте команду ниже вручную."
+    },
+    "dingtalk_connect": {
+      "official_client_note": "Используется официальный CLI-клиент DingTalk для входа по QR — создавать приложение и вставлять MCP URL не нужно.",
+      "manual_toggle": "Есть собственное корпоративное приложение? Укажите AppKey / AppSecret",
+      "manual_required": "Укажите AppKey и AppSecret.",
+      "manual_app_id_label": "AppKey",
+      "manual_app_id_placeholder": "AppKey (dingxxxxxx)",
+      "manual_app_secret_label": "AppSecret",
+      "manual_app_secret_placeholder": "AppSecret",
+      "auth_title": "Авторизация DingTalk",
+      "auth_description": "Отсканируйте QR-код в DingTalk и подтвердите доступ. Multica безопасно хранит токен на сервере.",
+      "scan_auth_hint": "Отсканируйте в DingTalk для авторизации",
+      "user_code_hint": "Или введите код {{code}} в DingTalk",
+      "token_managed_note": "Токены шифруются на сервере Multica и обновляются автоматически. MCP URL вставлять не нужно.",
+      "qr_expired": "QR-код истёк или авторизация отменена. Обновите и попробуйте снова.",
+      "manual_badge": "Своё приложение",
+      "team_coming_soon_hint": "DingTalk пока поддерживает только личные аккаунты.",
+      "capabilities_note": "Инструменты DingTalk выполняются через шлюз приложений Multica от имени вашего аккаунта DingTalk с правилами действий, подтверждениями и ограничениями частоты. Учётные данные хранятся только на сервере.",
+      "reauthorize": "Переавторизовать"
     }
   },
   "voice_input": {

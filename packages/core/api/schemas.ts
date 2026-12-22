@@ -6147,6 +6147,42 @@ export const LarkAuthPollResponseSchema = z.object({
   message: z.string().optional().catch(undefined),
 }).loose();
 
+export const DingTalkAppInfoResponseSchema = z.object({
+  existing_app: z.object({
+    app_id: z.string().min(1),
+    auth_mode: z.string().catch("mcp_cli"),
+    status: z.string().catch("active"),
+    account_name: z.string().optional().catch(undefined),
+    corp_name: z.string().optional().catch(undefined),
+  }).loose().nullable().optional().transform((v) => v ?? null),
+}).loose();
+
+export const EMPTY_DINGTALK_APP_INFO = {
+  existing_app: null,
+};
+
+export const DingTalkManualAppResponseSchema = z.object({
+  status: z.string().min(1),
+  app_id: z.string().min(1),
+  auth_mode: z.string().min(1),
+}).loose();
+
+export const DingTalkAuthBeginResponseSchema = z.object({
+  session_token: z.string().min(1),
+  verification_url: z.string().min(1),
+  user_code: z.string().optional().catch(undefined),
+  expires_in: z.number().catch(900),
+  interval: z.number().catch(5),
+  auth_mode: z.string().catch("mcp_cli"),
+  client_id: z.string().catch(""),
+}).loose();
+
+export const DingTalkAuthPollResponseSchema = z.object({
+  status: z.enum(["pending", "connected", "expired", "denied", "error"]),
+  interval: z.number().optional().catch(undefined),
+  message: z.string().optional().catch(undefined),
+}).loose();
+
 export const EMPTY_APPS_OVERVIEW: AppsOverview = {
   catalog_mode: "curated",
   allowed_toolkits: [],

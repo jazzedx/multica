@@ -110,9 +110,11 @@ type Config struct {
 	CallQuota CallQuota
 	// RemoteApps overrides BuiltinRemoteApps; RemoteUpstream and LarkUpstream
 	// override the network clients. All are for tests.
-	RemoteApps     []RemoteApp
-	RemoteUpstream RemoteUpstream
-	LarkUpstream   LarkUpstream
+	RemoteApps       []RemoteApp
+	RemoteUpstream   RemoteUpstream
+	LarkUpstream     LarkUpstream
+	DingTalkUpstream DingTalkUpstream
+	DingTalkServers  []DingTalkServer
 }
 
 // Service is the connected-apps runtime: overlay, gateway, and confirmations.
@@ -129,6 +131,7 @@ type Service struct {
 	quota      CallQuota
 	remote     *remoteSupport
 	lark       *larkSupport
+	dingtalk   *dingtalkSupport
 }
 
 // New returns a Service, or an error when a required dependency is missing.
@@ -163,6 +166,7 @@ func New(cfg Config) (*Service, error) {
 		quota:      cfg.CallQuota,
 		remote:     newRemoteSupport(cfg, base),
 		lark:       newLarkSupport(cfg, base),
+		dingtalk:   newDingTalkSupport(cfg, base),
 	}, nil
 }
 
@@ -299,6 +303,11 @@ func (s *Service) BuildTaskOverlay(ctx context.Context, originatorUserID pgtype.
 				cliBrand = conn.Brand
 				cliAppID = conn.AppID
 			}
+		} else if s.IsDingTalkApp(slug) {
+			name = DingTalkAppName
+			if _, _, err := s.resolveDingTalkAccount(ctx, agent.WorkspaceID, originatorUserID, app.AccountScope); err == nil {
+				status = "connected"
+			}
 		} else if app.AccountScope == ScopeTeam {
 			if _, ok := team[app.ToolkitSlug]; ok {
 				status = "connected"
@@ -426,6 +435,8 @@ type account struct {
 	remote bool
 	// cli marks a native CLI app account (e.g. lark_app_connection).
 	cli bool
+	// dingtalk marks a native DingTalk account (dingtalk_app_connection).
+	dingtalk bool
 }
 
 // resolveAccount finds the account an app acts as for a run: the workspace's
@@ -436,6 +447,10 @@ func (s *Service) resolveAccount(ctx context.Context, workspaceID, triggeredBy p
 	}
 	if s.IsCLIApp(slug) {
 		acct, _, err := s.resolveLarkAccount(ctx, workspaceID, triggeredBy, scope)
+		return acct, err
+	}
+	if s.IsDingTalkApp(slug) {
+		acct, _, err := s.resolveDingTalkAccount(ctx, workspaceID, triggeredBy, scope)
 		return acct, err
 	}
 	if scope == ScopeTeam {
@@ -488,6 +503,10 @@ func (s *Service) touch(ctx context.Context, workspaceID pgtype.UUID, acct accou
 	}
 	if acct.cli {
 		_ = s.q.TouchLarkAppConnection(ctx, acct.connectionID)
+		return
+	}
+	if acct.dingtalk {
+		_ = s.q.TouchDingTalkAppConnection(ctx, acct.connectionID)
 		return
 	}
 	if acct.scope == ScopeTeam {
