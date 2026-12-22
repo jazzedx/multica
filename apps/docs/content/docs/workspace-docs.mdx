@@ -15,6 +15,7 @@ Docs are organized into two sections in every workspace: **Workspace** (shared w
 - Type `/` in the body to insert a heading, list, checklist, quote, callout (Note, Tip, Important, Warning, or Caution), toggle (collapsible section), code block, Mermaid diagram, table, divider, image, or file. Use the handle beside a block to drag and reorder it, turn it into another block, duplicate it, or delete it, or press `⌥↑` / `⌥↓` (`Alt+↑` / `Alt+↓`) to move a block or list item from the keyboard. Code blocks include a searchable language picker (including `mermaid` and `html` previews), pasted or dropped images can be resized from either edge with an inline caption, and typing `#` searches and links an issue. Pasted text is inserted as plain text without keeping its original formatting, and pasted or dropped images and files are uploaded as attachments.
 - To reorganize, drag a doc or folder between siblings to set a shared **Team order (manual)**, drop it onto a folder to nest it (hovering a collapsed folder opens it automatically), or drop it into the **Workspace** or **Only me** section root (crossing between sections asks for confirmation before changing visibility). On a private doc, click **Only me** in the top bar to pick a workspace destination and publish in one step. You can also use the **...** menu (or right-click) for **Move to...**, **Publish to workspace**, **Make private**, **Rename** (inline), **Copy link**, **Open folder** (for folders), and **Delete**.
 - Use the **Display settings** button in the Docs sidebar header to switch between **Team order (manual)** and local view sorts (**Name (A–Z)**, **Recently updated**, **Created date**), toggle **Show doc count**, or **Collapse all** / **Expand all**. Folder collapse state is remembered per workspace on your device, and `←` / `→` collapse or expand the focused folder.
+- To move or delete several items at once, click **Select items** in the Docs sidebar header, tick docs and folders, then choose **Move to...** or **Delete**. Use the arrow on a folder's row to open it while selecting. A ticked folder includes everything inside it, and items that could not be moved or deleted stay selected.
 
 ## Share and find docs
 
@@ -63,10 +64,10 @@ Edits one person makes within about 30 minutes are kept as a single version; whe
 
 ## Delete docs and folders
 
-For **Workspace** docs and folders, workspace `owner`s and `admin`s can delete any item, and other members can delete what they or their agents created. Private (**Only me**) docs and folders can only be deleted by their owner (admins cannot see or delete them), and are deleted automatically if you leave the workspace or delete your account. Only empty folders can be deleted. Deleting happens in the app: agents and the CLI cannot delete docs or folders.
+For **Workspace** docs and folders, workspace `owner`s and `admin`s can delete any item, and other members can delete what they or their agents created. Private (**Only me**) docs and folders can only be deleted by their owner (admins cannot see or delete them), and are deleted automatically if you leave the workspace or delete your account. Deleting a folder also deletes every doc and subfolder inside it. If you may not delete something in a **Workspace** folder, the whole folder is kept. Deleting happens in the app: agents and the CLI cannot delete docs or folders.
 
 <Callout type="warning">
-Deleting a doc also deletes its whole history and cannot be undone.
+Deleting a doc also deletes its whole history, and deleting a folder deletes everything inside it. Neither can be undone.
 </Callout>
 
 ## Work with docs from agents and the CLI
