@@ -316,10 +316,11 @@ type wakeTarget struct {
 	ID      pgtype.UUID
 	Agent   db.Agent
 	SquadID pgtype.UUID
+	sharedWake
 }
 
 func (t wakeTarget) key() string {
-	return t.Type + ":" + util.UUIDToString(t.ID) + ":" + util.UUIDToString(t.Agent.ID) + ":" + util.UUIDToString(t.Agent.RuntimeID)
+	return t.Type + ":" + util.UUIDToString(t.ID) + ":" + util.UUIDToString(t.Agent.ID) + ":" + util.UUIDToString(t.Agent.RuntimeID) + ":" + util.UUIDToString(t.Person)
 }
 
 func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wakeTarget, error) {
@@ -335,6 +336,9 @@ func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wake
 		agent, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: issue.AssigneeID, WorkspaceID: issue.WorkspaceID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return target, err
+		}
+		if err == nil && (agent.ShareDefinition || agent.DefinitionSourceID.Valid) {
+			return target.resolveShared(ctx, q, issue, agent, nil)
 		}
 		if err == nil && usable(agent) {
 			target.Agent = agent
@@ -352,6 +356,9 @@ func resolveWakeTarget(ctx context.Context, q *db.Queries, issue db.Issue) (wake
 		leader, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: issue.WorkspaceID})
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return target, err
+		}
+		if err == nil && !leader.DefinitionSourceID.Valid {
+			return target.resolveShared(ctx, q, issue, leader, &squad)
 		}
 		if err == nil && usable(leader) {
 			target.Agent = leader
@@ -616,6 +623,9 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		if w.SystemRule.String == SystemRuleBlockersDone && current.Type != "member" {
 			facts["reason"] = "assignee_unavailable"
 		}
+		if reason := current.refusalReason(); reason != "" {
+			facts["reason"] = string(reason)
+		}
 		if current.Type == "member" {
 			facts["outcome"] = "notified"
 			details, _ := json.Marshal(facts)
@@ -643,7 +653,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		return commit()
 	}
 	agent := current.Agent
-	task, err := q.FindPendingWakeupTask(ctx, util.UUIDToString(w.ID))
+	task, err := pendingSystemRun(ctx, q, w, current)
 	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return err
 	}
@@ -702,7 +712,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 			return commit()
 		}
 	}
-	attr, err := s.childDoneRunAs(ctx, issue, agent)
+	attr, err := s.wakeRunAs(ctx, issue, current)
 	if err != nil {
 		return err
 	}
@@ -758,7 +768,7 @@ func (s *IssueWakeupService) dispatchSystem(ctx context.Context, prev db.IssueWa
 		// inheritance from that origin requires squad membership.
 		usageSquadID = resolveIssueOriginSquadID(ctx, q, issue, agent.ID)
 	}
-	contextJSON, _ := json.Marshal(map[string]any{"wakeup_id": util.UUIDToString(w.ID), "wakeup_revision": w.Revision, "wakeup_evidence": evidence, "wakeup_system": w.SystemRule.String})
+	contextJSON, _ := json.Marshal(stampSquadDefinition(map[string]any{"wakeup_id": util.UUIDToString(w.ID), "wakeup_revision": w.Revision, "wakeup_evidence": evidence, "wakeup_system": w.SystemRule.String}, current.DefinitionID))
 	task, err = q.CreateWakeupTask(ctx, db.CreateWakeupTaskParams{
 		ID: dbid.NewV7(), AgentID: agent.ID, RuntimeID: agent.RuntimeID, IssueID: issue.ID, Priority: priorityToInt(issue.Priority),
 		TriggerSummary: pgtype.Text{String: systemTriggerSummary(w), Valid: true}, HandoffNote: pgtype.Text{String: noteText, Valid: true},

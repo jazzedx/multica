@@ -11,6 +11,96 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const findPendingWakeupTaskFor = `-- name: FindPendingWakeupTaskFor :one
+SELECT id, agent_id, issue_id, status, priority, dispatched_at, started_at, completed_at, result, error, created_at, context, runtime_id, session_id, work_dir, trigger_comment_id, chat_session_id, autopilot_run_id, attempt, max_attempts, parent_task_id, failure_reason, trigger_summary, force_fresh_session, is_leader_task, wait_reason, initiator_user_id, handoff_note, prepare_lease_expires_at, squad_id, runtime_mcp_overlay, escalation_for_task_id, fire_at, originator_user_id, runtime_connected_apps, coalesced_comment_ids, delivered_comment_ids, chat_input_task_id, chat_finalize_deferred_at, originator_source, delegated_from_task_id, retry_of_task_id, rerun_of_task_id, rule_version_id, trigger_evidence_kind, trigger_evidence_ref_id, accountable_user_id, session_rollout_missing, retired_session_id, quick_actions_disabled, regenerate_quick_actions_for, branch_name, durable_work_dir, channel_context_revision, comment_thread_id, cancelled_by_type, cancelled_by_id, cancelled_by_name, issue_snapshot, workflow_step, usage_squad_id, doc_id, doc_thread_id, doc_comment_id, transcript_purged_at, transcript_purged_by, first_dispatched_at, requester_timezone FROM agent_task_queue
+WHERE context->>'wakeup_id' = $1::text AND status IN ('queued', 'dispatched')
+  AND agent_id = $2 AND originator_user_id = $3::uuid
+ORDER BY created_at LIMIT 1 FOR UPDATE
+`
+
+type FindPendingWakeupTaskForParams struct {
+	WakeupID         string      `json:"wakeup_id"`
+	AgentID          pgtype.UUID `json:"agent_id"`
+	OriginatorUserID pgtype.UUID `json:"originator_user_id"`
+}
+
+// FindPendingWakeupTask narrowed to the run of one agent for one person.
+func (q *Queries) FindPendingWakeupTaskFor(ctx context.Context, arg FindPendingWakeupTaskForParams) (AgentTaskQueue, error) {
+	row := q.db.QueryRow(ctx, findPendingWakeupTaskFor, arg.WakeupID, arg.AgentID, arg.OriginatorUserID)
+	var i AgentTaskQueue
+	err := row.Scan(
+		&i.ID,
+		&i.AgentID,
+		&i.IssueID,
+		&i.Status,
+		&i.Priority,
+		&i.DispatchedAt,
+		&i.StartedAt,
+		&i.CompletedAt,
+		&i.Result,
+		&i.Error,
+		&i.CreatedAt,
+		&i.Context,
+		&i.RuntimeID,
+		&i.SessionID,
+		&i.WorkDir,
+		&i.TriggerCommentID,
+		&i.ChatSessionID,
+		&i.AutopilotRunID,
+		&i.Attempt,
+		&i.MaxAttempts,
+		&i.ParentTaskID,
+		&i.FailureReason,
+		&i.TriggerSummary,
+		&i.ForceFreshSession,
+		&i.IsLeaderTask,
+		&i.WaitReason,
+		&i.InitiatorUserID,
+		&i.HandoffNote,
+		&i.PrepareLeaseExpiresAt,
+		&i.SquadID,
+		&i.RuntimeMcpOverlay,
+		&i.EscalationForTaskID,
+		&i.FireAt,
+		&i.OriginatorUserID,
+		&i.RuntimeConnectedApps,
+		&i.CoalescedCommentIds,
+		&i.DeliveredCommentIds,
+		&i.ChatInputTaskID,
+		&i.ChatFinalizeDeferredAt,
+		&i.OriginatorSource,
+		&i.DelegatedFromTaskID,
+		&i.RetryOfTaskID,
+		&i.RerunOfTaskID,
+		&i.RuleVersionID,
+		&i.TriggerEvidenceKind,
+		&i.TriggerEvidenceRefID,
+		&i.AccountableUserID,
+		&i.SessionRolloutMissing,
+		&i.RetiredSessionID,
+		&i.QuickActionsDisabled,
+		&i.RegenerateQuickActionsFor,
+		&i.BranchName,
+		&i.DurableWorkDir,
+		&i.ChannelContextRevision,
+		&i.CommentThreadID,
+		&i.CancelledByType,
+		&i.CancelledByID,
+		&i.CancelledByName,
+		&i.IssueSnapshot,
+		&i.WorkflowStep,
+		&i.UsageSquadID,
+		&i.DocID,
+		&i.DocThreadID,
+		&i.DocCommentID,
+		&i.TranscriptPurgedAt,
+		&i.TranscriptPurgedBy,
+		&i.FirstDispatchedAt,
+		&i.RequesterTimezone,
+	)
+	return i, err
+}
+
 const getLatestSquadLeaderOriginator = `-- name: GetLatestSquadLeaderOriginator :one
 SELECT originator_user_id FROM agent_task_queue
 WHERE issue_id = $1 AND squad_id = $2
@@ -32,4 +122,27 @@ func (q *Queries) GetLatestSquadLeaderOriginator(ctx context.Context, arg GetLat
 	var originator_user_id pgtype.UUID
 	err := row.Scan(&originator_user_id)
 	return originator_user_id, err
+}
+
+const hasDefinitionCopy = `-- name: HasDefinitionCopy :one
+SELECT EXISTS (
+    SELECT 1 FROM agent a
+    WHERE a.workspace_id = $1 AND a.owner_id = $2
+      AND a.kind = 'user' AND a.definition_source_id = $3
+)::boolean
+`
+
+type HasDefinitionCopyParams struct {
+	WorkspaceID pgtype.UUID `json:"workspace_id"`
+	OwnerID     pgtype.UUID `json:"owner_id"`
+	SourceID    pgtype.UUID `json:"source_id"`
+}
+
+// Whether the person ever set up a copy of this agent. Archived copies count:
+// tidying up a copy that stopped working must not hand the work to the author.
+func (q *Queries) HasDefinitionCopy(ctx context.Context, arg HasDefinitionCopyParams) (bool, error) {
+	row := q.db.QueryRow(ctx, hasDefinitionCopy, arg.WorkspaceID, arg.OwnerID, arg.SourceID)
+	var column_1 bool
+	err := row.Scan(&column_1)
+	return column_1, err
 }

@@ -192,6 +192,13 @@ func TestResolveExecutor(t *testing.T) {
 		{name: "ordinary leader", target: ordinary, person: person, squad: true,
 			prepare: exec("UPDATE squad SET leader_id=$2 WHERE id=$1", func(f *executorFixture) string { return f.squad }, ordinary),
 			want:    func(f *executorFixture) want { return want{agent: f.ordinary, leader: true} }},
+		{name: "unshared leader, person with a copy", prepare: unshared, target: source, person: person, squad: true, err: ErrDefinitionUnavailable},
+		{name: "unshared leader, person with an archived copy", target: source, person: person, squad: true, err: ErrDefinitionUnavailable,
+			prepare: func(t *testing.T, f *executorFixture) { unshared(t, f); archivedCopy(t, f) }},
+		{name: "unshared leader, person without a copy", prepare: unshared, target: source, person: other, squad: true,
+			want: func(f *executorFixture) want { return want{agent: f.source, leader: true} }},
+		{name: "unshared leader, its author", prepare: unshared, target: source, person: author, squad: true,
+			want: func(f *executorFixture) want { return want{agent: f.source, leader: true} }},
 		{name: "personal roster slot whose definition was unshared", target: worker, person: person, squad: true, err: ErrDefinitionUnavailable,
 			prepare: func(t *testing.T, f *executorFixture) {
 				f.Exec(t, "UPDATE squad_member SET use_personal_runtime=true WHERE member_id=$1", f.workerSource)

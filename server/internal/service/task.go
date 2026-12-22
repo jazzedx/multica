@@ -621,6 +621,9 @@ func (s *TaskService) attributionForIssueTask(ctx context.Context, issue db.Issu
 			return s.attributionFromComment(ctx, comment, agentAuthoredSource)
 		}
 	}
+	if attr, ok := s.systemEventAttribution(ctx, issue); ok {
+		return attr
+	}
 	// Autopilot-origin issues (origin_id is the autopilot id) from a schedule /
 	// webhook trigger attribute to the firing trigger's persisted created_by
 	// principal — trigger_owner (MUL-4302; MUL-6951; legacy semantics in

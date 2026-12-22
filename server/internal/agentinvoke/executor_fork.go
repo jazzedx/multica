@@ -8,7 +8,7 @@ package agentinvoke
 // first decides the PERSON the run is for, then asks ResolveExecutor which
 // agent runs for that person. No entry may queue the stored agent as is.
 //
-// The person is decided by these four rules, the same for every entry:
+// The person is decided by these five rules, the same for every entry:
 //
 //  1. A member's own request is for that member.
 //  2. A request made by an agent run is for the human behind that run (its
@@ -21,6 +21,9 @@ package agentinvoke
 //  4. A system event on an issue assigned directly to a personal copy is for
 //     the copy's owner, as long as the grant is live and the owner can still
 //     see the issue's project. See CopyEventPerson.
+//  5. A system event on an issue assigned directly to a shared source is for
+//     its author, the only person who can run it, under the same conditions.
+//     See SourceEventPerson.
 //
 // Rules 1 and 2 need the authenticated request and stay with the callers:
 // nothing in this file knows about actors or HTTP.
@@ -38,7 +41,7 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// The refusals of ResolveExecutor and CopyEventPerson. Any other error means
+// The refusals of ResolveExecutor, CopyEventPerson and SourceEventPerson. Any other error means
 // the answer is unknown (a lookup failed), not that the run is refused.
 var (
 	// ErrNotAllowed: there is no person, the person is a guest or not a
@@ -86,7 +89,9 @@ type Executor struct {
 //
 // An ordinary agent passes through untouched, without a permission check: the
 // caller's own gate decides that. For a shared source or a personal copy the
-// answer includes the live grant.
+// answer includes the live grant. One ordinary agent is refused: a squad leader
+// that is no longer shared, for a person who owns a copy of it. The copy cannot
+// run, and the author's agent does not take its place.
 //
 // A named source and any squad role need the person's single copy (or, for the
 // author, the original) on a computer the person owns. A copy named directly,
@@ -107,6 +112,15 @@ func ResolveExecutor(ctx context.Context, q *db.Queries, req ExecutorRequest) (E
 				return Executor{}, err
 			}
 			if personal {
+				return Executor{}, ErrDefinitionUnavailable
+			}
+		}
+		if leads && req.Person.Valid && req.Person != target.OwnerID {
+			used, err := q.HasDefinitionCopy(ctx, db.HasDefinitionCopyParams{WorkspaceID: req.WorkspaceID, OwnerID: req.Person, SourceID: target.ID})
+			if err != nil {
+				return Executor{}, err
+			}
+			if used {
 				return Executor{}, ErrDefinitionUnavailable
 			}
 		}
@@ -241,6 +255,31 @@ func CopyEventPerson(ctx context.Context, q *db.Queries, issue db.Issue, agent d
 	} else if !live {
 		return pgtype.UUID{}, ErrDefinitionUnavailable
 	}
+	return ownerSeesProject(ctx, q, issue, agent)
+}
+
+// SourceEventPerson is rule 5: the person a system event on an issue assigned
+// to a shared source is for. It returns the author, ErrDefinitionUnavailable
+// when the agent is archived, and ErrNotAllowed when the author is not an
+// active member or cannot see the issue's project.
+func SourceEventPerson(ctx context.Context, q *db.Queries, issue db.Issue, agent db.Agent) (pgtype.UUID, error) {
+	if !agent.ShareDefinition || agent.WorkspaceID != issue.WorkspaceID {
+		return pgtype.UUID{}, ErrNotAllowed
+	}
+	if active, err := activeMember(ctx, q, agent.OwnerID, issue.WorkspaceID); err != nil {
+		return pgtype.UUID{}, err
+	} else if !active {
+		return pgtype.UUID{}, ErrNotAllowed
+	}
+	if agent.ArchivedAt.Valid {
+		return pgtype.UUID{}, ErrDefinitionUnavailable
+	}
+	return ownerSeesProject(ctx, q, issue, agent)
+}
+
+// ownerSeesProject returns the agent's owner, or ErrNotAllowed when the issue
+// sits in a project they cannot see.
+func ownerSeesProject(ctx context.Context, q *db.Queries, issue db.Issue, agent db.Agent) (pgtype.UUID, error) {
 	hidden, err := projectaccess.ForPrincipals(ctx, q, issue.WorkspaceID, agent.OwnerID)
 	if err != nil {
 		return pgtype.UUID{}, err

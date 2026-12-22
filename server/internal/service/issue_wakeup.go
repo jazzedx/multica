@@ -1038,7 +1038,7 @@ func (s *IssueWakeupService) systemRuleRunWaiting(ctx context.Context, q *db.Que
 	if err != nil || !target.Agent.ID.Valid {
 		return false, err
 	}
-	runAs, err := s.childDoneRunAs(ctx, issue, target.Agent)
+	runAs, err := s.wakeRunAs(ctx, issue, target)
 	if err != nil {
 		return false, err
 	}
