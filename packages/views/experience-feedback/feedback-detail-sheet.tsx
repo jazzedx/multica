@@ -535,7 +535,7 @@ export function FeedbackDetailSheet({
                       }}
                     />
                     <h3 className={`${SECTION_TITLE} mt-5`}>{t(($) => $.feedback_board.history)}</h3>
-                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} sceneLabel={sceneLabel} />
                   </section>
                 ) : null}
 
@@ -588,7 +588,7 @@ export function FeedbackDetailSheet({
 
                 {tab === "activity" ? (
                   <section aria-label={t(($) => $.feedback_ui.detail.tab_activity)}>
-                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} sceneLabel={sceneLabel} />
                   </section>
                 ) : null}
               </div>

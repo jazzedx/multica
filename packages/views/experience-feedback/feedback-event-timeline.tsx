@@ -1,14 +1,45 @@
 "use client";
 
+import type { ReactNode } from "react";
 import type { TFunction } from "i18next";
-import type { ExperienceFeedbackDetail } from "@multica/core/experience-feedback/types";
+import type {
+  ExperienceFeedbackDetail,
+  ExperienceFeedbackEventChange,
+  ExperienceFeedbackEventHandler,
+} from "@multica/core/experience-feedback/types";
 import { cn } from "@multica/ui/lib/utils";
-import { useT } from "../i18n";
-import { RelativeTime } from "../common/relative-time";
-import { experienceFeedbackStatusLabel } from "./feedback-labels";
+import { useLocale, useT } from "../i18n";
+import { formattableTimeZone, formatExactTime } from "../common/relative-time";
+import { browserTimezone } from "../common/timezone-select";
+import {
+  experienceFeedbackStatusLabel,
+  experienceFeedbackTypeLabel,
+} from "./feedback-labels";
 
 type TimelineEvent = ExperienceFeedbackDetail["events"][number];
 type TimelineT = TFunction<"issues">;
+
+function isSubmission(ev: TimelineEvent): boolean {
+  return (
+    ev.action === "created" ||
+    (ev.kind === "system" && ev.to_status === "pending" && !ev.from_status)
+  );
+}
+
+function actorLabel(ev: TimelineEvent, t: TimelineT): string {
+  if (ev.actor_type === "system") {
+    return t(($) => $.feedback_timeline.system_actor);
+  }
+  return ev.actor_name?.trim() || ev.actor_id;
+}
+
+function handlerLabel(
+  handler: ExperienceFeedbackEventHandler | null | undefined,
+  t: TimelineT,
+): string {
+  if (!handler) return t(($) => $.feedback_timeline.unassigned);
+  return handler.name?.trim() || handler.id || t(($) => $.feedback_timeline.unassigned);
+}
 
 // Events that keep the status say what the actor did; unknown actions get a
 // plain sentence rather than the raw event kind.
@@ -26,6 +57,8 @@ function actionTitle(action: string | undefined, actor: string, t: TimelineT): s
       return t(($) => $.feedback_timeline.updated, { actor });
     case "attachment_added":
       return t(($) => $.feedback_timeline.attachment_added, { actor });
+    case "sync_issue":
+      return t(($) => $.feedback_timeline.sync_issue, { actor });
     default:
       return t(($) => $.feedback_timeline.other, { actor });
   }
@@ -35,39 +68,180 @@ function eventTitle(
   ev: TimelineEvent,
   typeKey: string | undefined,
   t: TimelineT,
-): { title: string; body?: string } {
-  if (ev.actor_type === "system" && !ev.to_status) return { title: t(($) => $.feedback_links.sync_change) };
-  const actor =
-    ev.actor_type === "system"
-      ? t(($) => $.feedback_links.sync_source)
-      : ev.actor_name?.trim() || ev.actor_id;
-  if (ev.kind === "system" && ev.to_status === "pending") {
-    return { title: t(($) => $.feedback_timeline.submitted, { actor }) };
+): string {
+  const actor = actorLabel(ev, t);
+  if (isSubmission(ev)) {
+    return t(($) => $.feedback_timeline.submitted, { actor });
   }
   if (ev.to_status) {
-    const label = experienceFeedbackStatusLabel(t, ev.to_status, typeKey);
-    return {
-      title: t(($) => $.feedback_timeline.status, { actor, status: label }),
-      body:
-        ev.from_status && ev.from_status !== ev.to_status
-          ? t(($) => $.feedback_timeline.status_change, {
-              from: experienceFeedbackStatusLabel(t, ev.from_status, typeKey),
-              to: label,
-            })
-          : undefined,
-    };
+    return t(($) => $.feedback_timeline.status, {
+      actor,
+      status: experienceFeedbackStatusLabel(t, ev.to_status, typeKey),
+    });
   }
-  return { title: actionTitle(ev.action, actor, t) };
+  return actionTitle(ev.action, actor, t);
+}
+
+function changeText(
+  change: ExperienceFeedbackEventChange,
+  t: TimelineT,
+  sceneLabel?: (sceneKey: string) => string,
+): { label: string; from: string; to: string } {
+  const empty = t(($) => $.feedback_timeline.diff_empty);
+  const value = (raw: string) => raw || empty;
+  switch (change.field) {
+    case "title":
+      return { label: t(($) => $.feedback_timeline.diff_title), from: value(change.from), to: value(change.to) };
+    case "body":
+      return { label: t(($) => $.feedback_timeline.diff_body), from: value(change.from), to: value(change.to) };
+    case "scene_key": {
+      const format = (key: string) => (key ? (sceneLabel ? sceneLabel(key) : key) : empty);
+      return { label: t(($) => $.feedback_timeline.diff_scene), from: format(change.from), to: format(change.to) };
+    }
+    case "type_key": {
+      const format = (key: string) =>
+        key ? experienceFeedbackTypeLabel(t, key) : empty;
+      return { label: t(($) => $.feedback_timeline.diff_type), from: format(change.from), to: format(change.to) };
+    }
+    default:
+      return { label: change.field, from: value(change.from), to: value(change.to) };
+  }
+}
+
+function changeDiff(
+  ev: TimelineEvent,
+  change: ExperienceFeedbackEventChange,
+  index: number,
+  t: TimelineT,
+  sceneLabel?: (sceneKey: string) => string,
+): ReactNode {
+  const { label, from, to } = changeText(change, t, sceneLabel);
+  return (
+    <div
+      key={`${ev.id}-change-${index}`}
+      className="mt-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2"
+    >
+      <div className="mb-1 text-[11px] font-medium text-muted-foreground">{label}</div>
+      <del className="block whitespace-pre-wrap break-words text-body-sm text-muted-foreground line-through decoration-muted-foreground/70">
+        {from}
+      </del>
+      <div className="mt-1 whitespace-pre-wrap break-words text-body-sm text-foreground">{to}</div>
+    </div>
+  );
+}
+
+function detailLines(
+  ev: TimelineEvent,
+  typeKey: string | undefined,
+  t: TimelineT,
+  sceneLabel?: (sceneKey: string) => string,
+): ReactNode[] {
+  const lines: ReactNode[] = [];
+  const lineClass = "text-body-sm text-muted-foreground";
+
+  if (ev.initial) {
+    const status = ev.initial.status
+      ? experienceFeedbackStatusLabel(t, ev.initial.status, typeKey)
+      : t(($) => $.feedback_timeline.unassigned);
+    lines.push(
+      <p key={`${ev.id}-initial`} className={lineClass}>
+        {t(($) => $.feedback_timeline.initial_state, {
+          status,
+          handler: handlerLabel(ev.initial.handler, t),
+        })}
+      </p>,
+    );
+  }
+
+  if (ev.from_status && ev.to_status && ev.from_status !== ev.to_status) {
+    lines.push(
+      <p key={`${ev.id}-status`} className={lineClass}>
+        {t(($) => $.feedback_timeline.status_change, {
+          from: experienceFeedbackStatusLabel(t, ev.from_status, typeKey),
+          to: experienceFeedbackStatusLabel(t, ev.to_status, typeKey),
+        })}
+      </p>,
+    );
+  }
+
+  if (ev.handler_change) {
+    lines.push(
+      <p key={`${ev.id}-handler`} className={lineClass}>
+        {t(($) => $.feedback_timeline.handler_change, {
+          from: handlerLabel(ev.handler_change.from, t),
+          to: handlerLabel(ev.handler_change.to, t),
+        })}
+      </p>,
+    );
+  } else if (ev.action === "set_handler") {
+    lines.push(
+      <p key={`${ev.id}-handler-unknown`} className={lineClass}>
+        {t(($) => $.feedback_timeline.change_unknown)}
+      </p>,
+    );
+  }
+
+  if (ev.action === "updated") {
+    if (ev.changes && ev.changes.length > 0) {
+      ev.changes.forEach((change, index) => {
+        lines.push(changeDiff(ev, change, index, t, sceneLabel));
+      });
+    } else {
+      lines.push(
+        <p key={`${ev.id}-changes-unknown`} className={lineClass}>
+          {t(($) => $.feedback_timeline.change_unknown)}
+        </p>,
+      );
+    }
+  }
+
+  if (ev.action === "link_issue") {
+    const unlinked = t(($) => $.feedback_timeline.unlinked);
+    lines.push(
+      <p key={`${ev.id}-issue`} className={lineClass}>
+        {t(($) => $.feedback_timeline.issue_change, {
+          from: ev.from_issue?.identifier || unlinked,
+          to: ev.to_issue?.identifier || unlinked,
+        })}
+      </p>,
+    );
+  } else if (ev.action === "add_issue" || ev.action === "remove_issue") {
+    const identifier = ev.to_issue?.identifier;
+    if (identifier) {
+      lines.push(
+        <p key={`${ev.id}-issue`} className={lineClass}>
+          {ev.action === "add_issue"
+            ? t(($) => $.feedback_timeline.issue_added, { issue: identifier })
+            : t(($) => $.feedback_timeline.issue_removed, { issue: identifier })}
+        </p>,
+      );
+    }
+  }
+
+  if (ev.action === "attachment_added" && ev.attachment?.filename) {
+    lines.push(
+      <p key={`${ev.id}-attachment`} className={lineClass}>
+        {t(($) => $.feedback_timeline.attachment_name, { filename: ev.attachment.filename })}
+      </p>,
+    );
+  }
+
+  return lines;
 }
 
 export function FeedbackEventTimeline({
   events,
   typeKey,
+  sceneLabel,
 }: {
   events: ExperienceFeedbackDetail["events"];
   typeKey?: string;
+  /** Scene key → display label; falls back to the raw key. */
+  sceneLabel?: (sceneKey: string) => string;
 }) {
   const { t } = useT("issues");
+  const locale = useLocale();
+  const timeZone = formattableTimeZone(browserTimezone());
   if (events.length === 0) {
     return <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.empty_history)}</p>;
   }
@@ -75,7 +249,10 @@ export function FeedbackEventTimeline({
   return (
     <ol className="m-0 list-none p-0">
       {events.map((ev, index) => {
-        const { title, body } = eventTitle(ev, typeKey, t);
+        const title = eventTitle(ev, typeKey, t);
+        const lines = detailLines(ev, typeKey, t, sceneLabel);
+        const actor = actorLabel(ev, t);
+        const exactTime = formatExactTime(ev.created_at, locale, timeZone);
         const isLast = index === events.length - 1;
         const isActive = isLast;
 
@@ -97,12 +274,15 @@ export function FeedbackEventTimeline({
                 aria-hidden
               />
             ) : null}
-            <RelativeTime
-              value={ev.created_at}
-              className="mb-0.5 block text-[11px] leading-4 text-faint-foreground"
-            />
+            <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-faint-foreground">
+              <span>{t(($) => $.feedback_timeline.operator, { actor })}</span>
+              <span aria-hidden>·</span>
+              <time dateTime={ev.created_at}>
+                {t(($) => $.feedback_timeline.changed_at, { time: exactTime })}
+              </time>
+            </div>
             <strong className="text-body-sm font-semibold text-foreground">{title}</strong>
-            {body ? <p className="mt-1 text-body-sm text-muted-foreground">{body}</p> : null}
+            {lines.length > 0 ? <div className="mt-1 space-y-1">{lines}</div> : null}
           </li>
         );
       })}

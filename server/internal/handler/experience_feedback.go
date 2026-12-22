@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -1166,6 +1167,13 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	createdPayload, _ := json.Marshal(map[string]any{
+		"action":    "created",
+		"status":    "pending",
+		"title":     created.Title,
+		"type_key":  created.TypeKey,
+		"scene_key": created.SceneKey,
+	})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: acc.storageWS,
 		FeedbackID:  created.ID,
@@ -1173,7 +1181,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		ActorType:   actor.Type,
 		ActorID:     parseUUID(actor.ID),
 		ToStatus:    pgtype.Text{String: "pending", Valid: true},
-		Payload:     []byte(`{"action":"created"}`),
+		Payload:     createdPayload,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return
