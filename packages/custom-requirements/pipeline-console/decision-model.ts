@@ -2,7 +2,8 @@ import type { DecisionCondition, DecisionKind, DecisionRecord } from "./model";
 
 export type SignoffChoice = "approve" | "reject";
 export type EscalationChoice = "retry_extra" | "adjust_acceptance" | "manual_takeover" | "terminate";
-export type DecisionChoice = SignoffChoice | EscalationChoice;
+export type InterventionChoice = "redispatch" | "manual_takeover" | "terminate";
+export type DecisionChoice = SignoffChoice | EscalationChoice | InterventionChoice;
 
 export interface DecisionAttemptInput {
   attempt: number;
@@ -68,6 +69,19 @@ const ESCALATION_CHOICE_ACTION: Record<EscalationChoice, string> = {
 
 const SIGNOFF_CHOICES = new Set<string>(["approve", "reject"]);
 const ESCALATION_CHOICES = new Set<string>(["retry_extra", "adjust_acceptance", "manual_takeover", "terminate"]);
+const INTERVENTION_CHOICES = new Set<string>(["redispatch", "manual_takeover", "terminate"]);
+
+const INTERVENTION_CHOICE_LABEL: Record<InterventionChoice, string> = {
+  redispatch: "重新派发 / 重新处理",
+  manual_takeover: "转人工接管（暂停自动推进）",
+  terminate: "终止运行",
+};
+
+const INTERVENTION_CHOICE_ACTION: Record<InterventionChoice, string> = {
+  redispatch: "清除该节点派发记录并重置为待派发，控制循环下一轮会重新派发给 Agent 或重新判门。",
+  manual_takeover: "将 Issue 置为 blocked 并标记节点阻塞，控制循环暂停该运行的自动推进，由人工接管处理。",
+  terminate: "保留全部证据与决策记录，标记为未交付，取消运行及活动 Issue，不合并任何开发分支。",
+};
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -83,14 +97,20 @@ export type DecisionValidation =
 
 export function validateDecisionRequest(raw: unknown): DecisionValidation {
   if (!isRecord(raw)) return { ok: false, error: "请求体必须是 JSON 对象" };
-  const kind = raw.kind === "signoff" || raw.kind === "escalation" ? raw.kind : null;
-  if (!kind) return { ok: false, error: "kind 必须是 signoff 或 escalation" };
+  const kind =
+    raw.kind === "signoff" || raw.kind === "escalation" || raw.kind === "intervention"
+      ? raw.kind
+      : null;
+  if (!kind) return { ok: false, error: "kind 必须是 signoff、escalation 或 intervention" };
   const choice = asString(raw.choice);
   if (kind === "signoff" && !SIGNOFF_CHOICES.has(choice)) {
     return { ok: false, error: "签认 choice 必须是 approve 或 reject" };
   }
   if (kind === "escalation" && !ESCALATION_CHOICES.has(choice)) {
     return { ok: false, error: "升级决策 choice 必须是 retry_extra / adjust_acceptance / manual_takeover / terminate" };
+  }
+  if (kind === "intervention" && !INTERVENTION_CHOICES.has(choice)) {
+    return { ok: false, error: "卡住处理 choice 必须是 redispatch / manual_takeover / terminate" };
   }
   const actor = asString(raw.actor).trim();
   if (!actor) return { ok: false, error: "缺少签认人（actor）" };
@@ -165,8 +185,27 @@ function signoffStatusTarget(request: DecisionRequest): string | null {
 }
 
 function escalationStatusTarget(request: DecisionRequest): string | null {
-  if (request.kind !== "escalation") return null;
-  return request.choice === "terminate" ? "cancelled" : null;
+  if (request.kind !== "escalation" && request.kind !== "intervention") return null;
+  if (request.choice === "terminate") return "cancelled";
+  if (request.kind === "intervention" && request.choice === "manual_takeover") return "blocked";
+  return null;
+}
+
+function composeInterventionComment(input: ComposeDecisionInput, statusTo: string | null): string {
+  const { request } = input;
+  const label = INTERVENTION_CHOICE_LABEL[request.choice as InterventionChoice] ?? request.choice;
+  return [
+    "## 卡住处理",
+    `- 操作：${label}`,
+    `- 操作人：${request.actor}`,
+    `- 节点：${request.node_identifier}`,
+    `- 门禁：${request.gate_name}`,
+    `- 原因：${request.reason || "控制循环未继续推进"}`,
+    `- 执行动作：${INTERVENTION_CHOICE_ACTION[request.choice as InterventionChoice]}`,
+    `- 结果状态：${statusTo ?? "保持当前状态"}`,
+    `- 意见：${request.comment || "无"}`,
+    `- 决策记录：decisions/${input.id}.json`,
+  ].join("\n");
 }
 
 function composeSignoffComment(input: ComposeDecisionInput, statusTo: string | null): string {
@@ -230,7 +269,9 @@ export function composeDecision(input: ComposeDecisionInput): ComposedDecision {
   const choiceLabel =
     request.kind === "signoff"
       ? SIGNOFF_CHOICE_LABEL[request.choice as SignoffChoice]
-      : ESCALATION_CHOICE_LABEL[request.choice as EscalationChoice];
+      : request.kind === "intervention"
+        ? INTERVENTION_CHOICE_LABEL[request.choice as InterventionChoice]
+        : ESCALATION_CHOICE_LABEL[request.choice as EscalationChoice];
   const record: Omit<DecisionRecord, "path"> = {
     id,
     run_id: request.run_id,
@@ -252,7 +293,12 @@ export function composeDecision(input: ComposeDecisionInput): ComposedDecision {
   };
   return {
     record,
-    comment: request.kind === "signoff" ? composeSignoffComment(input, statusTo) : composeEscalationComment(input),
+    comment:
+      request.kind === "signoff"
+        ? composeSignoffComment(input, statusTo)
+        : request.kind === "intervention"
+          ? composeInterventionComment(input, statusTo)
+          : composeEscalationComment(input),
     statusUpdate: statusTo ? { issue_id: request.issue_id, status: statusTo } : null,
     idempotencyKey: `pipeline-console:decision:${id}`,
   };

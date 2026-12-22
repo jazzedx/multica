@@ -162,13 +162,18 @@ async function commitStateFiles(
   }
 }
 
-async function prepareTerminateState(
+interface RunStateRead {
+  head: string;
+  statePath: string;
+  stateText: string;
+  indexText: string | null;
+}
+
+async function loadRunStateForWrite(
   repoPath: string,
   branch: string,
   runId: string,
-  issueId: string,
-  nowIso: string,
-): Promise<TerminateStatePlan> {
+): Promise<RunStateRead> {
   if (!RUN_ID_PATTERN.test(runId)) throw new Error(`运行 ID 不合法：${runId}`);
   const head = await stateBranchHead(repoPath, branch);
   const indexText = await readStateFile(repoPath, head, "runs/index.json");
@@ -195,6 +200,18 @@ async function prepareTerminateState(
   if (typeof state.run === "string" && state.run && state.run !== runId) {
     throw new Error(`状态文件 ${statePath} 属于运行 ${state.run}，与 ${runId} 不一致`);
   }
+  return { head, statePath, stateText, indexText };
+}
+
+async function prepareTerminateState(
+  repoPath: string,
+  branch: string,
+  runId: string,
+  issueId: string,
+  nowIso: string,
+): Promise<TerminateStatePlan> {
+  const { statePath, stateText, indexText } = await loadRunStateForWrite(repoPath, branch, runId);
+  const state = parseJsonObject(stateText, statePath);
 
   const issues = isRecord(state.issues) ? { ...state.issues } : {};
   const nodes = isRecord(state.nodes) ? { ...state.nodes } : {};
@@ -254,6 +271,101 @@ async function prepareTerminateState(
   return { files, issueIds };
 }
 
+interface InterventionStatePlan {
+  files: StateFileWrite[];
+  statusUpdates: Array<{ issue_id: string; status: string }>;
+}
+
+function findStateNode(
+  state: Record<string, unknown>,
+  nodeId: string,
+  issueId: string,
+): { nodes: Record<string, unknown>; nodeKey: string; node: Record<string, unknown> } {
+  const nodes = isRecord(state.nodes) ? { ...state.nodes } : {};
+  for (const [key, rawNode] of Object.entries(nodes)) {
+    if (!isRecord(rawNode)) continue;
+    if (key === nodeId || rawNode.node_id === nodeId || rawNode.issue_id === issueId) {
+      return { nodes, nodeKey: key, node: rawNode };
+    }
+  }
+  throw new Error(`状态中未找到节点 ${nodeId || issueId}`);
+}
+
+async function prepareInterventionState(
+  repoPath: string,
+  branch: string,
+  runId: string,
+  nodeId: string,
+  issueId: string,
+  action: "redispatch" | "manual_takeover",
+  nowIso: string,
+): Promise<InterventionStatePlan> {
+  const { statePath, stateText, indexText } = await loadRunStateForWrite(repoPath, branch, runId);
+  const state = parseJsonObject(stateText, statePath);
+  const { nodes, nodeKey, node } = findStateNode(state, nodeId, issueId);
+  const nodeIssueId = typeof node.issue_id === "string" && node.issue_id ? node.issue_id : issueId;
+  const issues = isRecord(state.issues) ? { ...state.issues } : {};
+  const dispatch = isRecord(state.dispatch) ? { ...state.dispatch } : {};
+  const files: StateFileWrite[] = [];
+  let nextState: Record<string, unknown>;
+
+  if (action === "redispatch") {
+    nodes[nodeKey] = { ...node, status: "pending", dispatched_at: null, updated_at: nowIso };
+    for (const key of Object.keys(dispatch)) {
+      if (
+        key === nodeKey ||
+        key === nodeId ||
+        key === nodeIssueId ||
+        key.startsWith(`station:${nodeIssueId}:`) ||
+        key.startsWith(`review:${nodeKey}:`) ||
+        key.startsWith(`review:${nodeId}:`)
+      ) {
+        delete dispatch[key];
+      }
+    }
+    const issue = issues[nodeIssueId] ?? issues[issueId];
+    if (isRecord(issue)) {
+      issues[nodeIssueId] = { ...issue, updated_at: nowIso };
+    }
+    nextState = { ...state, nodes, issues, dispatch, updated_at: nowIso };
+  } else {
+    nodes[nodeKey] = { ...node, status: "blocked", updated_at: nowIso };
+    const issue = issues[nodeIssueId] ?? issues[issueId];
+    if (isRecord(issue)) {
+      issues[nodeIssueId] = {
+        ...issue,
+        status: "blocked",
+        status_category: "blocked",
+        updated_at: nowIso,
+      };
+    }
+    nextState = { ...state, nodes, issues, updated_at: nowIso };
+  }
+  files.push({ path: statePath, content: `${JSON.stringify(nextState, null, 2)}\n` });
+  if (indexText !== null) {
+    try {
+      const index = parseJsonObject(indexText, "runs/index.json");
+      if (Array.isArray(index.runs)) {
+        const runs = index.runs.map((entry) =>
+          isRecord(entry) && entry.id === runId
+            ? { ...entry, updated_at: nowIso }
+            : entry,
+        );
+        files.push({
+          path: "runs/index.json",
+          content: `${JSON.stringify({ ...index, updated_at: nowIso, runs }, null, 2)}\n`,
+        });
+      }
+    } catch {
+      // A malformed index should not block recording the intervention.
+    }
+  }
+  return {
+    files,
+    statusUpdates: action === "manual_takeover" ? [{ issue_id: nodeIssueId, status: "blocked" }] : [],
+  };
+}
+
 /**
  * Appends the decision JSON to the state branch via git plumbing without
  * touching any working tree or checked-out branch. Idempotent for a repeated
@@ -300,10 +412,13 @@ export async function executeDecision(
   const id = options.id ?? createDecisionId(nowMs, options.randomPart ?? Math.random().toString(36).slice(2));
   const at = new Date(nowMs).toISOString();
   const composed = composeDecision({ id, at, request });
-  const terminating = request.kind === "escalation" && request.choice === "terminate";
+  const terminating =
+    (request.kind === "escalation" || request.kind === "intervention") &&
+    request.choice === "terminate";
   let terminatePlan: TerminateStatePlan | null = null;
-  if (terminating) {
-    try {
+  let interventionPlan: InterventionStatePlan | null = null;
+  try {
+    if (terminating) {
       terminatePlan = await prepareTerminateState(
         options.repoPath,
         options.branch,
@@ -311,13 +426,23 @@ export async function executeDecision(
         request.issue_id,
         at,
       );
-    } catch (error) {
-      return {
-        ok: false,
-        stage: "decision_file",
-        error: error instanceof Error ? error.message : String(error),
-      };
+    } else if (request.kind === "intervention") {
+      interventionPlan = await prepareInterventionState(
+        options.repoPath,
+        options.branch,
+        request.run_id,
+        request.node_id,
+        request.issue_id,
+        request.choice === "manual_takeover" ? "manual_takeover" : "redispatch",
+        at,
+      );
     }
+  } catch (error) {
+    return {
+      ok: false,
+      stage: "decision_file",
+      error: error instanceof Error ? error.message : String(error),
+    };
   }
   let file: GitDecisionResult;
   try {
@@ -326,7 +451,7 @@ export async function executeDecision(
       options.branch,
       id,
       composed.record,
-      terminatePlan?.files ?? [],
+      terminatePlan?.files ?? interventionPlan?.files ?? [],
     );
   } catch (error) {
     return {
@@ -350,9 +475,11 @@ export async function executeDecision(
   }
   const statusUpdates = terminating
     ? (terminatePlan?.issueIds ?? []).map((issueId) => ({ issue_id: issueId, status: "cancelled" }))
-    : composed.statusUpdate
-      ? [composed.statusUpdate]
-      : [];
+    : interventionPlan
+      ? interventionPlan.statusUpdates
+      : composed.statusUpdate
+        ? [composed.statusUpdate]
+        : [];
   let statusUpdated: string | null = null;
   for (const update of statusUpdates) {
     try {

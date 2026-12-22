@@ -158,6 +158,26 @@ async function createRunsStateRepo(): Promise<string> {
             at: "2026-12-20T10:59:25.457Z",
           },
         ],
+        dispatch: {
+          "node-2": {
+            issue_id: "issue-2",
+            agent_id: "agent-dev",
+            at: "2026-12-20T10:40:00.000Z",
+            idempotency_key: "pipeline:run-m1-196:node-2:dispatch",
+          },
+          "station:issue-2:flow_design": {
+            issue_id: "issue-2",
+            agent_id: "agent-design",
+            at: "2026-12-20T10:40:00.000Z",
+            idempotency_key: "pipeline:run-m1-196:issue-2:dispatch:flow_design",
+          },
+          "other:keep": {
+            issue_id: "done-1",
+            agent_id: "agent-dev",
+            at: "2026-12-20T10:30:00.000Z",
+            idempotency_key: "pipeline:run-m1-196:done-1:dispatch",
+          },
+        },
       },
       null,
       2,
@@ -297,6 +317,93 @@ describe("pipeline console decision write-back", () => {
       expect(storedIndex.runs[0]?.updated_at).toBe("2026-12-22T06:43:42.395Z");
       expect(storedIndex.runs.find((entry) => entry.id === "run-other")?.status).toBe("in_progress");
       expect(git(runsRepo, ["status", "--porcelain"])).toBe("");
+    } finally {
+      await rm(runsRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("redispatches a stuck node and clears its dispatch records", async () => {
+    const runsRepo = await createRunsStateRepo();
+    try {
+      const { port, addComment, updateIssueStatus } = fakePort();
+      const outcome = await executeDecision(port, {
+        repoPath: runsRepo,
+        branch: "pipeline/state",
+        payload: {
+          kind: "intervention",
+          run_id: "run-m1-196",
+          node_id: "node-2",
+          node_identifier: "MULT-201",
+          issue_id: "issue-2",
+          issue_identifier: "MULT-201",
+          gate_name: "G3 开发 · 卡住",
+          status_from: "flow_design",
+          choice: "redispatch",
+          actor: "XHB",
+          comment: "重新派发",
+          reason: "长时间无证据",
+        },
+        now: Date.parse("2026-12-22T09:00:00.000Z"),
+        id: "dec-redispatch",
+      });
+      expect(outcome.ok).toBe(true);
+      expect(outcome.status_updated).toBeNull();
+      expect(outcome.decision?.kind).toBe("intervention");
+      expect(outcome.decision?.choice).toBe("redispatch");
+      expect(outcome.decision?.status_to).toBeNull();
+      expect(updateIssueStatus).not.toHaveBeenCalled();
+      expect(String(addComment.mock.calls[0]?.[1])).toContain("## 卡住处理");
+      expect(String(addComment.mock.calls[0]?.[1])).toContain("重新派发");
+      const stored = JSON.parse(
+        git(runsRepo, ["show", "pipeline/state:runs/run-m1-196/state.json"]),
+      ) as {
+        nodes: Record<string, { status: string; dispatched_at?: string | null }>;
+        dispatch: Record<string, unknown>;
+      };
+      expect(stored.nodes["node-2"]?.status).toBe("pending");
+      expect(stored.nodes["node-2"]?.dispatched_at).toBeNull();
+      expect(Object.keys(stored.dispatch)).toEqual(["other:keep"]);
+    } finally {
+      await rm(runsRepo, { recursive: true, force: true });
+    }
+  });
+
+  it("blocks the issue and node for a manual takeover intervention", async () => {
+    const runsRepo = await createRunsStateRepo();
+    try {
+      const { port, updateIssueStatus } = fakePort();
+      const outcome = await executeDecision(port, {
+        repoPath: runsRepo,
+        branch: "pipeline/state",
+        payload: {
+          kind: "intervention",
+          run_id: "run-m1-196",
+          node_id: "node-2",
+          node_identifier: "MULT-201",
+          issue_id: "issue-2",
+          issue_identifier: "MULT-201",
+          gate_name: "G3 开发 · 卡住",
+          status_from: "flow_design",
+          choice: "manual_takeover",
+          actor: "XHB",
+          comment: "人工接管",
+          reason: "长时间无证据",
+        },
+        now: Date.parse("2026-12-22T09:00:00.000Z"),
+        id: "dec-takeover",
+      });
+      expect(outcome.ok).toBe(true);
+      expect(outcome.decision?.status_to).toBe("blocked");
+      expect(outcome.status_updated).toBe("blocked");
+      expect(updateIssueStatus).toHaveBeenCalledWith("issue-2", "blocked");
+      const stored = JSON.parse(
+        git(runsRepo, ["show", "pipeline/state:runs/run-m1-196/state.json"]),
+      ) as {
+        issues: Record<string, { status: string }>;
+        nodes: Record<string, { status: string }>;
+      };
+      expect(stored.nodes["node-2"]?.status).toBe("blocked");
+      expect(stored.issues["issue-2"]?.status).toBe("blocked");
     } finally {
       await rm(runsRepo, { recursive: true, force: true });
     }

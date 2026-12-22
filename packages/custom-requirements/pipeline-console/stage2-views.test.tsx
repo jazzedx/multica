@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console/git";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
-import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxSignoff, type SnapshotEnvelope } from "./model";
+import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxSignoff, type InboxStuck, type SnapshotEnvelope } from "./model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -68,6 +68,32 @@ function withSignoffEnvelope(): SnapshotEnvelope {
     inbox: { ...base.inbox, waiting_signoffs: [signoffItem()] },
   };
   return { available: true, snapshot };
+}
+
+function stuckItem(): InboxStuck {
+  return {
+    id: "stuck:node-stuck",
+    run_id: "run-m1-196",
+    kind: "dispatched_no_evidence",
+    node_id: "node-stuck",
+    node_identifier: "MULT-230",
+    node_title: "卡在设计工位",
+    issue_id: "issue-stuck",
+    issue_identifier: "MULT-230",
+    gate_name: "G2 方案设计 · 卡住",
+    station_key: "flow_design",
+    station_name: "方案设计",
+    status_key: "flow_design",
+    issue_status: "flow_design",
+    reason: "节点已派发到「方案设计」超过 120 分钟仍未收到证据，控制循环不会自动重派。",
+    waiting_since: "2026-12-20T10:00:00.000Z",
+    waited_seconds: 7200,
+    evidence_count: 0,
+    chain_error: null,
+    can_redispatch: true,
+    can_takeover: true,
+    can_terminate: true,
+  };
 }
 
 function handledDecision(): DecisionRecord {
@@ -133,6 +159,45 @@ async function openView(name: RegExp) {
 }
 
 describe("Stage 2 inbox view", () => {
+  it("shows a stuck run card and submits a redispatch intervention", async () => {
+    const base = demoSnapshot();
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [], stuck: [stuckItem()] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(/MULT-230 卡在设计工位/)).toBeTruthy();
+    expect(screen.getByText(stuckItem().reason)).toBeTruthy();
+    expect(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.inboxFilterStuck}`) })).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("radio", { name: new RegExp(CONSOLE_COPY.inboxStuckRedispatchLabel) }),
+    );
+    fireEvent.change(screen.getByLabelText("处理说明"), { target: { value: "重新派发给设计 Agent" } });
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckSubmit }));
+
+    await waitFor(() => {
+      expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxSubmitted))).toBeTruthy();
+    });
+    const decisionCall = apiMock.request.mock.calls.find((call) =>
+      String(call[0]).includes("/pipeline-console/decision"),
+    );
+    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      kind: "intervention",
+      choice: "redispatch",
+      run_id: "run-m1-196",
+      node_id: "node-stuck",
+      issue_id: "issue-stuck",
+      actor: "XHB",
+      comment: "重新派发给设计 Agent",
+      reason: stuckItem().reason,
+    });
+  });
+
   it("shows derived escalation card, confirms and submits a decision", async () => {
     await openView(/^待我确认/);
     expect(await screen.findByRole("heading", { name: CONSOLE_COPY.inboxTitle })).toBeTruthy();
@@ -845,9 +910,18 @@ describe("Stage 2 evidence view", () => {
 });
 
 describe("Stage 2 trace view", () => {
-  it("renders the nine-step audit chain, integrity banner and metadata actions", async () => {
-    await openView(/^追溯链/);
+  it("renders the nine-step audit chain for the selected run from run detail, not a top-level menu", async () => {
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    expect(screen.queryByRole("button", { name: CONSOLE_COPY.navTrace })).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.viewTrace }));
+
     expect((await screen.findAllByRole("heading", { name: /追溯链/ })).length).toBeGreaterThan(0);
+    expect(window.location.hash).toContain("view=trace");
+    expect(window.location.hash).toContain("run=run-m1-196");
     expect(document.querySelectorAll("[data-trace-step]")).toHaveLength(9);
     expect(screen.getByText(CONSOLE_COPY.traceIntegrityOk)).toBeTruthy();
     expect(screen.getByText("14 / 14 证据哈希与状态分支一致")).toBeTruthy();
@@ -860,5 +934,11 @@ describe("Stage 2 trace view", () => {
       expect(screen.getByText(new RegExp(CONSOLE_COPY.traceBranchCopied))).toBeTruthy();
     });
     expect(window.location.hash).toContain("view=trace");
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.backRunDetail }));
+    await waitFor(() => {
+      expect(window.location.hash).toContain("view=run");
+    });
+    expect(window.location.hash).toContain("run=run-m1-196");
   });
 });

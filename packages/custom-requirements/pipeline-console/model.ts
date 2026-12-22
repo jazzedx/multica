@@ -327,7 +327,7 @@ export interface ConsoleHealth {
   drift_count: number;
 }
 
-export type DecisionKind = "signoff" | "escalation";
+export type DecisionKind = "signoff" | "escalation" | "intervention";
 
 export interface DecisionCondition {
   label: string;
@@ -418,9 +418,40 @@ export interface InboxEscalation {
   gate_hash: string | null;
 }
 
+export type InboxStuckKind =
+  | "dispatched_no_evidence"
+  | "evidence_pending"
+  | "evidence_chain_invalid";
+
+/** A running node the control loop has left waiting without a sign-off or escalation. */
+export interface InboxStuck {
+  id: string;
+  run_id?: string;
+  kind: InboxStuckKind;
+  node_id: string;
+  node_identifier: string;
+  node_title: string;
+  issue_id: string;
+  issue_identifier: string;
+  gate_name: string;
+  station_key: string;
+  station_name: string;
+  status_key: string;
+  issue_status: string;
+  reason: string;
+  waiting_since: string;
+  waited_seconds: number;
+  evidence_count: number;
+  chain_error: string | null;
+  can_redispatch: boolean;
+  can_takeover: boolean;
+  can_terminate: boolean;
+}
+
 export interface InboxSnapshot {
   waiting_signoffs: InboxSignoff[];
   escalations: InboxEscalation[];
+  stuck?: InboxStuck[];
 }
 
 export interface ConsoleSnapshot {
@@ -878,6 +909,37 @@ function parseInboxSignoff(raw: unknown): InboxSignoff {
   };
 }
 
+function parseInboxStuck(raw: unknown): InboxStuck {
+  const record = isRecord(raw) ? raw : {};
+  const kind = asString(record.kind, "dispatched_no_evidence");
+  return {
+    id: asString(record.id),
+    run_id: asString(record.run_id),
+    kind:
+      kind === "evidence_pending" || kind === "evidence_chain_invalid"
+        ? kind
+        : "dispatched_no_evidence",
+    node_id: asString(record.node_id),
+    node_identifier: asString(record.node_identifier),
+    node_title: asString(record.node_title),
+    issue_id: asString(record.issue_id),
+    issue_identifier: asString(record.issue_identifier),
+    gate_name: asString(record.gate_name),
+    station_key: asString(record.station_key),
+    station_name: asString(record.station_name),
+    status_key: asString(record.status_key),
+    issue_status: asString(record.issue_status),
+    reason: asString(record.reason),
+    waiting_since: asString(record.waiting_since),
+    waited_seconds: asNumber(record.waited_seconds),
+    evidence_count: asNumber(record.evidence_count),
+    chain_error: asNullableString(record.chain_error),
+    can_redispatch: record.can_redispatch !== false,
+    can_takeover: record.can_takeover !== false,
+    can_terminate: record.can_terminate !== false,
+  };
+}
+
 function parseInboxEscalation(raw: unknown): InboxEscalation {
   const record = isRecord(raw) ? raw : {};
   return {
@@ -904,7 +966,12 @@ function parseDecision(raw: unknown): DecisionRecord {
   return {
     id: asString(record.id),
     run_id: asString(record.run_id),
-    kind: record.kind === "escalation" ? "escalation" : "signoff",
+    kind:
+      record.kind === "escalation"
+        ? "escalation"
+        : record.kind === "intervention"
+          ? "intervention"
+          : "signoff",
     node_id: asString(record.node_id),
     node_identifier: asString(record.node_identifier),
     issue_id: asString(record.issue_id),
@@ -977,6 +1044,7 @@ export function parseSnapshotEnvelope(raw: unknown): SnapshotEnvelope | null {
         return {
           waiting_signoffs: asArray(inbox.waiting_signoffs).map(parseInboxSignoff),
           escalations: asArray(inbox.escalations).map(parseInboxEscalation),
+          stuck: asArray(inbox.stuck).map(parseInboxStuck),
         };
       })(),
       metrics: {

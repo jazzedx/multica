@@ -175,6 +175,103 @@ describe("pipeline console normalization", () => {
     expect(signoff?.changed_files.map((file) => file.path)).toContain("packages/custom-omac/server/pipeline/schemas.ts");
   });
 
+  it("surfaces stuck running nodes for dispatched-no-evidence and pending-evidence cases", () => {
+    const makeState = (): PipelineState => ({
+      version: 1,
+      run: "run-stuck",
+      root_issue: "root-1",
+      project: "测试",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-20T10:00:00.000Z",
+      updated_at: "2026-12-20T10:00:00.000Z",
+      issues: {
+        "root-1": {
+          id: "root-1",
+          identifier: "MULT-228",
+          title: "卡住的需求",
+          status: "flow_design",
+        },
+      },
+      nodes: {
+        "root-1": {
+          node_id: "root-1",
+          issue_id: "root-1",
+          identifier: "MULT-228",
+          title: "卡住的需求",
+          status: "dispatched",
+          dispatched_at: "2026-12-20T10:00:00.000Z",
+          updated_at: "2026-12-20T10:00:00.000Z",
+        },
+      },
+    });
+    const source = {
+      mode: "live" as const,
+      repo: "test",
+      state_branch: "pipeline/state",
+      revision: "abc1234",
+      synced_at: null,
+      generated_at: "2026-12-20T12:00:00.000Z",
+      workflow_file: "pipeline/workflow.yaml",
+    };
+    const now = Date.parse("2026-12-20T12:00:00.000Z");
+    const empty = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: {},
+      source,
+      now,
+    });
+    expect(empty.inbox.stuck).toHaveLength(1);
+    expect(empty.inbox.stuck?.[0]).toMatchObject({
+      kind: "dispatched_no_evidence",
+      node_identifier: "MULT-228",
+      station_key: "flow_design",
+      waited_seconds: 7200,
+      can_redispatch: true,
+      can_takeover: true,
+      can_terminate: true,
+    });
+
+    const baseRecord = {
+      type: "implementation",
+      node_id: "root-1",
+      author: "FlowDesigner",
+      commit: "479e123",
+      changed_files: ["docs/design.md"],
+      commands: [],
+      contract_refs: [],
+      prev_hash: "0".repeat(64),
+    };
+    const record = { ...baseRecord, hash: computeRecordHash(baseRecord) };
+    const withEvidence = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: { "evidence/run-stuck/root-1/1.json": record },
+      fileTimes: { "evidence/run-stuck/root-1/1.json": "2026-12-20T11:00:00.000Z" },
+      source,
+      now,
+    });
+    expect(withEvidence.inbox.stuck?.[0]).toMatchObject({
+      kind: "evidence_pending",
+      evidence_count: 1,
+      waited_seconds: 3600,
+    });
+
+    const tampered = { ...record, author: "Tampered" };
+    const invalid = normalizeSnapshot({
+      state: makeState(),
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: { "evidence/run-stuck/root-1/1.json": tampered },
+      fileTimes: { "evidence/run-stuck/root-1/1.json": "2026-12-20T11:00:00.000Z" },
+      source,
+      now,
+    });
+    expect(invalid.inbox.stuck?.[0]).toMatchObject({
+      kind: "evidence_chain_invalid",
+    });
+    expect(invalid.inbox.stuck?.[0]?.chain_error).toContain("hash");
+  });
+
   it("ignores a stale manual-gate wakeup after the issue has moved on", () => {
     const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
     const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";

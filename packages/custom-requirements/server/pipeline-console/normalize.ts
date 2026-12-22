@@ -16,6 +16,7 @@ import {
   type InboxEscalation,
   type InboxSignoff,
   type InboxSnapshot,
+  type InboxStuck,
   type IssueRef,
   type MyTaskItem,
   type NodeCheck,
@@ -1022,7 +1023,14 @@ function computeMetrics(
 
 function parseDecisionRecord(raw: unknown, path: string, runId: string): DecisionRecord | null {
   if (!isRecord(raw)) return null;
-  const kind = raw.kind === "escalation" ? "escalation" : raw.kind === "signoff" ? "signoff" : null;
+  const kind =
+    raw.kind === "escalation"
+      ? "escalation"
+      : raw.kind === "intervention"
+        ? "intervention"
+        : raw.kind === "signoff"
+          ? "signoff"
+          : null;
   if (!kind) return null;
   const recordRun = str(raw.run_id, runId);
   if (recordRun && recordRun !== runId) return null;
@@ -1065,7 +1073,7 @@ function collectDecisions(decisions: Record<string, unknown> | undefined, runId:
 function terminatedNodeIdsFor(decisions: DecisionRecord[]): Set<string> {
   const latestByNode = new Map<string, DecisionRecord>();
   for (const decision of decisions) {
-    if (decision.kind !== "escalation" || !decision.node_id) continue;
+    if (decision.kind === "signoff" || !decision.node_id) continue;
     if (!latestByNode.has(decision.node_id)) latestByNode.set(decision.node_id, decision);
   }
   const terminated = new Set<string>();
@@ -1094,14 +1102,166 @@ function changedFilesForEvidence(evidence: EvidenceDetail[]): InboxSignoff["chan
   }));
 }
 
+const STUCK_GRACE_SECONDS = 600;
+const GIT_COMMIT_PATTERN = /^[0-9a-f]{7,40}$/;
+
+function nonEmptyString(value: unknown): string {
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function evidenceShapeError(item: EvidenceDetail): string | null {
+  if (!item.chain_ok) return item.chain_error || "哈希链校验失败";
+  const payload = item.payload;
+  if (item.type === "implementation") {
+    const changedFiles = payload.changed_files;
+    if (
+      !nonEmptyString(payload.author) ||
+      !GIT_COMMIT_PATTERN.test(nonEmptyString(payload.commit)) ||
+      !Array.isArray(changedFiles) ||
+      changedFiles.length === 0
+    ) {
+      return "implementation 证据缺少 author / commit / changed_files";
+    }
+  } else if (item.type === "review") {
+    if (
+      !nonEmptyString(payload.reviewer) ||
+      !nonEmptyString(payload.author) ||
+      (payload.verdict !== "approve" && payload.verdict !== "reject")
+    ) {
+      return "review 证据缺少 reviewer / author / verdict";
+    }
+  } else if (item.type === "gate") {
+    if (
+      !Array.isArray(payload.checks) ||
+      payload.checks.length === 0 ||
+      (payload.verdict !== "pass" && payload.verdict !== "fail") ||
+      !Array.isArray(payload.evidence_hashes) ||
+      !nonEmptyString(payload.timestamp)
+    ) {
+      return "gate 证据缺少 checks / verdict / evidence_hashes / timestamp";
+    }
+  } else {
+    const strategy = payload.strategy;
+    if (
+      (strategy !== "squash" && strategy !== "merge" && strategy !== "rebase") ||
+      !GIT_COMMIT_PATTERN.test(nonEmptyString(payload.commit)) ||
+      !nonEmptyString(payload.source_branch) ||
+      !nonEmptyString(payload.target_branch)
+    ) {
+      return "merge 证据缺少 strategy / commit / source_branch / target_branch";
+    }
+  }
+  return null;
+}
+
+function resolveLineageIssue(
+  state: PipelineState,
+  nodeId: string,
+): { issue: StateIssue | undefined; issueId: string } {
+  const seen = new Set<string>();
+  let currentId = nodeId;
+  let current = state.nodes?.[currentId];
+  while (current && current.kind === "fix" && current.fix_of && !seen.has(currentId)) {
+    seen.add(currentId);
+    currentId = current.fix_of;
+    current = state.nodes?.[currentId];
+  }
+  const issueId = str(current?.issue_id, str(state.nodes?.[currentId]?.node_id, currentId));
+  return { issue: state.issues?.[issueId], issueId };
+}
+
+function buildStuckItems(input: {
+  workflow: WorkflowInfo;
+  state: PipelineState;
+  nodes: ConsoleNode[];
+  evidence: EvidenceDetail[];
+  now: number;
+}): InboxStuck[] {
+  const { workflow, state, nodes, evidence, now } = input;
+  const stationsByKey = new Map(workflow.stations.map((station) => [station.status_key, station]));
+  const kindLabel: Record<InboxStuck["kind"], string> = {
+    dispatched_no_evidence: "已派发但长时间没有证据",
+    evidence_pending: "证据已到但控制循环未处理",
+    evidence_chain_invalid: "证据校验未通过",
+  };
+  const stuck: InboxStuck[] = [];
+  for (const node of nodes) {
+    if (node.status !== "running") continue;
+    const rawNode = state.nodes?.[node.id];
+    const issueId = str(rawNode?.issue_id, str(rawNode?.node_id, node.id));
+    const lineage = resolveLineageIssue(state, node.id);
+    const ownerIssue = lineage.issue ?? state.issues?.[issueId];
+    const ownerStatus = str(ownerIssue?.status, node.issue_status);
+    const station = stationsByKey.get(ownerStatus);
+    if (!station || station.manual_gate) continue;
+    const nodeEvidence = evidence
+      .filter((item) => item.node_id === node.id && item.type !== "gate")
+      .slice()
+      .sort((left, right) => left.seq - right.seq || left.created_at.localeCompare(right.created_at));
+    const latestEvidence = nodeEvidence[nodeEvidence.length - 1];
+    const shapeError = nodeEvidence
+      .map((item) => ({ item, error: evidenceShapeError(item) }))
+      .find((entry) => entry.error);
+    const since = shapeError
+      ? shapeError.item.created_at
+      : nodeEvidence.length > 0
+        ? latestEvidence?.created_at ?? node.updated_at
+        : node.dispatched_at || node.updated_at || ownerIssue?.updated_at || "";
+    const sinceMs = Date.parse(since);
+    if (Number.isNaN(sinceMs)) continue;
+    const waitedSeconds = Math.max(0, Math.round((now - sinceMs) / 1000));
+    if (waitedSeconds < STUCK_GRACE_SECONDS) continue;
+    let kind: InboxStuck["kind"];
+    let reason: string;
+    let chainError: string | null = null;
+    if (shapeError) {
+      kind = "evidence_chain_invalid";
+      chainError = shapeError.error;
+      reason = `${kindLabel[kind]}：${shapeError.error}`;
+    } else if (nodeEvidence.length === 0) {
+      kind = "dispatched_no_evidence";
+      reason = `节点已派发到「${station.name}」超过 ${Math.floor(waitedSeconds / 60)} 分钟仍未收到证据，控制循环不会自动重派。`;
+    } else {
+      kind = "evidence_pending";
+      reason = `节点已有 ${nodeEvidence.length} 份证据，但超过 ${Math.floor(waitedSeconds / 60)} 分钟仍未被控制循环判门或推进。`;
+    }
+    const issue = state.issues?.[issueId] ?? ownerIssue;
+    stuck.push({
+      id: `stuck:${node.id}`,
+      run_id: str(state.run),
+      kind,
+      node_id: node.id,
+      node_identifier: node.identifier || shortHash(node.id, 8),
+      node_title: node.title,
+      issue_id: str(issue?.id, issueId),
+      issue_identifier: str(issue?.identifier, node.identifier),
+      gate_name: `${stationGateName(workflow, station.status_key)} · 卡住`,
+      station_key: station.status_key,
+      station_name: station.name,
+      status_key: ownerStatus,
+      issue_status: str(issue?.status),
+      reason,
+      waiting_since: since,
+      waited_seconds: waitedSeconds,
+      evidence_count: nodeEvidence.length,
+      chain_error: chainError,
+      can_redispatch: true,
+      can_takeover: true,
+      can_terminate: true,
+    });
+  }
+  return stuck.sort((left, right) => right.waited_seconds - left.waited_seconds);
+}
+
 function buildInbox(input: {
   workflow: WorkflowInfo;
   state: PipelineState;
   nodes: ConsoleNode[];
   evidence: EvidenceDetail[];
   escalations: StatePipelineEscalation[];
+  now: number;
 }): InboxSnapshot {
-  const { workflow, state, nodes, evidence, escalations } = input;
+  const { workflow, state, nodes, evidence, escalations, now } = input;
   const wakeups = state.wakeups ?? {};
   const wakeupsByIssue = new Map<string, { at: string; issue_id: string; status_key: string }[]>();
   for (const wakeup of Object.values(wakeups)) {
@@ -1273,8 +1433,9 @@ function buildInbox(input: {
     });
   }
   inboxEscalations.sort((a, b) => a.waiting_since.localeCompare(b.waiting_since));
+  const stuck = buildStuckItems({ workflow, state, nodes, evidence, now });
 
-  return { waiting_signoffs: waitingSignoffs, escalations: inboxEscalations };
+  return { waiting_signoffs: waitingSignoffs, escalations: inboxEscalations, stuck };
 }
 
 const EVIDENCE_OUTPUT_SPECS: Record<string, { label: string; fields: string[]; format: string }> = {
@@ -1588,6 +1749,7 @@ function buildMyTasks(input: {
 
 export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   const { state, workflowYaml, evidence, fileTimes = {}, source, facts } = input;
+  const now = input.now ?? Date.now();
   const fallbackWorkflow = parseWorkflowYaml(workflowYaml);
   const workflow: WorkflowInfo = fallbackWorkflow ?? {
     id: "",
@@ -1630,7 +1792,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
-  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations });
+  const inbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, now });
   const pendingSignoffKeys = new Set(inbox.waiting_signoffs.map((item) => item.station_key));
   const runStatus = deriveRunStatus(
     state,
@@ -1692,7 +1854,6 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   };
 
   const timeline = buildTimeline(parsedEvidence, analysis, state, nodes, nodeMap, runId, gateReports);
-  const now = input.now ?? Date.now();
   const pathAllowlist = input.pathAllowlist ?? DEFAULT_PATH_ALLOWLIST;
   const nodesWithWorkPackages: ConsoleNode[] = nodes.map((node) => ({
     ...node,
@@ -1848,6 +2009,12 @@ function qualifySnapshotIds(
       node_id: mapId(item.node_id),
     })),
     escalations: single.inbox.escalations.map((item) => ({
+      ...item,
+      id: `${runId}:${item.id}`,
+      run_id: runId,
+      node_id: mapId(item.node_id),
+    })),
+    stuck: (single.inbox.stuck ?? []).map((item) => ({
       ...item,
       id: `${runId}:${item.id}`,
       run_id: runId,
@@ -2066,6 +2233,9 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
   const escalations = snapshots
     .flatMap((snapshot) => snapshot.inbox.escalations)
     .sort((left, right) => left.waiting_since.localeCompare(right.waiting_since));
+  const stuck = snapshots
+    .flatMap((snapshot) => snapshot.inbox.stuck ?? [])
+    .sort((left, right) => right.waited_seconds - left.waited_seconds);
   const firstWorkflow = snapshots[0]?.workflow ?? {
     id: "",
     name: "",
@@ -2080,7 +2250,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     runs,
     nodes: allNodes,
     workflow: firstWorkflow,
-    inbox: { waiting_signoffs: waitingSignoffs, escalations },
+    inbox: { waiting_signoffs: waitingSignoffs, escalations, stuck },
     evidence: allEvidence,
     now: input.now ?? Date.now(),
   });
@@ -2102,7 +2272,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     metrics: aggregateRunMetrics(runs, snapshots, states, input.now ?? Date.now()),
     health: aggregateRunHealth(snapshots, states, runs),
     decisions,
-    inbox: { waiting_signoffs: waitingSignoffs, escalations },
+    inbox: { waiting_signoffs: waitingSignoffs, escalations, stuck },
     my_tasks: myTasks,
   };
 }
@@ -2151,7 +2321,7 @@ export function emptySnapshot(): ConsoleSnapshot {
       drift_count: 0,
     },
     decisions: [],
-    inbox: { waiting_signoffs: [], escalations: [] },
+    inbox: { waiting_signoffs: [], escalations: [], stuck: [] },
     my_tasks: [],
   };
 }

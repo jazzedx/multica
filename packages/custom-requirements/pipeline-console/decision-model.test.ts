@@ -145,6 +145,47 @@ describe("decision model", () => {
     expect(composed.comment).toContain("decisions/dec-terminate.json");
   });
 
+  it("composes stuck-item intervention decisions with real status effects", () => {
+    const base = {
+      ...escalationBase,
+      kind: "intervention" as const,
+      choice: "redispatch" as const,
+      gate_name: "G3 开发 · 卡住",
+    };
+    expect(validateDecisionRequest(base).ok).toBe(true);
+    expect(validateDecisionRequest({ ...base, choice: "approve" }).ok).toBe(false);
+    expect(validateDecisionRequest({ ...base, choice: "retry_extra" }).ok).toBe(false);
+
+    const redispatch = composeDecision({
+      id: "dec-redispatch",
+      at: "2026-12-20T12:00:00.000Z",
+      request: base,
+    });
+    expect(redispatch.record.choice_label).toBe("重新派发 / 重新处理");
+    expect(redispatch.record.status_to).toBeNull();
+    expect(redispatch.statusUpdate).toBeNull();
+    expect(redispatch.comment).toContain("## 卡住处理");
+    expect(redispatch.comment).toContain("操作：重新派发 / 重新处理");
+
+    const takeover = composeDecision({
+      id: "dec-takeover",
+      at: "2026-12-20T12:00:00.000Z",
+      request: { ...base, choice: "manual_takeover" },
+    });
+    expect(takeover.record.status_to).toBe("blocked");
+    expect(takeover.statusUpdate).toEqual({ issue_id: "issue-2", status: "blocked" });
+    expect(takeover.comment).toContain("转人工接管");
+
+    const terminate = composeDecision({
+      id: "dec-terminate-intervention",
+      at: "2026-12-20T12:00:00.000Z",
+      request: { ...base, choice: "terminate" },
+    });
+    expect(terminate.record.status_to).toBe("cancelled");
+    expect(terminate.statusUpdate).toEqual({ issue_id: "issue-2", status: "cancelled" });
+    expect(terminate.comment).toContain("终止运行");
+  });
+
   it("creates compact deterministic decision ids", () => {
     expect(createDecisionId(Date.parse("2026-12-20T12:34:56.000Z"), "AbC-12")).toBe("dec-20261220123456-abc12");
     expect(createDecisionId(Date.parse("2026-12-20T12:34:56.000Z"), "")).toBe("dec-20261220123456-decision");
