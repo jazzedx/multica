@@ -50,13 +50,24 @@ export function GlobalSearchDialog({
   const [filter, setFilter] = useState<DocsSearchTypeFilter>("all");
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
+    triggerRef.current =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setQuery("");
     setFilter("all");
     setActiveIndex(0);
     inputRef.current?.focus();
+    return () => {
+      const trigger = triggerRef.current;
+      triggerRef.current = null;
+      if (!trigger) return;
+      queueMicrotask(() => {
+        if (trigger.isConnected) trigger.focus();
+      });
+    };
   }, [open]);
 
   const results = useMemo(
@@ -76,6 +87,29 @@ export function GlobalSearchDialog({
   const partial = Boolean(index?.partial) || detailsFailedCount > 0;
 
   const handleKeyDown = (event: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Tab") {
+      const dialog = event.currentTarget;
+      const focusables = Array.from(
+        dialog.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => !element.hasAttribute("hidden") && !element.closest("[hidden]"));
+      if (focusables.length === 0) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusables[0]!;
+      const last = focusables[focusables.length - 1]!;
+      const active = document.activeElement;
+      if (!event.shiftKey && (active === last || !dialog.contains(active))) {
+        event.preventDefault();
+        first.focus();
+      } else if (event.shiftKey && (active === first || !dialog.contains(active))) {
+        event.preventDefault();
+        last.focus();
+      }
+      return;
+    }
     if (event.key === "Escape") {
       event.preventDefault();
       onClose();

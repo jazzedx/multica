@@ -19,6 +19,13 @@ import { cn } from "@multica/ui/lib/utils";
 import { ANALYSIS_GATE_SEQUENCE, ANALYSIS_GATE_TITLES, type AnalysisGateId } from "../../lifecycle";
 import { CategoryIndexView } from "./artifact-index";
 import { GlobalSearchDialog } from "./global-search";
+import {
+  DOCS_SESSION_VERSION,
+  clearDocsSession,
+  docsSessionStorageKey,
+  readDocsSession,
+  writeDocsSession,
+} from "./session-model";
 import type { RequirementPrdSource } from "../requirement-context";
 import { workbenchSliceLabel, type ResearchWorkbenchTarget, type WorkbenchRequirement } from "../workbench-model";
 import { DOCS_COPY } from "./copy";
@@ -202,6 +209,14 @@ function errorStatus(error: unknown): number | null {
 
 function focusRing() {
   return "focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+}
+
+function browserSessionStorage(): Storage | null {
+  try {
+    return typeof window === "undefined" ? null : window.sessionStorage;
+  } catch {
+    return null;
+  }
 }
 
 function Field({
@@ -435,6 +450,7 @@ export function DocsWorkbench({
   const [reviewRequirementId, setReviewRequirementId] = useState<string | null>(null);
   const [activeCategory, setActiveCategory] = useState<DocsCategoryId | null>(null);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [newConversationConfirmOpen, setNewConversationConfirmOpen] = useState(false);
   const [contextOpen, setContextOpen] = useState(false);
   const [studioMode, setStudioMode] = useState<StudioMode>("analysis");
   const [libraryTab, setLibraryTab] = useState<LibraryTab>("stageDocs");
@@ -510,6 +526,42 @@ export function DocsWorkbench({
   const composerRef = useRef<HTMLTextAreaElement | null>(null);
   const requestAbortRef = useRef<AbortController | null>(null);
   const prevSelectedRef = useRef<string | null>(selected?.id ?? null);
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const sessionKey = useMemo(() => docsSessionStorageKey(wsId, project.id), [wsId, project.id]);
+  const hydratedKeyRef = useRef<string | null>(null);
+  const skipSessionPersistRef = useRef(false);
+
+  useEffect(() => {
+    if (hydratedKeyRef.current === sessionKey) return;
+    hydratedKeyRef.current = sessionKey;
+    skipSessionPersistRef.current = true;
+    const snapshot = readDocsSession(browserSessionStorage(), sessionKey);
+    setTurns(snapshot?.turns ?? []);
+    setComposerText(snapshot?.composerText ?? "");
+    setReferences(snapshot?.references ?? []);
+    setLastSession(
+      snapshot ? snapshot.lastSession : selected ? { kind: "studio", requirementId: selected.id } : null,
+    );
+    setComposerError(null);
+    setSourcePickerOpen(false);
+    setDragActive(false);
+    setNewConversationConfirmOpen(false);
+  }, [sessionKey, selected]);
+
+  useEffect(() => {
+    if (hydratedKeyRef.current !== sessionKey) return;
+    if (skipSessionPersistRef.current) {
+      skipSessionPersistRef.current = false;
+      return;
+    }
+    writeDocsSession(browserSessionStorage(), sessionKey, {
+      version: DOCS_SESSION_VERSION,
+      composerText,
+      references,
+      turns,
+      lastSession,
+    });
+  }, [sessionKey, turns, composerText, references, lastSession]);
 
   useEffect(() => {
     setAutoAdvancePreference(
@@ -596,6 +648,24 @@ export function DocsWorkbench({
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
+
+  useEffect(() => {
+    if (!sidebarOpen) return;
+    rootRef.current?.querySelector<HTMLElement>("[data-sidebar-close]")?.focus();
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      event.preventDefault();
+      setSidebarOpen(false);
+      rootRef.current?.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus();
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [sidebarOpen]);
+
+  const closeSidebarToToggle = () => {
+    setSidebarOpen(false);
+    rootRef.current?.querySelector<HTMLElement>("[data-sidebar-toggle]")?.focus();
+  };
 
   const analysisRows = useMemo(
     () => requirements.filter((row) => row.requirementType !== "轻量"),
@@ -1246,6 +1316,8 @@ export function DocsWorkbench({
   }, [view]);
 
   const startNewConversation = () => {
+    setNewConversationConfirmOpen(false);
+    clearDocsSession(browserSessionStorage(), sessionKey);
     setView("home");
     setFocusReview(null);
     setReviewRequirementId(null);
@@ -1259,6 +1331,20 @@ export function DocsWorkbench({
     setContextOpen(false);
     setSidebarOpen(false);
     setLocatedArtifact(null);
+  };
+
+  const requestNewConversation = () => {
+    if (
+      sending ||
+      (turns.length === 0 &&
+        !composerText.trim() &&
+        references.length === 0 &&
+        !focusReview)
+    ) {
+      startNewConversation();
+      return;
+    }
+    setNewConversationConfirmOpen(true);
   };
 
   const locateArtifact = (ref: InlineArtifactRef, locateId: string | null = null) => {
@@ -2845,6 +2931,7 @@ export function DocsWorkbench({
 
   return (
     <div
+      ref={rootRef}
       data-docs-workbench
       className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card text-foreground"
     >
@@ -2854,18 +2941,21 @@ export function DocsWorkbench({
             type="button"
             aria-label={DOCS_COPY.shell.closeSidebar}
             className="absolute inset-0 z-30 bg-foreground/20 min-[1100px]:hidden"
-            onClick={() => setSidebarOpen(false)}
+            onClick={closeSidebarToToggle}
           />
         ) : null}
         <DocsCategorySidebar
           activeCategory={activeCategory}
           counts={categoryCountsById}
           onSelectCategory={selectCategory}
-          onNewConversation={startNewConversation}
+          confirmNewConversation={newConversationConfirmOpen}
+          onRequestNewConversation={requestNewConversation}
+          onConfirmNewConversation={startNewConversation}
+          onCancelNewConversation={() => setNewConversationConfirmOpen(false)}
           onOpenSearch={() => setSearchOpen(true)}
           onOpenNewCandidate={openNewCandidate}
           open={sidebarOpen}
-          onClose={() => setSidebarOpen(false)}
+          onClose={closeSidebarToToggle}
           selectedRequirementId={selectedRowId}
           splitTrees={splitTrees}
           splitChildrenLoadState={splitChildrenLoadState}
@@ -2949,6 +3039,7 @@ export function DocsWorkbench({
               variant="outline"
               data-sidebar-toggle
               aria-expanded={sidebarOpen}
+              aria-controls="docs-category-sidebar"
               aria-label={DOCS_COPY.shell.openSidebar}
               className="min-[1100px]:hidden"
               onClick={() => setSidebarOpen((value) => !value)}
@@ -2968,6 +3059,8 @@ export function DocsWorkbench({
               size="sm"
               variant="outline"
               data-open-search
+              aria-keyshortcuts="Control+K Meta+K"
+              title={DOCS_COPY.shell.quickSearchHint}
             onClick={() => setSearchOpen(true)}
           >
               <Search aria-hidden="true" />
@@ -3108,14 +3201,20 @@ export function DocsWorkbench({
                       key={label}
                       className="inline-flex min-w-0 items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-caption"
                     >
-                      <span className="min-w-0 break-words">
+                      <span
+                        className="min-w-0 max-w-[18rem] truncate"
+                        title={DOCS_COPY.shell.attachmentChip(label)}
+                      >
                         {DOCS_COPY.shell.attachmentChip(label)}
                       </span>
                       <button
                         type="button"
                         aria-label={DOCS_COPY.shell.removeReference(label)}
                         onClick={() => toggleReference(label)}
-                        className={cn("rounded-md px-1 text-muted-foreground", focusRing())}
+                        className={cn(
+                          "inline-flex size-6 items-center justify-center rounded-md text-muted-foreground",
+                          focusRing(),
+                        )}
                       >
                         ×
                       </button>
@@ -3186,6 +3285,13 @@ export function DocsWorkbench({
                     setComposerText(event.target.value);
                     if (composerError) setComposerError(null);
                   }}
+                  onKeyDown={(event) => {
+                    if (event.key !== "Enter" || event.shiftKey) return;
+                    if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                    if (sending) return;
+                    event.preventDefault();
+                    void submitTurn();
+                  }}
                   rows={2}
                   placeholder={composerPlaceholder}
                   className="min-h-10 min-w-0 w-full resize-none border-0 bg-transparent text-label shadow-none"
@@ -3193,7 +3299,8 @@ export function DocsWorkbench({
                 <Button
                   type="submit"
                   size="sm"
-                  disabled={sending}
+                  disabled={sending || !composerText.trim()}
+                  aria-busy={sending}
                   aria-label={
                     sending ? DOCS_COPY.shell.composerSendingAria : DOCS_COPY.shell.composerSendAria
                   }
@@ -3224,6 +3331,12 @@ export function DocsWorkbench({
                   <Plus aria-hidden="true" />
                   {DOCS_COPY.shell.addSource}
                 </Button>
+                <span
+                  data-composer-shortcut
+                  className="hidden text-caption text-muted-foreground sm:inline"
+                >
+                  {DOCS_COPY.shell.composerShortcutHint}
+                </span>
                 {dragActive ? (
                   <span className="text-caption text-muted-foreground">
                     {DOCS_COPY.shell.dropHint}
@@ -3287,7 +3400,10 @@ interface DocsCategorySidebarProps {
   activeCategory: DocsCategoryId | null;
   counts: Readonly<Record<DocsCategoryId, number>>;
   onSelectCategory: (id: DocsCategoryId) => void;
-  onNewConversation: () => void;
+  confirmNewConversation: boolean;
+  onRequestNewConversation: () => void;
+  onConfirmNewConversation: () => void;
+  onCancelNewConversation: () => void;
   onOpenSearch: () => void;
   onOpenNewCandidate: () => void;
   open: boolean;
@@ -3306,7 +3422,10 @@ function DocsCategorySidebar({
   activeCategory,
   counts,
   onSelectCategory,
-  onNewConversation,
+  confirmNewConversation,
+  onRequestNewConversation,
+  onConfirmNewConversation,
+  onCancelNewConversation,
   onOpenSearch,
   onOpenNewCandidate,
   open,
@@ -3320,8 +3439,21 @@ function DocsCategorySidebar({
   onOpenSplitTrace,
   onReplayTour,
 }: DocsCategorySidebarProps) {
+  const sidebarRef = useRef<HTMLElement | null>(null);
+  const confirmRegionRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    if (!confirmNewConversation) return;
+    confirmRegionRef.current
+      ?.querySelector<HTMLElement>("[data-new-conversation-confirm]")
+      ?.focus();
+  }, [confirmNewConversation]);
+  const focusNewConversationButton = () => {
+    sidebarRef.current?.querySelector<HTMLElement>("[data-new-conversation]")?.focus();
+  };
   return (
     <aside
+      ref={sidebarRef}
+      id="docs-category-sidebar"
       aria-label={DOCS_COPY.shell.sidebarLabel}
       data-category-sidebar
       className={cn(
@@ -3332,7 +3464,7 @@ function DocsCategorySidebar({
     >
       <div className="flex items-center justify-between gap-2 min-[1100px]:hidden">
         <span className="text-label font-semibold">{DOCS_COPY.shell.sidebarLabel}</span>
-        <Button type="button" size="xs" variant="outline" onClick={onClose}>
+        <Button type="button" size="xs" variant="outline" data-sidebar-close onClick={onClose}>
           {DOCS_COPY.shell.closeSidebar}
         </Button>
       </div>
@@ -3341,17 +3473,68 @@ function DocsCategorySidebar({
         size="sm"
         variant="outline"
         data-new-conversation
-        onClick={onNewConversation}
+        onClick={onRequestNewConversation}
         className="justify-center"
       >
         <Plus aria-hidden="true" />
         {DOCS_COPY.shell.newConversation}
       </Button>
+      {confirmNewConversation ? (
+        <div
+          ref={confirmRegionRef}
+          data-new-conversation-confirm-region
+          role="alertdialog"
+          aria-labelledby="docs-new-conversation-confirm-title"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            event.preventDefault();
+            event.stopPropagation();
+            onCancelNewConversation();
+            focusNewConversationButton();
+          }}
+          className="grid gap-1.5 rounded-lg border bg-background p-2"
+        >
+          <p
+            id="docs-new-conversation-confirm-title"
+            className="text-caption font-medium text-foreground"
+          >
+            {DOCS_COPY.shell.newConversationConfirmTitle}
+          </p>
+          <p className="text-caption text-muted-foreground">
+            {DOCS_COPY.shell.newConversationConfirmHint}
+          </p>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <Button
+              type="button"
+              size="xs"
+              variant="destructive"
+              data-new-conversation-confirm
+              onClick={onConfirmNewConversation}
+            >
+              {DOCS_COPY.shell.newConversationConfirmAction}
+            </Button>
+            <Button
+              type="button"
+              size="xs"
+              variant="outline"
+              data-new-conversation-cancel
+              onClick={() => {
+                onCancelNewConversation();
+                focusNewConversationButton();
+              }}
+            >
+              {DOCS_COPY.shell.newConversationCancel}
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <Button
         type="button"
         size="sm"
         variant="outline"
         data-open-search-sidebar
+        aria-keyshortcuts="Control+K Meta+K"
+        title={DOCS_COPY.shell.quickSearchHint}
         onClick={onOpenSearch}
         className="justify-center"
       >

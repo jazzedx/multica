@@ -496,7 +496,10 @@ function openCategory(id: string) {
 
 function openHome() {
   const button = document.querySelector("[data-new-conversation]") as HTMLElement | null;
-  if (button) fireEvent.click(button);
+  if (!button) return;
+  fireEvent.click(button);
+  const confirm = document.querySelector("[data-new-conversation-confirm]") as HTMLElement | null;
+  if (confirm) fireEvent.click(confirm);
 }
 
 function openPending() {
@@ -551,6 +554,7 @@ function openManualStudio() {
 }
 
 beforeEach(() => {
+  window.sessionStorage.clear();
   mocks.catalogRaw = baseCatalogRaw();
   mocks.docs = baseDocs();
   mocks.docSeq = 0;
@@ -778,6 +782,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.sessionStorage.clear();
 });
 
 describe("DocsWorkbench four zones", () => {
@@ -5613,6 +5618,7 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
     expect(container.querySelector('[data-work-workspace="workshop"]')).toBeTruthy();
 
     fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-new-conversation-confirm]") as HTMLElement);
     fireEvent.change(composerInput(container), {
       target: { value: "查找阶段文档里的导出说明" },
     });
@@ -5658,6 +5664,7 @@ describe("MULT-183 docs workbench v2 shell and AI entry", () => {
     expect(replies[1]?.textContent).toContain("建议补充超期 >30 天禁用逻辑");
 
     fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-new-conversation-confirm]") as HTMLElement);
     mocks.assistantReply = { available: false, reason: "模型未配置" };
     fireEvent.change(composerInput(container), { target: { value: "补全 UED 状态" } });
     fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
@@ -9073,6 +9080,7 @@ describe("MULT-218 docs workbench cross-intent routing to research", () => {
     expect(mocks.assistantRequests).toHaveLength(0);
 
     fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-new-conversation-confirm]") as HTMLElement);
     fireEvent.change(composerInput(container), { target: { value: "生成接口契约" } });
     fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
     await waitFor(() => expect(mocks.assistantRequests).toHaveLength(1));
@@ -9470,5 +9478,246 @@ describe("MULT-233 docs workbench home layout", () => {
       "[data-auto-advance-explanation]",
     ) as HTMLDetailsElement;
     expect(explanation.open).toBe(false);
+  });
+});
+
+describe("MULT-236 docs workbench usability", () => {
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  function sendButton(container: HTMLElement): HTMLButtonElement {
+    return container.querySelector("[data-composer-send]") as HTMLButtonElement;
+  }
+
+  it("sends on Enter, keeps Shift+Enter for newline, ignores IME composition and disables empty send", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const input = composerInput(container);
+    const send = sendButton(container);
+    expect(send.disabled).toBe(true);
+    expect(send.getAttribute("aria-busy")).toBe("false");
+    expect(container.querySelector("[data-composer-shortcut]")?.textContent).toBe(
+      "Enter 发送 · Shift+Enter 换行",
+    );
+
+    fireEvent.change(input, { target: { value: "把客户反馈整理成 PRD" } });
+    expect(send.disabled).toBe(false);
+
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(container.querySelector('[data-turn="user"]')).toBeNull();
+    expect(mocks.assistantRequests).toHaveLength(0);
+
+    fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+    expect(container.querySelector('[data-turn="user"]')).toBeNull();
+    expect(mocks.assistantRequests).toHaveLength(0);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-turn="assistant"]')).toHaveLength(1),
+    );
+    expect(container.querySelector('[data-turn="user"]')?.textContent).toContain(
+      "把客户反馈整理成 PRD",
+    );
+    expect(mocks.assistantRequests).toHaveLength(1);
+    expect(send.disabled).toBe(true);
+  });
+
+  it("restores turns, draft and references after remount without calling the assistant again", async () => {
+    const first = renderWorkbench({}, { openContext: false });
+    const input = composerInput(first.container);
+    fireEvent.change(input, { target: { value: "把客户反馈整理成 PRD" } });
+    fireEvent.click(sendButton(first.container));
+    await waitFor(() =>
+      expect(first.container.querySelectorAll('[data-turn="assistant"]')).toHaveLength(1),
+    );
+    const requestsAfterSend = mocks.assistantRequests.length;
+    fireEvent.click(first.container.querySelector("[data-add-source]") as HTMLElement);
+    await waitFor(() =>
+      expect(first.container.querySelector('[data-material-option="M-001"]')).toBeTruthy(),
+    );
+    fireEvent.click(first.container.querySelector('[data-material-option="M-001"]') as HTMLElement);
+    fireEvent.change(composerInput(first.container), { target: { value: "还没发送的草稿" } });
+
+    first.unmount();
+    const second = renderWorkbench({}, { openContext: false });
+    await waitFor(() =>
+      expect(second.container.querySelectorAll('[data-turn="user"]')).toHaveLength(1),
+    );
+    expect(second.container.querySelector('[data-turn="user"]')?.textContent).toContain(
+      "把客户反馈整理成 PRD",
+    );
+    expect(second.container.querySelectorAll('[data-turn="assistant"]')).toHaveLength(1);
+    expect(composerInput(second.container).value).toBe("还没发送的草稿");
+    expect(second.container.querySelector("[data-ai-composer]")?.textContent).toContain(
+      "已引用：M-001 访谈纪要",
+    );
+    expect(mocks.assistantRequests).toHaveLength(requestsAfterSend);
+  });
+
+  it("keeps snapshots isolated per project and degrades silently when storage is corrupted", async () => {
+    const first = renderWorkbench({}, { openContext: false });
+    fireEvent.change(composerInput(first.container), { target: { value: "把客户反馈整理成 PRD" } });
+    fireEvent.click(sendButton(first.container));
+    await waitFor(() =>
+      expect(first.container.querySelectorAll('[data-turn="assistant"]')).toHaveLength(1),
+    );
+    first.unmount();
+
+    const other = renderWorkbench({ project: { ...PROJECT, id: "p2" } }, { openContext: false });
+    expect(composerInput(other.container).value).toBe("");
+    expect(other.container.querySelector('[data-turn="user"]')).toBeNull();
+    other.unmount();
+
+    window.sessionStorage.setItem("multica.docs.session.v1:ws-1:p1", "{broken");
+    const restored = renderWorkbench({}, { openContext: false });
+    expect(composerInput(restored.container).value).toBe("");
+    expect(restored.container.querySelector('[data-turn="user"]')).toBeNull();
+  });
+
+  it("guards new conversation with inline confirmation, cancel preserves, confirm clears", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const input = composerInput(container);
+    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    expect(container.querySelector("[data-new-conversation-confirm-region]")).toBeNull();
+
+    fireEvent.change(input, { target: { value: "把客户反馈整理成 PRD" } });
+    fireEvent.click(sendButton(container));
+    await waitFor(() =>
+      expect(container.querySelectorAll('[data-turn="assistant"]')).toHaveLength(1),
+    );
+    fireEvent.change(input, { target: { value: "草稿保留" } });
+
+    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    const region = container.querySelector(
+      "[data-new-conversation-confirm-region]",
+    ) as HTMLElement;
+    expect(region).toBeTruthy();
+    expect(region.getAttribute("role")).toBe("alertdialog");
+    expect(region.textContent).toContain("清空当前对话？");
+    expect(document.activeElement).toBe(
+      container.querySelector("[data-new-conversation-confirm]"),
+    );
+    expect(container.querySelector('[data-turn="user"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-new-conversation-cancel]") as HTMLElement);
+    expect(container.querySelector("[data-new-conversation-confirm-region]")).toBeNull();
+    expect(container.querySelector('[data-turn="user"]')).toBeTruthy();
+    expect(composerInput(container).value).toBe("草稿保留");
+    expect(document.activeElement).toBe(
+      container.querySelector("[data-new-conversation]"),
+    );
+
+    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.keyDown(
+      container.querySelector("[data-new-conversation-confirm-region]") as HTMLElement,
+      { key: "Escape" },
+    );
+    expect(container.querySelector("[data-new-conversation-confirm-region]")).toBeNull();
+    expect(container.querySelector('[data-turn="user"]')).toBeTruthy();
+
+    fireEvent.click(container.querySelector("[data-new-conversation]") as HTMLElement);
+    fireEvent.click(container.querySelector("[data-new-conversation-confirm]") as HTMLElement);
+    expect(container.querySelector('[data-turn="user"]')).toBeNull();
+    expect(composerInput(container).value).toBe("");
+    const stored = JSON.parse(
+      window.sessionStorage.getItem("multica.docs.session.v1:ws-1:p1") ?? "{}",
+    ) as { turns?: unknown[]; composerText?: string; references?: string[] };
+    expect(stored.turns ?? []).toEqual([]);
+    expect(stored.composerText ?? "").toBe("");
+    expect(stored.references ?? []).toEqual([]);
+  });
+
+  it("traps Tab inside global search, restores focus to the trigger, and annotates search buttons", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const openSearch = container.querySelector("[data-open-search]") as HTMLButtonElement;
+    expect(openSearch.getAttribute("aria-keyshortcuts")).toBe("Control+K Meta+K");
+    expect(openSearch.getAttribute("title")).toBe("全局搜索（⌘K / Ctrl+K）");
+    const sidebarSearch = container.querySelector(
+      "[data-open-search-sidebar]",
+    ) as HTMLButtonElement;
+    expect(sidebarSearch.getAttribute("aria-keyshortcuts")).toBe("Control+K Meta+K");
+    expect(sidebarSearch.getAttribute("title")).toBe("全局搜索（⌘K / Ctrl+K）");
+
+    openSearch.focus();
+    fireEvent.click(openSearch);
+    const dialog = (await waitFor(() => {
+      const found = container.querySelector("[data-global-search-dialog]") as HTMLElement | null;
+      expect(found).toBeTruthy();
+      return found as HTMLElement;
+    })) as HTMLElement;
+    const focusables = Array.from(
+      dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), [href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
+      ),
+    );
+    const first = focusables[0]!;
+    const last = focusables[focusables.length - 1]!;
+    expect(document.activeElement).toBe(
+      dialog.querySelector("[data-global-search-input]"),
+    );
+
+    last.focus();
+    fireEvent.keyDown(last, { key: "Tab" });
+    expect(document.activeElement).toBe(first);
+    first.focus();
+    fireEvent.keyDown(first, { key: "Tab", shiftKey: true });
+    expect(document.activeElement).toBe(last);
+
+    fireEvent.keyDown(dialog, { key: "Escape" });
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(openSearch));
+
+    const input = composerInput(container);
+    input.focus();
+    fireEvent.keyDown(window, { key: "k", ctrlKey: true });
+    await waitFor(() =>
+      expect(container.querySelector("[data-global-search-dialog]")).toBeTruthy(),
+    );
+    fireEvent.keyDown(
+      container.querySelector("[data-global-search-dialog]") as HTMLElement,
+      { key: "Escape" },
+    );
+    await waitFor(() => expect(container.querySelector("[data-global-search-dialog]")).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(input));
+  });
+
+  it("closes the narrow sidebar on Escape and restores focus to its toggle", () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    const sidebar = container.querySelector("[data-category-sidebar]") as HTMLElement;
+    const toggle = container.querySelector("[data-sidebar-toggle]") as HTMLButtonElement;
+    expect(toggle.getAttribute("aria-controls")).toBe("docs-category-sidebar");
+    expect(sidebar.id).toBe("docs-category-sidebar");
+
+    fireEvent.click(toggle);
+    expect(sidebar.className).not.toContain("hidden");
+    expect(document.activeElement).toBe(sidebar.querySelector("[data-sidebar-close]"));
+
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(sidebar.className).toContain("hidden");
+    expect(document.activeElement).toBe(toggle);
+
+    fireEvent.click(toggle);
+    fireEvent.click(sidebar.querySelector("[data-sidebar-close]") as HTMLElement);
+    expect(sidebar.className).toContain("hidden");
+    expect(document.activeElement).toBe(toggle);
+  });
+
+  it("enlarges reference remove targets and exposes full source names", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.click(container.querySelector("[data-add-source]") as HTMLElement);
+    await waitFor(() =>
+      expect(container.querySelector('[data-material-option="M-001"]')).toBeTruthy(),
+    );
+    fireEvent.click(container.querySelector('[data-material-option="M-001"]') as HTMLElement);
+    const remove = container.querySelector(
+      '[data-ai-composer] button[aria-label="移除引用 M-001 访谈纪要"]',
+    ) as HTMLButtonElement;
+    expect(remove).toBeTruthy();
+    expect(remove.className).toContain("size-6");
+    const chip = remove.parentElement as HTMLElement;
+    const name = Array.from(chip.querySelectorAll("span")).find((span) =>
+      (span.textContent ?? "").includes("已引用：M-001 访谈纪要"),
+    );
+    expect(name?.getAttribute("title")).toBe("已引用：M-001 访谈纪要");
   });
 });
