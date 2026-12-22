@@ -87,6 +87,7 @@ import {
   markForCoalescedRefresh,
   onCoalescedRefreshFocusChange,
 } from "./coalesced-refresh";
+import { refreshAfterCatalogChange } from "./catalog-refresh";
 import {
   inboxEventChangesSnoozed,
   onInboxNew,
@@ -1085,26 +1086,30 @@ export function useRealtimeSync(
       project: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: projectKeys.all(wsId) });
-          // Workflow responses include the projects using them. Creating,
-          // deleting or changing a project also changes that usage list.
-          qc.invalidateQueries({ queryKey: issueWorkflowKeys.all(wsId) });
-          // The issue table can filter on a project's status, so a
-          // project create/update/delete changes which issues a filtered
-          // window holds. The payload carries no previous status to compare
-          // against, and project writes are rare, so refresh the table
-          // queries unconditionally rather than guess.
-          qc.invalidateQueries({ queryKey: issueKeys.tableAll(wsId) });
-          // Deleting a project deletes the saved views scoped to it.
-          qc.invalidateQueries({ queryKey: issueViewKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: projectKeys.all(wsId) },
+            // Workflow responses include the projects using them. Creating,
+            // deleting or changing a project also changes that usage list.
+            { queryKey: issueWorkflowKeys.all(wsId) },
+            // The issue table can filter on a project's status, so a
+            // project create/update/delete changes which issues a filtered
+            // window holds. The payload carries no previous status to compare
+            // against, and project writes are rare, so refresh the table
+            // queries unconditionally rather than guess.
+            { queryKey: issueKeys.tableAll(wsId) },
+            // Deleting a project deletes the saved views scoped to it.
+            { queryKey: issueViewKeys.all(wsId) },
+          ]);
         }
       },
       squad: () => {
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: workspaceKeys.squads(wsId) });
-          // squad:deleted triggers assignee transfer — refresh issues too.
-          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: workspaceKeys.squads(wsId) },
+            // squad:deleted triggers assignee transfer — refresh issues too.
+            { queryKey: issueKeys.all(wsId) },
+          ]);
         }
       },
       label: () => {
@@ -1115,11 +1120,13 @@ export function useRealtimeSync(
         // cache plus the shared label query tree.
         const wsId = getCurrentWsId();
         if (wsId) {
-          qc.invalidateQueries({ queryKey: ["labels", wsId] });
-          qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
+          refreshAfterCatalogChange(qc, wsId, [
+            { queryKey: ["labels", wsId] },
+            { queryKey: issueKeys.all(wsId) },
+            { queryKey: workspaceKeys.skills(wsId) },
+          ]);
           invalidateProjectProgress(qc, wsId);
           markForCoalescedRefresh(qc, wsId, [{ queryKey: workspaceKeys.agents(wsId) }]);
-          qc.invalidateQueries({ queryKey: workspaceKeys.skills(wsId) });
         }
       },
       // The issue status catalog (MUL-6243). An admin edits it in the settings

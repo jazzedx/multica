@@ -319,21 +319,20 @@ describe("useRealtimeSync — ws instance change", () => {
     }
   });
 
-  it.each(["project:created","project:updated", "project:deleted"])("refreshes workflow usage after %s", (type) => {
+  it.each(["project:created","project:updated", "project:deleted"])("refreshes workflow usage after %s", async (type) => {
     vi.useFakeTimers();
     try {
       const ws = createMockWs();
       renderHook(() => useRealtimeSync(ws, stores), { wrapper: createWrapper(qc) });
       const onAny = vi.mocked(ws.onAny).mock.calls[0]![0];
-      invalidateSpy.mockClear();
+      const keys = [issueWorkflowKeys.all("ws-1"), issueWorkflowKeys.all("ws-2"), issueViewKeys.all("ws-1")];
+      for (const key of keys) qc.setQueryData(key, []);
 
       onAny({ type, payload: {} } as never);
-      vi.advanceTimersByTime(100);
+      await vi.advanceTimersByTimeAsync(100 + COALESCED_REFRESH_WINDOW_MS);
 
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: issueWorkflowKeys.all("ws-1") });
-      expect(invalidateSpy).not.toHaveBeenCalledWith({ queryKey: issueWorkflowKeys.all("ws-2") });
       // A deleted project takes its scoped saved views with it.
-      expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: issueViewKeys.all("ws-1") });
+      expect(keys.map((key) => qc.getQueryState(key)?.isInvalidated)).toEqual([true, false, true]);
     } finally {
       vi.useRealTimers();
     }
