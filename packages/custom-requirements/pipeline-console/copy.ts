@@ -349,7 +349,7 @@ export const CONSOLE_COPY = {
   inboxEscalationBadge: "升级决策",
   inboxWaiting: (text: string) => `已等待 ${text}`,
   inboxSignoffEmptyTitle: "当前没有等待人工签认的门禁",
-  inboxSignoffEmptyHint: "当控制循环推进到人工门禁工位时，这里会出现签认卡。",
+  inboxSignoffEmptyHint: "当控制循环推进到人工门禁工位时，这里会出现签认卡；已签认或已处理的记录见「最近已处理」。",
   inboxEscalationEmptyTitle: "没有需要处理的升级决策",
   inboxEscalationEmptyHint: "节点重试超限后会在这里等待决策。",
   inboxConditionsTitle: "门禁条件逐项校验",

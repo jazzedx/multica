@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console/git";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
-import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type EvidenceDetail, type InboxSignoff, type SnapshotEnvelope } from "./model";
+import { evidenceSyncGap, type ConsoleNode, type ConsoleSnapshot, type DecisionRecord, type EvidenceDetail, type InboxSignoff, type SnapshotEnvelope } from "./model";
 
 const demoEnvelope = loadDemoEnvelope(Date.parse("2026-12-20T12:00:00.000Z"));
 
@@ -68,6 +68,29 @@ function withSignoffEnvelope(): SnapshotEnvelope {
     inbox: { ...base.inbox, waiting_signoffs: [signoffItem()] },
   };
   return { available: true, snapshot };
+}
+
+function handledDecision(): DecisionRecord {
+  return {
+    id: "dec-20261222054924-1oo4j6wj",
+    run_id: "run-mult-233",
+    kind: "signoff",
+    node_id: "node-mult-233",
+    node_identifier: "MULT-233",
+    issue_id: "issue-mult-233",
+    issue_identifier: "MULT-233",
+    gate_name: "G6 人工审核",
+    choice: "approve",
+    choice_label: "确认（通过并签认）",
+    actor: "xhb",
+    comment: "",
+    auto_advance: true,
+    status_from: "flow_review",
+    status_to: "flow_merge",
+    conditions: [],
+    at: "2026-12-22T05:49:24.400Z",
+    path: "decisions/dec-20261222054924-1oo4j6wj.json",
+  };
 }
 
 beforeEach(() => {
@@ -153,8 +176,32 @@ describe("Stage 2 inbox view", () => {
     expect(body.comment).toBe("人工接管处理");
   });
 
-  it("renders a sign-off card, summarizes passing self-checks, and writes back approve", async () => {
-    envelope = withSignoffEnvelope();
+  it("keeps recently handled decisions visible when no inbox item is pending", async () => {
+    const base = demoSnapshot();
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        inbox: { ...base.inbox, waiting_signoffs: [], escalations: [] },
+        decisions: [handledDecision()],
+      },
+    };
+    await openView(/^待我确认/);
+    expect(await screen.findByText(CONSOLE_COPY.inboxSignoffEmptyTitle)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxRailRecentTitle)).toBeTruthy();
+    expect(screen.getByText("run-mult-233")).toBeTruthy();
+    expect(screen.getByText("确认（通过并签认）")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.inboxFilterSignoff}`) }));
+    expect(screen.getByText(CONSOLE_COPY.inboxRailRecentTitle)).toBeTruthy();
+    expect(screen.getByText("run-mult-233")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /run-mult-233/ }));
+    expect(window.location.hash).toContain("view=run");
+    expect(window.location.hash).toContain("run=run-mult-233");
+  });
+
+  it("renders a sign-off card, summarizes passing self-checks, and writes back approve", async () => {    envelope = withSignoffEnvelope();
     await openView(/^待我确认/);
     expect(await screen.findByText(/MULT-220 契约确认节点/)).toBeTruthy();
     expect(screen.getAllByText("G5 人工审核").length).toBeGreaterThan(0);

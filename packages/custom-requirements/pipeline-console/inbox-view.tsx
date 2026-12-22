@@ -1868,15 +1868,21 @@ function InboxList({
   );
 }
 
-function RecentDecisionRow({ decision }: { decision: DecisionRecord }) {
+function RecentDecisionRow({
+  decision,
+  onOpenRun,
+}: {
+  decision: DecisionRecord;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+}) {
   const tone =
     decision.kind === "signoff"
       ? decision.choice === "approve"
         ? "green"
         : "red"
       : "amber";
-  return (
-    <div className="flex items-start gap-2 border-b border-[#f1f5f9] py-2 last:border-b-0">
+  const body = (
+    <>
       <TonePill tone={tone} className="mt-0.5 px-1.5 text-[10px]">
         {decision.choice_label || decision.choice}
       </TonePill>
@@ -1884,12 +1890,29 @@ function RecentDecisionRow({ decision }: { decision: DecisionRecord }) {
         <div className="truncate text-[11.5px] font-semibold text-[#334155]">
           {`${decision.gate_name} · ${decision.node_identifier}`}
         </div>
+        <div className="mt-0.5 font-mono text-[10.5px] font-semibold break-all text-[#475569]">
+          {decision.run_id}
+        </div>
         <div className="mt-0.5 text-[10.5px] text-[#94a3b8]">
-          {`${decision.actor} · ${formatClock(decision.at)} · ${decision.run_id}`}
+          {`${decision.actor} · ${formatClock(decision.at)}`}
           {decision.status_to ? ` · → ${decision.status_to}` : ""}
         </div>
       </div>
-    </div>
+    </>
+  );
+  if (!onOpenRun) {
+    return (
+      <div className="flex items-start gap-2 border-b border-[#f1f5f9] py-2 last:border-b-0">{body}</div>
+    );
+  }
+  return (
+    <button
+      type="button"
+      onClick={() => onOpenRun(decision.run_id, decision.node_id)}
+      className="flex w-full items-start gap-2 border-b border-[#f1f5f9] py-2 text-left transition-colors duration-150 last:border-b-0 hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none"
+    >
+      {body}
+    </button>
   );
 }
 
@@ -1978,22 +2001,22 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
         </div>
       ) : null}
 
-      {visibleEntries.length === 0 ? (
-        filter === "escalation" ? (
-          <Panel className="px-4 py-8 text-center">
-            <ShieldCheck className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
-            <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxEscalationEmptyTitle}</div>
-            <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxEscalationEmptyHint}</p>
-          </Panel>
+      <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px]">
+        {visibleEntries.length === 0 ? (
+          filter === "escalation" ? (
+            <Panel className="px-4 py-8 text-center">
+              <ShieldCheck className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
+              <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxEscalationEmptyTitle}</div>
+              <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxEscalationEmptyHint}</p>
+            </Panel>
+          ) : (
+            <Panel className="px-4 py-8 text-center">
+              <Inbox className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
+              <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxSignoffEmptyTitle}</div>
+              <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxSignoffEmptyHint}</p>
+            </Panel>
+          )
         ) : (
-          <Panel className="px-4 py-8 text-center">
-            <Inbox className="mx-auto size-5 text-[#cbd5e1]" aria-hidden="true" />
-            <div className="mt-2 text-[12.5px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxSignoffEmptyTitle}</div>
-            <p className="mt-1 text-[11.5px] text-[#64748b]">{CONSOLE_COPY.inboxSignoffEmptyHint}</p>
-          </Panel>
-        )
-      ) : (
-        <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_300px]">
           <div className="grid items-start gap-3.5 min-[1280px]:grid-cols-[264px_minmax(0,1fr)]">
             <InboxList
               filter={filter}
@@ -2025,65 +2048,65 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
               </Panel>
             ) : null}
           </div>
+        )}
 
-          <div className="space-y-3.5">
-            <Panel className="p-3.5">
-              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRulesTitle}</h3>
-              <ol className="mt-2 space-y-2 text-[11px] leading-4 text-[#64748b]">
-                <li className="flex gap-2">
-                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">1</span>
-                  <span>{CONSOLE_COPY.inboxRailRule1(snapshot.source.state_branch)}</span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">2</span>
-                  <span>{CONSOLE_COPY.inboxRailRule2}</span>
-                </li>
-                <li className="flex gap-2">
-                  <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">3</span>
-                  <span>{CONSOLE_COPY.inboxRailRule3}</span>
-                </li>
-              </ol>
-              <p className="mt-2 border-t border-dashed border-[#e2e8f0] pt-2 text-[10.5px] leading-4 text-[#94a3b8]">
-                {CONSOLE_COPY.inboxRailRuleNote}
-              </p>
-            </Panel>
+        <div className="space-y-3.5">
+          <Panel className="p-3.5">
+            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRulesTitle}</h3>
+            <ol className="mt-2 space-y-2 text-[11px] leading-4 text-[#64748b]">
+              <li className="flex gap-2">
+                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">1</span>
+                <span>{CONSOLE_COPY.inboxRailRule1(snapshot.source.state_branch)}</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">2</span>
+                <span>{CONSOLE_COPY.inboxRailRule2}</span>
+              </li>
+              <li className="flex gap-2">
+                <span className="grid size-4 shrink-0 place-items-center rounded-full bg-[#eef2ff] text-[9.5px] font-bold text-[#4f46e5]">3</span>
+                <span>{CONSOLE_COPY.inboxRailRule3}</span>
+              </li>
+            </ol>
+            <p className="mt-2 border-t border-dashed border-[#e2e8f0] pt-2 text-[10.5px] leading-4 text-[#94a3b8]">
+              {CONSOLE_COPY.inboxRailRuleNote}
+            </p>
+          </Panel>
 
-            <Panel className="p-3.5">
-              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRecentTitle}</h3>
-              {snapshot.decisions.length === 0 ? (
-                <p className="mt-2 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxRailRecentEmpty}</p>
-              ) : (
-                <div className="mt-1">
-                  {snapshot.decisions.slice(0, 5).map((decision) => (
-                    <RecentDecisionRow key={decision.id} decision={decision} />
-                  ))}
-                </div>
-              )}
-            </Panel>
-
-            <Panel className="p-3.5">
-              <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailMetricsTitle}</h3>
-              <div className="mt-2 space-y-1.5 text-[11.5px]">
-                <div className="flex items-center justify-between">
-                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailWaiting}</span>
-                  <span className="font-semibold text-[#0f172a]">{`${waitMetric.total} 项`}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailLongest}</span>
-                  <span className="font-semibold text-[#dc2626]">{formatDuration(waitMetric.longest)}</span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailAvg}</span>
-                  <span className="font-semibold text-[#334155]">{formatDuration(waitMetric.avg)}</span>
-                </div>
+          <Panel className="p-3.5">
+            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailRecentTitle}</h3>
+            {snapshot.decisions.length === 0 ? (
+              <p className="mt-2 text-[11px] text-[#94a3b8]">{CONSOLE_COPY.inboxRailRecentEmpty}</p>
+            ) : (
+              <div className="mt-1">
+                {snapshot.decisions.slice(0, 5).map((decision) => (
+                  <RecentDecisionRow key={decision.id} decision={decision} onOpenRun={onOpenRun} />
+                ))}
               </div>
-              <p className="mt-2 text-[10px] text-[#94a3b8]">
-                {CONSOLE_COPY.inboxBranchUpdatedAt(formatRelative(snapshot.health.last_sync_at))}
-              </p>
-            </Panel>
-          </div>
+            )}
+          </Panel>
+
+          <Panel className="p-3.5">
+            <h3 className="text-[12px] font-bold text-[#0f172a]">{CONSOLE_COPY.inboxRailMetricsTitle}</h3>
+            <div className="mt-2 space-y-1.5 text-[11.5px]">
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailWaiting}</span>
+                <span className="font-semibold text-[#0f172a]">{`${waitMetric.total} 项`}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailLongest}</span>
+                <span className="font-semibold text-[#dc2626]">{formatDuration(waitMetric.longest)}</span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-[#64748b]">{CONSOLE_COPY.inboxRailAvg}</span>
+                <span className="font-semibold text-[#334155]">{formatDuration(waitMetric.avg)}</span>
+              </div>
+            </div>
+            <p className="mt-2 text-[10px] text-[#94a3b8]">
+              {CONSOLE_COPY.inboxBranchUpdatedAt(formatRelative(snapshot.health.last_sync_at))}
+            </p>
+          </Panel>
         </div>
-      )}
+      </div>
     </div>
   );
 }
