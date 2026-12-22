@@ -422,6 +422,9 @@ lark_apps AS (
 dingtalk_apps AS (
     DELETE FROM dingtalk_app_connection WHERE scope = 'personal' AND owner_id = $1
 ),
+site_apps AS (
+    DELETE FROM site_app_connection WHERE scope = 'personal' AND owner_id = $1
+),
 composio AS (
     DELETE FROM user_composio_connection WHERE user_id = $1
 ),
