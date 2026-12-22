@@ -18,25 +18,14 @@ func TestMigrationNumericPrefixesAreUnique(t *testing.T) {
 	// From 129 onward, keep the numeric sequence unique so release tooling and
 	// operators can identify one schema change unambiguously by its number.
 	const firstUniqueMigrationNumber = 129
-	stemByNumber := make(map[int]string)
+	stems := make([]string, 0, len(files))
 	for _, file := range files {
-		stem, _, ok := splitMigrationFilename(filepath.Base(file))
-		if !ok {
-			continue
+		if stem, _, ok := splitMigrationFilename(filepath.Base(file)); ok {
+			stems = append(stems, stem)
 		}
-		prefix, _, ok := strings.Cut(stem, "_")
-		if !ok {
-			continue
-		}
-		number, err := strconv.Atoi(prefix)
-		if err != nil || number < firstUniqueMigrationNumber {
-			continue
-		}
-		if previous, exists := stemByNumber[number]; exists {
-			t.Errorf("migrations %s and %s share numeric prefix %s", previous, stem, prefix)
-			continue
-		}
-		stemByNumber[number] = stem
+	}
+	for _, problem := range duplicateMigrationNumbers(stems, firstUniqueMigrationNumber) {
+		t.Error(problem)
 	}
 }
 
