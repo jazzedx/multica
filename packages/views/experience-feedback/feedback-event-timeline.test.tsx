@@ -129,8 +129,8 @@ it("uses the zh-Hans phrases", () => {
   expect(screen.getByText("Ada 提交反馈")).toBeInTheDocument();
   expect(screen.getByText("初始状态：待处理 · 处理人：未指派")).toBeInTheDocument();
   expect(screen.getByText("Ada 更改了处理人")).toBeInTheDocument();
-  expect(screen.getByText("处理人由「未指派」变更为「Bob」")).toBeInTheDocument();
-  expect(screen.getByText("处理人由「Bob」变更为「Carol」")).toBeInTheDocument();
+  expect(screen.getByText('处理人由"未指派"变更为"Bob"')).toBeInTheDocument();
+  expect(screen.getByText('处理人由"Bob"变更为"Carol"')).toBeInTheDocument();
   expect(screen.getAllByText("操作人：Ada").length).toBeGreaterThanOrEqual(2);
   expect(screen.getByText("操作人：系统")).toBeInTheDocument();
   expect(screen.getAllByText(/^时间：/)).toHaveLength(4);
