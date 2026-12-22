@@ -90,7 +90,11 @@
       // Passed to vitest as `--reporter=./test/timing-reporter.ts` when
       // refreshing shard timings (packages/views/test/README.md).
       "entry": ["test/timing-reporter.ts"],
-      "project": ["**/*.{ts,tsx}"]
+      "project": ["**/*.{ts,tsx}"],
+      // boards/pipeline-board/pipeline-table-layout.test.tsx measures the
+      // tables in a real Chromium and launches it through playwright-core,
+      // which is installed as a dependency of the root's @playwright/test.
+      "ignoreDependencies": ["playwright-core"]
     },
     "packages/core": {
       "entry": ["eslint.config.mjs"],
