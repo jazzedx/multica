@@ -1130,10 +1130,36 @@ describe("useRealtimeSync — Table server membership invalidation", () => {
     qc.setQueryData(collaborationKeys.squad("ws-1", "squad-1", 168), {});
     qc.setQueryData(collaborationKeys.window("ws-2", 24), {});
     emit(event);
-    await vi.advanceTimersByTimeAsync(1_000);
+    // The task handler's own 100 ms debounce, then the coalesced window.
+    await vi.advanceTimersByTimeAsync(100 + COALESCED_REFRESH_WINDOW_MS);
     expect(qc.getQueryState(collaborationKeys.window("ws-1", 24))?.isInvalidated).toBe(true);
     expect(qc.getQueryState(collaborationKeys.squad("ws-1", "squad-1", 168))?.isInvalidated).toBe(true);
     expect(qc.getQueryState(collaborationKeys.window("ws-2", 24))?.isInvalidated).toBe(false);
+  });
+
+  it("asks for the collaboration boards once per burst of task events, and not at all while hidden", async () => {
+    const { emit } = mountRealtime();
+    const queryKey = collaborationKeys.window("ws-1", 24);
+    const queryFn = vi.fn(async () => ({}));
+    qc.setQueryData(queryKey, {});
+    const unsubscribe = new QueryObserver(qc, { queryKey, queryFn }).subscribe(() => {});
+    const burst = async () => {
+      for (const event of ["task:queued", "task:dispatch", "task:running", "task:completed"]) {
+        emit(event);
+        await vi.advanceTimersByTimeAsync(200);
+      }
+      await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS * 2);
+    };
+    await burst();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    focusManager.setFocused(false);
+    await burst();
+    expect(queryFn).toHaveBeenCalledTimes(1);
+    focusManager.setFocused(true);
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    unsubscribe();
   });
 
   it.each(["facet", "snapshot"])("coalesces a continuous lifecycle stream for the %s and clears the final completed run", async (kind) => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import { setApiInstance } from "../api";
 import { ApiClient } from "../api/client";
+import { COALESCED_REFRESH_WINDOW_MS } from "../realtime/coalesced-refresh";
 import type { TaskMessagePayload } from "../types";
 import {
   applyToolCallToCollaboration,
@@ -13,7 +14,10 @@ import {
 } from "./index";
 import type { Collaboration, CollaborationRun } from "./schema";
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
 
 const fetchSnapshot = (body: unknown, squadId?: string) => {
   const fetch = vi.fn().mockResolvedValue(Response.json(body));
@@ -167,6 +171,27 @@ describe("fetchCollaboration", () => {
   });
 });
 
+describe("collaborationOptions", () => {
+  it("hands the request the query's abort signal, so a discarded refetch stops on the server too", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return new Promise((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+      });
+    });
+    setApiInstance(new ApiClient("https://api.example.test"));
+    const qc = new QueryClient();
+    const options = collaborationOptions("ws-1", 0);
+    const request = qc.fetchQuery(options).catch(() => {});
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    await qc.cancelQueries({ queryKey: options.queryKey });
+    expect(signals[0]?.aborted).toBe(true);
+    await request;
+  });
+});
+
 describe("applyToolCallToCollaboration", () => {
   it("counts a new tool call and names it", () => {
     const before = collaboration([run(), run({ id: "run-2" })]);
@@ -202,7 +227,8 @@ describe("collaborationKeys", () => {
 });
 
 describe("invalidateCollaborationQueries", () => {
-  it("refetches every snapshot of the workspace and nothing else", () => {
+  it("refetches every snapshot of the workspace and nothing else", async () => {
+    vi.useFakeTimers();
     const qc = new QueryClient();
     const mine = [
       collaborationKeys.window("ws-1", 24),
@@ -218,6 +244,7 @@ describe("invalidateCollaborationQueries", () => {
     for (const key of [...mine, ...others]) qc.setQueryData(key, {});
 
     invalidateCollaborationQueries(qc, "ws-1");
+    await vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS);
 
     const stale = (key: readonly unknown[]) => qc.getQueryState(key)?.isInvalidated;
     expect(mine.map(stale)).toEqual([true, true, true, true]);

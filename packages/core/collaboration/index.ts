@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback } from "react";
 import { queryOptions, useQueryClient } from "@tanstack/react-query";
 import { api, parseWithFallback } from "../api";
 import { useWSEvent, useWSReconnect } from "../realtime/hooks";
@@ -31,9 +31,13 @@ export type CollaborationWindow =
  * it. A body that does not parse fails the request: an empty fallback would
  * read as a quiet workspace.
  */
-export async function fetchCollaboration(windowHours: CollaborationWindow, squadId?: string): Promise<Collaboration> {
+export async function fetchCollaboration(
+  windowHours: CollaborationWindow,
+  squadId?: string,
+  signal?: AbortSignal,
+): Promise<Collaboration> {
   const scope = squadId ? `&squad_id=${encodeURIComponent(squadId)}` : "";
-  const raw = await api.request(`/api/dashboard/collaboration?window_hours=${windowHours}${scope}`);
+  const raw = await api.request(`/api/dashboard/collaboration?window_hours=${windowHours}${scope}`, { signal });
   const parsed = parseWithFallback<Collaboration | null>(raw, CollaborationSchema, null, {
     endpoint: "GET /api/dashboard/collaboration",
   });
@@ -41,7 +45,7 @@ export async function fetchCollaboration(windowHours: CollaborationWindow, squad
   return parsed;
 }
 
-// Task events invalidate this through use-realtime-sync; issue events and a
+// Task events refresh this through use-realtime-sync; issue events and a
 // reconnect through useCollaborationLive. The staleTime is the tab-focus
 // safety net.
 export function collaborationOptions(wsId: string, windowHours: CollaborationWindow, squadId?: string) {
@@ -49,7 +53,7 @@ export function collaborationOptions(wsId: string, windowHours: CollaborationWin
     queryKey: squadId
       ? collaborationKeys.squad(wsId, squadId, windowHours)
       : collaborationKeys.window(wsId, windowHours),
-    queryFn: () => fetchCollaboration(windowHours, squadId),
+    queryFn: ({ signal }) => fetchCollaboration(windowHours, squadId, signal),
     enabled: !!wsId,
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
@@ -81,9 +85,6 @@ export function applyToolCallToCollaboration(snapshot: Collaboration, frame: Tas
   return { ...snapshot, runs };
 }
 
-/** How long issue events are gathered before one refetch answers them all. */
-const REFETCH_DELAY_MS = 150;
-
 /**
  * Keeps every mounted snapshot of a workspace current between the task-event
  * refetches: the boards' and each squad's. Tool calls are too frequent to
@@ -91,7 +92,8 @@ const REFETCH_DELAY_MS = 150;
  * change that moves something on a picture (status, assignee, blockers,
  * parent, title, a new or deleted issue) refetches them; a burst of them, as
  * when an agent files a batch of sub-issues, is answered by one refetch. So
- * is a reconnect, for what was missed while it was down.
+ * is a reconnect, for what was missed while it was down. A hidden page
+ * refetches nothing until it is shown.
  */
 export function useCollaborationLive(wsId: string): void {
   const qc = useQueryClient();
@@ -108,20 +110,7 @@ export function useCollaborationLive(wsId: string): void {
   );
   useWSEvent("task:message", onMessage);
 
-  const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
-  useEffect(
-    () => () => {
-      if (pending.current) clearTimeout(pending.current);
-    },
-    [],
-  );
-  const refetch = useCallback(() => {
-    if (pending.current) return;
-    pending.current = setTimeout(() => {
-      pending.current = null;
-      invalidateCollaborationQueries(qc, wsId);
-    }, REFETCH_DELAY_MS);
-  }, [qc, wsId]);
+  const refetch = useCallback(() => invalidateCollaborationQueries(qc, wsId), [qc, wsId]);
   const onIssueUpdated = useCallback(
     (payload: unknown) => {
       const change = payload as IssueUpdatedPayload;
