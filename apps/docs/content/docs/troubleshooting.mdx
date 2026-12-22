@@ -219,6 +219,8 @@ Until Hermes fixes this upstream, you can avoid the rebuilds by setting `memory.
 
 If runs still execute but comments and status changes no longer appear live, the WebSocket is usually not connected.
 
+While the connection is down, the status bar at the bottom of a wide window shows **Live updates paused · Reconnect**. Open issues and live transcripts then refresh every 5 seconds, and issue lists, running agents and the inbox every 15 seconds. Click it to reconnect and refresh at once.
+
 Check the `/ws` connection under **Network → WS** in the browser's developer tools. For self-hosted deployments, focus on:
 
 - Whether `FRONTEND_ORIGIN` matches the address the browser actually opens.

@@ -16,6 +16,7 @@ import { AppLink, useNavigation } from "../navigation";
 import { RuntimeQuotaStatus } from "../runtimes/components/bottom-bar-quota";
 import { useAppShell } from "./app-shell-context";
 import { useTeamAgentStatus } from "./panels/team-status";
+import { RealtimeConnectionStatus } from "./realtime-status";
 
 function StuckTasksPill({
   href,
@@ -121,6 +122,7 @@ export function AppBottomBar() {
       className="hidden h-8 shrink-0 items-center justify-between gap-4 pr-4.5 pl-3 md:flex"
     >
       <div className="flex min-w-0 items-center gap-1">
+        {!guest && <RealtimeConnectionStatus />}
         {!guest && <TrialStatus wsId={wsId} />}
         {!guest && <TeamStatus wsId={wsId} />}
         {!guest && <RuntimeQuotaStatus wsId={wsId} />}
