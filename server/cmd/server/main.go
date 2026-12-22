@@ -1001,12 +1001,9 @@ func main() {
 	})); err != nil {
 		slog.Error("scheduler: register issue notify sweep", "error", err)
 	}
-	if raw := strings.TrimSpace(os.Getenv("MULTICA_REVIEW_REMINDER_WORKSPACE_ID")); raw != "" {
-		var ws pgtype.UUID
-		if err := ws.Scan(raw); err != nil {
-			slog.Error("scheduler: invalid review reminder workspace", "error", err)
-		} else if err := schedulerMgr.Register(scheduler.ReviewReminderJob(func(ctx context.Context) (int, error) {
-			return sweepReviewReminders(ctx, pool, bus, ws)
+	if workspaces := reviewReminderWorkspaces(os.Getenv("MULTICA_REVIEW_REMINDER_WORKSPACE_ID")); len(workspaces) > 0 {
+		if err := schedulerMgr.Register(scheduler.ReviewReminderJob(func(ctx context.Context) (int, error) {
+			return sweepReviewReminderWorkspaces(ctx, pool, bus, workspaces)
 		})); err != nil {
 			slog.Error("scheduler: register review reminders", "error", err)
 		}

@@ -296,6 +296,9 @@ services:
       MULTICA_BUILD_REPORT_TOKEN: ${MULTICA_BUILD_REPORT_TOKEN:-}
       # Optional comma-separated workspace ids the token may write to.
       MULTICA_BUILD_REPORT_WORKSPACE_IDS: ${MULTICA_BUILD_REPORT_WORKSPACE_IDS:-}
+      # Optional comma-separated workspace ids that get 48-hour review
+      # reminders. Empty keeps them off.
+      MULTICA_REVIEW_REMINDER_WORKSPACE_ID: ${MULTICA_REVIEW_REMINDER_WORKSPACE_ID:-}
       # Live co-editing for Workspace Docs, served by the optional collab
       # service below. Setting COLLAB_SECRET turns it on and points the API at
       # that service; enable the service with COMPOSE_PROFILES=collab.

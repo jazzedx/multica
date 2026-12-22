@@ -1,12 +1,15 @@
 package main
 
 import (
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/handler"
 	"github.com/multica-ai/multica/server/internal/testutil"
+	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -62,4 +65,50 @@ func TestReviewReminders(t *testing.T) {
 	fx.Insert(t, "notification_preference", testutil.Cols{"workspace_id": ws, "user_id": member, "preferences": `{"assignments":"muted"}`})
 	fx.Issue(t, "Muted", testutil.Cols{"status": "in_review", "last_activity_at": old, "requester_user_id": member})
 	sweep(0)
+}
+
+func TestReviewReminderWorkspaces(t *testing.T) {
+	a, b := uuid.NewString(), uuid.NewString()
+	for raw, want := range map[string][]string{
+		"":                           nil,
+		" , ":                        nil,
+		a:                            {a},
+		" " + a + " , " + b + ",":    {a, b},
+		a + ",not-a-workspace," + b:  {a, b},
+		a + "," + strings.ToUpper(a): {a},
+		"not-a-workspace":            nil,
+	} {
+		var got []string
+		for _, id := range reviewReminderWorkspaces(raw) {
+			got = append(got, util.UUIDToString(id))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%q = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestReviewRemindersCoverEveryListedWorkspace(t *testing.T) {
+	f := workspaceFixture(t)
+	overdue := func(name string) string {
+		t.Helper()
+		ws := f.Workspace(t, name, "review-list-"+uuid.NewString())
+		fx := testutil.New(testPool, ws, testUserID)
+		fx.Member(t, ws, testUserID, "owner")
+		fx.Issue(t, "Waiting", testutil.Cols{"status": "in_review", "last_activity_at": testutil.Raw("now()-interval '49 hours'")})
+		fx.Cleanup(t, "DELETE FROM inbox_item WHERE workspace_id=$1", ws)
+		return ws
+	}
+	first, second, unlisted := overdue("First"), overdue("Second"), overdue("Unlisted")
+	bus := events.New()
+	registerNotificationListeners(bus, testPool)
+	got, err := sweepReviewReminderWorkspaces(t.Context(), testPool, bus, reviewReminderWorkspaces(first+","+second))
+	if err != nil || got != 2 {
+		t.Fatalf("sweep = %d, %v, want 2", got, err)
+	}
+	for ws, want := range map[string]int{first: 1, second: 1, unlisted: 0} {
+		if n := f.Count(t, "SELECT count(*) FROM inbox_item WHERE workspace_id=$1 AND type='review_requested'", ws); n != want {
+			t.Errorf("workspace %s has %d reminders, want %d", ws, n, want)
+		}
+	}
 }

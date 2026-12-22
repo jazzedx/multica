@@ -2,6 +2,11 @@ package main
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -12,7 +17,45 @@ import (
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
 
-// Only the explicitly configured workspace participates. Hold the issue
+// reviewReminderWorkspaces reads the comma-separated workspace ids that opted
+// in. A malformed entry is reported and skipped so that a typo does not turn
+// reminders off for the other workspaces.
+func reviewReminderWorkspaces(raw string) []pgtype.UUID {
+	var ids []pgtype.UUID
+	for entry := range strings.SplitSeq(raw, ",") {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		id, err := util.ParseUUID(entry)
+		if err != nil {
+			slog.Error("scheduler: invalid review reminder workspace", "value", entry, "error", err)
+			continue
+		}
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// sweepReviewReminderWorkspaces runs one pass over every opted-in workspace. A
+// failure in one workspace is returned after the others have had their pass.
+func sweepReviewReminderWorkspaces(ctx context.Context, pool *pgxpool.Pool, bus *events.Bus, workspaces []pgtype.UUID) (int, error) {
+	total := 0
+	var failed error
+	for _, ws := range workspaces {
+		count, err := sweepReviewReminders(ctx, pool, bus, ws)
+		if err != nil {
+			failed = errors.Join(failed, fmt.Errorf("workspace %s: %w", util.UUIDToString(ws), err))
+			continue
+		}
+		total += count
+	}
+	return total, failed
+}
+
+// Only explicitly configured workspaces participate. Hold the issue
 // locks through delivery so a concurrent review can retire the reminder.
 func sweepReviewReminders(ctx context.Context, pool *pgxpool.Pool, bus *events.Bus, ws pgtype.UUID) (int, error) {
 	tx, err := pool.Begin(ctx)
