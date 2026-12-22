@@ -124,9 +124,15 @@ func TestSharedAgentCommentDispatch(t *testing.T) {
 		{followUpWorkerMention, deviceOffline, onWorker},
 		{followUpWorkerMention, noCopy, setup},
 		{followUpWorkerMention, grantRevoked, unavailable},
+		{followUpWorkerMention, definitionUnshared, unavailable},
 		{followUpWorkerMention, definitionArchived, unavailable},
 		{followUpSquadMention, noCopy, setup},
 		{followUpSquadMention, grantRevoked, unavailable},
+		{followUpSquadMention, definitionUnshared, unavailable},
+		{followUpLeaderMention, definitionUnshared, unavailable},
+		{plainComment, definitionUnshared, unavailable},
+		{mentionSquad, definitionUnshared, unavailable},
+		{mentionLeader, definitionUnshared, unavailable},
 		{followUpInOthersThread, copyReady, asLeader},
 		{followUpInOthersThread, noCopy, setup},
 		{followUpInOthersWorkerThread, copyReady, onWorker},
@@ -299,5 +305,162 @@ func TestSharedAgentGuestSquadReportNamesStartedLeader(t *testing.T) {
 				t.Fatalf("%d leader runs, outcomes %+v; want one run reported as queued", started, reply.Triggers)
 			}
 		})
+	}
+}
+
+// A reply that only talks about somebody else's open question starts nothing,
+// neither when it is written nor when the replier's own run ends and the
+// comments that run did not see are replayed.
+func TestSharedAgentQuestionDiscussionStaysQuietOnReplay(t *testing.T) {
+	for _, tc := range []struct {
+		name            string
+		question, reply bool
+		want            int
+	}{
+		{"discussion under an open question", true, true, 0},
+		{"no reply", true, false, 0},
+		{"reply to an ordinary comment", false, true, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			m.assignToSquad(t)
+			root := m.othersComment(t, "Please begin")
+			asking := m.finishQueuedRuns(t, m.personal)
+			cols := testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": m.issue, "author_type": "agent", "author_id": m.personal, "content": "Which format?", "type": "comment", "source_task_id": asking, "parent_id": root}
+			if tc.question {
+				cols["question"] = `{"questions":[{"id":"q1","text":"Which format?","options":[{"id":"a","label":"CSV"},{"id":"b","label":"JSON"}]}]}`
+			}
+			parent := dbfx.Insert(t, "comment", cols)
+
+			m.comment(t, "And also this", root)
+			run := m.startRun(t)
+			if tc.question && tc.reply {
+				if reply := m.comment(t, "Let me check with the team", parent); reply.status != http.StatusCreated || len(reply.Triggers) != 0 {
+					t.Fatalf("reply = %d %+v, want it accepted without an outcome", reply.status, reply.Triggers)
+				}
+			} else if tc.reply {
+				// Left without a run, as when its enqueue was lost.
+				dbfx.Insert(t, "comment", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": m.issue, "author_type": "member", "author_id": m.user, "content": "CSV please", "type": "comment", "parent_id": parent})
+			}
+			before := m.runs(t)
+			if reply := m.complete(t, run, "Done"); reply.status != http.StatusOK {
+				t.Fatalf("complete: %d", reply.status)
+			}
+			after := m.runs(t)
+			if got := len(after) - len(before); got != tc.want {
+				t.Fatalf("%d runs were queued after the run ended, want %d", got, tc.want)
+			}
+			for id, r := range after {
+				if _, old := before[id]; !old && (r.agent != m.leader || !r.leader) {
+					t.Fatalf("the follow-up is on %s (leader %v), want the initiator's leader copy", m.name(r.agent), r.leader)
+				}
+			}
+		})
+	}
+}
+
+// Answering one's own shared worker directly keeps its place in the squad, just
+// like answering in the thread: its result still reaches the leader.
+func TestSharedAgentReplyToOwnWorkerKeepsRole(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	run, delegation := m.delegateToWorker(t)
+	question := m.commentAsRun(t, m.worker, run, "Which format?", delegation).ID
+	m.finishRun(t, run)
+	// The worker's question also wakes the leader; that run is not under test.
+	for id := range m.runs(t) {
+		m.finishRun(t, id)
+	}
+	before := m.runs(t)
+	reply := m.comment(t, "CSV please", question)
+	var answer matrixRun
+	for id, r := range m.runs(t) {
+		if _, old := before[id]; !old {
+			if answer.id != "" {
+				t.Fatal("the reply started more than one run")
+			}
+			answer = r
+		}
+	}
+	if reply.status != http.StatusCreated || answer.agent != m.worker || answer.squad != m.squad || answer.leader {
+		t.Fatalf("reply = %d, run %+v; want one worker run of the squad", reply.status, answer)
+	}
+	var definition string
+	dbfx.QueryRow(t, "SELECT COALESCE(context->>'squad_definition_id','') FROM agent_task_queue WHERE id=$1", answer.id).Scan(&definition)
+	if definition != m.workerSource {
+		t.Fatalf("squad_definition_id = %q, want the shared worker", definition)
+	}
+
+	if id := m.startRun(t); id != answer.id {
+		t.Fatalf("claimed %s, want the worker's run", id)
+	}
+	before = m.runs(t)
+	report := m.commentAsRun(t, m.worker, answer.id, agentMention("Lead", m.source)+" done", reply.ID)
+	leaders := 0
+	for id, r := range m.runs(t) {
+		if _, old := before[id]; !old && r.agent == m.leader && r.leader && r.squad == m.squad {
+			leaders++
+		}
+	}
+	if leaders != 1 || len(report.Triggers) != 1 || report.Triggers[0].Status != DispatchQueued {
+		t.Fatalf("%d leader runs, outcomes %+v; want the report (%d) queued on the leader", leaders, report.Triggers, report.status)
+	}
+}
+
+// Once sharing stops, a squad's leader is the author's agent again. It does not
+// take over for a member whose copy led before; others get the ordinary leader.
+func TestSharedAgentUnsharedLeaderDoesNotTakeOver(t *testing.T) {
+	replyToAuthor := matrixEntry{"reply to the author's leader run", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		run := m.seedRun(t, m.source, m.issue, testutil.Cols{"squad_id": m.squad, "is_leader_task": true, "status": "completed"})
+		answer := dbfx.Insert(t, "comment", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": m.issue, "author_type": "agent", "author_id": m.source, "content": "Which one?", "type": "comment", "source_task_id": run})
+		return func() dispatchReply { return m.comment(t, "The first", answer) }
+	}}
+	for _, entry := range []matrixEntry{plainComment, followUpPlain, followUpLeaderMention, followUpSquadMention, followUpWorkerMention, replyToOthersLeader, replyToAuthor, mentionSquad, mentionLeader, workerReports} {
+		for _, hasCopy := range []bool{true, false} {
+			name := entry.name + "/without a copy"
+			if hasCopy {
+				name = entry.name + "/with a copy"
+			} else if entry.worker || entry.name == replyToOthersLeader.name || entry.name == followUpPlain.name || entry.name == workerReports.name {
+				continue // no ordinary leader to compare with
+			}
+			t.Run(name, func(t *testing.T) {
+				m := newSharedAgentMatrix(t)
+				// The author's agent may work in the project, so nothing but the
+				// rule under test keeps it from starting.
+				dbfx.Exec(t, `INSERT INTO project_member (workspace_id, project_id, user_id, added_by)
+					SELECT i.workspace_id, i.project_id, a.owner_id, a.owner_id FROM issue i, agent a WHERE i.id=$1 AND a.id=$2 ON CONFLICT DO NOTHING`, m.issue, m.source)
+				start := entry.prepare(t, m)
+				source, personal := m.source, m.leader
+				if entry.worker {
+					source, personal = m.workerSource, m.worker
+				}
+				definitionUnshared.apply(t, m, source, personal)
+				if !hasCopy {
+					noCopy.apply(t, m, source, personal)
+				}
+				before := m.runs(t)
+				reply := start()
+				started := 0
+				for id, r := range m.runs(t) {
+					if _, old := before[id]; !old {
+						if started++; r.agent != m.source {
+							t.Errorf("a run was started on %s", m.name(r.agent))
+						}
+					}
+				}
+				if !hasCopy {
+					if started != 1 {
+						t.Fatalf("%d runs were started, want the ordinary leader's (outcomes %+v)", started, reply.Triggers)
+					}
+					return
+				}
+				if started != 0 {
+					t.Errorf("the author's agent was started")
+				}
+				if len(reply.Triggers) != 1 || reply.Triggers[0].Status != DispatchBlocked || reply.Triggers[0].ReasonCode != ReasonSharedAgentUnavailable {
+					t.Errorf("outcomes = %+v, want the shared agent reported as unavailable", reply.Triggers)
+				}
+			})
+		}
 	}
 }
