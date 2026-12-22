@@ -35,6 +35,8 @@ O mesmo formato de arquivo compactado funciona pela CLI:
 
 ```bash
 multica skill import --file ./review-helper.skill
+
+Ao enviar uma pasta ou um arquivo compactado, resolva cada duplicata separadamente. A substituição remove os arquivos ausentes no novo pacote e mantém as permissões, os agentes associados e o histórico.
 ```
 
 Se já existir uma skill com o mesmo nome no espaço de trabalho, a importação pode parar, sobrescrever o conteúdo existente, salvar com um novo nome ou ignorar. Sobrescrever via importação é restrito ao criador da skill; um `admin` do espaço de trabalho que consegue editar a skill no app ainda não pode sobrescrevê-la por importação. Para trazer uma versão mais recente de uma skill que já está no espaço de trabalho, use [Atualizando uma skill importada](#updating-an-imported-skill).

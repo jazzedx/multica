@@ -305,7 +305,7 @@
       "too_large": "이 스킬은 너무 커서 가져올 수 없습니다.",
       "empty": "폴더가 비어 있습니다.",
       "too_many_files": "이 스킬의 파일이 너무 많아 가져올 수 없습니다.",
-      "name_conflict_hint": " 가져온 스킬 이름이 이미 있습니다. 다시 시도하기 전에 기존 스킬을 삭제하세요.",
+      "name_conflict_hint": "이 이름의 스킬이 이미 있습니다",
       "fallback_error": "가져오기 실패",
       "cancel": "취소",
       "import": "가져오기",
@@ -332,7 +332,7 @@
       "importing_clawhub": "ClawHub에서 가져오는 중...",
       "importing_skills_sh": "Skills.sh에서 가져오는 중...",
       "importing_github": "GitHub에서 가져오는 중...",
-      "name_conflict_hint": " 가져온 스킬 이름이 이미 있습니다. 다시 시도하기 전에 기존 스킬을 삭제하세요.",
+      "name_conflict_hint": "이 이름의 스킬이 이미 있습니다",
       "fallback_error": "가져오기 실패",
       "cancel": "취소",
       "toast_imported": "스킬을 가져왔습니다"

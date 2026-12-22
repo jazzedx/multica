@@ -319,7 +319,7 @@
       "too_large": "Esta skill é muito grande para importar.",
       "empty": "A pasta está vazia.",
       "too_many_files": "Esta skill tem arquivos demais para importar.",
-      "name_conflict_hint": " O nome da skill importada já existe — exclua a existente antes de tentar novamente.",
+      "name_conflict_hint": "Já existe uma skill com este nome",
       "fallback_error": "Falha na importação",
       "cancel": "Cancelar",
       "import": "Importar",
@@ -346,7 +346,7 @@
       "importing_clawhub": "Importando do ClawHub...",
       "importing_skills_sh": "Importando do Skills.sh...",
       "importing_github": "Importando do GitHub...",
-      "name_conflict_hint": " O nome da skill importada já existe — exclua a existente antes de tentar novamente.",
+      "name_conflict_hint": "Já existe uma skill com este nome",
       "fallback_error": "Falha na importação",
       "cancel": "Cancelar",
       "toast_imported": "Skill importada"

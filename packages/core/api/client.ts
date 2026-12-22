@@ -5300,11 +5300,16 @@ export class ApiClient {
   async importSkillArchive(
     file: File,
     onConflict?: "fail" | "overwrite" | "rename" | "skip",
-    options?: { workspaceSlug: string },
+    options?: { workspaceSlug: string; target?: { id: string; revision: number }; renameTo?: string },
   ): Promise<Skill> {
     const formData = new FormData();
     formData.append("file", file, file.name || "skill.zip");
     if (onConflict) formData.append("on_conflict", onConflict);
+    if (options?.target) {
+      formData.append("target_skill_id", options.target.id);
+      formData.append("base_revision", String(options.target.revision));
+    }
+    if (options?.renameTo) formData.append("rename_to", options.renameTo);
 
     let res: Response;
     try {

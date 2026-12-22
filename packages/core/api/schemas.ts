@@ -5603,6 +5603,7 @@ export const EMPTY_SKILL_VERSION: SkillVersion = {
 export const EMPTY_SKILL_SUMMARY_LIST: SkillSummary[] = [];
 
 export const SkillImportExistingSkillSchema = z.object({
+  revision: z.number().int().positive().optional().catch(undefined),
   id: z.string(),
   name: z.string(),
   created_by: z.string().optional(),

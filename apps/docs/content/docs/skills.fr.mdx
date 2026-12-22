@@ -35,6 +35,8 @@ Le même format d'archive fonctionne depuis le CLI :
 
 ```bash
 multica skill import --file ./review-helper.skill
+
+Pour un dossier ou une archive, traitez chaque doublon séparément. Confirmer le remplacement supprime les anciens fichiers absents du nouvel envoi et conserve les droits, les agents associés et l’historique.
 ```
 
 Si un skill portant le même nom existe déjà dans l'espace de travail, l'import peut s'arrêter, écraser le contenu existant, enregistrer sous un nouveau nom ou ignorer le skill. L'écrasement par import est réservé au créateur du skill ; un `admin` de l'espace de travail qui peut modifier le skill dans l'application ne peut pas pour autant l'écraser par import. Pour récupérer une version plus récente d'un skill déjà présent dans l'espace de travail, utilisez plutôt [Mettre à jour un skill importé](#mettre-à-jour-un-skill-importé).

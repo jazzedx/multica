@@ -1174,6 +1174,7 @@ export interface SkillImportResult {
   reason?: string;
   skill?: Skill;
   existing_skill?: {
+    revision?: number;
     id: string;
     name: string;
     created_by?: string;
