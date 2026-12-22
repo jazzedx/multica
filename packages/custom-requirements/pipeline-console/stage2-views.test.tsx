@@ -639,6 +639,37 @@ describe("run detail manual gate actions", () => {
     expect(screen.queryByRole("button", { name: /人工门禁/ })).toBeNull();
     expect(window.location.hash).toContain("view=run");
   });
+
+  it("renders the escalation decision panel inline on the escalated run detail and submits a decision", async () => {
+    renderPage({ initialDemo: true });
+    await screen.findByRole("heading", { name: CONSOLE_COPY.overviewTitle });
+    fireEvent.click(screen.getByRole("button", { name: /M1 单节点闭环试点/ }));
+    await screen.findByRole("heading", { name: /M1 单节点闭环试点/ });
+
+    expect(screen.getByText(CONSOLE_COPY.escalationBanner(1, "MULT-201"))).toBeTruthy();
+    expect(document.getElementById("run-escalation-panel")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.escalationReasonLabel)).toBeTruthy();
+
+    const radio = screen.getByRole("radio", { name: /追加一次重试/ });
+    fireEvent.click(radio);
+    fireEvent.change(screen.getByLabelText("决策说明"), { target: { value: "追加一次重试" } });
+    const submit = screen.getByRole("button", { name: CONSOLE_COPY.inboxSubmitDecision }) as HTMLButtonElement;
+    expect(submit.disabled).toBe(false);
+    fireEvent.click(submit);
+
+    await waitFor(() => {
+      expect(screen.getByText(CONSOLE_COPY.escalationOutcomeTitle("MULT-201"))).toBeTruthy();
+    });
+    expect(document.getElementById("run-escalation-panel")).toBeNull();
+    const decisionCall = apiMock.request.mock.calls.find((call) => String(call[0]).includes("/pipeline-console/decision"));
+    const body = JSON.parse(String((decisionCall?.[1] as { body?: string }).body)) as Record<string, unknown>;
+    expect(body).toMatchObject({
+      kind: "escalation",
+      choice: "retry_extra",
+      actor: "XHB",
+      node_id: "01a29313-cb4a-7168-97f8-1e65d7c1269a",
+    });
+  });
 });
 
 describe("sync health hints", () => {

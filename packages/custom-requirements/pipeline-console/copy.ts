@@ -366,6 +366,16 @@ export const CONSOLE_COPY = {
   inboxCancel: "暂不处理",
   inboxSubmitting: "正在写回…",
   inboxSubmitted: "决策已写回状态分支并发布评论",
+  escalationBanner: (count: number, identifier: string) =>
+    `当前待处理 ${count} 项：${identifier} 已升级，等待人工升级决策`,
+  escalationLocate: "处理升级决策",
+  escalationTitle: (identifier: string, title: string, attempts: number) =>
+    `${identifier}「${title}」${attempts} 次尝试未通过，需要人工决策`,
+  escalationReasonLabel: "升级原因：",
+  escalationOutcomeTitle: (identifier: string) => `升级决策已写回 · ${identifier}`,
+  escalationOutcomeBody: (branch: string) =>
+    `决策记录已追加到状态分支 ${branch}，Issue 评论已同步；控制循环执行 resume 对账后按所选选项继续。`,
+  escalationOutcomeView: "在待我确认中查看记录",
   inboxSigner: "签认人",
   inboxRailRulesTitle: "决策如何生效",
   inboxRailRule1: (branch: string) => `决策记录 JSON 追加到状态分支 ${branch} 的 decisions/ 目录，记录签认人与时间。`,

@@ -1541,22 +1541,18 @@ const ESCALATION_OPTIONS: Array<{ choice: DecisionChoice; letter: string; label:
   { choice: "terminate", letter: "D", label: CONSOLE_COPY.inboxEscOptionDTerminateLabel, desc: CONSOLE_COPY.inboxEscOptionDTerminateDesc },
 ];
 
-function EscalationDetail({
-  entry,
+export function EscalationDecisionSection({
+  item,
   snapshot,
-  onOpenRun,
-  issueHref,
+  runId,
   onDone,
 }: {
-  entry: { kind: "escalation"; key: string; data: InboxEscalation };
+  item: InboxEscalation;
   snapshot: ConsoleSnapshot;
-  onOpenRun?: (runId: string, nodeId: string) => void;
-  issueHref?: (issue: InboxIssueLink) => string | null;
+  runId: string;
   onDone: (message: string) => void;
 }) {
-  const item = entry.data;
   const run = runForItem(snapshot, item);
-  const runId = runIdForItem(snapshot, item);
   const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
   const [actor, setActor] = useState(defaultActor);
   const [comment, setComment] = useState("");
@@ -1603,6 +1599,122 @@ function EscalationDetail({
   };
 
   return (
+    <Section title={CONSOLE_COPY.inboxOptionsTitle}>
+      <fieldset>
+        <legend className="sr-only">{CONSOLE_COPY.inboxOptionsTitle}</legend>
+        <div className="grid gap-1.5">
+          {ESCALATION_OPTIONS.map((option) => {
+            const active = choice === option.choice;
+            return (
+              <label
+                key={option.choice}
+                className={cn(
+                  "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
+                  active
+                    ? "border-[#818cf8] bg-[#f7f8ff]"
+                    : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
+                )}
+              >
+                <input
+                  type="radio"
+                  name={`escalation-${item.id}`}
+                  checked={active}
+                  disabled={submitting}
+                  onChange={() => {
+                    setChoice(option.choice);
+                  }}
+                  className="mt-1 size-3.5 accent-[#4f46e5]"
+                />
+                <span className="min-w-0">
+                  <span className="block text-[12px] font-semibold text-[#0f172a]">
+                    <span className="mr-1.5 rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono text-[10px] text-[#3730a3]">
+                      {option.letter}
+                    </span>
+                    {option.label}
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+
+      <div className="mt-2.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-2 text-[10.5px] leading-4 text-[#64748b]">
+        {CONSOLE_COPY.inboxEscOptionNote}
+      </div>
+
+      <textarea
+        value={comment}
+        onChange={(event) => setComment(event.target.value)}
+        disabled={submitting}
+        rows={2}
+        placeholder={CONSOLE_COPY.inboxCommentPlaceholderEscalation}
+        aria-label="决策说明"
+        className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+      />
+
+      {error ? (
+        <div
+          role="alert"
+          className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
+        >
+          <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+          <span className="break-words">{error}</span>
+        </div>
+      ) : null}
+
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <ActorInput
+          value={actor}
+          onChange={(value) => {
+            setActor(value);
+          }}
+          disabled={submitting}
+        />
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={submitting}
+            onClick={() => {
+              setChoice(null);
+              setComment("");
+            }}
+            className={cn(buttonClass.base, buttonClass.default)}
+          >
+            {CONSOLE_COPY.inboxCancel}
+          </button>
+          <button
+            type="button"
+            disabled={submitting || !choice || !actor.trim()}
+            onClick={() => void submit()}
+            className={cn(buttonClass.base, buttonClass.primary)}
+          >
+            {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxSubmitDecision}
+          </button>
+        </div>
+      </div>
+    </Section>
+  );
+}
+
+export function EscalationDetail({
+  entry,
+  snapshot,
+  onOpenRun,
+  issueHref,
+  onDone,
+}: {
+  entry: { kind: "escalation"; key: string; data: InboxEscalation };
+  snapshot: ConsoleSnapshot;
+  onOpenRun?: (runId: string, nodeId: string) => void;
+  issueHref?: (issue: InboxIssueLink) => string | null;
+  onDone: (message: string) => void;
+}) {
+  const item = entry.data;
+  const runId = runIdForItem(snapshot, item);
+
+  return (
     <>
       <DetailHeader entry={entry} snapshot={snapshot} onOpenRun={onOpenRun} issueHref={issueHref} />
       <div className="divide-y divide-[#eef2f7] border-t border-[#eef2f7]">
@@ -1644,102 +1756,7 @@ function EscalationDetail({
           ) : null}
         </Section>
         <EvidenceSection entry={entry} snapshot={snapshot} />
-        <Section title={CONSOLE_COPY.inboxOptionsTitle}>
-          <fieldset>
-            <legend className="sr-only">{CONSOLE_COPY.inboxOptionsTitle}</legend>
-            <div className="grid gap-1.5">
-              {ESCALATION_OPTIONS.map((option) => {
-                const active = choice === option.choice;
-                return (
-                  <label
-                    key={option.choice}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2",
-                      active
-                        ? "border-[#818cf8] bg-[#f7f8ff]"
-                        : "border-[#eef2f7] bg-[#fbfcfe] hover:border-[#e2e8f0]",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      name={`escalation-${item.id}`}
-                      checked={active}
-                      disabled={submitting}
-                      onChange={() => {
-                        setChoice(option.choice);
-                      }}
-                      className="mt-1 size-3.5 accent-[#4f46e5]"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-[12px] font-semibold text-[#0f172a]">
-                        <span className="mr-1.5 rounded bg-[#eef2ff] px-1.5 py-0.5 font-mono text-[10px] text-[#3730a3]">
-                          {option.letter}
-                        </span>
-                        {option.label}
-                      </span>
-                      <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
-                    </span>
-                  </label>
-                );
-              })}
-            </div>
-          </fieldset>
-
-          <div className="mt-2.5 rounded-lg border border-[#e2e8f0] bg-[#f8fafc] px-2.5 py-2 text-[10.5px] leading-4 text-[#64748b]">
-            {CONSOLE_COPY.inboxEscOptionNote}
-          </div>
-
-          <textarea
-            value={comment}
-            onChange={(event) => setComment(event.target.value)}
-            disabled={submitting}
-            rows={2}
-            placeholder={CONSOLE_COPY.inboxCommentPlaceholderEscalation}
-            aria-label="决策说明"
-            className="mt-2.5 w-full resize-y rounded-lg border border-[#e2e8f0] bg-white px-3 py-2 text-[12px] text-[#0f172a] outline-none placeholder:text-[#94a3b8] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
-          />
-
-          {error ? (
-            <div
-              role="alert"
-              className="mt-2 flex items-start gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-2.5 py-2 text-[11.5px] text-[#b42318]"
-            >
-              <AlertTriangle className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-              <span className="break-words">{error}</span>
-            </div>
-          ) : null}
-
-          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
-            <ActorInput
-              value={actor}
-              onChange={(value) => {
-                setActor(value);
-              }}
-              disabled={submitting}
-            />
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={submitting}
-                onClick={() => {
-                  setChoice(null);
-                  setComment("");
-                }}
-                className={cn(buttonClass.base, buttonClass.default)}
-              >
-                {CONSOLE_COPY.inboxCancel}
-              </button>
-              <button
-                type="button"
-                disabled={submitting || !choice || !actor.trim()}
-                onClick={() => void submit()}
-                className={cn(buttonClass.base, buttonClass.primary)}
-              >
-                {submitting ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxSubmitDecision}
-              </button>
-            </div>
-          </div>
-        </Section>
+        <EscalationDecisionSection item={item} snapshot={snapshot} runId={runId} onDone={onDone} />
       </div>
     </>
   );

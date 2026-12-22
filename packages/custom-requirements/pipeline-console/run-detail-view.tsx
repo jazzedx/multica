@@ -16,7 +16,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { CONSOLE_COPY } from "./copy";
 import { layoutDag } from "./dag-layout";
-import { SignoffDetail, type InboxIssueLink, type SignoffResult } from "./inbox-view";
+import { EscalationDecisionSection, SignoffDetail, type InboxIssueLink, type SignoffResult } from "./inbox-view";
 import {
   contractRefsForNode,
   evidenceForNode,
@@ -719,6 +719,53 @@ function SignoffOutcomePanel({
   );
 }
 
+interface EscalationOutcome {
+  escalationId: string;
+  identifier: string;
+  message: string;
+  at: string;
+}
+
+function EscalationOutcomePanel({
+  snapshot,
+  outcome,
+  onGoInbox,
+}: {
+  snapshot: ConsoleSnapshot;
+  outcome: EscalationOutcome;
+  onGoInbox: () => void;
+}) {
+  return (
+    <Panel className="overflow-hidden">
+      <div className="px-4 py-6 text-center">
+        <span
+          className="mx-auto grid size-9 place-items-center rounded-full bg-[#ecfdf3] text-[16px] font-bold text-[#067647]"
+          aria-hidden="true"
+        >
+          {"✓"}
+        </span>
+        <div className="mt-2 text-[14px] font-bold text-[#0f172a]">
+          {CONSOLE_COPY.escalationOutcomeTitle(outcome.identifier)}
+        </div>
+        <div role="status" className="mt-1 text-[11.5px] font-semibold text-[#067647]">
+          {outcome.message}
+        </div>
+        <div className="mx-auto mt-1 max-w-[640px] text-[11.5px] leading-5 text-[#64748b]">
+          {CONSOLE_COPY.escalationOutcomeBody(snapshot.source.state_branch)}
+        </div>
+        <button
+          type="button"
+          onClick={onGoInbox}
+          className={cn(buttonClass.base, buttonClass.ghost, buttonClass.small, "mt-3")}
+        >
+          {CONSOLE_COPY.escalationOutcomeView}
+          <Chevron />
+        </button>
+      </div>
+    </Panel>
+  );
+}
+
 function NodesTab({
   snapshot,
   run,
@@ -997,7 +1044,9 @@ export function RunDetailView({
   issueHref?: (issue: InboxIssueLink) => string | null;
 }) {
   const [signoffOutcome, setSignoffOutcome] = useState<SignoffOutcome | null>(null);
+  const [escalationOutcome, setEscalationOutcome] = useState<EscalationOutcome | null>(null);
   const [locateRequest, setLocateRequest] = useState(0);
+  const [locateEscalationRequest, setLocateEscalationRequest] = useState(0);
   const runNodes = useMemo(
     () => snapshot.nodes.filter((node) => run.node_ids.includes(node.id)),
     [snapshot.nodes, run.node_ids],
@@ -1035,11 +1084,26 @@ export function RunDetailView({
   const pendingSignoffForNode = resolvedNode
     ? pendingRunSignoffs.find((item) => item.node_id === resolvedNode.id) ?? null
     : null;
+  const runEscalations = snapshot.inbox.escalations.filter(
+    (item) => !item.run_id || item.run_id === run.id,
+  );
+  const pendingRunEscalations = escalationOutcome
+    ? runEscalations.filter((item) => item.id !== escalationOutcome.escalationId)
+    : runEscalations;
+  const activeEscalation = useMemo(() => {
+    if (pendingRunEscalations.length === 0) return null;
+    if (resolvedNode) {
+      const hit = pendingRunEscalations.find((item) => item.node_id === resolvedNode.id);
+      if (hit) return hit;
+    }
+    return pendingRunEscalations[0] ?? null;
+  }, [pendingRunEscalations, resolvedNode]);
   const syncGap = evidenceSyncGap(snapshot, run);
   const statusTone: Tone = RUN_STATUS_TONE[run.status];
 
   useEffect(() => {
     setSignoffOutcome(null);
+    setEscalationOutcome(null);
   }, [run.id]);
 
   useEffect(() => {
@@ -1057,10 +1121,30 @@ export function RunDetailView({
     setLocateRequest((value) => value + 1);
   };
 
+  useEffect(() => {
+    if (!locateEscalationRequest) return;
+    const target = document.getElementById("run-escalation-panel");
+    if (!target || typeof target.scrollIntoView !== "function") return;
+    target.scrollIntoView({
+      behavior: prefersReducedMotion() ? "auto" : "smooth",
+      block: "start",
+    });
+  }, [locateEscalationRequest]);
+
   const handleSignoffDone = (_message: string, result: SignoffResult) => {
     setSignoffOutcome({
       ...result,
       signoffId: activeSignoff?.id ?? "",
+      at: new Date().toISOString(),
+    });
+    onRefresh();
+  };
+
+  const handleEscalationDone = (message: string) => {
+    setEscalationOutcome({
+      escalationId: activeEscalation?.id ?? "",
+      identifier: activeEscalation?.node_identifier ?? "",
+      message,
       at: new Date().toISOString(),
     });
     onRefresh();
@@ -1152,6 +1236,29 @@ export function RunDetailView({
         </div>
       ) : null}
 
+      {pendingRunEscalations.length > 0 && activeEscalation ? (
+        <div
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-3 py-2 text-[11.5px] text-[#b42318]"
+        >
+          <span className="inline-flex items-center gap-1.5">
+            <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+            {CONSOLE_COPY.escalationBanner(
+              pendingRunEscalations.length,
+              activeEscalation.node_identifier,
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={() => setLocateEscalationRequest((value) => value + 1)}
+            className={cn(buttonClass.base, buttonClass.primary, buttonClass.small)}
+          >
+            {CONSOLE_COPY.escalationLocate}
+            <ChevronDown className="size-3.5 shrink-0" aria-hidden="true" />
+          </button>
+        </div>
+      ) : null}
+
       {syncGap ? (
         <div
           role="status"
@@ -1209,6 +1316,48 @@ export function RunDetailView({
           <MonoTag>{CONSOLE_COPY.reworkChip(run.rework_count)}</MonoTag>
         </div>
       </div>
+
+      {activeEscalation ? (
+        <Panel id="run-escalation-panel" className="overflow-hidden">
+          <div className="border-b border-[#eef2f7] px-4 py-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-1.5">
+                <TonePill tone="red">{CONSOLE_COPY.inboxEscalationBadge}</TonePill>
+                <span className="text-[11.5px] font-semibold text-[#334155]">
+                  {activeEscalation.node_identifier}
+                </span>
+                <MonoTag>{run.id}</MonoTag>
+              </div>
+              <span className="text-[10.5px] text-[#64748b]">{activeEscalation.gate_name}</span>
+            </div>
+            <h2 className="mt-2 text-[15px] font-bold text-[#0f172a]">
+              {CONSOLE_COPY.escalationTitle(
+                activeEscalation.node_identifier,
+                activeEscalation.node_title,
+                activeEscalation.attempts.length,
+              )}
+            </h2>
+            <div className="mt-2 rounded-lg border border-[#fecdca] bg-[#fef3f2] px-3 py-2 text-[11.5px] leading-5 text-[#7a271a]">
+              <span className="font-semibold">{CONSOLE_COPY.escalationReasonLabel}</span>
+              {activeEscalation.reason}
+            </div>
+          </div>
+          <EscalationDecisionSection
+            item={activeEscalation}
+            snapshot={snapshot}
+            runId={run.id}
+            onDone={handleEscalationDone}
+          />
+        </Panel>
+      ) : null}
+
+      {escalationOutcome ? (
+        <EscalationOutcomePanel
+          snapshot={snapshot}
+          outcome={escalationOutcome}
+          onGoInbox={onGoInbox}
+        />
+      ) : null}
 
       {tab === "dag" ? (
         <div className="grid items-start gap-3.5 min-[1180px]:grid-cols-[minmax(0,1fr)_360px]">
