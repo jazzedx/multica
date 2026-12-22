@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/inbox"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	"github.com/multica-ai/multica/server/internal/service"
@@ -71,10 +72,15 @@ func (h *Handler) squadDefinitionRoute(ctx context.Context, issue db.Issue, agen
 
 // A member wakes their own leader. A worker can return a result only on
 // the assigned issue and only to the member who authorized that run. The error
-// is errWorkflowSquadSetup, errWorkflowSquadAccess or a failed lookup.
+// is errWorkflowSquadSetup, errWorkflowSquadAccess, ErrDefinitionUnavailable for
+// a leader that is no longer shared, or a failed lookup.
 func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad db.Squad, source db.Agent, kind, actor string, opts commentTriggerComputeOptions) (db.Agent, error) {
 	if !source.ShareDefinition {
-		return source, nil
+		person := opts.OriginatorUserID
+		if kind == "member" {
+			person = actor
+		}
+		return h.ordinarySquadLeader(ctx, source, parseUUIDOrInvalid(person))
 	}
 	if squad.ArchivedAt.Valid || squad.LeaderID != source.ID || squad.WorkspaceID != issue.WorkspaceID {
 		return db.Agent{}, errWorkflowSquadAccess
@@ -116,6 +122,19 @@ func (h *Handler) squadCommentLeader(ctx context.Context, issue db.Issue, squad 
 		return db.Agent{}, errWorkflowSquadAccess
 	}
 	return leader, err
+}
+
+// ordinarySquadLeader is the leader of a squad whose leader is not shared. It
+// leads as it is, except for a person whose copy of it stopped working when
+// sharing ended: the error is then ErrDefinitionUnavailable. A leader that is
+// itself a personal copy is judged by the callers' own gates.
+func (h *Handler) ordinarySquadLeader(ctx context.Context, leader db.Agent, person pgtype.UUID) (db.Agent, error) {
+	if leader.DefinitionSourceID.Valid {
+		return leader, nil
+	}
+	role := db.Squad{WorkspaceID: leader.WorkspaceID, LeaderID: leader.ID}
+	executor, err := agentinvoke.ResolveExecutor(ctx, h.Queries, agentinvoke.ExecutorRequest{WorkspaceID: leader.WorkspaceID, Target: leader, Squad: &role, Person: person})
+	return executor.Agent, err
 }
 
 // squadDefinitionClaimAllowed reports whether the task may run the shared
