@@ -56,6 +56,15 @@ describe("useBlockedOutcomeCopy", () => {
     expect(text("full")).toBe(common.comment.trigger_blocked_agent_runtime_required);
   });
 
+  it.each([true, false])("asks for the member's computer when the server says so (named: %s)", (named) => {
+    renderWithI18n(<Copy outcome={outcome("shared_agent_setup_required", "squad")} named={named} />);
+    expect(text("full")).toBe(en.setup);
+    expect(text("short")).toBe(en.setup_short);
+    cleanup();
+    renderWithI18n(<Copy outcome={outcome("shared_agent_setup_required", "squad")} named={named} />, { locale: "zh-Hans" });
+    expect(text("full")).toBe(zhHans.setup);
+  });
+
   it("leaves every other reason to the common labels", () => {
     renderWithI18n(<Copy outcome={outcome("some_future_code")} named={false} />);
     expect(text("full")).toBe(common.comment.trigger_blocked_generic);

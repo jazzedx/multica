@@ -42,8 +42,11 @@ const (
 // pair already has a non-terminal task. The ownership update still succeeds;
 // only the duplicate enqueue is suppressed. Cross-issue handoffs to a fresh
 // target remain runnable. A nil func means "do not suppress".
+//
+// ResolveSharedLeader turns a shared squad leader into the copy that runs for
+// the caller, or says why there is none. An empty reason means it did.
 type IssueTriggerProbe struct {
-	ResolveSharedLeader          func(source db.Agent) (db.Agent, bool)
+	ResolveSharedLeader          func(source db.Agent) (db.Agent, dispatch.ReasonCode)
 	CanAccessAgent               func(agent db.Agent) bool
 	IsSelfLoop                   func(targetAgentID pgtype.UUID) bool
 	SuppressActiveSelfAssignment func(agentID pgtype.UUID) bool
@@ -244,9 +247,9 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 				return declineRun(dispatch.ReasonTargetUnavailable)
 			}
 		} else if leader.ShareDefinition && !in.EnteredHandoffStep && probe.ResolveSharedLeader != nil {
-			executor, ok := probe.ResolveSharedLeader(leader)
-			if !ok {
-				return declineRun(dispatch.ReasonInvocationNotAllowed)
+			executor, refusal := probe.ResolveSharedLeader(leader)
+			if refusal != "" {
+				return declineRun(refusal)
 			}
 			leader = executor
 		} else if leader.ShareDefinition && !in.EnteredHandoffStep && !s.sharedLeaderIsForAuthor(ctx, issue, leader) {

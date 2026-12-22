@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/jackc/pgx/v5"
@@ -118,8 +119,10 @@ func (h *Handler) sharedLeaderExecutor(ctx context.Context, source db.Agent, req
 	}
 	executor, err := agentinvoke.ResolveExecutor(ctx, h.Queries, agentinvoke.ExecutorRequest{WorkspaceID: source.WorkspaceID, Target: source, Person: requester})
 	switch {
-	case errors.Is(err, agentinvoke.ErrNotAllowed), errors.Is(err, agentinvoke.ErrDefinitionUnavailable):
+	case errors.Is(err, agentinvoke.ErrNotAllowed):
 		return db.Agent{}, errWorkflowSquadAccess
+	case errors.Is(err, agentinvoke.ErrDefinitionUnavailable):
+		return db.Agent{}, fmt.Errorf("%w: %w", errWorkflowSquadAccess, err)
 	case errors.Is(err, agentinvoke.ErrSetupRequired), errors.Is(err, agentinvoke.ErrBindingConflict):
 		return db.Agent{}, errWorkflowSquadSetup
 	}

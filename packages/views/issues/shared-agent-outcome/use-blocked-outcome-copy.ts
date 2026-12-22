@@ -8,6 +8,10 @@ import { useSharedAgentOutcomeT } from "./i18n";
 
 type IssuesT = ReturnType<typeof useT<"issues">>["t"];
 
+const needsOwnCopy = (outcome: CommentTriggerOutcome, named: boolean) =>
+  outcome.reason_code === "shared_agent_setup_required" ||
+  (!named && outcome.reason_code === "agent_runtime_required");
+
 /**
  * Labels for a blocked comment target. Adds the shared-agent cases to the
  * common labels and leaves every other reason to them.
@@ -21,7 +25,7 @@ export function useBlockedOutcomeCopy(issuesT: IssuesT) {
   const full = useCallback(
     (outcome: CommentTriggerOutcome, named: boolean) => {
       if (outcome.reason_code === "shared_agent_unavailable") return t(($) => $.unavailable);
-      if (!named && outcome.reason_code === "agent_runtime_required") return t(($) => $.setup);
+      if (needsOwnCopy(outcome, named)) return t(($) => $.setup);
       return blockedReasonLabel(outcome.reason_code, issuesT);
     },
     [t, issuesT],
@@ -29,7 +33,7 @@ export function useBlockedOutcomeCopy(issuesT: IssuesT) {
   const short = useCallback(
     (outcome: CommentTriggerOutcome, named: boolean) => {
       if (outcome.reason_code === "shared_agent_unavailable") return t(($) => $.unavailable_short);
-      if (!named && outcome.reason_code === "agent_runtime_required") return t(($) => $.setup_short);
+      if (needsOwnCopy(outcome, named)) return t(($) => $.setup_short);
       return blockedShortReasonLabel(outcome.reason_code, issuesT);
     },
     [t, issuesT],

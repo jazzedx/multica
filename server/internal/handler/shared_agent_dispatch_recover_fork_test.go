@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/multica-ai/multica/server/internal/dispatch"
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
@@ -15,6 +16,9 @@ func TestSharedAgentDispatchRecover(t *testing.T) {
 	asLeader := matrixWant{onLeader: true, leaderRole: true}
 	waiting := matrixWant{onLeader: true, leaderRole: true, outcome: DispatchQueued, reason: ReasonRuntimeOffline}
 	setup := matrixWant{status: http.StatusConflict, code: "workflow_squad_setup"}
+	blocked := func(reason DispatchReasonCode) matrixWant {
+		return matrixWant{status: http.StatusOK, outcome: DispatchBlocked, reason: reason}
+	}
 
 	runSharedAgentMatrix(t, []matrixRow{
 		{assignSquad, deviceOffline, waiting},
@@ -38,10 +42,26 @@ func TestSharedAgentDispatchRecover(t *testing.T) {
 		// The author's own access to the project is beside the point. It used to
 		// decide between a run on the wrong agent and no run at all.
 		{directRecoveryHiddenFromAuthor, copyReady, asLeader},
+
+		{promoteParked, copyReady, asLeader},
+		{promoteParked, deviceOffline, waiting},
+		{promoteParked, noCopy, blocked(dispatch.ReasonSharedAgentSetupRequired)},
+		{promoteParked, copyUnbound, blocked(dispatch.ReasonSharedAgentSetupRequired)},
+		{promoteParked, twoCopies, blocked(dispatch.ReasonSharedAgentSetupRequired)},
+		{promoteParked, grantRevoked, blocked(ReasonSharedAgentUnavailable)},
+		{promoteParked, definitionArchived, blocked(ReasonSharedAgentUnavailable)},
+		{promoteFromParentRun, copyArchived, blocked(dispatch.ReasonSharedAgentSetupRequired)},
+		{promoteFromParentRun, twoCopies, blocked(dispatch.ReasonSharedAgentSetupRequired)},
+		{promoteFromParentRun, copyUnbound, blocked(dispatch.ReasonSharedAgentSetupRequired)},
 	})
 }
 
 var (
+	promoteParked = matrixEntry{"member starts a parked issue of squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		dbfx.Exec(t, "UPDATE issue SET project_id=NULL, status='backlog' WHERE id=$1", m.issue)
+		return func() dispatchReply { return m.update(t, m.issue, map[string]any{"status": "todo"}) }
+	}}
 	rerunSquadFromRun = matrixEntry{"agent run reruns the issue assigned to squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
 		m.assignToSquad(t)
 		run := m.seedRun(t, m.worker, m.issue)
@@ -348,5 +368,185 @@ func TestSharedAgentSquadArchiveHandsIssuesToCopies(t *testing.T) {
 	dbfx.QueryRow(t, "SELECT revision FROM issue WHERE id=$1", cases[0].issue).Scan(&after)
 	if after != revision+1 {
 		t.Fatalf("revision went from %d to %d, want one step", revision, after)
+	}
+}
+
+// Naming a shared-leader squad needs no copy as long as nothing is to run.
+func TestSharedAgentParkedAssignmentNeedsNoCopy(t *testing.T) {
+	create := func(m *sharedAgentMatrix, body map[string]any) func(*testing.T) dispatchReply {
+		body["title"], body["assignee_type"], body["assignee_id"] = "For the squad", "squad", m.squad
+		return func(t *testing.T) dispatchReply { return m.createIssue(t, body) }
+	}
+	assign := func(m *sharedAgentMatrix, body map[string]any) func(*testing.T) dispatchReply {
+		body["assignee_type"], body["assignee_id"] = "squad", m.squad
+		return func(t *testing.T) dispatchReply { return m.update(t, m.issue, body) }
+	}
+	for _, tc := range []struct {
+		name   string
+		write  func(m *sharedAgentMatrix) func(*testing.T) dispatchReply
+		stored string // the issue's status beforehand, for an assignment
+		status int
+		reason DispatchReasonCode
+	}{
+		{"assign without starting", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply {
+			return assign(m, map[string]any{"suppress_run": true})
+		}, "todo", http.StatusOK, ReasonRunSuppressed},
+		{"assign a parked issue", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply { return assign(m, map[string]any{}) }, "backlog", http.StatusOK, ReasonDeferred},
+		{"assign and park", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply {
+			return assign(m, map[string]any{"status": "backlog"})
+		}, "todo", http.StatusOK, ReasonDeferred},
+		{"assign a finished issue", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply { return assign(m, map[string]any{}) }, "done", http.StatusOK, ""},
+		{"create without starting", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply {
+			return create(m, map[string]any{"suppress_run": true})
+		}, "", http.StatusCreated, ReasonRunSuppressed},
+		{"create parked", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply {
+			return create(m, map[string]any{"status": "backlog"})
+		}, "", http.StatusCreated, ReasonDeferred},
+
+		{"assign and start", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply { return assign(m, map[string]any{}) }, "todo", http.StatusConflict, ""},
+		{"assign and promote", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply {
+			return assign(m, map[string]any{"status": "todo"})
+		}, "backlog", http.StatusConflict, ""},
+		{"create and start", func(m *sharedAgentMatrix) func(*testing.T) dispatchReply { return create(m, map[string]any{}) }, "", http.StatusConflict, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, scenario := range []matrixScenario{noCopy, grantRevoked} {
+				t.Run(scenario.name, func(t *testing.T) {
+					m := newSharedAgentMatrix(t)
+					if tc.stored != "" {
+						dbfx.Exec(t, "UPDATE issue SET status=$2 WHERE id=$1", m.issue, tc.stored)
+					}
+					scenario.apply(t, m, m.source, m.leader)
+					reply := tc.write(m)(t)
+					want := tc.status
+					if scenario.name == grantRevoked.name {
+						want = http.StatusForbidden
+					}
+					if reply.status != want {
+						t.Fatalf("response = %d (%q), want %d", reply.status, reply.Code, want)
+					}
+					if len(m.runs(t)) != 0 {
+						t.Fatal("a run was started")
+					}
+					if want >= 300 || tc.reason == "" {
+						return
+					}
+					if reply.Outcome == nil || reply.Outcome.Status != DispatchDeferred || reply.Outcome.Reason != tc.reason {
+						t.Fatalf("outcome = %+v, want deferred/%s", reply.Outcome, tc.reason)
+					}
+				})
+			}
+		})
+	}
+}
+
+func TestSharedAgentParkedBatchAssignmentNeedsNoCopy(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	noCopy.apply(t, m, m.source, m.leader)
+	for _, suppress := range []bool{false, true} {
+		req := newRequestAs(m.user, http.MethodPost, "/api/issues/batch-update", map[string]any{
+			"issue_ids": []string{m.issue},
+			"updates":   map[string]any{"assignee_type": "squad", "assignee_id": m.squad, "suppress_run": suppress},
+		})
+		var resp struct {
+			Updated int `json:"updated"`
+		}
+		testutil.Call(t, testHandler.BatchUpdateIssues, req).Want(http.StatusOK).JSON(&resp)
+		if (resp.Updated == 1) != suppress {
+			t.Fatalf("suppress_run=%v updated %d issues", suppress, resp.Updated)
+		}
+	}
+	if runs := m.runs(t); len(runs) != 0 {
+		t.Fatalf("runs were started: %+v", runs)
+	}
+}
+
+// systemNotices returns the platform's comments on the issue.
+func (m *sharedAgentMatrix) systemNotices(t *testing.T, issue string) []string {
+	t.Helper()
+	rows, err := testPool.Query(t.Context(), "SELECT content FROM comment WHERE issue_id=$1 AND author_type='system' AND type='system' ORDER BY created_at", issue)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var content string
+		if err := rows.Scan(&content); err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, content)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// What the issue says when nobody could be started fits the reason, for one
+// issue and for a batch.
+func TestSharedAgentPromotionNotice(t *testing.T) {
+	for _, tc := range []struct {
+		scenario matrixScenario
+		reason   DispatchReasonCode
+		notice   string
+	}{
+		{noCopy, dispatch.ReasonSharedAgentSetupRequired, sharedLeaderSetupNotice},
+		{grantRevoked, ReasonSharedAgentUnavailable, sharedLeaderUnavailableNotice},
+	} {
+		t.Run(tc.scenario.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			start := promoteParked.prepare(t, m)
+			tc.scenario.apply(t, m, m.source, m.leader)
+			start()
+			if got := m.systemNotices(t, m.issue); len(got) != 1 || got[0] != tc.notice {
+				t.Fatalf("notices = %q, want %q", got, tc.notice)
+			}
+		})
+		t.Run(tc.scenario.name+"/batch", func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			promoteParked.prepare(t, m)
+			tc.scenario.apply(t, m, m.source, m.leader)
+			var resp struct {
+				Results []batchIssueResult `json:"results"`
+			}
+			testutil.Call(t, testHandler.BatchUpdateIssues, newRequestAs(m.user, http.MethodPost, "/api/issues/batch-update", map[string]any{
+				"issue_ids": []string{m.issue}, "updates": map[string]any{"status": "todo"},
+			})).Want(http.StatusOK).JSON(&resp)
+			if len(resp.Results) != 1 || resp.Results[0].RunOutcome == nil || resp.Results[0].RunOutcome.Status != DispatchBlocked || resp.Results[0].RunOutcome.ReasonCode != tc.reason {
+				t.Fatalf("results = %+v, want blocked/%s", resp.Results, tc.reason)
+			}
+			if got := m.systemNotices(t, m.issue); len(got) != 1 || got[0] != tc.notice {
+				t.Fatalf("notices = %q, want %q", got, tc.notice)
+			}
+		})
+	}
+}
+
+// Starting nothing on purpose leaves no notice, copy or not.
+func TestSharedAgentPromotionWithoutStarting(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	promoteParked.prepare(t, m)
+	noCopy.apply(t, m, m.source, m.leader)
+	reply := m.update(t, m.issue, map[string]any{"status": "todo", "suppress_run": true})
+	if reply.Outcome == nil || reply.Outcome.Status != DispatchDeferred || reply.Outcome.Reason != ReasonRunSuppressed {
+		t.Fatalf("outcome = %+v, want deferred/%s", reply.Outcome, ReasonRunSuppressed)
+	}
+	if got := m.systemNotices(t, m.issue); len(got) != 0 {
+		t.Fatalf("notices = %q, want none", got)
+	}
+}
+
+// The person behind a leader run does not see its response, so they get the
+// setup notice in their inbox.
+func TestSharedAgentPromotionFromRunNotifiesPerson(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	start := promoteFromParentRun.prepare(t, m)
+	copyUnbound.apply(t, m, m.source, m.leader)
+	start()
+	var definition string
+	dbfx.QueryRow(t, "SELECT COALESCE(min(details->>'definition_id'),'') FROM inbox_item WHERE recipient_id=$1 AND details->>'reason'='squad_definition_setup'", m.user).Scan(&definition)
+	if definition != m.source {
+		t.Fatalf("setup notice names %q, want the shared agent %s", definition, m.source)
 	}
 }

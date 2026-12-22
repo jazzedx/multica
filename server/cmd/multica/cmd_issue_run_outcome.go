@@ -66,6 +66,9 @@ func blockedRunReason(code string) string {
 		"invocation_not_allowed":  "you may not invoke the assignee",
 		"attribution_blocked":     "no responsible person could be resolved for the run",
 		"project_access_blocked":  "the run's people cannot access the issue's project",
+
+		"shared_agent_setup_required": "the person the run is for has no single personal copy of the squad's shared agent on their own computer; they must choose a computer for it first",
+		"shared_agent_unavailable":    "the shared agent is not, or no longer, available to the person the run is for",
 	}[code]
 	if text == "" {
 		return code

@@ -18,13 +18,13 @@ import (
 // selection cannot fan out into thousands of readiness probes.
 const maxPreviewTriggerIssues = 500
 
-func (h *Handler) issueLeaderResolver(r *http.Request, issue db.Issue, kind, actor string) func(db.Agent) (db.Agent, bool) {
-	return func(source db.Agent) (db.Agent, bool) {
+func (h *Handler) issueLeaderResolver(r *http.Request, issue db.Issue, kind, actor string) func(db.Agent) (db.Agent, DispatchReasonCode) {
+	return func(source db.Agent) (db.Agent, DispatchReasonCode) {
 		if kind == "agent" && !h.callingRunForPerson(r, issue.WorkspaceID, actor) {
-			return db.Agent{}, false
+			return db.Agent{}, ReasonInvocationNotAllowed
 		}
 		leader, err := h.directSquadLeader(r, source)
-		return leader, err == nil
+		return leader, sharedLeaderRefusal(err)
 	}
 }
 
@@ -138,6 +138,12 @@ type IssueRunOutcome struct {
 func (h *Handler) resolveIssueRun(r *http.Request, issue db.Issue, trigger service.IssueRunTrigger, willRun, suppressRun bool, actorType, actorID, workspaceID, handoffNote string) *IssueRunOutcome {
 	if issue.AssigneeType.String != "agent" && issue.AssigneeType.String != "squad" {
 		return nil
+	}
+	if outcome := h.squadSetupLaterOutcome(r, issue, trigger, suppressRun); outcome != nil {
+		return outcome
+	}
+	if outcome := h.sharedLeaderRefusedOutcome(r, issue, trigger, suppressRun, actorType, actorID); outcome != nil {
+		return outcome
 	}
 	var status DispatchStatus
 	var reason DispatchReasonCode

@@ -3760,7 +3760,7 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, assigneeType, assigneeID); status != 0 {
+	if status, msg := h.validateAssigneeForWrite(r, wsUUID, assigneeType, assigneeID, status, req.SuppressRun); status != 0 {
 		writeError(w, status, msg)
 		return
 	}
@@ -4131,6 +4131,9 @@ func (h *Handler) createIssueRunOutcome(
 	}
 	probe := h.issueTriggerPreviewProbe(r, creatorType, creatorID, workspaceID, issue)
 	trigger, wouldRun := h.IssueService.WillEnqueueRun(r.Context(), service.IssueTriggerInput{Issue: issue, IsCreate: true}, probe)
+	if outcome := h.squadSetupLaterOutcome(r, issue, trigger, suppressRun); outcome != nil {
+		return outcome
+	}
 	if suppressRun && wouldRun {
 		return &IssueRunOutcome{
 			TargetType: issue.AssigneeType.String,
@@ -4763,7 +4766,7 @@ func (h *Handler) updateIssue(w http.ResponseWriter, r *http.Request, asReview b
 	}
 	checkType, checkID := handoff.executionTarget(params)
 	if touchedType || touchedID || handoff != nil {
-		if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, checkType, checkID); status != 0 {
+		if status, msg := h.validateUpdatedAssignee(r, prevIssue, params, handoff, checkType, checkID, req.SuppressRun); status != 0 {
 			writeError(w, status, msg)
 			return
 		}
@@ -5787,7 +5790,7 @@ func (h *Handler) BatchUpdateIssues(w http.ResponseWriter, r *http.Request) {
 			}
 			if batchTouchedType || batchTouchedID || handoff != nil {
 				checkType, checkID := handoff.executionTarget(params)
-				if status, msg := h.validateAssigneePair(r.Context(), r, workspaceID, checkType, checkID); status != 0 {
+				if status, msg := h.validateUpdatedAssignee(r, prevIssue, params, handoff, checkType, checkID, req.Updates.SuppressRun); status != 0 {
 					skip(issueID, identifier, "assignee_not_allowed", msg)
 					continue
 				}

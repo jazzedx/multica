@@ -28,6 +28,8 @@ func TestIssueRunOutcomeNote(t *testing.T) {
 		{name: "no-start over an active run", outcome: &issueRunOutcome{Status: "deferred", ReasonCode: "already_active"}, noStart: true, want: ""},
 		{name: "no-start over a blocked run", outcome: &issueRunOutcome{Status: "blocked", ReasonCode: "issue_in_triage"}, noStart: true, want: ""},
 		{name: "blocked", outcome: &issueRunOutcome{Status: "blocked", ReasonCode: "issue_in_triage"}, want: "no run started: the issue is in Triage; accept it first (issue_in_triage)"},
+		{name: "shared leader without a copy", outcome: &issueRunOutcome{Status: "blocked", ReasonCode: "shared_agent_setup_required"}, want: "no run started: the person the run is for has no single personal copy of the squad's shared agent on their own computer; they must choose a computer for it first (shared_agent_setup_required)"},
+		{name: "shared leader no longer shared", outcome: &issueRunOutcome{Status: "blocked", ReasonCode: "shared_agent_unavailable"}, want: "no run started: the shared agent is not, or no longer, available to the person the run is for (shared_agent_unavailable)"},
 		{name: "blocked for a newer reason", outcome: &issueRunOutcome{Status: "blocked", ReasonCode: "quota_exceeded"}, want: "no run started: quota_exceeded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

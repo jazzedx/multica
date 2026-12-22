@@ -46,8 +46,10 @@ func TestWillEnqueueRunNamesAnUnresolvedSharedLeader(t *testing.T) {
 	}{
 		{name: "the author's own issue", creator: author, wantRun: true},
 		{name: "a member's issue", creator: member, want: dispatch.ReasonSharedLeaderUnresolved, wantWarning: true},
-		{name: "a resolver that refuses", creator: member, want: dispatch.ReasonInvocationNotAllowed,
-			probe: IssueTriggerProbe{ResolveSharedLeader: func(db.Agent) (db.Agent, bool) { return db.Agent{}, false }}},
+		{name: "a resolver that refuses", creator: member, want: dispatch.ReasonSharedAgentSetupRequired,
+			probe: IssueTriggerProbe{ResolveSharedLeader: func(db.Agent) (db.Agent, dispatch.ReasonCode) {
+				return db.Agent{}, dispatch.ReasonSharedAgentSetupRequired
+			}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			issue, err := q.GetIssue(ctx, util.MustParseUUID(f.Issue(t, tc.name, testutil.Cols{

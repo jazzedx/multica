@@ -252,7 +252,13 @@ func (s *IssueService) ResolveSystemEvent(ctx context.Context, issue db.Issue) (
 	return withSystemEventPerson(ctx, issue.ID, target.Person), SystemEventRun{
 		Person: target.Person, Refusal: target.Refusal, Reason: target.refusalReason(),
 		Probe: IssueTriggerProbe{
-			ResolveSharedLeader: func(db.Agent) (db.Agent, bool) { return target.Agent, target.Agent.ID.Valid },
+			// The caller reads the precise reason from Reason.
+			ResolveSharedLeader: func(db.Agent) (db.Agent, dispatch.ReasonCode) {
+				if !target.Agent.ID.Valid {
+					return db.Agent{}, dispatch.ReasonInvocationNotAllowed
+				}
+				return target.Agent, ""
+			},
 			// No caller stands behind a system event, so ordinary agents are
 			// not gated here.
 			CanAccessAgent: func(agent db.Agent) bool {

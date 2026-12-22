@@ -735,7 +735,7 @@ func (h *Handler) createManualCommentSubIssue(w http.ResponseWriter, r *http.Req
 		}
 		assigneeID = parsed
 	}
-	if code, message := h.validateAssigneePair(r.Context(), r, util.UUIDToString(workspaceID), assigneeType, assigneeID); code != 0 {
+	if code, message := h.validateAssigneeForWrite(r, workspaceID, assigneeType, assigneeID, status, input.SuppressRun); code != 0 {
 		writeError(w, code, message)
 		return errSourceContextResponseWritten
 	}

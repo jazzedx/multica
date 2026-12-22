@@ -240,12 +240,12 @@ func (h *Handler) resolveWorkflowExecution(r *http.Request, step issueworkflow.S
 	}
 	issue.WorkspaceID = project.WorkspaceID
 	executor, err := h.workflowLeaderCopy(r, issue, source, run)
-	switch err {
-	case errWorkflowSquadAccess:
+	switch {
+	case errors.Is(err, errWorkflowSquadAccess):
 		err = errWorkflowAgentAccess
-	case errWorkflowSquadSetup:
+	case errors.Is(err, errWorkflowSquadSetup):
 		err = errWorkflowAgentSetup
-	case errWorkflowSquadOffline:
+	case errors.Is(err, errWorkflowSquadOffline):
 		err = errWorkflowAgentOffline
 	}
 	if executor.Valid {

@@ -144,6 +144,9 @@ func TestSharedAgentCommentDispatch(t *testing.T) {
 		{assignSquadFromRunElsewhere, noCopy, matrixWant{status: http.StatusConflict}},
 		{assignSquadFromRunElsewhere, grantRevoked, matrixWant{status: http.StatusForbidden}},
 		{promoteFromParentRun, copyReady, asLeader},
+		// Deleting the copy deletes the calling run, so the caller stands for
+		// nobody. A run whose copy is archived, unbound or doubled is asked for
+		// the setup: see TestSharedAgentDispatchRecover.
 		{promoteFromParentRun, noCopy, matrixWant{outcome: DispatchBlocked, reason: ReasonInvocationNotAllowed}},
 
 		{mentionSharedWorker, twoCopies, setup},
