@@ -206,6 +206,7 @@ case "$1" in
     printf "ID=%s\nVERSION=v0.12.9\n" "$Q_ID"
     ;;
   finish)
+    if [[ -n ${MULTICA_BUILD_FAILURE_REASON:-} ]]; then printf "FAILURE_REASON=%s\n" "$MULTICA_BUILD_FAILURE_REASON" >>report.env; fi
     printf "FINISH=%s SUPERSEDED_BY=%s\n" "$2 ${3:-}" "${MULTICA_BUILD_SUPERSEDED_BY:-}" >>report.env
     ;;
 esac'
@@ -347,25 +348,16 @@ bus_case() {
   if grep -q '^START_TS=' report.env; then echo "Superseded-at-turn deploy started a build" >&2; exit 1; fi
 )
 
-# A build that stops producing output is killed by the stall watchdog, and a
-# second stalled attempt fails the deploy as build_stalled.
-(
+# The stall watchdog. Each build attempt takes the next word of $1: "stall"
+# prints a line and goes silent, a number is the exit status of a build that
+# ends on its own. Prints the exit status of the deploy.
+stall_case() {
   bus_env
-  DEPLOY_BATCH_WINDOW=0
-  cat >scripts/build-report.sh <<'REPORT'
-#!/usr/bin/env bash
-case "$1" in
-  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
-  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
-  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
-  finish) printf 'FINISH=%s REASON=%s\n' "$2 $3" "${MULTICA_BUILD_FAILURE_REASON:-}" >>report.env ;;
-esac
-REPORT
-  chmod +x scripts/build-report.sh
+  export build_plan=$1
   docker() {
     [[ "$1" == compose ]] || return 1
     shift
-    local files=()
+    local files=() outcome
     while [[ "$1" == -f ]]; do
       files+=("$1" "$2")
       shift 2
@@ -374,64 +366,56 @@ REPORT
       config) command docker compose "${files[@]}" "$@" ;;
       build)
         echo "$*" >>calls
-        # Every attempt stalls: one line of output, then silence forever.
         echo 'building'
-        sleep 30
+        outcome=$(cut -d ' ' -f "$(wc -l <calls)" <<<"$build_plan")
+        if [[ $outcome == stall ]]; then exec sleep 30; fi
+        return "$outcome"
         ;;
       *) return 1 ;;
     esac
   }
   export -f docker
-  BUILD_STALL_TIMEOUT=1 bus_case 2>errout
+  printf '#!/usr/bin/env bash\necho switch >>report.env\n' >scripts/vertex-harness-switch.sh
+  : >calls
+  : >report.env
+  local code=0
+  BUILD_STALL_TIMEOUT=2 DEPLOY_BATCH_WINDOW=0 COMPOSE_PROFILES=collab \
+    bash scripts/vertex-harness-deploy.sh >output 2>errout || code=$?
+  rm scripts/vertex-harness-switch.sh
+  grep -E '^(switch|FINISH|FAILURE_REASON)' report.env >outcome || true
+  echo "$code"
+}
+
+# A second stalled attempt fails the deploy as build_stalled.
+(
+  [[ $(stall_case "stall stall") == 1 ]]
   [[ $(grep -c '^build ' calls) -eq 2 ]]
   grep -q 'Build stalled without output twice; failing the deploy' errout
-  grep -qx 'FINISH=q1 failed REASON=build_stalled' report.env
-  if grep -q 'Multica is running' output; then echo "Stalled deploy continued" >&2; exit 1; fi
-  rm -f "$fixture/calls" "$fixture/report.env"
+  printf '%s\n' 'FAILURE_REASON=build_stalled' 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - outcome
 )
 
 # A stall the retry clears does not fail the deploy.
 (
-  bus_env
-  DEPLOY_BATCH_WINDOW=0
-  VERTEX_NGINX_DEFAULT_SITE=$VERTEX_NGINX_SITE
-  unset VERTEX_NGINX_SITE
-  cat >scripts/build-report.sh <<'REPORT'
-#!/usr/bin/env bash
-case "$1" in
-  queue) printf 'ID=q1\nVERSION=v0.12.9\nDEDUPLICATED=0\nEXPRESS_DOWNGRADED=0\nLATEST_ID=late-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\n' ;;
-  latest) printf 'LATEST_ID=turn-b1\nLATEST_HEAD=old-head\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n' ;;
-  start) printf 'ID=q1\nVERSION=v0.12.9\n' ;;
-esac
-REPORT
-  chmod +x scripts/build-report.sh
-  docker() {
-    [[ "$1" == compose ]] || return 1
-    shift
-    local files=()
-    while [[ "$1" == -f ]]; do
-      files+=("$1" "$2")
-      shift 2
-    done
-    case "$1" in
-      config) command docker compose "${files[@]}" "$@" ;;
-      build)
-        echo "$*" >>calls
-        # The first attempt stalls; the retry finishes.
-        if [[ -f stall-seen ]]; then echo 'built'; else touch stall-seen; sleep 30; fi
-        ;;
-      up) echo "$*" >>calls ;;
-      exec) echo "$*" >>calls ;;
-      *) return 1 ;;
-    esac
-  }
-  export -f docker
-  BUILD_STALL_TIMEOUT=1 BUILD_STALL_POLL=0.2 bus_case
+  [[ $(stall_case "stall 0") == 0 ]]
   [[ $(grep -c '^build ' calls) -eq 2 ]]
   grep -q 'Retrying the build once after the stall' output
-  grep -q 'Multica is running' output
-  rm -f "$fixture/stall-seen" "$fixture/calls"
+  printf '%s\n' 'switch' 'FINISH=q1 succeeded SUPERSEDED_BY=' | cmp - outcome
 )
+
+# A retry that fails on its own keeps its status and is not called a stall.
+(
+  [[ $(stall_case "stall 7") == 7 ]]
+  [[ $(grep -c '^build ' calls) -eq 2 ]]
+  echo 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - outcome
+)
+
+# No exit status of a failed build is taken for a stall.
+for code in 1 2; do
+  [[ $(stall_case "$code") == "$code" ]]
+  [[ $(grep -c '^build ' calls) -eq 1 ]]
+  echo 'FINISH=q1 failed SUPERSEDED_BY=' | cmp - outcome
+done
+rm outcome errout
 
 # A build that is still running when the deploy queues has not carried anything
 # live yet. If it fails, the queued deploy builds at its turn.

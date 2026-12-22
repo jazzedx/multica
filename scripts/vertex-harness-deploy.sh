@@ -350,18 +350,25 @@ echo "==> Building ${VERSION} (${COMMIT})"
 BUILD_STALL_TIMEOUT=${BUILD_STALL_TIMEOUT:-900}
 BUILD_STALL_POLL=${BUILD_STALL_POLL:-60}
 build_log=$PWD/.deploy-build.log
+# 1 when the watchdog killed the last attempt. The exit status cannot say so: a
+# build that fails on its own may use any status.
+build_stalled=0
 run_build_under_watchdog() {
   docker compose "${build[@]}" build "${services[@]}" >"$build_log" 2>&1 &
   local pid=$! rc=0 now last_output
+  build_stalled=0
   while kill -0 "$pid" 2>/dev/null; do
     sleep "$BUILD_STALL_POLL"
+    # A build that ended during the poll did not stall, however quiet it was.
+    kill -0 "$pid" 2>/dev/null || break
     now=$(date +%s)
     last_output=$(stat -c %Y "$build_log" 2>/dev/null || echo "$now")
     if (( now - last_output >= BUILD_STALL_TIMEOUT )); then
       echo "==> No build output for ${BUILD_STALL_TIMEOUT}s; killing the stalled build" >&2
       kill "$pid" 2>/dev/null || true
       wait "$pid" 2>/dev/null || true
-      return 2
+      build_stalled=1
+      return 1
     fi
   done
   wait "$pid" || rc=$?
@@ -371,11 +378,12 @@ run_build_under_watchdog() {
 }
 build_rc=0
 run_build_under_watchdog || build_rc=$?
-if (( build_rc == 2 )); then
+if (( build_stalled )); then
   echo "==> Retrying the build once after the stall"
+  build_rc=0
   run_build_under_watchdog || build_rc=$?
 fi
-if (( build_rc == 2 )); then
+if (( build_stalled )); then
   export MULTICA_BUILD_FAILURE_REASON=build_stalled
   echo "==> Build stalled without output twice; failing the deploy" >&2
   exit 1
