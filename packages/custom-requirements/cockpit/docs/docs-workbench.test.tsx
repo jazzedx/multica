@@ -9721,3 +9721,77 @@ describe("MULT-236 docs workbench usability", () => {
     expect(name?.getAttribute("title")).toBe("已引用：M-001 访谈纪要");
   });
 });
+
+describe("MULT-230 文档工作台页脚与主滚动区布局", () => {
+  it("主内容区为唯一滚动区并预留底部安全间距，页脚不参与滚动", async () => {
+    const row222 = requirementRow({
+      id: "MULT-222",
+      title: "调研 oh-my-multica",
+      statusKey: "station_1",
+      status: "需求调研",
+    });
+    const { container } = renderWorkbench(
+      { requirements: [row222, ...ROWS], projectRequirements: [row222, ...ROWS] },
+      { openContext: false },
+    );
+    await waitFor(() => expect(container.querySelector("[data-docs-workbench]")).toBeTruthy());
+    const root = container.querySelector("[data-docs-workbench]") as HTMLElement;
+    expect(root.className).toContain("overflow-hidden");
+    const main = container.querySelector("main") as HTMLElement;
+    expect(main.className).toContain("min-h-0");
+    expect(main.className).toContain("overflow-hidden");
+
+    const scroll = container.querySelector("[data-main-scroll]") as HTMLElement;
+    expect(scroll.className).toContain("overflow-y-auto");
+    expect(scroll.className).toContain("pt-4");
+    expect(scroll.className).toContain("pb-6");
+    expect(scroll.className).toContain("sm:pb-8");
+    expect(scroll.className).not.toContain("py-4");
+
+    const footer = container.querySelector("[data-docs-footer]") as HTMLElement;
+    expect(footer).toBeTruthy();
+    expect(footer.className).toContain("shrink-0");
+    expect(footer.className).toContain("bg-background");
+    expect(footer.className).toContain("border-t");
+    expect(main.contains(footer)).toBe(true);
+    expect(footer.contains(scroll)).toBe(false);
+    expect(scroll.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const bar = footer.querySelector("[data-auto-advance-bar]") as HTMLElement;
+    expect(bar.className).toContain("shrink-0");
+    expect(bar.className).toContain("bg-muted");
+    expect(bar.className).not.toContain("bg-muted/20");
+    expect(footer.querySelector("[data-ai-composer]")).toBeTruthy();
+
+    const row = scroll.querySelector('[data-progress-requirement="MULT-222"]') as HTMLElement;
+    expect(row).toBeTruthy();
+    expect(row.textContent).toContain("MULT-222");
+    expect(row.textContent).toContain("调研 oh-my-multica");
+    expect(footer.contains(row)).toBe(false);
+  });
+
+  it("切换自动推进与展开收起示例后滚动区与页脚结构保持稳定", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-docs-footer]")).toBeTruthy());
+    const scroll = container.querySelector("[data-main-scroll]") as HTMLElement;
+    const footer = container.querySelector("[data-docs-footer]") as HTMLElement;
+    const bar = footer.querySelector("[data-auto-advance-bar]") as HTMLElement;
+    const toggle = bar.querySelector("[data-auto-advance-toggle]") as HTMLElement;
+    const before = bar.getAttribute("data-auto-advance-enabled");
+    fireEvent.click(toggle);
+    await waitFor(() =>
+      expect(bar.getAttribute("data-auto-advance-enabled")).not.toBe(before),
+    );
+    expect(footer.className).toContain("shrink-0");
+    expect(scroll.className).toContain("overflow-y-auto");
+    expect(scroll.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+
+    const more = footer.querySelector("[data-guidance-composer-more]") as HTMLDetailsElement;
+    expect(more.open).toBe(false);
+    fireEvent.click(more.querySelector("summary") as HTMLElement);
+    expect(more.open).toBe(true);
+    expect(footer.contains(more)).toBe(true);
+    expect(footer.className).toContain("shrink-0");
+    expect(scroll.className).toContain("sm:pb-8");
+  });
+});

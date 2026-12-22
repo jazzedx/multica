@@ -1848,10 +1848,10 @@ export function DocsWorkbench({
         data-auto-advance-stop-gate={stopGate ?? undefined}
         data-auto-advance-enabled={autoAdvancePreference.enabled ? "true" : "false"}
         data-auto-advance-paused={autoAdvancePreference.paused ? "true" : "false"}
-        className="shrink-0 border-t bg-muted/20 px-4 py-2 sm:px-6"
+        className="shrink-0 bg-muted px-4 py-2 sm:px-6"
       >
         <div className="mx-auto grid w-full max-w-3xl min-w-0 gap-1">
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+          <div className="flex min-h-7 min-w-0 flex-wrap items-center justify-between gap-2">
             <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
               {phase === "loading" ? (
                 <LoaderCircle
@@ -1950,7 +1950,7 @@ export function DocsWorkbench({
             </div>
           </div>
           {phase === "unavailable" ? (
-            <div className="grid gap-0.5">
+            <div className="grid min-h-5 gap-0.5">
               <p
                 data-auto-advance-detail
                 role="alert"
@@ -1970,7 +1970,7 @@ export function DocsWorkbench({
           ) : (
             <details
               data-auto-advance-explanation
-              className="min-w-0 text-caption text-muted-foreground"
+              className="min-h-5 min-w-0 text-caption text-muted-foreground"
             >
               <summary
                 className={cn(
@@ -3071,7 +3071,7 @@ export function DocsWorkbench({
 
           <div
             data-main-scroll
-            className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 py-4 sm:px-6"
+            className="min-h-0 min-w-0 flex-1 overflow-y-auto overflow-x-hidden px-4 pt-4 pb-6 sm:px-6 sm:pb-8"
           >
             {focusReview ? (
               <div data-focus-review-content className="mx-auto grid w-full max-w-7xl gap-4">
@@ -3158,11 +3158,14 @@ export function DocsWorkbench({
           </div>
 
           {!focusReview ? (
-            <>
+            <div
+              data-docs-footer
+              className="flex min-w-0 shrink-0 flex-col border-t bg-background"
+            >
           {renderAutoAdvanceBar()}
 
           {actionToast ? (
-            <div className="mx-auto w-full max-w-3xl px-4 pt-2 sm:px-6">
+            <div className="mx-auto w-full max-w-3xl shrink-0 px-4 pt-2 sm:px-6">
               <ActionToast
                 tone={actionToast.tone}
                 message={actionToast.message}
@@ -3350,7 +3353,7 @@ export function DocsWorkbench({
               </div>
             </div>
           </form>
-            </>
+            </div>
           ) : null}
         </main>
       </div>
