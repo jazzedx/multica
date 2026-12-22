@@ -95,6 +95,7 @@ import { propertyListOptions } from "@multica/core/properties";
 import { projectListOptions } from "@multica/core/projects/queries";
 import { useWorkspacePaths, issueRouteRef } from "@multica/core/paths";
 import { buildActorNameResolver, useActorName } from "@multica/core/workspace/hooks";
+import { personalCopyListOptions } from "@multica/core/workspace/personal-copies";
 import {
   agentListOptions,
   memberListOptions,
@@ -2372,8 +2373,10 @@ export function TableView({
               queryClient.fetchQuery(memberListOptions(wsId)),
               queryClient.fetchQuery(agentListOptions(wsId)),
               queryClient.fetchQuery(squadListOptions(wsId)),
-            ]).then(([members, agents, squads]) =>
-              buildActorNameResolver({ members, agents, squads }),
+              // Only names colleagues' copies; an export does not fail over it.
+              queryClient.fetchQuery(personalCopyListOptions(wsId)).catch(() => []),
+            ]).then(([members, agents, squads, personalCopies]) =>
+              buildActorNameResolver({ members, agents, squads, personalCopies }),
             )
           : Promise.resolve(getActorName),
         csvColumns.some((column) => column.key === "pull_requests")

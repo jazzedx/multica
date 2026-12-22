@@ -3073,6 +3073,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Route("/api/agents", func(r chi.Router) {
 				r.Get("/", h.ListAgents)
 				r.With(handler.RequireHumanActor).Get("/editor-roster", h.ListOwnedAgentEditors)
+				r.Get("/personal-copies", h.ListPersonalCopies)
 				r.Post("/", h.CreateAgent)
 				// The workspace's built-in Chief of Staff. Server-owned: the
 				// caller supplies only a runtime and a language, so a client

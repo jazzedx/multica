@@ -531,6 +531,9 @@ type actorDisplayLookupState struct {
 	membersLoaded bool
 	agentsLoaded  bool
 	squadsLoaded  bool
+
+	personalCopies       map[string]string
+	personalCopiesLoaded bool
 }
 
 func loadActorDisplayLookup(ctx context.Context, client *cli.APIClient) actorDisplayLookup {
@@ -618,6 +621,9 @@ func (l actorDisplayLookup) actor(actorType, id string) string {
 				return "agent:" + name
 			}
 		}
+		if name := l.personalCopy(id); name != "" {
+			return "agent:" + name
+		}
 	case "squad":
 		l.loadSquads()
 		if l.state != nil && l.state.squads != nil {
@@ -638,6 +644,9 @@ func (l actorDisplayLookup) agent(id string) string {
 		if name := l.state.agents[id]; name != "" {
 			return name
 		}
+	}
+	if name := l.personalCopy(id); name != "" {
+		return name
 	}
 	return id
 }

@@ -10,6 +10,7 @@ import {
   squadListOptions,
   workspaceListOptions,
 } from "./queries";
+import { usePersonalCopies } from "./personal-copies";
 import { resolvePublicFileUrl } from "./avatar-url";
 import { useFeatureEnabled } from "../config";
 import { PLUGINS_V1_FLAG } from "../feature-flags";
@@ -72,14 +73,17 @@ export function buildActorNameResolver(directories: {
    * vague, but not wrong the way "System" would be.
    */
   plugins?: readonly { id: string; name: string }[];
+  /** Colleagues' personal copies, consulted only when `agents` has no match. */
+  personalCopies?: readonly { id: string; name: string }[];
 }) {
   const memberNames = new Map(directories.members.map((m) => [m.user_id, m.name]));
   const agentNames = new Map(directories.agents.map((a) => [a.id, a.name]));
+  const copyNames = new Map((directories.personalCopies ?? []).map((c) => [c.id, c.name]));
   const squadNames = new Map(directories.squads.map((s) => [s.id, s.name]));
   const pluginNames = new Map((directories.plugins ?? []).map((p) => [p.id, p.name]));
   return (type: string, id: string) => {
     if (type === "member") return memberNames.get(id) ?? "Unknown";
-    if (type === "agent") return agentNames.get(id) ?? "Unknown Agent";
+    if (type === "agent") return agentNames.get(id) ?? copyNames.get(id) ?? "Unknown Agent";
     if (type === "squad") return squadNames.get(id) ?? "Unknown Squad";
     // An event-triggered hook writes as the installation itself: there is no
     // person behind it, and borrowing the last member who touched the issue
@@ -99,6 +103,7 @@ export function useActorName() {
   const members = memberData ?? EMPTY_MEMBERS;
   const agents = agentData ?? EMPTY_AGENTS;
   const squads = squadData ?? EMPTY_SQUADS;
+  const personalCopies = usePersonalCopies(wsId);
   // Only for naming a plugin-authored row. Gated on the flag so a workspace
   // without plugins does not fetch a list it can never render an author from.
   const pluginsEnabled = useFeatureEnabled(PLUGINS_V1_FLAG, false);
@@ -113,9 +118,9 @@ export function useActorName() {
   }, [members]);
 
   const getAgentName = useCallback((agentId: string) => {
-    const a = agents.find((a) => a.id === agentId);
+    const a = agents.find((a) => a.id === agentId) ?? personalCopies.find((c) => c.id === agentId);
     return a?.name ?? "Unknown Agent";
-  }, [agents]);
+  }, [agents, personalCopies]);
 
   const getSquadName = useCallback((squadId: string) => {
     const s = squads.find((s) => s.id === squadId);
@@ -123,8 +128,8 @@ export function useActorName() {
   }, [squads]);
 
   const getActorName = useMemo(
-    () => buildActorNameResolver({ members, agents, squads, plugins: pluginData?.plugins }),
-    [agents, members, squads, pluginData],
+    () => buildActorNameResolver({ members, agents, squads, plugins: pluginData?.plugins, personalCopies }),
+    [agents, members, squads, pluginData, personalCopies],
   );
 
   const getActorInitials = useCallback(
@@ -142,10 +147,12 @@ export function useActorName() {
 
   const getActorAvatarUrl = useCallback((type: string, id: string): string | null => {
     if (type === "member") return resolvePublicFileUrl(members.find((m) => m.user_id === id)?.avatar_url);
-    if (type === "agent") return resolvePublicFileUrl(agents.find((a) => a.id === id)?.avatar_url);
+    if (type === "agent") {
+      return resolvePublicFileUrl((agents.find((a) => a.id === id) ?? personalCopies.find((c) => c.id === id))?.avatar_url);
+    }
     if (type === "squad") return resolvePublicFileUrl(squads.find((s) => s.id === id)?.avatar_url);
     return null;
-  }, [agents, members, squads]);
+  }, [agents, members, squads, personalCopies]);
 
   const hasActor = useCallback(
     (type: string, id: string): boolean | undefined => {

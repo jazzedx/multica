@@ -4,6 +4,7 @@ import {
   VcsWebhookSchema, type WorkspaceRelays, type RelayRegistration, RelayRoutingSchema,
   RelayRoutingSavedSchema, type RelayRouting, type RelayRoutingUpdate,
 } from "../workspace/relay-schemas";
+import { PersonalCopiesSchema, type PersonalCopyIdentity } from "../workspace/personal-copy-schema";
 import type { McpRouting } from "../types/workspace";
 import type { CodeHostIdentity, VCSConnection, VCSRepository, VcsRoutingUpdate } from "../types/vcs";
 import type { ListWeixinInstallationsResponse, WeixinLogin } from "../types/weixin";
@@ -3133,6 +3134,13 @@ export class ApiClient {
       headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
     });
+  }
+
+  /** Display identities of the workspace's personal copies of shared agents. */
+  async listPersonalCopies(workspaceId: string): Promise<PersonalCopyIdentity[]> {
+    const path = "/api/agents/personal-copies";
+    const raw = await this.fetch<unknown>(path, { headers: workspaceHeader({ workspaceId }) });
+    return parseWithFallback<PersonalCopyIdentity[]>(raw, PersonalCopiesSchema, [], { endpoint: `GET ${path}` });
   }
 
   async listOwnedAgentEditors(workspaceId: string) {
