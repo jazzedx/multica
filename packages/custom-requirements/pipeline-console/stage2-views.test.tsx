@@ -253,12 +253,22 @@ describe("Stage 2 inbox view", () => {
     await openView(/^待我确认/);
     expect((await screen.findAllByText("docs/MULT-220-design.md")).length).toBeGreaterThan(0);
     expect(screen.getByText(CONSOLE_COPY.inboxTaskTitle)).toBeTruthy();
-    expect(screen.getAllByText(CONSOLE_COPY.inboxTaskAcceptanceGap).length).toBeGreaterThan(0);
+    // Acceptance anchors come from the node's implementation evidence instead of a permanent gap.
+    expect(screen.queryByText(CONSOLE_COPY.inboxTaskAcceptanceGap)).toBeNull();
+    expect(screen.getAllByText("MULT-220").length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceContractTitle)).toBeTruthy();
     expect(screen.getAllByText("assets/preview.png").length).toBeGreaterThan(0);
     expect(screen.getByText(/pnpm --filter @multica\/web typecheck/)).toBeTruthy();
     expect(screen.getByText(/pnpm --filter @multica\/web test/)).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxEvidenceExit(1))).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsFailed(1))).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxGateSkippedSummary(1, "独立评审"))).toBeTruthy();
+
+    // Hash and evidence path details stay folded until the signer asks for them.
+    expect(screen.queryByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPrevHash))).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(CONSOLE_COPY.inboxEvidenceAudit) }));
+    expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPrevHash))).toBeTruthy();
+    expect(screen.getByText(new RegExp(CONSOLE_COPY.inboxEvidenceAuditPath))).toBeTruthy();
 
     // Two manual confirmations (the skipped rule has none) plus auto-advance.
     expect(screen.getAllByRole("checkbox")).toHaveLength(3);
@@ -279,6 +289,102 @@ describe("Stage 2 inbox view", () => {
     expect(String(artifactCall?.[0])).toContain("path=docs%2FMULT-220-design.md");
     expect(String(artifactCall?.[0])).toContain("node=node-sign");
     expect(String(artifactCall?.[0])).toContain("mode=demo");
+  });
+
+  it("presents decision basis in the sign-off panel: acceptance, doc-only tests, review and gate outcome", async () => {
+    const base = demoSnapshot();
+    const signoff: InboxSignoff = {
+      ...signoffItem(),
+      changed_files: [{ path: "docs/MULT-220-design.md", note: "变更文件" }],
+      conditions: [{ id: "evidence_chain", label: "证据哈希链", detail: "3 / 3 条校验一致", checked: true }],
+    };
+    const baseEvidence = base.evidence[0]!;
+    const implementation: EvidenceDetail = {
+      ...baseEvidence,
+      id: "evidence/run-m1-196/node-sign/1.json",
+      seq: 1,
+      type: "implementation",
+      type_label: "实现证据",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: "evidence/run-m1-196/node-sign/1.json",
+      summary: "FlowDesigner 提交 1 个变更文件 · 运行 2 条自测命令",
+      payload: {
+        type: "implementation",
+        node_id: "node-sign",
+        author: "FlowDesigner",
+        commit: "4d1344a1200c2eacc9bb7c9469ee33c51bfd2343",
+        changed_files: ["docs/MULT-220-design.md"],
+        commands: [
+          { cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "e3b0".padEnd(64, "0"), tail: "" },
+          {
+            cmd: "git show HEAD:docs/MULT-220-design.md | tail -8",
+            exit_code: 0,
+            stdout_hash: "a".repeat(64),
+            tail: "## 六、追溯",
+          },
+        ],
+        contract_refs: ["MULT-220#验收标准", "docs/MULT-220-design.md"],
+      },
+    };
+    const review: EvidenceDetail = {
+      ...baseEvidence,
+      id: "evidence/run-m1-196/node-sign/2.json",
+      seq: 2,
+      type: "review",
+      type_label: "独立评审",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: "evidence/run-m1-196/node-sign/2.json",
+      summary: "Reviewer-A 通过 · 1 条发现",
+      payload: {
+        type: "review",
+        node_id: "node-sign",
+        reviewer: "Reviewer-A",
+        author: "FlowDesigner",
+        verdict: "approve",
+        findings: [{ severity: "minor", message: "补充回滚说明", file: "docs/MULT-220-design.md" }],
+      },
+    };
+    const gate: EvidenceDetail = {
+      ...baseEvidence,
+      id: "evidence/run-m1-196/node-sign/3.json",
+      seq: 3,
+      type: "gate",
+      type_label: "门禁报告",
+      node_id: "node-sign",
+      node_identifier: "MULT-220",
+      path: "evidence/run-m1-196/node-sign/3.json",
+      summary: "门禁通过：2 / 3 项检查",
+      payload: {
+        type: "gate",
+        node_id: "node-sign",
+        verdict: "pass",
+        checks: [
+          { id: "schema", passed: true, detail: "all records match the evidence schema" },
+          { id: "commands", passed: true, detail: "2 command(s) exited 0 with verified stdout_hash" },
+          { id: "ci", passed: true, detail: "rule disabled" },
+        ],
+        timestamp: "2026-12-21T12:17:23.776Z",
+      },
+    };
+    envelope = {
+      available: true,
+      snapshot: {
+        ...base,
+        evidence: [implementation, review, gate, ...base.evidence],
+        inbox: { ...base.inbox, waiting_signoffs: [signoff] },
+      },
+    };
+    await openView(/^待我确认/);
+    expect((await screen.findAllByText("MULT-220#验收标准")).length).toBeGreaterThan(0);
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceTestsDocOnly)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewApprove)).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceReviewIndependent)).toBeTruthy();
+    expect(screen.getByText("补充回滚说明")).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxEvidenceGateAllPass(2, 1))).toBeTruthy();
+    // Raw output hashes stay in audit details rather than the judgment surface.
+    expect(screen.queryByText(/stdout/)).toBeNull();
   });
 
   it("blocks approval when a gate check failed and submits reject instead", async () => {

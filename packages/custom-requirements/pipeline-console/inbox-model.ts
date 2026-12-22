@@ -4,7 +4,15 @@
  * parsing matrices stay unit-testable.
  */
 import { isPreviewableArtifactPath } from "./artifact-model";
-import { isSkippedGateRule, type EvidenceDetail, type InboxCondition, type InboxEscalation, type InboxSignoff } from "./model";
+import {
+  gateCheckDetailText,
+  gateCheckLabel,
+  isSkippedGateRule,
+  type EvidenceDetail,
+  type InboxCondition,
+  type InboxEscalation,
+  type InboxSignoff,
+} from "./model";
 
 export type GateConditionState = "pass" | "skip" | "fail";
 
@@ -150,4 +158,139 @@ export function evidenceFiles(evidence: EvidenceDetail): string[] {
 
 export function evidenceReproCommand(commands: readonly InboxEvidenceCommand[]): string {
   return commands.map((command) => command.cmd).join("\n");
+}
+
+export type EvidenceCommandKind = "test" | "typecheck" | "lint" | "build" | "check" | "git" | "other";
+
+const GIT_COMMAND_PATTERN = /^\s*git\s+/i;
+const AUTOMATED_COMMAND_PATTERNS: ReadonlyArray<{ kind: EvidenceCommandKind; pattern: RegExp }> = [
+  { kind: "test", pattern: /\b(vitest|jest|pytest|playwright|test|tests|spec)\b/i },
+  { kind: "typecheck", pattern: /\b(typecheck|tsc)\b/i },
+  { kind: "lint", pattern: /\b(lint|eslint)\b/i },
+  { kind: "build", pattern: /\b(build|compile)\b/i },
+  { kind: "check", pattern: /\bcheck\b/i },
+];
+
+/** Git output commands are audit/reproduction steps, not automated verification. */
+export function evidenceCommandKind(cmd: string): EvidenceCommandKind {
+  if (GIT_COMMAND_PATTERN.test(cmd)) return "git";
+  for (const rule of AUTOMATED_COMMAND_PATTERNS) {
+    if (rule.pattern.test(cmd)) return rule.kind;
+  }
+  return "other";
+}
+
+export function isAutomatedEvidenceCommand(cmd: string): boolean {
+  const kind = evidenceCommandKind(cmd);
+  return kind !== "git" && kind !== "other";
+}
+
+export interface EvidenceVerificationSummary {
+  total: number;
+  failed: number;
+  automated: number;
+  automatedPassed: number;
+  /** Commands exist but none of them run tests, type checks, lint or build checks. */
+  docOnly: boolean;
+}
+
+export function evidenceVerificationSummary(
+  commands: readonly InboxEvidenceCommand[],
+): EvidenceVerificationSummary {
+  const automated = commands.filter((command) => isAutomatedEvidenceCommand(command.cmd));
+  const failed = commands.filter((command) => command.exit_code !== 0).length;
+  return {
+    total: commands.length,
+    failed,
+    automated: automated.length,
+    automatedPassed: automated.filter((command) => command.exit_code === 0).length,
+    docOnly: commands.length > 0 && automated.length === 0,
+  };
+}
+
+function looksLikeFileRef(ref: string): boolean {
+  return ref.includes("/") || /\.[a-z0-9]+$/i.test(ref);
+}
+
+export interface EvidenceContractRefs {
+  /** Acceptance criteria / issue anchors the delivery declares it answers to. */
+  acceptance: string[];
+  /** Related repo documents declared alongside the entry. */
+  files: string[];
+}
+
+export function evidenceContractRefs(evidence: EvidenceDetail): EvidenceContractRefs {
+  const acceptance: string[] = [];
+  const files: string[] = [];
+  for (const ref of stringArray(evidence.payload.contract_refs)) {
+    const trimmed = ref.trim();
+    if (!trimmed) continue;
+    if (looksLikeFileRef(trimmed)) files.push(trimmed);
+    else acceptance.push(trimmed);
+  }
+  return { acceptance, files };
+}
+
+/** Acceptance anchors declared by the node's implementation evidence, used as the sign-off yardstick. */
+export function nodeAcceptanceRefs(evidence: readonly EvidenceDetail[]): string[] {
+  const seen = new Set<string>();
+  const refs: string[] = [];
+  for (const item of evidence) {
+    if (item.type !== "implementation") continue;
+    for (const ref of evidenceContractRefs(item).acceptance) {
+      if (seen.has(ref)) continue;
+      seen.add(ref);
+      refs.push(ref);
+    }
+  }
+  return refs;
+}
+
+export interface EvidenceReviewInfo {
+  reviewer: string;
+  author: string;
+  approve: boolean;
+  independent: boolean;
+}
+
+export function evidenceReviewInfo(evidence: EvidenceDetail): EvidenceReviewInfo {
+  if (evidence.type !== "review") {
+    return { reviewer: "", author: "", approve: false, independent: false };
+  }
+  const reviewer = typeof evidence.payload.reviewer === "string" ? evidence.payload.reviewer.trim() : "";
+  const author = typeof evidence.payload.author === "string" ? evidence.payload.author.trim() : "";
+  return {
+    reviewer,
+    author,
+    approve: evidence.payload.verdict === "approve",
+    independent: Boolean(reviewer) && Boolean(author) && reviewer !== author,
+  };
+}
+
+export interface EvidenceGateCheck {
+  id: string;
+  label: string;
+  passed: boolean;
+  detail: string;
+  skipped: boolean;
+}
+
+export function evidenceGateChecks(evidence: EvidenceDetail): EvidenceGateCheck[] {
+  const raw = evidence.payload.checks;
+  if (!Array.isArray(raw)) return [];
+  const checks: EvidenceGateCheck[] = [];
+  for (const entry of raw) {
+    if (!isRecord(entry)) continue;
+    const id = typeof entry.id === "string" ? entry.id : "check";
+    const passed = entry.passed === true;
+    const detail = typeof entry.detail === "string" ? entry.detail : "";
+    checks.push({
+      id,
+      label: gateCheckLabel(id),
+      passed,
+      detail: gateCheckDetailText(id, passed, detail),
+      skipped: isSkippedGateRule(detail),
+    });
+  }
+  return checks;
 }

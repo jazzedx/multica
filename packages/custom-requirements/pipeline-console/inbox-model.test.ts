@@ -2,13 +2,19 @@
 
 import { describe, expect, it } from "vitest";
 import {
+  evidenceCommandKind,
   evidenceCommands,
+  evidenceContractRefs,
   evidenceFiles,
   evidenceFindings,
+  evidenceGateChecks,
   evidenceReproCommand,
+  evidenceReviewInfo,
+  evidenceVerificationSummary,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  nodeAcceptanceRefs,
 } from "./inbox-model";
 import type { EvidenceDetail, InboxEscalation, InboxSignoff } from "./model";
 import { gateCheckDetailText } from "./model";
@@ -222,5 +228,111 @@ describe("evidence payload extracts", () => {
       { severity: "minor", message: "命名不一致", file: null, line: null },
     ]);
     expect(evidenceCommands(review)).toEqual([]);
+  });
+});
+
+describe("evidence decision basis", () => {
+  it("classifies commands and flags doc-only verification", () => {
+    expect(evidenceCommandKind("git diff --cached --check")).toBe("git");
+    expect(evidenceCommandKind("pnpm --filter @multica/web test")).toBe("test");
+    expect(evidenceCommandKind("pnpm --filter @multica/web typecheck")).toBe("typecheck");
+    expect(evidenceCommandKind("node scripts/check-ui-radius-tokens.mjs")).toBe("check");
+
+    const docOnly = [
+      { cmd: "git diff --cached --check", exit_code: 0, stdout_hash: "", tail: "" },
+      { cmd: "git show HEAD:docs/design.md | tail -8", exit_code: 0, stdout_hash: "", tail: "" },
+    ];
+    expect(evidenceVerificationSummary(docOnly)).toEqual({
+      total: 2,
+      failed: 0,
+      automated: 0,
+      automatedPassed: 0,
+      docOnly: true,
+    });
+
+    const mixed = [
+      { cmd: "pnpm --filter @multica/web typecheck", exit_code: 0, stdout_hash: "", tail: "" },
+      { cmd: "pnpm --filter @multica/web test", exit_code: 1, stdout_hash: "", tail: "" },
+    ];
+    expect(evidenceVerificationSummary(mixed)).toEqual({
+      total: 2,
+      failed: 1,
+      automated: 2,
+      automatedPassed: 1,
+      docOnly: false,
+    });
+    expect(evidenceVerificationSummary([]).docOnly).toBe(false);
+  });
+
+  it("splits contract refs into acceptance anchors and files, deduplicated per node", () => {
+    const first = evidence({
+      payload: {
+        type: "implementation",
+        contract_refs: [
+          "MULT-225#验收标准",
+          "MULT-225#工位要求",
+          "docs/design.md",
+          "packages/custom-requirements/model.ts",
+        ],
+      },
+    });
+    expect(evidenceContractRefs(first)).toEqual({
+      acceptance: ["MULT-225#验收标准", "MULT-225#工位要求"],
+      files: ["docs/design.md", "packages/custom-requirements/model.ts"],
+    });
+    const second = evidence({
+      id: "evidence/run-1/node-1/2.json",
+      seq: 2,
+      payload: { type: "implementation", contract_refs: ["MULT-225#验收标准"] },
+    });
+    expect(nodeAcceptanceRefs([first, second])).toEqual(["MULT-225#验收标准", "MULT-225#工位要求"]);
+  });
+
+  it("reads review independence and localizes gate checks for sign-off", () => {
+    const review = evidence({
+      type: "review",
+      payload: { type: "review", reviewer: "Reviewer-A", author: "FlowDesigner", verdict: "approve" },
+    });
+    expect(evidenceReviewInfo(review)).toEqual({
+      reviewer: "Reviewer-A",
+      author: "FlowDesigner",
+      approve: true,
+      independent: true,
+    });
+    const sameAuthor = evidence({
+      type: "review",
+      payload: { type: "review", reviewer: "FlowDesigner", author: "FlowDesigner", verdict: "reject" },
+    });
+    expect(evidenceReviewInfo(sameAuthor).independent).toBe(false);
+    expect(evidenceReviewInfo(sameAuthor).approve).toBe(false);
+
+    const gate = evidence({
+      type: "gate",
+      payload: {
+        type: "gate",
+        checks: [
+          { id: "commands", passed: true, detail: "2 command(s) exited 0 with verified stdout_hash" },
+          { id: "ci", passed: true, detail: "CI conclusion unavailable; rule skipped" },
+          { id: "changed_files", passed: false, detail: "files outside allowlist: scripts/x.sh" },
+        ],
+      },
+    });
+    expect(evidenceGateChecks(gate)).toEqual([
+      {
+        id: "commands",
+        label: "自测命令",
+        passed: true,
+        detail: "2 条自测命令全部通过（exit 0），输出哈希已复核",
+        skipped: false,
+      },
+      { id: "ci", label: "CI 状态", passed: true, detail: "未获取到 CI 结论，规则跳过", skipped: true },
+      {
+        id: "changed_files",
+        label: "路径白名单",
+        passed: false,
+        detail: "存在路径白名单之外的变更文件：scripts/x.sh",
+        skipped: false,
+      },
+    ]);
   });
 });

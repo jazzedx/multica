@@ -25,12 +25,16 @@ import {
 import { CONSOLE_COPY } from "./copy";
 import {
   evidenceCommands,
-  evidenceFiles,
+  evidenceContractRefs,
   evidenceFindings,
+  evidenceGateChecks,
   evidenceReproCommand,
+  evidenceReviewInfo,
+  evidenceVerificationSummary,
   gateConditionState,
   inboxArtifacts,
   inboxChangedFiles,
+  nodeAcceptanceRefs,
   type InboxArtifactRef,
 } from "./inbox-model";
 import {
@@ -307,7 +311,11 @@ function TaskContext({
   const statusLabel = rawStatus ? CONSOLE_COPY.statusLabels[rawStatus] ?? rawStatus : CONSOLE_COPY.uncertainty;
   const assignee = node?.assignee || run?.root_issue.assignee || CONSOLE_COPY.uncertainty;
   const href = issueHref?.({ id: item.issue_id, identifier: item.issue_identifier }) ?? null;
-  const acceptance = node?.acs ?? [];
+  const acceptance = useMemo(() => {
+    const declared = node?.acs ?? [];
+    if (declared.length > 0) return declared;
+    return nodeAcceptanceRefs(snapshot.evidence.filter((candidate) => candidate.node_id === item.node_id));
+  }, [item.node_id, node, snapshot.evidence]);
   const flowLabel =
     entry.kind === "signoff"
       ? `${entry.data.status_key} → ${entry.data.next_status_key ?? "—"}${
@@ -342,21 +350,26 @@ function TaskContext({
             value={flowLabel}
             mono
           />
-          <span className="inline-flex min-w-0 items-center gap-1.5">
-            <span className="shrink-0 text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptance}</span>
-            {acceptance.length > 0 ? (
-              <span className="min-w-0 break-words text-[#334155]" title={acceptance.join("\n")}>
-                {acceptance.join("；")}
-              </span>
-            ) : (
+        </div>
+        <div className="mt-2 flex flex-wrap items-start gap-1.5 text-[11px]">
+          <span className="shrink-0 pt-0.5 text-[#94a3b8]">{CONSOLE_COPY.inboxTaskAcceptance}</span>
+          {acceptance.length > 0 ? (
+            acceptance.map((ref) => (
               <span
-                title={CONSOLE_COPY.inboxTaskAcceptanceGapTitle}
-                className="rounded-md border border-dashed border-[#e2e8f0] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#92400e]"
+                key={ref}
+                className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#b54708]"
               >
-                {CONSOLE_COPY.inboxTaskAcceptanceGap}
+                {ref}
               </span>
-            )}
-          </span>
+            ))
+          ) : (
+            <span
+              title={CONSOLE_COPY.inboxTaskAcceptanceGapTitle}
+              className="rounded-md border border-dashed border-[#e2e8f0] bg-white px-1.5 py-0.5 text-[10.5px] font-semibold text-[#92400e]"
+            >
+              {CONSOLE_COPY.inboxTaskAcceptanceGap}
+            </span>
+          )}
         </div>
       </div>
     </Section>
@@ -503,15 +516,86 @@ function severityTone(severity: string): "red" | "amber" | "gray" {
   return "gray";
 }
 
+function payloadString(evidence: EvidenceDetail, key: string): string {
+  const value = evidence.payload[key];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function EvidenceAuditDetails({
+  evidence,
+  commands,
+}: {
+  evidence: EvidenceDetail;
+  commands: readonly { cmd: string; stdout_hash: string }[];
+}) {
+  const [open, setOpen] = useState(false);
+  const genesis = /^0+$/.test(evidence.prev_hash);
+  return (
+    <div className="rounded-md border border-dashed border-[#e6ebf2] bg-[#fbfcfe] px-2 py-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((value) => !value)}
+        aria-expanded={open}
+        className="flex w-full items-center justify-between gap-2 rounded-md text-left text-[10.5px] font-semibold text-[#64748b] hover:text-[#334155] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+      >
+        <span>{CONSOLE_COPY.inboxEvidenceAudit}</span>
+        <span className="inline-flex shrink-0 items-center gap-0.5 text-[#4f46e5]">
+          {open ? CONSOLE_COPY.inboxEvidenceCollapse : CONSOLE_COPY.inboxEvidenceExpand}
+          {open ? <ChevronUp className="size-3" aria-hidden="true" /> : <ChevronDown className="size-3" aria-hidden="true" />}
+        </span>
+      </button>
+      {open ? (
+        <div className="mt-1.5 grid gap-1 text-[10px] text-[#64748b] sm:grid-cols-2">
+          <span className="break-all">
+            <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxEvidenceAuditPrevHash}：`}</span>
+            <code className="font-mono">
+              {genesis ? CONSOLE_COPY.inboxEvidenceGenesis : shortHash(evidence.prev_hash, 12)}
+            </code>
+          </span>
+          <span className="break-all">
+            <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxEvidenceAuditHash}：`}</span>
+            <code className="font-mono">{shortHash(evidence.hash, 12)}</code>
+          </span>
+          <span className="break-all">
+            <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxEvidenceAuditTime}：`}</span>
+            <span className="font-mono">{formatClock(evidence.created_at)}</span>
+          </span>
+          <span className="break-all">
+            <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxEvidenceAuditPath}：`}</span>
+            <code className="font-mono">{evidence.path}</code>
+          </span>
+          {commands.map((command, index) =>
+            command.stdout_hash ? (
+              <span key={`${command.cmd}-${index}`} className="break-all sm:col-span-2">
+                <span className="text-[#94a3b8]">{`${CONSOLE_COPY.inboxEvidenceAuditStdout}：`}</span>
+                <code className="font-mono">{`${command.cmd} → ${shortHash(command.stdout_hash, 12)}`}</code>
+              </span>
+            ) : null,
+          )}
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
 function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
   const [open, setOpen] = useState(true);
   const [copied, setCopied] = useState(false);
   const commands = useMemo(() => evidenceCommands(evidence), [evidence]);
   const findings = useMemo(() => evidenceFindings(evidence), [evidence]);
-  const files = useMemo(() => evidenceFiles(evidence), [evidence]);
+  const contractRefs = useMemo(() => evidenceContractRefs(evidence), [evidence]);
+  const verification = useMemo(() => evidenceVerificationSummary(commands), [commands]);
+  const gateChecks = useMemo(() => evidenceGateChecks(evidence), [evidence]);
+  const review = useMemo(() => evidenceReviewInfo(evidence), [evidence]);
   const typeLabel = evidence.type_label || EVIDENCE_TYPE_LABEL[evidence.type];
   const meta = evidence.summary || typeLabel;
   const chainOk = evidence.chain_ok;
+  const author = payloadString(evidence, "author");
+  const commit = payloadString(evidence, "commit");
+  const prUrl = payloadString(evidence, "pr_url");
+  const failedChecks = gateChecks.filter((check) => !check.passed);
+  const passedChecks = gateChecks.filter((check) => check.passed && !check.skipped).length;
+  const skippedChecks = gateChecks.filter((check) => check.skipped).length;
 
   const copy = async () => {
     const text = evidenceReproCommand(commands);
@@ -555,118 +639,233 @@ function EvidenceCard({ evidence }: { evidence: EvidenceDetail }) {
       </button>
       {open ? (
         <div className="space-y-2 border-t border-[#eef2f7] px-2.5 py-2.5">
-          {evidence.facts.length > 0 ? (
-            <div className="grid gap-1.5 sm:grid-cols-2">
-              {evidence.facts.map((fact, index) => (
-                <div
-                  key={`${fact.label}-${index}`}
-                  className="min-w-0 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1"
-                >
-                  <div className="text-[10px] text-[#94a3b8]">{fact.label}</div>
-                  <div className="mt-0.5 break-all font-mono text-[10.5px] text-[#334155]">{fact.value}</div>
-                </div>
-              ))}
-            </div>
-          ) : null}
-
-          {files.length > 0 ? (
-            <div>
-              <div className="text-[10.5px] font-bold text-[#475569]">
-                {CONSOLE_COPY.inboxEvidenceFiles(files.length)}
-              </div>
-              <div className="mt-1 flex flex-wrap gap-1">
-                {files.map((file) => (
-                  <MonoTag key={file}>{file}</MonoTag>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          {commands.length > 0 ? (
-            <div>
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-[10.5px] font-bold text-[#475569]">
-                  {CONSOLE_COPY.inboxEvidenceCommands(commands.length)}
+          {evidence.type === "implementation" ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
+                <span>
+                  {CONSOLE_COPY.inboxEvidenceMetaAuthor}{" "}
+                  <span className="font-semibold text-[#334155]">{author || "—"}</span>
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void copy()}
-                  className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
-                >
-                  <Copy className="size-3" aria-hidden="true" />
-                  {copied ? CONSOLE_COPY.inboxEvidenceCopied : CONSOLE_COPY.inboxEvidenceCopyCommands}
-                </button>
+                <span>
+                  {CONSOLE_COPY.inboxEvidenceMetaCommit}{" "}
+                  <code className="font-mono text-[#334155]">{commit ? shortHash(commit, 8) : "—"}</code>
+                </span>
               </div>
-              <div className="mt-1 space-y-1">
-                {commands.map((command, index) => (
+
+              {contractRefs.acceptance.length > 0 || contractRefs.files.length > 0 ? (
+                <div className="rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5">
+                  <div className="text-[10.5px] font-bold text-[#475569]">
+                    {CONSOLE_COPY.inboxEvidenceContractTitle}
+                  </div>
+                  {contractRefs.acceptance.length > 0 ? (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {contractRefs.acceptance.map((ref) => (
+                        <span
+                          key={ref}
+                          className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10.5px] font-semibold text-[#3730a3]"
+                        >
+                          {ref}
+                        </span>
+                      ))}
+                    </div>
+                  ) : null}
+                  {contractRefs.files.length > 0 ? (
+                    <div className="mt-1 flex flex-wrap items-center gap-1 text-[10.5px] text-[#64748b]">
+                      <span>{CONSOLE_COPY.inboxEvidenceContractFiles}</span>
+                      {contractRefs.files.map((file) => (
+                        <MonoTag key={file}>{file}</MonoTag>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              ) : null}
+
+              {commands.length > 0 ? (
+                <div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold text-[#475569]">
+                      {CONSOLE_COPY.inboxEvidenceTestsTitle(commands.length)}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => void copy()}
+                      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                    >
+                      <Copy className="size-3" aria-hidden="true" />
+                      {copied ? CONSOLE_COPY.inboxEvidenceCopied : CONSOLE_COPY.inboxEvidenceCopyCommands}
+                    </button>
+                  </div>
                   <div
-                    key={`${command.cmd}-${index}`}
                     className={cn(
-                      "rounded-md border px-2 py-1.5",
-                      command.exit_code === 0 ? "border-[#eef2f7] bg-[#fbfcfe]" : "border-[#fecdca] bg-[#fff5f4]",
+                      "mt-1 rounded-md px-2 py-1 text-[10.5px] leading-4 font-semibold",
+                      verification.failed > 0
+                        ? "bg-[#fef3f2] text-[#b42318]"
+                        : verification.docOnly
+                          ? "bg-[#fffaeb] text-[#b54708]"
+                          : "bg-[#ecfdf3] text-[#067647]",
                     )}
                   >
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <code className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-[#0f172a]">
-                        {command.cmd}
-                      </code>
-                      <span
+                    {verification.failed > 0
+                      ? CONSOLE_COPY.inboxEvidenceTestsFailed(verification.failed)
+                      : verification.docOnly
+                        ? CONSOLE_COPY.inboxEvidenceTestsDocOnly
+                        : CONSOLE_COPY.inboxEvidenceTestsAllPass(verification.automated)}
+                  </div>
+                  <div className="mt-1 space-y-1">
+                    {commands.map((command, index) => (
+                      <div
+                        key={`${command.cmd}-${index}`}
                         className={cn(
-                          "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold",
-                          command.exit_code === 0 ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fef3f2] text-[#b42318]",
+                          "rounded-md border px-2 py-1.5",
+                          command.exit_code === 0 ? "border-[#eef2f7] bg-[#fbfcfe]" : "border-[#fecdca] bg-[#fff5f4]",
                         )}
                       >
-                        {CONSOLE_COPY.inboxEvidenceExit(command.exit_code)}
-                      </span>
-                      {command.stdout_hash ? (
-                        <span className="shrink-0 font-mono text-[10px] text-[#94a3b8]">
-                          {`stdout ${shortHash(command.stdout_hash, 12)}`}
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <code className="min-w-0 flex-1 break-all font-mono text-[10.5px] text-[#0f172a]">
+                            {command.cmd}
+                          </code>
+                          <span
+                            className={cn(
+                              "shrink-0 rounded-md px-1.5 py-0.5 font-mono text-[10px] font-bold",
+                              command.exit_code === 0 ? "bg-[#ecfdf3] text-[#067647]" : "bg-[#fef3f2] text-[#b42318]",
+                            )}
+                          >
+                            {CONSOLE_COPY.inboxEvidenceExit(command.exit_code)}
+                          </span>
+                        </div>
+                        {command.tail ? (
+                          <pre className="mt-1 max-h-[96px] overflow-auto font-mono text-[10px] leading-4 break-words whitespace-pre-wrap text-[#64748b]">
+                            {command.tail}
+                          </pre>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="rounded-md border border-[#fedf89] bg-[#fffaeb] px-2 py-1 text-[10.5px] font-semibold text-[#b54708]">
+                  {CONSOLE_COPY.inboxEvidenceTestsNone}
+                </div>
+              )}
+            </>
+          ) : null}
+
+          {evidence.type === "review" ? (
+            <>
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
+                <span className="font-semibold text-[#334155]">
+                  {review.approve ? CONSOLE_COPY.inboxEvidenceReviewApprove : CONSOLE_COPY.inboxEvidenceReviewReject}
+                </span>
+                <span>
+                  {CONSOLE_COPY.inboxEvidenceMetaReviewer}{" "}
+                  <span className="font-semibold text-[#334155]">{review.reviewer || "—"}</span>
+                </span>
+                <span>
+                  {CONSOLE_COPY.inboxEvidenceMetaAuthor} <span className="text-[#334155]">{review.author || "—"}</span>
+                </span>
+                <span className={review.independent ? "text-[#067647]" : "text-[#b42318]"}>
+                  {review.independent
+                    ? CONSOLE_COPY.inboxEvidenceReviewIndependent
+                    : CONSOLE_COPY.inboxEvidenceReviewSameAuthor}
+                </span>
+              </div>
+              {findings.length > 0 ? (
+                <div>
+                  <div className="text-[10.5px] font-bold text-[#475569]">
+                    {CONSOLE_COPY.inboxEvidenceFindings(findings.length)}
+                  </div>
+                  <div className="mt-1 space-y-1">
+                    {findings.map((finding, index) => (
+                      <div
+                        key={`${finding.message}-${index}`}
+                        className="flex flex-wrap items-start gap-1.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
+                      >
+                        <TonePill
+                          tone={severityTone(finding.severity)}
+                          dot={false}
+                          className="shrink-0 px-1.5 text-[10px]"
+                        >
+                          {finding.severity}
+                        </TonePill>
+                        <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-[#334155]">
+                          {finding.message}
                         </span>
-                      ) : null}
+                        {finding.file ? (
+                          <code className="shrink-0 font-mono text-[10px] text-[#64748b]">
+                            {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
+                          </code>
+                        ) : null}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="text-[10.5px] text-[#64748b]">{CONSOLE_COPY.inboxEvidenceReviewNoFindings}</div>
+              )}
+            </>
+          ) : null}
+
+          {evidence.type === "gate" ? (
+            <>
+              <div
+                className={cn(
+                  "rounded-md px-2 py-1 text-[10.5px] leading-4 font-semibold",
+                  failedChecks.length > 0 ? "bg-[#fef3f2] text-[#b42318]" : "bg-[#ecfdf3] text-[#067647]",
+                )}
+              >
+                {failedChecks.length > 0
+                  ? CONSOLE_COPY.inboxEvidenceGateFailed(failedChecks.length)
+                  : CONSOLE_COPY.inboxEvidenceGateAllPass(passedChecks, skippedChecks)}
+              </div>
+              {failedChecks.length > 0 ? (
+                <div className="space-y-1">
+                  {failedChecks.map((check, index) => (
+                    <div
+                      key={`${check.id}-${index}`}
+                      className="rounded-md border border-[#fecdca] bg-[#fff5f4] px-2 py-1.5"
+                    >
+                      <div className="text-[11px] font-semibold text-[#b42318]">{check.label}</div>
+                      <div className="mt-0.5 break-words text-[10.5px] leading-4 text-[#64748b]">{check.detail}</div>
                     </div>
-                    {command.tail ? (
-                      <pre className="mt-1 max-h-[96px] overflow-auto font-mono text-[10px] leading-4 break-words whitespace-pre-wrap text-[#64748b]">
-                        {command.tail}
-                      </pre>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+                  ))}
+                </div>
+              ) : null}
+            </>
+          ) : null}
+
+          {evidence.type === "merge" ? (
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#64748b]">
+              <span>
+                {CONSOLE_COPY.inboxEvidenceMergeTarget}{" "}
+                <span className="font-semibold text-[#334155]">
+                  {payloadString(evidence, "target_branch") || "—"}
+                </span>
+              </span>
+              <span>
+                {CONSOLE_COPY.inboxEvidenceMergeCommit}{" "}
+                <code className="font-mono text-[#334155]">{commit ? shortHash(commit, 8) : "—"}</code>
+              </span>
+              {prUrl.startsWith("http") ? (
+                <a
+                  href={prUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 font-semibold text-[#4f46e5] hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                >
+                  {CONSOLE_COPY.inboxEvidenceMergePr}
+                  <ExternalLink className="size-3" aria-hidden="true" />
+                </a>
+              ) : null}
             </div>
           ) : null}
 
-          {findings.length > 0 ? (
-            <div>
-              <div className="text-[10.5px] font-bold text-[#475569]">
-                {CONSOLE_COPY.inboxEvidenceFindings(findings.length)}
-              </div>
-              <div className="mt-1 space-y-1">
-                {findings.map((finding, index) => (
-                  <div
-                    key={`${finding.message}-${index}`}
-                    className="flex flex-wrap items-start gap-1.5 rounded-md border border-[#eef2f7] bg-[#fbfcfe] px-2 py-1.5"
-                  >
-                    <TonePill tone={severityTone(finding.severity)} dot={false} className="shrink-0 px-1.5 text-[10px]">
-                      {finding.severity}
-                    </TonePill>
-                    <span className="min-w-0 flex-1 break-words text-[11px] leading-4 text-[#334155]">
-                      {finding.message}
-                    </span>
-                    {finding.file ? (
-                      <code className="shrink-0 font-mono text-[10px] text-[#64748b]">
-                        {`${finding.file}${finding.line ? `:${finding.line}` : ""}`}
-                      </code>
-                    ) : null}
-                  </div>
-                ))}
-              </div>
+          {evidence.chain_ok ? null : (
+            <div className="rounded-md border border-[#fecdca] bg-[#fef3f2] px-2 py-1 text-[10.5px] font-semibold text-[#b42318]">
+              {evidence.chain_error || CONSOLE_COPY.inboxEvidenceChainBad}
             </div>
-          ) : null}
+          )}
 
-          <div className="flex flex-wrap items-center gap-2 border-t border-dashed border-[#eef2f7] pt-1.5 text-[10px] text-[#94a3b8]">
-            <code className="break-all font-mono">{evidence.path}</code>
-            {evidence.chain_error ? <span className="text-[#b42318]">{evidence.chain_error}</span> : null}
-          </div>
+          <EvidenceAuditDetails evidence={evidence} commands={commands} />
         </div>
       ) : null}
     </div>
