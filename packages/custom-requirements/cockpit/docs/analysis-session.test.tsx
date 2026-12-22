@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { G2ConfirmationCard } from "./analysis-session";
-import type { AnalysisPackage } from "./analysis-model";
+import type { AnalysisPackage, AnalysisSplitDraftSnapshot } from "./analysis-model";
 import type { SplitChildrenCreateResult, SplitDraftChild } from "./split-model";
 
 const pkg: AnalysisPackage = {
@@ -193,5 +193,139 @@ describe("G2 confirmation card Epic split list", () => {
     expect(
       await within(card).findByText("已创建 0 个 L1 子 Issue，已存在 2 个（未重复创建）。"),
     ).toBeTruthy();
+  });
+});
+
+describe("MULT-239 manual split with sources, drafts, focus and 409 errors", () => {
+  const sourceOptions = [
+    { id: "MAT-001", kind: "material" as const, label: "MAT-001 访谈纪要", status: "已处理" },
+    { id: "BR-001", kind: "knowledge" as const, label: "BR-001 导出规则", status: "已确认" },
+  ];
+
+  it("adds a source-backed L1 item without AI suggestions and confirms it", async () => {
+    const { onConfirmSplit } = renderCard({ suggestions: null, sourceOptions });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
+    expect(within(card).getByText(/可直接点击「添加 L1 拆分项」手动拆分/)).toBeTruthy();
+    fireEvent.click(within(card).getByRole("button", { name: "添加 L1 拆分项" }));
+    fireEvent.change(within(card).getByLabelText("L1 拆分项 1 标题"), {
+      target: { value: "手动拆分项" },
+    });
+    fireEvent.change(within(card).getByLabelText("L1 拆分项 1 受影响质量属性"), {
+      target: { value: "性能效率" },
+    });
+    const issueItem = card.querySelector('[data-split-issue-code="sources_missing"]');
+    expect(issueItem?.getAttribute("data-split-issue-target")).toBe("split-child-0-sources");
+    expect(
+      (within(card).getByRole("button", { name: "确认拆分清单" }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+
+    fireEvent.click(
+      within(card).getByRole("button", {
+        name: "去补全：L1「手动拆分项」缺少可追溯来源（素材/知识条目 ID）",
+      }),
+    );
+    const checkbox = within(card).getByLabelText("L1 拆分项 1 来源 MAT-001 访谈纪要");
+    expect(document.activeElement).toBe(checkbox);
+
+    fireEvent.click(checkbox);
+    expect(card.querySelector('[data-split-issue-code="sources_missing"]')).toBeNull();
+    const confirm = within(card).getByRole("button", { name: "确认拆分清单" }) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(onConfirmSplit).toHaveBeenCalledTimes(1));
+    expect(onConfirmSplit.mock.calls[0]?.[0].children[0]?.sources).toEqual(["MAT-001"]);
+  });
+
+  it("saves a draft snapshot and restores confirmed snapshots on mount", async () => {
+    const onSaveSplitDraft = vi.fn(async (_snapshot: AnalysisSplitDraftSnapshot) => {});
+    const draftChild: SplitDraftChild = {
+      title: "草稿拆分项",
+      scope: "范围",
+      exclusions: ["导入"],
+      affectedQualityAttributes: ["性能效率"],
+      sources: ["MAT-001"],
+      independentAcceptance: true,
+      independentDelivery: true,
+    };
+    renderCard({
+      suggestions: null,
+      sourceOptions,
+      onSaveSplitDraft,
+      initialSplitDraft: { state: "draft", scope: ["列表导出"], exclusions: ["导入"], children: [draftChild] },
+    });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
+    expect((within(card).getByLabelText("L1 拆分项 1 标题") as HTMLInputElement).value).toBe(
+      "草稿拆分项",
+    );
+    fireEvent.change(within(card).getByLabelText("L1 拆分项 1 标题"), {
+      target: { value: "草稿拆分项（已改）" },
+    });
+    fireEvent.click(within(card).getByRole("button", { name: "保存草稿" }));
+    await waitFor(() => expect(onSaveSplitDraft).toHaveBeenCalledTimes(1));
+    expect(onSaveSplitDraft.mock.calls[0]?.[0]).toMatchObject({
+      state: "draft",
+      children: [{ title: "草稿拆分项（已改）" }],
+    });
+    expect(await within(card).findByText("草稿已保存到需求时间线。")).toBeTruthy();
+    cleanup();
+
+    const onCreateSplitChildren = vi.fn(async (_input: { children: SplitDraftChild[]; enterGate2: boolean }) => ({
+      issueId: "issue-1",
+      created: [{ id: "c1", title: "草稿拆分项", status: "gate_2" }],
+      existing: [],
+    }));
+    renderCard({
+      suggestions: null,
+      sourceOptions,
+      initialSplitDraft: {
+        state: "confirmed",
+        scope: ["列表导出"],
+        exclusions: ["导入"],
+        children: [draftChild],
+      },
+      onCreateSplitChildren,
+    });
+    const restored = screen.getByRole("region", { name: "范围确认卡" });
+    expect(within(restored).getByRole("button", { name: "一键创建 L1 子 Issue（1）" })).toBeTruthy();
+    fireEvent.click(within(restored).getByRole("button", { name: "一键创建 L1 子 Issue（1）" }));
+    await waitFor(() => expect(onCreateSplitChildren).toHaveBeenCalledTimes(1));
+  });
+
+  it("renders a 409 split failure as readable text with actions instead of the raw error", async () => {
+    const onConfirmSplit = vi.fn(async () => {
+      throw {
+        status: 409,
+        body: {
+          code: "requirement_split_blocked",
+          problems: ["L1「按审批状态筛选并导出订单」缺少可追溯来源（素材/知识条目 ID）"],
+          issues: [
+            {
+              code: "sources_missing",
+              message: "L1「按审批状态筛选并导出订单」缺少可追溯来源（素材/知识条目 ID）",
+              childIndex: 0,
+              field: "sources",
+            },
+          ],
+        },
+      };
+    });
+    renderCard({ sourceOptions, onConfirmSplit });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
+    fireEvent.click(within(card).getByRole("button", { name: "确认拆分清单" }));
+    const alert = await within(card).findByRole("alert");
+    expect(alert.getAttribute("data-docs-actionable-error")).toBe("split_blocked");
+    expect(alert.textContent).toContain("拆分创建未通过校验（409 冲突）");
+    expect(alert.textContent).toContain("缺少可追溯来源");
+    expect(alert.textContent).not.toContain("API error");
+    expect(alert.querySelector('[data-docs-error-relocate="split-child-0-sources"]')).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "刷新最新内容" })).toBeTruthy();
+    expect(within(alert).getByRole("button", { name: "重试" })).toBeTruthy();
+  });
+
+  it("focuses the G2 control requested by the precheck panel", async () => {
+    renderCard({ sourceOptions, focusRequest: { target: "scope", nonce: 1 } });
+    const card = screen.getByRole("region", { name: "范围确认卡" });
+    const scope = within(card).getByLabelText("范围（每行一条）");
+    await waitFor(() => expect(document.activeElement).toBe(scope));
   });
 });

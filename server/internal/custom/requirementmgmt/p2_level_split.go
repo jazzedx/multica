@@ -179,28 +179,7 @@ func G2SplitProblems(input PackageSplitInput, signoff G2SplitSignoff) []string {
 // workload before G2 is signed off: the split list exists, the INVEST check
 // result is recorded and the L0 NFR six items are inherited.
 func G2SplitPackageProblems(description string, timeline []string, childCount int) []string {
-	problems := []string{}
-	if childCount < 1 {
-		problems = append(problems, "范围确认预检：L0 尚未拆出 L1 子 Issue（拆分清单为空）")
-	}
-	combined := description + "\n" + strings.Join(timeline, "\n")
-	lower := strings.ToLower(combined)
-	if !strings.Contains(lower, "invest") {
-		problems = append(problems, "范围确认预检：L0 缺少 INVEST 检查结果")
-	}
-	missingNFRs := []string{}
-	for _, nfr := range requiredNFRs {
-		if !strings.Contains(combined, nfr) {
-			missingNFRs = append(missingNFRs, nfr)
-		}
-	}
-	if len(missingNFRs) > 0 {
-		problems = append(problems, fmt.Sprintf("范围确认预检：L0 缺少 NFR 六项中的：%s", strings.Join(missingNFRs, "、")))
-	}
-	if !strings.Contains(combined, "受影响质量属性") {
-		problems = append(problems, "范围确认预检：缺少 L1 继承的受影响质量属性说明")
-	}
-	return problems
+	return findingMessages(G2SplitPackageFindings(description, timeline, childCount))
 }
 
 // RequirementLevelProperties returns the seeded requirement level options.

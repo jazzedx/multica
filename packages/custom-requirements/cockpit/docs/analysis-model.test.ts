@@ -7,13 +7,16 @@ import {
   analysisSessionComment,
   analysisSessionTurns,
   analysisSplitComment,
+  analysisSplitDraftComment,
   buildAnalysisPackage,
   buildG2Draft,
+  buildSplitSourceOptions,
   g2PrecheckProblems,
   hasAnalysisSession,
   hasAnalysisSplitConfirmation,
   parseAnalysisAssistantReply,
   parseAnalysisDecision,
+  parseLatestAnalysisSplitDraft,
 } from "./analysis-model";
 import { parseDocsCatalog } from "./model";
 
@@ -496,5 +499,97 @@ describe("MULT-108 research deliverable citations in the analysis package", () =
     const refs = pkg.stageDocs.filter((doc) => doc.matchedBy === "requirement");
     expect(refs.some((doc) => doc.docId === "doc-research-report" && doc.category === "调研成稿" && doc.revision === 3)).toBe(true);
     expect(refs.some((doc) => doc.docId === "doc-meeting" && doc.category === "会议纪要" && doc.revision === 1)).toBe(true);
+  });
+});
+
+describe("MULT-239 split source options and draft snapshots", () => {
+  it("builds deduped selectable source options from real materials and knowledge", () => {
+    const pkg = buildAnalysisPackage({
+      requirementId: "REQ-0241",
+      requirementTitle: "导出需求",
+      issueId: "issue-1",
+      description: DESCRIPTION,
+      catalog: CATALOG,
+      comments: [],
+    });
+    const options = buildSplitSourceOptions(pkg, CATALOG);
+    const ids = options.map((option) => option.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(options.find((option) => option.id === "MAT-001")).toMatchObject({
+      kind: "material",
+      label: "MAT-001 访谈纪要",
+    });
+    expect(options.find((option) => option.id === "BR-001")).toMatchObject({
+      kind: "knowledge",
+      label: "BR-001 超期退货规则",
+      status: "待确认",
+    });
+    expect(options.some((option) => option.id === "OQ-001")).toBe(true);
+    expect(options.some((option) => option.id === "BR-999")).toBe(false);
+  });
+
+  it("round-trips draft and confirmed snapshots with latest-wins priority", () => {
+    const children = [
+      {
+        title: "手动拆分项",
+        scope: "按状态筛选",
+        exclusions: ["导出全部"],
+        affectedQualityAttributes: ["性能效率"],
+        sources: ["MAT-001", "BR-002"],
+        independentAcceptance: true,
+        independentDelivery: true,
+      },
+    ];
+    const draft = analysisSplitDraftComment("REQ-0241", {
+      state: "draft",
+      scope: ["列表导出"],
+      exclusions: ["导入"],
+      children,
+    });
+    expect(draft).toContain("<!-- analysis:split-draft requirement=REQ-0241 state=draft -->");
+    expect(
+      parseLatestAnalysisSplitDraft(
+        [{ content: draft, created_at: "2026-12-22T10:00:00Z" }],
+        "REQ-0241",
+      ),
+    ).toEqual({ state: "draft", scope: ["列表导出"], exclusions: ["导入"], children });
+
+    const confirmed = analysisSplitDraftComment("REQ-0241", {
+      state: "confirmed",
+      scope: ["列表导出"],
+      exclusions: ["导入"],
+      children,
+    });
+    const otherRequirement = analysisSplitDraftComment("REQ-9999", {
+      state: "draft",
+      scope: [],
+      exclusions: [],
+      children: [],
+    });
+    const latest = parseLatestAnalysisSplitDraft(
+      [
+        { content: otherRequirement, created_at: "2026-12-22T12:00:00Z" },
+        { content: confirmed, created_at: "2026-12-22T11:00:00Z" },
+        { content: draft, created_at: "2026-12-22T10:00:00Z" },
+      ],
+      "REQ-0241",
+    );
+    expect(latest).toMatchObject({ state: "confirmed", children });
+  });
+
+  it("ignores malformed draft comments instead of throwing", () => {
+    const bad = "/note\n<!-- analysis:split-draft requirement=REQ-0241 state=draft -->\n{not json";
+    const malformedChild =
+      "/note\n<!-- analysis:split-draft requirement=REQ-0241 state=draft -->\n" +
+      JSON.stringify({ scope: [], exclusions: [], children: [{ title: "" }] });
+    expect(
+      parseLatestAnalysisSplitDraft(
+        [
+          { content: bad, created_at: "2026-12-22T10:00:00Z" },
+          { content: malformedChild, created_at: "2026-12-22T11:00:00Z" },
+        ],
+        "REQ-0241",
+      ),
+    ).toBeNull();
   });
 });

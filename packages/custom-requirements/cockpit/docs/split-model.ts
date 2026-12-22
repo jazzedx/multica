@@ -166,6 +166,147 @@ export function splitDraftPayload(
   }));
 }
 
+export type SplitDraftField =
+  | "title"
+  | "scope"
+  | "exclusions"
+  | "attributes"
+  | "sources"
+  | "acceptance"
+  | "delivery";
+
+export interface SplitDraftIssue {
+  code: string;
+  message: string;
+  childIndex?: number;
+  field?: SplitDraftField;
+  target: string;
+}
+
+/**
+ * Validates the editable G2 split list with the shared split rules plus the
+ * server's source-trace and unique-title requirements, returning structured
+ * issues that the UI can use to focus the exact control to complete.
+ */
+export function splitDraftIssues(
+  scope: readonly string[],
+  exclusions: readonly string[],
+  children: readonly SplitDraftChild[],
+): SplitDraftIssue[] {
+  if (children.length === 0) {
+    return [
+      {
+        code: "children_empty",
+        message: "拆分清单至少需要 1 个 L1 子项",
+        target: "split-list",
+      },
+    ];
+  }
+  const issues: SplitDraftIssue[] = [];
+  if (scope.length === 0) {
+    issues.push({
+      code: "scope_missing",
+      message: "拆分需要明确范围",
+      field: "scope",
+      target: "scope",
+    });
+  }
+  if (!exclusions.length) {
+    issues.push({
+      code: "exclusions_missing",
+      message: "拆分需要明确排除项",
+      field: "exclusions",
+      target: "exclusions",
+    });
+  }
+  const nfrs: readonly string[] = REQUIRED_NFRS;
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    const title = (child.title ?? "").trim();
+    if (!title) {
+      issues.push({
+        code: "title_empty",
+        message: "L1 子项标题不能为空",
+        childIndex: index,
+        field: "title",
+        target: `split-child-${index}-title`,
+      });
+      continue;
+    }
+    if (!child.independentAcceptance || !child.independentDelivery) {
+      issues.push({
+        code: "invest_failed",
+        message: `子项「${title}」不满足 INVEST：必须可独立验收、可独立交付`,
+        childIndex: index,
+        field: "acceptance",
+        target: `split-child-${index}-acceptance`,
+      });
+    }
+    if (technicalLayerSplit({ ...child, level: "L1" })) {
+      issues.push({
+        code: "technical_layer",
+        message: `禁止按技术层拆分「${title}」`,
+        childIndex: index,
+        field: "scope",
+        target: `split-child-${index}-scope`,
+      });
+    }
+    const attributes = child.affectedQualityAttributes ?? [];
+    if (!attributes.length) {
+      issues.push({
+        code: "attributes_missing",
+        message: `L1「${title}」必须标注继承的受影响质量属性`,
+        childIndex: index,
+        field: "attributes",
+        target: `split-child-${index}-attributes`,
+      });
+    }
+    for (const attribute of attributes) {
+      if (!(REQUIRED_NFRS as readonly string[]).includes(attribute) || !nfrs.includes(attribute)) {
+        issues.push({
+          code: "attribute_invalid",
+          message: `L1「${title}」的受影响质量属性「${attribute}」不在 L0 NFR 六项内`,
+          childIndex: index,
+          field: "attributes",
+          target: `split-child-${index}-attributes`,
+        });
+      }
+    }
+  }
+  const seen = new Set<string>();
+  for (let index = 0; index < children.length; index += 1) {
+    const child = children[index]!;
+    const title = (child.title ?? "").trim();
+    if (!title) continue;
+    const key = title.toLowerCase();
+    if (seen.has(key)) {
+      issues.push({
+        code: "title_duplicate",
+        message: `拆分清单存在重复标题「${title}」`,
+        childIndex: index,
+        field: "title",
+        target: `split-child-${index}-title`,
+      });
+    }
+    seen.add(key);
+    const sources = (child.sources ?? []).map((item) => item.trim()).filter(Boolean);
+    if (sources.length === 0) {
+      issues.push({
+        code: "sources_missing",
+        message: `L1「${title}」缺少可追溯来源（素材/知识条目 ID）`,
+        childIndex: index,
+        field: "sources",
+        target: `split-child-${index}-sources`,
+      });
+    }
+  }
+  return issues;
+}
+
+export function splitDraftIssueTarget(issue: SplitDraftIssue): string {
+  return issue.target;
+}
+
 /**
  * Validates the editable G2 split list with the shared split rules plus the
  * server's source-trace and unique-title requirements.
@@ -175,36 +316,7 @@ export function splitDraftProblems(
   exclusions: readonly string[],
   children: readonly SplitDraftChild[],
 ): string[] {
-  if (children.length === 0) return ["拆分清单至少需要 1 个 L1 子项"];
-  const problems = splitProblems({
-    rootLevel: "L0",
-    scope: scope.join("、"),
-    exclusions,
-    nfrs: [...REQUIRED_NFRS],
-    children: children.map((child) => ({
-      title: child.title,
-      level: "L1",
-      scope: child.scope,
-      exclusions: child.exclusions,
-      independentAcceptance: child.independentAcceptance,
-      independentDelivery: child.independentDelivery,
-      affectedQualityAttributes: child.affectedQualityAttributes,
-      ...(child.technicalLayer ? { technicalLayer: child.technicalLayer } : {}),
-    })),
-  });
-  const seen = new Set<string>();
-  for (const child of children) {
-    const title = child.title.trim();
-    if (!title) continue;
-    const key = title.toLowerCase();
-    if (seen.has(key)) problems.push(`拆分清单存在重复标题「${title}」`);
-    seen.add(key);
-    const sources = child.sources.map((item) => item.trim()).filter(Boolean);
-    if (sources.length === 0) {
-      problems.push(`L1「${title}」缺少可追溯来源（素材/知识条目 ID）`);
-    }
-  }
-  return problems;
+  return splitDraftIssues(scope, exclusions, children).map((issue) => issue.message);
 }
 
 function parseSplitChildEntries(raw: unknown): SplitChildrenCreateEntry[] {

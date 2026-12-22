@@ -269,36 +269,5 @@ func dispositionRecorded(decision AnalysisDecision, id string) bool {
 // exclusions explicit, and referenced pending knowledge / unresolved OQ have a
 // recorded conclusion or explicit waiver. knowledge maps entry ID to status.
 func G2RangeProblems(description string, comments []string, knowledge map[string]string) []string {
-	trace := ParseSourceTrace(description)
-	decision := ParseAnalysisDecision(description, comments)
-	problems := []string{}
-	if !trace.Present {
-		problems = append(problems, "范围确认预检：需求正文缺少「## 来源追溯」")
-	}
-	if len(decision.Scope) == 0 {
-		problems = append(problems, "范围确认预检：缺少范围说明")
-	}
-	if !decision.ExclusionsRecorded {
-		problems = append(problems, "范围确认预检：缺少排除项说明")
-	}
-	for _, rawID := range trace.Knowledge {
-		id := strings.TrimSpace(rawID)
-		upper := strings.ToUpper(id)
-		status, found := knowledge[upper]
-		if !found {
-			continue
-		}
-		if status == "已确认" || status == "已废弃" {
-			continue
-		}
-		if dispositionRecorded(decision, id) {
-			continue
-		}
-		if strings.HasPrefix(upper, "OQ-") {
-			problems = append(problems, "范围确认预检："+id+" 尚未有处理结论或显式豁免")
-			continue
-		}
-		problems = append(problems, "范围确认预检：待确认知识 "+id+" 尚未有结论或显式豁免")
-	}
-	return problems
+	return findingMessages(G2RangeFindings(description, comments, knowledge))
 }

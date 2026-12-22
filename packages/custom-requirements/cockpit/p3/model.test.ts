@@ -10,6 +10,8 @@ import {
   parseRouteDecision,
   pendingDraftFields,
   precheckClarificationField,
+  precheckClarificationSpec,
+  precheckLocateTarget,
   precheckConclusionLabel,
   type IntakeDraftView,
 } from "./model";
@@ -192,5 +194,51 @@ describe("P3 client model", () => {
     expect(metrics.categoryCounts.acceptance).toBe(1);
     expect(summary).toContain("50%");
     expect(lightweightHumanOperationsSummary()).toContain("3 次");
+  });
+});
+
+
+describe("MULT-239 per-key precheck spec and locate targets", () => {
+  const item = (key: string, category: string, detail = "") => ({
+    id: `gate_2-${key}`,
+    key,
+    checklist: key,
+    category,
+    status: "missing" as const,
+    detail,
+    evidence: [],
+    requiresConfirmation: true,
+  });
+
+  it("clarifies only single-field G2 items and skips structured ones", () => {
+    expect(precheckClarificationSpec(item("scope", "scope"), "gate_2")).toMatchObject({
+      field: "scope",
+      prefillFrom: "scope",
+    });
+    expect(precheckClarificationSpec(item("exclusions", "scope"), "gate_2")).toMatchObject({
+      field: "exclusions",
+      prefillFrom: "exclusions",
+    });
+    expect(precheckClarificationSpec(item("trace", "trace"), "gate_2")).toMatchObject({ field: "trace" });
+    expect(precheckClarificationSpec(item("nfr", "split"), "gate_2")).toMatchObject({ field: "nfr" });
+    for (const key of ["split", "invest", "knowledge", "oq"]) {
+      expect(precheckClarificationSpec(item(key, "split"), "gate_2")).toBeNull();
+    }
+    // Non-G2 gates keep the legacy category-based mapping.
+    expect(precheckClarificationSpec(item("artifact", "artifact"), "gate_3")).toMatchObject({ field: "prd" });
+  });
+
+  it("maps precheck keys to the G2 control to focus", () => {
+    expect(precheckLocateTarget(item("scope", "scope"), "gate_2")).toBe("scope");
+    expect(precheckLocateTarget(item("exclusions", "scope"), "gate_2")).toBe("exclusions");
+    expect(precheckLocateTarget(item("trace", "trace"), "gate_2")).toBe("trace");
+    expect(precheckLocateTarget(item("nfr", "split"), "gate_2")).toBe("nfr");
+    expect(precheckLocateTarget(item("split", "split", "L1「导出」缺少可追溯来源"), "gate_2")).toBe("split-sources");
+    expect(precheckLocateTarget(item("split", "split"), "gate_2")).toBe("split-list");
+    expect(
+      precheckLocateTarget(item("knowledge", "knowledge", "待确认知识 BR-001 尚未有结论"), "gate_2"),
+    ).toBe("knowledge-BR-001");
+    expect(precheckLocateTarget(item("oq", "knowledge", "OQ-001 尚未有处理结论"), "gate_2")).toBe("oq-OQ-001");
+    expect(precheckLocateTarget(item("artifact", "artifact"), "gate_3")).toBe("detail");
   });
 });

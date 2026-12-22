@@ -12,6 +12,7 @@ import {
   planGateSync,
   selectChannel,
   splitDraftFromSuggestions,
+  splitDraftIssues,
   splitDraftPayload,
   splitDraftProblems,
   splitProblems,
@@ -232,5 +233,65 @@ describe("channel selection and gate status sync", () => {
     );
     expect(lightweightDesignProblems(filled)).toEqual([]);
     expect(lightweightDesignProblems("## REQ-001 列表导出\n- 验收标准：无").length).toBeGreaterThan(0);
+  });
+});
+
+describe("MULT-239 structured split draft issues", () => {
+  const manualChild = {
+    title: "按状态筛选导出订单",
+    scope: "已审批订单筛选与导出",
+    exclusions: ["不加定时任务"],
+    affectedQualityAttributes: ["性能效率"],
+    sources: ["MAT-001"],
+    independentAcceptance: true,
+    independentDelivery: true,
+  };
+
+  it("accepts a manually added L1 with a selected source", () => {
+    expect(splitDraftIssues(["列表导出"], ["导入"], [manualChild])).toEqual([]);
+    expect(splitDraftProblems(["列表导出"], ["导入"], [manualChild])).toEqual([]);
+  });
+
+  it("points an empty source issue at the child's source picker", () => {
+    const issues = splitDraftIssues(["列表导出"], ["导入"], [{ ...manualChild, sources: [] }]);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toMatchObject({
+      code: "sources_missing",
+      childIndex: 0,
+      field: "sources",
+      target: "split-child-0-sources",
+    });
+    expect(issues[0]?.message).toBe("L1「按状态筛选导出订单」缺少可追溯来源（素材/知识条目 ID）");
+    expect(splitDraftProblems(["列表导出"], ["导入"], [{ ...manualChild, sources: [] }])).toEqual([
+      issues[0]?.message,
+    ]);
+  });
+
+  it("locates title, INVEST, technical-layer and attribute issues per child", () => {
+    const issues = splitDraftIssues(
+      [],
+      [],
+      [
+        {
+          ...manualChild,
+          title: "",
+        },
+        {
+          ...manualChild,
+          title: "前端导出组件",
+          affectedQualityAttributes: [],
+          independentAcceptance: false,
+        },
+      ],
+    );
+    const codes = issues.map((issue) => issue.code);
+    expect(codes).toContain("scope_missing");
+    expect(codes).toContain("exclusions_missing");
+    expect(codes).toContain("title_empty");
+    expect(codes).toContain("technical_layer");
+    expect(codes).toContain("attributes_missing");
+    expect(codes).toContain("invest_failed");
+    const technical = issues.find((issue) => issue.code === "technical_layer");
+    expect(technical).toMatchObject({ childIndex: 1, field: "scope", target: "split-child-1-scope" });
   });
 });

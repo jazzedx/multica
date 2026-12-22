@@ -1,4 +1,5 @@
 import { api } from "@multica/core/api";
+import { describeDocsActionError } from "./actionable-error";
 import { parseAssistantReply, type AssistantReply } from "../../collab/assistant";
 import { requestWorkbenchEndpoint } from "../../workbench-async";
 import {
@@ -422,6 +423,8 @@ export function parseGateResult(raw: unknown): RequirementGateResult {
 
 /** Reads the structured `problems` a blocked gate decision returns (HTTP 409). */
 export function gateProblemsFromError(error: unknown): string[] {
+  const described = describeDocsActionError(error).problems;
+  if (described.length > 0) return described;
   const body = asRecord((error as { body?: unknown } | null)?.body);
   const problems = body?.problems;
   if (Array.isArray(problems)) {

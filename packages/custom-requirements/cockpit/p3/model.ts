@@ -492,6 +492,65 @@ export function precheckClarificationField(item: GatePrecheckItemView): string {
   }
 }
 
+export interface PrecheckClarificationSpec {
+  field: string;
+  placeholder: string;
+  prefillFrom?: "scope" | "exclusions";
+}
+
+/**
+ * Per-key clarification spec: only items the server can clarify as a single
+ * field offer one-click clarification; structured items return null and are
+ * routed to their controls via precheckLocateTarget instead.
+ */
+export function precheckClarificationSpec(
+  item: GatePrecheckItemView,
+  gateId: string,
+): PrecheckClarificationSpec | null {
+  if (gateId !== "gate_2") {
+    return { field: precheckClarificationField(item), placeholder: "" };
+  }
+  switch (item.key) {
+    case "scope":
+      return { field: "scope", placeholder: "请填写范围说明", prefillFrom: "scope" };
+    case "exclusions":
+      return { field: "exclusions", placeholder: "请填写排除项说明（无则填「无」）", prefillFrom: "exclusions" };
+    case "trace":
+      return { field: "trace", placeholder: "请输入来源追溯（素材/知识条目或来源说明）" };
+    case "nfr":
+      return { field: "nfr", placeholder: "请补充 NFR 六项与受影响质量属性说明" };
+    default:
+      return null;
+  }
+}
+
+/** Target control a "去补全" action should focus for one precheck item. */
+export function precheckLocateTarget(item: GatePrecheckItemView, gateId: string): string {
+  if (gateId !== "gate_2") return "detail";
+  switch (item.key) {
+    case "scope":
+      return "scope";
+    case "exclusions":
+      return "exclusions";
+    case "trace":
+      return "trace";
+    case "nfr":
+      return "nfr";
+    case "split":
+      if (item.detail.includes("缺少可追溯来源")) return "split-sources";
+      return "split-list";
+    case "invest":
+      return "split-list";
+    case "knowledge":
+    case "oq": {
+      const match = /[A-Z]+-\d+/.exec(item.detail);
+      return match ? `${item.key}-${match[0]}` : "knowledge";
+    }
+    default:
+      return "split-list";
+  }
+}
+
 export function parseReturnReasonResponse(raw: unknown): {
   commentId: string;
   record: ReturnReasonRecordView | null;

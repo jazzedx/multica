@@ -205,6 +205,88 @@ export function buildAnalysisMaterialOptions(catalog: DocsCatalog | null): Analy
   return options;
 }
 
+export interface SplitSourceOption {
+  id: string;
+  kind: "material" | "knowledge";
+  label: string;
+  status: string;
+  hint?: string;
+}
+
+const DEPRECATED_STATUS = "已废弃";
+
+/**
+ * Builds the selectable source options for manual L1 split items from the
+ * real analysis package and project catalog. Deprecated and dangling
+ * references are excluded so every picked source stays traceable.
+ */
+export function buildSplitSourceOptions(
+  pkg: AnalysisPackage | null | undefined,
+  catalog: DocsCatalog | null,
+): SplitSourceOption[] {
+  const options: SplitSourceOption[] = [];
+  const seen = new Set<string>();
+  const push = (option: SplitSourceOption) => {
+    const id = option.id.trim();
+    if (!id) return;
+    const key = id.toUpperCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    const label = option.label.trim();
+    options.push({
+      ...option,
+      id,
+      label: label.includes(id) ? label : `${id} ${label}`.trim(),
+    });
+  };
+  for (const material of catalog?.materials ?? []) {
+    const id = material.materialId.trim();
+    if (!id) continue;
+    const status = materialStatusLabel(material.status);
+    if (status === DEPRECATED_STATUS) continue;
+    push({
+      id,
+      kind: "material",
+      label: material.name || material.docTitle || id,
+      status,
+      ...(material.docTitle ? { hint: material.docTitle } : {}),
+    });
+  }
+  for (const ref of pkg?.materials ?? []) {
+    if (!ref.found) continue;
+    const catalogMaterial = catalog?.materials.find(
+      (entry) => entry.materialId.trim().toUpperCase() === ref.id.trim().toUpperCase(),
+    );
+    const status = catalogMaterial ? materialStatusLabel(catalogMaterial.status) : "";
+    if (status === DEPRECATED_STATUS) continue;
+    push({
+      id: ref.id,
+      kind: "material",
+      label: ref.name || ref.docTitle || ref.id,
+      status,
+      ...(ref.docTitle ? { hint: ref.docTitle } : {}),
+    });
+  }
+  const entryById = new Map(
+    allKnowledgeEntries(catalog).map((entry) => [entry.id.trim().toUpperCase(), entry]),
+  );
+  for (const ref of [...(pkg?.knowledge ?? []), ...(pkg?.openQuestions ?? [])]) {
+    if (!ref.found) continue;
+    const entry = entryById.get(ref.id.trim().toUpperCase());
+    const status = entry?.status ?? ref.status;
+    if (status === DEPRECATED_STATUS) continue;
+    const title = entry?.title || ref.title || "";
+    push({
+      id: ref.id,
+      kind: "knowledge",
+      label: title || ref.id,
+      status,
+      ...(ref.categoryKey ? { hint: ref.categoryKey } : {}),
+    });
+  }
+  return options;
+}
+
 export interface G2Draft {
   scope: string[];
   exclusions: string[];
@@ -542,6 +624,108 @@ export function hasAnalysisSplitConfirmation(
       (attributes.confirmed ?? "").toLowerCase() === "true"
     );
   });
+}
+
+export interface AnalysisSplitDraftSnapshot {
+  state: "draft" | "confirmed";
+  scope: string[];
+  exclusions: string[];
+  children: SplitDraftChild[];
+}
+
+const SPLIT_DRAFT_MARKER = /<!--\s*analysis:split-draft\s+([^>]*?)\s*-->/;
+
+/** Renders a G2 split draft/confirmed snapshot comment for the timeline. */
+export function analysisSplitDraftComment(
+  requirementId: string,
+  snapshot: AnalysisSplitDraftSnapshot,
+): string {
+  const payload = {
+    scope: snapshot.scope,
+    exclusions: snapshot.exclusions,
+    children: snapshot.children,
+  };
+  return [
+    "/note",
+    `<!-- analysis:split-draft requirement=${requirementId.trim()} state=${snapshot.state} -->`,
+    JSON.stringify(payload),
+  ].join("\n");
+}
+
+function parseDraftChild(raw: unknown): SplitDraftChild | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const item = raw as Record<string, unknown>;
+  const title = typeof item.title === "string" ? item.title.trim() : "";
+  if (!title) return null;
+  const scope = typeof item.scope === "string" ? item.scope : "";
+  const exclusions = stringList(item.exclusions);
+  const affectedQualityAttributes = stringList(item.affectedQualityAttributes);
+  const sources = stringList(item.sources);
+  const investNote = typeof item.investNote === "string" ? item.investNote : "";
+  const technicalLayer = typeof item.technicalLayer === "string" ? item.technicalLayer : "";
+  return {
+    title,
+    scope,
+    exclusions,
+    affectedQualityAttributes,
+    sources,
+    independentAcceptance: item.independentAcceptance === true,
+    independentDelivery: item.independentDelivery === true,
+    ...(investNote ? { investNote } : {}),
+    ...(technicalLayer ? { technicalLayer } : {}),
+  };
+}
+
+/** Parses the latest valid split draft/confirmed snapshot for one requirement. */
+export function parseLatestAnalysisSplitDraft(
+  comments: readonly AnalysisComment[],
+  requirementId: string,
+): AnalysisSplitDraftSnapshot | null {
+  const wanted = requirementId.trim().toUpperCase();
+  let latest: AnalysisSplitDraftSnapshot | null = null;
+  for (const comment of orderedComments(comments)) {
+    const content = (comment.content ?? "").replace(/\r\n?/g, "\n");
+    const match = SPLIT_DRAFT_MARKER.exec(content);
+    if (!match) continue;
+    const attributes = attributesOf(match[1] ?? "");
+    if ((attributes.requirement ?? "").toUpperCase() !== wanted) continue;
+    const state = (attributes.state ?? "").toLowerCase();
+    if (state !== "draft" && state !== "confirmed") continue;
+    const lines = content.split("\n");
+    const markerIndex = lines.findIndex((line) => SPLIT_DRAFT_MARKER.test(line));
+    if (markerIndex < 0) continue;
+    let jsonLine = lines[markerIndex]!.replace(SPLIT_DRAFT_MARKER, "").trim();
+    if (!jsonLine) {
+      for (const next of lines.slice(markerIndex + 1)) {
+        const trimmed = next.trim();
+        if (trimmed) {
+          jsonLine = trimmed;
+          break;
+        }
+      }
+    }
+    if (!jsonLine) continue;
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(jsonLine);
+    } catch {
+      continue;
+    }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
+    const record = parsed as Record<string, unknown>;
+    if (!Array.isArray(record.children)) continue;
+    const children = record.children
+      .map(parseDraftChild)
+      .filter((child): child is SplitDraftChild => child !== null);
+    if (children.length !== record.children.length) continue;
+    latest = {
+      state,
+      scope: stringList(record.scope),
+      exclusions: stringList(record.exclusions),
+      children,
+    };
+  }
+  return latest;
 }
 
 export function analysisDecisionComment(input: {

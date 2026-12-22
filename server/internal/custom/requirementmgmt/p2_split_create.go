@@ -51,26 +51,103 @@ func SplitChildProposalItemProblems(proposal SplitChildProposal) []string {
 	return problems
 }
 
+// SplitChildIssue is one structured validation problem for the G2 split list:
+// the client can use childIndex/field to focus the exact control to fix.
+type SplitChildIssue struct {
+	Code       string `json:"code"`
+	Message    string `json:"message"`
+	ChildIndex *int   `json:"childIndex,omitempty"`
+	Field      string `json:"field,omitempty"`
+}
+
+func splitIssueField(code string) string {
+	switch code {
+	case "title_empty", "title_duplicate", "level_invalid":
+		return "title"
+	case "invest_failed":
+		return "acceptance"
+	case "technical_layer":
+		return "scope"
+	case "attributes_missing", "attribute_invalid":
+		return "attributes"
+	case "sources_missing":
+		return "sources"
+	default:
+		return ""
+	}
+}
+
+func splitIssueCode(problem string) string {
+	switch {
+	case strings.Contains(problem, "缺少可追溯来源"):
+		return "sources_missing"
+	case strings.Contains(problem, "标题不能为空"):
+		return "title_empty"
+	case strings.Contains(problem, "重复标题"):
+		return "title_duplicate"
+	case strings.Contains(problem, "层级必须为 L1"):
+		return "level_invalid"
+	case strings.Contains(problem, "不满足 INVEST"):
+		return "invest_failed"
+	case strings.Contains(problem, "禁止按技术层拆分"):
+		return "technical_layer"
+	case strings.Contains(problem, "必须标注继承的受影响质量属性"):
+		return "attributes_missing"
+	case strings.Contains(problem, "不在 L0 NFR 六项内"):
+		return "attribute_invalid"
+	default:
+		return "split_invalid"
+	}
+}
+
+func childIssue(childIndex int, problem string) SplitChildIssue {
+	code := splitIssueCode(problem)
+	index := childIndex
+	return SplitChildIssue{
+		Code:       code,
+		Message:    problem,
+		ChildIndex: &index,
+		Field:      splitIssueField(code),
+	}
+}
+
+// SplitChildProposalIssues validates the G2 split list into structured issues.
+// The validation rules are identical to SplitChildProposalProblems.
+func SplitChildProposalIssues(children []SplitChildProposal) []SplitChildIssue {
+	if len(children) == 0 {
+		return []SplitChildIssue{{
+			Code:    "children_empty",
+			Message: "拆分清单至少需要 1 个 L1 子项",
+			Field:   "split",
+		}}
+	}
+	issues := []SplitChildIssue{}
+	seen := map[string]bool{}
+	for index, proposal := range children {
+		title := strings.TrimSpace(proposal.Title)
+		for _, problem := range SplitChildProposalItemProblems(proposal) {
+			issues = append(issues, childIssue(index, problem))
+		}
+		if title != "" {
+			key := strings.ToLower(title)
+			if seen[key] {
+				issues = append(issues, childIssue(index, fmt.Sprintf("拆分清单存在重复标题「%s」", title)))
+			}
+			seen[key] = true
+		}
+	}
+	return issues
+}
+
 // SplitChildProposalProblems validates the G2 card's editable split list
 // before batch creation: each child must satisfy the vertical L1 split rules,
 // cite at least one source, and have a unique title (repeated clicks match on
 // title for idempotency).
 func SplitChildProposalProblems(children []SplitChildProposal) []string {
-	if len(children) == 0 {
-		return []string{"拆分清单至少需要 1 个 L1 子项"}
-	}
-	problems := []string{}
-	seen := map[string]bool{}
-	for _, proposal := range children {
-		title := strings.TrimSpace(proposal.Title)
-		problems = append(problems, SplitChildProposalItemProblems(proposal)...)
-		if title != "" {
-			key := strings.ToLower(title)
-			if seen[key] {
-				problems = append(problems, fmt.Sprintf("拆分清单存在重复标题「%s」", title))
-			}
-			seen[key] = true
-		}
+	issues := SplitChildProposalIssues(children)
+	problems := make([]string, 0, len(issues))
+	for _, issue := range issues {
+		problems = append(problems, issue.Message)
 	}
 	return problems
 }

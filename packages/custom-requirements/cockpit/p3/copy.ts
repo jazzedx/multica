@@ -48,6 +48,8 @@ export const P3_COPY = {
   precheckNoEvidence: "暂无可链接的阶段文档证据",
   precheckClarifyPlaceholder: "输入补充/澄清内容",
   precheckClarifyAction: "一键澄清并刷新",
+  precheckLocateAction: "去补全",
+  precheckDegradedManualHint: "可继续使用下方范围确认卡手动补全并提交。",
   precheckClarifying: "澄清中…",
   precheckBlocked: "存在缺项，暂不可签认放行",
   precheckCanSignoff: "预检通过，可签认放行",
