@@ -149,3 +149,43 @@ it("falls back to a note when an older event did not record change details", () 
   );
   expect(screen.getAllByText("未记录具体变更内容")).toHaveLength(2);
 });
+
+it("tells an unlinked, an unavailable and an unrecorded task apart", () => {
+  const link = { ...base, kind: "status_change", action: "link_issue" };
+  const task = { id: "i1", identifier: "VTX-1" };
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[
+        { ...link, id: "first", from_issue_state: "none", to_issue_state: "visible", to_issue: task },
+        { ...link, id: "hidden", from_issue_state: "none", to_issue_state: "unavailable" },
+        { ...link, id: "unlinked", from_issue_state: "unavailable", to_issue_state: "none" },
+        { ...link, id: "old", to_issue_state: "visible", to_issue: task },
+        { ...link, id: "old-unlinked", to_issue_state: "none" },
+        { ...link, id: "added", action: "add_issue", to_issue_state: "unavailable" },
+        { ...link, id: "synced", action: "sync_issue", to_issue_state: "visible", to_issue: task },
+      ]}
+    />,
+    { locale: "zh-Hans" },
+  );
+  const lines = screen.getAllByText(/任务.*["：]|已取消关联任务/, { selector: "p" }).map((el) => el.textContent);
+  expect(lines).toEqual([
+    '关联任务由"未关联"变更为"VTX-1"',
+    '关联任务由"未关联"变更为"无法查看的任务"',
+    '关联任务由"无法查看的任务"变更为"未关联"',
+    '关联任务变更为"VTX-1"',
+    "已取消关联任务",
+    '追加关联任务"无法查看的任务"',
+    "关联任务：VTX-1",
+  ]);
+});
+
+it("does not claim a task was unlinked when the server sent no state", () => {
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[{ ...base, id: "legacy", kind: "status_change", action: "link_issue" }]}
+    />,
+    { locale: "en" },
+  );
+  expect(screen.getByText("Ada changed the linked task")).toBeInTheDocument();
+  expect(screen.queryByText(/None|can't view/)).toBeNull();
+});

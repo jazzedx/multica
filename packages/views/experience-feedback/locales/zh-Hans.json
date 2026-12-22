@@ -1,0 +1,8 @@
+{
+  "timeline": {
+    "issue_unavailable": "无法查看的任务",
+    "issue_change_to": "关联任务变更为\"{{to}}\"",
+    "issue_unlinked": "已取消关联任务",
+    "sync_source": "关联任务：{{issue}}"
+  }
+}

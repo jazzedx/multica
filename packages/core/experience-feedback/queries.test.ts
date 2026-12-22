@@ -128,6 +128,24 @@ describe("parseExperienceFeedbackDetail", () => {
   });
 });
 
+describe("parseExperienceFeedbackDetail event tasks", () => {
+  it("keeps a known task state and drops an unknown one with its event intact", () => {
+    const event = { kind: "status_change", actor_type: "member", actor_id: "u1", action: "link_issue", created_at: "" };
+    const detail = parseExperienceFeedbackDetail({
+      ...row(),
+      body: "",
+      events: [
+        { ...event, id: "e1", from_issue_state: "none", to_issue_state: "unavailable" },
+        { ...event, id: "e2", from_issue_state: 7, to_issue_state: "archived" },
+      ],
+    });
+    expect(detail?.events.map((ev) => [ev.id, ev.from_issue_state, ev.to_issue_state])).toEqual([
+      ["e1", "none", "unavailable"],
+      ["e2", undefined, undefined],
+    ]);
+  });
+});
+
 describe("parseExperienceFeedbackDetail attachments", () => {
   it("keeps the attachments the detail endpoint returns", () => {
     const detail = parseExperienceFeedbackDetail({

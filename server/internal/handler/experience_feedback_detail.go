@@ -46,14 +46,18 @@ type ExperienceFeedbackEventView struct {
 	// Action names what the actor did (set_handler, link_issue, updated,
 	// attachment_added, ...), so the timeline can describe events that do not
 	// change the status.
-	Action        string                                 `json:"action,omitempty"`
-	HandlerChange *ExperienceFeedbackHandlerChangeView   `json:"handler_change,omitempty"`
-	Changes       []ExperienceFeedbackEventChangeView    `json:"changes,omitempty"`
-	FromIssue     *ExperienceFeedbackEventIssueView      `json:"from_issue,omitempty"`
-	ToIssue       *ExperienceFeedbackEventIssueView      `json:"to_issue,omitempty"`
-	Attachment    *ExperienceFeedbackEventAttachmentView `json:"attachment,omitempty"`
-	Initial       *ExperienceFeedbackEventInitialView    `json:"initial,omitempty"`
-	CreatedAt     string                                 `json:"created_at"`
+	Action        string                               `json:"action,omitempty"`
+	HandlerChange *ExperienceFeedbackHandlerChangeView `json:"handler_change,omitempty"`
+	Changes       []ExperienceFeedbackEventChangeView  `json:"changes,omitempty"`
+	FromIssue     *ExperienceFeedbackEventIssueView    `json:"from_issue,omitempty"`
+	ToIssue       *ExperienceFeedbackEventIssueView    `json:"to_issue,omitempty"`
+	// The issue states are "none", "unavailable" or "visible"; the issue is
+	// set only for "visible". An absent state means the event recorded nothing.
+	FromIssueState string                                 `json:"from_issue_state,omitempty"`
+	ToIssueState   string                                 `json:"to_issue_state,omitempty"`
+	Attachment     *ExperienceFeedbackEventAttachmentView `json:"attachment,omitempty"`
+	Initial        *ExperienceFeedbackEventInitialView    `json:"initial,omitempty"`
+	CreatedAt      string                                 `json:"created_at"`
 }
 
 // ExperienceFeedbackHandlerChangeView carries the handler before and after an
@@ -94,7 +98,8 @@ type ExperienceFeedbackEventInitialView struct {
 type feedbackEventPayload struct {
 	Action          string                              `json:"action"`
 	IssueID         string                              `json:"issue_id"`
-	FromIssueID     string                              `json:"from_issue_id"`
+	FromIssueID     *string                             `json:"from_issue_id"`
+	HandlerSource   string                              `json:"handler_source"`
 	HandlerType     string                              `json:"handler_type"`
 	HandlerID       string                              `json:"handler_id"`
 	FromHandlerType *string                             `json:"from_handler_type"`
@@ -106,6 +111,9 @@ type feedbackEventPayload struct {
 	TypeKey         string                              `json:"type_key"`
 	SceneKey        string                              `json:"scene_key"`
 	SourceIDs       []pgtype.UUID                       `json:"source_issue_ids"`
+	// handlerRedacted is set when a recorded handler change was removed for a
+	// viewer outside the hub; it is never stored.
+	handlerRedacted bool
 }
 
 func feedbackEventHandlerRefs(p feedbackEventPayload) []feedbackActorRef {
@@ -322,6 +330,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		if len(ev.Payload) > 0 && json.Unmarshal(ev.Payload, &payload) != nil {
 			payload.Action = ""
 		}
+		payload = redactFeedbackEventHandler(acc, payload)
 		payloads[i] = payload
 		refs = append(refs, feedbackEventHandlerRefs(payload)...)
 	}
@@ -351,7 +360,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 	if acc.seesHub() {
 		rawIDs := map[string]bool{}
 		for _, payload := range payloads {
-			for _, id := range []string{payload.IssueID, payload.FromIssueID} {
+			for _, id := range []string{payload.IssueID, stringValue(payload.FromIssueID)} {
 				if id != "" {
 					rawIDs[id] = true
 				}
@@ -405,16 +414,6 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 			}
 		}
 	}
-	issueRef := func(id string) *ExperienceFeedbackEventIssueView {
-		if id == "" {
-			return nil
-		}
-		if view, ok := issueRefs[id]; ok {
-			v := view
-			return &v
-		}
-		return nil
-	}
 
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
 	var sourceIDs []pgtype.UUID
@@ -422,10 +421,13 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 	// handler: derive their "before" value from the previous assignment.
 	trackedHandlerType, trackedHandlerID := "", ""
 	for i, ev := range events {
-		payload := payloads[i]
+		payload := redactHiddenTaskHandler(payloads[i], issueRefs)
 		if ev.ActorType == "system" && ev.Kind == "system" && payload.Action == "archive_source_issues" {
 			// Keep this migration record out of the public timeline.
 			sourceIDs = append(sourceIDs, payload.SourceIDs...)
+			continue
+		}
+		if payload.emptyAfterRedaction(ev) {
 			continue
 		}
 		view := ExperienceFeedbackEventView{
@@ -476,13 +478,7 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		if len(payload.Changes) > 0 {
 			view.Changes = append([]ExperienceFeedbackEventChangeView(nil), payload.Changes...)
 		}
-		switch payload.Action {
-		case "link_issue":
-			view.FromIssue = issueRef(payload.FromIssueID)
-			view.ToIssue = issueRef(payload.IssueID)
-		case "add_issue", "remove_issue":
-			view.ToIssue = issueRef(payload.IssueID)
-		}
+		setFeedbackEventIssues(&view, payload, issueRefs)
 		if payload.Action == "attachment_added" && payload.AttachmentID != "" {
 			view.Attachment = &ExperienceFeedbackEventAttachmentView{
 				ID:       payload.AttachmentID,
@@ -935,15 +931,12 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 	if req.Note != "" {
 		payload["note"] = req.Note
 	}
-	if assigning {
-		payload["handler_type"] = req.HandlerType
-		payload["handler_id"] = req.HandlerID
-		payload["from_handler_type"] = row.HandlerType.String
-		payload["from_handler_id"] = uuidToString(row.HandlerID)
-	} else if req.IssueID != "" {
+	recordFeedbackHandlerChange(payload, row, updated, assigning)
+	if !assigning && req.IssueID != "" {
 		payload["issue_id"] = req.IssueID
 	}
-	if linkAction && req.Action == "link_issue" && row.LinkedIssueID.Valid {
+	if req.Action == "link_issue" {
+		// An explicit empty value says that no task was linked before.
 		payload["from_issue_id"] = uuidToString(row.LinkedIssueID)
 	}
 	payloadBytes, _ := json.Marshal(payload)

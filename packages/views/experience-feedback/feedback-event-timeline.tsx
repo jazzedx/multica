@@ -15,9 +15,11 @@ import {
   experienceFeedbackStatusLabel,
   experienceFeedbackTypeLabel,
 } from "./feedback-labels";
+import { useFeedbackHubT } from "./i18n";
 
 type TimelineEvent = ExperienceFeedbackDetail["events"][number];
 type TimelineT = TFunction<"issues">;
+type FeedbackHubT = TFunction<"feedback_hub">;
 
 function isSubmission(ev: TimelineEvent): boolean {
   return (
@@ -130,10 +132,46 @@ function changeDiff(
   );
 }
 
+// The task on one side of an event, or undefined when nothing was recorded.
+// Older servers send no state; an identifier still names the task there.
+function issueSideLabel(
+  state: TimelineEvent["to_issue_state"],
+  issue: TimelineEvent["to_issue"],
+  t: TimelineT,
+  tHub: FeedbackHubT,
+): string | undefined {
+  if (issue?.identifier) return issue.identifier;
+  if (state === "none") return t(($) => $.feedback_timeline.unlinked);
+  return state ? tHub(($) => $.timeline.issue_unavailable) : undefined;
+}
+
+function issueLine(ev: TimelineEvent, t: TimelineT, tHub: FeedbackHubT): string | undefined {
+  const to = issueSideLabel(ev.to_issue_state, ev.to_issue, t, tHub);
+  if (!to) return undefined;
+  switch (ev.action) {
+    case "link_issue": {
+      const from = issueSideLabel(ev.from_issue_state, ev.from_issue, t, tHub);
+      if (from) return t(($) => $.feedback_timeline.issue_change, { from, to });
+      return ev.to_issue_state === "none"
+        ? tHub(($) => $.timeline.issue_unlinked)
+        : tHub(($) => $.timeline.issue_change_to, { to });
+    }
+    case "add_issue":
+      return t(($) => $.feedback_timeline.issue_added, { issue: to });
+    case "remove_issue":
+      return t(($) => $.feedback_timeline.issue_removed, { issue: to });
+    case "sync_issue":
+      return tHub(($) => $.timeline.sync_source, { issue: to });
+    default:
+      return undefined;
+  }
+}
+
 function detailLines(
   ev: TimelineEvent,
   typeKey: string | undefined,
   t: TimelineT,
+  tHub: FeedbackHubT,
   sceneLabel?: (sceneKey: string) => string,
 ): ReactNode[] {
   const lines: ReactNode[] = [];
@@ -195,27 +233,13 @@ function detailLines(
     }
   }
 
-  if (ev.action === "link_issue") {
-    const unlinked = t(($) => $.feedback_timeline.unlinked);
+  const issueText = issueLine(ev, t, tHub);
+  if (issueText) {
     lines.push(
       <p key={`${ev.id}-issue`} className={lineClass}>
-        {t(($) => $.feedback_timeline.issue_change, {
-          from: ev.from_issue?.identifier || unlinked,
-          to: ev.to_issue?.identifier || unlinked,
-        })}
+        {issueText}
       </p>,
     );
-  } else if (ev.action === "add_issue" || ev.action === "remove_issue") {
-    const identifier = ev.to_issue?.identifier;
-    if (identifier) {
-      lines.push(
-        <p key={`${ev.id}-issue`} className={lineClass}>
-          {ev.action === "add_issue"
-            ? t(($) => $.feedback_timeline.issue_added, { issue: identifier })
-            : t(($) => $.feedback_timeline.issue_removed, { issue: identifier })}
-        </p>,
-      );
-    }
   }
 
   if (ev.action === "attachment_added" && ev.attachment?.filename) {
@@ -240,6 +264,7 @@ export function FeedbackEventTimeline({
   sceneLabel?: (sceneKey: string) => string;
 }) {
   const { t } = useT("issues");
+  const { t: tHub } = useFeedbackHubT();
   const locale = useLocale();
   const timeZone = formattableTimeZone(browserTimezone());
   if (events.length === 0) {
@@ -250,7 +275,7 @@ export function FeedbackEventTimeline({
     <ol className="m-0 list-none p-0">
       {events.map((ev, index) => {
         const title = eventTitle(ev, typeKey, t);
-        const lines = detailLines(ev, typeKey, t, sceneLabel);
+        const lines = detailLines(ev, typeKey, t, tHub, sceneLabel);
         const actor = actorLabel(ev, t);
         const exactTime = formatExactTime(ev.created_at, locale, timeZone);
         const isLast = index === events.length - 1;

@@ -1,0 +1,8 @@
+{
+  "timeline": {
+    "issue_unavailable": "a task you can't view",
+    "issue_change_to": "Linked task changed to \"{{to}}\"",
+    "issue_unlinked": "Linked task removed",
+    "sync_source": "Linked task: {{issue}}"
+  }
+}

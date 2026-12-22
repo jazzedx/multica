@@ -137,6 +137,16 @@ export const ExperienceFeedbackEventIssueSchema = z.object({
 
 export type ExperienceFeedbackEventIssue = z.infer<typeof ExperienceFeedbackEventIssueSchema>;
 
+/**
+ * What the viewer may know about the task on one side of an event:
+ * "unavailable" covers both a hidden and a deleted task. Absent when the event
+ * did not record that side, on older servers, and for unknown values.
+ */
+export const ExperienceFeedbackEventIssueStateSchema = z
+  .enum(["none", "unavailable", "visible"])
+  .optional()
+  .catch(undefined);
+
 export const ExperienceFeedbackEventAttachmentSchema = z.object({
   id: z.string().catch(""),
   filename: z.string().catch(""),
@@ -176,6 +186,8 @@ export const ExperienceFeedbackEventSchema = z.object({
   changes: z.array(ExperienceFeedbackEventChangeSchema).optional().catch(undefined),
   from_issue: ExperienceFeedbackEventIssueSchema.nullable().optional().catch(undefined),
   to_issue: ExperienceFeedbackEventIssueSchema.nullable().optional().catch(undefined),
+  from_issue_state: ExperienceFeedbackEventIssueStateSchema,
+  to_issue_state: ExperienceFeedbackEventIssueStateSchema,
   attachment: ExperienceFeedbackEventAttachmentSchema.nullable().optional().catch(undefined),
   /** Initial values for the submission event. */
   initial: ExperienceFeedbackEventInitialSchema.nullable().optional().catch(undefined),
