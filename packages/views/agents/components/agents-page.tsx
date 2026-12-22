@@ -70,6 +70,8 @@ import {
 } from "../../layout/collection-list";
 import { definitionBindings } from "../definition-bindings";
 import { useBindingLabel } from "../use-binding-label";
+import { SharedStatus } from "../shared/shared-status";
+import { isStatusFromSharing, sharedAgentsToSetUp, shownPresence } from "../shared/shared-agent-state";
 import { availabilityConfig } from "../presence";
 import { AgentRowActions } from "./agent-row-actions";
 import { AgentEditorCell } from "./agent-editor-cell";
@@ -84,6 +86,8 @@ import { matchesPinyin } from "../../editor/extensions/pinyin-match";
 export interface AgentListRow {
   agent: Agent;
   source?: Agent;
+  /** Shared with the viewer, who has no personal copy yet. */
+  needsComputer?: boolean;
   author?: string;
   runtimesLoaded?: boolean;
   runtime: AgentRuntime | null;
@@ -139,9 +143,10 @@ export function rowMatchesFilters(
   row: AgentListRow,
   filters: AgentListFilters,
 ): boolean {
+  const presence = shownPresence(row);
   if (
     filters.availability.length > 0 &&
-    (!row.presence || !filters.availability.includes(row.presence.availability))
+    (!presence || !filters.availability.includes(presence.availability))
   ) {
     return false;
   }
@@ -242,7 +247,7 @@ function NameCell({ row }: { row: AgentListRow }) {
       actorId={agent.id}
       size="sm"
       className={`shrink-0 ${isArchived ? "opacity-50 grayscale" : ""}`}
-      showStatusDot
+      showStatusDot={!isStatusFromSharing(row)}
     />
   );
   const badges = (
@@ -257,6 +262,8 @@ function NameCell({ row }: { row: AgentListRow }) {
           tells it apart from the original, which may share its name. */}
       {agent.definition_source_id ? (
         <CollectionTag>{t(($) => $.row.copy)}</CollectionTag>
+      ) : row.needsComputer ? (
+        <CollectionTag>{squadT(($) => $.binding.shared)}</CollectionTag>
       ) : (
         isOwnedByMe && <CollectionTag>{t(($) => $.row.you)}</CollectionTag>
       )}
@@ -303,6 +310,8 @@ function StatusCell({ row }: { row: AgentListRow }) {
   const { t } = useT("agents");
   const { agent, presence } = row;
   if (agent.archived_at) return <span>{t(($) => $.row.archived)}</span>;
+  if (agent.definition_unavailable) return <SharedStatus state="unavailable" />;
+  if (row.needsComputer) return <SharedStatus state="choose_computer" />;
   if (!isAgentRuntimeBound(agent)) {
     return (
       <>
@@ -432,7 +441,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     error: listError,
     refetch: refetchList,
   } = useQuery(agentListOptions(wsId));
-  const { rows: agents, sourceByWorker } = useMemo(
+  const { rows: agents, sourceByWorker, workers } = useMemo(
     () => definitionBindings(allAgents, wsId, currentUser?.id ?? null),
     [allAgents, wsId, currentUser?.id],
   );
@@ -493,6 +502,13 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     return me?.role === "owner" || me?.role === "admin";
   }, [members, currentUser]);
 
+  const toSetUp = useMemo(
+    () => sharedAgentsToSetUp(
+      allAgents, workers, currentUser?.id, members.find((m) => m.user_id === currentUser?.id)?.role,
+    ),
+    [allAgents, workers, currentUser?.id, members],
+  );
+
   // Scope counts come from the FULL set (filters never affect them).
   // Archived ignores the ownership lens (see the view store comment).
   const scopeCounts = useMemo<Record<AgentsScope, number>>(() => {
@@ -533,6 +549,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
         author,
         runtimesLoaded,
         runtime: runtimesById.get(agent.runtime_id) ?? null,
+        needsComputer: toSetUp.has(agent.id),
         presence: presenceMap.get(agent.id) ?? null,
         activity,
         runCount: runCountsById.get(agent.id) ?? 0,
@@ -549,6 +566,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     runtimesById,
     runtimesLoaded,
     sourceByWorker,
+    toSetUp,
     membersById,
     presenceMap,
     activityMap,

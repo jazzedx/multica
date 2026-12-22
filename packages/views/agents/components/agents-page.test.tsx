@@ -167,14 +167,17 @@ vi.mock("@multica/core/runtimes", () => ({
 // View-layer children with heavy / portal deps — stub to keep the test focused
 // on the gate, not on avatars, row menus, the filter/display menus, or
 // tooltip portals.
-vi.mock("../../common/actor-avatar", () => ({ ActorAvatar: () => null }));
+vi.mock("../../common/actor-avatar", () => ({
+  ActorAvatar: ({ actorType, showStatusDot }: { actorType: string; showStatusDot?: boolean }) =>
+    actorType === "agent" && showStatusDot ? <i data-testid="status-dot" /> : null,
+}));
 vi.mock("./agent-row-actions", () => ({ AgentRowActions: () => null }));
 vi.mock("./agent-list-toolbar", () => ({
   AgentListFilterMenu: () => <div data-testid="agent-list-filter" />,
   countActiveFilterDimensions: (filters: Record<string, unknown[]>) =>
     Object.values(filters).filter((values) => values.length > 0).length,
 }));
-vi.mock("../presence", () => ({ availabilityConfig: {} }));
+vi.mock("../presence", () => ({ availabilityConfig: { online: { dotClass: "", textClass: "" } } }));
 vi.mock("@multica/ui/components/ui/skeleton", () => ({
   Skeleton: (props: Record<string, unknown>) => (
     <div data-testid="skeleton" {...props} />
@@ -606,4 +609,57 @@ it("tags a copy 个人副本 in Chinese", () => {
   renderPage("zh-Hans");
   const row = screen.getByText("Personal").closest('[role="row"]') as HTMLElement;
   expect(within(row).getByText("个人副本")).toBeInTheDocument();
+});
+
+describe("AgentsPage shared agents", () => {
+  const online = { availability: "online", runningCount: 0, queuedCount: 0 };
+  const shared = makeAgent({ id: "source", name: "Reviewer", owner_id: "author", share_definition: true,
+    permission_mode: "public_to", invocation_targets: [{ target_type: "workspace", target_id: null }] });
+  const row = (id: string) => document.querySelector(`[role="row"][data-row-id="${id}"]`) as HTMLElement;
+
+  beforeEach(() => {
+    mocks.presence.byAgent = new Map([["source", online], ["personal", online]]);
+  });
+
+  it("asks for a computer instead of showing the author's presence", () => {
+    mocks.agents = [shared];
+    renderPage();
+    expect(within(row("source")).getByText("Shared agent")).toBeInTheDocument();
+    expect(within(row("source")).getByText("Choose a computer")).toBeInTheDocument();
+    expect(within(row("source")).queryByText("Online")).toBeNull();
+    expect(within(row("source")).queryByTestId("status-dot")).toBeNull();
+  });
+
+  it("is written in Chinese too", () => {
+    mocks.agents = [shared];
+    renderPage("zh-Hans");
+    expect(within(row("source")).getByText("共享智能体")).toBeInTheDocument();
+    expect(within(row("source")).getByText("选择电脑后可用")).toBeInTheDocument();
+  });
+
+  it("keeps such a row out of the availability filter", () => {
+    mocks.agents = [shared];
+    mocks.viewState.filters.availability = ["online"];
+    renderPage();
+    expect(row("source")).toBeNull();
+  });
+
+  it.each([
+    ["the author", { owner_id: "user-1" }],
+    // Admins see every agent, including those not shared with them.
+    ["an admin who is not on the list", { invocation_targets: [{ target_type: "member" as const, target_id: "editor" }] }],
+  ])("keeps the ordinary status for %s", (_case, over) => {
+    mocks.agents = [{ ...shared, ...over }];
+    renderPage();
+    expect(within(row("source")).getByText("Online")).toBeInTheDocument();
+    expect(within(row("source")).queryByText("Choose a computer")).toBeNull();
+  });
+
+  it("says a copy's sharing is gone instead of showing its computer's presence", () => {
+    mocks.agents = [makeAgent({ id: "personal", name: "Personal", definition_source_id: "source", definition_unavailable: true })];
+    renderPage();
+    expect(within(row("personal")).getByText("Sharing unavailable")).toBeInTheDocument();
+    expect(within(row("personal")).queryByText("Online")).toBeNull();
+    expect(within(row("personal")).queryByTestId("status-dot")).toBeNull();
+  });
 });

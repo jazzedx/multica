@@ -22,6 +22,7 @@ import { ActorAvatar } from "@multica/ui/components/common/actor-avatar";
 import { FILTER_ITEM_CLASS, HoverCheck } from "../../common/hover-check";
 import { CollectionFilterButton } from "../../layout/collection-page";
 import { availabilityConfig } from "../presence";
+import { shownPresence } from "../shared/shared-agent-state";
 import { useT } from "../../i18n";
 import type { AgentListRow } from "./agents-page";
 
@@ -78,10 +79,11 @@ export function AgentListFilterMenu({
   const runtimeOptions = new Map<string, { name: string; count: number }>();
   const accessCounts = new Map<string, number>();
   for (const row of allRows) {
-    if (row.presence) {
+    const presence = shownPresence(row);
+    if (presence) {
       availabilityCounts.set(
-        row.presence.availability,
-        (availabilityCounts.get(row.presence.availability) ?? 0) + 1,
+        presence.availability,
+        (availabilityCounts.get(presence.availability) ?? 0) + 1,
       );
     }
     const rt = row.runtime;

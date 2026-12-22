@@ -1,0 +1,25 @@
+{
+  "list": {
+    "choose_computer": "Choose a computer",
+    "choose_computer_hint": "Choose a computer to use this shared agent",
+    "unavailable": "Sharing unavailable"
+  },
+  "own_computer": {
+    "required": "Shared agents run only on your own computer, not on a shared or self-hosted machine, and you have no computer connected to this workspace.",
+    "connect": "Connect a computer"
+  },
+  "access": {
+    "nobody": "Nobody else can use this shared agent yet. Choose who can in Access.",
+    "open": "Open Access"
+  },
+  "stop": {
+    "title": "Stop sharing {{name}}?",
+    "description": "Members' personal copies stop working until you share it with them again. The list of people who can use or edit it is cleared."
+  },
+  "archive": {
+    "note": "Members' personal copies of a shared agent stop working until it is restored."
+  },
+  "duplicate": {
+    "notice": "This creates an independent agent that won't follow later changes to the shared agent. For a personal copy that stays in sync, open the shared agent's page."
+  }
+}
