@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { api } from "@multica/core/api";
@@ -18,7 +18,8 @@ import { copyText } from "@multica/ui/lib/clipboard";
 import { downloadBlob } from "../../editor/utils/mermaid-export";
 import { useLocale, useT } from "../../i18n";
 import { useNavigation } from "../../navigation";
-import { chatShareImage } from "../share-image";
+import { chatShareImage, excerptRows } from "../share-image";
+import { ShareMarkdown } from "./share-markdown";
 
 type ShareMessage = Pick<ChatMessage, "role" | "content">;
 type ShareProps = {
@@ -41,7 +42,7 @@ function Transcript({ messages }: { messages: ShareMessage[] }) {
           <h3 className="mb-1 text-caption font-medium text-muted-foreground">
             {message.role === "user" ? t(($) => $.share.question) : t(($) => $.share.answer)}
           </h3>
-          <p className="whitespace-pre-wrap wrap-anywhere text-body leading-relaxed">{message.content}</p>
+          <ShareMarkdown content={message.content} />
         </article>
       ))}
     </div>
@@ -138,6 +139,7 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
   const [selected, setSelected] = useState<string[]>([]);
   const [step, setStep] = useState<"select" | "preview" | "links">("select");
   const [days, setDays] = useState(7);
+  const previewRef = useRef<HTMLDivElement>(null);
   const visible = messages.filter((m) => m.chat_session_id === sessionId && !m.failure_reason &&
     (!m.message_kind || m.message_kind === "message") && m.content.trim() &&
     (m.role === "user" || m.role === "assistant"));
@@ -183,10 +185,15 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
   });
   const excerpt = (preview.data?.messages ?? []).map((m) => ({
     label: m.role === "user" ? t(($) => $.share.question) : t(($) => $.share.answer),
-    question: m.role === "user", content: m.content,
+    question: m.role === "user",
   }));
+  const previewBodies = () => {
+    const bodies = previewRef.current?.querySelectorAll<HTMLElement>("[data-share-body]");
+    if (!bodies || bodies.length !== excerpt.length) throw new Error("Preview unavailable");
+    return Array.from(bodies);
+  };
   const save = useMutation({
-    mutationFn: () => chatShareImage(t(($) => $.share.readonly), excerpt),
+    mutationFn: () => chatShareImage(t(($) => $.share.readonly), excerpt, previewBodies()),
     onSuccess: (blob) => downloadBlob(blob, "multica-chat.png"),
     onError: (err) => toast.error(err instanceof RangeError ? t(($) => $.share.too_long) : t(($) => $.share.failed)),
     gcTime: 0,
@@ -234,14 +241,16 @@ function ShareComposer({ wsId, sessionId, messages, hasOlder, loadingOlder, load
         <Button variant="ghost" size="sm" className="self-start" disabled={busy} onClick={() => setStep("select")}>
           <ArrowLeft />{t(($) => $.share.select)}
         </Button>
-        <div className={scroll}><Transcript messages={text} /></div>
+        <div ref={previewRef} className={scroll}><Transcript messages={text} /></div>
         <p className="text-caption text-muted-foreground">{t(($) => $.share.warning)}</p>
         <div className="flex flex-wrap items-center gap-2">
           <Button size="sm" variant="outline" disabled={busy} onClick={() => save.mutate()}>
             <Download />{t(($) => $.share.image)}
           </Button>
           <Button size="sm" variant="outline" disabled={busy}
-            onClick={() => void copy(excerpt.map((m) => m.label + "\n" + m.content).join("\n\n"))}>
+            onClick={() => void copy(previewBodies().map((body, i) =>
+              [excerpt[i]?.label, ...excerptRows(body).map((row) => row.cells.join("\t"))].join("\n"),
+            ).join("\n\n"))}>
             <Copy />{t(($) => $.share.copy_text)}
           </Button>
         </div>
