@@ -27,11 +27,19 @@ func newTestServer(t *testing.T) *httptest.Server {
 			"jira":         {"service": "jira", "displayName": "Jira", "authTypes": []string{"oauth2", "custom_credential"}},
 			"dingtalk_mcp": {"service": "dingtalk_mcp", "displayName": "DingTalk MCP", "authTypes": []string{"custom_credential"}},
 			"feishu":       {"service": "feishu", "displayName": "Feishu", "authTypes": []string{"oauth2"}},
+			"github":       {"service": "github", "displayName": "GitHub", "authTypes": []string{"api_key"}, "categories": []map[string]string{{"id": "Developer Tools", "displayName": "Developer Tools"}}},
 		}
 		out := []map[string]any{}
-		for _, s := range services {
-			if p, ok := all[s]; ok {
+		if len(services) == 0 {
+			// No service filter: the runtime returns every provider it supports.
+			for _, p := range all {
 				out = append(out, p)
+			}
+		} else {
+			for _, s := range services {
+				if p, ok := all[s]; ok {
+					out = append(out, p)
+				}
 			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"success": true, "data": out})
@@ -129,12 +137,21 @@ func TestListToolkitsExposesMappedAppsInOrder(t *testing.T) {
 	for _, tk := range resp.Items {
 		slugs = append(slugs, tk.Slug)
 	}
-	want := "ones,confluence,jira,dingtalk"
+	want := "ones,confluence,jira,dingtalk,feishu,github"
 	if strings.Join(slugs, ",") != want {
 		t.Fatalf("slugs = %v, want %s", slugs, want)
 	}
-	if resp.Items[0].Name != "Ones" || resp.Items[3].Name != "DingTalk" {
+	if resp.Items[0].Name != "Ones" || resp.Items[3].Name != "DingTalk" || resp.Items[5].Name != "GitHub" {
 		t.Fatalf("unexpected names: %+v", resp.Items)
+	}
+	// Providers beyond the pinned common apps are exposed and resolvable by slug.
+	tk, err := c.GetToolkit(context.Background(), "github")
+	if err != nil || tk.Slug != "github" || tk.Name != "GitHub" {
+		t.Fatalf("GetToolkit(github) = %+v, %v", tk, err)
+	}
+	// A provider the runtime does not report stays unknown.
+	if _, err := c.GetToolkit(context.Background(), "not_a_provider"); err == nil {
+		t.Fatal("unknown toolkit resolved")
 	}
 }
 
@@ -159,7 +176,9 @@ func TestListAuthConfigsMarksKeyProviders(t *testing.T) {
 }
 
 func TestConnectTokenRoundTripAndTamper(t *testing.T) {
-	c := newTestClient(t, "http://127.0.0.1:1")
+	srv := newTestServer(t)
+	defer srv.Close()
+	c := newTestClient(t, srv.URL)
 	link, err := c.CreateLink(context.Background(), sdk.CreateLinkRequest{
 		AuthConfigID: "oc:jira",
 		UserID:       "user-1",
@@ -182,7 +201,7 @@ func TestConnectTokenRoundTripAndTamper(t *testing.T) {
 	if _, err := c.VerifyConnectToken(token + "x"); err == nil {
 		t.Fatal("tampered token accepted")
 	}
-	expired := newTestClient(t, "http://127.0.0.1:1")
+	expired := newTestClient(t, srv.URL)
 	expired.now = func() time.Time { return time.Unix(1700000000+3600, 0) }
 	if _, err := expired.VerifyConnectToken(token); err == nil {
 		t.Fatal("expired token accepted")
@@ -204,13 +223,17 @@ func TestListConnectedAccountsMapsOwnersAndFilters(t *testing.T) {
 	if acct.UserID != "user-1" || acct.AuthConfig.ID != "oc:jira" || acct.Toolkit.Slug != "jira" || acct.Status != "ACTIVE" {
 		t.Fatalf("account = %+v", acct)
 	}
-	// Virtual and unmapped connections are never surfaced.
+	// Virtual and unknown-service connections are never surfaced; a provider
+	// outside the pinned common apps (github) is mapped like any other.
 	all, err := c.ListConnectedAccounts(context.Background(), sdk.ListConnectedAccountsRequest{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(all.Items) != 1 {
+	if len(all.Items) != 2 {
 		t.Fatalf("all items = %+v", all.Items)
+	}
+	if all.Items[1].Toolkit.Slug != "github" || all.Items[1].AuthConfig.ID != "oc:github" {
+		t.Fatalf("dynamic account = %+v", all.Items[1])
 	}
 }
 

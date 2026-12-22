@@ -72,7 +72,7 @@ func (c *Client) VerifyConnectToken(token string) (ConnectClaims, error) {
 	if c.now().Unix() > claims.Exp {
 		return ConnectClaims{}, errors.New("openconnector: connect token expired")
 	}
-	if _, ok := mappingBySlug[claims.Slug]; !ok {
+	if strings.TrimSpace(claims.Slug) == "" {
 		return ConnectClaims{}, errors.New("openconnector: unknown app")
 	}
 	return claims, nil
@@ -104,7 +104,10 @@ type ProviderSetup struct {
 // custom credential) and its fields for slug. OAuth-only providers return
 // ok=false.
 func (c *Client) CredentialForm(ctx context.Context, slug string) (authType string, fields []SetupField, ok bool, err error) {
-	m, found := mappingBySlug[strings.ToLower(strings.TrimSpace(slug))]
+	m, found, err := c.mappingForSlug(ctx, slug)
+	if err != nil {
+		return "", nil, false, err
+	}
 	if !found {
 		return "", nil, false, errors.New("openconnector: unknown app")
 	}
@@ -125,7 +128,10 @@ func (c *Client) CredentialForm(ctx context.Context, slug string) (authType stri
 // CreateConnection stores credentials in OpenConnector for the given owner
 // (personal user id or "ws_<workspaceUUID>") and returns the connection id.
 func (c *Client) CreateConnection(ctx context.Context, slug, ownerID, authType string, values map[string]string) (string, error) {
-	m, found := mappingBySlug[strings.ToLower(strings.TrimSpace(slug))]
+	m, found, err := c.mappingForSlug(ctx, slug)
+	if err != nil {
+		return "", err
+	}
 	if !found {
 		return "", errors.New("openconnector: unknown app")
 	}

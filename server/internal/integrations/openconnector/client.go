@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -23,36 +24,67 @@ import (
 )
 
 // toolkitMapping binds one Multica app slug to an OpenConnector provider
-// service. Only these apps are exposed through the catalog; the order is the
-// order the Apps page renders curated apps in.
+// service.
 type toolkitMapping struct {
 	Slug    string
 	Service string
 	Name    string
 }
 
-var toolkitMappings = []toolkitMapping{
+// preferredMappings pins the Multica-facing slugs and names of the apps shown
+// in the Apps page's common section, in catalog order. Every other provider
+// OpenConnector supports is exposed dynamically using its service name as the
+// slug (see mappingsFor).
+var preferredMappings = []toolkitMapping{
 	{Slug: "ones", Service: "ones", Name: "Ones"},
 	{Slug: "confluence", Service: "confluence", Name: "Confluence"},
 	{Slug: "jira", Service: "jira", Name: "Jira"},
 	{Slug: "dingtalk", Service: "dingtalk_mcp", Name: "DingTalk"},
 }
 
-var mappingBySlug = func() map[string]toolkitMapping {
-	out := make(map[string]toolkitMapping, len(toolkitMappings))
-	for _, m := range toolkitMappings {
-		out[m.Slug] = m
-	}
-	return out
-}()
+func slugForService(service string) string {
+	return strings.ToLower(strings.TrimSpace(service))
+}
 
-var mappingByService = func() map[string]toolkitMapping {
-	out := make(map[string]toolkitMapping, len(toolkitMappings))
-	for _, m := range toolkitMappings {
-		out[m.Service] = m
+// mappingsFor builds the ordered catalog mappings: the preferred apps first in
+// their pinned order, then every remaining provider sorted by display name.
+func mappingsFor(providers map[string]providerInfo) []toolkitMapping {
+	out := make([]toolkitMapping, 0, len(providers))
+	usedSlug := make(map[string]bool, len(providers))
+	usedService := make(map[string]bool, len(preferredMappings))
+	for _, m := range preferredMappings {
+		if _, ok := providers[m.Service]; !ok {
+			continue
+		}
+		out = append(out, m)
+		usedSlug[m.Slug] = true
+		usedService[m.Service] = true
 	}
-	return out
-}()
+	rest := make([]toolkitMapping, 0, len(providers))
+	for service, p := range providers {
+		if usedService[service] {
+			continue
+		}
+		slug := slugForService(service)
+		if slug == "" || usedSlug[slug] {
+			continue
+		}
+		usedSlug[slug] = true
+		name := strings.TrimSpace(p.DisplayName)
+		if name == "" {
+			name = service
+		}
+		rest = append(rest, toolkitMapping{Slug: slug, Service: service, Name: name})
+	}
+	sort.Slice(rest, func(i, j int) bool {
+		li, lj := strings.ToLower(rest[i].Name), strings.ToLower(rest[j].Name)
+		if li != lj {
+			return li < lj
+		}
+		return rest[i].Slug < rest[j].Slug
+	})
+	return append(out, rest...)
+}
 
 // connectionNamePrefix namespaces OpenConnector connections created for
 // Multica owners (users or workspaces). OpenConnector connection names match
@@ -102,6 +134,7 @@ type Client struct {
 
 	mu          sync.Mutex
 	providers   map[string]providerInfo
+	mappings    []toolkitMapping
 	providersAt time.Time
 	actions     map[string]actionInfo // toolkit slug -> cached actions
 }
@@ -247,10 +280,8 @@ func (c *Client) runtimeProviders(ctx context.Context) (map[string]providerInfo,
 	}
 	c.mu.Unlock()
 
-	q := url.Values{}
-	for _, m := range toolkitMappings {
-		q.Add("service", m.Service)
-	}
+	// Fetch every provider OpenConnector supports; the catalog exposes all of
+	// them, not just the preferred apps.
 	var list []struct {
 		Service     string             `json:"service"`
 		DisplayName string             `json:"displayName"`
@@ -258,13 +289,17 @@ func (c *Client) runtimeProviders(ctx context.Context) (map[string]providerInfo,
 		AuthTypes   []string           `json:"authTypes"`
 		Categories  []providerCategory `json:"categories"`
 	}
-	if err := c.requestEnvelope(ctx, http.MethodGet, "/v1/providers?"+q.Encode(), c.runtimeToken, nil, &list); err != nil {
+	if err := c.requestEnvelope(ctx, http.MethodGet, "/v1/providers", c.runtimeToken, nil, &list); err != nil {
 		return nil, err
 	}
 	out := map[string]providerInfo{}
 	for _, p := range list {
-		out[p.Service] = providerInfo{
-			Service:     p.Service,
+		service := strings.TrimSpace(p.Service)
+		if service == "" {
+			continue
+		}
+		out[service] = providerInfo{
+			Service:     service,
 			DisplayName: p.DisplayName,
 			IconURL:     p.IconURL,
 			AuthTypes:   p.AuthTypes,
@@ -273,9 +308,48 @@ func (c *Client) runtimeProviders(ctx context.Context) (map[string]providerInfo,
 	}
 	c.mu.Lock()
 	c.providers = out
+	c.mappings = mappingsFor(out)
 	c.providersAt = c.now()
 	c.mu.Unlock()
 	return out, nil
+}
+
+// allMappings returns the current provider mappings in catalog order.
+func (c *Client) allMappings(ctx context.Context) ([]toolkitMapping, error) {
+	if _, err := c.runtimeProviders(ctx); err != nil {
+		return nil, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]toolkitMapping, len(c.mappings))
+	copy(out, c.mappings)
+	return out, nil
+}
+
+// mappingForSlug resolves one app slug to its OpenConnector provider.
+func (c *Client) mappingForSlug(ctx context.Context, slug string) (toolkitMapping, bool, error) {
+	slug = strings.ToLower(strings.TrimSpace(slug))
+	if slug == "" {
+		return toolkitMapping{}, false, nil
+	}
+	list, err := c.allMappings(ctx)
+	if err != nil {
+		return toolkitMapping{}, false, err
+	}
+	for _, m := range list {
+		if m.Slug == slug {
+			return m, true, nil
+		}
+	}
+	return toolkitMapping{}, false, nil
+}
+
+// AppName returns the display name for slug, falling back to the slug itself.
+func (c *Client) AppName(ctx context.Context, slug string) string {
+	if m, ok, err := c.mappingForSlug(ctx, slug); err == nil && ok {
+		return m.Name
+	}
+	return slug
 }
 
 func authSchemeFor(p providerInfo) string {
@@ -311,15 +385,19 @@ func toolkitFromProvider(m toolkitMapping, p providerInfo) sdk.Toolkit {
 
 // ---- Composio SDK interface -----------------------------------------------
 
-// ListToolkits returns the mapped OpenConnector providers that exist in the
-// runtime, in catalog order.
+// ListToolkits returns every OpenConnector provider in catalog order, with the
+// preferred apps pinned first.
 func (c *Client) ListToolkits(ctx context.Context, _ sdk.ListToolkitsRequest) (*sdk.ListToolkitsResponse, error) {
+	mappings, err := c.allMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	providers, err := c.runtimeProviders(ctx)
 	if err != nil {
 		return nil, err
 	}
-	items := make([]sdk.Toolkit, 0, len(toolkitMappings))
-	for _, m := range toolkitMappings {
+	items := make([]sdk.Toolkit, 0, len(mappings))
+	for _, m := range mappings {
 		p, ok := providers[m.Service]
 		if !ok {
 			continue
@@ -329,9 +407,12 @@ func (c *Client) ListToolkits(ctx context.Context, _ sdk.ListToolkitsRequest) (*
 	return &sdk.ListToolkitsResponse{Items: items, TotalItems: len(items)}, nil
 }
 
-// GetToolkit returns one mapped provider.
+// GetToolkit returns one OpenConnector provider as a toolkit.
 func (c *Client) GetToolkit(ctx context.Context, slug string) (*sdk.Toolkit, error) {
-	m, ok := mappingBySlug[strings.ToLower(strings.TrimSpace(slug))]
+	m, ok, err := c.mappingForSlug(ctx, slug)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found"}
 	}
@@ -347,10 +428,14 @@ func (c *Client) GetToolkit(ctx context.Context, slug string) (*sdk.Toolkit, err
 	return &tk, nil
 }
 
-// ListAuthConfigs returns one synthetic, always-enabled auth config per mapped
+// ListAuthConfigs returns one synthetic, always-enabled auth config per
 // toolkit. OpenConnector keeps credentials per connection, not per auth
 // config, so the id just carries the slug.
 func (c *Client) ListAuthConfigs(ctx context.Context, req sdk.ListAuthConfigsRequest) (*sdk.ListAuthConfigsResponse, error) {
+	mappings, err := c.allMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
 	providers, err := c.runtimeProviders(ctx)
 	if err != nil {
 		return nil, err
@@ -360,7 +445,7 @@ func (c *Client) ListAuthConfigs(ctx context.Context, req sdk.ListAuthConfigsReq
 		allow[strings.ToLower(strings.TrimSpace(s))] = true
 	}
 	items := []sdk.AuthConfig{}
-	for _, m := range toolkitMappings {
+	for _, m := range mappings {
 		p, ok := providers[m.Service]
 		if !ok {
 			continue
@@ -392,28 +477,32 @@ func slugFromAuthConfigID(id string) (string, bool) {
 }
 
 // CreateManagedAuthConfig and CreateCustomAuthConfig are no-ops: the
-// synthetic auth config already exists for every mapped toolkit.
-func (c *Client) CreateManagedAuthConfig(_ context.Context, toolkitSlug string) (string, error) {
+// synthetic auth config already exists for every toolkit.
+func (c *Client) CreateManagedAuthConfig(ctx context.Context, toolkitSlug string) (string, error) {
 	slug := strings.ToLower(strings.TrimSpace(toolkitSlug))
-	if _, ok := mappingBySlug[slug]; !ok {
+	if _, ok, err := c.mappingForSlug(ctx, slug); err != nil {
+		return "", err
+	} else if !ok {
 		return "", &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found"}
 	}
 	return authConfigID(slug), nil
 }
 
 // CreateCustomAuthConfig implements the customAuthCreator seam.
-func (c *Client) CreateCustomAuthConfig(_ context.Context, toolkitSlug, _, _ string) (string, error) {
-	return c.CreateManagedAuthConfig(context.Background(), toolkitSlug)
+func (c *Client) CreateCustomAuthConfig(ctx context.Context, toolkitSlug, _, _ string) (string, error) {
+	return c.CreateManagedAuthConfig(ctx, toolkitSlug)
 }
 
 // CreateLink returns the URL of Multica's own credential form for this app,
 // carrying a signed token that names the app, owner and the original callback.
-func (c *Client) CreateLink(_ context.Context, req sdk.CreateLinkRequest) (*sdk.CreateLinkResponse, error) {
+func (c *Client) CreateLink(ctx context.Context, req sdk.CreateLinkRequest) (*sdk.CreateLinkResponse, error) {
 	slug, ok := slugFromAuthConfigID(req.AuthConfigID)
 	if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusBadRequest, Message: "unknown auth config"}
 	}
-	if _, ok := mappingBySlug[slug]; !ok {
+	if _, ok, err := c.mappingForSlug(ctx, slug); err != nil {
+		return nil, err
+	} else if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusBadRequest, Message: "unknown auth config"}
 	}
 	if strings.TrimSpace(req.UserID) == "" || strings.TrimSpace(req.CallbackURL) == "" {
@@ -449,6 +538,14 @@ func (c *Client) ListConnectedAccounts(ctx context.Context, req sdk.ListConnecte
 	if err != nil {
 		return nil, err
 	}
+	mappings, err := c.allMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byService := make(map[string]toolkitMapping, len(mappings))
+	for _, m := range mappings {
+		byService[m.Service] = m
+	}
 	idFilter := toSet(req.ConnectedAccountIDs)
 	userFilter := toSet(req.UserIDs)
 	toolkitFilter := toSetNormalized(req.ToolkitSlugs)
@@ -456,7 +553,7 @@ func (c *Client) ListConnectedAccounts(ctx context.Context, req sdk.ListConnecte
 
 	items := []sdk.ConnectedAccount{}
 	for _, conn := range conns {
-		m, ok := mappingByService[conn.Service]
+		m, ok := byService[conn.Service]
 		if !ok || conn.Virtual {
 			continue
 		}
@@ -598,9 +695,12 @@ func (c *Client) serviceActions(ctx context.Context, m toolkitMapping) ([]action
 	return actions, nil
 }
 
-// ListTools returns the actions of the mapped provider as tools.
+// ListTools returns the actions of the provider as tools.
 func (c *Client) ListTools(ctx context.Context, req sdk.ListToolsRequest) (*sdk.ListToolsResponse, error) {
-	m, ok := mappingBySlug[strings.ToLower(strings.TrimSpace(req.ToolkitSlug))]
+	m, ok, err := c.mappingForSlug(ctx, req.ToolkitSlug)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found"}
 	}
@@ -618,10 +718,19 @@ func (c *Client) ListTools(ctx context.Context, req sdk.ListToolsRequest) (*sdk.
 // GetTool finds one action by its Multica tool slug.
 func (c *Client) GetTool(ctx context.Context, toolSlug string) (*sdk.Tool, error) {
 	upper := strings.ToUpper(strings.TrimSpace(toolSlug))
-	for _, m := range toolkitMappings {
-		if !strings.HasPrefix(upper, strings.ToUpper(m.Slug)+"_") {
-			continue
+	mappings, err := c.allMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	candidates := make([]toolkitMapping, 0, 1)
+	for _, m := range mappings {
+		if strings.HasPrefix(upper, strings.ToUpper(m.Slug)+"_") {
+			candidates = append(candidates, m)
 		}
+	}
+	// Try the longest slug prefix first so "github_actions_*" wins over "github_*".
+	sort.Slice(candidates, func(i, j int) bool { return len(candidates[i].Slug) > len(candidates[j].Slug) })
+	for _, m := range candidates {
 		actions, err := c.serviceActions(ctx, m)
 		if err != nil {
 			return nil, err
@@ -643,7 +752,10 @@ func (c *Client) ExecuteTool(ctx context.Context, toolSlug string, req sdk.Execu
 	if err != nil {
 		return nil, err
 	}
-	m, ok := mappingBySlug[tool.Toolkit.Slug]
+	m, ok, err := c.mappingForSlug(ctx, tool.Toolkit.Slug)
+	if err != nil {
+		return nil, err
+	}
 	if !ok {
 		return nil, &sdk.APIError{HTTPStatus: http.StatusNotFound, Message: "toolkit not found"}
 	}

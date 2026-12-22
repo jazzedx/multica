@@ -365,6 +365,31 @@ func uniqueStrings(in []string) []string {
 	return out
 }
 
+// openConnectorCommonApps are the apps the Apps page's common section shows
+// when the self-hosted OpenConnector backend is active. Every other
+// OpenConnector provider is still listed in the full catalog.
+var openConnectorCommonApps = map[string]bool{
+	"ones":       true,
+	"confluence": true,
+	"jira":       true,
+	"dingtalk":   true,
+	"feishu":     true,
+}
+
+// catalogCurated returns the curated metadata for slug. Under OpenConnector
+// only the approved common apps are marked curated so the common section keeps
+// showing them; every other provider is exposed as a regular catalog app.
+func (h *Handler) catalogCurated(slug string) (connectedapps.CuratedApp, bool) {
+	app, ok := connectedapps.Curated(slug)
+	if !ok || h.OpenConnector == nil {
+		return app, ok
+	}
+	if !openConnectorCommonApps[connectedapps.NormalizeSlug(slug)] {
+		return connectedapps.CuratedApp{}, false
+	}
+	return app, true
+}
+
 // ListAppCatalog (GET /api/apps/catalog) is every app the workspace may add.
 // An admin passing ?view=all gets every connectable app, each marked with
 // whether the catalog allows it, to edit a custom list.
@@ -393,7 +418,7 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		entry := AppCatalogEntry{Slug: app.Slug, Name: app.Name, Category: app.Category, Provider: connectedapps.RemoteProvider, Allowed: allowed}
-		if curated, ok := connectedapps.Curated(app.Slug); ok {
+		if curated, ok := h.catalogCurated(app.Slug); ok {
 			entry.Curated, entry.RecommendedScope = true, curated.Scope
 		}
 		out = append(out, entry)
@@ -404,7 +429,7 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		entry := AppCatalogEntry{Slug: app.Slug, Name: app.Name, Category: app.Category, Provider: connectedapps.CLIProvider, Allowed: allowed}
-		if curated, ok := connectedapps.Curated(app.Slug); ok {
+		if curated, ok := h.catalogCurated(app.Slug); ok {
 			entry.Curated, entry.RecommendedScope = true, curated.Scope
 		}
 		out = append(out, entry)
@@ -425,7 +450,7 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 			Slug: slug, Name: tk.Name, Logo: tk.LogoURL, Category: tk.Category, CategoryID: tk.CategoryID,
 			ConnectMethod: tk.ConnectMethod, Allowed: allowed,
 		}
-		if app, ok := connectedapps.Curated(slug); ok {
+		if app, ok := h.catalogCurated(slug); ok {
 			entry.Curated, entry.RecommendedScope = true, app.Scope
 		}
 		out = append(out, entry)

@@ -44,7 +44,7 @@ func (h *Handler) OpenConnectorConnect(w http.ResponseWriter, r *http.Request) {
 			renderOpenConnectorPage(w, http.StatusBadRequest, "This app needs OAuth", "This app connects through an OAuth client configured in the OpenConnector console.", nil)
 			return
 		}
-		renderOpenConnectorPage(w, http.StatusOK, "Connect "+appDisplayName(claims.Slug), "", &openConnectorForm{
+		renderOpenConnectorPage(w, http.StatusOK, "Connect "+h.OpenConnector.AppName(r.Context(), claims.Slug), "", &openConnectorForm{
 			Token: token, Slug: claims.Slug, AuthType: authType, Fields: fields,
 		})
 		return
@@ -91,20 +91,6 @@ func (h *Handler) OpenConnectorConnect(w http.ResponseWriter, r *http.Request) {
 	q.Set("connected_account_id", connectionID)
 	target.RawQuery = q.Encode()
 	http.Redirect(w, r, target.String(), http.StatusFound)
-}
-
-func appDisplayName(slug string) string {
-	switch slug {
-	case "ones":
-		return "Ones"
-	case "confluence":
-		return "Confluence"
-	case "jira":
-		return "Jira"
-	case "dingtalk":
-		return "DingTalk"
-	}
-	return slug
 }
 
 type openConnectorForm struct {
