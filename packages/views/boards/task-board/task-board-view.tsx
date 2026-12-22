@@ -148,7 +148,7 @@ export function TaskBoardView({
           </p>
         ) : null}
         <TaskKpiStrip index={index} rows={scopedTasks} nowIso={nowIso} />
-        <TaskStatsTrendChart buckets={trendBuckets} />
+        <TaskStatsTrendChart buckets={trendBuckets} allTime={index.snapshot.window_hours === 0} />
         <TaskStatsPanel
           index={index}
           nowIso={nowIso}

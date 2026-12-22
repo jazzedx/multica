@@ -227,7 +227,8 @@
       "duration_pager_label": "Duration analysis pages",
       "trend_title": "Run trend",
       "trend_cap": "Daily runs in the selected period · completed / failed",
-      "trend_day_tip": "{{completed}} completed · {{failed}} failed",
+      "trend_cap_all": "Daily runs in the last {{days}} days, not all time · completed / failed",
+      "trend_day_tip": "Runs: {{completed}} completed · {{failed}} failed",
       "legend_completed": "Completed",
       "legend_failed": "Failed",
       "duration_title": {

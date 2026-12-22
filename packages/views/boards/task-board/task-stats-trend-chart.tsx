@@ -25,7 +25,14 @@ export function trendLinePoints(buckets: DeliveryDayBucket[], max: number): Line
   });
 }
 
-export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] }) {
+export function TaskStatsTrendChart({
+  buckets,
+  allTime,
+}: {
+  buckets: DeliveryDayBucket[];
+  /** The board covers the whole history; the chart still draws only its latest days. */
+  allTime: boolean;
+}) {
   const { t } = useBoardsT();
   const locale = useLocale();
   const maxTotal = Math.max(1, ...buckets.map((b) => b.completed + b.failed));
@@ -36,7 +43,11 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="px-4 pt-3">
         <h3 className="text-label font-medium">{t(($) => $.task.stats.trend_title)}</h3>
-        <p className="text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
+        <p className="text-caption text-muted-foreground">
+          {allTime
+            ? t(($) => $.task.stats.trend_cap_all, { days: buckets.length })
+            : t(($) => $.task.stats.trend_cap)}
+        </p>
       </div>
       {buckets.length === 0 ? (
         <p className="px-4 pb-6 pt-3 text-center text-caption text-muted-foreground">

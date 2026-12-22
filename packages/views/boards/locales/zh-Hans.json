@@ -227,7 +227,8 @@
       "duration_pager_label": "需求时长分析分页",
       "trend_title": "运行趋势",
       "trend_cap": "所选时段内每日运行次数 · 完成 / 失败",
-      "trend_day_tip": "完成 {{completed}} · 失败 {{failed}}",
+      "trend_cap_all": "最近 {{days}} 天每日运行次数（不是全部历史）· 完成 / 失败",
+      "trend_day_tip": "完成 {{completed}} 次运行 · 失败 {{failed}} 次运行",
       "legend_completed": "完成",
       "legend_failed": "失败",
       "duration_title": {
