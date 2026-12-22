@@ -222,6 +222,7 @@ describe("pipeline console normalization", () => {
       now,
     });
     expect(empty.inbox.stuck).toHaveLength(1);
+    expect(empty.metrics.waiting_confirmation).toBe(1);
     expect(empty.inbox.stuck?.[0]).toMatchObject({
       kind: "dispatched_no_evidence",
       node_identifier: "MULT-228",
@@ -764,5 +765,65 @@ describe("pipeline console normalization", () => {
     expect(signoffTask?.waiting_seconds).toBe(1800);
     expect(signoffTask?.manual_gate).toBe(true);
     expect(snapshot.health.hash_chain_ok).toBe(true);
+  });
+
+  it("renders readable my-task assignees, waiting time and reasons for a running node", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = "01a29316-b308-7dc2-8681-bcc96628206d";
+    const handlerId = "6b120b93-056f-461a-8c0d-ee0b1d1a694f";
+    state.issues = state.issues ?? {};
+    state.issues[nodeId] = {
+      ...state.issues[nodeId],
+      status: "flow_merge",
+      assignee_id: handlerId,
+      assignee_type: "agent",
+    };
+    state.nodes = state.nodes ?? {};
+    state.nodes[nodeId] = {
+      ...state.nodes[nodeId],
+      status: "dispatched",
+      dispatched_at: "2026-12-21T10:42:27.028Z",
+      updated_at: "2026-12-21T12:17:23.887Z",
+    };
+    state.dispatch = {
+      ...(state.dispatch ?? {}),
+      [`station:${nodeId}:flow_merge`]: {
+        agent_id: handlerId,
+        at: "2026-12-22T05:30:00.000Z",
+      },
+    };
+    const base = {
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      now: Date.parse("2026-12-22T06:00:00.000Z"),
+      source: {
+        mode: "live" as const,
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-22T06:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    };
+
+    const named = normalizeSnapshot({
+      ...base,
+      assigneeNames: { [handlerId]: "合并助手" },
+    });
+    const namedTask = named.my_tasks.find((task) => task.node_id === nodeId);
+    expect(namedTask?.assignee).toBe("合并助手");
+    expect(namedTask?.assignee_type).toBe("agent");
+    expect(namedTask?.waiting_since).toBe("2026-12-22T05:30:00.000Z");
+    expect(namedTask?.waiting_seconds).toBe(1800);
+    expect(namedTask?.reason).not.toContain("检查通过");
+    expect(namedTask?.reason).toContain("合并助手");
+    expect(namedTask?.reason).toContain("代码合并");
+
+    const unnamed = normalizeSnapshot(base);
+    const unnamedTask = unnamed.my_tasks.find((task) => task.node_id === nodeId);
+    expect(unnamedTask?.assignee).toBe("Agent 6b120b93…");
+    expect(unnamedTask?.assignee).not.toContain(handlerId);
   });
 });

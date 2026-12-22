@@ -1,6 +1,7 @@
 import {
   attachInboxRequirements,
   attachStuckIssueFacts,
+  fetchAssigneeDirectory,
   fetchInboxIssueFacts,
   loadConsoleEnvelope,
   resolveConsoleConfig,
@@ -125,12 +126,21 @@ export async function GET(request: Request): Promise<Response> {
     if (!auth.ok) return json({ available: false, code: "unauthorized", message: auth.message }, auth.status);
   }
   const { repoPath, branch } = resolveConsoleConfig();
+  const assigneeNames =
+    mode === "live"
+      ? await fetchAssigneeDirectory({
+          apiBase: apiBase(),
+          headers: forwardedHeaders(request),
+          workspaceId: request.headers.get("x-workspace-id"),
+        })
+      : {};
   const loadOptions = {
     mode,
     repoPath,
     branch,
     run: url.searchParams.get("run"),
     issue: url.searchParams.get("issue"),
+    assigneeNames,
   };
   try {
     const envelope = await loadConsoleEnvelope(loadOptions);

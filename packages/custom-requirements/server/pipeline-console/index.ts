@@ -78,9 +78,11 @@ export {
 } from "./requirements";
 export {
   buildWorkspaceEnvelope,
+  fetchAssigneeDirectory,
   handlePipelineWorkspaceRequest,
   parseWorkspaceInfo,
   type BuildWorkspaceEnvelopeInput,
+  type FetchAssigneeDirectoryOptions,
   type PipelineWorkspaceHandlerOptions,
   type PipelineWorkspaceHandlerResult,
 } from "./workspace";

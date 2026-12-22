@@ -532,6 +532,45 @@ function listRows(data: unknown, key: string): unknown[] {
   return [];
 }
 
+export interface FetchAssigneeDirectoryOptions {
+  apiBase: string;
+  headers: Record<string, string>;
+  workspaceId?: string | null;
+  fetchImpl?: typeof fetch;
+}
+
+/**
+ * Resolves workspace member and agent IDs to display names for readable
+ * assignee labels. Best-effort: upstream failures return an empty directory.
+ */
+export async function fetchAssigneeDirectory(
+  options: FetchAssigneeDirectoryOptions,
+): Promise<Record<string, string>> {
+  const fetchImpl = options.fetchImpl ?? fetch;
+  const base = options.apiBase.replace(/\/+$/, "");
+  const workspaceId = options.workspaceId?.trim();
+  const [agentsRaw, membersRaw] = await Promise.all([
+    fetchOptionalJson(fetchImpl, `${base}/api/agents`, options.headers),
+    workspaceId
+      ? fetchOptionalJson(
+          fetchImpl,
+          `${base}/api/workspaces/${encodeURIComponent(workspaceId)}/members`,
+          options.headers,
+        )
+      : Promise.resolve(null),
+  ]);
+  const names: Record<string, string> = {};
+  for (const raw of listRows(membersRaw, "members")) {
+    const member = directoryName(raw, ["user_id", "id"]);
+    if (member?.name) names[member.id] = member.name;
+  }
+  for (const raw of listRows(agentsRaw, "agents")) {
+    const agent = directoryName(raw, ["id"]);
+    if (agent?.name) names[agent.id] = agent.name;
+  }
+  return names;
+}
+
 export interface PipelineWorkspaceHandlerOptions {
   request: Request;
   apiBase: string;

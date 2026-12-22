@@ -40,6 +40,43 @@ const KNOWN_AGENTS: Record<string, string> = {
   "f44f43c6-5a65-44da-b6b8-9cdcd0cdac68": "LeadArchitect",
 };
 
+const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export type AssigneeDirectory = Readonly<Record<string, string>>;
+
+/** Turns assignee IDs into readable labels; unresolved UUIDs keep a short prefix and role. */
+function resolveTaskAssignee(
+  raw: string,
+  assigneeType: "member" | "agent" | "unassigned",
+  names?: AssigneeDirectory,
+): string {
+  const id = raw.trim();
+  if (!id) return "未指派";
+  if (!UUID_PATTERN.test(id)) return id;
+  const resolved = names?.[id] || KNOWN_AGENTS[id];
+  if (resolved) return resolved;
+  const short = id.slice(0, 8);
+  if (assigneeType === "member") return `成员 ${short}…`;
+  if (assigneeType === "agent") return `Agent ${short}…`;
+  return short;
+}
+
+/** Current-station dispatch timestamps keyed by `${nodeId}|${stationKey}`. */
+function collectStationDispatchTimes(state: PipelineState): Record<string, string> {
+  const times: Record<string, string> = {};
+  for (const [key, entry] of Object.entries(state.dispatch ?? {})) {
+    if (!key.startsWith("station:")) continue;
+    const at = str(entry?.at);
+    if (!at) continue;
+    const rest = key.slice("station:".length);
+    const split = rest.lastIndexOf(":");
+    if (split <= 0) continue;
+    const slot = `${rest.slice(0, split)}|${rest.slice(split + 1)}`;
+    if (!times[slot] || at > times[slot]) times[slot] = at;
+  }
+  return times;
+}
+
 type Dict<T = unknown> = Record<string, T>;
 
 export interface StateIssue {
@@ -133,6 +170,7 @@ export interface SnapshotInput {
     issueTitle?: string;
     issueStatus?: string;
   };
+  assigneeNames?: AssigneeDirectory;
   now?: number;
 }
 
@@ -976,6 +1014,7 @@ function computeMetrics(
   gateReports: GateReport[],
   escalations: StatePipelineEscalation[],
   now: number,
+  stuckCount = 0,
 ): ConsoleSnapshot["metrics"] {
   const firstPass = gateReports.filter((report) => report.verdict === "pass").length;
   const totalGates = gateReports.length;
@@ -1006,7 +1045,8 @@ function computeMetrics(
   const deliveredThisWeek = run.status === "delivered" ? 1 : 0;
   return {
     active_runs: run.status === "in_progress" || run.status === "waiting_confirmation" ? 1 : 0,
-    waiting_confirmation: run.status === "waiting_confirmation" || run.status === "escalated" ? 1 : 0,
+    waiting_confirmation:
+      run.status === "waiting_confirmation" || run.status === "escalated" || stuckCount > 0 ? 1 : 0,
     avg_wait_seconds: avgWait,
     delivered_this_week: deliveredThisWeek,
     auto_pass_rate: totalGates > 0 ? Math.round((firstPass / totalGates) * 100) : null,
@@ -1694,9 +1734,11 @@ function buildMyTasks(input: {
   workflow: WorkflowInfo;
   inbox: InboxSnapshot;
   evidence: EvidenceDetail[];
+  assigneeNames?: AssigneeDirectory;
+  stationDispatchTimes?: Record<string, Record<string, string>>;
   now: number;
 }): MyTaskItem[] {
-  const { runs, nodes, workflow, inbox, evidence, now } = input;
+  const { runs, nodes, workflow, inbox, evidence, assigneeNames, stationDispatchTimes, now } = input;
   const items: MyTaskItem[] = [];
   for (const run of runs) {
     for (const nodeId of run.node_ids) {
@@ -1716,18 +1758,29 @@ function buildMyTasks(input: {
           ? "member"
           : "agent"
         : "unassigned";
+      const assigneeLabel = resolveTaskAssignee(assignee, assigneeType, assigneeNames);
+      const stationDispatchedAt =
+        stationDispatchTimes?.[run.id]?.[`${node.id}|${node.station_key}`] || null;
       const waitingSince =
-        waiting?.waiting_since || node.dispatched_at || node.updated_at || null;
+        waiting?.waiting_since || stationDispatchedAt || node.dispatched_at || node.updated_at || null;
       const waitingMs = waitingSince ? Date.parse(waitingSince) : Number.NaN;
       const waitingSeconds = Number.isFinite(waitingMs)
         ? Math.max(0, Math.round((now - waitingMs) / 1000))
         : null;
       const lastAttempt = node.attempts[node.attempts.length - 1];
+      const failureReason =
+        (node.gate && node.gate.verdict !== "pass" ? node.gate.reason : "") ||
+        (lastAttempt && lastAttempt.verdict !== "pass" ? lastAttempt.reason : "") ||
+        "";
+      const stationLabel = node.station_name || node.station_key || "当前工位";
       const reason = waiting
         ? `等待 ${waiting.gate_name} 人工签认`
-        : node.gate?.reason ||
-          lastAttempt?.reason ||
-          (node.status === "pending" ? "等待上游依赖或控制循环派发" : run.status_reason || "");
+        : failureReason ||
+          (node.status === "running"
+            ? `${assigneeLabel} 正在「${stationLabel}」工位处理，等待提交证据`
+            : node.status === "pending"
+              ? "等待上游依赖或控制循环派发"
+              : run.status_reason || "无阻塞原因");
       const nextAction = node.work_package?.next_actions[0];
       const actionKind: MyTaskItem["action_kind"] = waiting
         ? "signoff"
@@ -1749,7 +1802,7 @@ function buildMyTasks(input: {
         station_name: node.station_name,
         status: node.status,
         status_label: node.status_label,
-        assignee: assignee || "未指派",
+        assignee: assigneeLabel,
         assignee_type: assigneeType,
         waiting_since: waitingSince,
         waiting_seconds: waitingSeconds,
@@ -1899,15 +1952,25 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
       pathAllowlist,
     }),
   }));
+  const stationDispatchTimes = collectStationDispatchTimes(state);
   const myTasks = buildMyTasks({
     runs: [run],
     nodes: nodesWithWorkPackages,
     workflow,
     inbox,
     evidence: analysis.list,
+    assigneeNames: input.assigneeNames,
+    stationDispatchTimes: { [runId]: stationDispatchTimes },
     now,
   });
-  const metrics = computeMetrics(run, analysis.list, gateReports, escalations, now);
+  const metrics = computeMetrics(
+    run,
+    analysis.list,
+    gateReports,
+    escalations,
+    now,
+    inbox.stuck?.length ?? 0,
+  );
   const loopStatus: ConsoleSnapshot["health"]["control_loop"] =
     runStatus.status === "escalated" || runStatus.status === "waiting_confirmation"
       ? "waiting"
@@ -1963,6 +2026,7 @@ export interface MultiSnapshotInput {
   source: SnapshotInput["source"];
   facts?: SnapshotInput["facts"];
   pathAllowlist?: PathAllowlistInfo | null;
+  assigneeNames?: AssigneeDirectory;
   now?: number;
 }
 
@@ -2081,6 +2145,12 @@ function aggregateRunMetrics(
     passRate.failed += single.metrics.pass_rate_7d.failed;
   }
   const totalGates = passRate.first_pass + passRate.rework_pass + passRate.failed;
+  const runsWithStuck = new Set(
+    singletons
+      .filter((single) => (single.inbox.stuck?.length ?? 0) > 0)
+      .map((single) => single.runs[0]?.id)
+      .filter((id): id is string => Boolean(id)),
+  );
   const deliveredRuns = runs.filter((run) => run.status === "delivered");
   const durationSource = deliveredRuns.length > 0 ? deliveredRuns : runs;
   const durations = durationSource
@@ -2105,7 +2175,10 @@ function aggregateRunMetrics(
       (run) => run.status === "in_progress" || run.status === "waiting_confirmation",
     ).length,
     waiting_confirmation: runs.filter(
-      (run) => run.status === "waiting_confirmation" || run.status === "escalated",
+      (run) =>
+        run.status === "waiting_confirmation" ||
+        run.status === "escalated" ||
+        runsWithStuck.has(run.id),
     ).length,
     avg_wait_seconds: avgWait,
     delivered_this_week: deliveredRuns.length,
@@ -2171,6 +2244,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       ...(input.pathAllowlist ? { pathAllowlist: input.pathAllowlist } : {}),
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
+      ...(input.assigneeNames ? { assigneeNames: input.assigneeNames } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
     });
     return applyRunTitle(
@@ -2216,6 +2290,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       ...(input.pathAllowlist ? { pathAllowlist: input.pathAllowlist } : {}),
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
+      ...(input.assigneeNames ? { assigneeNames: input.assigneeNames } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
     });
     return { runId: runInput.state.run ?? runInput.state.root_issue ?? "run", snapshot };
@@ -2277,12 +2352,19 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
 
   const allNodes = snapshots.flatMap((snapshot) => snapshot.nodes);
   const allEvidence = snapshots.flatMap((snapshot) => snapshot.evidence);
+  const stationDispatchTimes: Record<string, Record<string, string>> = {};
+  for (const runInput of filteredInputs) {
+    const stateRunId = str(runInput.state.run, str(runInput.state.root_issue, "run"));
+    stationDispatchTimes[stateRunId] = collectStationDispatchTimes(runInput.state);
+  }
   const myTasks = buildMyTasks({
     runs,
     nodes: allNodes,
     workflow: firstWorkflow,
     inbox: { waiting_signoffs: waitingSignoffs, escalations, stuck },
     evidence: allEvidence,
+    assigneeNames: input.assigneeNames,
+    stationDispatchTimes,
     now: input.now ?? Date.now(),
   });
 

@@ -9,6 +9,7 @@ import { DEMO_EVIDENCE, DEMO_FILE_TIMES, DEMO_STATE, DEMO_WORKFLOW_YAML } from "
 import {
   normalizeRunsSnapshot,
   normalizeSnapshot,
+  type AssigneeDirectory,
   type PathAllowlistInfo,
   type PipelineState,
   type RunSnapshotInput,
@@ -131,6 +132,8 @@ export interface LoadLiveOptions {
   now?: number;
   /** Live Multica Issue statuses by Issue id, used to override state-branch facts. */
   issueStatusOverrides?: Readonly<Record<string, string>>;
+  /** Workspace member/agent display names keyed by ID, used for readable task assignees. */
+  assigneeNames?: AssigneeDirectory;
 }
 
 function applyIssueStatusOverrides(
@@ -336,6 +339,7 @@ export async function loadLiveEnvelope(options: LoadLiveOptions): Promise<Snapsh
     decisions,
     fileTimes,
     pathAllowlist,
+    ...(options.assigneeNames ? { assigneeNames: options.assigneeNames } : {}),
     source: {
       mode: "live",
       repo: source.repoLabel,
