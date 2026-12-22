@@ -33,6 +33,15 @@ func TestSharedAgentWakeMatrix(t *testing.T) {
 		{childDoneOthersSquadIssue, copyReady, asLeader},
 		{blockersDoneSquad, copyReady, asLeader},
 		{blockersDoneSquad, noCopy, matrixWant{}},
+
+		{childBlockedSquad, copyReady, asLeader},
+		{childBlockedSquad, twoCopies, matrixWant{}},
+		{childBlockedSquad, grantRevoked, matrixWant{}},
+		{childBlockedOwnCopy, copyReady, matrixWant{onLeader: true}},
+		{childBlockedOwnCopy, grantRevoked, matrixWant{}},
+		{childBlockedOthersIssue, copyReady, matrixWant{onLeader: true}},
+		{childBlockedOthersSquadIssue, copyReady, asLeader},
+		{childBlockedByLeader, copyReady, matrixWant{}},
 	})
 }
 
@@ -58,8 +67,27 @@ var (
 			return reply
 		}
 	}}
-	childDoneOthersIssue      = othersIssueEntry("sub-issue done, somebody else's parent assigned to agent", "agent", "done")
-	childDoneOthersSquadIssue = othersIssueEntry("sub-issue done, squad last ran for the initiator on somebody else's parent", "squad", "done")
+	childBlockedOwnCopy = matrixEntry{"sub-issue blocked, parent assigned to agent", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		escalationTestSetup(t)
+		return m.childEvent(t, "agent", m.leader, "blocked")
+	}}
+	childDoneOthersIssue         = othersIssueEntry("sub-issue done, somebody else's parent assigned to agent", "agent", "done")
+	childBlockedOthersIssue      = othersIssueEntry("sub-issue blocked, somebody else's parent assigned to agent", "agent", "blocked")
+	childDoneOthersSquadIssue    = othersIssueEntry("sub-issue done, squad last ran for the initiator on somebody else's parent", "squad", "done")
+	childBlockedOthersSquadIssue = othersIssueEntry("sub-issue blocked, squad last ran for the initiator on somebody else's parent", "squad", "blocked")
+	// The leader that stops a sub-issue itself already knows.
+	childBlockedByLeader = matrixEntry{"leader run blocks a sub-issue", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		escalationTestSetup(t)
+		parent, child := m.parentAndChild(t, "squad", m.squad)
+		run := m.seedRun(t, m.leader, parent, testutil.Cols{"is_leader_task": true, "squad_id": m.squad})
+		return func() dispatchReply {
+			reply := m.send(t, testHandler.UpdateIssue, asAgentRun(m.request(http.MethodPut, child, map[string]any{"status": "blocked"}), m.leader, run))
+			if reply.status != http.StatusOK {
+				t.Fatalf("block the sub-issue: %d (%s)", reply.status, reply.Code)
+			}
+			return reply
+		}
+	}}
 )
 
 func (m *sharedAgentMatrix) parentAndChild(t *testing.T, assigneeType, assigneeID string) (parent, child string) {
@@ -118,6 +146,35 @@ func TestSharedAgentWakeRecordsWhyNobodyWoke(t *testing.T) {
 				WHERE i.creator_id=$1 AND a.action='wakeup_triggered' ORDER BY a.created_at DESC LIMIT 1`, m.user).Scan(&outcome, &reason)
 			if outcome != "none" || reason != string(tc.want) {
 				t.Fatalf("recorded %q (%q), want none (%q)", outcome, reason, tc.want)
+			}
+		})
+	}
+}
+
+func TestSharedAgentEscalationAsksForSetup(t *testing.T) {
+	for _, tc := range []struct {
+		scenario matrixScenario
+		parked   bool
+		want     int
+	}{{noCopy, false, 1}, {noCopy, true, 0}, {grantRevoked, false, 0}, {copyReady, false, 0}} {
+		name := tc.scenario.name
+		if tc.parked {
+			name += ", parent parked"
+		}
+		t.Run(name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			escalationTestSetup(t)
+			parent, child := m.parentAndChild(t, "squad", m.squad)
+			if tc.parked {
+				dbfx.Exec(t, "UPDATE issue SET status='backlog' WHERE id=$1", parent)
+			}
+			tc.scenario.apply(t, m, m.source, m.leader)
+			m.update(t, child, map[string]any{"status": "blocked"})
+			dbfx.Cleanup(t, "DELETE FROM inbox_item WHERE recipient_id=$1", m.user)
+			var notices int
+			dbfx.QueryRow(t, `SELECT count(*) FROM inbox_item WHERE recipient_id=$1 AND issue_id=$2 AND details->>'reason'='squad_definition_setup'`, m.user, parent).Scan(&notices)
+			if notices != tc.want {
+				t.Fatalf("%d setup notices, want %d", notices, tc.want)
 			}
 		})
 	}

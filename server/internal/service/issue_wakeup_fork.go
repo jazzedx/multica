@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -10,6 +11,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/dispatch"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/dbid"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -150,19 +152,27 @@ func withSystemEventPerson(ctx context.Context, issue, person pgtype.UUID) conte
 	return context.WithValue(ctx, systemEventPersonKey{}, systemEventFor{issue, person})
 }
 
+// SystemEventPerson is the person set by ResolveSystemEvent for this issue.
+func SystemEventPerson(ctx context.Context, issue pgtype.UUID) pgtype.UUID {
+	if event, _ := ctx.Value(systemEventPersonKey{}).(systemEventFor); event.issue == issue {
+		return event.person
+	}
+	return pgtype.UUID{}
+}
+
 // systemEventAttribution returns the attribution of a run started under
 // withSystemEventPerson, and false for every other run. The issue's own
 // attribution is kept when it already names that person.
 func (s *TaskService) systemEventAttribution(ctx context.Context, issue db.Issue) (attribution.Result, bool) {
-	event, _ := ctx.Value(systemEventPersonKey{}).(systemEventFor)
-	if !event.person.Valid || event.issue != issue.ID {
+	person := SystemEventPerson(ctx, issue.ID)
+	if !person.Valid {
 		return attribution.Result{}, false
 	}
 	plain := withSystemEventPerson(ctx, issue.ID, pgtype.UUID{})
-	if own := s.attributionForIssueTask(plain, issue, pgtype.UUID{}, attribution.SourceDelegation, pgtype.UUID{}); own.UserID == event.person {
+	if own := s.attributionForIssueTask(plain, issue, pgtype.UUID{}, attribution.SourceDelegation, pgtype.UUID{}); own.UserID == person {
 		return own, true
 	}
-	return attribution.SystemEvent(event.person, issue.ID), true
+	return attribution.SystemEvent(person, issue.ID), true
 }
 
 // wakeRunAs is childDoneRunAs for a resolved target: a shared agent's run is
@@ -178,4 +188,62 @@ func stampSquadDefinition(values map[string]any, definitionID pgtype.UUID) map[s
 		values["squad_definition_id"] = util.UUIDToString(definitionID)
 	}
 	return values
+}
+
+// SystemEventRun is how a system event outside the wakeup rules asks
+// WillEnqueueRun for a run on the issue's assignee.
+type SystemEventRun struct {
+	Probe IssueTriggerProbe
+	// Person is who a shared agent's run is for; invalid for ordinary agents.
+	Person pgtype.UUID
+	// Refusal is the agentinvoke error when the person has no usable copy.
+	Refusal error
+	Reason  dispatch.ReasonCode
+}
+
+// Shared reports whether the parent's agent is a shared agent or a copy of one.
+func (r SystemEventRun) Shared() bool { return r.Refusal != nil || r.Person.Valid }
+
+// SystemRuleChildStuck names a blocked, cancelled or reopened sub-issue in the
+// parent's timeline. It is no stored wakeup rule.
+const SystemRuleChildStuck = "child_stuck"
+
+// RecordEscalationNotStarted writes the timeline entry of a stuck sub-issue
+// that woke nobody, in the format of the entries for finished sub-issues. It
+// does not name the sub-issue: a reader of the parent may not see its project.
+func (s *IssueWakeupService) RecordEscalationNotStarted(ctx context.Context, parent db.Issue, reason dispatch.ReasonCode) error {
+	raw, _ := json.Marshal(map[string]any{
+		"rule": SystemRuleChildStuck, "outcome": "none", "reason": string(reason),
+		"target_type": parent.AssigneeType.String, "target_id": util.UUIDToString(parent.AssigneeID),
+	})
+	row, err := s.Tasks.Queries.CreateActivity(ctx, db.CreateActivityParams{
+		ID: dbid.NewV7(), WorkspaceID: parent.WorkspaceID, IssueID: parent.ID,
+		ActorType: pgtype.Text{String: "system", Valid: true}, Action: wakeupActivityTriggered, Details: raw,
+	})
+	if err != nil {
+		return err
+	}
+	s.publishWakeupActivities(wakeupActivity{row: row, actorType: "system", details: raw})
+	return nil
+}
+
+// ResolveSystemEvent picks the agent with the same rules as the wakeup rules.
+// Both WillEnqueueRun and the enqueue must run on the returned context, which
+// carries the person into the gate and the run's attribution.
+func (s *IssueService) ResolveSystemEvent(ctx context.Context, issue db.Issue) (context.Context, SystemEventRun, error) {
+	target, err := resolveWakeTarget(ctx, s.Queries, issue)
+	if err != nil {
+		return ctx, SystemEventRun{}, err
+	}
+	return withSystemEventPerson(ctx, issue.ID, target.Person), SystemEventRun{
+		Person: target.Person, Refusal: target.Refusal, Reason: target.refusalReason(),
+		Probe: IssueTriggerProbe{
+			ResolveSharedLeader: func(db.Agent) (db.Agent, bool) { return target.Agent, target.Agent.ID.Valid },
+			// No caller stands behind a system event, so ordinary agents are
+			// not gated here.
+			CanAccessAgent: func(agent db.Agent) bool {
+				return target.Refusal == nil || agent.ID == target.Agent.ID
+			},
+		},
+	}, nil
 }

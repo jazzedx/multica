@@ -9,7 +9,6 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/issuestatus"
-	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/util"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 	"github.com/multica-ai/multica/server/pkg/protocol"
@@ -79,11 +78,7 @@ func (h *Handler) escalateStuckSubIssue(ctx context.Context, issueID pgtype.UUID
 	// A system wake like the one sent when sub-issues finish: no caller stands
 	// behind it to judge, so nothing gates who may invoke the agent here. A
 	// squad's leader is still gated where its run is enqueued.
-	trigger, ok := h.IssueService.WillEnqueueRun(ctx, service.IssueTriggerInput{
-		Issue:           parent,
-		PrevStatus:      parent.Status,
-		AssigneeChanged: true,
-	}, service.IssueTriggerProbe{})
+	ctx, trigger, ok := h.escalationRun(ctx, parent, actorType, actorID)
 	if !ok {
 		return
 	}
@@ -93,7 +88,7 @@ func (h *Handler) escalateStuckSubIssue(ctx context.Context, issueID pgtype.UUID
 	}
 	slog.Info("stuck sub-issue escalated to its parent",
 		"issue_id", uuidToString(issue.ID), "parent_id", uuidToString(parent.ID), "agent_id", uuidToString(trigger.AgentID))
-	h.dispatchIssueRun(ctx, parent, trigger, "system", "", note)
+	h.dispatchEscalation(ctx, parent, trigger, note)
 }
 
 // stuckSubIssueNote says why the sub-issue needs its parent's attention, or
