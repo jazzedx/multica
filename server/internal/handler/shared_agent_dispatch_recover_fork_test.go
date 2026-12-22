@@ -2,17 +2,28 @@ package handler
 
 import (
 	"encoding/json"
+	"net/http"
 	"testing"
 
 	"github.com/multica-ai/multica/server/internal/service"
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-// Rows of the shared-agent table for failure recovery.
+// Rows of the shared-agent table for failure recovery and rerun.
 func TestSharedAgentDispatchRecover(t *testing.T) {
 	asLeader := matrixWant{onLeader: true, leaderRole: true}
+	setup := matrixWant{status: http.StatusConflict, code: "workflow_squad_setup"}
 
 	runSharedAgentMatrix(t, []matrixRow{
+
+		{rerunSquad, copyReady, asLeader},
+		{rerunSquad, deviceOffline, asLeader},
+		{rerunSquad, noCopy, setup},
+		{rerunSquad, copyUnbound, setup},
+		{rerunSquad, twoCopies, setup},
+		{rerunSquad, initiatorGuest, matrixWant{status: http.StatusForbidden, code: string(ReasonInvocationNotAllowed)}},
+		{rerunSquadFromRun, copyReady, asLeader},
+		{rerunSquadFromRunForSomebodyElse, copyReady, matrixWant{status: http.StatusForbidden, code: string(ReasonInvocationNotAllowed)}},
 
 		{directRecovery, copyReady, asLeader},
 		{directRecovery, deviceOffline, asLeader},
@@ -20,13 +31,22 @@ func TestSharedAgentDispatchRecover(t *testing.T) {
 		{directRecovery, copyUnbound, matrixWant{}},
 		{directRecovery, twoCopies, matrixWant{}},
 		{directRecovery, grantRevoked, matrixWant{}},
-		// The author's own access to the project is beside the point. It used to
-		// decide between a run on the wrong agent and no run at all.
 		{directRecoveryHiddenFromAuthor, copyReady, asLeader},
 	})
 }
 
 var (
+	rerunSquadFromRun = matrixEntry{"agent run reruns the issue assigned to squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		run := m.seedRun(t, m.worker, m.issue)
+		return func() dispatchReply { return m.rerunAsRun(t, m.worker, run) }
+	}}
+	rerunSquadFromRunForSomebodyElse = matrixEntry{"agent run reruns another member's issue assigned to squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
+		m.assignToSquad(t)
+		dbfx.Exec(t, "UPDATE issue SET creator_id=$2 WHERE id=$1", m.issue, testUserID)
+		run := m.seedRun(t, m.worker, m.issue)
+		return func() dispatchReply { return m.rerunAsRun(t, m.worker, run) }
+	}}
 	directRecovery = matrixEntry{"delegated recovery in a direct hand-off squad", false, func(t *testing.T, m *sharedAgentMatrix) func() dispatchReply {
 		// Let the author see the private project, so that a run on the wrong
 		// agent is queued rather than held back by project access.
@@ -39,6 +59,12 @@ var (
 		return func() dispatchReply { return m.fail(t, run, "agent_error.unknown") }
 	}}
 )
+
+func (m *sharedAgentMatrix) rerunAsRun(t *testing.T, agent, run string) dispatchReply {
+	t.Helper()
+	req := newRequestAs(m.user, http.MethodPost, "/api/issues/"+m.issue+"/rerun", map[string]any{})
+	return m.send(t, testHandler.RerunIssue, withURLParam(asAgentRun(req, agent, run), "id", m.issue))
+}
 
 // failingDirectHandoff puts the squad in direct hand-off mode and lets the
 // first shared worker hand the issue on to a second one. It returns the second
