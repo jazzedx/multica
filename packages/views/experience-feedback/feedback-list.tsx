@@ -26,6 +26,7 @@ import { FeedbackHandlerCell } from "./feedback-handler-cell";
 import { FeedbackLinkedIssueCell, type LinkedIssueChoice } from "./feedback-linked-issue-cell";
 import { FeedbackListRowAction } from "./feedback-list-row-action";
 import { FeedbackWorkflowCell } from "./feedback-workflow-cell";
+import { FeedbackStatusSince } from "./feedback-status-since";
 import { FeedbackCopyButton } from "./feedback-copy-button";
 import { FeedbackColumnFilter } from "./feedback-filter-controls";
 import type { FeedbackT } from "./feedback-labels";
@@ -133,12 +134,15 @@ function buildFeedbackColumns({
       sortKey: "status",
       headerWrap: true,
       cell: (row) => (
-        <FeedbackWorkflowCell
-          row={row}
-          onTransitionStatus={onTransitionStatus}
-          onViewWorkflow={onViewWorkflow}
-          pending={statusPending}
-        />
+        <>
+          <FeedbackWorkflowCell
+            row={row}
+            onTransitionStatus={onTransitionStatus}
+            onViewWorkflow={onViewWorkflow}
+            pending={statusPending}
+          />
+          <FeedbackStatusSince row={row} className="mt-1 block" />
+        </>
       ),
     },
     {
@@ -567,6 +571,7 @@ function FeedbackCardList({
                   {row.reporter.name?.trim() || "—"}
                   <RelativeTime value={row.created_at} className="ml-1.5 text-faint-foreground" />
                 </span>
+                <FeedbackStatusSince row={row} />
                 <span className="min-w-0 shrink" onClick={(event) => event.stopPropagation()}>
                   <FeedbackLinkedIssueCell row={row} onLink={onLinkRow} showEmptyValue={false} />
                 </span>

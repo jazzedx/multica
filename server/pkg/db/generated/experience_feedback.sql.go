@@ -1413,6 +1413,49 @@ func (q *Queries) ListFeedbackSourcesLinkedToIssue(ctx context.Context, arg List
 	return items, nil
 }
 
+const listFeedbackStatusTimes = `-- name: ListFeedbackStatusTimes :many
+SELECT feedback_id, to_status::text AS status, max(created_at)::timestamptz AS entered_at
+FROM experience_feedback_event
+WHERE workspace_id = $1
+  AND feedback_id = ANY($2::uuid[])
+  AND to_status IS NOT NULL
+  AND from_status IS DISTINCT FROM to_status
+GROUP BY feedback_id, to_status
+`
+
+type ListFeedbackStatusTimesParams struct {
+	WorkspaceID pgtype.UUID   `json:"workspace_id"`
+	FeedbackIds []pgtype.UUID `json:"feedback_ids"`
+}
+
+type ListFeedbackStatusTimesRow struct {
+	FeedbackID pgtype.UUID        `json:"feedback_id"`
+	Status     string             `json:"status"`
+	EnteredAt  pgtype.Timestamptz `json:"entered_at"`
+}
+
+// When each feedback last entered each status. The caller picks the status of
+// the row it already read, so a concurrent transition cannot mix the two.
+func (q *Queries) ListFeedbackStatusTimes(ctx context.Context, arg ListFeedbackStatusTimesParams) ([]ListFeedbackStatusTimesRow, error) {
+	rows, err := q.db.Query(ctx, listFeedbackStatusTimes, arg.WorkspaceID, arg.FeedbackIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListFeedbackStatusTimesRow{}
+	for rows.Next() {
+		var i ListFeedbackStatusTimesRow
+		if err := rows.Scan(&i.FeedbackID, &i.Status, &i.EnteredAt); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listFeedbackTitles = `-- name: ListFeedbackTitles :many
 SELECT type_key, number, title, scene_key, status, COALESCE(type_override, type_key)::text AS current_type_key
 FROM experience_feedback

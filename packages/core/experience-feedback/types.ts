@@ -46,6 +46,8 @@ export const ExperienceFeedbackListItemSchema = z.object({
   status: z.string(),
   created_at: z.string().catch(""),
   updated_at: z.string(),
+  /** When it entered its current status; absent when unknown or on older servers. */
+  status_changed_at: z.string().optional().catch(undefined),
   reporter: z.object({ type: z.string(), id: z.string(), name: z.string().optional().catch(undefined) }).catch({
     type: "member",
     id: "",

@@ -54,7 +54,8 @@ var feedbackListCmd = &cobra.Command{
 	Long: "List experience feedback items in the workspace, one page at a time.\n\n" +
 		"Filters: --q (keyword), --search-in title|body|all, --type, --scene, --status (repeatable or comma-separated), " +
 		"--reporter <user-id>, --handler <user-id>. Use --all to walk every page.\n\n" +
-		"Table columns: DISPLAY_ID, TYPE, STATUS, TITLE, SCENE, CREATED. --output json returns the raw page: " +
+		"Table columns: DISPLAY_ID, TYPE, STATUS, STATUS SINCE, TITLE, SCENE, CREATED, LINK. STATUS SINCE is the day the item " +
+		"entered its current status (status_changed_at in JSON); it is empty when the server does not know. --output json returns the raw page: " +
 		`{"items":[...],"total":N,"page":P,"page_size":S}.` + "\n\n" +
 		"To check whether something already exists before creating it, prefer `multica feedback search <query> --output json`.",
 	Example: `  # Pending and accepted requirements
@@ -515,6 +516,7 @@ func feedbackItemRow(item map[string]any) []string {
 		strVal(item, "display_id"),
 		strVal(item, "type_key"),
 		strVal(item, "status"),
+		feedbackShortDate(strVal(item, "status_changed_at")),
 		strVal(item, "title"),
 		strVal(item, "scene_key"),
 		feedbackShortDate(strVal(item, "created_at")),
@@ -522,7 +524,7 @@ func feedbackItemRow(item map[string]any) []string {
 	}
 }
 
-var feedbackListHeaders = []string{"DISPLAY_ID", "TYPE", "STATUS", "TITLE", "SCENE", "CREATED", "LINK"}
+var feedbackListHeaders = []string{"DISPLAY_ID", "TYPE", "STATUS", "STATUS SINCE", "TITLE", "SCENE", "CREATED", "LINK"}
 
 func feedbackPrintItemRows(items []map[string]any) {
 	rows := make([][]string, 0, len(items))

@@ -702,3 +702,27 @@ func TestFeedbackListClampsPageSizeToServerCap(t *testing.T) {
 		t.Fatalf("page_size = %d, want 50", got.PageSize)
 	}
 }
+
+func TestFeedbackListShowsStatusSince(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		known := feedbackTestItem("VERT-FEAT-1")
+		known["status_changed_at"] = "2026-01-09T12:00:00Z"
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"items": []any{known, feedbackTestItem("VERT-FEAT-2")}, "total": 2, "page": 1, "page_size": 20,
+		})
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+
+	out, err := captureStdout(t, func() error { return runFeedbackList(newFeedbackListTestCmd(), nil) })
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	if len(lines) != 3 || !strings.Contains(lines[0], "STATUS SINCE") {
+		t.Fatalf("table without a STATUS SINCE column:\n%s", out)
+	}
+	if !strings.Contains(lines[1], "2026-01-09") || strings.Contains(lines[2], "2026-01-09") {
+		t.Fatalf("status since is not on the item that has it:\n%s", out)
+	}
+}

@@ -574,3 +574,14 @@ WHERE workspace_id = sqlc.arg(workspace_id)
 SELECT DISTINCT source_workspace_id
 FROM experience_feedback
 WHERE workspace_id = $1;
+
+-- name: ListFeedbackStatusTimes :many
+-- When each feedback last entered each status. The caller picks the status of
+-- the row it already read, so a concurrent transition cannot mix the two.
+SELECT feedback_id, to_status::text AS status, max(created_at)::timestamptz AS entered_at
+FROM experience_feedback_event
+WHERE workspace_id = sqlc.arg(workspace_id)
+  AND feedback_id = ANY(sqlc.arg(feedback_ids)::uuid[])
+  AND to_status IS NOT NULL
+  AND from_status IS DISTINCT FROM to_status
+GROUP BY feedback_id, to_status;

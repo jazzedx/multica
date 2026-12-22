@@ -1581,7 +1581,7 @@ multica feedback transition <ref> --action remove_issue --issue ABC-124
 
 `feedback transition --note` posts the note as the caller's comment on the feedback, visible to everyone who can see the item.
 
-`feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`. Each feedback item carries `"url"`, a link to the web feedback page that opens that item (`/{workspace}/feedback?ref=<display_id>`).
+`feedback search` returns `{"query":...,"total":N,"complete":true,"items":[...]}` with `--output json`; `feedback list` returns the raw page `{"items":[...],"total":N,"page":P,"page_size":S}`. `feedback create` returns the created (or replayed) item together with `"idempotency_key"` and `"replayed":true|false`. Each feedback item carries `"url"`, a link to the web feedback page that opens that item (`/{workspace}/feedback?ref=<display_id>`). `"status_changed_at"` is when the item entered its current status, shown as `STATUS SINCE` in the table; it is missing when the history does not record it.
 
 `feedback types` lists the same scenes the web dialog offers, including `boards.collab.task|pipeline|ops|delivery|workbench`. A search query written as several words matches items containing every word in order, so `"共享智能体 运行时"` finds `共享智能体运行时`. With `--attach`, an idempotent replay deletes the duplicate uploads the retry sent for files the item already carries and binds any file the first attempt did not bind, so no unbound upload is left behind.
 

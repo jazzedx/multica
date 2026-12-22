@@ -4,5 +4,10 @@
     "issue_change_to": "关联任务变更为\"{{to}}\"",
     "issue_unlinked": "已取消关联任务",
     "sync_source": "关联任务：{{issue}}"
+  },
+  "status_since": {
+    "under_a_day": "已等待不到 1 天",
+    "days_other": "已等待 {{count}} 天",
+    "entered_at": "{{time}} 进入当前状态"
   }
 }

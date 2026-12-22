@@ -69,6 +69,16 @@ describe("parseExperienceFeedbackListItem", () => {
     expect(parsed?.permissions).toMatchObject({ can_edit: false, can_delete: false });
   });
 
+  it("keeps when the status was entered and tolerates a missing or malformed value", () => {
+    const since = (value: unknown) =>
+      parseExperienceFeedbackListItem(row({ status_changed_at: value }), { endpoint: "test" });
+    expect(since("2026-12-17T09:00:00Z")?.status_changed_at).toBe("2026-12-17T09:00:00Z");
+    for (const value of [undefined, null, 42]) {
+      expect(since(value)).toMatchObject({ display_id: "VERT-BUG-1" });
+      expect(since(value)?.status_changed_at).toBeUndefined();
+    }
+  });
+
   it("returns null for a row that does not parse", () => {
     expect(parseExperienceFeedbackListItem({ id: 1 }, { endpoint: "test" })).toBeNull();
   });

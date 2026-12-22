@@ -166,15 +166,18 @@ type ExperienceFeedbackSourceWorkspaceView struct {
 }
 
 type ExperienceFeedbackListItem struct {
-	LinkedIssues    []ExperienceFeedbackLinkedIssueView    `json:"linked_issues,omitempty"`
-	ID              string                                 `json:"id"`
-	DisplayID       string                                 `json:"display_id"`
-	TypeKey         string                                 `json:"type_key"`
-	Title           string                                 `json:"title"`
-	SceneKey        string                                 `json:"scene_key"`
-	Status          string                                 `json:"status"`
-	CreatedAt       string                                 `json:"created_at"`
-	UpdatedAt       string                                 `json:"updated_at"`
+	LinkedIssues []ExperienceFeedbackLinkedIssueView `json:"linked_issues,omitempty"`
+	ID           string                              `json:"id"`
+	DisplayID    string                              `json:"display_id"`
+	TypeKey      string                              `json:"type_key"`
+	Title        string                              `json:"title"`
+	SceneKey     string                              `json:"scene_key"`
+	Status       string                              `json:"status"`
+	CreatedAt    string                              `json:"created_at"`
+	UpdatedAt    string                              `json:"updated_at"`
+	// StatusChangedAt is when the feedback entered its current status; empty
+	// when the history does not say.
+	StatusChangedAt string                                 `json:"status_changed_at,omitempty"`
 	Reporter        ExperienceFeedbackHandlerView          `json:"reporter"`
 	Handler         *ExperienceFeedbackHandlerView         `json:"handler"`
 	LinkedIssue     *ExperienceFeedbackLinkedIssueView     `json:"linked_issue"`
@@ -553,8 +556,10 @@ func (h *Handler) experienceFeedbackItems(r *http.Request, acc experienceFeedbac
 			names[actorKey{actor.ActorType, actor.ID}] = actor.Name
 		}
 	}
+	statusSince := h.feedbackStatusSince(r, rows)
 	for _, row := range rows {
 		item := experienceFeedbackItem(row, links, acc)
+		item.StatusChangedAt = statusSince[row.ID]
 		if slug != "" {
 			item.URL = experienceFeedbackWebURL(h.cfg.AppURL, slug, item.DisplayID)
 		}
