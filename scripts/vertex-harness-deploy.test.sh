@@ -229,6 +229,7 @@ bus_env() {
   export bus_trigger_sha=111111111 bus_batch_head=aaabbb111 bus_commit_message='plain commit'
   export bus_carried_head=never-carried
   export VERTEX_NGINX_SITE="$fixture/site" DEPLOY_BATCH_WINDOW=2
+  export DEPLOY_DOCK_POLL=0.5 DEPLOY_DOCK_STABLE=30
   touch "$fixture/site"
   export MULTICA_BUILD_REPORT_TOKEN=bus-token MULTICA_BUILD_REPORT_URL=http://report.test \
     MULTICA_BUILD_WORKSPACE_ID=ws-1
@@ -278,6 +279,15 @@ bus_case() {
   grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
   waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
   (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
+)
+
+# A quiet vertex-dev departs the window early instead of waiting it out.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=30 DEPLOY_DOCK_POLL=0.5 DEPLOY_DOCK_STABLE=1 bus_case
+  grep -q 'departing the window early' output
+  waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
+  (( waited < 10 )) || { echo "Quiet dock waited out the window" >&2; exit 1; }
 )
 
 # A managed deployment can still opt out or override an individual mirror.

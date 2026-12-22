@@ -551,7 +551,7 @@
     "cicd_express_downgraded": "Express downgraded: this author already used it within 30 minutes",
     "cicd_failure_stalled": "Build stalled: the build produced no output for 15 minutes and was stopped",
     "cicd_help_title": "How deploy builds work",
-    "cicd_help_window": "Builds dock at a merge window before departing, so commits landing meanwhile ship in the same build: the build target is vertex-dev's latest commit, not only yours.",
+    "cicd_help_window": "Builds dock at a merge window before departing, so commits landing meanwhile ship in the same build: the build target is vertex-dev's latest commit, not only yours. A quiet branch departs early instead of waiting out the window.",
     "cicd_help_express": "A commit message with 【加急】 or a Deploy-Express: true trailer skips the window; one express ride per commit author per 30 minutes, the rest queue normally.",
     "cicd_help_stats": "Durations count only successful builds.",
     "cicd_help_express_count": "incl. {{count}} express"

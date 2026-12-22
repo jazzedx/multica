@@ -215,7 +215,28 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
       [[ $window =~ ^[0-9]+$ ]] || window=300
       if (( window > 0 )); then
         echo "==> Docking the merge window for ${window}s: commits landing meanwhile ride this build"
-        sleep "$window"
+        # Poll for new commits instead of sleeping the window away: a quiet
+        # vertex-dev departs as soon as the HEAD has been stable for a while,
+        # while a stream of commits keeps the bus docked to collect them.
+        DOCK_POLL=${DEPLOY_DOCK_POLL:-10}
+        DOCK_STABLE=${DEPLOY_DOCK_STABLE:-30}
+        dock_head=$(git rev-parse origin/vertex-dev 2>/dev/null || true)
+        dock_stable_since=$(date +%s)
+        dock_deadline=$(( $(date +%s) + window ))
+        while :; do
+          (( $(date +%s) >= dock_deadline )) && break
+          sleep "$DOCK_POLL"
+          git fetch origin vertex-dev --quiet 2>/dev/null || true
+          dock_new_head=$(git rev-parse origin/vertex-dev 2>/dev/null || true)
+          dock_now=$(date +%s)
+          if [[ -n $dock_new_head && $dock_new_head != "$dock_head" ]]; then
+            dock_head=$dock_new_head
+            dock_stable_since=$dock_now
+          elif (( dock_now - dock_stable_since >= DOCK_STABLE )); then
+            echo "==> vertex-dev unchanged for ${DOCK_STABLE}s; departing the window early"
+            break
+          fi
+        done
       fi
     fi
     # Build the vertex-dev HEAD as of the end of the window, not the commit
