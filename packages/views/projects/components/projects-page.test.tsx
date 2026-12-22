@@ -5,6 +5,7 @@ import userEvent from "@testing-library/user-event";
 import type { Project } from "@multica/core/types";
 import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
+import { ScrollRestorationProvider } from "../../platform/scroll-restoration";
 import { ProjectsPage } from "./projects-page";
 
 const mocks = vi.hoisted(() => ({
@@ -581,6 +582,45 @@ describe("ProjectsPage header", () => {
     expect(screen.getByText("Shelved Launch")).toBeInTheDocument();
     expect(screen.queryByText("Old Roadmap")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "Restore" }).length).toBeGreaterThan(0);
+  });
+
+  it("restores the project scope in the originating tab and clears it when returning to Active", async () => {
+    const user = userEvent.setup();
+    const saved = new Map<string, string>();
+    const mount = (state: Map<string, string>) => renderWithI18n(
+      <NavigationProvider value={makeAdapter()}>
+        <ScrollRestorationProvider adapter={{
+          get: () => undefined,
+          getViewState: (key) => state.get(key),
+          setViewState: (key, value) => {
+            if (value === undefined) state.delete(key);
+            else state.set(key, value);
+          },
+        }}>
+          <ProjectsPage />
+        </ScrollRestorationProvider>
+      </NavigationProvider>,
+    );
+    mocks.projects = [PROJECT, { ...CLOSED, id: "old", title: "Old Launch", archived_at: "2026-01-02T00:00:00Z" }];
+    const first = mount(saved);
+    await user.click(screen.getByRole("tab", { name: /^Archived/ }));
+    expect(screen.getByText("Old Launch")).toBeVisible();
+    first.unmount();
+    const other = mount(new Map());
+    expect(screen.queryByText("Old Launch")).not.toBeInTheDocument();
+    other.unmount();
+    const returned = mount(saved);
+    expect(screen.getByRole("tab", { name: /^Archived/ })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("Old Launch")).toBeVisible();
+    await user.click(screen.getByRole("tab", { name: /^Active/ }));
+    returned.unmount();
+    const all = mount(saved);
+    expect(screen.getByRole("heading", { name: "All projects" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: /^Active projects/ }));
+    all.unmount();
+    mount(saved);
+    expect(screen.getByRole("heading", { name: "Active projects" })).toBeVisible();
+    expect(mocks.savePrefs).not.toHaveBeenCalled();
   });
 
   it("switches between active and archived from the visible scope tabs", async () => {

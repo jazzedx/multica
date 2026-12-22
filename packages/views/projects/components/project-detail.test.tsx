@@ -255,15 +255,18 @@ vi.mock("../../issues/surface/issue-surface", () => ({
 
 vi.mock("../../issue-views/view-header", () => ({
   IssueViewHeader: ({
+    beforeTitle,
     baseMenu,
     afterTitle,
     trailing,
   }: {
+    beforeTitle?: React.ReactNode;
     baseMenu?: React.ReactNode;
     afterTitle?: React.ReactNode;
     trailing?: React.ReactNode;
   }) => (
     <header data-testid="issue-view-header">
+      {beforeTitle}
       {baseMenu}
       {afterTitle}
       {trailing}
@@ -383,6 +386,16 @@ afterEach(() => {
 });
 
 describe("ProjectDetail tabs", () => {
+  it.each(["overview", "issues", "activity"])("links to this workspace's projects from %s without relying on history", async (tab) => {
+    const user = userEvent.setup();
+    renderProjectDetail(`?tab=${tab}&returnTo=https://example.org`);
+    const link = screen.getByRole("link", { name: "Back to projects" });
+    expect(link).toHaveAttribute("href", "/test-workspace/projects");
+    expect(link).toHaveTextContent("All projects");
+    await user.click(link);
+    expect(mocks.push).toHaveBeenCalledWith("/test-workspace/projects");
+  });
+
   it("opens on Overview, with the title and description in the page and not the sidebar", () => {
     renderProjectDetail();
     expect(screen.getByRole("tab", { name: "Overview" })).toHaveAttribute("aria-selected", "true");

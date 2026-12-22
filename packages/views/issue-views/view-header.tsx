@@ -129,6 +129,7 @@ export function IssueViewHeader({
   baseMenu,
   baseBadge,
   hideCreate = false,
+  beforeTitle,
   afterTitle,
   trailing,
 }: {
@@ -140,6 +141,8 @@ export function IssueViewHeader({
   baseBadge?: ReactNode;
   /** Drops the new-issue button, e.g. on an archived project. */
   hideCreate?: boolean;
+  /** Parent navigation that stays visible when a saved view replaces the title. */
+  beforeTitle?: ReactNode;
   /** Page-level navigation right after the title, e.g. the project's tabs. */
   afterTitle?: ReactNode;
   /** Layout toggles at the far end, e.g. the project's properties panel. */
@@ -367,7 +370,9 @@ export function IssueViewHeader({
       <RefreshablePageIcon refreshing={controller.isRefreshing}>
         {activeBuiltin ? BUILTIN_VIEW_ICON[activeBuiltin] : activeView ? <Layers className="size-4" /> : baseIcon}
       </RefreshablePageIcon>
-      <span className="min-w-0 truncate">{activeView ? activeViewName : baseName}</span>
+      <span className={cn("min-w-0 truncate", beforeTitle && "@max-md/issue-header:sr-only")}>
+        {activeView ? activeViewName : baseName}
+      </span>
       {!activeView && baseBadge}
     </>
   );
@@ -375,6 +380,7 @@ export function IssueViewHeader({
   return (
     <>
       <PageHeader className="@container/issue-header">
+        {beforeTitle}
         <div className="flex min-w-0 flex-1 items-center gap-1 self-stretch overflow-x-clip">
           {renaming && activeView ? (
             <span className="flex min-w-0 shrink-0 items-center gap-2">
@@ -391,13 +397,17 @@ export function IssueViewHeader({
             </span>
           ) : (
             <DropdownMenu>
-              <h1 className="flex min-w-20">
+              <h1 className={cn("flex min-w-20", beforeTitle && "@max-md/issue-header:min-w-0 @max-md/issue-header:shrink-0")}>
                 <DropdownMenuTrigger
                   render={
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 min-w-0 max-w-64 shrink gap-2 px-2 text-body font-medium text-foreground"
+                      title={beforeTitle ? activeViewName ?? baseName : undefined}
+                      className={cn(
+                        "h-7 min-w-0 max-w-64 shrink gap-2 px-2 text-body font-medium text-foreground",
+                        beforeTitle && "@max-md/issue-header:gap-1 @max-md/issue-header:px-1",
+                      )}
                     />
                   }
                 >
