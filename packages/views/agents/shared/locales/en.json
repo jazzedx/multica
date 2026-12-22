@@ -27,5 +27,9 @@
     "automation_author": "A shared agent can't be used for automation directly. Choose an agent that isn't shared.",
     "quick_action": "A shared agent can't be used in a quick action directly. Choose your own copy.",
     "squad": "A squad led by a shared agent can't be chosen here."
+  },
+  "handoff": {
+    "setup": "This step needs your personal copy of {{name}}. Keep one active copy and connect it to your own computer.",
+    "open": "Open {{name}}"
   }
 }

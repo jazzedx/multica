@@ -24,6 +24,7 @@ import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { useT } from "../i18n";
 import { BriefBlock } from "./handoff-form";
+import { WorkflowSetupHint } from "./workflow-setup-hint";
 
 const FROM = "⁣from⁣";
 const TO = "⁣to⁣";
@@ -107,6 +108,8 @@ export function WorkflowHandoffConfirmDialog({
       default: return t(($) => $.workflows.confirm.error);
     }
   };
+  // A project move lands on a status only the preview knows, so it names nobody.
+  const needsSetup = !toProject && /^workflow_(squad|agent)_setup$/.test(errorCode(error) ?? "");
   const target = toProject ? (preview?.to_status ?? "") : toStatus;
 
   useEffect(() => {
@@ -205,7 +208,9 @@ export function WorkflowHandoffConfirmDialog({
           </div>
         ) : isError ? (
           <p role="alert" className="text-body text-destructive">
-            {errorHint()}
+            {needsSetup && issue ? (
+              <WorkflowSetupHint wsId={wsId} issueId={issue.id} toStatus={toStatus} fallback={errorHint()} onNavigate={onCancel} />
+            ) : errorHint()}
           </p>
         ) : (
           <div className="space-y-4">

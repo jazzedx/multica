@@ -4,10 +4,14 @@ import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ApiError } from "@multica/core/api/errors";
+import { issueKeys } from "@multica/core/issues/queries";
+import { projectListOptions } from "@multica/core/projects/queries";
+import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { issueWorkflowKeys } from "@multica/core/issue-workflows";
 import { buildIssueStatusCatalog } from "@multica/core/issue-statuses";
 import type { WorkflowHandoffPreview } from "@multica/core/types";
 import { renderWithI18n } from "../test/i18n";
+import { NavigationProvider } from "../navigation";
 import { WorkflowHandoffConfirmDialog } from "./handoff-confirm-dialog";
 
 const previewWorkflowHandoff = vi.fn<(issueId: string, status: string) => Promise<WorkflowHandoffPreview>>();
@@ -15,6 +19,7 @@ const previewWorkflowHandoff = vi.fn<(issueId: string, status: string) => Promis
 vi.mock("@multica/core/api", () => ({
   api: { previewWorkflowHandoff: (issueId: string, status: string) => previewWorkflowHandoff(issueId, status) },
 }));
+vi.mock("@multica/core/paths", () => ({ useWorkspacePaths: () => ({ agentDetail: (id: string) => `/acme/agents/${id}` }) }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
   useIssueStatuses: () =>
@@ -121,6 +126,45 @@ describe("WorkflowHandoffConfirmDialog (MUL-7420)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Move to Code review" }));
     expect(onConfirm).not.toHaveBeenCalled();
     expect(screen.queryByText(/who starts working right away/)).toBeNull();
+  });
+
+  it.each([
+    ["workflow_agent_setup", { type: "agent", id: "source" }],
+    ["workflow_agent_setup", { type: "project_lead" }],
+    ["workflow_squad_setup", { type: "squad", id: "squad-1" }],
+  ] as const)("names the shared agent behind %s for a %o step and links to it", async (code, handler) => {
+    previewWorkflowHandoff.mockRejectedValue(new ApiError("Rejected", 409, "", { code }));
+    const push = vi.fn();
+    const navigation = { push, replace: vi.fn(), back: vi.fn(), pathname: "/", searchParams: new URLSearchParams(), hash: "", getShareableUrl: (path: string) => path };
+    const onCancel = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+    qc.setQueryData(issueKeys.detail("ws-1", "issue-1"), { id: "issue-1", project_id: "project-1" } as never);
+    qc.setQueryData(projectListOptions("ws-1").queryKey, {
+      projects: [{ id: "project-1", workflow_id: "wf", lead_type: "agent", lead_id: "source" }], total: 1,
+    } as never);
+    qc.setQueryData(issueWorkflowKeys.list("ws-1"), {
+      workflows: [{ id: "wf", steps: [{ status_key: "code_review", handler, instructions: "" }] }],
+    } as never);
+    qc.setQueryData(agentListOptions("ws-1").queryKey, [{ id: "source", name: "Reviewer", share_definition: true }] as never);
+    qc.setQueryData(squadListOptions("ws-1").queryKey, [{ id: "squad-1", name: "Review squad", leader_id: "source" }] as never);
+    renderWithI18n(
+      <NavigationProvider value={navigation}>
+        <QueryClientProvider client={qc}>
+          <WorkflowHandoffConfirmDialog
+            issue={{ id: "issue-1", identifier: "MUL-8121" }}
+            toStatus="code_review"
+            onCancel={onCancel}
+            onConfirm={vi.fn()}
+          />
+        </QueryClientProvider>
+      </NavigationProvider>,
+    );
+
+    expect((await screen.findByRole("alert")).textContent).toContain("your personal copy of Reviewer");
+    expect(screen.getByRole("button", { name: "Move to Code review" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("link", { name: "Open Reviewer" }));
+    expect(onCancel).toHaveBeenCalled();
+    expect(push).toHaveBeenCalledWith("/acme/agents/source");
   });
 
   it("does not auto-submit a cached no-handoff answer while rechecking access", async () => {
