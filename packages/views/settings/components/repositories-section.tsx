@@ -689,13 +689,17 @@ export function RepositoriesSection({ connection }: { connection: ReturnType<typ
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="max-w-[20rem]">
                   {githubInstallations.map((installation) => (
                     <SelectItem
                       key={installation.id}
                       value={installation.id}
                     >
-                      {installation.account_login}
+                      <TruncatedTooltip content={installation.account_login}>
+                        <span className="block min-w-0 truncate">
+                          {installation.account_login}
+                        </span>
+                      </TruncatedTooltip>
                     </SelectItem>
                   ))}
                 </SelectContent>

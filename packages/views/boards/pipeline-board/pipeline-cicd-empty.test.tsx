@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../../test/i18n";
 import en from "../locales/en.json";
@@ -27,6 +27,15 @@ function renderEmpty(locale: "en" | "zh-Hans" = "en") {
   return renderWithI18n(<PipelineCicdPanel deployments={[]} tz="UTC" />, { locale });
 }
 
+async function hover(element: HTMLElement) {
+  await act(async () => {
+    fireEvent.pointerEnter(element, { pointerType: "mouse" });
+    fireEvent.mouseEnter(element);
+    fireEvent.pointerMove(element, { pointerType: "mouse" });
+    fireEvent.mouseMove(element);
+  });
+}
+
 describe("PipelineCicdPanel with no build reported", () => {
   it("says what reports builds and gives an admin the prerequisite and the workspace ID", async () => {
     access.role = "admin";
@@ -36,14 +45,23 @@ describe("PipelineCicdPanel with no build reported", () => {
 
     expect(screen.getByText(en.pipeline.cicd_empty)).toBeInTheDocument();
     expect(screen.getByText(en.pipeline.cicd_empty_desc)).toHaveTextContent(
-      "scripts/build-report.sh",
-    );
-    expect(screen.getByText(en.pipeline.cicd_empty_admin)).toHaveTextContent(
-      "MULTICA_BUILD_REPORT_TOKEN",
+      "each build's version, commit and result",
     );
     expect(screen.queryByText(en.pipeline.cicd_empty_member)).toBeNull();
+    // The prerequisite sits behind the copy button's hover, not in the body.
+    expect(screen.queryByText(en.pipeline.cicd_empty_admin_tip)).toBeNull();
+    const copy = screen.getByRole("button", { name: en.pipeline.cicd_copy_workspace_id });
+    await hover(copy);
+    await waitFor(() =>
+      expect(document.querySelector("[data-slot='tooltip-content']")).toHaveTextContent(
+        en.pipeline.cicd_empty_admin_tip,
+      ),
+    );
+    expect(document.querySelector("[data-slot='tooltip-content']")).toHaveTextContent(
+      "MULTICA_BUILD_REPORT_TOKEN",
+    );
 
-    fireEvent.click(screen.getByRole("button", { name: en.pipeline.cicd_copy_workspace_id }));
+    fireEvent.click(copy);
     expect(writeText).toHaveBeenCalledWith("ws-123");
     await waitFor(() =>
       expect(toastSuccess).toHaveBeenCalledWith(en.pipeline.cicd_workspace_id_copied),
@@ -79,7 +97,7 @@ describe("PipelineCicdPanel with no build reported", () => {
   it("tells a member who sets it up, without the admin's setup details", () => {
     renderEmpty();
     expect(screen.getByText(en.pipeline.cicd_empty_member)).toBeInTheDocument();
-    expect(screen.queryByText(en.pipeline.cicd_empty_admin)).toBeNull();
+    expect(screen.queryByText(en.pipeline.cicd_empty_admin_tip)).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
 
@@ -99,7 +117,7 @@ describe("PipelineCicdPanel filtered to one repository with no build", () => {
       "MULTICA_BUILD_REPOSITORY_ID",
     );
     expect(screen.queryByText(en.pipeline.cicd_empty)).toBeNull();
-    expect(screen.queryByText(en.pipeline.cicd_empty_admin)).toBeNull();
+    expect(screen.queryByText(en.pipeline.cicd_empty_admin_tip)).toBeNull();
     expect(screen.queryByRole("button")).toBeNull();
   });
 

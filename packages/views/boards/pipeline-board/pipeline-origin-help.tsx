@@ -1,12 +1,7 @@
 "use client";
 
-import { CircleHelp } from "@multica/ui/icons";
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipTrigger,
-} from "@multica/ui/components/ui/tooltip";
 import { useBoardsT } from "../i18n";
+import { BoardHelpTooltip } from "../board-help-tooltip";
 
 /**
  * The `?` beside the agent-share figure and the daily chart. It carries the
@@ -21,28 +16,11 @@ export function PipelineOriginHelp() {
     t(($) => $.pipeline.origin_help.other),
   ];
   return (
-    <Tooltip disableHoverablePopup={false}>
-      <TooltipTrigger
-        render={
-          <button
-            type="button"
-            aria-label={t(($) => $.pipeline.origin_help.title)}
-            className="inline-flex size-5 items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-          >
-            <CircleHelp className="size-3.5" aria-hidden />
-          </button>
-        }
-      />
-      <TooltipContent
-        side="top"
-        align="end"
-        className="w-80 flex-col items-start gap-1 text-left"
-      >
-        <p className="font-medium">{t(($) => $.pipeline.origin_help.title)}</p>
-        {lines.map((line) => (
-          <p key={line}>{line}</p>
-        ))}
-      </TooltipContent>
-    </Tooltip>
+    <BoardHelpTooltip
+      title={t(($) => $.pipeline.origin_help.title)}
+      items={lines}
+      side="top"
+      align="end"
+    />
   );
 }

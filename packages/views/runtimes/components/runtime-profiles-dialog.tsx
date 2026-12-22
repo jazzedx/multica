@@ -65,6 +65,7 @@ import {
 } from "./runtime-profile-catalog";
 import { useT } from "../../i18n";
 import { customRuntimeDocsHref } from "./runtime-docs";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 // The dialog runs in two surfaces that swap inside one Popup:
 //   - "browse": custom-first master list + adaptive detail
@@ -934,10 +935,12 @@ function ProfileDetailsForm({
               >
                 <SelectValue placeholder={t(($) => $.profiles.form.machine_placeholder)} />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent className="max-w-[20rem]">
                 {machineOptions.map((machine) => (
                   <SelectItem key={machine.value} value={machine.value}>
-                    {machine.label}
+                    <TruncatedTooltip content={machine.label}>
+                      <span className="block min-w-0 truncate">{machine.label}</span>
+                    </TruncatedTooltip>
                   </SelectItem>
                 ))}
               </SelectContent>

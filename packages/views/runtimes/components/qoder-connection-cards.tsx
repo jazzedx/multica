@@ -70,6 +70,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { openExternal } from "../../platform";
 import { useT } from "../../i18n";
 import { regionOf, RegionToggle } from "./qoder-connect-form";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 /**
  * The saved connection as a save payload. A blank token and omitted
@@ -477,10 +478,12 @@ function EditConnectionDialog({
                     placeholder={t(($) => $.qoder.select_environment)}
                   />
                 </SelectTrigger>
-                <SelectContent alignItemWithTrigger={false}>
+                <SelectContent alignItemWithTrigger={false} className="max-w-[20rem]">
                   {environments.data?.map((item) => (
                     <SelectItem key={item.id} value={item.id}>
-                      {item.name}
+                      <TruncatedTooltip content={item.name}>
+                        <span className="block min-w-0 truncate">{item.name}</span>
+                      </TruncatedTooltip>
                     </SelectItem>
                   ))}
                 </SelectContent>

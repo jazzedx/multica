@@ -2269,7 +2269,7 @@ export function IssueDisplayControls({
                       ))}
                       {groupableProperties.map((property) => (
                         <SelectItem key={property.id} value={`property:${property.id}`}>
-                          {property.name}
+                          <span className="truncate">{property.name}</span>
                         </SelectItem>
                       ))}
                     </SelectGroup>
@@ -2340,7 +2340,7 @@ export function IssueDisplayControls({
                         {tableGroupableProperties.map((property) => (
                           <SelectItem key={property.id} value={`property:${property.id}`}>
                             <PropertyIcon property={property} className="size-3.5 text-caption" />
-                            <span>{property.name}</span>
+                            <span className="truncate">{property.name}</span>
                           </SelectItem>
                         ))}
                       </SelectGroup>
@@ -2387,7 +2387,7 @@ export function IssueDisplayControls({
                       ))}
                       {sortableProperties.map((property) => (
                         <SelectItem key={property.id} value={`property:${property.id}`}>
-                          {property.name}
+                          <span className="truncate">{property.name}</span>
                         </SelectItem>
                       ))}
                     </SelectGroup>

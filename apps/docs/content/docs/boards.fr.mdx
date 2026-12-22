@@ -92,6 +92,12 @@ Le bloc CI/CD du pipeline de code liste chaque build rapporté par le processus 
 
 Un déploiement en file dont le commit a déjà été mis en ligne par un build plus récent est marqué **Fusionné**, avec un lien vers ce build, et ne construit jamais. Un même commit ne se construit pas deux fois tant qu'un build de ce commit est en cours ou a réussi. Un message de commit contenant 【加急】 ou une mention `Deploy-Express: true` passe devant la fenêtre ; un départ express par auteur de commit toutes les 30 minutes, les suivants patientent normalement et la ligne l'indique. Un build qui emporte plusieurs commits affiche **+N commits** avec le détail de chaque commit au survol.
 
+Le tableau affiche 10 builds par page (il demande jusqu'à 100 enregistrements au serveur). Chaque aide du panneau — les icônes `?`, la pastille **Express** et **+N commits** — s'ouvre au survol dans une infobulle sombre, avec un titre en gras et une puce par règle.
+
+La carte de version de l'en-tête parle du déploiement Multica : elle s'intitule **Version actuelle de Vertex Multica** quand tous les dépôts sont sélectionnés et que l'espace de travail contient le dépôt multica, ou quand le dépôt multica est sélectionné seul. Sélectionner un seul autre dépôt masque la carte et n'en laisse que deux. Sans aucun build rapporté, le bloc CI/CD indique que le script de déploiement rapporte les builds et, pour un administrateur, propose un bouton **Copier l'ID de l'espace de travail** dont le survol nomme l'ID de l'espace de travail, l'URL du serveur et `MULTICA_BUILD_REPORT_TOKEN` ; un membre ne voit que la note indiquant qu'un administrateur le configure.
+
+Les noms de dépôt, sujets de commit et titres de demande de fusion trop longs sont tronqués par une ellipse dans leur menu ou leur cellule de tableau, le texte complet apparaissant au survol ; les menus listant du contenu utilisateur sont plafonnés à 20rem pour qu'un long nom ne les élargisse pas.
+
 Les lignes montrent l'état (construction avec pulsation, en file, fusionné, échec), une pastille **Express** expliquant comment le build express a été déclenché, et une ligne de bus à côté du titre : combien de déploiements attendent, ce que le build en cours emporte, ou — au repos — un rappel que 【加急】 existe pour les corrections urgentes. Les durées ne comptent que les builds réussis et précisent combien sont passés par la voie express. Le panneau ne déclenche jamais de déploiement ; il affiche seulement ce que le processus de déploiement rapporte.
 
 ## Voir aussi

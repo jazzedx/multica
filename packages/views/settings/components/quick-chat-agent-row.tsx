@@ -16,6 +16,7 @@ import {
 import { useT } from "../../i18n";
 import { canAssignAgent } from "../../issues/components/pickers/assignee-picker";
 import { SettingsRow } from "./settings-layout";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 const LAST_USED_AGENT = "last-used";
 
@@ -62,10 +63,12 @@ export function QuickChatAgentRow() {
         <SelectTrigger size="sm" className="w-full" aria-label={label}>
           <SelectValue>{options.find((option) => option.value === value)?.label}</SelectValue>
         </SelectTrigger>
-        <SelectContent align="end">
+        <SelectContent align="end" className="max-w-[20rem]">
           {options.map((option) => (
             <SelectItem key={option.value} value={option.value}>
-              {option.label}
+              <TruncatedTooltip content={option.label}>
+                <span className="block min-w-0 truncate">{option.label}</span>
+              </TruncatedTooltip>
             </SelectItem>
           ))}
         </SelectContent>

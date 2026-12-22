@@ -99,7 +99,7 @@ export function PipelineCommitTable({
           {day} {clock}
         </td>
         {showRepository ? (
-          <td className="max-w-40 px-3 py-2 text-muted-foreground">
+          <td className="px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -107,7 +107,7 @@ export function PipelineCommitTable({
             />
           </td>
         ) : null}
-        <td className="max-w-75 px-3 py-2">
+        <td className="px-3 py-2">
           <TruncatedTooltip content={`${row.shortSha} ${row.subject}`}>
             <span className="block min-w-0 truncate">
               <span className="font-mono font-medium">{row.shortSha}</span>{" "}
@@ -115,7 +115,7 @@ export function PipelineCommitTable({
             </span>
           </TruncatedTooltip>
         </td>
-        <td className="max-w-40 px-3 py-2">
+        <td className="px-3 py-2">
           <EllipsisText content={row.author} />
         </td>
         <td className="px-3 py-2">
@@ -134,6 +134,22 @@ export function PipelineCommitTable({
       </tr>
     );
   };
+
+  // Fixed layout makes the column widths binding — under auto layout a long
+  // commit subject widened the table instead of truncating. The subject column
+  // is the one without a width and takes the space the sized columns leave;
+  // `min-w-288` keeps at least 280px for it before the wrapper scrolls.
+  const colGroup = (
+    <colgroup>
+      <col className="w-44" />
+      {showRepository ? <col className="w-40" /> : null}
+      <col />
+      <col className="w-36" />
+      <col className="w-36" />
+      <col className="w-32" />
+      <col className="w-30" />
+    </colgroup>
+  );
 
   return (
     <section id="pipeline-commit-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
@@ -185,7 +201,8 @@ export function PipelineCommitTable({
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty_filtered)}</p>
       ) : (
         <div className={filtered.length > 12 ? "max-h-[min(70vh,520px)] overflow-x-auto overflow-y-auto" : "overflow-x-auto"}>
-          <table className="w-full min-w-190 border-collapse text-caption">
+          <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+            {colGroup}
             <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">
               <tr className="border-b text-left text-muted-foreground">
                 <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_time)}</th>

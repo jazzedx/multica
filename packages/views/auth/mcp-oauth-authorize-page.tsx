@@ -30,6 +30,7 @@ import { api } from "@multica/core/api";
 import type { McpOAuthClientInfo, Workspace } from "@multica/core/types";
 import { workspaceListOptions } from "@multica/core/workspace/queries";
 import { useT } from "../i18n";
+import { TruncatedTooltip } from "@multica/ui/components/common/truncated-tooltip";
 
 export interface McpOAuthAuthorizeParams {
   clientId: string;
@@ -331,10 +332,12 @@ export function McpOAuthAuthorizePage({
                 >
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
+                <SelectContent className="max-w-[20rem]">
                   {workspaces.map((ws) => (
                     <SelectItem key={ws.id} value={ws.id}>
-                      {ws.name}
+                      <TruncatedTooltip content={ws.name}>
+                        <span className="block min-w-0 truncate">{ws.name}</span>
+                      </TruncatedTooltip>
                     </SelectItem>
                   ))}
                 </SelectContent>
