@@ -1466,6 +1466,6 @@ v1.1 人机协同流水线的护栏能力集中在 `server/internal/custom/flowp
 
 | File | Change | Risk |
 | --- | --- | --- |
-| `Dockerfile.web` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
+| `Dockerfile.web`, `Dockerfile.web.heap`, `Dockerfile.web.prebuilt` | runner 阶段 `apk add` 增加 `git`，供控制台 `git show` / `commit-tree` / `update-ref` 调用 | Low. Runtime package only; builder stage untouched. |
 | `docker-compose.selfhost.yml` | frontend 服务增加 `PIPELINE_CONSOLE_REPO_PATH` / `PIPELINE_CONSOLE_STATE_BRANCH` 默认环境变量与 `./.pipeline-state:/pipeline-state` 挂载 | Low. Additive frontend env/volume; other services untouched; existing `.env` preserved. |
 | `.dockerignore` | 排除 `/.pipeline-state/`，避免状态分支仓库进入前端构建上下文 | Low. Build context exclusion only. |
