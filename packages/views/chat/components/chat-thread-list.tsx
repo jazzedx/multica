@@ -305,7 +305,7 @@ export function ChatThreadList({
             {
               key: "copy-link",
               icon: <Link2 className="size-3.5" />,
-              label: tLayout(($) => $.rail.copy_link),
+              label: t(($) => $.share.personal),
               onSelect: () => {
                 void copyText(getShareableUrl(href)).then((ok) => {
                   if (ok) toast.success(tLayout(($) => $.rail.link_copied));

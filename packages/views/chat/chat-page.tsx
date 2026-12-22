@@ -36,6 +36,7 @@ import { ChatWakeupStrip, useChatWakeups } from "./components/chat-wakeups";
 import { ChatThreadList } from "./components/chat-thread-list";
 import { ChatSessionHeader } from "./components/chat-session-header";
 import { ChatSessionUsage } from "./components/chat-session-usage";
+import { ChatShareButton, SharedChatPage } from "./components/chat-share";
 import { ChatCreatedIssues } from "./components/chat-created-issues";
 import { EmptyState } from "./components/chat-empty-state";
 import { NewChatButton } from "./components/new-chat-button";
@@ -73,6 +74,11 @@ import { ChatPeekScope } from "./components/chat-peek-scope";
  * style).
  */
 export function ChatPage() {
+  const share = useNavigation().searchParams.get("shared");
+  return share !== null ? <SharedChatPage key={share} shareId={share} /> : <PersonalChatPage />;
+}
+
+function PersonalChatPage() {
   const { t } = useT("chat");
   const { t: tIssues } = useT("issues");
   const { pathname, searchParams, push, replace } = useNavigation();
@@ -433,6 +439,15 @@ export function ChatPage() {
           onArchive={handleArchive}
           trailing={
             <>
+              <ChatShareButton
+                key={c.currentSession.id}
+                wsId={c.wsId}
+                sessionId={c.currentSession.id}
+                messages={c.messages}
+                hasOlder={c.hasOlderMessages}
+                loadingOlder={c.isFetchingOlderMessages}
+                loadOlder={c.fetchOlderMessages}
+              />
               <ChatCreatedIssues sessionId={c.currentSession.id} />
               <ChatSessionUsage sessionId={c.currentSession.id} />
             </>

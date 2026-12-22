@@ -3248,11 +3248,19 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// Workspace-wide 30-day run counts per agent for the Agents-list RUNS column.
 			r.Get("/api/agent-run-counts", h.GetWorkspaceAgentRunCounts)
 
+			r.With(handler.RequireHumanActor).Get("/api/chat/shares/{shareId}", h.ReadChatShare)
 			r.Route("/api/chat/sessions", func(r chi.Router) {
 				r.Post("/", h.CreateChatSession)
 				r.Get("/", h.ListChatSessions)
 				r.Route("/{sessionId}", func(r chi.Router) {
 					r.Get("/", h.GetChatSession)
+					r.Group(func(r chi.Router) {
+						r.Use(handler.RequireHumanActor)
+						r.Get("/shares", h.ListChatShares)
+						r.Post("/shares/preview", h.PreviewChatShare)
+						r.Post("/shares", h.CreateChatShare)
+						r.Delete("/shares/{shareId}", h.RevokeChatShare)
+					})
 					r.Patch("/", h.UpdateChatSession)
 					r.Patch("/pin", h.SetChatSessionPinned)
 					r.Patch("/archive", h.SetChatSessionArchived)

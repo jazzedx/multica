@@ -909,6 +909,11 @@ func deleteChatSessionRows(ctx context.Context, qtx *db.Queries, session db.Chat
 	// draft-restore protocol: FinalizeDeferredCancelledChat takes the same
 	// chat_session lock before inserting a restore, so it cannot slip one past
 	// this sweep (see LockChatSessionForTask in chat.sql).
+	if err := qtx.DeleteChatSharesBySession(ctx, db.DeleteChatSharesBySessionParams{
+		WorkspaceID: session.WorkspaceID, ChatSessionID: session.ID,
+	}); err != nil {
+		return out, chatDeleteStepError{"failed to delete chat shares", err}
+	}
 	if err := qtx.DeleteChatSubmissionReceiptsBySession(ctx, session.ID); err != nil {
 		return out, chatDeleteStepError{"failed to delete chat submission receipts", err}
 	}

@@ -1,6 +1,6 @@
 ---
 title: Conversar com agentes
-description: Uma conversa individual com um agente que só você consegue ver. O agente começa sem contexto de tarefa e não cria tarefas por conta própria; quando você pede explicitamente, ele age com o seu acesso ao espaço de trabalho.
+description: Converse com um agente e selecione mensagens para compartilhar por um link somente leitura ou salvar como imagem.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 O Chat combina com trabalhos que ainda não viraram uma tarefa clara: organizar ideias, consultar o espaço de trabalho, discutir uma abordagem, fazer uma pergunta que não pertence a nenhuma tarefa ou pedir a um agente para concluir algo pequeno primeiro.
 
-O Chat é uma conversa individual entre você e um [agente](/agents), fora do quadro de [tarefas](/issues). Toda a conversa é **totalmente privada**: ninguém mais no [espaço de trabalho](/workspaces), nem mesmo administradores, consegue vê-la.
+O Chat é uma conversa individual com um [agente](/agents), fora do quadro de [tarefas](/issues). Só você pode abrir o link pessoal. Proprietários e administradores do [espaço de trabalho](/workspaces) têm uma tela separada para o histórico de chats dos membros.
 
 Um chat **não está vinculado a nenhuma tarefa**. O agente não fica observando o seu quadro, não recebe automaticamente a descrição e os comentários de uma tarefa e não transforma a conversa em tarefas por conta própria. Ele ainda pode usar a CLI do Multica para consultar espaços de trabalho, projetos, tarefas e skills dentro das suas permissões e, quando você pede explicitamente, age com o seu acesso ao espaço de trabalho — por exemplo, para criar uma tarefa.
 
@@ -80,7 +80,13 @@ Na página de chat, abra uma conversa e selecione **Tarefas** no canto superior 
 | Permitir que colegas vejam o contexto e continuem a discussão | **Tarefa** |
 | Uma olhada rápida em informações do espaço de trabalho sem precisar de registro de trabalho | **Chat** |
 
-Chats diretos criados no Multica podem ser lidos apenas por quem os criou, não por outros membros nem por administradores. Coloque conclusões que a equipe precisa ver em uma tarefa, na descrição de um projeto ou em uma skill.
+## Compartilhar um trecho [#share-chat]
+
+No chat, escolha Compartilhar. Carregue mensagens anteriores se necessário e selecione até 100 mensagens. Em Prévia, confira se há informações confidenciais. Anexos, URLs detectadas e mensagens posteriores ficam de fora.
+
+Escolha Criar e copiar link. Somente membros conectados com acesso ao agente e ao projeto vinculado podem ler o trecho. O link não permite continuar a conversa. A validade padrão é de 7 dias e você também pode escolher 1 ou 30 dias. Revogue o acesso em Compartilhar → Gerenciar links.
+
+Para enviar o trecho por outro aplicativo, use Salvar imagem ou Copiar texto. Não é possível revogar as cópias já salvas.
 
 ## Contexto em múltiplos turnos
 

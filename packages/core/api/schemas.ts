@@ -1190,6 +1190,27 @@ export const ChatMessageSchema = z.object({
 export const ChatMessageListSchema = z.array(ChatMessageSchema).default([]);
 export const EMPTY_CHAT_MESSAGE_LIST: ChatMessage[] = [];
 
+const SharedChatMessagesSchema = z.array(z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+})).min(1).max(100);
+
+export const ChatSharePreviewSchema = z.object({
+  messages: SharedChatMessagesSchema,
+  fingerprint: z.string().min(1),
+});
+
+export const ChatShareLinkSchema = z.object({
+  id: z.string().uuid(),
+  created_at: z.string(),
+  expires_at: z.string(),
+  message_count: z.number().int(),
+});
+
+export const SharedChatSchema = ChatShareLinkSchema.pick({
+  created_at: true, expires_at: true,
+}).extend({ messages: SharedChatMessagesSchema });
+
 export const ChatMessagesPageSchema = z.object({
   messages: z.array(ChatMessageSchema).default([]),
   limit: z.number().default(50),

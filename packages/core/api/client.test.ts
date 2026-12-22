@@ -1117,6 +1117,28 @@ describe("ApiClient label response schemas", () => {
   });
 });
 
+describe("ApiClient chat excerpts", () => {
+  it("sends only the selection in the current workspace and rejects unexpected roles", async () => {
+    const messages = [{ role: "assistant", content: "Selected reply" }];
+    const fetchMock = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ messages, fingerprint: "digest" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        messages: [{ role: "tool", content: "internal" }], created_at: "today", expires_at: "tomorrow",
+      })));
+    vi.stubGlobal("fetch", fetchMock);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.previewChatShare("ws", "s", ["a"])).resolves.toEqual({ messages, fingerprint: "digest" });
+    expect(fetchMock.mock.calls[0]?.[1]?.body).toBe(JSON.stringify({ message_ids: ["a"] }));
+    await expect(client.readChatShare("ws", "id")).rejects.toThrow("Invalid chat share response");
+    fetchMock.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await client.revokeChatShare("ws", "s", "id");
+    expect(fetchMock.mock.calls[2]?.[1]?.method).toBe("DELETE");
+    for (const [, init] of fetchMock.mock.calls) {
+      expect(new Headers(init?.headers).get("X-Workspace-ID")).toBe("ws");
+    }
+  });
+});
+
 describe("ApiClient agent editors", () => {
   it("scopes the roster to the workspace and distinguishes malformed data from no grants", async () => {
     const editors = [{ agent_id: "a", user_id: "member" }];
