@@ -5,6 +5,7 @@ package relayclient
 import (
 	"context"
 	"crypto/rand"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/multica-ai/multica/server/pkg/relayprotocol"
+	"github.com/multica-ai/multica/server/pkg/remotemcp"
 )
 
 func TestOverloadReturnsBusy(t *testing.T) {
@@ -316,5 +318,45 @@ func TestCallBindingAndChunkLimits(t *testing.T) {
 				t.Fatal(err)
 			}
 		})
+	}
+}
+
+func TestMCPInitializeCapsOversizedInstructions(t *testing.T) {
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"jsonrpc": "2.0", "id": 1,
+			"result": map[string]any{
+				"protocolVersion": "2025-03-26",
+				"serverInfo":      map[string]any{"name": "mastergo-magic-server", "version": "1.0.0"},
+				"instructions":    strings.Repeat("x", 46986),
+			},
+		})
+	}))
+	defer upstream.Close()
+	r := resource{Kind: "mcp", Target: upstream.URL, CredentialHeader: "X-Api-Key"}
+	res, err := runMCP(t.Context(), upstream.Client(), r, relayprotocol.Auth{Mode: "fixed", Headers: map[string]string{"X-Api-Key": "fixture"}}, strings.NewReader(`{"jsonrpc":"2.0","method":"initialize","id":1}`))
+	if err != nil {
+		t.Fatalf("runMCP: %v", err)
+	}
+	defer res.Body.Close()
+	raw, err := io.ReadAll(res.Body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var reply struct {
+		Result struct {
+			ServerInfo   struct{ Name string } `json:"serverInfo"`
+			Instructions string                `json:"instructions"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(raw, &reply); err != nil {
+		t.Fatalf("response is not valid JSON: %v", err)
+	}
+	if reply.Result.ServerInfo.Name != "mastergo-magic-server" {
+		t.Fatalf("initialize result was not preserved: %s", raw)
+	}
+	if len(reply.Result.Instructions) == 0 || len(reply.Result.Instructions) > remotemcp.MaxInstructionsBytes {
+		t.Fatalf("instructions length = %d, want 1..%d", len(reply.Result.Instructions), remotemcp.MaxInstructionsBytes)
 	}
 }
