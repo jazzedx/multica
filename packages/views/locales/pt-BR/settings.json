@@ -335,6 +335,10 @@
       "title": "Recolher comentários longos automaticamente",
       "hint": "Recolhe comentários longos para manter a linha do tempo fácil de percorrer. Os comentários fixados e o comentário acessado por link permanecem expandidos."
     },
+    "send_shortcut": {
+      "title": "Enviar mensagens com",
+      "hint": "Também envia novas tarefas. Quando Enter envia, Shift+Enter insere uma nova linha."
+    },
     "comments_title": "Comentários e chat",
     "region_title": "Idioma e região",
     "issue_fields_title": "Campos exibidos ao criar tarefas",

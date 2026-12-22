@@ -334,6 +334,10 @@
       "title": "긴 댓글 자동 접기",
       "hint": "긴 댓글을 접어 타임라인을 간결하게 유지합니다. 고정, 링크로 이동한 댓글은 펼쳐진 상태로 유지됩니다."
     },
+    "send_shortcut": {
+      "title": "메시지 전송 키",
+      "hint": "새 태스크 제출에도 사용됩니다. Enter로 전송할 때 줄바꿈은 Shift+Enter입니다."
+    },
     "comments_title": "댓글 및 채팅",
     "region_title": "언어 및 지역",
     "issue_fields_title": "태스크 생성 시 표시할 필드",
