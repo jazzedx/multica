@@ -24,7 +24,7 @@ export function WatchButton({ ws, id }: Target) {
         {t(($) => $.watch.title)}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85vh] overflow-y-auto">
+        <DialogContent>
           <DialogTitle>{t(($) => $.watch.title)}</DialogTitle>
           {query.isError ? (
             <Button variant="outline" onClick={() => void query.refetch()}>{t(($) => $.list.retry)}</Button>

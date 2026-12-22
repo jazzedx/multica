@@ -58,7 +58,7 @@ export function InboxDecisions({ wsId }: { wsId: string }) {
           ) : !rows.length ? (
             <p className="text-body text-muted-foreground">{t(($) => $.decisions.empty)}</p>
           ) : (
-            <ul className="max-h-[60vh] divide-y overflow-y-auto">
+            <ul className="max-h-96 divide-y overflow-y-auto">
               {rows.map((row) => (
                 <li key={row.kind + row.id}>
                   <AppLink href={decisionHref(paths, row)} onClick={() => setOpen(false)}
