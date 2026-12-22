@@ -334,10 +334,6 @@
       "title": "自動折疊長留言",
       "hint": "折疊超長留言以維持時間軸精簡；置頂和連結直達的留言會保持展開。"
     },
-    "send_shortcut": {
-      "title": "傳送訊息的快捷鍵",
-      "hint": "也用於提交新任務；選擇 Enter 傳送時，換行改用 Shift+Enter。"
-    },
     "comments_title": "評論與聊天",
     "region_title": "語言與地區",
     "issue_fields_title": "建立任務時顯示的欄位",

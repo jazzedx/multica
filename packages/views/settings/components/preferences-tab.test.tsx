@@ -102,7 +102,6 @@ vi.mock("@multica/core/auth", async () => {
 });
 
 import { PreferencesTab } from "./preferences-tab";
-import { useShortcutStore, createShortcutChord, formatShortcut } from "@multica/core/shortcuts";
 import { useCommentComposerStore } from "@multica/core/issues/stores";
 import { useIssueOpeningStore } from "@multica/core/issues/stores/issue-opening-store";
 import {
@@ -443,49 +442,5 @@ describe("PreferencesTab — Scope", () => {
     await user.click(preview);
     expect(useIssueOpeningStore.getState().openMode).toBe("peek");
     expect(preview).toHaveAttribute("aria-pressed", "true");
-  });
-});
-
-describe("PreferencesTab — Send shortcut", () => {
-  const enterLabel = formatShortcut(createShortcutChord("Enter"));
-  const modEnterLabel = formatShortcut(createShortcutChord("Enter", { primary: true }));
-
-  beforeEach(() => {
-    useShortcutStore.getState().resetAll();
-  });
-  afterEach(() => {
-    cleanup();
-    useShortcutStore.getState().resetAll();
-  });
-
-  it("defaults to Ctrl/Cmd+Enter and switches to Enter to send", async () => {
-    const user = userEvent.setup();
-    render(<PreferencesTab />, { wrapper: I18nWrapper });
-
-    const group = screen.getByRole("group", { name: "Send messages with" });
-    const enter = within(group).getByRole("button", { name: enterLabel });
-    const modEnter = within(group).getByRole("button", { name: modEnterLabel });
-    expect(modEnter).toHaveAttribute("aria-pressed", "true");
-    expect(enter).toHaveAttribute("aria-pressed", "false");
-
-    await user.click(enter);
-    expect(useShortcutStore.getState().overrides.send).toEqual(
-      createShortcutChord("Enter"),
-    );
-    expect(enter).toHaveAttribute("aria-pressed", "true");
-
-    await user.click(modEnter);
-    expect(useShortcutStore.getState().overrides.send).toBeUndefined();
-    expect(modEnter).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("reflects a send binding chosen in Keyboard shortcuts", () => {
-    useShortcutStore.getState().setShortcut("send", createShortcutChord("Enter"));
-    render(<PreferencesTab />, { wrapper: I18nWrapper });
-
-    const group = screen.getByRole("group", { name: "Send messages with" });
-    expect(
-      within(group).getByRole("button", { name: enterLabel }),
-    ).toHaveAttribute("aria-pressed", "true");
   });
 });

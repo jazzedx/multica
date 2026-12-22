@@ -335,10 +335,6 @@
       "title": "Auto-fold long comments",
       "hint": "Collapse long comments to keep timelines scannable. Pinned and linked comments stay expanded."
     },
-    "send_shortcut": {
-      "title": "Send messages with",
-      "hint": "Also submits new issues. When Enter sends, Shift+Enter inserts a new line."
-    },
     "comments_title": "Comments & chat",
     "region_title": "Language & region",
     "issue_fields_title": "Fields shown when creating issues",

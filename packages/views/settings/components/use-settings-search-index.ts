@@ -189,12 +189,6 @@ export function useSettingsSearchIndex(
       },
       {
         tab: "preferences",
-        anchor: "send-shortcut",
-        title: t(($) => $.preferences.send_shortcut.title),
-        description: t(($) => $.preferences.send_shortcut.hint),
-      },
-      {
-        tab: "preferences",
         anchor: "chat",
         title: t(($) => $.chat.floating_label),
         description: t(($) => $.chat.floating_hint),

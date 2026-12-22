@@ -334,10 +334,6 @@
       "title": "自动折叠长评论",
       "hint": "折叠超长评论以保持时间线紧凑；置顶和链接直达的评论保持展开。"
     },
-    "send_shortcut": {
-      "title": "发送消息的快捷键",
-      "hint": "也用于提交新任务；选择 Enter 发送时，换行改用 Shift+Enter。"
-    },
     "comments_title": "评论与聊天",
     "region_title": "语言与地区",
     "issue_fields_title": "创建任务时显示的字段",
