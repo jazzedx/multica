@@ -201,7 +201,17 @@ describe("Stage 2 inbox view", () => {
     expect(screen.getByText(/HTTP 429 使用量已超出频率限制/)).toBeTruthy();
     expect(screen.getByText("本节点为过期返工节点，未追加证据")).toBeTruthy();
     expect(screen.getByText(CONSOLE_COPY.inboxStuckDeliveredHint)).toBeTruthy();
+    expect(
+      screen.getByText(`${CONSOLE_COPY.inboxStuckRecommendTitle}：${CONSOLE_COPY.inboxStuckTakeoverLabel}`),
+    ).toBeTruthy();
+    expect(screen.getByText(CONSOLE_COPY.inboxStuckRecommendReason.run_delivered)).toBeTruthy();
     expect(screen.getByRole("button", { name: new RegExp(`^${CONSOLE_COPY.inboxFilterStuck}`) })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxStuckRecommendUse }));
+    expect(
+      (screen.getByRole("radio", { name: new RegExp(CONSOLE_COPY.inboxStuckTakeoverLabel) }) as HTMLInputElement)
+        .checked,
+    ).toBe(true);
 
     fireEvent.click(
       screen.getByRole("radio", { name: new RegExp(CONSOLE_COPY.inboxStuckRedispatchLabel) }),

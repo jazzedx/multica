@@ -12,6 +12,7 @@ import {
   type InboxCondition,
   type InboxEscalation,
   type InboxSignoff,
+  type InboxStuck,
 } from "./model";
 
 export type GateConditionState = "pass" | "skip" | "fail";
@@ -336,6 +337,88 @@ export function evidenceRelatedFiles(
     reference.push(normalized);
   }
   return { changed, reference };
+}
+
+export type StuckActionChoice = "redispatch" | "manual_takeover" | "terminate";
+
+export type StuckRecommendationCode =
+  | "evidence_chain_invalid"
+  | "run_cancelled"
+  | "run_delivered"
+  | "agent_running"
+  | "agent_failed_exhausted"
+  | "agent_failed_retry"
+  | "agent_completed_no_evidence"
+  | "evidence_pending"
+  | "dispatch_no_evidence"
+  | "only_option"
+  | "fallback";
+
+export interface StuckRecommendation {
+  choice: StuckActionChoice;
+  code: StuckRecommendationCode;
+}
+
+const STUCK_ACTION_ORDER: readonly StuckActionChoice[] = ["redispatch", "manual_takeover", "terminate"];
+
+function stuckActionEnabled(item: InboxStuck, choice: StuckActionChoice): boolean {
+  if (choice === "redispatch") return item.can_redispatch;
+  if (choice === "manual_takeover") return item.can_takeover;
+  return item.can_terminate;
+}
+
+function preferredStuckRecommendation(item: InboxStuck): StuckRecommendation {
+  const task = item.latest_task_run ?? null;
+  const taskStatus = (task?.status ?? "").toLowerCase();
+  if (item.kind === "evidence_chain_invalid") {
+    return { choice: "manual_takeover", code: "evidence_chain_invalid" };
+  }
+  if (item.run_status === "cancelled") return { choice: "terminate", code: "run_cancelled" };
+  if (item.run_status === "delivered") return { choice: "manual_takeover", code: "run_delivered" };
+  if (["running", "in_progress", "queued", "pending"].includes(taskStatus)) {
+    return { choice: "manual_takeover", code: "agent_running" };
+  }
+  if (item.kind === "evidence_pending") return { choice: "redispatch", code: "evidence_pending" };
+  const taskFailed = [
+    "failed",
+    "error",
+    "errored",
+    "timeout",
+    "timed_out",
+    "cancelled",
+    "canceled",
+  ].includes(taskStatus);
+  if (taskFailed) {
+    const exhausted =
+      task?.attempt !== null &&
+      task?.attempt !== undefined &&
+      task?.max_attempts !== null &&
+      task?.max_attempts !== undefined &&
+      task.max_attempts > 0 &&
+      task.attempt >= task.max_attempts;
+    return exhausted
+      ? { choice: "manual_takeover", code: "agent_failed_exhausted" }
+      : { choice: "redispatch", code: "agent_failed_retry" };
+  }
+  if (["completed", "succeeded", "done"].includes(taskStatus)) {
+    return { choice: "redispatch", code: "agent_completed_no_evidence" };
+  }
+  return { choice: "redispatch", code: "dispatch_no_evidence" };
+}
+
+/**
+ * Suggests the least risky handling plan for a stuck node from the facts
+ * already attached to the inbox item. The human still confirms the decision;
+ * this only marks and explains a default choice.
+ */
+export function recommendStuckAction(item: InboxStuck): StuckRecommendation | null {
+  const enabled = STUCK_ACTION_ORDER.filter((choice) => stuckActionEnabled(item, choice));
+  if (enabled.length === 0) return null;
+  const preferred = preferredStuckRecommendation(item);
+  if (stuckActionEnabled(item, preferred.choice)) return preferred;
+  if (enabled.length === 1) return { choice: enabled[0]!, code: "only_option" };
+  const fallback = enabled.includes("manual_takeover") ? "manual_takeover" : enabled[0]!;
+  return { choice: fallback, code: "fallback" };
 }
 
 export interface EvidenceReviewInfo {

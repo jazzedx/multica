@@ -19,9 +19,10 @@ import {
   inboxChangedFiles,
   isDesignGate,
   nodeAcceptanceRefs,
+  recommendStuckAction,
   signoffReviewState,
 } from "./inbox-model";
-import type { EvidenceDetail, InboxEscalation, InboxSignoff } from "./model";
+import type { EvidenceDetail, InboxEscalation, InboxSignoff, InboxStuck } from "./model";
 import { gateCheckDetailText } from "./model";
 
 function evidence(overrides: Partial<EvidenceDetail>): EvidenceDetail {
@@ -414,5 +415,87 @@ describe("evidence decision basis", () => {
     expect(isDesignGate({ gate_name: "G4 UED 设计确认", status_name: "人工审核" })).toBe(true);
     expect(isDesignGate({ gate_name: "G5 人工审核", status_name: "人工审核" })).toBe(false);
     expect(isDesignGate({ gate_name: "G6", status_name: "方案确认" })).toBe(false);
+  });
+});
+
+function stuck(overrides: Partial<InboxStuck> = {}): InboxStuck {
+  return {
+    id: "stuck:node-1",
+    run_id: "run-1",
+    kind: "dispatched_no_evidence",
+    node_id: "node-1",
+    node_identifier: "MULT-1",
+    node_title: "节点一",
+    issue_id: "issue-1",
+    issue_identifier: "MULT-1",
+    gate_name: "G2 方案设计 · 卡住",
+    station_key: "flow_design",
+    station_name: "方案设计",
+    status_key: "flow_design",
+    issue_status: "flow_design",
+    reason: "节点已派发但长时间没有证据",
+    waiting_since: "2026-12-20T10:00:00.000Z",
+    waited_seconds: 1200,
+    evidence_count: 0,
+    chain_error: null,
+    can_redispatch: true,
+    can_takeover: true,
+    can_terminate: true,
+    ...overrides,
+  };
+}
+
+describe("recommendStuckAction", () => {
+  it("redispatches when evidence is waiting or the agent finished without evidence", () => {
+    expect(recommendStuckAction(stuck({ kind: "evidence_pending", evidence_count: 1 }))).toEqual({
+      choice: "redispatch",
+      code: "evidence_pending",
+    });
+    expect(
+      recommendStuckAction(stuck({ latest_task_run: { status: "completed", attempt: 1, max_attempts: 2, error: null, at: null } })),
+    ).toEqual({ choice: "redispatch", code: "agent_completed_no_evidence" });
+    expect(recommendStuckAction(stuck())).toEqual({ choice: "redispatch", code: "dispatch_no_evidence" });
+  });
+
+  it("redispatches failed agent runs while retries remain and takes over once exhausted", () => {
+    expect(
+      recommendStuckAction(stuck({ latest_task_run: { status: "failed", attempt: 1, max_attempts: 2, error: "HTTP 429", at: null } })),
+    ).toEqual({ choice: "redispatch", code: "agent_failed_retry" });
+    expect(
+      recommendStuckAction(stuck({ latest_task_run: { status: "failed", attempt: 2, max_attempts: 2, error: "HTTP 429", at: null } })),
+    ).toEqual({ choice: "manual_takeover", code: "agent_failed_exhausted" });
+  });
+
+  it("takes over for invalid evidence, delivered runs and still-running agents", () => {
+    expect(recommendStuckAction(stuck({ kind: "evidence_chain_invalid", chain_error: "hash mismatch" }))).toEqual({
+      choice: "manual_takeover",
+      code: "evidence_chain_invalid",
+    });
+    expect(recommendStuckAction(stuck({ run_status: "delivered" }))).toEqual({
+      choice: "manual_takeover",
+      code: "run_delivered",
+    });
+    expect(
+      recommendStuckAction(stuck({ latest_task_run: { status: "running", attempt: 1, max_attempts: 2, error: null, at: null } })),
+    ).toEqual({ choice: "manual_takeover", code: "agent_running" });
+  });
+
+  it("recommends terminating leftover nodes on cancelled runs", () => {
+    expect(recommendStuckAction(stuck({ run_status: "cancelled" }))).toEqual({
+      choice: "terminate",
+      code: "run_cancelled",
+    });
+  });
+
+  it("only recommends enabled choices and returns null when none are available", () => {
+    expect(recommendStuckAction(stuck({ can_redispatch: false }))).toEqual({
+      choice: "manual_takeover",
+      code: "fallback",
+    });
+    expect(recommendStuckAction(stuck({ can_redispatch: false, can_takeover: false }))).toEqual({
+      choice: "terminate",
+      code: "only_option",
+    });
+    expect(recommendStuckAction(stuck({ can_redispatch: false, can_takeover: false, can_terminate: false }))).toBeNull();
   });
 });

@@ -40,8 +40,10 @@ import {
   isDesignGate,
   latestImplementationEvidence,
   nodeAcceptanceRefs,
+  recommendStuckAction,
   signoffReviewState,
   type InboxArtifactRef,
+  type StuckActionChoice,
 } from "./inbox-model";
 import {
   EVIDENCE_TYPE_LABEL,
@@ -93,6 +95,12 @@ export interface InboxViewProps {
 }
 
 const DECISION_ENDPOINT = "/pipeline-console/decision";
+
+const STUCK_ACTION_LABEL: Record<StuckActionChoice, string> = {
+  redispatch: CONSOLE_COPY.inboxStuckRedispatchLabel,
+  manual_takeover: CONSOLE_COPY.inboxStuckTakeoverLabel,
+  terminate: CONSOLE_COPY.inboxStuckTerminateLabel,
+};
 
 function stationName(snapshot: ConsoleSnapshot, statusKey: string | null): string {
   if (!statusKey) return "—";
@@ -1824,6 +1832,11 @@ function StuckDetail({
     },
   ].filter((option) => option.enabled);
   const selected = options.find((option) => option.choice === choice) ?? null;
+  const recommendation = recommendStuckAction(item);
+  const recommendationLabel = recommendation ? STUCK_ACTION_LABEL[recommendation.choice] : "";
+  const recommendationReason = recommendation
+    ? CONSOLE_COPY.inboxStuckRecommendReason[recommendation.code]
+    : "";
   const kindLabel =
     item.kind === "dispatched_no_evidence"
       ? CONSOLE_COPY.inboxStuckKindDispatched
@@ -2008,11 +2021,30 @@ function StuckDetail({
           ) : null}
         </Section>
         <Section title={CONSOLE_COPY.inboxStuckActionTitle}>
+          {recommendation ? (
+            <div className="mb-2 rounded-lg border border-[#c7d2fe] bg-[#f7f8ff] px-2.5 py-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-[11.5px] font-bold text-[#3730a3]">
+                  {`${CONSOLE_COPY.inboxStuckRecommendTitle}：${recommendationLabel}`}
+                </span>
+                <button
+                  type="button"
+                  disabled={submitting}
+                  onClick={() => setChoice(recommendation.choice)}
+                  className="inline-flex shrink-0 items-center rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+                >
+                  {CONSOLE_COPY.inboxStuckRecommendUse}
+                </button>
+              </div>
+              <p className="mt-1 text-[10.5px] leading-4 text-[#475569]">{recommendationReason}</p>
+            </div>
+          ) : null}
           <fieldset>
             <legend className="sr-only">{CONSOLE_COPY.inboxStuckActionTitle}</legend>
             <div className="grid gap-1.5">
               {options.map((option) => {
                 const active = choice === option.choice;
+                const recommended = recommendation?.choice === option.choice;
                 return (
                   <label
                     key={option.choice}
@@ -2032,7 +2064,14 @@ function StuckDetail({
                       className="mt-1 size-3.5 accent-[#4f46e5]"
                     />
                     <span className="min-w-0">
-                      <span className="block text-[12px] font-semibold text-[#0f172a]">{option.label}</span>
+                      <span className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-[12px] font-semibold text-[#0f172a]">{option.label}</span>
+                        {recommended ? (
+                          <span className="rounded-md border border-[#c7d2fe] bg-[#eef2ff] px-1.5 py-0.5 text-[10px] font-semibold text-[#3730a3]">
+                            {CONSOLE_COPY.inboxStuckRecommendBadge}
+                          </span>
+                        ) : null}
+                      </span>
                       <span className="mt-0.5 block text-[11px] leading-4 text-[#64748b]">{option.desc}</span>
                     </span>
                   </label>
@@ -2158,6 +2197,20 @@ function InboxListItem({
         <span>{item.gate_name}</span>
         <span aria-hidden="true">{"·"}</span>
         <span>{CONSOLE_COPY.inboxWaiting(formatDuration(waitSeconds(waitingSince)))}</span>
+        {entry.kind === "stuck"
+          ? (() => {
+              const recommendation = recommendStuckAction(entry.data);
+              if (!recommendation) return null;
+              return (
+                <>
+                  <span aria-hidden="true">{"·"}</span>
+                  <span className="font-semibold text-[#4f46e5]">
+                    {`${CONSOLE_COPY.inboxStuckRecommendBadge} ${STUCK_ACTION_LABEL[recommendation.choice]}`}
+                  </span>
+                </>
+              );
+            })()
+          : null}
       </span>
     </button>
   );
