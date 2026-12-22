@@ -15,7 +15,7 @@ import (
 // queue only had its (comment_id, agent_id) and due-order indexes, so the
 // three deletes scanned every workspace's queue, and the claim's generic plan,
 // costing LIMIT @batch_size as a tenth of the queue, hash-joined the update
-// target over the whole table. Migrations 912 and 913 add the cleanup indexes
+// target over the whole table. Migrations 856 and 857 add the cleanup indexes
 // and the claim caps its locking scan with a constant LIMIT. The test runs the
 // real query text, bound and as the generic plan a cached prepared statement
 // reuses, and checks that each statement still touches only its own rows.
@@ -29,9 +29,9 @@ func TestCommentDeliveryObligationIndexesMigrationAndPlans(t *testing.T) {
 	options := runOptions{
 		Direction: "up",
 		Files: realMigrationFiles(t, []string{
-			"906_comment_delivery_obligation",
-			"907_comment_delivery_obligation_unique_idx",
-			"908_comment_delivery_obligation_due_idx",
+			"848_comment_delivery_obligation",
+			"849_comment_delivery_obligation_unique_idx",
+			"850_comment_delivery_obligation_due_idx",
 		}, "up"),
 		SchemaMigrationsTable: schema + ".schema_migrations",
 		AdvisoryLockKey:       int64(rand.Uint64()&0x7fffffffffffffff) | 1,
@@ -67,8 +67,8 @@ func TestCommentDeliveryObligationIndexesMigrationAndPlans(t *testing.T) {
 	}
 
 	versions := []string{
-		"912_comment_delivery_obligation_workspace_issue_idx",
-		"913_comment_delivery_obligation_agent_idx",
+		"856_comment_delivery_obligation_workspace_issue_idx",
+		"857_comment_delivery_obligation_agent_idx",
 	}
 	const (
 		workspaceIssueIndex = "idx_comment_delivery_obligation_workspace_issue"

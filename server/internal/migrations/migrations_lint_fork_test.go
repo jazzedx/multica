@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -21,60 +20,47 @@ const (
 	forkTimestampLayout  = "20060102150405"
 )
 
-// grandfatheredDuplicateNumbers lists the numbers two parallel branches both
-// used and that were deployed before anyone noticed. Each entry names exactly
-// the stems that share the number; a further file with the same number, or any
-// other duplicate, still fails. Do not add entries: a new migration takes a
-// timestamp of its own.
-var grandfatheredDuplicateNumbers = map[int][]string{
-	90949: {"90949_repository_watch", "90949_site_app_connection"},
-	90950: {"90950_feedback_event_change_details", "90950_site_app_connection_owner_idx"},
-	90951: {"90951_chat_share", "90951_site_app_connection_workspace_idx"},
-	90953: {"90953_build_deployment_failure_reason", "90953_site_app_connection_devops_rbt"},
-	90954: {"90954_build_deployment_batch_commits", "90954_site_app_connection_nexus"},
+// shippedPairs lists the numbers two parallel branches both used and that were
+// deployed before anyone noticed. Each entry allows exactly these two stems to
+// share a number; a further file with the same number still fails. Do not add
+// entries: a new migration takes a timestamp of its own.
+var shippedPairs = [][2]string{
+	{"90949_repository_watch", "90949_site_app_connection"},
+	{"90950_feedback_event_change_details", "90950_site_app_connection_owner_idx"},
+	{"90951_chat_share", "90951_site_app_connection_workspace_idx"},
+	{"90953_build_deployment_failure_reason", "90953_site_app_connection_devops_rbt"},
+	{"90954_build_deployment_batch_commits", "90954_site_app_connection_nexus"},
 }
 
-// duplicateMigrationNumbers describes every number from first on that more than
-// one stem uses, except the grandfathered sets above.
-func duplicateMigrationNumbers(stems []string, first int) []string {
-	stemsByNumber := make(map[int][]string)
-	for _, stem := range stems {
-		prefix, _, ok := strings.Cut(stem, "_")
-		if !ok {
-			continue
-		}
-		number, err := strconv.Atoi(prefix)
-		if err != nil || number < first {
-			continue
-		}
-		stemsByNumber[number] = append(stemsByNumber[number], stem)
-	}
-	var problems []string
-	for number, sharing := range stemsByNumber {
-		sort.Strings(sharing)
-		if len(sharing) < 2 || slices.Equal(sharing, grandfatheredDuplicateNumbers[number]) {
-			continue
-		}
-		problems = append(problems, fmt.Sprintf("migrations %s share numeric prefix %d", strings.Join(sharing, ", "), number))
-	}
-	sort.Strings(problems)
-	return problems
+// sharedNumberShipped reports whether TestMigrationNumericPrefixesAreUnique
+// lets these two stems share their number.
+func sharedNumberShipped(a, b string) bool {
+	return slices.Contains(shippedPairs, [2]string{a, b}) || slices.Contains(shippedPairs, [2]string{b, a})
 }
 
-func TestDuplicateMigrationNumbersOnlyAllowsTheGrandfatheredSets(t *testing.T) {
-	grandfathered := []string{"90949_repository_watch", "90949_site_app_connection", "90952_chat_share_session"}
-	if got := duplicateMigrationNumbers(grandfathered, 129); len(got) != 0 {
-		t.Errorf("grandfathered pair reported: %v", got)
+func TestOnlyTheShippedPairsMayShareANumber(t *testing.T) {
+	present := make(map[string]bool)
+	for _, file := range migrationFilesForLint(t, "*.up.sql") {
+		if stem, _, ok := splitMigrationFilename(filepath.Base(file)); ok {
+			present[stem] = true
+		}
 	}
-	for name, stems := range map[string][]string{
-		"third file on a grandfathered number": append(slices.Clone(grandfathered), "90949_another"),
-		"different pair on that number":        {"90949_repository_watch", "90949_another"},
-		"any other duplicate":                  {"90955_a", "90955_b"},
-		"upstream's numbers":                   {"857_a", "857_b"},
-		"two timestamps":                       {"20270102030405_a", "20270102030405_b"},
+	for _, pair := range shippedPairs {
+		if !present[pair[0]] || !present[pair[1]] {
+			t.Errorf("%v: both files must exist, or the exception hides a later duplicate", pair)
+		}
+		if !sharedNumberShipped(pair[0], pair[1]) || !sharedNumberShipped(pair[1], pair[0]) {
+			t.Errorf("%v is not allowed to share its number", pair)
+		}
+	}
+	for _, pair := range [][2]string{
+		{"90949_repository_watch", "90949_another"},
+		{"90955_a", "90955_b"},
+		{"857_a", "857_b"},
+		{"20270102030405_a", "20270102030405_b"},
 	} {
-		if got := duplicateMigrationNumbers(stems, 129); len(got) != 1 {
-			t.Errorf("%s: problems = %v, want one", name, got)
+		if sharedNumberShipped(pair[0], pair[1]) {
+			t.Errorf("%v may share a number", pair)
 		}
 	}
 }

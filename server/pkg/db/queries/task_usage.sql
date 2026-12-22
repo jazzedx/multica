@@ -42,7 +42,7 @@ ORDER BY model;
 --
 -- Ordering is by task then model so the client can group by task_id in one
 -- pass. Uses idx_agent_task_queue_issue_id (migration 035), then reads
--- task_usage index-only through idx_task_usage_task_covering (migration 900),
+-- task_usage index-only through idx_task_usage_task_covering (migration 838),
 -- whose INCLUDE list must keep covering this select list.
 SELECT
     tu.task_id,
@@ -62,7 +62,7 @@ ORDER BY tu.task_id, tu.model;
 -- name: ListTaskUsageByIDs :many
 -- Only called with task IDs the caller already selected through an authorized
 -- scope (an issue subtree, or one page of an agent's run history).
--- An index-only scan of idx_task_usage_task_covering (migration 900), whose
+-- An index-only scan of idx_task_usage_task_covering (migration 838), whose
 -- INCLUDE list must keep covering this select list.
 SELECT task_id, provider, model, input_tokens, output_tokens,
        cache_read_tokens, cache_write_tokens, cost_usd_ticks, credits_micros

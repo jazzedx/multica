@@ -789,7 +789,7 @@ func TestIsParkedAndResolver(t *testing.T) {
 	}
 }
 
-// A NULL parks_agent is a status nobody configured: migration 904 adds the
+// A NULL parks_agent is a status nobody configured: migration 842 adds the
 // column without a backfill, so every existing workspace starts here. It must
 // keep the legacy behavior where only backlog parks, or assigning an agent to
 // a backlog issue would start a run.

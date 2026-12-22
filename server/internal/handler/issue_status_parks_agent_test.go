@@ -627,7 +627,7 @@ func createParksTestAgent(t *testing.T) string {
 	return agentID
 }
 
-// Migration 904 adds parks_agent without a backfill, so every status that
+// Migration 842 adds parks_agent without a backfill, so every status that
 // existed before it holds NULL. An unconfigured backlog must keep parking
 // agents, and turning auto-start on for it must stamp parks_agent_disabled_at
 // like an explicit TRUE -> FALSE flip does.

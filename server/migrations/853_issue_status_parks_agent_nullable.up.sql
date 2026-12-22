@@ -1,18 +1,18 @@
--- MUL-11518: bring databases that applied 904 before it dropped its backfill
--- in line with the current 904.
+-- MUL-11518: bring databases that applied 842 before it dropped its backfill
+-- in line with the current 842.
 --
--- The original 904 added parks_agent as NOT NULL DEFAULT FALSE and rewrote
--- every backlog row to TRUE in the same transaction. 904 now adds the column
+-- The original 842 added parks_agent as NOT NULL DEFAULT FALSE and rewrote
+-- every backlog row to TRUE in the same transaction. 842 now adds the column
 -- as nullable with no default: NULL keeps the legacy behavior (only backlog
 -- parks), and readers resolve it as COALESCE(parks_agent, key = 'backlog').
--- On a database where the old 904 already ran, every row holds an explicit
+-- On a database where the old 842 already ran, every row holds an explicit
 -- value, so only the column constraints and the trigger function differ.
--- Where the current 904 ran, every statement below is a no-op.
+-- Where the current 842 ran, every statement below is a no-op.
 --
 -- DROP NOT NULL and DROP DEFAULT are catalog-only, but they need ACCESS
 -- EXCLUSIVE on issue_status, which most issue reads and writes touch. Fail
 -- fast and retry on the next run rather than queueing traffic behind a pending
--- lock, the same as 861.
+-- lock, the same as 825.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
@@ -20,7 +20,7 @@ ALTER TABLE issue_status
     ALTER COLUMN parks_agent DROP NOT NULL,
     ALTER COLUMN parks_agent DROP DEFAULT;
 
--- Same body as the current 904.
+-- Same body as the current 842.
 CREATE OR REPLACE FUNCTION stamp_issue_status_parks_agent_disabled_at()
 RETURNS TRIGGER AS $$
 BEGIN

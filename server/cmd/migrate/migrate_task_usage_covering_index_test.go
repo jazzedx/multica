@@ -16,7 +16,7 @@ import (
 
 // MUL-11360: ListTaskUsageByIDs and ListIssueTaskUsage read every matching
 // task_usage row from the heap and sorted by model on top of the task_id
-// index. Migration 900 adds a covering (task_id, model) index so both become
+// index. Migration 838 adds a covering (task_id, model) index so both become
 // index-only scans in their ORDER BY order. The fixture keeps the task_id
 // index, as production has it when 838 lands, so the planner must prefer the
 // new index over it. The test explains the real query text, bound and as the
@@ -127,7 +127,7 @@ func TestTaskUsageCoveringIndexMigrationAndPlans(t *testing.T) {
 		}
 	}
 
-	const version = "900_task_usage_task_covering_idx"
+	const version = "838_task_usage_task_covering_idx"
 	const coveringIndex = "idx_task_usage_task_covering"
 	options := runOptions{
 		Direction:             "up",

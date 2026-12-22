@@ -1,3 +1,0 @@
--- No-op: rows created after 911 may hold NULL, so restoring NOT NULL would need
--- the backfill 911 exists to avoid. The NULL-aware trigger function is correct
--- for explicit values too. Rolling back 904 drops the column and the function.

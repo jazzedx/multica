@@ -15,7 +15,7 @@ import (
 // MUL-11403: TaskHasActiveDelegatedRecovery looks unsettled recovery comments
 // up by source_task_id, but the only index with that predicate is keyed on
 // (created_at, id), so every lookup walked the whole unsettled set and checked
-// source_task_id against the heap. Migration 902 adds the same partial index
+// source_task_id against the heap. Migration 840 adds the same partial index
 // keyed on source_task_id. The fixture keeps the (created_at, id) index, as
 // production has it, so the planner must prefer the new one for the lookup
 // while the sweeper's ordered scan stays on the old one. The test explains the
@@ -123,7 +123,7 @@ func TestCommentDelegatedFailureUnsettledTaskIndexMigrationAndPlans(t *testing.T
 	}
 	assertResults("before migration")
 
-	const version = "902_comment_delegated_failure_unsettled_task_idx"
+	const version = "840_comment_delegated_failure_unsettled_task_idx"
 	const taskIndex = "idx_comment_delegated_failure_unsettled_task"
 	options := runOptions{
 		Direction:             "up",

@@ -14,13 +14,13 @@
 -- the status was never configured and keeps the legacy behavior: only backlog
 -- parks. Readers resolve it as COALESCE(parks_agent, key = 'backlog'), so
 -- existing workspaces keep backlog parked without a backfill. New workspaces
--- and new statuses store an explicit value in application code. Migration 911
+-- and new statuses store an explicit value in application code. Migration 853
 -- normalizes databases that applied this migration before it was changed.
 --
 -- Every statement here is catalog-only, but ALTER TABLE needs ACCESS EXCLUSIVE
 -- on issue_status, which most issue reads and writes touch. Fail fast and
 -- retry on the next run rather than queueing traffic behind a pending lock,
--- the same as 861.
+-- the same as 825.
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '10s';
 
