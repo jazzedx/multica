@@ -57,14 +57,55 @@ describe("artifact-model", () => {
       available: true,
       path: "docs/design.md",
       commit: "4d1344a",
+      ref: "4d1344a",
       kind: "markdown",
       content: "# 标题",
       truncated: false,
       size: 5,
+      version_at: "",
+      fallback: false,
+    });
+    expect(
+      parseArtifactEnvelope({
+        available: true,
+        path: "docs/design.md",
+        commit: "bbbbbbb",
+        ref: "refs/heads/xuhaibo/fea_236",
+        kind: "markdown",
+        content: "# 分支",
+        truncated: false,
+        size: 5,
+        version_at: "2026-12-22T10:00:00+08:00",
+        fallback: true,
+        requested_commit: "aaaaaaa",
+      }),
+    ).toMatchObject({
+      available: true,
+      ref: "refs/heads/xuhaibo/fea_236",
+      version_at: "2026-12-22T10:00:00+08:00",
+      fallback: true,
+      requested_commit: "aaaaaaa",
     });
     expect(
       parseArtifactEnvelope({ available: false, code: "not_found", message: "无法读取" }),
     ).toEqual({ available: false, code: "not_found", message: "无法读取" });
+    expect(
+      parseArtifactEnvelope({
+        available: false,
+        code: "not_found",
+        message: "无法读取",
+        reason: "no_candidate",
+        hint: "分支可能已更新，点击刷新重新读取",
+        retryable: true,
+      }),
+    ).toEqual({
+      available: false,
+      code: "not_found",
+      message: "无法读取",
+      reason: "no_candidate",
+      hint: "分支可能已更新，点击刷新重新读取",
+      retryable: true,
+    });
     expect(
       parseArtifactEnvelope({ available: false }),
     ).toEqual({ available: false, code: "unavailable", message: "" });

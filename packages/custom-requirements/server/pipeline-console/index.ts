@@ -1,11 +1,16 @@
 export {
+  ARTIFACT_GIT_TIMEOUT_MS,
   ARTIFACT_MAX_CHARS,
   PRODUCT_REPO_ENV,
+  collectCandidateRefs,
   findImplementationEvidenceCommit,
+  findImplementationEvidenceMatch,
   loadArtifactEnvelope,
   readArtifactAtCommit,
+  resolveArtifactFallback,
   resolveProductRepoPath,
   type ImplementationEvidenceLookup,
+  type ImplementationEvidenceMatch,
   type LoadArtifactOptions,
 } from "./artifact";
 export {
@@ -65,6 +70,7 @@ export {
 } from "@multica/custom-omac/server/pipeline/config";
 export {
   attachInboxRequirements,
+  attachInboxSignoffFacts,
   attachStuckIssueFacts,
   fetchInboxIssueFacts,
   fetchInboxRequirements,
@@ -79,9 +85,11 @@ export {
 export {
   buildWorkspaceEnvelope,
   fetchAssigneeDirectory,
+  fetchConsoleDirectory,
   handlePipelineWorkspaceRequest,
   parseWorkspaceInfo,
   type BuildWorkspaceEnvelopeInput,
+  type ConsoleDirectoryResult,
   type FetchAssigneeDirectoryOptions,
   type PipelineWorkspaceHandlerOptions,
   type PipelineWorkspaceHandlerResult,

@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { api } from "@multica/core/api";
+import { useAuthStore } from "@multica/core/auth";
 import { Markdown } from "@multica/ui/markdown";
 import {
   AlertTriangle,
@@ -41,6 +42,7 @@ import {
   latestImplementationEvidence,
   nodeAcceptanceRefs,
   recommendStuckAction,
+  signoffActionBlockedReason,
   signoffReviewState,
   type InboxArtifactRef,
   type StuckActionChoice,
@@ -53,6 +55,7 @@ import {
   formatDuration,
   formatRelative,
   shortHash,
+  type ConsolePerson,
   type ConsoleSnapshot,
   type DecisionRecord,
   type EvidenceDetail,
@@ -115,6 +118,30 @@ function stationName(snapshot: ConsoleSnapshot, statusKey: string | null): strin
   return snapshot.workflow.stations.find((station) => station.status_key === statusKey)?.name ?? statusKey;
 }
 
+function shortBranchRef(ref: string): string {
+  return ref.replace(/^refs\/remotes\/origin\//, "").replace(/^refs\/heads\//, "");
+}
+
+/** Current signed-in member's display name; empty when the auth store is unavailable. */
+function useLoginActor(): string {
+  const store = useAuthStore as unknown as
+    | {
+        subscribe?: (listener: () => void) => () => void;
+        getState?: () => { user?: { name?: string | null; email?: string | null } | null };
+      }
+    | undefined;
+  const subscribe = typeof store?.subscribe === "function" ? store.subscribe.bind(store) : null;
+  const snapshot = useSyncExternalStore(
+    subscribe ?? (() => () => {}),
+    () => {
+      const user = typeof store?.getState === "function" ? store.getState()?.user : null;
+      return (user?.name ?? "").trim() || (user?.email ?? "").trim();
+    },
+    () => "",
+  );
+  return snapshot;
+}
+
 function displayStatusName(snapshot: ConsoleSnapshot, statusKey: string | null): string {
   if (!statusKey) return CONSOLE_COPY.uncertainty;
   return (
@@ -158,26 +185,55 @@ async function postDecision(payload: DecisionRequest): Promise<void> {
   }
 }
 
+function personRoleLabel(type: ConsolePerson["type"]): string {
+  if (type === "member") return CONSOLE_COPY.inboxPersonRoleMember;
+  if (type === "agent") return CONSOLE_COPY.inboxPersonRoleAgent;
+  if (type === "squad") return CONSOLE_COPY.inboxPersonRoleSquad;
+  return CONSOLE_COPY.inboxPersonRoleUnassigned;
+}
+
+function formatPerson(person: ConsolePerson | undefined): string {
+  if (!person) return CONSOLE_COPY.inboxPersonUnassigned;
+  const label = person.label || CONSOLE_COPY.inboxPersonUnassigned;
+  return `${label}（${personRoleLabel(person.type)}）`;
+}
+
 function ActorInput({
   value,
   onChange,
   disabled,
+  hint,
+  candidates,
 }: {
   value: string;
   onChange: (value: string) => void;
   disabled?: boolean;
+  hint?: ReactNode;
+  candidates?: readonly string[];
 }) {
+  const listId = "pipeline-signoff-actor-candidates";
   return (
-    <label className="flex items-center gap-1.5 text-[11px] text-[#64748b]">
-      <span>{CONSOLE_COPY.inboxSigner}</span>
-      <input
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-        aria-label={CONSOLE_COPY.inboxSigner}
-        placeholder={CONSOLE_COPY.inboxSignerPlaceholder}
-        className="h-7 w-[110px] rounded-md border border-[#e2e8f0] bg-white px-2 text-[11.5px] text-[#0f172a] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
-      />
+    <label className="flex flex-col gap-1 text-[11px] text-[#64748b]">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <span>{CONSOLE_COPY.inboxSigner}</span>
+        <input
+          value={value}
+          onChange={(event) => onChange(event.target.value)}
+          disabled={disabled}
+          aria-label={CONSOLE_COPY.inboxSigner}
+          placeholder={CONSOLE_COPY.inboxSignerPlaceholder}
+          list={candidates && candidates.length > 0 ? listId : undefined}
+          className="h-7 w-[130px] rounded-md border border-[#e2e8f0] bg-white px-2 text-[11.5px] text-[#0f172a] outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-60"
+        />
+        {candidates && candidates.length > 0 ? (
+          <datalist id={listId}>
+            {candidates.map((name) => (
+              <option key={name} value={name} />
+            ))}
+          </datalist>
+        ) : null}
+      </span>
+      {hint ? <span className="text-[10px] leading-3.5 text-[#94a3b8]">{hint}</span> : null}
     </label>
   );
 }
@@ -488,6 +544,20 @@ function TaskContext({
             value={assigneeLabel}
             title={assigneeInfo.isId ? CONSOLE_COPY.inboxTaskAssigneeIdTitle(assigneeInfo.full) : undefined}
           />
+          {signoff?.owner ? (
+            <KV
+              label={CONSOLE_COPY.inboxOwnerLabel}
+              value={formatPerson(signoff.owner)}
+              title={signoff.owner.id ?? undefined}
+            />
+          ) : null}
+          {signoff?.executor ? (
+            <KV
+              label={CONSOLE_COPY.inboxExecutorLabel}
+              value={formatPerson(signoff.executor)}
+              title={signoff.executor.id ?? undefined}
+            />
+          ) : null}
           <KV label={CONSOLE_COPY.inboxTaskCurrentNode} value={currentNodeLabel} mono />
         </div>
         <RequirementsBlock
@@ -533,6 +603,8 @@ function ArtifactCard({
       : kind === "markdown"
         ? CONSOLE_COPY.inboxArtifactMarkdown
         : CONSOLE_COPY.inboxArtifactText;
+  const loadedVersion =
+    state.status === "loaded" && state.envelope.available ? state.envelope : null;
 
   const load = useCallback(async () => {
     if (!runId) {
@@ -585,8 +657,20 @@ function ArtifactCard({
         <div className="min-w-0 flex-1">
           <div className="break-all text-[12px] font-bold text-[#0f172a]">{artifact.path}</div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[10.5px] text-[#94a3b8]">
-            {artifact.commit ? (
+            {loadedVersion ? (
+              <span title={loadedVersion.ref}>
+                {CONSOLE_COPY.inboxArtifactCommit(shortHash(loadedVersion.commit, 8))}
+              </span>
+            ) : artifact.commit ? (
               <span>{CONSOLE_COPY.inboxArtifactCommit(shortHash(artifact.commit, 8))}</span>
+            ) : null}
+            {loadedVersion?.version_at ? (
+              <span>{CONSOLE_COPY.inboxArtifactVersionAt(formatClock(loadedVersion.version_at))}</span>
+            ) : null}
+            {loadedVersion?.fallback ? (
+              <span className="rounded bg-[#fff7ed] px-1 py-0.5 font-semibold text-[#b54708]">
+                {CONSOLE_COPY.inboxArtifactFallback(shortBranchRef(loadedVersion.ref))}
+              </span>
             ) : null}
             <span>{artifact.note}</span>
           </div>
@@ -620,7 +704,21 @@ function ArtifactCard({
               <div className="break-words">
                 {state.envelope.message || CONSOLE_COPY.inboxArtifactInvalid}
               </div>
-              <div className="mt-0.5 font-mono text-[10px] text-[#94a3b8]">{state.envelope.code}</div>
+              {state.envelope.hint ? (
+                <div className="mt-0.5 break-words text-[10.5px] text-[#b54708]">{state.envelope.hint}</div>
+              ) : null}
+              <div className="mt-0.5 flex flex-wrap items-center gap-2">
+                <span className="font-mono text-[10px] text-[#94a3b8]">{state.envelope.code}</span>
+                {state.envelope.retryable || state.envelope.code === "not_found" ? (
+                  <button
+                    type="button"
+                    onClick={() => void load()}
+                    className="rounded-md px-1.5 py-0.5 text-[10.5px] font-semibold text-[#4f46e5] hover:bg-[#eef2ff] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                  >
+                    {CONSOLE_COPY.inboxArtifactRetry}
+                  </button>
+                ) : null}
+              </div>
             </div>
           ) : (
             <>
@@ -1357,8 +1455,14 @@ export function SignoffDetail({
   const item = entry.data;
   const run = runForItem(snapshot, item);
   const runId = runIdForItem(snapshot, item);
-  const defaultActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
+  const loginActor = useLoginActor();
+  const fallbackActor = run?.initiator && run.initiator !== "—" ? run.initiator : "";
+  const defaultActor = loginActor || fallbackActor;
   const [actor, setActor] = useState(defaultActor);
+  const actorTouchedRef = useRef(false);
+  useEffect(() => {
+    if (!actorTouchedRef.current && defaultActor && defaultActor !== actor) setActor(defaultActor);
+  }, [actor, defaultActor]);
   const [comment, setComment] = useState("");
   const [autoAdvance, setAutoAdvance] = useState(true);
   const [showGateDetails, setShowGateDetails] = useState(false);
@@ -1374,13 +1478,18 @@ export function SignoffDetail({
   const failedCount = failedConditions.length;
   const skippedCount = skippedConditions.length;
   const hasActor = actor.trim().length > 0;
-  const canApprove = hasActor && !submitting && failedCount === 0;
-  const canReject = hasActor && !submitting;
-  const hint = !hasActor
-    ? CONSOLE_COPY.inboxHintActor
-    : failedCount > 0
-      ? CONSOLE_COPY.inboxHintFailed(failedCount)
-      : "";
+  const approveBlocked = signoffActionBlockedReason("approve", { hasActor, failedCount, submitting });
+  const rejectBlocked = signoffActionBlockedReason("reject", { hasActor, failedCount, submitting });
+  const canApprove = approveBlocked === null;
+  const canReject = rejectBlocked === null;
+  const signerCandidates = useMemo(() => {
+    const names = [
+      ...(loginActor ? [loginActor] : []),
+      ...(snapshot.directory?.members.map((member) => member.name) ?? []),
+      ...(snapshot.directory?.agents.map((agent) => agent.name) ?? []),
+    ];
+    return [...new Set(names.filter((name) => name.trim().length > 0))];
+  }, [loginActor, snapshot.directory]);
 
   const submit = async (choice: "approve" | "reject") => {
     if (!hasActor || submitting) return;
@@ -1532,9 +1641,12 @@ export function SignoffDetail({
               <ActorInput
                 value={actor}
                 onChange={(value) => {
+                  actorTouchedRef.current = true;
                   setActor(value);
                 }}
                 disabled={submitting}
+                hint={loginActor ? `${CONSOLE_COPY.inboxSignerHint} · ${CONSOLE_COPY.inboxSignerLogin(loginActor)}` : CONSOLE_COPY.inboxSignerHint}
+                candidates={signerCandidates}
               />
               <label className="flex items-center gap-1.5 text-[11px] text-[#64748b]">
                 <input
@@ -1550,18 +1662,29 @@ export function SignoffDetail({
               </label>
             </div>
             <div className="flex flex-wrap items-center justify-end gap-2">
-              {hint ? <span className="text-[10.5px] text-[#b54708]">{hint}</span> : null}
+              {rejectBlocked ? (
+                <span id="signoff-reject-blocked" className="text-[10.5px] text-[#b54708]">
+                  {rejectBlocked}
+                </span>
+              ) : null}
               <button
                 type="button"
                 disabled={!canReject}
+                aria-describedby={rejectBlocked ? "signoff-reject-blocked" : undefined}
                 onClick={() => void submit("reject")}
                 className={cn(buttonClass.base, buttonClass.default)}
               >
                 {submittingChoice === "reject" ? CONSOLE_COPY.inboxSubmitting : CONSOLE_COPY.inboxReject}
               </button>
+              {approveBlocked ? (
+                <span id="signoff-approve-blocked" className="text-[10.5px] text-[#b54708]">
+                  {approveBlocked}
+                </span>
+              ) : null}
               <button
                 type="button"
                 disabled={!canApprove}
+                aria-describedby={approveBlocked ? "signoff-approve-blocked" : undefined}
                 onClick={() => void submit("approve")}
                 className={cn(buttonClass.base, buttonClass.primary)}
               >

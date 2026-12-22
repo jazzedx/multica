@@ -1,4 +1,5 @@
 import type {
+  ConsolePerson,
   InboxRequirementClause,
   InboxRequirements,
   SnapshotEnvelope,
@@ -365,6 +366,31 @@ export interface InboxIssueFact {
   requirements?: InboxRequirements;
   latest_task_run?: InboxTaskRunFact | null;
   latest_comment?: InboxCommentFact | null;
+  owner?: ConsolePerson;
+}
+
+function resolveIssueOwner(
+  record: Record<string, unknown>,
+  nameDirectory?: Readonly<Record<string, string>>,
+): ConsolePerson | undefined {
+  const id = typeof record.assignee_id === "string" ? record.assignee_id.trim() : "";
+  if (!id) return undefined;
+  const rawType = record.assignee_type;
+  const type: ConsolePerson["type"] =
+    rawType === "member" || rawType === "agent" || rawType === "squad"
+      ? rawType
+      : "unassigned";
+  const resolved = nameDirectory?.[id];
+  const label =
+    resolved ||
+    (type === "member"
+      ? `成员 ${id.slice(0, 8)}…`
+      : type === "agent"
+        ? `Agent ${id.slice(0, 8)}…`
+        : type === "squad"
+          ? `Squad ${id.slice(0, 8)}…`
+          : id.slice(0, 8));
+  return { id, type, label };
 }
 
 /**
@@ -416,6 +442,8 @@ export async function fetchInboxIssueFacts(
       if (!status && !parsed) return null;
       const fact: InboxIssueFact = { status };
       if (parsed) fact.requirements = parsed;
+      const owner = resolveIssueOwner(issueRecord, options.nameDirectory);
+      if (owner) fact.owner = owner;
       if (includeTaskRuns && taskRunsRaw !== null) {
         fact.latest_task_run = parseLatestTaskRun(taskRunsRaw, options.nameDirectory);
       }
@@ -447,6 +475,41 @@ export async function fetchInboxRequirements(
     if (fact.requirements) result.set(issueId, fact.requirements);
   }
   return result;
+}
+
+/**
+ * Attaches live Issue requirements and the resolved owner to matching
+ * sign-offs. Missing facts leave the sign-off (and any state-derived owner)
+ * untouched, so the snapshot never fails on upstream errors.
+ */
+export function attachInboxSignoffFacts(
+  envelope: SnapshotEnvelope,
+  facts: ReadonlyMap<string, InboxIssueFact>,
+): SnapshotEnvelope {
+  if (!envelope.available || facts.size === 0) return envelope;
+  const waiting = envelope.snapshot.inbox.waiting_signoffs;
+  if (!waiting.some((item) => facts.has(item.issue_id))) return envelope;
+  return {
+    ...envelope,
+    snapshot: {
+      ...envelope.snapshot,
+      inbox: {
+        ...envelope.snapshot.inbox,
+        waiting_signoffs: waiting.map((item) => {
+          const fact = facts.get(item.issue_id);
+          if (!fact) return item;
+          const withRequirements = fact.requirements !== undefined;
+          const withOwner = fact.owner !== undefined;
+          if (!withRequirements && !withOwner) return item;
+          return {
+            ...item,
+            ...(withRequirements ? { requirements: fact.requirements } : {}),
+            ...(withOwner ? { owner: fact.owner } : {}),
+          };
+        }),
+      },
+    },
+  };
 }
 
 export function attachInboxRequirements(
@@ -482,7 +545,8 @@ export function attachStuckIssueFacts(
 ): SnapshotEnvelope {
   if (!envelope.available || facts.size === 0) return envelope;
   const stuck = envelope.snapshot.inbox.stuck ?? [];
-  if (stuck.length === 0) return envelope;
+  const signoffs = envelope.snapshot.inbox.waiting_signoffs;
+  if (stuck.length === 0 && signoffs.length === 0) return envelope;
   let changed = false;
   const nextStuck = stuck.map((item) => {
     const fact = facts.get(item.issue_id);
@@ -499,12 +563,24 @@ export function attachStuckIssueFacts(
       ...(withComment ? { latest_comment: fact.latest_comment } : {}),
     };
   });
+  // The snapshot route passes the complete live facts map here, so sign-off
+  // owner facts ride along without a separate route-side enrichment step.
+  const nextSignoffs = signoffs.map((item) => {
+    const owner = facts.get(item.issue_id)?.owner;
+    if (!owner) return item;
+    changed = true;
+    return { ...item, owner };
+  });
   if (!changed) return envelope;
   return {
     ...envelope,
     snapshot: {
       ...envelope.snapshot,
-      inbox: { ...envelope.snapshot.inbox, stuck: nextStuck },
+      inbox: {
+        ...envelope.snapshot.inbox,
+        stuck: nextStuck,
+        waiting_signoffs: nextSignoffs,
+      },
     },
   };
 }

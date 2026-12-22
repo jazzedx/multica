@@ -3,8 +3,10 @@ import {
   gateCheckDetailText,
   gateCheckLabel,
   isSkippedGateRule,
+  type ConsoleDirectory,
   type ConsoleEdge,
   type ConsoleNode,
+  type ConsolePerson,
   type ConsoleSnapshot,
   type ConsoleStation,
   type ConsoleTimelineItem,
@@ -59,6 +61,40 @@ function resolveTaskAssignee(
   if (assigneeType === "member") return `成员 ${short}…`;
   if (assigneeType === "agent") return `Agent ${short}…`;
   return short;
+}
+
+function resolveAssigneeType(rawType: string | null | undefined): "member" | "agent" | "unassigned" {
+  return rawType === "member" || rawType === "agent" ? rawType : "unassigned";
+}
+
+function resolvePersonType(rawType: string | null | undefined): ConsolePerson["type"] {
+  if (rawType === "member" || rawType === "agent" || rawType === "squad") return rawType;
+  return "unassigned";
+}
+
+function resolveConsolePerson(
+  rawId: string | null | undefined,
+  rawType: string | null | undefined,
+  names?: AssigneeDirectory,
+  directory?: ConsoleDirectory,
+): ConsolePerson | undefined {
+  const id = (rawId ?? "").trim();
+  if (!id) return undefined;
+  const declared = resolvePersonType(rawType);
+  const type: ConsolePerson["type"] =
+    declared !== "unassigned"
+      ? declared
+      : directory?.agents.some((agent) => agent.id === id) || KNOWN_AGENTS[id]
+        ? "agent"
+        : directory?.members.some((member) => member.id === id) || names?.[id]
+          ? "member"
+          : "unassigned";
+  const dirName =
+    directory?.members.find((member) => member.id === id)?.name ||
+    directory?.agents.find((agent) => agent.id === id)?.name;
+  const label =
+    dirName || names?.[id] || KNOWN_AGENTS[id] || id.slice(0, 8);
+  return { id, type, label };
 }
 
 /** Current-station dispatch timestamps keyed by `${nodeId}|${stationKey}`. */
@@ -171,6 +207,7 @@ export interface SnapshotInput {
     issueStatus?: string;
   };
   assigneeNames?: AssigneeDirectory;
+  directory?: ConsoleDirectory;
   now?: number;
 }
 
@@ -348,13 +385,23 @@ function parseEvidencePaths(evidence: Record<string, unknown>): ParsedEvidence[]
   return parsed.sort((a, b) => a.seq - b.seq || a.path.localeCompare(b.path));
 }
 
-function issueRef(issue: StateIssue | undefined, fallbackId: string): IssueRef {
+function issueRef(
+  issue: StateIssue | undefined,
+  fallbackId: string,
+  assigneeNames?: AssigneeDirectory,
+): IssueRef {
+  const assigneeType = resolveAssigneeType(issue?.assignee_type);
+  const assignee = issue?.assignee_id
+    ? resolveTaskAssignee(issue.assignee_id, assigneeType, assigneeNames)
+    : null;
   return {
     id: str(issue?.id, fallbackId),
     identifier: str(issue?.identifier),
     title: str(issue?.title),
     status: str(issue?.status),
-    assignee: issue?.assignee_id ? KNOWN_AGENTS[issue.assignee_id] ?? issue.assignee_id : null,
+    assignee,
+    ...(issue?.assignee_id ? { assignee_id: issue.assignee_id } : {}),
+    ...(assignee ? { assignee_type: assigneeType } : {}),
     updated_at: issue?.updated_at ?? null,
   };
 }
@@ -669,6 +716,7 @@ function buildNodeFacts(
   escalationIds: Set<string>,
   allNodes: Record<string, StateNode>,
   terminated = false,
+  assigneeNames?: AssigneeDirectory,
 ): ConsoleNode {
   const resolved = resolveNodeStatus(node, issue);
   const status = terminated && resolved !== "passed" ? "cancelled" : resolved;
@@ -691,7 +739,9 @@ function buildNodeFacts(
     station_key: station.status_key,
     station_name: station.name,
     issue_status: str(issue?.status),
-    assignee: issue?.assignee_id ? KNOWN_AGENTS[issue.assignee_id] ?? issue.assignee_id : null,
+    assignee: issue?.assignee_id
+      ? resolveTaskAssignee(issue.assignee_id, resolveAssigneeType(issue.assignee_type), assigneeNames)
+      : null,
     deps: strArr(node.deps),
     fix_node_ids: fixNodes,
     retries: num(node.retries),
@@ -1331,8 +1381,10 @@ function buildInbox(input: {
   evidence: EvidenceDetail[];
   escalations: StatePipelineEscalation[];
   now: number;
+  assigneeNames?: AssigneeDirectory;
+  directory?: ConsoleDirectory;
 }): InboxSnapshot {
-  const { workflow, state, nodes, evidence, escalations, now } = input;
+  const { workflow, state, nodes, evidence, escalations, now, assigneeNames, directory } = input;
   const wakeups = state.wakeups ?? {};
   const wakeupsByIssue = new Map<string, { at: string; issue_id: string; status_key: string }[]>();
   for (const wakeup of Object.values(wakeups)) {
@@ -1454,6 +1506,13 @@ function buildInbox(input: {
     }
     const latestEvidence = nodeEvidence[nodeEvidence.length - 1];
     const wakeup = issueWakeups.find((record) => record.status_key === statusKey);
+    const owner = resolveConsolePerson(issue?.assignee_id, issue?.assignee_type, assigneeNames, directory);
+    const executor = resolveConsolePerson(
+      station.handler_id,
+      station.handler_type,
+      assigneeNames,
+      directory,
+    );
     waitingSignoffs.push({
       id: `signoff:${node.id}:${statusKey}`,
       run_id: str(state.run),
@@ -1474,6 +1533,8 @@ function buildInbox(input: {
       changed_files: changedFilesForEvidence(nodeEvidence),
       evidence_path: gate?.id ?? latestEvidence?.path ?? null,
       gate_hash: gate?.hash ?? null,
+      ...(owner ? { owner } : {}),
+      ...(executor ? { executor } : {}),
     });
   }
 
@@ -1837,6 +1898,19 @@ function buildMyTasks(input: {
 
 export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   const { state, workflowYaml, evidence, fileTimes = {}, source, facts } = input;
+  const assigneeNames = input.assigneeNames;
+  const directory =
+    input.directory ??
+    (assigneeNames && Object.keys(assigneeNames).length > 0
+      ? {
+          members: Object.entries(assigneeNames)
+            .filter(([id]) => !KNOWN_AGENTS[id])
+            .map(([id, name]) => ({ id, name })),
+          agents: Object.entries(assigneeNames)
+            .filter(([id]) => Boolean(KNOWN_AGENTS[id]))
+            .map(([id, name]) => ({ id, name })),
+        }
+      : undefined);
   const now = input.now ?? Date.now();
   const fallbackWorkflow = parseWorkflowYaml(workflowYaml);
   const workflow: WorkflowInfo = fallbackWorkflow ?? {
@@ -1875,12 +1949,22 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
         escalatedIds,
         nodeMap,
         terminatedNodeIds.has(nodeId),
+        assigneeNames,
       );
     })
     .sort((a, b) => a.identifier.localeCompare(b.identifier) || a.id.localeCompare(b.id));
 
   const edges = buildEdges(nodes);
-  const rawInbox = buildInbox({ workflow, state, nodes, evidence: analysis.list, escalations, now });
+  const rawInbox = buildInbox({
+    workflow,
+    state,
+    nodes,
+    evidence: analysis.list,
+    escalations,
+    now,
+    assigneeNames,
+    directory,
+  });
   const pendingSignoffKeys = new Set(rawInbox.waiting_signoffs.map((item) => item.station_key));
   const runStatus = deriveRunStatus(
     state,
@@ -1897,7 +1981,7 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
   );
   const rootIssueRaw = state.issues?.[str(state.root_issue)];
   const rootIssue: IssueRef = {
-    ...issueRef(rootIssueRaw, str(state.root_issue)),
+    ...issueRef(rootIssueRaw, str(state.root_issue), assigneeNames),
     title: facts?.issueTitle || str(rootIssueRaw?.title),
     status: facts?.issueStatus || str(rootIssueRaw?.status),
   };
@@ -2002,11 +2086,12 @@ export function normalizeSnapshot(input: SnapshotInput): ConsoleSnapshot {
 
   return {
     version: 1,
-    source: {
-      ...source,
-      state_branch_updated_at: source.state_branch_updated_at ?? null,
-      revision_short: shortHash(source.revision),
-    },
+      source: {
+        ...source,
+        state_branch_updated_at: source.state_branch_updated_at ?? null,
+        revision_short: shortHash(source.revision),
+      },
+      ...(directory ? { directory } : {}),
     workflow,
     runs: [run],
     nodes: nodesWithWorkPackages,
@@ -2039,6 +2124,7 @@ export interface MultiSnapshotInput {
   facts?: SnapshotInput["facts"];
   pathAllowlist?: PathAllowlistInfo | null;
   assigneeNames?: AssigneeDirectory;
+  directory?: ConsoleDirectory;
   now?: number;
 }
 
@@ -2257,6 +2343,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
       ...(input.assigneeNames ? { assigneeNames: input.assigneeNames } : {}),
+      ...(input.directory ? { directory: input.directory } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
     });
     return applyRunTitle(
@@ -2303,6 +2390,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
       source: input.source,
       ...(input.facts ? { facts: input.facts } : {}),
       ...(input.assigneeNames ? { assigneeNames: input.assigneeNames } : {}),
+      ...(input.directory ? { directory: input.directory } : {}),
       ...(input.now !== undefined ? { now: input.now } : {}),
     });
     return { runId: runInput.state.run ?? runInput.state.root_issue ?? "run", snapshot };
@@ -2399,6 +2487,7 @@ export function normalizeRunsSnapshot(input: MultiSnapshotInput): ConsoleSnapsho
     decisions,
     inbox: { waiting_signoffs: waitingSignoffs, escalations, stuck },
     my_tasks: myTasks,
+    ...(input.directory ? { directory: input.directory } : {}),
   };
 }
 

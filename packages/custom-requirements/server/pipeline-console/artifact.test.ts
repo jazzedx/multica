@@ -8,9 +8,11 @@ import type { EvidenceDetail } from "../../pipeline-console/model";
 import {
   ARTIFACT_MAX_CHARS,
   PRODUCT_REPO_ENV,
+  collectCandidateRefs,
   findImplementationEvidenceCommit,
   loadArtifactEnvelope,
   readArtifactAtCommit,
+  resolveArtifactFallback,
   resolveProductRepoPath,
 } from "./artifact";
 import { DEMO_WORKFLOW_YAML } from "./fixture";
@@ -320,5 +322,274 @@ describe("artifact envelope loader", () => {
         path: "docs/design.md",
       }),
     ).toMatchObject({ available: false, code: "not_found" });
+  }, 60000);
+});
+
+describe("artifact fallback and error contract", () => {
+  async function setupFallback(options: {
+    branches?: Record<string, Record<string, string>>;
+    mainFiles?: Record<string, string>;
+    commands?: string[];
+  }) {
+    const product = await createProductRepo(
+      options.mainFiles ?? {
+        "docs/design.md": "# main 版本\n",
+        "docs/branch-only.md": "# main 补充\n",
+      },
+    );
+    for (const [branch, files] of Object.entries(options.branches ?? {})) {
+      git(product.dir, ["checkout", "-q", "main"]);
+      git(product.dir, ["checkout", "-q", "-b", branch]);
+      for (const [relative, content] of Object.entries(files)) {
+        const absolute = path.join(product.dir, relative);
+        await mkdir(path.dirname(absolute), { recursive: true });
+        await writeFile(absolute, content);
+      }
+      git(product.dir, ["add", "-A"]);
+      git(product.dir, ["commit", "-q", "-m", `branch ${branch}`]);
+    }
+    git(product.dir, ["checkout", "-q", "main"]);
+
+    const stateRepo = await initRepo("pipeline-artifact-fallback-");
+    const missingCommit = "a".repeat(40);
+    const state: PipelineState = {
+      version: 1,
+      run: "run-artifact",
+      root_issue: "issue-root",
+      project: "流水线定制",
+      workflow: "线性研发流水线",
+      created_at: "2026-12-21T08:00:00.000Z",
+      updated_at: "2026-12-21T09:00:00.000Z",
+      last_sync_at: "2026-12-21T09:00:00.000Z",
+      issues: {
+        "node-a": {
+          id: "node-a",
+          identifier: "MULT-236",
+          title: "节点 A",
+          status: "flow_design_review",
+          status_category: "in_progress",
+          blocked_by: [],
+        },
+      },
+      drift: [],
+      nodes: {
+        "node-a": {
+          node_id: "node-a",
+          issue_id: "node-a",
+          identifier: "MULT-236",
+          title: "节点 A",
+          deps: [],
+          status: "dispatched",
+          retries: 0,
+          attempts: [],
+          evidence_seq: 1,
+          last_gate_hash: null,
+          last_gate_verdict: null,
+          handled_gate_hash: null,
+          dispatched_at: "2026-12-21T08:30:00.000Z",
+          merge_commit: null,
+          merge_pr_url: null,
+          updated_at: "2026-12-21T08:30:00.000Z",
+        },
+      },
+      dispatch: {},
+      wakeups: {},
+      escalations: [],
+    };
+    const payload = {
+      type: "implementation",
+      node_id: "node-a",
+      author: "FlowDesigner",
+      commit: missingCommit,
+      changed_files: ["docs/design.md"],
+      commands: (options.commands ?? []).map((cmd) => ({
+        cmd,
+        exit_code: 0,
+        stdout_hash: "0".repeat(64),
+        tail: "",
+      })),
+      contract_refs: ["MULT-236"],
+    };
+    const record = { ...payload, prev_hash: ZERO_HASH };
+    const evidenceRecord = { ...record, hash: computeRecordHash(record) };
+    const index = {
+      version: 1,
+      active_run: "run-artifact",
+      updated_at: "2026-12-21T09:00:00.000Z",
+      runs: [{ id: "run-artifact", title: "回退测试" }],
+    };
+    const store = new GitStateBranch({ cwd: stateRepo, branch: "pipeline/state" });
+    await store.writeFiles(
+      [
+        { path: "pipeline/workflow.yaml", content: DEMO_WORKFLOW_YAML },
+        { path: "runs/index.json", content: `${JSON.stringify(index, null, 2)}\n` },
+        { path: "runs/run-artifact/state.json", content: `${JSON.stringify(state, null, 2)}\n` },
+        { path: "evidence/run-artifact/node-a/1.json", content: `${JSON.stringify(evidenceRecord, null, 2)}\n` },
+      ],
+      "seed fallback state",
+    );
+    return { product, stateRepo, missingCommit };
+  }
+
+  it("falls back to the issue-number branch when the evidence commit is missing", async () => {
+    const { product, stateRepo, missingCommit } = await setupFallback({
+      branches: {
+        "xuhaibo/fea_236": { "docs/design.md": "# 分支最新版本\n" },
+        "xuhaibo/fea_999": { "docs/design.md": "# 无关分支\n" },
+      },
+    });
+    const envelope = await loadArtifactEnvelope({
+      repoPath: stateRepo,
+      branch: "pipeline/state",
+      productRepoPath: product.dir,
+      mode: "live",
+      runId: "run-artifact",
+      nodeId: "node-a",
+      path: "docs/design.md",
+    });
+    expect(envelope).toMatchObject({
+      available: true,
+      path: "docs/design.md",
+      fallback: true,
+      requested_commit: missingCommit,
+      ref: "refs/heads/xuhaibo/fea_236",
+      kind: "markdown",
+      content: "# 分支最新版本\n",
+    });
+    if (envelope.available) {
+      expect(envelope.commit).toMatch(/^[0-9a-f]{40}$/);
+      expect(envelope.version_at).not.toBe("");
+    }
+  }, 60000);
+
+  it("prefers the branch named in evidence commands over other candidates", async () => {
+    const { product, stateRepo } = await setupFallback({
+      branches: {
+        "xuhaibo/fea_236": { "docs/design.md": "# 编号分支\n" },
+        "xuhaibo/fea_236-fix": { "docs/design.md": "# 命令分支\n" },
+      },
+      commands: ["node scripts/check-branch-name.mjs xuhaibo/fea_236-fix"],
+    });
+    const envelope = await loadArtifactEnvelope({
+      repoPath: stateRepo,
+      branch: "pipeline/state",
+      productRepoPath: product.dir,
+      mode: "live",
+      runId: "run-artifact",
+      nodeId: "node-a",
+      path: "docs/design.md",
+    });
+    expect(envelope).toMatchObject({
+      available: true,
+      fallback: true,
+      ref: "refs/heads/xuhaibo/fea_236-fix",
+      content: "# 命令分支\n",
+    });
+  }, 60000);
+
+  it("rejects undeclared paths without attempting fallback", async () => {
+    const { product, stateRepo } = await setupFallback({
+      mainFiles: {
+        "docs/design.md": "# main 版本\n",
+        "docs/branch-only.md": "# main 补充\n",
+      },
+    });
+    const envelope = await loadArtifactEnvelope({
+      repoPath: stateRepo,
+      branch: "pipeline/state",
+      productRepoPath: product.dir,
+      mode: "live",
+      runId: "run-artifact",
+      nodeId: "node-a",
+      path: "docs/branch-only.md",
+    });
+    expect(envelope).toMatchObject({ available: false, code: "path_not_allowed" });
+  }, 60000);
+
+  it("returns an actionable not_found error with hint and retryable when no candidate has the file", async () => {
+    const { product, stateRepo, missingCommit } = await setupFallback({
+      mainFiles: { "docs/unrelated.md": "# 无目标文件\n" },
+      branches: { "xuhaibo/fea_236": { "docs/other.md": "# 无关\n" } },
+    });
+    const envelope = await loadArtifactEnvelope({
+      repoPath: stateRepo,
+      branch: "pipeline/state",
+      productRepoPath: product.dir,
+      mode: "live",
+      runId: "run-artifact",
+      nodeId: "node-a",
+      path: "docs/design.md",
+    });
+    expect(envelope).toMatchObject({
+      available: false,
+      code: "not_found",
+      reason: "no_candidate",
+      retryable: true,
+      hint: expect.stringContaining("刷新"),
+    });
+    if (!envelope.available) {
+      expect(envelope.message).toContain(missingCommit.slice(0, 8));
+      expect(envelope.message).toContain("docs/design.md");
+      expect(envelope.message).not.toContain(product.dir);
+      expect(envelope.message).not.toContain(stateRepo);
+    }
+  }, 60000);
+
+  it("reserves a candidate slot for the trunk fallback when more than 20 branches exist", async () => {
+    const product = await initRepo("pipeline-artifact-many-branches-");
+    repos.push(product);
+    await mkdir(path.join(product, "docs"), { recursive: true });
+    await writeFile(path.join(product, "docs", "seed.md"), "# seed\n");
+    git(product, ["add", "docs"]);
+    git(product, ["commit", "-q", "-m", "seed"]);
+    for (let index = 0; index < 22; index += 1) {
+      const branch = `xuhaibo/fea_${300 + index}`;
+      git(product, ["checkout", "-q", "-b", branch]);
+      await writeFile(path.join(product, "docs", `branch-${index}.md`), `# branch ${index}\n`);
+      git(product, ["add", "-A"]);
+      git(product, ["commit", "-q", "-m", `branch ${index}`]);
+    }
+    git(product, ["checkout", "-q", "main"]);
+    await mkdir(path.join(product, "docs"), { recursive: true });
+    await writeFile(path.join(product, "docs", "design.md"), "# 主干版本\n");
+    git(product, ["add", "-A"]);
+    git(product, ["commit", "-q", "-m", "main design"]);
+    const mainCommit = git(product, ["rev-parse", "HEAD"]);
+
+    const evidence = demoEvidence({
+      node_id: "node-a",
+      node_identifier: "MULT-238",
+      payload: {
+        type: "implementation",
+        node_id: "node-a",
+        author: "FlowDeveloper",
+        commit: "a".repeat(40),
+        changed_files: ["docs/design.md"],
+        commands: [],
+      },
+    });
+    const candidates = await collectCandidateRefs({
+      repoPath: product,
+      evidence,
+      nodeIdentifier: "MULT-238",
+    });
+    expect(candidates.length).toBeLessThanOrEqual(20);
+    expect(candidates[candidates.length - 1]).toBe("refs/heads/main");
+
+    const fallback = await resolveArtifactFallback({
+      repoPath: product,
+      evidence,
+      nodeIdentifier: "MULT-238",
+      path: "docs/design.md",
+      kind: "markdown",
+      requestedCommit: "a".repeat(40),
+    });
+    expect(fallback).toMatchObject({
+      available: true,
+      fallback: true,
+      ref: "refs/heads/main",
+      commit: mainCommit,
+      content: "# 主干版本\n",
+    });
   }, 60000);
 });
