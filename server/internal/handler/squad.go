@@ -639,10 +639,15 @@ func (h *Handler) DeleteSquad(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Transfer issues assigned to this squad to the leader agent.
-	if err := qtx.TransferSquadAssignees(r.Context(), db.TransferSquadAssigneesParams{
-		AssigneeID:   squad.ID,
-		AssigneeID_2: squad.LeaderID,
-	}); err != nil {
+	// A shared leader is no such agent: each issue goes to a copy of it instead.
+	shared, err := transferSharedSquadIssues(r.Context(), qtx, squad)
+	if err == nil && !shared {
+		err = qtx.TransferSquadAssignees(r.Context(), db.TransferSquadAssigneesParams{
+			AssigneeID:   squad.ID,
+			AssigneeID_2: squad.LeaderID,
+		})
+	}
+	if err != nil {
 		slog.Warn("transfer squad assignees failed", "squad_id", uuidToString(squad.ID), "error", err)
 		writeError(w, http.StatusInternalServerError, "failed to delete squad")
 		return

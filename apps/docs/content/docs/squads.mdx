@@ -194,6 +194,8 @@ Once archived, a squad disappears from lists, assignee pickers, and the @-menu, 
 
 To keep existing work owned, issues, automations, and workflow steps currently assigned to the squad transfer to the former leader agent. Historical comments and activity records remain. If you need the same routing later, create a new squad.
 
+If the leader is a shared agent, each issue goes to the personal copy of the person the squad was last working for on it, or of the issue's requester or creator if the squad has not started. The author's issues go to the shared agent itself. If that person has no single usable copy, or can no longer see the issue's project, the issue becomes unassigned.
+
 <Callout type="warning">
 Archiving cannot be undone.
 </Callout>

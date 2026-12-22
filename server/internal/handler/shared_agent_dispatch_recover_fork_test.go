@@ -207,3 +207,65 @@ func TestSharedAgentDirectRecoverySweep(t *testing.T) {
 		})
 	}
 }
+
+// Archiving a squad hands each issue to the copy of the person it is for, and
+// leaves it unassigned when that person has none.
+func TestSharedAgentSquadArchiveHandsIssuesToCopies(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	var author string
+	dbfx.QueryRow(t, "SELECT owner_id::text FROM agent WHERE id=$1", m.source).Scan(&author)
+	without, _ := addWorkflowTestMember(t, "without-copy")
+	dbfx.Insert(t, "agent_invocation_target", testutil.Cols{"agent_id": m.source, "target_type": "member", "target_id": without})
+	outsider, _ := addWorkflowTestMember(t, "no-grant")
+
+	issue := func(creator string, over ...testutil.Cols) string {
+		cols := testutil.Cols{"creator_id": creator, "assignee_type": "squad", "assignee_id": m.squad}
+		for _, o := range over {
+			for k, v := range o {
+				cols[k] = v
+			}
+		}
+		return dbfx.Issue(t, "Squad work", cols)
+	}
+	var project string
+	dbfx.QueryRow(t, "SELECT project_id::text FROM issue WHERE id=$1", m.issue).Scan(&project)
+	taken := issue(without)
+	m.seedRun(t, m.leader, taken, testutil.Cols{"status": "completed", "is_leader_task": true, "squad_id": m.squad})
+
+	cases := []struct {
+		name, issue, agent string
+	}{
+		{"member with a copy", issue(m.user), m.leader},
+		{"closed issue", issue(m.user, testutil.Cols{"status": "done"}), m.leader},
+		{"requester with a copy", issue(without, testutil.Cols{"requester_user_id": m.user}), m.leader},
+		{"latest leader run was for a member with a copy", taken, m.leader},
+		{"workspace owner with a copy", issue(testUserID), m.personal},
+		{"author", issue(author), m.source},
+		{"member without a copy", issue(without), ""},
+		{"member without access", issue(outsider), ""},
+		{"private project the author cannot see", issue(author, testutil.Cols{"project_id": project}), ""},
+	}
+	var revision int
+	dbfx.QueryRow(t, "SELECT revision FROM issue WHERE id=$1", cases[0].issue).Scan(&revision)
+	req := squadScopeReq(testUserID, http.MethodDelete, "/api/squads/"+m.squad, nil, map[string]string{"id": m.squad})
+	testutil.Call(t, testHandler.DeleteSquad, req).Want(http.StatusNoContent)
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var kind, id string
+			dbfx.QueryRow(t, "SELECT COALESCE(assignee_type,''), COALESCE(assignee_id::text,'') FROM issue WHERE id=$1", tc.issue).Scan(&kind, &id)
+			wantKind := "agent"
+			if tc.agent == "" {
+				wantKind = ""
+			}
+			if kind != wantKind || id != tc.agent {
+				t.Fatalf("assignee = %q %q, want %q %q", kind, id, wantKind, tc.agent)
+			}
+		})
+	}
+	var after int
+	dbfx.QueryRow(t, "SELECT revision FROM issue WHERE id=$1", cases[0].issue).Scan(&after)
+	if after != revision+1 {
+		t.Fatalf("revision went from %d to %d, want one step", revision, after)
+	}
+}
