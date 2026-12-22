@@ -95,7 +95,7 @@ export function SearchCommand() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
           finalFocus={finalFocus}
-          className="top-[20%] translate-y-0 overflow-hidden p-0 sm:max-w-[640px]!"
+          className="top-[20%] translate-y-0 overflow-hidden p-0 sm:max-w-160!"
           showCloseButton={false}
         >
           <DialogHeader className="sr-only">

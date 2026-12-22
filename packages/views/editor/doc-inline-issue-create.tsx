@@ -476,8 +476,8 @@ export function DocInlineIssueCreate({
       onMouseDown={(e) => e.preventDefault()}
       onClick={openTaskPopover}
       className={cn(
-        "inline-flex h-[22px] items-center rounded-md text-caption font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer",
-        narrow ? "w-[22px] justify-center p-0" : "gap-1 px-1.5 whitespace-nowrap",
+        "inline-flex h-5.5 items-center rounded-md text-caption font-medium text-muted-foreground transition-colors hover:bg-accent hover:text-foreground cursor-pointer",
+        narrow ? "w-5.5 justify-center p-0" : "gap-1 px-1.5 whitespace-nowrap",
         overlayPinnedOpen && "bg-accent text-foreground",
       )}
     >
@@ -492,7 +492,7 @@ export function DocInlineIssueCreate({
         <div
           data-task-issue-trigger=""
           style={{ top: hovered.top }}
-          className="task-issue-overlay-fade pointer-events-auto absolute right-0 z-chrome flex h-[22px] items-center"
+          className="task-issue-overlay-fade pointer-events-auto absolute right-0 z-chrome flex h-5.5 items-center"
         >
           {narrow ? (
             <TooltipProvider delay={200}>

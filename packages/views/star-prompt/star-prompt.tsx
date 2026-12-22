@@ -626,7 +626,7 @@ export function StarPrompt() {
         <div className="flex items-start gap-2.5 pr-6">
           <CheckCircle2 aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-success" />
           <div className="min-w-0">
-            <h2 id={titleId} className="text-body font-semibold [overflow-wrap:anywhere]">
+            <h2 id={titleId} className="text-body font-medium [overflow-wrap:anywhere]">
               {t(($) => $.star_prompt.starred_title)}
             </h2>
             <p className="mt-1 text-label text-muted-foreground">
@@ -651,7 +651,7 @@ export function StarPrompt() {
           <div className="flex items-start gap-2 pr-6">
             <Star aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" />
             <div className="min-w-0">
-              <h2 id={titleId} className="text-body font-semibold [overflow-wrap:anywhere]">
+              <h2 id={titleId} className="text-body font-medium [overflow-wrap:anywhere]">
                 {heading}
               </h2>
               <p className="mt-1 text-label text-muted-foreground">

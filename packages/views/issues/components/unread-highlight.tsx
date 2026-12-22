@@ -75,7 +75,7 @@ export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: num
       <span
         data-unread-countdown=""
         className={cn(
-          "inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium tabular-nums transition-colors duration-300 motion-reduce:transition-none",
+          "inline-flex items-center rounded-full px-2 py-0.5 text-caption font-medium tabular-nums transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
           tone,
         )}
       >
@@ -94,7 +94,7 @@ export function UnreadHighlightChrome({ expiresAt, onDismiss }: { expiresAt: num
       <span
         data-unread-badge=""
         className={cn(
-          "absolute right-3 top-2 inline-flex items-center rounded-full px-2 py-0.5 text-micro font-medium transition-colors duration-300 motion-reduce:transition-none",
+          "absolute right-3 top-2 inline-flex items-center rounded-full px-2 py-0.5 text-micro font-medium transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
           tone,
         )}
       >

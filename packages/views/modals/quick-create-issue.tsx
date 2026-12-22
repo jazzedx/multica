@@ -873,7 +873,7 @@ export function AgentCreatePanel({
           {...dropZoneProps}
           ref={voice.rootRef}
           onFocusCapture={voice.onFocusCapture}
-          className="relative px-5 pb-3 flex flex-1 min-h-[140px] overflow-y-auto"
+          className="relative px-5 pb-3 flex flex-1 min-h-35 overflow-y-auto"
         >
           <ContentEditor
             ref={editorRef}

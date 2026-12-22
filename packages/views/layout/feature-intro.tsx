@@ -94,7 +94,7 @@ export function FeatureIntro({
             </span>
             <h2
               id={titleId}
-              className="mt-4 text-title-lg font-semibold text-balance [word-break:auto-phrase] @xl/intro:text-display-sm @5xl/intro:text-display"
+              className="mt-4 text-title-lg font-medium text-balance [word-break:auto-phrase] @xl/intro:text-display-sm @5xl/intro:text-display"
             >
               {title}
             </h2>
@@ -204,11 +204,11 @@ export function FeatureIntroCarousel({
       aria-roledescription={t(($) => $.feature_intro.carousel)}
       aria-label={label}
       onKeyDown={onKeyDown}
-      className="w-full max-w-[22.5rem]"
+      className="w-full max-w-90"
     >
       <div
         // The translated track can overlap the intro actions; only slides receive pointer events.
-        className="pointer-events-none flex gap-6 transition-transform duration-300 ease-out motion-reduce:transition-none"
+        className="pointer-events-none flex gap-6 transition-transform duration-200 ease-ui-out motion-reduce:transition-none"
         style={{ transform: `translateX(calc(${-index} * (100% + 1.5rem)))` }}
       >
         {slides.map((slide, i) => {
@@ -225,7 +225,7 @@ export function FeatureIntroCarousel({
               aria-hidden={!active}
               inert={!active}
               className={cn(
-                "pointer-events-auto w-full shrink-0 transition-opacity duration-300 motion-reduce:transition-none",
+                "pointer-events-auto w-full shrink-0 transition-opacity duration-150 ease-ui-out motion-reduce:transition-none",
                 active ? "opacity-100" : i === index + 1 ? "opacity-40" : "opacity-0",
               )}
             >
@@ -351,7 +351,7 @@ export function IntroArtFork() {
       <span className={cn("absolute top-0 left-1/2 h-2.5 border-l-[1.5px]", WIRE)} />
       <span
         className={cn(
-          "absolute top-2.5 right-1/4 bottom-[5px] left-1/4 rounded-t-md border-x-[1.5px] border-t-[1.5px]",
+          "absolute top-2.5 right-1/4 bottom-1 left-1/4 rounded-t-md border-x-[1.5px] border-t-[1.5px]",
           WIRE,
         )}
       />

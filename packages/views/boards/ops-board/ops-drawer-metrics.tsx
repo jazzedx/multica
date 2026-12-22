@@ -11,7 +11,7 @@ function bar(level: "" | "warn" | "bad", pct: number | null) {
     <div className="mt-2 h-1 overflow-hidden rounded-full bg-border" aria-hidden="true">
       <div
         className={cn(
-          "h-full rounded-full bg-brand transition-[width] duration-500",
+          "h-full rounded-full bg-brand transition-[width] duration-200 ease-ui-out",
           level === "warn" && "bg-warning",
           level === "bad" && "bg-destructive",
         )}
@@ -81,7 +81,7 @@ export function OpsDrawerMetrics({ server }: { server: AssessedOpsServer }) {
           </div>
           <p
             className={cn(
-              "mt-1 text-title-sm font-semibold tabular-nums",
+              "mt-1 text-title-sm font-medium tabular-nums",
               cell.level === "warn" && "text-warning",
               cell.level === "bad" && "text-destructive",
             )}

@@ -50,7 +50,7 @@ function boldFenced(text: string): ReactNode {
     <>
       {parts.map((part, i) =>
         i % 2 === 1 ? (
-          <span key={i} className="font-semibold text-foreground">
+          <span key={i} className="font-medium text-foreground">
             {part}
           </span>
         ) : (

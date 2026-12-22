@@ -34,7 +34,7 @@ type Props = {
 
 const cell = "relative flex min-w-0 flex-col gap-1 px-4 py-3 text-left";
 const label = "flex items-center gap-1.5 truncate text-label font-medium text-muted-foreground";
-const figure = "text-[1.5rem] font-semibold tabular-nums leading-none";
+const figure = "text-[1.5rem] font-medium tabular-nums leading-none";
 
 /**
  * The board's overview: three cards — total commits, deployed version, and the

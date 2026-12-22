@@ -82,11 +82,11 @@ export function FeedbackEventTimeline({
         return (
           <li
             key={ev.id}
-            className={cn("relative pb-4 pl-[22px]", isLast && "pb-0")}
+            className={cn("relative pb-4 pl-5.5", isLast && "pb-0")}
           >
             <span
               className={cn(
-                "absolute left-[5px] top-1.5 size-2 rounded-full",
+                "absolute left-1 top-1.5 size-2 rounded-full",
                 isActive ? "bg-brand" : "bg-border",
               )}
               aria-hidden
@@ -99,9 +99,9 @@ export function FeedbackEventTimeline({
             ) : null}
             <RelativeTime
               value={ev.created_at}
-              className="mb-0.5 block text-[11px] leading-4 text-faint-foreground"
+              className="mb-0.5 block text-micro leading-4 text-faint-foreground"
             />
-            <strong className="text-body-sm font-semibold text-foreground">{title}</strong>
+            <strong className="text-body-sm font-medium text-foreground">{title}</strong>
             {body ? <p className="mt-1 text-body-sm text-muted-foreground">{body}</p> : null}
           </li>
         );

@@ -110,7 +110,7 @@ function ReadOnlyConnectionList({ ws }: { ws: string }) {
   }
   return (
     <div className="space-y-4">
-      <h2 className="text-title-sm font-semibold">{t("connections")}</h2>
+      <h2 className="text-title-sm font-medium">{t("connections")}</h2>
       <QueryState
         loading={connections.isPending}
         error={connections.error}
@@ -205,7 +205,7 @@ function ConnectionList({ ws }: { ws: string }) {
     <div className="space-y-4">
       {!empty && (
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-title-sm font-semibold">{t("connections")}</h2>
+          <h2 className="text-title-sm font-medium">{t("connections")}</h2>
           {addButton}
         </div>
       )}

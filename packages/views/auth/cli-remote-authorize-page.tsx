@@ -118,7 +118,7 @@ export function CliRemoteAuthorizePage({
 
   return (
     <div className="flex min-h-svh flex-col items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-[424px] shadow-floating">
+      <Card className="w-full max-w-106 shadow-floating">
         <CardHeader className="items-center pb-2 text-center">
           <div className="mx-auto mb-3">
             <MulticaIcon size={40} />

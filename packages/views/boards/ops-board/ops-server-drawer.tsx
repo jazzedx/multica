@@ -94,7 +94,7 @@ export function OpsServerDrawer({
             <div className="flex items-start justify-between gap-2">
               <span
                 className={cn(
-                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-semibold",
+                  "inline-flex items-center rounded-full px-2.5 py-0.5 text-caption font-medium",
                   server.severity === "bad" && "bg-destructive/10 text-destructive",
                   server.severity === "lost" && "bg-warning/10 text-warning",
                   server.severity === "warn" && "bg-warning/10 text-warning",
@@ -158,7 +158,7 @@ export function OpsServerDrawer({
                       <span className="font-mono text-label">
                         {m.mount === "/" ? t(($) => $.ops.root_disk) : m.mount}
                       </span>
-                      <span className={cn("tabular-nums", hot && "font-semibold text-destructive")}>
+                      <span className={cn("tabular-nums", hot && "font-medium text-destructive")}>
                         {bytesToGbLabel(m.used_bytes)} / {bytesToGbLabel(m.total_bytes)} · {pct ?? "—"}%
                       </span>
                     </div>
@@ -256,7 +256,7 @@ function PortTable({
         <tr className="border-b border-border text-muted-foreground">
           <th className="w-14 pb-2 text-left font-medium">{t(($) => $.ops.col_port_number)}</th>
           <th className="w-12 pb-2 text-left font-medium">{t(($) => $.ops.col_port_proto)}</th>
-          <th className="min-w-[9rem] pb-2 text-left font-medium">{t(($) => $.ops.col_port_scope)}</th>
+          <th className="min-w-36 pb-2 text-left font-medium">{t(($) => $.ops.col_port_scope)}</th>
           <th className="pb-2 text-left font-medium">{t(($) => $.ops.col_port_service)}</th>
         </tr>
       </thead>

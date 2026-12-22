@@ -131,7 +131,7 @@ export function WakeupCreate({
         side="left"
         align="start"
         sideOffset={12}
-        className="w-[420px] max-w-[calc(100vw-2rem)] gap-0 p-4"
+        className="w-105 max-w-[calc(100vw-2rem)] gap-0 p-4"
       >
         {open && (
           <WakeupCreateForm
@@ -244,7 +244,7 @@ export function WakeupCreateForm({
         }
       }}
     >
-      <Title id={`${id}-title`} className="text-title-sm font-semibold">
+      <Title id={`${id}-title`} className="text-title-sm font-medium">
         {t(($) => $.wakeups.create.title)}
       </Title>
       <div className="mt-3.5 grid grid-cols-[2.5rem_minmax(0,1fr)] items-center gap-y-2.5">

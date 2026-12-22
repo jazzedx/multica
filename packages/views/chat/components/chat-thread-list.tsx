@@ -502,7 +502,7 @@ export function ChatThreadList({
                         setRenamingId(session.id);
                       }
                 }
-                className={cn("min-w-0 flex-1 truncate text-body", unread > 0 ? "font-semibold text-foreground" : "font-medium")}
+                className={cn("min-w-0 flex-1 truncate text-body", unread > 0 ? "font-medium text-foreground" : "font-normal text-muted-foreground")}
               >
                 {titleText}
               </span>
@@ -558,7 +558,7 @@ export function ChatThreadList({
                       aria-label={t(($) => $.session_history.row_subtitle.new_reply)}
                       // Softer, warmer red than the vivid `destructive` token —
                       // an IM unread badge, not an error.
-                      className="inline-flex h-[18px] min-w-[18px] shrink-0 items-center justify-center rounded-full bg-[oklch(0.62_0.14_18)] px-1 text-micro font-semibold text-white"
+                      className="inline-flex h-4.5 min-w-4.5 shrink-0 items-center justify-center rounded-full bg-[oklch(0.62_0.14_18)] px-1 text-micro font-medium text-white"
                     >
                       {unread > 99 ? "99+" : unread}
                     </span>

@@ -399,6 +399,7 @@ function Orbit({
         <aside className="viz-aside">
           <div className="viz-find-actor">
             <PlotSearch
+              className="flex-1"
               query={query}
               label={t(($) => $.viz_search_people)}
               onChange={(s) => {

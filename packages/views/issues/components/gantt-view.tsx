@@ -425,7 +425,7 @@ function ScheduledRow({
                     style={{ left: bar.left, width: bar.width }}
                   >
                     {!bar.isMarker && bar.width > 60 && (
-                      <span className="block truncate px-2 py-[2px] text-micro leading-4 text-white">
+                      <span className="block truncate px-2 py-0.5 text-micro leading-4 text-white">
                         {issue.title}
                       </span>
                     )}

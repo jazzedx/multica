@@ -84,11 +84,11 @@ export function RenameMachineDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
-        className="w-[calc(100%-2rem)] !max-w-[440px] gap-0 overflow-hidden p-0"
+        className="w-[calc(100%-2rem)] !max-w-110 gap-0 overflow-hidden p-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 pb-4 pt-5">
-          <h2 className="text-title-sm font-semibold">
+          <h2 className="text-title-sm font-medium">
             {t(($) => $.machine.rename_dialog.title)}
           </h2>
           <p className="mt-1 text-body leading-5 text-muted-foreground">

@@ -1123,7 +1123,7 @@ function MikaSetupCard({
           {MIKA_PLACEHOLDER_EMOJI}
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-body font-semibold">
+          <h2 className="text-body font-medium">
             {t(($) => $.mika_setup.title)}
           </h2>
           <p className="mt-1 text-body leading-relaxed text-muted-foreground">
@@ -1136,7 +1136,7 @@ function MikaSetupCard({
       </div>
 
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="sm:max-w-[480px]">
+        <DialogContent className="sm:max-w-120">
           <DialogHeader>
             <DialogTitle>{t(($) => $.mika_setup.dialog_title)}</DialogTitle>
           </DialogHeader>
@@ -1185,7 +1185,7 @@ function OrphanRuntimeProfiles({
   return (
     <section>
       <div className="mb-3">
-        <h2 className="text-body font-semibold">
+        <h2 className="text-body font-medium">
           {t(($) => $.profiles.unassigned_title)}
         </h2>
         <p className="mt-1 text-caption text-muted-foreground">

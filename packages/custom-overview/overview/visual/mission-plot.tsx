@@ -24,6 +24,15 @@ import type { Mission } from "../mission-model";
 import { issueOwner, useOwnerNames } from "../owner";
 import type { AgentExecution } from "../model";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { PlotSearch } from "./plot-controls";
 import { Playback, usePlayback } from "./playback";
 import { MapViewport } from "./map-viewport";
@@ -128,24 +137,15 @@ export function MissionPlot(props: Props) {
         </span>
       }
       tools={
-        <div className="viz-switch">
-          <PlotButton
-            active={mode === "dependencies"}
-            title={t(($) => $.viz_dependencies)}
-            onClick={() => setMode("dependencies")}
-          >
-            <GitBranch />
-            {t(($) => $.viz_dependencies)}
-          </PlotButton>
-          <PlotButton
-            active={mode === "tree"}
-            title={t(($) => $.viz_hierarchy)}
-            onClick={() => setMode("tree")}
-          >
-            <ListTree />
-            {t(($) => $.viz_hierarchy)}
-          </PlotButton>
-        </div>
+        <SegmentedToggle
+          value={mode}
+          aria-label={t(($) => $.execution_flow)}
+          options={[
+            ["dependencies", <><GitBranch />{t(($) => $.viz_dependencies)}</>],
+            ["tree", <><ListTree />{t(($) => $.viz_hierarchy)}</>],
+          ]}
+          onChange={setMode}
+        />
       }
     >
       <div
@@ -255,24 +255,40 @@ function Plan({ mode, mission, agents, squads, agentId, chooseAgent }: Props & {
           </span>
         </div>
         <div className="viz-plan-options">
-          <select
-            aria-label={t(($) => $.filter_agents)}
+          <Select
+            items={[
+              { value: "", label: `${t(($) => $.all_agents)} · ${agents.length}` },
+              ...agents.map(({ agent, issueCount }) => ({
+                value: agent.id,
+                label: `${agent.name} · ${issueCount}`,
+              })),
+            ]}
             value={agentId ?? ""}
-            onChange={(e) => {
+            onValueChange={(next) => {
               reset();
-              chooseAgent(e.target.value || null);
+              chooseAgent(next || null);
             }}
           >
-            <option value="">
-              {t(($) => $.all_agents)} · {agents.length}
-            </option>
-            {agents.map(({ agent, issueCount }) => (
-              <option key={agent.id} value={agent.id}>
-                {agent.name} · {issueCount}
-              </option>
-            ))}
-          </select>
+            <SelectTrigger
+              size="sm"
+              className="w-auto max-w-45"
+              aria-label={t(($) => $.filter_agents)}
+            >
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent align="start" className="w-auto min-w-(--anchor-width)">
+              <SelectGroup>
+                <SelectItem value="">{t(($) => $.all_agents)} · {agents.length}</SelectItem>
+                {agents.map(({ agent, issueCount }) => (
+                  <SelectItem key={agent.id} value={agent.id}>
+                    {agent.name} · {issueCount}
+                  </SelectItem>
+                ))}
+              </SelectGroup>
+            </SelectContent>
+          </Select>
           <PlotSearch
+            className="w-44 min-w-25 flex-auto"
             query={query}
             onChange={(s) => {
               reset();

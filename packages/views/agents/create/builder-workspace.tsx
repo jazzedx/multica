@@ -346,7 +346,7 @@ export function BuilderWorkspace({
             <div className="min-h-0 flex-1 overflow-y-auto">
               <div className="mx-auto max-w-2xl px-5 py-6">
                 <div className="mb-6">
-                  <h2 className="text-title-sm font-semibold tracking-tight">
+                  <h2 className="text-title-sm font-medium tracking-tight">
                     {t(($) => $.creation_studio.live_draft)}
                   </h2>
                   {displayMessages.length === 0 && !builder.messagesLoading && (

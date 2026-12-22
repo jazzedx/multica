@@ -542,7 +542,7 @@ export function ProjectsPage() {
         return {
           label: t(($) => $.lead.no_lead),
           icon: (
-            <span className="inline-flex size-[18px] shrink-0 rounded-full border border-dashed border-muted-foreground/30" />
+            <span className="inline-flex size-4.5 shrink-0 rounded-full border border-dashed border-muted-foreground/30" />
           ),
         };
       }
@@ -685,7 +685,7 @@ export function ProjectsPage() {
                         enableHoverCard
                       />
                     ) : (
-                      <span className="inline-flex h-[18px] w-[18px] rounded-full border border-dashed border-muted-foreground/30" />
+                      <span className="inline-flex h-4.5 w-4.5 rounded-full border border-dashed border-muted-foreground/30" />
                     )}
                     <span className="min-w-0 truncate">{leadName ?? "—"}</span>
                   </button>

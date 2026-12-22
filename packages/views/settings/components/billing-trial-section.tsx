@@ -79,7 +79,7 @@ function StartTrialCard() {
               className="mt-0.5 size-4 shrink-0 text-brand"
             />
             <div className="min-w-0 space-y-1">
-              <h3 className="text-title-sm font-semibold">
+              <h3 className="text-title-sm font-medium">
                 {t(($) => $.launch.card_title)}
               </h3>
               <p className="max-w-[65ch] text-body text-muted-foreground">

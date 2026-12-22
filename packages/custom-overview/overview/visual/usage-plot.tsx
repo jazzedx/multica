@@ -24,6 +24,7 @@ import { formatUsd } from "@multica/views/runtimes/utils";
 import { formatTokenCount, type UsageFacts } from "../usage-model";
 import { formatLatency } from "../time-model";
 import { PlotButton, PlotFrame, PlotJump } from "@multica/views/common/plot-frame";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { RangePlot } from "./range-plot";
 import {
   metricAt,
@@ -108,7 +109,7 @@ function Breakdown({
             )
           );
         })}
-        <text y="-2" textAnchor="middle" fill="var(--viz-ink)" className="text-title-lg font-semibold">
+        <text y="-2" textAnchor="middle" fill="var(--viz-ink)" className="text-title-lg font-medium">
           {facts ? formatTokenCount(facts[focus]) : "—"}
         </text>
         <text y="18" textAnchor="middle" fill="var(--viz-muted)" className="text-caption">
@@ -248,14 +249,15 @@ export function UsagePlot({
               {t(($) => $.viz_period)}
             </PlotButton>
           )}
-          <div className="viz-switch">
-            <PlotButton title={t(($) => $.viz_line)} active={!bars} onClick={() => setBars(false)}>
-              <Activity />
-            </PlotButton>
-            <PlotButton title={t(($) => $.viz_bars)} active={bars} onClick={() => setBars(true)}>
-              <BarChart3 />
-            </PlotButton>
-          </div>
+          <SegmentedToggle
+            value={bars ? "bars" : "line"}
+            aria-label={title ?? t(($) => $.viz_trend)}
+            options={[
+              ["line", <span key="line" title={t(($) => $.viz_line)}><Activity /></span>],
+              ["bars", <span key="bars" title={t(($) => $.viz_bars)}><BarChart3 /></span>],
+            ]}
+            onChange={(next) => setBars(next === "bars")}
+          />
           {onOpen && (
             <PlotJump title={t(($) => $.open_detail)} onJump={onOpen}>
               {t(($) => $.open_detail)}

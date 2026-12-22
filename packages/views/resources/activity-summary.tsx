@@ -113,7 +113,7 @@ export function ActivityMetrics({
   return (
     <section aria-label={t("activity")} className="min-w-0 space-y-3">
       <div className="flex flex-wrap items-baseline justify-between gap-x-5 gap-y-1">
-        <h2 className="text-title-sm font-semibold">{t("activity")}</h2>
+        <h2 className="text-title-sm font-medium">{t("activity")}</h2>
         <span className="text-caption text-muted-foreground">
           {t("activity_coverage")} · {rows.length} / {repositoryCount ?? "—"}
         </span>
@@ -131,7 +131,7 @@ export function ActivityMetrics({
               />
               {t(title)}
             </dt>
-            <dd className="break-all text-title font-semibold leading-tight tabular-nums lg:text-display">
+            <dd className="break-all text-title font-medium leading-tight tabular-nums lg:text-display">
               {formatValue(aggregateKeys(rows, keys))}
             </dd>
           </div>
@@ -150,7 +150,7 @@ export function ActivityMetrics({
         aria-label={t("activity_trend")}
       >
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <h3 className="text-title-sm font-semibold">{t("activity_trend")}</h3>
+          <h3 className="text-title-sm font-medium">{t("activity_trend")}</h3>
           <div
             className="flex max-w-full flex-wrap gap-1"
             role="group"

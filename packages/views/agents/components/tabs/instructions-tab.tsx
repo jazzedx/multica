@@ -152,10 +152,10 @@ export function InstructionsTab({
                 ? t(($) => $.tab_body.instructions.workspace_notes_placeholder)
                 : t(($) => $.tab_body.instructions.placeholder)
             }
-            className="min-h-[28rem] resize-none rounded-none border-0 bg-transparent px-4 py-3 font-mono text-label leading-6 shadow-none focus-visible:ring-0 md:text-label dark:bg-transparent"
+            className="min-h-112 resize-none rounded-none border-0 bg-transparent px-4 py-3 font-mono text-label leading-6 shadow-none focus-visible:ring-0 md:text-label dark:bg-transparent"
           />
         ) : (
-          <div className="min-h-[28rem] px-4 py-3">
+          <div className="min-h-112 px-4 py-3">
             {value.trim() ? (
               <ReadonlyContent content={value} />
             ) : (

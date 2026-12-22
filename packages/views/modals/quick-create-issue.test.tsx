@@ -1191,7 +1191,7 @@ describe("AgentCreatePanel", () => {
     ).parentElement;
     const sourceContext = document.querySelector<HTMLElement>('[data-slot="source-context-preview"]');
 
-    expect(prompt).toHaveClass("flex-1", "min-h-[140px]", "overflow-y-auto");
+    expect(prompt).toHaveClass("flex-1", "min-h-35", "overflow-y-auto");
     expect(sourceContext).toHaveClass("shrink-0");
     expect(prompt?.parentElement).toBe(sourceContext?.parentElement);
     expect(prompt?.nextElementSibling).toBe(sourceContext);

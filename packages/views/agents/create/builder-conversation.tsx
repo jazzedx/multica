@@ -58,7 +58,7 @@ export function BuilderConversation({
     <section className="flex h-full min-h-0 flex-col bg-background @container">
       <header className="flex min-h-14 shrink-0 items-center justify-between gap-4 border-b px-5 py-2.5">
         <div className="min-w-0">
-          <h2 className="truncate text-body font-semibold">
+          <h2 className="truncate text-body font-medium">
             {t(($) => $.creation_studio.builder.chat_title)}
           </h2>
         </div>
@@ -90,7 +90,7 @@ export function BuilderConversation({
       ) : (
         <div className="flex min-h-0 flex-1 items-center justify-center overflow-y-auto px-5 py-8">
           <div className="w-full max-w-xl text-center">
-            <h3 className="text-balance text-title font-semibold">
+            <h3 className="text-balance text-title font-medium">
               {t(($) => $.creation_studio.builder.empty_title)}
             </h3>
             <p className="mx-auto mt-2 max-w-md text-pretty text-body leading-6 text-muted-foreground">

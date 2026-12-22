@@ -136,11 +136,11 @@ function LevelBars() {
   const picks = [levels[n - 3] ?? 0, levels[n - 1] ?? 0, levels[n - 5] ?? 0];
   const shape = [0.7, 1, 0.8];
   return (
-    <span aria-hidden className="flex h-3.5 items-center gap-[2px]">
+    <span aria-hidden className="flex h-3.5 items-center gap-0.5">
       {picks.map((level, index) => (
         <span
           key={index}
-          className="w-[3px] rounded-full bg-current transition-[height] duration-75"
+          className="w-1 rounded-full bg-current transition-[height] duration-75"
           style={{ height: `${Math.max(22, Math.min(100, level * (shape[index] ?? 1) * 130))}%` }}
         />
       ))}
@@ -339,7 +339,7 @@ export function VoiceHud({ voice }: { voice: ComposerVoice }) {
                 <>
                   <RecDot className="bg-[#ff5a52]" />
                   <span className="sr-only">{t(($) => $.voice.recording)}</span>
-                  <Waveform density="hud" className="w-[86px]" />
+                  <Waveform density="hud" className="w-21.5" />
                   <Elapsed className="opacity-70" />
                   <span className="text-caption opacity-70">{t(($) => $.voice.release_to_insert)}</span>
                 </>

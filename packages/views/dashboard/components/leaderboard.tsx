@@ -214,7 +214,7 @@ export function Leaderboard({
         >
           {isBucket ? (
             <>
-              <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+              <span className="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                 {isDeletedBucket ? (
                   <Trash2 className="h-3 w-3" />
                 ) : (
@@ -315,14 +315,14 @@ export function Leaderboard({
                 isSquad
                 size="sm"
               />
-              <h4 className="text-body font-semibold">
+              <h4 className="text-body font-medium">
                 {t(($) => $.leaderboard.squad_members_title, {
                   name: selectedSquad.name,
                 })}
               </h4>
             </div>
           ) : (
-            <h4 className="text-body font-semibold">{t(($) => $.leaderboard.title)}</h4>
+            <h4 className="text-body font-medium">{t(($) => $.leaderboard.title)}</h4>
           )}
           {showGroupSwitch ? (
             <Segmented
@@ -480,7 +480,7 @@ export function Leaderboard({
                               <span className="size-5 shrink-0" aria-hidden="true" />
                             )}
                             {isDeleted ? (
-                              <span className="flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
+                              <span className="flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground">
                                 <Trash2 className="h-3 w-3" />
                               </span>
                             ) : (

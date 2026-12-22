@@ -80,7 +80,7 @@ function LibraryArt() {
         <Folder className="size-3.5 shrink-0" />
         <span className="truncate">{t(($) => $.intro.art.folder)}</span>
       </div>
-      <div className="mt-2 truncate text-body font-semibold">{t(($) => $.intro.art.doc_title)}</div>
+      <div className="mt-2 truncate text-body font-medium">{t(($) => $.intro.art.doc_title)}</div>
       <div className="mt-1 truncate text-muted-foreground">{t(($) => $.intro.art.doc_meta)}</div>
       <div className="mt-3 font-medium">{t(($) => $.intro.art.heading)}</div>
       <div className="mt-1">

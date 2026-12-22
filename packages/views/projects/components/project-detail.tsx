@@ -176,7 +176,7 @@ export function ProjectDetailSkeleton({
             "hidden shrink-0 overflow-hidden border-l p-4 [scrollbar-gutter:stable] md:block",
             restoredSidebarPercent === undefined
               ? "w-80"
-              : "min-w-[260px] max-w-[420px]",
+              : "min-w-65 max-w-105",
           )}
           style={
             restoredSidebarPercent !== undefined
@@ -655,7 +655,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
 
   const mobileSidebar = (
     <Sheet open={mobileSidebarOpen} onOpenChange={setMobileSidebarOpen}>
-      <SheetContent side="right" showCloseButton={false} className="w-[320px] overflow-y-auto p-4">
+      <SheetContent side="right" showCloseButton={false} className="w-80 overflow-y-auto p-4">
         {sidebarContent}
       </SheetContent>
     </Sheet>

@@ -241,7 +241,7 @@ export function LaunchOfferDialog({ wsId, userId }: { wsId: string; userId?: str
             <p className="text-caption font-medium tracking-wide uppercase opacity-70">
               {t(($) => $.launch.eyebrow)}
             </p>
-            <DialogTitle className="text-title-sm font-semibold text-balance text-background">
+            <DialogTitle className="text-title-sm font-medium text-balance text-background">
               {t(($) => $.launch.headline)}
             </DialogTitle>
             <p className="text-label text-balance opacity-70">{t(($) => $.launch.subtitle)}</p>

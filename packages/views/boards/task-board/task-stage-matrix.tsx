@@ -24,7 +24,7 @@ export function TaskStageMatrix({
     <Collapsible className="overflow-hidden rounded-xl border bg-card" defaultOpen={false}>
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface-hover">
         <span>
-          <span className="text-label font-semibold">{t(($) => $.task.stats.matrix_title)}</span>
+          <span className="text-label font-medium">{t(($) => $.task.stats.matrix_title)}</span>
           <span className="ml-2 text-caption font-normal text-muted-foreground">
             {t(($) => $.task.stats.matrix_cap)}
           </span>
@@ -38,7 +38,7 @@ export function TaskStageMatrix({
           </p>
         ) : (
           <BoardTableScroll
-            tableClassName="min-w-[40rem]"
+            tableClassName="min-w-160"
             colGroup={
               <colgroup>
                 <col className="w-[24%]" />

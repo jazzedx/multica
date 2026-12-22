@@ -122,7 +122,7 @@ function StickyHeaderShell({
   return (
     <div
       className={cn(
-        "sticky top-0 z-10 mb-1 transition-colors duration-700",
+        "sticky top-0 z-10 mb-1 transition-colors duration-150 ease-ui-out",
         !highlighted && !unread && stickyHeaderFadeClass,
         unreadBackground ?? (highlighted ? highlightedCommentBackgroundClass : "bg-card"),
         className,
@@ -1380,7 +1380,7 @@ function AgentRunCommentImpl({ run, standalone = false, commentProps, entering =
       data-run-comment-id={!reply ? run.task.id : undefined}
       data-unread-highlight={showUnreadFrame || undefined}
       id={!standalone && !managedAnchor ? `comment-${slotEntry?.id ?? run.task.id}` : undefined}
-      className={cn("transition-colors duration-700", standalone ? !reply && "rounded-xl border" : "border-t border-border/50", !reply && "py-1.5",
+      className={cn("transition-colors duration-150 ease-ui-out", standalone ? !reply && "rounded-xl border" : "border-t border-border/50", !reply && "py-1.5",
         highlighted ? highlightedCommentBackgroundClass : standalone && !reply && "bg-card",
         showUnreadFrame && unreadHighlightBackgroundClass,
         showUnreadFrame && (standalone ? unreadHighlightFrameClass : "border-l-4 border-l-brand"))}>
@@ -1627,7 +1627,7 @@ function CommentCardImpl({
           data-unread-highlight={replyUnread || undefined}
           id={managedAnchor ? undefined : `comment-${reply.id}`}
           className={cn(
-            "border-t border-border/50 transition-colors duration-700",
+            "border-t border-border/50 transition-colors duration-150 ease-ui-out",
             highlightedCommentId === reply.id && highlightedCommentBackgroundClass,
             replyUnread && unreadHighlightBackgroundClass,
             replyUnread && "border-l-4 border-l-brand",
@@ -1760,7 +1760,7 @@ function CommentCardImpl({
       ref={cardRef}
       {...annotation.captureProps}
       className={cn(
-        "!py-0 !gap-0 overflow-clip transition-colors duration-700",
+        "!py-0 !gap-0 overflow-clip transition-colors duration-150 ease-ui-out",
         isPendingEntry && "opacity-70",
         isFailedEntry && "ring-1 ring-destructive/40",
         rootUnread && unreadHighlightBackgroundClass,
@@ -1792,7 +1792,7 @@ function CommentCardImpl({
         <div
           ref={rootScopeRef}
           data-comment-block
-          className={cn("transition-colors duration-700", isHighlighted && highlightedCommentBackgroundClass)}
+          className={cn("transition-colors duration-150 ease-ui-out", isHighlighted && highlightedCommentBackgroundClass)}
           // Same right-click as a reply's; only while the thread is open, since
           // the menu lives in the open header.
           onContextMenu={(e) => {

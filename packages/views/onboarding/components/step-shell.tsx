@@ -16,7 +16,7 @@ import { StepProgressBar, StepSidebar } from "./step-sidebar";
  * left edge of every other step. There is now one measure. A step that needs
  * to break out of it says so locally rather than picking a different global.
  */
-export const STEP_COLUMN = "mx-auto flex min-h-full w-full max-w-[28rem] flex-col";
+export const STEP_COLUMN = "mx-auto flex min-h-full w-full max-w-112 flex-col";
 export const STEP_GUTTER = "px-6 py-8 sm:px-10 lg:px-14 lg:py-10";
 
 /**
@@ -40,7 +40,7 @@ export function StepHeading({
 }) {
   return (
     <div className="flex flex-col gap-1.5" aria-live="polite">
-      <h1 className="text-balance text-title-lg font-semibold text-foreground">
+      <h1 className="text-balance text-title-lg font-medium text-foreground">
         {title}
       </h1>
       {description ? (

@@ -491,7 +491,7 @@ function BlockingRuntimeConfigError({
   return (
     <div className="flex h-screen items-center justify-center bg-background p-8 text-foreground">
       <div className="max-w-xl rounded-lg border bg-card p-6 shadow-surface">
-        <h1 className="text-title font-semibold">{copy.configTitle}</h1>
+        <h1 className="text-title font-medium">{copy.configTitle}</h1>
         <p className="mt-3 text-body text-muted-foreground">
           {copy.configDescriptionBefore}
           <code>~/.multica/desktop.json</code>

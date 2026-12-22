@@ -228,9 +228,12 @@ describe("CollaborationBoard shell", () => {
     expect(within(frame).getByRole("textbox", { name: "Search ID or title" })).toBe(search);
     expect((search as HTMLInputElement).value).toBe("ACME");
 
-    fireEvent.change(within(frame).getByRole("combobox", { name: "By project" }), { target: { value: "p1" } });
+    fireEvent.click(within(frame).getByRole("combobox", { name: "By project" }));
+    const launch = await screen.findByRole("option", { name: "Launch" });
+    fireEvent.mouseMove(launch);
+    fireEvent.click(launch);
     // Only ACME-1 is in the project, with one record in the last 7 days.
-    expect(lens(/^All/).textContent).toContain("1");
+    await waitFor(() => expect(lens(/^All/).textContent).toContain("1"));
     expect(lens(/Status change/).getAttribute("aria-pressed")).toBe("true");
     expect(document.querySelector('[data-viz="tasks"]')).toBe(frame);
     expect(fetchMock).toHaveBeenCalledTimes(1);

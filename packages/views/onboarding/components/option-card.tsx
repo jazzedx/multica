@@ -12,7 +12,7 @@ export function RadioMark({ selected }: { selected: boolean }) {
       )}
     >
       {selected && (
-        <span className="absolute inset-[3px] rounded-full bg-foreground" />
+        <span className="absolute inset-1 rounded-full bg-foreground" />
       )}
     </span>
   );

@@ -955,7 +955,7 @@ function QuickActions({
   const regenerateLabel = t(($) => $.message_list.quick_actions_regenerate);
 
   return (
-    <div className="mt-2 border-t border-border/40 pt-2 animate-in fade-in slide-in-from-bottom-1 duration-300">
+    <div className="mt-2 border-t border-border/40 pt-2 animate-in fade-in slide-in-from-bottom-1 duration-200 ease-ui-out">
       <div
         className="flex flex-wrap items-center gap-2"
         aria-label={t(($) => $.message_list.quick_actions_aria)}
@@ -1090,7 +1090,7 @@ function QuickActionsSkeleton() {
   // chat:quick_actions ever resolves it — so this unmounts on its own instead
   // of only hiding itself while the cache stays stuck (MUL-5149 review).
   return (
-    <div className="mt-2 border-t border-border/40 pt-2 animate-in fade-in duration-300">
+    <div className="mt-2 border-t border-border/40 pt-2 animate-in fade-in duration-200 ease-ui-out">
       <div className="flex flex-wrap items-center gap-2" aria-hidden="true">
         <QuickActionsHeading />
         <Skeleton className="h-7 w-24" />
@@ -1681,12 +1681,12 @@ function ToolCallRow({ item }: { item: ChatTimelineItem }) {
             // Same capped box as every other input and result in the panel, so a
             // long script scrolls in place instead of stretching the chat. The
             // command reads in the foreground colour, its arguments stay muted.
-            <pre className="ml-[18px] mt-0.5 max-h-32 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap wrap-anywhere">
+            <pre className="ml-4.5 mt-0.5 max-h-32 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap wrap-anywhere">
               <div className="text-foreground">{command.command}</div>
               {command.params && <div className="mt-1.5">{command.params}</div>}
             </pre>
           ) : (
-            <pre className="ml-[18px] mt-0.5 max-h-32 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-all">
+            <pre className="ml-4.5 mt-0.5 max-h-32 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-all">
               {JSON.stringify(item.input, null, 2)}
             </pre>
           )}
@@ -1721,7 +1721,7 @@ function ToolResultRow({ item }: { item: ChatTimelineItem }) {
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <pre className="ml-[18px] mt-0.5 max-h-40 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-all">
+        <pre className="ml-4.5 mt-0.5 max-h-40 overflow-auto rounded-xs bg-muted/50 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-all">
           {output.length > 4000 ? output.slice(0, 4000) + "\n... (truncated)" : output}
         </pre>
       </CollapsibleContent>
@@ -1743,7 +1743,7 @@ function ThinkingRow({ item }: { item: ChatTimelineItem }) {
         <span className="text-muted-foreground italic truncate">{preview}</span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <pre className="ml-[18px] mt-0.5 max-h-40 overflow-auto rounded-xs bg-muted/30 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-words">
+        <pre className="ml-4.5 mt-0.5 max-h-40 overflow-auto rounded-xs bg-muted/30 p-2 text-caption text-muted-foreground whitespace-pre-wrap break-words">
           {text}
         </pre>
       </CollapsibleContent>

@@ -49,7 +49,7 @@ export function OpsServerCard({
             <Server aria-hidden="true" className="size-4 text-muted-foreground" />
           </span>
           <div className="min-w-0 flex-1">
-            <span className="block truncate text-label font-semibold">{server.name}</span>
+            <span className="block truncate text-label font-medium">{server.name}</span>
             {server.relay ? (
               <span className="text-caption text-muted-foreground">{t(($) => $.ops.relay)}</span>
             ) : null}

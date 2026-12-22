@@ -43,7 +43,7 @@ export function OpsRingGauge({
 
   return (
     <div className={cn("flex flex-col items-center gap-1", className)}>
-      <div className="relative size-[48px]">
+      <div className="relative size-12">
         {live && !reduceMotion ? (
           <span
             className="pointer-events-none absolute inset-0 rounded-full border border-success/25 motion-reduce:animate-none animate-ping"
@@ -73,7 +73,7 @@ export function OpsRingGauge({
               strokeLinecap="round"
               className={cn(
                 strokeClass,
-                "transition-[stroke-dashoffset,stroke] duration-500 ease-out motion-reduce:transition-none",
+                "transition-[stroke-dashoffset,stroke] duration-200 ease-ui-out motion-reduce:transition-none",
                 flash && "opacity-90",
               )}
               strokeDasharray={C}
@@ -83,7 +83,7 @@ export function OpsRingGauge({
         </svg>
         <span
           className={cn(
-            "absolute inset-0 flex items-center justify-center text-caption font-semibold tabular-nums transition-colors duration-300 motion-reduce:transition-none",
+            "absolute inset-0 flex items-center justify-center text-caption font-medium tabular-nums transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
             level === "warn" && "text-warning",
             level === "bad" && "text-destructive",
             flash && !reduceMotion && "text-foreground",
@@ -92,7 +92,7 @@ export function OpsRingGauge({
           {text}
         </span>
       </div>
-      <span className="max-w-[4.5rem] truncate text-center text-caption text-muted-foreground">{label}</span>
+      <span className="max-w-18 truncate text-center text-caption text-muted-foreground">{label}</span>
     </div>
   );
 }

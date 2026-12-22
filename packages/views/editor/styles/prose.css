@@ -695,7 +695,7 @@
   background: color-mix(in srgb, var(--brand) 18%, transparent);
   color: var(--brand);
   font-size: 0.625rem;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1;
 }
 .rich-text-editor .mention-chip-label {

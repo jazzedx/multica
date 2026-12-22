@@ -174,7 +174,7 @@ export function SkillFilesEditor({
           PAGE_GUTTER,
         )}
       >
-        <p className="px-2.5 pb-1 text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="px-2.5 pb-1 text-micro font-medium uppercase tracking-wider text-muted-foreground">
           {t(($) => $.detail.files.main)}
         </p>
         <FileTree
@@ -184,7 +184,7 @@ export function SkillFilesEditor({
           onSelect={onSelectPath}
         />
 
-        <p className="px-2.5 pb-1 pt-3 text-micro font-semibold uppercase tracking-wider text-muted-foreground">
+        <p className="px-2.5 pb-1 pt-3 text-micro font-medium uppercase tracking-wider text-muted-foreground">
           {t(($) => $.detail.files.supporting, { count: supportingPaths.length })}
         </p>
         {supportingPaths.length > 0 ? (
@@ -223,7 +223,7 @@ export function SkillFilesEditor({
           ))}
       </aside>
 
-      <section className="flex min-h-[32rem] min-w-0 flex-1 flex-col md:min-h-0">
+      <section className="flex min-h-128 min-w-0 flex-1 flex-col md:min-h-0">
         <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
           <span className="truncate font-mono text-caption text-muted-foreground">
             {selectedPath}

@@ -165,7 +165,7 @@ function RailBadgeMark({ badge }: { badge?: RailBadge }) {
             value={badge.value}
             animated={!reduceMotion}
             className={cn(
-              "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none font-medium tabular-nums",
+              "flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-micro leading-none font-medium tabular-nums",
               ring,
               badge.tone === "brand" ? "bg-brand text-brand-foreground" : "bg-foreground text-background",
             )}
@@ -249,7 +249,7 @@ function RailSpaceLink({
       className="group relative flex size-12 flex-col items-center justify-center gap-1 rounded-rail-item text-rail-item transition-colors outline-none hover:bg-rail-item-hover hover:text-rail-item-active-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring aria-[current=page]:bg-rail-item-active aria-[current=page]:font-medium aria-[current=page]:text-rail-item-active-foreground"
     >
       <Icon className="size-5" />
-      <span className="max-w-full truncate px-0.5 text-micro leading-[14px]">{label}</span>
+      <span className="max-w-full truncate px-0.5 text-micro leading-3.5">{label}</span>
       <RailBadgeMark badge={badge} />
     </AppLink>
   );
@@ -477,7 +477,7 @@ export function AppRail({
       data-slot="app-rail"
       data-mc="app-rail"
       className={cn(
-        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-[15px]",
+        "flex h-full w-14 shrink-0 flex-col items-center overflow-hidden pt-4",
         className,
       )}
     >

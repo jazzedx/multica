@@ -127,7 +127,7 @@ function StatePill({ state }: { state: WakeupVisualState }) {
     <span
       data-state={state}
       className={cn(
-        "inline-flex h-5.5 min-w-19 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-micro font-semibold whitespace-nowrap text-foreground",
+        "inline-flex h-5.5 min-w-19 shrink-0 items-center justify-center gap-1 rounded-full border px-2 text-micro font-medium whitespace-nowrap text-foreground",
         tone.tag,
       )}
     >
@@ -475,7 +475,7 @@ export function WorkspaceWakeupCreate({ open, onOpenChange }: { open: boolean; o
           if (!next) close();
         }}
       >
-        <DialogContent className="sm:max-w-[460px]">
+        <DialogContent className="sm:max-w-115">
           {issue && (
             <WakeupCreateForm
               workspaceId={wsId}

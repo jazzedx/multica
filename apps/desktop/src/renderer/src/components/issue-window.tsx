@@ -151,7 +151,7 @@ function IssueWindowUnavailable() {
           <AlertTriangle className="size-6" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-title font-semibold">
+          <h1 className="text-title font-medium">
             {t(($) => $.desktop.errors.issue_unavailable_title)}
           </h1>
           <p className="text-body text-muted-foreground">
@@ -184,7 +184,7 @@ function IssueWindowRouteError() {
           <AlertTriangle className="size-6" aria-hidden="true" />
         </div>
         <div className="space-y-1">
-          <h1 className="text-title font-semibold">
+          <h1 className="text-title font-medium">
             {t(($) => $.desktop.errors.something_went_wrong)}
           </h1>
           <p className="max-w-lg truncate text-body text-muted-foreground">

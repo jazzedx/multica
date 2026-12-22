@@ -87,7 +87,7 @@ export function TablePager({
               }}
               items={sizes.map((n) => ({ value: String(n), label: String(n) }))}
             >
-              <SelectTrigger size="sm" className="h-[26px] min-w-[62px] font-mono tabular-nums">
+              <SelectTrigger size="sm" className="h-6.5 min-w-15.5 font-mono tabular-nums">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent align="end" side="top">
@@ -128,7 +128,7 @@ export function TablePager({
                     variant="ghost"
                     size="icon-xs"
                     className={cn(
-                      "min-w-[26px] font-mono tabular-nums",
+                      "min-w-6.5 font-mono tabular-nums",
                       item === safePage &&
                         "bg-foreground text-background hover:bg-foreground hover:text-background",
                     )}
@@ -141,7 +141,7 @@ export function TablePager({
               )
             ) : (
               <span
-                className="inline-grid min-h-[26px] min-w-[26px] place-items-center rounded-md bg-foreground px-1.5 font-mono text-caption font-semibold tabular-nums text-background"
+                className="inline-grid min-h-6.5 min-w-6.5 place-items-center rounded-md bg-foreground px-1.5 font-mono text-caption font-medium tabular-nums text-background"
                 aria-current="page"
               >
                 {safePage}

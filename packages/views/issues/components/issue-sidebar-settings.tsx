@@ -117,7 +117,7 @@ export function IssueSidebarSections({
         }
       />
       {/* The first header to render shares its row with the settings button. */}
-      <IssueSidebarStack className="[&>:nth-child(1_of_:not(:empty))>*>[data-slot=issue-sidebar-section-header]]:pr-[38px]">
+      <IssueSidebarStack className="[&>:nth-child(1_of_:not(:empty))>*>[data-slot=issue-sidebar-section-header]]:pr-9.5">
         {visible.map((id) => (
           <div key={id} data-issue-sidebar-section={id} className={cn("empty:hidden", SECTION_DIVIDER)}>
             {sections[id]}

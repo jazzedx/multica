@@ -44,7 +44,7 @@ export function TaskMineSection({
   return (
     <section className="space-y-2.5" aria-label={t(($) => $.task.mine.aria)}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-        <h2 className="text-title-sm font-semibold">{t(($) => $.task.mine.title)}</h2>
+        <h2 className="text-title-sm font-medium">{t(($) => $.task.mine.title)}</h2>
         {data?.oldest_wait ? (
           <span className="text-caption tabular-nums text-muted-foreground">
             {t(($) => $.workbench.longest, {
@@ -83,7 +83,7 @@ export function TaskMineSection({
                 {t(($) => $.workbench.scopes[key])}
                 <span
                   className={cn(
-                    "text-title-sm font-semibold tabular-nums text-foreground",
+                    "text-title-sm font-medium tabular-nums text-foreground",
                     (key === "mine" || key === "review") && "text-brand",
                     key === "waiting" && data.counts.waiting > 0 && "text-warning",
                   )}

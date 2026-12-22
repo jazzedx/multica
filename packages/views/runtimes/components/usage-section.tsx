@@ -296,7 +296,7 @@ function WhenChart({
     <div className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <h4 className="text-body font-semibold">{t(($) => $.usage.when_title)}</h4>
+          <h4 className="text-body font-medium">{t(($) => $.usage.when_title)}</h4>
           {/* Metric and grain toggles — the heatmap has neither, so both
               hide while it is on. */}
           {metricToggleVisible && (
@@ -345,7 +345,7 @@ function WhenChart({
         </p>
       )}
 
-      <div className="min-h-[260px]">
+      <div className="min-h-65">
         {showHeatmap ? (
           <ActivityHeatmap usage={usage} tz={tz} />
         ) : effectiveDim === "daily" ? (
@@ -612,7 +612,7 @@ function CostByBlock({
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-3">
         <div className="flex items-center gap-3">
-          <h4 className="text-body font-semibold">
+          <h4 className="text-body font-medium">
             {tab === "agent"
               ? t(($) => $.usage.cost_by_title_agent)
               : t(($) => $.usage.cost_by_title_model)}

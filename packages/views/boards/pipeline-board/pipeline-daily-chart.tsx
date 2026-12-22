@@ -97,7 +97,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
   return (
     <section className="rounded-xl border bg-card">
       <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.pipeline.daily_title)}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.pipeline.daily_title)}</h3>
         {buckets.length > 0 ? (
           <p className="pb-1 text-caption tabular-nums text-muted-foreground">
             {t(($) => $.pipeline.daily_window_total, { commits: totalMultica + totalOther })}
@@ -116,7 +116,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
         <div className="px-4 pb-2">
           <div className="relative">
             <svg
-              className="pointer-events-none absolute inset-x-0 top-0 h-[96px] w-full overflow-visible"
+              className="pointer-events-none absolute inset-x-0 top-0 h-24 w-full overflow-visible"
               viewBox={`0 0 100 ${BAR_AREA}`}
               preserveAspectRatio="none"
               aria-hidden
@@ -124,7 +124,7 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
               <path d={monotonePath(multicaLine)} fill="none" className="stroke-brand" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
               <path d={monotonePath(otherLine)} fill="none" className="stroke-muted-foreground" strokeWidth={1.5} strokeLinecap="round" vectorEffect="non-scaling-stroke" />
             </svg>
-            <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]" aria-hidden>
+            <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-24" aria-hidden>
               {multicaLine.map((p, i) => p.value > 0 ? (
                 <span key={`ma-${i}`} className="absolute size-1.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-brand ring-2 ring-card" style={{ left: `${p.x}%`, top: `${p.y}px` }} />
               ) : null)}
@@ -141,21 +141,21 @@ export function PipelineDailyChart({ buckets }: { buckets: PipelineDayBucket[] }
                 const bH = barHeight(c.other, max);
                 return (
                   <div key={bucket.date} className="flex min-w-0 flex-col items-center justify-end gap-1">
-                    <div className="flex h-[96px] w-full items-end justify-center gap-px">
-                      <div className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end" title={t(($) => $.pipeline.origin.multica)}>
+                    <div className="flex h-24 w-full items-end justify-center gap-px">
+                      <div className="flex h-full w-[30%] max-w-3 flex-col items-center justify-end" title={t(($) => $.pipeline.origin.multica)}>
                         {c.multica > 0 ? (
                           <>
-                            <span className="relative z-2 mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-brand">{c.multica}</span>
+                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-micro leading-none tabular-nums text-brand">{c.multica}</span>
                             <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.multica.bar)} style={{ height: aH }} />
                           </>
                         ) : (
                           <span className="h-0 w-full border-b-2 border-border" />
                         )}
                       </div>
-                      <div className="flex h-full w-[30%] max-w-[11px] flex-col items-center justify-end" title={t(($) => $.pipeline.origin.other)}>
+                      <div className="flex h-full w-[30%] max-w-3 flex-col items-center justify-end" title={t(($) => $.pipeline.origin.other)}>
                         {c.other > 0 ? (
                           <>
-                            <span className="relative z-2 mb-0.5 rounded bg-card px-0.5 text-[10px] leading-none tabular-nums text-muted-foreground">{c.other}</span>
+                            <span className="relative z-2 mb-0.5 rounded-sm bg-card px-0.5 text-micro leading-none tabular-nums text-muted-foreground">{c.other}</span>
                             <div className={cn("w-full rounded-t-md", ORIGIN_STYLE.other.bar)} style={{ height: bH }} />
                           </>
                         ) : (

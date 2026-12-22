@@ -168,7 +168,7 @@ export function OpsBoardView({
       ) : null}
 
       <div className="flex items-baseline justify-between gap-2">
-        <h2 className="text-label font-semibold">{t(($) => $.ops.grid_title)}</h2>
+        <h2 className="text-label font-medium">{t(($) => $.ops.grid_title)}</h2>
         <p className="text-caption text-muted-foreground">{t(($) => $.ops.snapshot_hint)}</p>
       </div>
 

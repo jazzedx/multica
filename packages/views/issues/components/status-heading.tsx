@@ -26,7 +26,7 @@ export function StatusHeading({
   const parked = isParked(status);
   return (
     <div className="flex items-center gap-2">
-      <span className="inline-flex items-center gap-1.5 text-caption font-semibold">
+      <span className="inline-flex items-center gap-1.5 text-caption font-medium">
         <StatusIcon category={categoryOf(status)} color={colorOf(status)} icon={iconOf(status)} status={status} className="h-3 w-3" />
         {labelOf(status)}
         {parked && (

@@ -1135,7 +1135,7 @@ export function InboxPage() {
   // crashed detail) need this one or they strand the reader with no nav.
   const compactHeader = isCompact ? (
     <PageHeader className="@container/issue-header">
-      <h1 className="min-w-0 flex-1 truncate text-body font-semibold">{tabLabel}</h1>
+      <h1 className="min-w-0 flex-1 truncate text-body font-medium">{tabLabel}</h1>
       {keptNotice}
     </PageHeader>
   ) : null;
@@ -1241,14 +1241,14 @@ export function InboxPage() {
     <>
     {!isCompact && (
       <PageHeader className="@container/issue-header">
-        <h1 className="min-w-0 flex-1 truncate text-body font-semibold">
+        <h1 className="min-w-0 flex-1 truncate text-body font-medium">
           {typeLabels[detailItem.type]}
         </h1>
         {keptNotice}
       </PageHeader>
     )}
     <div key={detailItem.id} className="animate-inbox-enter-fade min-h-0 flex-1 overflow-y-auto p-6">
-      <h2 className="text-title font-semibold">
+      <h2 className="text-title font-medium">
         {isQuotaNotice(detailItem.type)
           ? typeLabels[detailItem.type]
           : detailItem.type === "quick_create_failed"
@@ -1511,7 +1511,7 @@ export function InboxPage() {
   const emptyDetail = (
     <>
       <PageHeader>
-        <h1 className="text-body font-semibold">{tabLabel}</h1>
+        <h1 className="text-body font-medium">{tabLabel}</h1>
       </PageHeader>
       {liveFailed ? (
         <div className="flex min-h-0 flex-1 flex-col justify-center">{liveLoadFailed}</div>

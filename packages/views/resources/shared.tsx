@@ -75,7 +75,7 @@ export function ResourcePage({
           )}
           {breadcrumb ? (
             <div className="flex flex-wrap items-center gap-3">
-              <h1 className="min-w-0 flex-1 break-words text-title font-semibold">
+              <h1 className="min-w-0 flex-1 break-words text-title font-medium">
                 {title}
               </h1>
               {actions}
@@ -103,7 +103,7 @@ export function Section({
   return (
     <section className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-title-sm font-semibold">{title}</h2>
+        <h2 className="text-title-sm font-medium">{title}</h2>
         {action}
       </div>
       {children}

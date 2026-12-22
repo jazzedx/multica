@@ -200,8 +200,8 @@ export function DeleteRuntimeDialog({
       <AlertDialogContent
         className={
           cascade
-            ? "w-[calc(100%-2rem)] !max-w-[640px] gap-0 overflow-hidden p-0"
-            : "w-[calc(100%-2rem)] !max-w-[440px] gap-0 overflow-hidden p-0"
+            ? "w-[calc(100%-2rem)] !max-w-160 gap-0 overflow-hidden p-0"
+            : "w-[calc(100%-2rem)] !max-w-110 gap-0 overflow-hidden p-0"
         }
         onClick={(e) => e.stopPropagation()}
       >
@@ -281,7 +281,7 @@ function LightBody({
   return (
     <>
       <div className="px-5 pb-4 pt-5">
-        <h2 className="text-title-sm font-semibold">
+        <h2 className="text-title-sm font-medium">
           {t(($) => $.detail.delete_dialog.light.title)}
         </h2>
         <p className="mt-1 text-body leading-5 text-muted-foreground">
@@ -354,7 +354,7 @@ function CascadeBody({
   return (
     <>
       <div className="px-5 pb-4 pt-5">
-        <h2 className="text-title-sm font-semibold">
+        <h2 className="text-title-sm font-medium">
           {t(($) => $.detail.delete_dialog.cascade.title, { count })}
         </h2>
         <p className="mt-1 text-body leading-5 text-muted-foreground">
@@ -464,7 +464,7 @@ function AgentPlanTable({
         </span>
         <span>{t(($) => $.detail.delete_dialog.cascade.table.header_model)}</span>
       </div>
-      <div className="max-h-[240px] overflow-y-auto divide-y">
+      <div className="max-h-60 overflow-y-auto divide-y">
         {agents.map((agent) => {
           const ownerMember = agent.owner_id
             ? memberById.get(agent.owner_id) ?? null

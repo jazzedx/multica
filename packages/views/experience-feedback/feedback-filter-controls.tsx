@@ -150,7 +150,7 @@ export function FeedbackColumnFilter({
 
   return (
     <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="truncate">{label}</span>
+      <span className="min-w-0 text-left whitespace-normal" title={label}>{label}</span>
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger
           render={
@@ -269,7 +269,7 @@ export function FeedbackAdvancedFilterPopover({
         <Filter className="size-3.5" aria-hidden />
         {t(($) => $.filters.tooltip)}
         {activeFilterCount > 0 ? (
-          <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground">
+          <span className="ml-0.5 inline-flex min-w-4 items-center justify-center rounded-full bg-primary px-1 text-micro font-medium text-primary-foreground">
             {activeFilterCount}
           </span>
         ) : null}
@@ -278,16 +278,16 @@ export function FeedbackAdvancedFilterPopover({
         align="start"
         side="bottom"
         sideOffset={6}
-        className="w-[26rem] max-w-[calc(100vw-1rem)] gap-0 p-0"
+        className="w-104 max-w-[calc(100vw-1rem)] gap-0 p-0"
       >
         <div className="flex items-center justify-between border-b border-border px-4 py-3">
-          <span className="text-body font-semibold text-foreground">
+          <span className="text-body font-medium text-foreground">
             {t(($) => $.filters.advanced_title)}
           </span>
         </div>
         <div className="grid max-h-[min(70vh,32rem)] grid-cols-2 gap-x-4 gap-y-3 overflow-y-auto px-4 py-3">
           <section className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">
+            <span className="text-label font-medium text-muted-foreground">
               {t(($) => $.feedback_board.reporter)}
             </span>
             <SearchableOptionList
@@ -298,7 +298,7 @@ export function FeedbackAdvancedFilterPopover({
             />
           </section>
           <section className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">
+            <span className="text-label font-medium text-muted-foreground">
               {t(($) => $.feedback_board.handler)}
             </span>
             <SearchableOptionList
@@ -309,7 +309,7 @@ export function FeedbackAdvancedFilterPopover({
             />
           </section>
           <section className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">
+            <span className="text-label font-medium text-muted-foreground">
               {t(($) => $.feedback_board.status)}
             </span>
             <OptionList
@@ -320,7 +320,7 @@ export function FeedbackAdvancedFilterPopover({
           </section>
           {linkedStatusOptions.length > 0 ? (
             <section className="flex min-w-0 flex-col gap-1.5">
-              <span className="text-label font-semibold text-muted-foreground">
+              <span className="text-label font-medium text-muted-foreground">
                 {t(($) => $.feedback_board.linked_issue)}
               </span>
               <OptionList
@@ -333,7 +333,7 @@ export function FeedbackAdvancedFilterPopover({
             </section>
           ) : null}
           <section className="flex min-w-0 flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">
+            <span className="text-label font-medium text-muted-foreground">
               {t(($) => $.feedback_board.type)}
             </span>
             <OptionList
@@ -344,7 +344,7 @@ export function FeedbackAdvancedFilterPopover({
           </section>
           {sourceOptions.length > 0 ? (
             <section className="col-span-2 flex flex-col gap-1.5">
-              <span className="text-label font-semibold text-muted-foreground">{t(($) => $.feedback_board.source)}</span>
+              <span className="text-label font-medium text-muted-foreground">{t(($) => $.feedback_board.source)}</span>
               <OptionList
                 options={sourceOptions}
                 selected={[draft.sourceWorkspaceId ?? ""]}
@@ -353,7 +353,7 @@ export function FeedbackAdvancedFilterPopover({
             </section>
           ) : null}
           <section className="col-span-2 flex flex-col gap-1.5">
-            <span className="text-label font-semibold text-muted-foreground">
+            <span className="text-label font-medium text-muted-foreground">
               {t(($) => $.filters.date_field_created)}
             </span>
             <div className="flex items-center gap-2">

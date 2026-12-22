@@ -318,7 +318,7 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
           </CardTitle>
         </CardHeader>
         <CardContent className="overflow-x-auto">
-          <table className="w-full min-w-[46rem] border-collapse text-body">
+          <table className="w-full min-w-184 border-collapse text-body">
             <thead>
               <tr className="border-b border-border/70">
                 {headers.map((header) => (

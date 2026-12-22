@@ -136,7 +136,7 @@ export function QoderSection({
   return (
     <section className={cn("rounded-lg border bg-card", className)}>
       <div className="flex min-h-10 items-center gap-2 border-b py-1.5 pl-4 pr-2">
-        <h2 className={cn("text-caption font-semibold", titleClassName)}>
+        <h2 className={cn("text-caption font-medium", titleClassName)}>
           {title}
         </h2>
         {count !== undefined && (

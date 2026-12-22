@@ -85,7 +85,7 @@ export interface FilterChip {
 export function FilterOperator({ negated }: { negated?: boolean }) {
   const { t } = useT("issues");
   return negated ? (
-    <span className="shrink-0 rounded-sm bg-muted px-1 font-semibold text-foreground">
+    <span className="shrink-0 rounded-sm bg-muted px-1 font-medium text-foreground">
       {t(($) => $.filters.operator_is_not)}
     </span>
   ) : (

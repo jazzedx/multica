@@ -727,7 +727,7 @@ const SubIssueRow = memo(function SubIssueRow({
               category={childStatusCatalog.categoryOf(child.status)}
               color={childStatusCatalog.colorOf(child.status)}
               icon={childStatusCatalog.iconOf(child.status)}
-              className="h-[15px] w-[15px] shrink-0"
+              className="h-4 w-4 shrink-0"
             />
           }
         />
@@ -751,7 +751,7 @@ const SubIssueRow = memo(function SubIssueRow({
               {child.title}
             </span>
             {labels.length > 0 && (
-              <span className="hidden max-w-[200px] shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
+              <span className="hidden max-w-50 shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
                 {labels.slice(0, 2).map((label) => (
                   <LabelChip key={label.id} label={label} />
                 ))}
@@ -763,11 +763,11 @@ const SubIssueRow = memo(function SubIssueRow({
               </span>
             )}
             {customPropsWithValue.length > 0 && (
-              <span className="hidden max-w-[260px] shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
+              <span className="hidden max-w-65 shrink-0 items-center gap-1 overflow-hidden md:inline-flex">
                 {customPropsWithValue.slice(0, 3).map((property) => (
                   <span
                     key={property.id}
-                    className="inline-flex max-w-[120px] items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
+                    className="inline-flex max-w-30 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
                   >
                     <PropertyIcon property={property} className="size-3 text-micro" />
                     <CustomPropertyValueDisplay
@@ -1146,7 +1146,7 @@ function isIntentionalCancellation(task: AgentTask): boolean {
 }
 
 const ISSUE_DETAIL_LAYOUT_ID = "multica_issue_detail_layout";
-const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-semibold";
+const ISSUE_PAGE_TITLE_CLASS = "text-display-sm font-medium";
 /**
  * Exported so `IssueDetailRoute` can show the identical frame while it resolves
  * an identifier URL to its issue — the two waits are indistinguishable to the
@@ -4249,7 +4249,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           ]
         : [];
 
-  const titleSizeClass = isPeek ? "text-title-lg font-semibold" : ISSUE_PAGE_TITLE_CLASS;
+  const titleSizeClass = isPeek ? "text-title-lg font-medium" : ISSUE_PAGE_TITLE_CLASS;
 
   // What the header names the issue: the identifier only in a peek, where the
   // title is right below it; identifier and title on the page.
@@ -5035,7 +5035,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           <div data-mc="issue-activity" data-comment-images={commentImageLayout}>
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2.5">
-                <h2 className="text-title-sm font-semibold">{t(($) => $.detail.activity_section)}</h2>
+                <h2 className="text-title-sm font-medium">{t(($) => $.detail.activity_section)}</h2>
                 {showTimelineFilter && (
                   <div className="flex min-w-0 flex-wrap items-center gap-2">
                     <div
@@ -5467,7 +5467,7 @@ export function IssueDetail({ issueId, onDelete, inbox, defaultSidebarOpen = tru
           <SheetContent
             side="right"
             showCloseButton={false}
-            className="w-[320px] overflow-y-auto [scrollbar-gutter:stable] px-2 py-4"
+            className="w-80 overflow-y-auto [scrollbar-gutter:stable] px-2 py-4"
             onKeyDown={letSidebarSettingsDragKeysThrough}
           >
             {sidebarContent}

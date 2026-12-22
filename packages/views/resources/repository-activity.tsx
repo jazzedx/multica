@@ -153,7 +153,7 @@ export function RangePicker() {
           <Input
             type="date"
             aria-label={text("range_start")}
-            className="h-9 w-[10.5rem]"
+            className="h-9 w-42"
             value={sinceDate}
             max={untilDate}
             onChange={(e) =>
@@ -170,7 +170,7 @@ export function RangePicker() {
           <Input
             type="date"
             aria-label={text("range_end")}
-            className="h-9 w-[10.5rem]"
+            className="h-9 w-42"
             value={untilDate}
             min={sinceDate}
             onChange={(e) =>

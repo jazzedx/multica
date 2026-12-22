@@ -37,7 +37,7 @@ describe("PipelineRepositorySelect", () => {
     render(<PipelineRepositorySelect readyRepos={repos} value={null} onChange={() => {}} />);
 
     const trigger = screen.getByRole("combobox", { name: "Repository" });
-    expect(trigger).toHaveClass("w-[17rem]");
+    expect(trigger).toHaveClass("w-68");
     expect(trigger).toHaveClass("max-w-full");
   });
 

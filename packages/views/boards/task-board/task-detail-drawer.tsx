@@ -64,7 +64,7 @@ function DrawerSection({
 }) {
   return (
     <section>
-      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-label font-semibold text-foreground">
+      <h3 className="mb-2 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-label font-medium text-foreground">
         {title}
         {subtitle ? <span className="text-caption font-normal text-muted-foreground">{subtitle}</span> : null}
       </h3>
@@ -222,7 +222,7 @@ export function TaskDetailDrawer({
             <div className="flex flex-wrap items-center gap-2 pr-8 text-caption">
               <span
                 className={cn(
-                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-semibold",
+                  "inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium",
                   standingPillClass(standing),
                 )}
               >
@@ -233,7 +233,7 @@ export function TaskDetailDrawer({
                 ) : null}
                 <span className={taskStandingTone(standing)}>{row && standing!=="done" && standing!=="backlog" && statusKey!=="blocked" ? relay.split(" · ")[0] : currentStepLabel}</span>
               </span>
-              <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+              <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                 {entry.identifier}
               </span>
               <AppLink
@@ -259,7 +259,7 @@ export function TaskDetailDrawer({
                 ))}
               </span>
             </div>
-            <SheetTitle className="text-title-sm font-semibold leading-[26px] [overflow-wrap:anywhere]">
+            <SheetTitle className="text-title-sm font-medium leading-6.5 [overflow-wrap:anywhere]">
               {enrichedIssue?.title ?? entry.title}
             </SheetTitle>
             <p className="flex flex-wrap gap-x-3 gap-y-1 text-caption text-muted-foreground">
@@ -353,7 +353,7 @@ export function TaskDetailDrawer({
                   <ol className="mt-3 list-none space-y-1 p-0 text-caption text-muted-foreground">
                     {gapNotes.map((gap) => (
                       <li key={gap.index}>
-                        <em className="mr-1.5 font-semibold not-italic text-foreground">{gap.index}</em>
+                        <em className="mr-1.5 font-medium not-italic text-foreground">{gap.index}</em>
                         {t(($) => $.task.drawer.gap[gap.labelKey])}{" "}
                         <span className="font-mono tabular-nums">{formatWaitSpan(gap.ms)}</span>
                       </li>
@@ -375,8 +375,8 @@ export function TaskDetailDrawer({
                   <table className="w-full table-fixed border-collapse text-caption">
                     <colgroup>
                       <col />
-                      <col className="w-[5.75rem]" />
-                      <col className="w-[5.75rem]" />
+                      <col className="w-23" />
+                      <col className="w-23" />
                       <col className="min-w-0" />
                     </colgroup>
                     <thead>

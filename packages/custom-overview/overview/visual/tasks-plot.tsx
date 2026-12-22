@@ -99,6 +99,7 @@ export function TasksPlot({ toolbar, resetKey, filterKey = resetKey, ...data }: 
             </PlotButton>
           ) : (
             <PlotSearch
+              className="min-w-40 flex-1 basis-48"
               query={query}
               label={t(($) => $.viz_search)}
               onChange={(v) => {

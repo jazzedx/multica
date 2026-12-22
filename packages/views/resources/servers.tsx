@@ -91,7 +91,7 @@ function Metric({
         <Icon className="size-4 text-info" />
         {title}
       </h3>
-      <p className="text-display-sm font-semibold tabular-nums">{value}</p>
+      <p className="text-display-sm font-medium tabular-nums">{value}</p>
       {detail && (
         <div className="text-caption text-muted-foreground">{detail}</div>
       )}

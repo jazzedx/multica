@@ -73,7 +73,7 @@ export function SubscriberMultiSelect({
           className="inline-flex items-center gap-1 rounded-md border bg-background px-2 py-0.5 text-caption"
         >
           <ActorAvatar actorType="member" actorId={m.user_id} size="xs" />
-          <span className="max-w-[10rem] truncate">{m.name}</span>
+          <span className="max-w-40 truncate">{m.name}</span>
           <TooltipHint label={t(($) => $.dialog.subscribers_remove_tooltip)}>
             <button
               type="button"

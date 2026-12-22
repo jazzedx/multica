@@ -10,13 +10,12 @@ import {
   type ReactNode,
 } from "react";
 import { useReducedMotion } from "@multica/core/appearance";
-import { useTheme } from "@multica/ui/components/common/theme-provider";
-import { Maximize2, Minimize2, Moon, Sun } from "@multica/ui/icons";
+import { Maximize2, Minimize2 } from "@multica/ui/icons";
+import { Button } from "@multica/ui/components/ui/button";
 import { useT } from "../i18n";
 import { cn } from "@multica/ui/lib/utils";
 
 type PlotId = "overview" | "agents" | "squads" | "tasks" | "usage" | "workload" | "trend" | "missions";
-type Palette = "day" | "night";
 
 const ExitPlot = createContext<(() => Promise<void>) | null>(null);
 
@@ -50,6 +49,7 @@ export function PlotButton({
   children,
   disabled,
   className,
+  size = "sm",
 }: {
   title: string;
   active?: boolean;
@@ -57,11 +57,17 @@ export function PlotButton({
   children: ReactNode;
   disabled?: boolean;
   className?: string;
+  size?: "xs" | "sm" | "default" | "lg" | "icon" | "icon-xs" | "icon-sm" | "icon-lg";
 }) {
   return (
-    <button
+    <Button
       type="button"
-      className={cn("viz-button", className)}
+      variant="ghost"
+      size={size}
+      className={cn(
+        "text-muted-foreground hover:text-foreground aria-pressed:bg-muted aria-pressed:text-foreground aria-disabled:opacity-50",
+        className,
+      )}
       aria-label={title}
       title={title}
       disabled={disabled}
@@ -69,7 +75,7 @@ export function PlotButton({
       onClick={onClick}
     >
       {children}
-    </button>
+    </Button>
   );
 }
 
@@ -95,19 +101,6 @@ export function PlotFrame({
 }) {
   const { t } = useT("overview");
   const ref = useRef<HTMLElement>(null);
-  // The canvas follows the app theme. The sun/moon button overrides one panel
-  // until the app theme changes, so switching the theme always re-syncs.
-  const { resolvedTheme } = useTheme();
-  const appPalette: Palette = resolvedTheme === "dark" ? "night" : "day";
-  const [override, setOverride] = useState<Palette | null>(null);
-  const [syncedTheme, setSyncedTheme] = useState(resolvedTheme);
-  if (syncedTheme !== resolvedTheme) {
-    // Reset during render so the stale override never paints a frame.
-    setSyncedTheme(resolvedTheme);
-    setOverride(null);
-  }
-  const palette = override ?? appPalette;
-  const native = palette === appPalette;
   const [expanded, setExpanded] = useState(false);
   const [inPage, setInPage] = useState(false);
   const reduce = useReducedMotion();
@@ -160,8 +153,6 @@ export function PlotFrame({
       data-viz={id}
       popover={inPage ? "manual" : undefined}
       data-expanded={full || undefined}
-      data-palette={palette}
-      data-native={native || undefined}
       data-still={reduce || undefined}
       data-fill={fill || undefined}
       className={cn("viz-frame", className)}
@@ -170,17 +161,11 @@ export function PlotFrame({
       <header className="viz-toolbar">
         <div className="viz-heading">
           <span className="viz-symbol">{icon}</span>
-          <h2 className="truncate text-title-sm font-semibold">{title}</h2>
+          <h2 className="truncate text-title-sm font-medium">{title}</h2>
           {caption}
         </div>
         {tools && <div className="viz-actions">{tools}</div>}
         <div className="viz-display">
-          <PlotButton
-            title={palette === "day" ? t(($) => $.viz_night) : t(($) => $.viz_day)}
-            onClick={() => setOverride(palette === "day" ? "night" : "day")}
-          >
-            {palette === "day" ? <Moon /> : <Sun />}
-          </PlotButton>
           <PlotButton
             title={full ? t(($) => $.viz_collapse) : t(($) => $.viz_expand)}
             onClick={() => void toggle()}

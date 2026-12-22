@@ -84,7 +84,7 @@ export function AppShellSkeleton({
       aria-live="polite"
       role="status"
     >
-      <div className="hidden h-full w-14 shrink-0 flex-col items-center gap-3 pt-[15px] pb-2.5 md:flex">
+      <div className="hidden h-full w-14 shrink-0 flex-col items-center gap-3 pt-4 pb-2.5 md:flex">
         <Skeleton className="size-8 rounded-lg" />
         <div className="mt-2 flex flex-col items-center gap-2">
           {[0, 1, 2, 3].map((i) => (

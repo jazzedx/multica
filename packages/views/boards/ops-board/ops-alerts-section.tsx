@@ -48,7 +48,7 @@ export function OpsAlertsSection({
           <CircleCheck aria-hidden="true" className="size-6 text-success" />
         </span>
         <div>
-          <h2 className="text-label font-semibold">{t(($) => $.ops.alerts_title)}</h2>
+          <h2 className="text-label font-medium">{t(($) => $.ops.alerts_title)}</h2>
           <p className="mt-0.5 text-caption text-muted-foreground">{t(($) => $.ops.all_good)}</p>
         </div>
       </section>
@@ -69,7 +69,7 @@ export function OpsAlertsSection({
   return (
     <section className="rounded-xl border border-border bg-surface" aria-label={t(($) => $.ops.alerts_title)}>
       <div className="flex items-center justify-between gap-2 border-b border-border px-4 py-2.5">
-        <h2 className="text-label font-semibold">{t(($) => $.ops.alerts_title)}</h2>
+        <h2 className="text-label font-medium">{t(($) => $.ops.alerts_title)}</h2>
         <span
           className={cn(
             "text-caption font-medium tabular-nums",
@@ -99,7 +99,7 @@ export function OpsAlertsSection({
                 <SeverityIcon severity={group.server.severity === "lost" ? "lost" : rail} />
                 <span className="min-w-0 flex-1">
                   <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-                    <span className="text-label font-semibold">{group.server.name}</span>
+                    <span className="text-label font-medium">{group.server.name}</span>
                     <span
                       className={cn(
                         "rounded-md px-1.5 py-px text-caption font-medium",

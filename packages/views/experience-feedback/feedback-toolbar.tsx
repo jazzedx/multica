@@ -118,7 +118,7 @@ export function FeedbackToolbar({
           />
         ) : null}
         {filterControl}
-        <div className="min-w-[12rem] max-w-xs flex-1 sm:min-w-[14rem]">
+        <div className="min-w-48 max-w-xs flex-1 sm:min-w-56">
           <InputGroup className="h-7 w-full">
             <InputGroupAddon>
               <Search aria-hidden className="size-3.5 text-muted-foreground" />

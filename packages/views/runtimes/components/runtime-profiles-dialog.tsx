@@ -502,12 +502,12 @@ function DetailPanel({
 
   if (!entry) {
     return (
-      <div className="flex min-h-[12rem] flex-1 items-center justify-center p-6">
+      <div className="flex min-h-48 flex-1 items-center justify-center p-6">
         <div className="max-w-sm text-center">
           <span className="mx-auto flex h-11 w-11 items-center justify-center rounded-md border bg-background">
             <Server className="h-5 w-5 text-muted-foreground" />
           </span>
-          <h3 className="mt-4 text-title-sm font-semibold">
+          <h3 className="mt-4 text-title-sm font-medium">
             {t(($) => $.profiles.detail.default_title)}
           </h3>
           <p className="mt-2 text-body leading-relaxed text-muted-foreground">
@@ -526,7 +526,7 @@ function DetailPanel({
             <ProviderLogo provider={entry.protocolFamily} className="h-5 w-5" />
           </span>
           <div className="min-w-0">
-            <h3 className="truncate text-title-sm font-semibold capitalize">
+            <h3 className="truncate text-title-sm font-medium capitalize">
               {runtimeTypeLabel(entry.protocolFamily)}
             </h3>
             <span className="text-caption text-muted-foreground">
@@ -561,7 +561,7 @@ function DetailPanel({
               />
             </span>
             <div className="min-w-0">
-              <h3 className="truncate text-title-sm font-semibold">
+              <h3 className="truncate text-title-sm font-medium">
                 {profile.display_name}
               </h3>
               <span className="text-caption capitalize text-muted-foreground">

@@ -170,7 +170,7 @@ export function LimitRecoveryDialog() {
             <Gauge className="size-7" aria-hidden="true" />
           </div>
           <DialogHeader className="mt-5 items-center gap-3 text-center">
-            <DialogTitle className="max-w-md text-balance text-display-sm font-semibold leading-tight tracking-tight">
+            <DialogTitle className="max-w-md text-balance text-display-sm font-medium leading-tight tracking-tight">
               {copy.title}
             </DialogTitle>
             <DialogDescription className="max-w-sm text-pretty text-center text-body leading-6">

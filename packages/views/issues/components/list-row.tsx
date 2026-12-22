@@ -76,7 +76,7 @@ export function rowParity(index: number): RowParity {
 }
 
 const ROW_ICON_TRIGGER_CLASS =
-  "relative z-10 inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-sm transition-[background-color,color,opacity] duration-100 motion-reduce:transition-none outline-none hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring data-popup-open:bg-surface-selected";
+  "relative z-10 inline-flex size-5.5 shrink-0 cursor-pointer items-center justify-center rounded-sm transition-[background-color,color,opacity] duration-100 motion-reduce:transition-none outline-none hover:bg-surface-selected focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring data-popup-open:bg-surface-selected";
 
 const ROW_EMPTY_REVEAL_CLASS =
   "opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100 focus-visible:opacity-100 data-popup-open:opacity-100";
@@ -259,7 +259,7 @@ function ListRowContent({
 
         {/* Fixed Priority slot */}
         {showPrioritySlot && (
-          <div data-slot="issue-row-priority" className="flex w-[22px] shrink-0 items-center justify-center">
+          <div data-slot="issue-row-priority" className="flex w-5.5 shrink-0 items-center justify-center">
             {canEdit ? (
               <PriorityPicker
                 priority={issue.priority}
@@ -280,7 +280,7 @@ function ListRowContent({
                 }
               />
             ) : issue.priority !== "none" ? (
-              <span aria-label={priorityLabel} className="inline-flex size-[22px] items-center justify-center">
+              <span aria-label={priorityLabel} className="inline-flex size-5.5 items-center justify-center">
                 <PriorityIcon priority={issue.priority} />
               </span>
             ) : null}
@@ -293,7 +293,7 @@ function ListRowContent({
         </span>
 
         {/* Inline Status picker slot (deferred until first click so long lists pay zero popup mount cost) */}
-        <div data-slot="issue-row-status" className="flex w-[22px] shrink-0 items-center justify-center">
+        <div data-slot="issue-row-status" className="flex w-5.5 shrink-0 items-center justify-center">
           {canEdit ? (
             <DeferredPopup
               trigger={statusIconNode}
@@ -316,7 +316,7 @@ function ListRowContent({
               )}
             </DeferredPopup>
           ) : (
-            <span aria-label={statusLabel} className="inline-flex size-[22px] items-center justify-center">
+            <span aria-label={statusLabel} className="inline-flex size-5.5 items-center justify-center">
               {statusIconNode}
             </span>
           )}
@@ -355,7 +355,7 @@ function ListRowContent({
             />
           )}
           {showLabels && (
-            <span className="relative z-10 ml-1.5 hidden md:inline-flex shrink-0 items-center gap-1 max-w-[260px] overflow-hidden">
+            <span className="relative z-10 ml-1.5 hidden md:inline-flex shrink-0 items-center gap-1 max-w-65 overflow-hidden">
               {labels.slice(0, 3).map((label) => (
                 <LabelChip key={label.id} label={label} />
               ))}
@@ -367,11 +367,11 @@ function ListRowContent({
             </span>
           )}
           {cardCustomProperties.length > 0 && (
-            <span className="ml-1.5 hidden md:inline-flex shrink-0 items-center gap-1 max-w-[260px] overflow-hidden">
+            <span className="ml-1.5 hidden md:inline-flex shrink-0 items-center gap-1 max-w-65 overflow-hidden">
               {cardCustomProperties.slice(0, 3).map((property) => (
                 <span
                   key={property.id}
-                  className="inline-flex max-w-[120px] items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
+                  className="inline-flex max-w-30 items-center gap-1 rounded-full bg-muted/60 px-1.5 py-0.5 text-micro text-muted-foreground"
                 >
                   <PropertyIcon property={property} className="size-3 text-micro" />
                   <CustomPropertyValueDisplay property={property} value={issue.properties?.[property.id]} />
@@ -387,7 +387,7 @@ function ListRowContent({
             {showProjectSlot && (
               <div
                 data-slot="issue-row-project"
-                className="hidden w-[136px] shrink-0 items-center lg:flex"
+                className="hidden w-34 shrink-0 items-center lg:flex"
               >
                 {canEdit ? (
                   <DeferredPopup
@@ -421,7 +421,7 @@ function ListRowContent({
             {showStartDateSlot && (
               <div
                 data-slot="issue-row-start-date"
-                className="flex w-[78px] shrink-0 items-center justify-end"
+                className="flex w-19.5 shrink-0 items-center justify-end"
               >
                 {canEdit ? (
                   <StartDatePicker
@@ -462,7 +462,7 @@ function ListRowContent({
             {showDueDateSlot && (
               <div
                 data-slot="issue-row-due-date"
-                className="flex w-[78px] shrink-0 items-center justify-end"
+                className="flex w-19.5 shrink-0 items-center justify-end"
               >
                 {canEdit ? (
                   <DueDatePicker
@@ -513,7 +513,7 @@ function ListRowContent({
             {showAssigneeSlot && (
               <div
                 data-slot="issue-row-assignee"
-                className="flex w-[26px] shrink-0 items-center justify-center"
+                className="flex w-6.5 shrink-0 items-center justify-center"
               >
                 {canEdit ? (
                   <AssigneePicker

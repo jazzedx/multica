@@ -176,7 +176,7 @@ export function CreateSquadModal({
     >
       <DialogContent className="p-0 gap-0 flex flex-col overflow-hidden !top-1/2 !left-1/2 !-translate-x-1/2 !-translate-y-1/2 !w-full !max-w-2xl !h-[85%]">
         <DialogHeader className="border-b px-5 py-3 space-y-0">
-          <DialogTitle className="text-title-sm font-semibold">
+          <DialogTitle className="text-title-sm font-medium">
             {t(($) => $.create_squad.title)}
           </DialogTitle>
         </DialogHeader>
@@ -622,7 +622,7 @@ function MemberChip({
           <span className="block text-muted-foreground">{bindingLabel}</span>
         </span>
       ) : (
-        <span className="max-w-[120px] truncate">{m.name}</span>
+        <span className="max-w-30 truncate">{m.name}</span>
       )}
       <TooltipHint label={t(($) => $.create_squad.members_remove_aria, { name: m.name })}>
         <button

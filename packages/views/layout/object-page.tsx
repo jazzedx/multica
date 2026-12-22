@@ -204,7 +204,7 @@ export function ObjectPage({ type, segments, leaf, actions, panel, layoutId, chi
       </ResizablePanelGroup>
       {isMobile && (
         <Sheet open={mobileOpen} onOpenChange={setMobileOpen}>
-          <SheetContent side="right" showCloseButton={false} className="w-[300px] overflow-y-auto p-4">
+          <SheetContent side="right" showCloseButton={false} className="w-75 overflow-y-auto p-4">
             {panel}
           </SheetContent>
         </Sheet>
@@ -235,7 +235,7 @@ export function ObjectIdentity({
       <div className="shrink-0">{media}</div>
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-center gap-2">
-          <h1 className="min-w-0 truncate text-title font-semibold">{title}</h1>
+          <h1 className="min-w-0 truncate text-title font-medium">{title}</h1>
           {trailing}
         </div>
         {description ? (

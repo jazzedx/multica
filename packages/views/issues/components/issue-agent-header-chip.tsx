@@ -227,7 +227,7 @@ function ActiveChip({
             aria-label={label}
             className={cn(
               "flex h-9 min-w-9 items-center justify-center gap-1.5 rounded-md px-2 text-muted-foreground outline-none transition-colors focus-visible:ring-2 focus-visible:ring-ring md:h-7 md:min-w-0 md:justify-start md:px-1.5",
-              round !== null ? "max-w-[14rem]" : "max-w-[11rem]",
+              round !== null ? "max-w-56" : "max-w-44",
               anyRunning
                 ? "relative bg-brand/4 hover:bg-brand/8 aria-expanded:bg-brand/8 dark:bg-brand/8 dark:hover:bg-brand/14 dark:aria-expanded:bg-brand/14"
                 : "hover:bg-accent/60 aria-expanded:bg-accent/60",
@@ -282,7 +282,7 @@ function ActiveChip({
                       isSquad
                       size="sm"
                     />
-                    <span className="min-w-0 flex-1 truncate text-caption font-semibold text-foreground">
+                    <span className="min-w-0 flex-1 truncate text-caption font-medium text-foreground">
                       {getActorName("squad", group.id)}
                     </span>
                     <span className="shrink-0 text-micro tabular-nums text-muted-foreground">

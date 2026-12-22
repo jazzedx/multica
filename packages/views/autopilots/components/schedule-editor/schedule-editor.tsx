@@ -1007,10 +1007,10 @@ function EveryTimeControls({
               {unitItems.find((item) => item.value === time.unit)?.label}
             </SelectValue>
           </InputGroupSelectTrigger>
-          {/* min-w-[7rem]: below the component's 144px default, which the two
+          {/* min-w-28: below the component's 144px default, which the two
               short options don't need — but not so far that "minutes" and its
               check mark (the item's pr-8) lose room. */}
-          <SelectContent className="min-w-[7rem]">
+          <SelectContent className="min-w-28">
             {unitItems.map((item) => (
               <SelectItem key={item.value} value={item.value}>
                 {item.label}

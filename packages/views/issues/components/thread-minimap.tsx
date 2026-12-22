@@ -514,8 +514,8 @@ function MinimapTick({
       // Reply ticks take half the pitch, so a thread's replies pack tightly
       // under it and each thread reads as one group.
       className={cn(
-        "group/tick flex w-[18px] cursor-pointer items-center justify-end focus-visible:outline-none",
-        isReply ? "min-h-1 flex-[0_1_0.4375rem]" : "min-h-[5px] flex-[0_1_0.875rem]",
+        "group/tick flex w-4.5 cursor-pointer items-center justify-end focus-visible:outline-none",
+        isReply ? "min-h-1 flex-[0_1_0.4375rem]" : "min-h-1 flex-[0_1_0.875rem]",
       )}
     >
       <span

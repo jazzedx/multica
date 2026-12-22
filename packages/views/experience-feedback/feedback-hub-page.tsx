@@ -467,7 +467,7 @@ export function FeedbackHubPage() {
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 p-4">
       <header className="flex flex-col gap-1">
-        <h1 className="text-title font-semibold text-foreground">{t(($) => $.feedback_board.hub)}</h1>
+        <h1 className="text-title font-medium text-foreground">{t(($) => $.feedback_board.hub)}</h1>
         <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
         {summary?.hub_workspace_slug ? (
           <p className="text-caption text-muted-foreground">

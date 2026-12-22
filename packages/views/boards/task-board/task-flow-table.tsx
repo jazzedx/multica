@@ -52,11 +52,11 @@ export function TaskFlowTable({
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.task.flow.title)}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.task.flow.title)}</h3>
         <p className="text-caption text-muted-foreground">{cap}</p>
       </div>
       <BoardTableScroll
-        tableClassName="min-w-[48rem]"
+        tableClassName="min-w-192"
         colGroup={
           <colgroup>
             <col className="w-[18%]" />
@@ -120,7 +120,7 @@ export function TaskFlowTable({
               <td
                 className={cn(
                   "px-3 py-2.5 text-right font-mono tabular-nums",
-                  row.staleCount > 0 && "font-semibold text-warning",
+                  row.staleCount > 0 && "font-medium text-warning",
                 )}
               >
                 {row.flow.isDone ? "—" : row.staleCount > 0 ? row.staleCount : "—"}

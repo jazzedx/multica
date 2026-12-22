@@ -47,13 +47,13 @@ export function FeedbackTypeTag({ typeKey, className }: { typeKey: string; class
   return (
     <span
       className={cn(
-        "inline-flex max-w-full shrink-0 items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-micro font-semibold leading-4 text-foreground",
+        "inline-flex min-w-0 max-w-full items-center gap-1 whitespace-nowrap rounded-full border px-2 py-0.5 text-micro font-medium leading-4 text-foreground",
         toneFor(typeKey).tag,
         className,
       )}
     >
       <FeedbackTypeDot typeKey={typeKey} />
-      {label}
+      <span className="truncate" title={label}>{label}</span>
     </span>
   );
 }
