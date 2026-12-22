@@ -237,6 +237,8 @@ export interface IssueAppCall {
 export interface AppCatalogResponse {
   catalog_mode: AppCatalogMode;
   apps: AppCatalogEntry[];
+  /** Some apps are missing because the app backend did not answer. */
+  partial?: boolean;
 }
 
 export interface AppRule {

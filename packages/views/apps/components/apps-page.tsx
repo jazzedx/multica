@@ -36,6 +36,7 @@ import { groupAppsByCategory } from "../lib/categories";
 import { buildAppDirectory, matchesAppSearch, type DirectoryApp } from "../lib/directory";
 import { AccountsList, useAccountRows } from "./accounts-list";
 import { AppCardSkeleton } from "./app-card";
+import { PartialCatalogNotice } from "./partial-catalog-notice";
 import { DirectoryCard, SetUpCard, type DirectoryCardHandlers } from "./directory-card";
 
 const TABS = ["in_use", "attention", "accounts", "all"] as const;
@@ -415,6 +416,9 @@ function AppsDirectory() {
               <p className="text-body text-muted-foreground">
                 {t(($) => $.connected_apps.hub.description, { workspace: workspaceName })}
               </p>
+            )}
+            {tab === "all" && catalog.data?.partial && (
+              <PartialCatalogNotice retrying={catalog.isFetching} onRetry={() => catalog.refetch()} />
             )}
             {content}
             {showPopular && (catalogPending || loaded.directory.popular.length > 0) && (

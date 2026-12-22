@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { api } from "../api";
-import type { AppAccountScope } from "../types";
+import type { AppAccountScope, AppCatalogResponse } from "../types";
+import { catalogStaleTime, mergePartialCatalog } from "./partial-catalog";
 
 /** Query keys for Connected Apps (MUL-8516). Everything sits under the
  * workspace id: team accounts, activity, and requests are workspace data. */
@@ -33,12 +34,14 @@ export const appsOverviewOptions = (wsId: string) =>
     queryFn: () => api.getAppsOverview(),
   });
 
-/** The catalog changes rarely; keep it for a few minutes. */
+/** The catalog changes rarely; keep it for a few minutes, a partial one only briefly. */
 export const appCatalogOptions = (wsId: string) =>
   queryOptions({
     queryKey: connectedAppsKeys.catalog(wsId),
     queryFn: () => api.listAppCatalog(),
-    staleTime: 5 * 60 * 1000,
+    staleTime: (query) => catalogStaleTime(query.state.data),
+    structuralSharing: (previous, next) =>
+      mergePartialCatalog(previous as AppCatalogResponse | undefined, next as AppCatalogResponse),
   });
 
 /** One fetch per issue backs both the comment chips and the sidebar. */

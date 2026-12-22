@@ -430,10 +430,10 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 	viewAll := isAdmin && r.URL.Query().Get("view") == "all"
 	toolkits, err := h.Composio.ListToolkits(r.Context())
 	if err != nil {
+		// The apps Multica serves itself do not depend on the app backend.
 		slog.Warn("apps catalog failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusBadGateway, "failed to load apps")
-		return
 	}
+	partial := err != nil
 	catalog := h.ConnectedApps.Catalog(r.Context(), workspaceID)
 	remoteApps := h.ConnectedApps.RemoteApps()
 	cliApps := h.ConnectedApps.CLIApps()
@@ -495,7 +495,15 @@ func (h *Handler) ListAppCatalog(w http.ResponseWriter, r *http.Request) {
 	}
 	// Curated apps first, each group keeping Composio's usage order.
 	sort.SliceStable(out, func(i, j int) bool { return out[i].Curated && !out[j].Curated })
-	writeJSON(w, http.StatusOK, map[string]any{"catalog_mode": catalog.Mode, "apps": out})
+	if partial && len(out) == 0 {
+		writeError(w, http.StatusBadGateway, "failed to load apps")
+		return
+	}
+	body := map[string]any{"catalog_mode": catalog.Mode, "apps": out}
+	if partial {
+		body["partial"] = true
+	}
+	writeJSON(w, http.StatusOK, body)
 }
 
 type appSlugRequest struct {

@@ -137,6 +137,21 @@ describe("AppsPage", () => {
     await waitFor(() => expect(api.requestTeamApp).toHaveBeenCalledWith("slack", undefined));
   });
 
+  it("says when some apps could not be loaded, and loads them on retry", async () => {
+    const user = userEvent.setup();
+    nav.search = "tab=all";
+    const full = { catalog_mode: "all" as const, apps: [{ slug: "notion", name: "Notion", curated: true }, { slug: "ones", name: "ONES", curated: false }] };
+    vi.mocked(api.listAppCatalog).mockResolvedValue(full);
+    vi.mocked(api.listAppCatalog).mockResolvedValueOnce({ ...full, apps: full.apps.slice(1), partial: true });
+    renderPage();
+    const notice = await screen.findByRole("status");
+    expect(notice).toHaveTextContent("Some apps could not be loaded.");
+    expect(within(content()).getByRole("link", { name: "ONES" })).toBeInTheDocument();
+    await user.click(within(notice).getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(screen.queryByText(/Some apps could not be loaded/)).not.toBeInTheDocument());
+    expect(within(content()).getByRole("link", { name: "Notion" })).toBeInTheDocument();
+  });
+
   it("opens the connect dialog instead of starting the flow", async () => {
     const user = userEvent.setup();
     renderPage();

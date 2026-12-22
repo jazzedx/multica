@@ -6030,6 +6030,7 @@ const AppCatalogEntrySchema = z.object({
 export const AppCatalogResponseSchema = z.object({
   catalog_mode: AppCatalogModeSchema,
   apps: z.array(AppCatalogEntrySchema).default([]),
+  partial: z.boolean().optional().catch(undefined),
 }).loose();
 
 export const AppSettingsResponseSchema = z.object({
