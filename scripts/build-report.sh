@@ -29,7 +29,7 @@
 #                                    one live (with finish ... superseded)
 #
 # `queue` prints ID=/VERSION=/DEDUPLICATED=/EXPRESS_DOWNGRADED=/LATEST_ID=/
-# LATEST_HEAD= lines; `latest` prints LATEST_ID=/LATEST_HEAD=/LATEST_STATUS=/
+# LATEST_HEAD=/LATEST_COMMIT_SHA=/LATEST_STATUS= lines; `latest` prints LATEST_ID=/LATEST_HEAD=/LATEST_STATUS=/
 # LATEST_VERSION= lines. `start` keeps printing VERSION=/ID=.
 #
 # A loopback slot URL (port 13080 or 13180) follows the slot the proxy
@@ -226,14 +226,15 @@ cmd_queue() {
     echo "build-report: queue failed with HTTP ${code}: $(trim_file "$response_file")" >&2
     return 0
   fi
-  printf 'ID=%s\nVERSION=%s\nDEDUPLICATED=%s\nEXPRESS_DOWNGRADED=%s\nLATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=%s\n' \
+  printf 'ID=%s\nVERSION=%s\nDEDUPLICATED=%s\nEXPRESS_DOWNGRADED=%s\nLATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=%s\nLATEST_STATUS=%s\n' \
     "$(json_string_field "$response_file" id)" \
     "$(json_string_field "$response_file" version)" \
     "$(is_true "$(json_bool_field "$response_file" deduplicated)" && echo 1 || echo 0)" \
     "$(is_true "$(json_bool_field "$response_file" express_downgraded)" && echo 1 || echo 0)" \
     "$(json_string_field "$response_file" latest_id)" \
     "$(json_string_field "$response_file" latest_head_sha)" \
-    "$(json_string_field "$response_file" latest_commit_sha)"
+    "$(json_string_field "$response_file" latest_commit_sha)" \
+    "$(json_string_field "$response_file" latest_status)"
 }
 
 # cmd_latest prints the newest build that started, for the supersede check a

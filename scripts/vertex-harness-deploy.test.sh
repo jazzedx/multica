@@ -189,12 +189,12 @@ case "$1" in
   queue)
     printf "QUEUE_TS=%s\n" "$(date +%s)" >>report.env
     env | grep -E "^MULTICA_BUILD_(IS_EXPRESS|COMMIT_SHA)=" | sort >>report.env
-    printf "ID=%s\nVERSION=v0.12.9\nDEDUPLICATED=%s\nEXPRESS_DOWNGRADED=%s\nLATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_VERSION=v0.12.8\n" \
-      "$Q_ID" "$Q_DEDUP" "$Q_DOWNGRADED" "$Q_LATEST_ID" "$Q_LATEST_HEAD"
+    printf "ID=%s\nVERSION=v0.12.9\nDEDUPLICATED=%s\nEXPRESS_DOWNGRADED=%s\nLATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_STATUS=%s\nLATEST_VERSION=v0.12.8\n" \
+      "$Q_ID" "$Q_DEDUP" "$Q_DOWNGRADED" "$Q_LATEST_ID" "$Q_LATEST_HEAD" "$Q_LATEST_STATUS"
     ;;
   latest)
-    printf "LATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_STATUS=succeeded\nLATEST_VERSION=v0.12.8\n" \
-      "$TURN_LATEST_ID" "$TURN_LATEST_HEAD"
+    printf "LATEST_ID=%s\nLATEST_HEAD=%s\nLATEST_COMMIT_SHA=\nLATEST_STATUS=%s\nLATEST_VERSION=v0.12.8\n" \
+      "$TURN_LATEST_ID" "$TURN_LATEST_HEAD" "$TURN_LATEST_STATUS"
     ;;
   start)
     printf "START_TS=%s\n" "$(date +%s)" >>report.env
@@ -232,6 +232,7 @@ export -f git
 bus_env() {
   export Q_ID=q1 Q_DEDUP=0 Q_DOWNGRADED=0 Q_LATEST_ID=late-b1 Q_LATEST_HEAD=old-head
   export TURN_LATEST_ID=turn-b1 TURN_LATEST_HEAD=old-head
+  export Q_LATEST_STATUS=succeeded TURN_LATEST_STATUS=succeeded
   export bus_trigger_sha=111111111 bus_batch_head=aaabbb111 bus_commit_message='plain commit'
   export bus_batch_log=$'aaabbb111111111111111111111111111111111\x1fAda\x1ffix one'
   export bus_carried_head=never-carried
@@ -424,6 +425,37 @@ REPORT
   grep -q 'Retrying the build once after the stall' output
   grep -q 'Multica is running' output
   rm -f "$fixture/stall-seen" "$fixture/calls"
+)
+
+# A build that is still running when the deploy queues has not carried anything
+# live yet. If it fails, the queued deploy builds at its turn.
+(
+  bus_env
+  Q_LATEST_HEAD=carried-head Q_LATEST_STATUS=building bus_carried_head=carried-head \
+    DEPLOY_BATCH_WINDOW=0 bus_case
+  if grep -q 'marking superseded' output; then echo "Superseded by an unfinished build" >&2; exit 1; fi
+  grep -qx 'MULTICA_BUILD_RECORD_ID=q1' report.env
+  grep -q '^build ' calls
+)
+
+# If it succeeds, the queued deploy is superseded at its turn.
+(
+  bus_env
+  Q_LATEST_HEAD=carried-head Q_LATEST_STATUS=building \
+    TURN_LATEST_HEAD=carried-head bus_carried_head=carried-head bus_case
+  grep -qx 'FINISH=q1 superseded SUPERSEDED_BY=turn-b1' report.env
+  if [[ -s calls ]]; then echo "Superseded-at-turn deploy still built" >&2; exit 1; fi
+)
+
+# A record left building by a deploy that died cannot be a running build once
+# this deploy holds the release lock.
+(
+  bus_env
+  TURN_LATEST_HEAD=dead-head TURN_LATEST_STATUS=building bus_carried_head=dead-head \
+    DEPLOY_BATCH_WINDOW=0 bus_case
+  if grep -q 'marking superseded' output; then echo "Superseded by a dead build" >&2; exit 1; fi
+  grep -qx 'MULTICA_BUILD_BATCH_COMMIT_COUNT=0' report.env
+  grep -q '^build ' calls
 )
 
 # Releasing the queue lock must not swallow the script's stderr: silencing on

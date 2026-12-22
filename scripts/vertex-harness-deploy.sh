@@ -102,6 +102,7 @@ fi
 QUEUE_ID=""
 LATEST_ID=""
 LATEST_HEAD=""
+LATEST_STATUS=""
 LATEST_VERSION=""
 batch_head=""
 batch_count=0
@@ -153,6 +154,7 @@ if [[ -x scripts/build-report.sh ]]; then
     EXPRESS_DOWNGRADED=$(sed -n 's/^EXPRESS_DOWNGRADED=//p' <<<"$queue_output" | head -n 1)
     LATEST_ID=$(sed -n 's/^LATEST_ID=//p' <<<"$queue_output" | head -n 1)
     LATEST_HEAD=$(sed -n 's/^LATEST_HEAD=//p' <<<"$queue_output" | head -n 1)
+    LATEST_STATUS=$(sed -n 's/^LATEST_STATUS=//p' <<<"$queue_output" | head -n 1)
     LATEST_VERSION=$(sed -n 's/^LATEST_VERSION=//p' <<<"$queue_output" | head -n 1)
     if [[ -z $LATEST_HEAD ]]; then
       # Older records predate batch heads; the commit they built is the next
@@ -165,7 +167,9 @@ if [[ -x scripts/build-report.sh ]]; then
       echo "==> Commit ${TRIGGER_SHA:0:9} already has a queued or finished build (${queue_version:-unknown}); nothing to do"
       exit 0
     fi
-    if [[ -n $LATEST_HEAD ]] && git merge-base --is-ancestor "$TRIGGER_SHA" "$LATEST_HEAD" 2>/dev/null; then
+    # Only a finished build proves the commit is live. One still building may
+    # fail, so this deploy stays queued and decides at its turn.
+    if [[ $LATEST_STATUS == succeeded && -n $LATEST_HEAD ]] && git merge-base --is-ancestor "$TRIGGER_SHA" "$LATEST_HEAD" 2>/dev/null; then
       # A later bus already brought this commit live; do not even take the
       # release lock.
       echo "==> Commit ${TRIGGER_SHA:0:9} was already carried live by ${LATEST_VERSION:-a later build}; marking superseded"
@@ -200,6 +204,11 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
       turn_latest_version=$(sed -n 's/^LATEST_VERSION=//p' <<<"$latest_output" | head -n 1)
       if [[ -z $turn_latest_head ]]; then
         turn_latest_head=$(sed -n 's/^LATEST_COMMIT_SHA=//p' <<<"$latest_output" | head -n 1)
+      fi
+      # Holding the release lock proves no other bus is running, so a build
+      # still marked as building died without reporting and carried nothing.
+      if [[ $(sed -n 's/^LATEST_STATUS=//p' <<<"$latest_output" | head -n 1) == building ]]; then
+        turn_latest_head=""
       fi
     fi
     if [[ -n $turn_latest_head ]] && git merge-base --is-ancestor "$TRIGGER_SHA" "$turn_latest_head" 2>/dev/null; then

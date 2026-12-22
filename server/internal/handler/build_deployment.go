@@ -47,7 +47,8 @@ const (
 	// buildDeploymentStaleAfter is how long a build may stay 'building' or
 	// 'queued' before the list reports it as failed. The deploy script reports
 	// finish from an EXIT trap, which never runs after SIGKILL or a host
-	// reboot, and nothing else moves a row out of either state.
+	// reboot, and nothing else moves a row out of either state. A 'building'
+	// row this old no longer counts as a running build for a new deploy either.
 	buildDeploymentStaleAfter = 2 * time.Hour
 	// buildDeploymentExpressThrottle: one express ride (an express commit that
 	// actually skipped the merge window) per commit author per window. A later
@@ -709,14 +710,15 @@ func (h *Handler) QueueBuildDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Same-SHA dedup: a commit that is building or already live does not
-	// queue again; the caller reports against the existing record instead.
+	// queue again; the caller reports against the existing record instead. A
+	// build that died without reporting must not block its commit for good.
 	if strings.TrimSpace(req.CommitSHA) != "" {
 		row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `SELECT `+buildDeploymentColumns+`
 FROM build_deployments
 WHERE workspace_id = $1 AND commit_sha = $2 AND ($3::uuid IS NULL OR repository_id = $3)
-  AND status IN ('building', 'succeeded')
+  AND (status = 'succeeded' OR status = 'building' AND started_at > now() - $4::interval)
 ORDER BY started_at DESC, id DESC
-LIMIT 1`, wsUUID, req.CommitSHA, repoUUID))
+LIMIT 1`, wsUUID, req.CommitSHA, repoUUID, buildDeploymentStaleAfter.String()))
 		if err == nil {
 			respond(row, true, false)
 			return
@@ -773,15 +775,16 @@ WHERE workspace_id = $1 AND commit_author = $2 AND is_express AND NOT express_do
 }
 
 // latestStartedBuild returns the newest build that started (building or
-// succeeded). Failed builds never carry anything: a commit not in the latest
+// succeeded). Failed builds never carry anything, and neither does one that has
+// been building past buildDeploymentStaleAfter: a commit not in the latest
 // usable bus's head still needs a build.
 func (h *Handler) latestStartedBuild(ctx context.Context, ws, repo pgtype.UUID) (buildDeploymentRow, bool, error) {
 	row, err := scanBuildDeployment(h.DB.QueryRow(ctx, `SELECT `+buildDeploymentColumns+`
 FROM build_deployments
 WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2)
-  AND status IN ('building', 'succeeded')
+  AND (status = 'succeeded' OR status = 'building' AND started_at > now() - $3::interval)
 ORDER BY started_at DESC, id DESC
-LIMIT 1`, ws, repo))
+LIMIT 1`, ws, repo, buildDeploymentStaleAfter.String()))
 	if isNotFound(err) {
 		return row, false, nil
 	}

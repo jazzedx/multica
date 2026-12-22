@@ -531,6 +531,73 @@ VALUES ($1, $2, 0, 1, $3, $4, $5, now() - $6::interval, now(), now())`,
 	}
 }
 
+// A deploy killed before its finish report leaves a 'building' row behind. It
+// must neither block its own commit nor stand for a build that carries others.
+func TestStaleBuildingRowDoesNotCountAsRunning(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build dead", "build-dead-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	token := uuid.NewString()
+	t.Setenv(buildReportTokenEnv, token)
+	insert := func(seq int, status, sha, startedAgo string) string {
+		var id string
+		dbfx.QueryRow(t, `INSERT INTO build_deployments
+    (workspace_id, version, year_offset, month, seq, status, commit_sha, batch_head_sha, started_at, created_at, updated_at)
+VALUES ($1, $2, 0, 1, $3, $4, $5, $5, now() - $6::interval, now(), now()) RETURNING id`,
+			ws, deployment.FormatVersion(0, 1, seq), seq, status, sha, startedAgo).Scan(&id)
+		return id
+	}
+	queue := func(sha string) queueBuildDeploymentResponse {
+		t.Helper()
+		req := newRequest(http.MethodPost, "/api/workspaces/"+ws+"/build-deployments/queue", map[string]any{"commit_sha": sha})
+		req.Header.Set("Authorization", "Bearer "+token)
+		var got queueBuildDeploymentResponse
+		testutil.Call(t, testHandler.QueueBuildDeployment, withURLParam(req, "workspaceId", ws)).
+			Want(http.StatusOK).JSON(&got)
+		return got
+	}
+	latest := func() string {
+		t.Helper()
+		req := newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments/latest", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		var got struct {
+			BuildDeployment *BuildDeploymentResponse `json:"build_deployment"`
+		}
+		testutil.Call(t, testHandler.LatestBuildDeployment, withURLParam(req, "workspaceId", ws)).
+			Want(http.StatusOK).JSON(&got)
+		if got.BuildDeployment == nil {
+			return ""
+		}
+		return got.BuildDeployment.ID
+	}
+
+	live := insert(1, buildDeploymentStatusSucceeded, "cafe01", "5 hours")
+	insert(2, buildDeploymentStatusBuilding, "cafe02", "3 hours")
+	got := queue("cafe02")
+	if got.Deduplicated {
+		t.Fatalf("queue = %+v, want the commit of a dead build queued again", got)
+	}
+	if got.LatestID != live || got.LatestStatus != buildDeploymentStatusSucceeded {
+		t.Fatalf("latest at queue time = %s %s, want the succeeded build %s", got.LatestID, got.LatestStatus, live)
+	}
+	if id := latest(); id != live {
+		t.Fatalf("latest = %s, want the succeeded build %s", id, live)
+	}
+
+	// A build inside the limit still counts, and says that it is not done.
+	running := insert(3, buildDeploymentStatusBuilding, "cafe03", "5 minutes")
+	got = queue("cafe03")
+	if !got.Deduplicated || got.ID != running || got.LatestStatus != buildDeploymentStatusBuilding {
+		t.Fatalf("queue = %+v, want it deduplicated to the running build %s", got, running)
+	}
+	if id := latest(); id != running {
+		t.Fatalf("latest = %s, want the running build %s", id, running)
+	}
+	// A succeeded build has no age limit.
+	if got = queue("cafe01"); !got.Deduplicated || got.ID != live {
+		t.Fatalf("queue = %+v, want it deduplicated to the live build %s", got, live)
+	}
+}
+
 func TestListBuildDeploymentsExpiresStaleQueued(t *testing.T) {
 	ws := dbfx.Workspace(t, "Build stale queue", "build-stale-queue-"+uuid.NewString())
 	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)

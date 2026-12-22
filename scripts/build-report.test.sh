@@ -113,6 +113,7 @@ grep -qx 'DEDUPLICATED=0' output
 grep -qx 'EXPRESS_DOWNGRADED=0' output
 grep -qx 'LATEST_ID=b-1' output
 grep -qx 'LATEST_HEAD=head123' output
+grep -qx 'LATEST_STATUS=succeeded' output
 grep -qx 'http://report.test/api/workspaces/ws-1/build-deployments/queue' urls
 
 # An express commit is flagged in the queue payload.
