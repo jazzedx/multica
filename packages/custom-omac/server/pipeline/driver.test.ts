@@ -22,7 +22,8 @@ import {
   makeIssue,
   readFixture,
 } from "./test-support.ts";
-import { LINEAR_PROJECT_ID, LINEAR_PROJECT_NAME, LINEAR_WORKFLOW_NAME } from "./workflow.ts";
+import { LINEAR_PROJECT_ID, LINEAR_PROJECT_NAME, LINEAR_WORKFLOW_NAME, workflowMappingYaml } from "./workflow.ts";
+import { WorkflowContractResolver } from "./workflow-resolution.ts";
 
 const OTHER_PROJECT_ID = "9398930c-ee7e-4b6e-929c-afcc2c77140c";
 const FLOW_DESIGNER_ID = "b7cf74dd-afb8-434f-82db-0afc77308232";
@@ -876,5 +877,115 @@ describe("flowpilot driver", () => {
     expect(after?.issues["fix-234"]?.status).toBe("done");
     expect(harness.multica.issues.get("root-232")?.status).toBe("stage_4");
     expect(harness.multica.issues.get("fix-234")?.status).toBe("done");
+  });
+
+  it("resolves stations, handlers and gates from the project-bound workflow.yaml instead of a fixed list", async () => {
+    const customAgentId = "22222222-2222-4222-8222-222222222222";
+    const resolver = new WorkflowContractResolver();
+    const harness = makeDriverHarness({
+      projectId: OTHER_PROJECT_ID,
+      config: linearConfig({ project: "自定义项目", workflow: "自定义流水线" }),
+      workflowResolver: resolver,
+    });
+    harness.multica.addIssue(
+      makeIssue("issue-custom", {
+        identifier: "MULT-300",
+        title: "自定义工作流",
+        status: "todo",
+        project_id: OTHER_PROJECT_ID,
+      }),
+    );
+    const workflowYaml = [
+      "workflow:",
+      "  id: 11111111-1111-4111-8111-111111111111",
+      "  name: 自定义流水线",
+      `  project_id: ${OTHER_PROJECT_ID}`,
+      "statuses:",
+      "  todo:",
+      "    station: 待办",
+      "    handler_type: none",
+      "    next_status_key: custom_station",
+      "    confirm_before_advance: false",
+      "    skippable: false",
+      "    manual_gate: false",
+      "    evidence_required: []",
+      "    evidence_format: 无需证据",
+      "  custom_station:",
+      "    station: 自定义工位",
+      "    handler_type: agent",
+      `    handler_id: ${customAgentId}`,
+      "    next_status_key: done",
+      "    confirm_before_advance: true",
+      "    skippable: false",
+      "    manual_gate: false",
+      "    evidence_required:",
+      "      - implementation",
+      "    evidence_format: 自定义证据",
+      "    instructions: 执行自定义工位说明",
+      "  done:",
+      "    station: 完成",
+      "    handler_type: none",
+      "    evidence_required: []",
+      "    evidence_format: 完成",
+      "",
+    ].join("\n");
+    await harness.store.writeFiles([{ path: "pipeline/workflow.yaml", content: workflowYaml }]);
+
+    const tick = await runDriverTick(harness.options);
+    expect(tick.exitCode).toBe(0);
+    expect(tick.logs.some((log) => log.action === "dispatch" && log.detail?.includes("custom_station"))).toBe(
+      true,
+    );
+    expect(
+      harness.multica.statusCalls.filter((call) => call.id === "issue-custom").at(-1),
+    ).toMatchObject({ status: "custom_station" });
+    expect(
+      harness.multica.assignCalls.filter((call) => call.id === "issue-custom").at(-1),
+    ).toMatchObject({ agentId: customAgentId });
+    expect(
+      harness.multica.comments.some(
+        (comment) =>
+          comment.content.includes("自定义工位") && comment.content.includes("执行自定义工位说明"),
+      ),
+    ).toBe(true);
+    expect(
+      harness.multica.assignCalls.some(
+        (call) =>
+          call.agentId === FLOW_DESIGNER_ID ||
+          call.agentId === FLOW_DEVELOPER_ID ||
+          call.agentId === FLOW_TESTER_ID,
+      ),
+    ).toBe(false);
+    expect(resolver.size).toBe(1);
+
+    const assignsAfterFirst = harness.multica.assignCalls.length;
+    const second = await runDriverTick(harness.options);
+    expect(second.exitCode).toBe(0);
+    expect(resolver.size).toBe(1);
+    expect(harness.multica.assignCalls).toHaveLength(assignsAfterFirst);
+  });
+
+  it("rejects a workflow.yaml bound to a different project before dispatching anything", async () => {
+    const harness = makeDriverHarness({
+      projectId: OTHER_PROJECT_ID,
+      config: linearConfig({ project: "其他项目", workflow: LINEAR_WORKFLOW_NAME }),
+    });
+    harness.multica.addIssue(
+      makeIssue("issue-outside", {
+        identifier: "MULT-301",
+        project_id: OTHER_PROJECT_ID,
+      }),
+    );
+    await harness.store.writeFiles([
+      { path: "pipeline/workflow.yaml", content: workflowMappingYaml() },
+    ]);
+
+    const tick = await runDriverTick(harness.options);
+    expect(tick.exitCode).toBe(1);
+    const failure = tick.logs.find((log) => log.action === "workflow");
+    expect(failure).toMatchObject({ result: "invalid", exit_code: 1 });
+    expect(failure?.detail).toContain("does not match project");
+    expect(harness.multica.statusCalls).toEqual([]);
+    expect(harness.multica.assignCalls).toEqual([]);
   });
 });
