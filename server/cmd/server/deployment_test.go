@@ -46,6 +46,7 @@ func TestCloseDeploymentRoutes(t *testing.T) {
 		r.Group(func(r chi.Router) {
 			r.Get("/lark/installations", ok)
 			r.Get("/telegram/installations", ok)
+			r.Get("/dingtalk/installations", ok)
 			r.Put("/qoder", ok)
 		})
 	})
@@ -54,9 +55,6 @@ func TestCloseDeploymentRoutes(t *testing.T) {
 		r.Get("/dingtalk/info", ok)
 		r.Post("/dingtalk/auth/begin", ok)
 		r.Get("/lark/domains", ok)
-	})
-	r.Route("/api/workspaces/{id}", func(r chi.Router) {
-		r.Get("/dingtalk/installations", ok)
 	})
 	r.Post("/api/me/star-prompt/claim", ok)
 	r.Post("/api/daemon/runtimes/{runtimeId}/github-star/{requestId}/complete", ok)
