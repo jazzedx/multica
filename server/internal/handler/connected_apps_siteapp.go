@@ -111,7 +111,7 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 	var relayID pgtype.UUID
 	if req.UseRelay {
 		if strings.TrimSpace(req.RelayID) == "" {
-			writeError(w, http.StatusBadRequest, "relay_id is required when relay forwarding is enabled")
+			writeErrorCode(w, http.StatusBadRequest, connectedapps.SiteAppCodeRelayRequired, "relay_id is required when relay forwarding is enabled")
 			return
 		}
 		id, ok := parseUUIDOrBadRequest(w, req.RelayID, "relay_id")
@@ -128,19 +128,29 @@ func (h *Handler) ConnectSiteApp(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"connection": connectionFromSiteApp(row)})
 }
 
+// writeSiteAppConnectError answers a failed connect with a stable code and a
+// fixed sentence. The cause may be an adapter, relay or database error, so it
+// goes to the server log only.
 func writeSiteAppConnectError(w http.ResponseWriter, r *http.Request, err error) {
-	msg := err.Error()
+	var input *connectedapps.SiteAppInputError
 	switch {
+	case errors.As(err, &input):
+		writeErrorCode(w, http.StatusBadRequest, input.Code, input.Message)
+		return
 	case errors.Is(err, connectedapps.ErrSiteAppUnsupported):
 		writeError(w, http.StatusNotFound, "unknown app")
+		return
+	}
+	slog.Warn("site app connect failed", append(logger.RequestAttrs(r), "error", err)...)
+	switch {
 	case errors.Is(err, connectedapps.ErrSiteAppRelayUnavailable):
-		writeError(w, http.StatusForbidden, "this relay cannot forward the app requests")
-	case strings.Contains(msg, "site address") || strings.Contains(msg, "username is required") ||
-		strings.Contains(msg, "password is required") || strings.Contains(msg, "relay is unavailable"):
-		writeError(w, http.StatusBadRequest, msg)
+		writeErrorCode(w, http.StatusForbidden, connectedapps.SiteAppCodeRelayNotAllowed, "this relay cannot forward the app requests")
+	case errors.Is(err, connectedapps.ErrSiteAppRelayOffline):
+		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeRelayOffline, "the relay is offline")
+	case errors.Is(err, connectedapps.ErrSiteAppRelayFailed):
+		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeRelayFailed, "the relay did not complete the request")
 	default:
-		slog.Warn("site app connect failed", append(logger.RequestAttrs(r), "error", err)...)
-		writeError(w, http.StatusBadGateway, msg)
+		writeErrorCode(w, http.StatusBadGateway, connectedapps.SiteAppCodeConnectFailed, "could not connect; check the account and password, then try again")
 	}
 }
 

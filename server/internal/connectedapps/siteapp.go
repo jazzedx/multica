@@ -234,14 +234,14 @@ func normalizeSiteURL(spec siteAppSpec, raw string) (string, error) {
 		raw = "https://" + spec.Host
 	}
 	if len(raw) > 512 || strings.ContainsAny(raw, "\\\r\n") {
-		return "", errors.New("invalid site address")
+		return "", siteAddressError("the site address is not valid")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return "", errors.New("site address must be an HTTPS URL")
+		return "", siteAddressError("the site address must be an HTTPS URL")
 	}
 	if !strings.EqualFold(u.Hostname(), spec.Host) {
-		return "", fmt.Errorf("the built-in %s adapter connects to https://%s; enter that site address", spec.Name, spec.Host)
+		return "", siteAddressError(fmt.Sprintf("%s connects to https://%s; enter that site address", spec.Name, spec.Host))
 	}
 	return "https://" + spec.Host, nil
 }
@@ -260,10 +260,10 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 	}
 	username = strings.TrimSpace(username)
 	if username == "" || len(username) > 512 || strings.ContainsAny(username, ":\r\n") {
-		return db.SiteAppConnection{}, errors.New("username is required")
+		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeUsernameInvalid, Message: "enter a valid username"}
 	}
 	if password == "" || len(password) > 4096 {
-		return db.SiteAppConnection{}, errors.New("password is required")
+		return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodePasswordInvalid, Message: "enter a valid password"}
 	}
 	site, err := normalizeSiteURL(spec, siteURL)
 	if err != nil {
@@ -275,7 +275,7 @@ func (s *Service) ConnectSiteApp(ctx context.Context, slug string, workspaceID, 
 			return db.SiteAppConnection{}, fmt.Errorf("connectedapps: check relay: %w", err)
 		}
 		if len(rows) == 0 || rows[0].Status == "revoked" || rows[0].Status == "pending" {
-			return db.SiteAppConnection{}, errors.New("relay is unavailable in this workspace")
+			return db.SiteAppConnection{}, &SiteAppInputError{Code: SiteAppCodeRelayUnavailable, Message: "the relay is unavailable in this workspace"}
 		}
 	}
 	conn := siteAppConnection{
@@ -480,12 +480,12 @@ func (s *Service) dispatchSiteRelay(ctx context.Context, conn siteAppConnection,
 	ctx = relay.WithIssuedToken(ctx, func(token string) { issued = token })
 	res, err := s.site.relays.Dispatch(ctx, util.UUIDToString(conn.WorkspaceID), relayID, req, io.NopCloser(bytes.NewReader(payload)))
 	if err != nil {
-		return nil, "", fmt.Errorf("relay dispatch failed: %w", err)
+		return nil, "", siteRelayDispatchError(err)
 	}
 	defer res.Body.Close()
 	body, err := io.ReadAll(io.LimitReader(res.Body, siteMaxReplyBytes+1))
 	if err != nil {
-		return nil, "", errors.New("could not read the relay reply")
+		return nil, "", siteRelayDispatchError(err)
 	}
 	if len(body) > siteMaxReplyBytes {
 		return nil, "", errors.New("the app reply is too large")

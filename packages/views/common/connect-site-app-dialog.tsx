@@ -22,20 +22,28 @@ import {
   SelectValue,
 } from "@multica/ui/components/ui/select";
 import { Switch } from "@multica/ui/components/ui/switch";
-import { api } from "@multica/core/api";
+import { api, errorCode } from "@multica/core/api";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { appsOverviewOptions, connectedAppsKeys, siteAppInfoOptions } from "@multica/core/connected-apps";
 import { workspaceRelaysOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
 import type { AppActionClass, SiteAppInfoResponse } from "@multica/core/types";
 import type { WorkspaceRelay } from "@multica/core/workspace";
-import { useForkAppsT } from "../apps/i18n";
+import { FORK_APPS_BUNDLES, useForkAppsT } from "../apps/i18n";
 import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
 import { useT } from "../i18n";
 
 const CLASSES: readonly AppActionClass[] = ["read", "write", "send", "delete", "share"];
 
+
+type SiteErrorCode = keyof (typeof FORK_APPS_BUNDLES)["en"]["site"]["errors"];
+
+/** A code this client has no copy for reads as the general failure. */
+function siteErrorCode(error: unknown): SiteErrorCode {
+  const code = errorCode(error);
+  return code && Object.hasOwn(FORK_APPS_BUNDLES.en.site.errors, code) ? (code as SiteErrorCode) : "connect_failed";
+}
 
 /** The relay choice the form opens with. */
 export function initialRelayChoice(
@@ -199,7 +207,7 @@ function SiteAppForm({
       toast.success(t(($) => $.connected_apps.site_connect.toast_connected, { app: name }));
       onClose();
     } catch (e) {
-      setErrorMsg(e instanceof Error && e.message ? e.message : t(($) => $.connected_apps.site_connect.toast_failed));
+      setErrorMsg(tf(($) => $.site.errors[siteErrorCode(e)], { app: name, site: info.default_site }));
     } finally {
       onBusyChange(false);
     }

@@ -28,6 +28,7 @@ vi.mock("./use-viewer-apps-overview", () => ({
   useViewerAppsOverview: () => ({ agent_apps: [] }),
 }));
 
+import { ApiError } from "@multica/core/api";
 import { ConnectSiteAppDialog } from "./connect-site-app-dialog";
 
 const copy = enSettings.connected_apps.site_connect;
@@ -171,5 +172,26 @@ describe("ConnectSiteAppDialog", () => {
     setup({ saved: info("a"), relays: [relay("a", "offline")] });
     renderDialog("zh-Hans");
     expect(await screen.findByRole("combobox")).toHaveTextContent(`relay-a · ${zhApps.site.relay_status.offline}`);
+  });
+
+  it.each([
+    ["relay_offline", enApps.site.errors.relay_offline],
+    ["site_address_invalid", "Ones only connects to https://ones.example.test. Enter that address."],
+    ["some_future_code", enApps.site.errors.connect_failed.replace("{{app}}", "Ones")],
+    [undefined, enApps.site.errors.connect_failed.replace("{{app}}", "Ones")],
+  ])("explains a failure with code %s without the server's text", async (code, message) => {
+    setup({ saved: info() });
+    mockApi.connectSiteApp.mockRejectedValue(new ApiError("raw server text", 502, "Bad Gateway", { code }));
+    renderDialog();
+    await relaySwitch();
+    await submit(copy.reauthorize);
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText(/raw server text/)).toBeNull();
+  });
+
+  // The server cannot tell these causes apart yet, so the copy must not blame the password alone.
+  it("names every usual cause when the sign-in fails without a known reason", () => {
+    expect(enApps.site.errors.connect_failed).toMatch(/password.*verification code.*unreachable.*server log/);
+    expect(zhApps.site.errors.connect_failed).toMatch(/密码.*验证码.*访问不到.*服务器日志/);
   });
 });

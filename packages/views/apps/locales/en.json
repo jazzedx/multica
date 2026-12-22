@@ -11,6 +11,17 @@
       "offline": "Offline",
       "paused": "Paused",
       "unknown": "Status unknown"
+    },
+    "errors": {
+      "site_address_invalid": "{{app}} only connects to {{site}}. Enter that address.",
+      "username_invalid": "Enter your domain username, without a colon.",
+      "password_invalid": "Enter your domain password.",
+      "relay_required": "Select a relay station.",
+      "relay_unavailable": "This relay station is no longer available in the workspace. Choose another one.",
+      "relay_not_allowed": "This relay station is not allowed to forward {{app}} requests. Choose another one or ask an admin.",
+      "relay_offline": "The relay station is offline. Start it, choose another one, or turn forwarding off.",
+      "relay_failed": "The relay station did not complete the request. Try again, or choose another one.",
+      "connect_failed": "The sign-in to {{app}} did not complete. Usual causes: a wrong account or password, the site asking for a verification code, or the site being unreachable from the server or relay station. An admin can find the reason in the server log."
     }
   }
 }
