@@ -26,7 +26,7 @@ function useDocTreeCache() {
 }
 
 /**
- * Batch callers (bulk delete/move) pass `invalidate: false` and invalidate
+ * Batch callers (bulk delete/move, file upload) pass `invalidate: false` and invalidate
  * `docKeys.all` once after the whole batch settles, instead of every item
  * restarting every docs query.
  */
@@ -34,12 +34,12 @@ export interface DocBatchMutationOptions {
   invalidate?: boolean;
 }
 
-export function useCreateDoc() {
+export function useCreateDoc({ invalidate = true }: DocBatchMutationOptions = {}) {
   const { qc, wsId, update } = useDocTreeCache();
   return useMutation({
     mutationFn: (data: CreateDocRequest) => api.createDoc(data),
     onSuccess: (doc) => {
-      qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
+      if (invalidate) qc.invalidateQueries({ queryKey: docKeys.all(wsId) });
       qc.setQueryData(docKeys.detail(wsId, doc.id), doc);
       update((tree) => ({
         ...tree,

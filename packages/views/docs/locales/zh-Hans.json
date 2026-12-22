@@ -5,5 +5,27 @@
   "tree": {
     "expand": "展开\"{{title}}\"",
     "collapse": "折叠\"{{title}}\""
+  },
+  "import": {
+    "action": "上传文档",
+    "uploading": "上传中...",
+    "destination": "上传到：{{destination}}",
+    "drop": "松开即可上传到：{{destination}}",
+    "folder_empty": "在\"{{title}}\"里新建文档，或上传 .md、.txt 文件。也可以把电脑上的文件直接拖到这个页面。",
+    "done_title": "上传完成",
+    "none_title": "没有创建文档",
+    "created_other": "已创建 {{count}} 篇文档",
+    "skipped_other": "已跳过 {{count}} 个文件",
+    "left_page": "已创建 {{created}} 篇文档，跳过 {{skipped}} 个文件。",
+    "close": "完成",
+    "reason": {
+      "unsupported": "只能上传 .md、.markdown 和 .txt 文件。",
+      "too_long": "超过 {{max}} 个字符，请拆成几个文件。",
+      "unreadable": "无法按文本读取这个文件。",
+      "forbidden": "你没有权限在这里创建文档。",
+      "workspace_changed": "上传前你切换了工作区。",
+      "failed": "保存失败，请重新上传。"
+    },
+    "no_live": "篇幅过长，不支持实时协作"
   }
 }

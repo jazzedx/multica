@@ -6,5 +6,29 @@
   "tree": {
     "expand": "Expand {{title}}",
     "collapse": "Collapse {{title}}"
+  },
+  "import": {
+    "action": "Upload documents",
+    "uploading": "Uploading...",
+    "destination": "Upload to: {{destination}}",
+    "drop": "Drop to upload to: {{destination}}",
+    "folder_empty": "Create a doc in \"{{title}}\", or upload .md and .txt files. You can also drop files from your computer onto this page.",
+    "done_title": "Upload finished",
+    "none_title": "No docs were created",
+    "created_one": "{{count}} doc created",
+    "created_other": "{{count}} docs created",
+    "skipped_one": "{{count}} file skipped",
+    "skipped_other": "{{count}} files skipped",
+    "left_page": "Docs created: {{created}}. Files skipped: {{skipped}}.",
+    "close": "Done",
+    "reason": {
+      "unsupported": "Only .md, .markdown and .txt files can be uploaded.",
+      "too_long": "Longer than {{max}} characters. Split it into several files.",
+      "unreadable": "This file can't be read as text.",
+      "forbidden": "You don't have permission to create docs here.",
+      "workspace_changed": "You switched workspaces before it was uploaded.",
+      "failed": "Couldn't be saved. Try uploading it again."
+    },
+    "no_live": "No live co-editing: too long"
   }
 }

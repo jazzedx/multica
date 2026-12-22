@@ -21,6 +21,11 @@ import { useT } from "../../i18n";
 import { usePrefetchDoc, useWarmDocPage } from "./use-prefetch-doc";
 import { DocNameDialog, useNewDoc, type DocNameForm } from "./doc-tree";
 import { DocsIntro } from "./docs-intro";
+import { useDocsForkT } from "../i18n";
+import { DocDropArea } from "../import/doc-drop-area";
+import { DocUploadButton } from "../import/doc-upload-button";
+import type { DocImportDestination } from "../import/use-doc-import";
+import { useDocUpload } from "../import/use-doc-upload";
 
 export function DocsHomePage({
   folderId = null,
@@ -28,11 +33,13 @@ export function DocsHomePage({
   folderId?: string | null;
 }) {
   const { t } = useT("docs");
+  const { t: forkT } = useDocsForkT();
   const wsId = useWorkspaceId();
   const p = useWorkspacePaths();
   const tree = useQuery(docTreeOptions(wsId));
   const prefetchDoc = usePrefetchDoc();
   const { newDoc, pending: creatingDoc } = useNewDoc();
+  const upload = useDocUpload();
   const [form, setForm] = useState<DocNameForm | null>(null);
   const folders = sortDocNodes(
     tree.data?.folders.filter((f) => f.parentId === folderId) ?? [],
@@ -61,6 +68,12 @@ export function DocsHomePage({
     : undefined;
   const missingFolder = !!folderId && !!tree.data && !folder;
   const empty = !!tree.data && !folders.length && !docs.length;
+  const destination: DocImportDestination | null =
+    !tree.data || missingFolder
+      ? null
+      : folder
+        ? { folderId: folder.id, title: folder.title }
+        : { folderId: null, visibility: "workspace" };
   const headerTitle = folder?.title ?? t(($) => $.kb);
 
   const renderList = (
@@ -143,15 +156,23 @@ export function DocsHomePage({
       />
     );
   } else if (empty && !folder) {
-    body = <DocsIntro onCreate={() => void newDoc(null)} creating={creatingDoc} />;
+    body = (
+      <DocsIntro
+        onCreate={() => void newDoc(null)}
+        creating={creatingDoc}
+        upload={
+          destination && (
+            <DocUploadButton upload={upload} destination={destination} size="default" />
+          )
+        }
+      />
+    );
   } else if (empty && folder) {
     body = (
       <CollectionPageState
         icon={Folder}
         title={t(($) => $.page.folder_empty.title)}
-        description={t(($) => $.page.folder_empty.description, {
-          title: folder.title,
-        })}
+        description={forkT(($) => $.import.folder_empty, { title: folder.title })}
         actions={
           <>
             <Button
@@ -163,6 +184,7 @@ export function DocsHomePage({
               <Plus aria-hidden="true" />
               {t(($) => $.actions.new_doc)}
             </Button>
+            {destination && <DocUploadButton upload={upload} destination={destination} />}
             <Button
               type="button"
               variant="outline"
@@ -185,9 +207,13 @@ export function DocsHomePage({
   }
 
   return (
-    <div className="flex h-full min-h-0 flex-col">
+    <DocDropArea
+      upload={upload}
+      destination={destination}
+      className="flex h-full min-h-0 flex-col"
+    >
       <PageHeader>
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           {folder?.visibility === "private" && (
             <Lock className="size-3.5 shrink-0 text-faint-foreground" />
           )}
@@ -197,6 +223,7 @@ export function DocsHomePage({
             </h1>
           </TruncatedTooltip>
         </div>
+        {destination && <DocUploadButton upload={upload} destination={destination} />}
       </PageHeader>
       {body ? (
         <div className="flex min-h-0 flex-1 flex-col overflow-auto">{body}</div>
@@ -234,6 +261,7 @@ export function DocsHomePage({
         </div>
       )}
       <DocNameDialog form={form} onClose={() => setForm(null)} />
-    </div>
+      {upload.element}
+    </DocDropArea>
   );
 }

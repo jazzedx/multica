@@ -46,6 +46,7 @@ import {
   Plus,
   SlidersHorizontal,
   Trash2,
+  Upload,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
 import { IconButton } from "@multica/ui/components/common/icon-button";
@@ -110,6 +111,7 @@ import type { DocFolder, DocSummary, DocVisibility } from "@multica/core/types";
 import { AppLink, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { useDocsForkT } from "../i18n";
+import { useDocUpload } from "../import/use-doc-upload";
 import {
   PANEL_ROW_CLASS,
   PanelBody,
@@ -723,6 +725,8 @@ function DocTreeSettingsPopover({
 
 export function DocTree() {
   const { t } = useT("docs");
+  const { t: forkT } = useDocsForkT();
+  const upload = useDocUpload();
   const p = useWorkspacePaths();
   const wsId = useWorkspaceId();
   const navigation = useNavigation();
@@ -1487,6 +1491,17 @@ export function DocTree() {
           <FolderPlus />
           {t(($) => $.actions.new_folder)}
         </DropdownMenuItem>
+        <DropdownMenuItem
+          disabled={upload.pending}
+          onClick={() => {
+            if (scope === "private") setPrivateCollapsed(false);
+            else setWorkspaceCollapsed(false);
+            upload.pick({ folderId: null, visibility: scope });
+          }}
+        >
+          <Upload />
+          {forkT(($) => $.import.action)}
+        </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
   );
@@ -1714,6 +1729,7 @@ export function DocTree() {
         }}
         onMoved={deselectMoved}
       />
+      {upload.element}
     </>
   );
 }

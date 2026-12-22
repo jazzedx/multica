@@ -98,7 +98,7 @@
     },
     "docs": {
       "purpose": "Write and find the documents your workspace shares.",
-      "keywords": "docs, knowledge base, wiki, documents"
+      "keywords": "docs, knowledge base, wiki, documents, upload documents, import files"
     },
     "chat": {
       "purpose": "Talk to an agent directly, without opening an issue.",
