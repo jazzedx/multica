@@ -1060,17 +1060,18 @@ function buildInbox(input: {
 }): InboxSnapshot {
   const { workflow, state, nodes, evidence, escalations } = input;
   const wakeups = state.wakeups ?? {};
-  const wakeupByIssue = new Map<string, { at: string; issue_id: string; status_key: string }>();
+  const wakeupsByIssue = new Map<string, { at: string; issue_id: string; status_key: string }[]>();
   for (const wakeup of Object.values(wakeups)) {
     if (!wakeup || typeof wakeup !== "object") continue;
     const record = wakeup as { at?: string; issue_id?: string; status_key?: string };
-    if (record.issue_id) {
-      wakeupByIssue.set(record.issue_id, {
-        at: str(record.at),
-        issue_id: record.issue_id,
-        status_key: str(record.status_key),
-      });
-    }
+    if (!record.issue_id) continue;
+    const list = wakeupsByIssue.get(record.issue_id) ?? [];
+    list.push({
+      at: str(record.at),
+      issue_id: record.issue_id,
+      status_key: str(record.status_key),
+    });
+    wakeupsByIssue.set(record.issue_id, list);
   }
   const manualStations = new Map(
     workflow.stations.filter((station) => station.manual_gate).map((station) => [station.status_key, station]),
@@ -1085,8 +1086,14 @@ function buildInbox(input: {
     if (seen.has(node.id)) continue;
     const nodeState = state.nodes?.[node.id];
     const issue = (nodeState ? state.issues?.[str(nodeState.issue_id)] : undefined) ?? state.issues?.[node.id];
-    const wakeup = wakeupByIssue.get(node.id) ?? (issue ? wakeupByIssue.get(str(issue.id)) : undefined);
-    let statusKey = wakeup?.status_key || node.issue_status;
+    const issueWakeups = [
+      ...(wakeupsByIssue.get(node.id) ?? []),
+      ...(issue ? wakeupsByIssue.get(str(issue.id)) ?? [] : []),
+    ];
+    // Wakeup records are never removed from state, so an older manual-gate
+    // wakeup outlives the sign-off it was created for. The issue's current
+    // status is authoritative; a wakeup only applies when it matches it.
+    let statusKey = node.issue_status || issueWakeups[issueWakeups.length - 1]?.status_key || "";
     let station = manualStations.get(statusKey);
     let currentStation: ConsoleStation | null = null;
     if (!station) {
@@ -1172,6 +1179,7 @@ function buildInbox(input: {
       }
     }
     const latestEvidence = nodeEvidence[nodeEvidence.length - 1];
+    const wakeup = issueWakeups.find((record) => record.status_key === statusKey);
     waitingSignoffs.push({
       id: `signoff:${node.id}:${statusKey}`,
       run_id: str(state.run),

@@ -175,6 +175,35 @@ describe("pipeline console normalization", () => {
     expect(signoff?.changed_files.map((file) => file.path)).toContain("packages/custom-omac/server/pipeline/schemas.ts");
   });
 
+  it("ignores a stale manual-gate wakeup after the issue has moved on", () => {
+    const state = JSON.parse(JSON.stringify(DEMO_STATE)) as PipelineState;
+    const nodeId = "01a29313-cb4a-7168-97f8-1e65d7c1269a";
+    state.issues = state.issues ?? {};
+    state.issues[nodeId] = { ...state.issues[nodeId], status: "station_7" };
+    state.wakeups = {
+      [`${nodeId}:flow_review`]: {
+        at: "2026-12-20T11:30:00.000Z",
+        issue_id: nodeId,
+        status_key: "flow_review",
+      },
+    };
+    const snapshot = normalizeSnapshot({
+      state,
+      workflowYaml: DEMO_WORKFLOW_YAML,
+      evidence: DEMO_EVIDENCE,
+      source: {
+        mode: "live",
+        repo: "test",
+        state_branch: "pipeline/state",
+        revision: "abc1234",
+        synced_at: null,
+        generated_at: "2026-12-20T12:00:00.000Z",
+        workflow_file: "pipeline/workflow.yaml",
+      },
+    });
+    expect(snapshot.inbox.waiting_signoffs).toHaveLength(0);
+  });
+
   it("surfaces a pending sign-off for the next manual gate when an agent station hands off", () => {
     const workflowYaml = DEMO_WORKFLOW_YAML.replace(
       "    next_status_key: station_7\n    confirm_before_advance: true\n    skippable: true",
