@@ -75,6 +75,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { StatusIcon } from "../issues/components/status-icon";
 import { useStatusLabel } from "../issues/utils/status-label";
 import { ActorAvatar } from "../common/actor-avatar";
+import { useSharedSaveError } from "../agents/shared/save-error";
 import { useT } from "../i18n";
 import { BriefPreviewDialog, HandoffFields, savedHandoff } from "./handoff-form";
 import { stepRefKeys } from "./step-instructions-editor";
@@ -232,6 +233,7 @@ export function WorkflowEditorPage({
   const { data: projects = [] } = useQuery(projectListOptions(wsId));
   const createWorkflow = useCreateIssueWorkflow();
   const updateWorkflow = useUpdateIssueWorkflow();
+  const sharedSaveError = useSharedSaveError();
   const deleteWorkflow = useDeleteIssueWorkflow();
 
   const saved = workflowId ? workflows.find((w) => w.id === workflowId) ?? null : null;
@@ -414,7 +416,7 @@ export function WorkflowEditorPage({
         setMappingPlan(plan);
         return;
       }
-      toast.error(clientErrorMessage(err) ?? t(($) => $.workflows.editor.error));
+      toast.error(sharedSaveError(err) ?? clientErrorMessage(err) ?? t(($) => $.workflows.editor.error));
     }
   };
 

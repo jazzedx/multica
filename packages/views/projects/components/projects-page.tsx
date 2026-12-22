@@ -17,6 +17,7 @@ import {
   Rows3,
   Trash2,
 } from "@multica/ui/icons";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import {
   boardGroupBy,
@@ -90,6 +91,7 @@ import {
 } from "../../layout/collection-list";
 import { ProjectIcon } from "./project-icon";
 import { ProjectsIntro } from "./projects-intro";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { DeleteProjectsDialog, ProjectRowActions } from "./project-row-actions";
 import { useArchiveProjects, useRestoreProjects } from "./project-archive";
@@ -349,6 +351,7 @@ export function ProjectsPage() {
   const setGroupBy = persisted(useProjectViewStore((s) => s.setGroupBy));
   const isTable = layout === "table";
   const formatRelativeDate = useFormatRelativeDate();
+  const sharedSaveError = useSharedSaveError();
   const updateProject = useUpdateProject();
 
   const { data: projects = [], isLoading } = useQuery(projectListOptions(wsId));
@@ -606,7 +609,11 @@ export function ProjectsPage() {
       if (key === NO_FOLDER_KEY || folders.canFile) folders.moveProject(project.id, key === NO_FOLDER_KEY ? null : key);
       return;
     }
-    updateProject.mutate({ id: project.id, ...projectGroupUpdate(groupField, key) });
+    updateProject.mutate(
+      { id: project.id, ...projectGroupUpdate(groupField, key) },
+      // A group may be led by a copy that was saved before copies were refused.
+      { onError: (err) => { const shared = sharedSaveError(err); if (shared) toast.error(shared); } },
+    );
   };
 
   const changeLayout = (next: ProjectLayout) => {

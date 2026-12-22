@@ -479,6 +479,9 @@ func (h *Handler) CreateProject(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	if h.refuseCopyAsLead(w, r, wsUUID, leadType, leadID) {
+		return
+	}
 	var workflowID pgtype.UUID
 	if req.WorkflowID != nil && *req.WorkflowID != "" {
 		id, ok := parseUUIDOrBadRequest(w, *req.WorkflowID, "workflow_id")
@@ -867,6 +870,9 @@ func (h *Handler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		newLeadID = params.LeadID
 	}
 	leadChanged := newLeadType != prevProject.LeadType || newLeadID != prevProject.LeadID
+	if leadChanged && h.refuseCopyAsLead(w, r, prevProject.WorkspaceID, newLeadType, newLeadID) {
+		return
+	}
 	access, ok := h.prepareProjectAccessUpdate(w, r, prevProject, req.Visibility, req.MemberIDs, newLeadType, newLeadID, leadChanged)
 	if !ok {
 		return

@@ -36,7 +36,9 @@
     "quick_action_shared_agent": "共享智能体只为作者本人直接运行，不能用于团队快捷操作。请选择由它带领的小队，或改为“仅自己”并选择自己的副本。",
     "quick_action_shared_squad": "带领这个小队的共享智能体还没有共享给整个工作区，不能用于团队快捷操作。请将它共享给整个工作区、选择其他小队，或改为“仅自己”。",
     "autopilot_shared_agent": "共享智能体不能直接用于自动化，请选择自己的副本或未共享的智能体。",
-    "autopilot_shared_squad": "队长是共享智能体的小队不能用于自动化，请选择其他小队或智能体。"
+    "autopilot_shared_squad": "队长是共享智能体的小队不能用于自动化，请选择其他小队或智能体。",
+    "workflow_step_personal_copy": "个人副本只为其所有者运行，不能负责工作流步骤，请改选对应的共享智能体。",
+    "project_lead_personal_copy": "个人副本只为其所有者运行，不能担任项目负责人，请改选对应的共享智能体。"
   },
   "wakeup": {
     "shared_agent_unavailable": "共享智能体暂不可用，重新共享后继续"

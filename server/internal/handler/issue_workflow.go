@@ -625,6 +625,9 @@ func (h *Handler) CreateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", err.Error())
 		return
 	}
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, steps, nil) {
+		return
+	}
 	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, steps, nil); status != 0 {
 		writeErrorCode(w, status, "invalid_handoff", msg)
 		return
@@ -827,6 +830,9 @@ func (h *Handler) UpdateIssueWorkflow(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := issueworkflow.ValidateUpdate(name, description, steps, currentSteps, current.IsDefault, catalog); err != nil {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_workflow", err.Error())
+		return
+	}
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, steps, currentSteps) {
 		return
 	}
 	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, steps, currentSteps); status != 0 {
@@ -1234,6 +1240,9 @@ func (h *Handler) SetIssueWorkflowHandoff(w http.ResponseWriter, r *http.Request
 	step := issueworkflow.NormalizeHandoff(payloadToStep(chi.URLParam(r, "status"), req.IssueWorkflowStepPayload, def.Steps))
 	if err := issueworkflow.ValidateHandoffWithCatalog(step, def, catalog); err != nil {
 		writeErrorCode(w, http.StatusBadRequest, "invalid_handoff", err.Error())
+		return
+	}
+	if h.refuseCopyHandlers(ctx, w, qtx, wsUUID, []issueworkflow.Step{step}, def.Steps) {
 		return
 	}
 	if status, msg := h.validateHandoffHandlers(ctx, r, qtx, workspaceID, []issueworkflow.Step{step}, def.Steps); status != 0 {

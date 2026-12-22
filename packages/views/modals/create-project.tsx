@@ -55,6 +55,7 @@ import { ContentEditor, type ContentEditorRef, TitleEditor } from "../editor";
 import { PriorityIcon } from "../issues/components/priority-icon";
 import { ActorAvatar } from "../common/actor-avatar";
 import { useNavigation } from "../navigation";
+import { useSharedSaveError } from "../agents/shared/save-error";
 import { useT } from "../i18n";
 import { matchesPinyin } from "../editor/extensions/pinyin-match";
 import {
@@ -375,6 +376,7 @@ export function CreateProjectModal({
   const hasSource = sourceMode === "local" ? !!selectedLocalPath : selectedRepos.length > 0;
 
   const createProject = useCreateProject();
+  const sharedSaveError = useSharedSaveError();
   const paidFeatureError = usePaidFeatureErrorMessage();
 
   // Every selected repo's branch, not just the one in the add field. A branch
@@ -449,9 +451,10 @@ export function CreateProjectModal({
       toast.error(
         paidFeatureError(
           err,
-          err instanceof Error && err.message
-            ? err.message
-            : t(($) => $.create_project.toast_failed),
+          sharedSaveError(err) ??
+            (err instanceof Error && err.message
+              ? err.message
+              : t(($) => $.create_project.toast_failed)),
         ),
       );
     } finally {

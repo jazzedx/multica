@@ -72,6 +72,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@multica/ui/components/ui/alert-dialog";
+import { useSharedSaveError } from "../../agents/shared/save-error";
 import { useT } from "../../i18n";
 import { titleLinkPayload } from "../../common/title-link";
 import {
@@ -264,6 +265,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
   const { data: members = [] } = useQuery(memberListOptions(wsId));
   const { data: agents = [] } = useQuery(agentListOptions(wsId));
   const updateProject = useUpdateProject();
+  const sharedSaveError = useSharedSaveError();
   const paidFeatureError = usePaidFeatureErrorMessage();
   const deleting = deleteProject.isPending;
   const { data: pinnedItems = [] } = useQuery({
@@ -389,12 +391,14 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     (data: Parameters<typeof updateProject.mutate>[0] extends { id: string } & infer R ? R : never) => {
       if (!project) return;
       // Field edits roll back silently; a plan refusal (a lead who would join
-      // a private project) needs saying why.
+      // a private project) and a personal copy as lead need saying why.
       updateProject.mutateAsync({ id: project.id, ...data }).catch((err: unknown) => {
-        if (isFeatureLockedError(err)) toast.error(paidFeatureError(err, ""));
+        const shared = sharedSaveError(err);
+        if (shared) toast.error(shared);
+        else if (isFeatureLockedError(err)) toast.error(paidFeatureError(err, ""));
       });
     },
-    [project, updateProject, paidFeatureError],
+    [project, updateProject, paidFeatureError, sharedSaveError],
   );
 
   const handleStatusChange = useCallback(

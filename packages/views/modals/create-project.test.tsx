@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { renderWithI18n } from "../test/i18n";
 
@@ -246,6 +246,8 @@ vi.mock("sonner", () => ({
   },
 }));
 
+import { ApiError } from "@multica/core/api";
+import { toast } from "sonner";
 import { CreateProjectModal } from "./create-project";
 
 describe("CreateProjectModal", () => {
@@ -253,6 +255,19 @@ describe("CreateProjectModal", () => {
     renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
     expect(screen.getByText("Reviewer")).toBeInTheDocument();
     expect(screen.queryByText("Reviewer · Ada")).toBeNull();
+  });
+
+  it("words the refusal of a personal copy as lead", async () => {
+    createProjectMock.mockRejectedValueOnce(
+      new ApiError("server text", 400, "Bad Request", { code: "project_lead_personal_copy" }),
+    );
+    const user = userEvent.setup();
+    renderWithI18n(<CreateProjectModal onClose={vi.fn()} />);
+    await user.type(screen.getByPlaceholderText(/project title/i), "Led by a copy");
+    await user.click(screen.getByRole("button", { name: /^create project$/i }));
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/can't lead a project\. Choose the shared agent/)),
+    );
   });
 
   it("exposes full repository URLs in the repository picker", () => {

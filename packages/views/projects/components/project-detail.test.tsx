@@ -2,7 +2,7 @@ import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { onlineManager, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { setApiInstance } from "@multica/core/api";
+import { ApiError, setApiInstance } from "@multica/core/api";
 import type { ApiClient } from "@multica/core/api/client";
 import { projectKeys } from "@multica/core/projects/queries";
 import { useModalStore } from "@multica/core/modals";
@@ -506,6 +506,21 @@ describe("ProjectDetail lead permissions", () => {
     expect(screen.getByRole("button", { name: "No lead" })).toBeEnabled();
     await userEvent.click(screen.getByRole("button", { name: "No lead" }));
     expect(screen.getByPlaceholderText("Assign lead...")).toBeInTheDocument();
+  });
+
+  it("says why a personal copy was refused as lead", async () => {
+    setApiInstance({
+      getProject: mocks.getProject,
+      getProjectMembers: mocks.getProjectMembers,
+      getProjectSubscription: mocks.getProjectSubscription,
+      updateProject: vi.fn().mockRejectedValue(new ApiError("server text", 400, "Bad Request", { code: "project_lead_personal_copy" })),
+    } as unknown as ApiClient);
+    renderProjectDetail();
+    await userEvent.click(screen.getByRole("button", { name: "No lead" }));
+    await userEvent.click(screen.getByRole("button", { name: "User One" }));
+    await waitFor(() =>
+      expect(mocks.toastError).toHaveBeenCalledWith(expect.stringMatching(/can't lead a project\. Choose the shared agent/)),
+    );
   });
 });
 

@@ -11,14 +11,16 @@ import { renderWithI18n } from "../test/i18n";
 import type { IssueWorkflow } from "@multica/core/types";
 import { WorkflowEditorPage } from "./workflow-editor-page";
 
-const { createWorkflow, statusEntries, savedWorkflows, previewWorkflowBrief } = vi.hoisted(() => ({
+const { toastError, createWorkflow, statusEntries, savedWorkflows, previewWorkflowBrief } = vi.hoisted(() => ({
+  toastError: vi.fn(),
   createWorkflow: vi.fn(),
   statusEntries: { current: [] as unknown[] },
   savedWorkflows: { current: [] as unknown[] },
   previewWorkflowBrief: vi.fn(),
 }));
 
-vi.mock("@multica/core/api", () => ({ api: { previewWorkflowBrief }, ApiError: class extends Error {}, clientErrorMessage: () => null }));
+vi.mock("@multica/core/api", () => ({ api: { previewWorkflowBrief }, ApiError: class extends Error {}, clientErrorMessage: () => null, errorCode: (err: { body?: { code?: string } }) => err.body?.code }));
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), warning: vi.fn(), error: toastError } }));
 vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
 vi.mock("@multica/core/paths", () => ({ useCurrentWorkspace: () => ({ id: "ws-1", name: "Acme" }) }));
 vi.mock("@multica/core/issue-statuses/hooks", () => ({
@@ -265,6 +267,15 @@ describe("WorkflowEditorPage status creation", () => {
     renderEditor({ template: "content", canCreateStatus: false });
     expect(screen.getByRole("alert").textContent).toMatch(/Only workspace admins can add statuses/);
     expect(screen.getByRole("button", { name: "Create" }).hasAttribute("disabled")).toBe(true);
+  });
+
+  it("words the refusal of a personal copy as step handler", async () => {
+    createWorkflow.mockRejectedValueOnce({ body: { code: "workflow_step_personal_copy" } });
+    renderEditor({ template: "content", canCreateStatus: true });
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith(expect.stringMatching(/can't handle a workflow step\. Choose the shared agent/)),
+    );
   });
 
   it("lets an admin save the same template", () => {

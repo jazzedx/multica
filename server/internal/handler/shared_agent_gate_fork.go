@@ -6,9 +6,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
+	"github.com/multica-ai/multica/server/internal/issueworkflow"
 	"github.com/multica-ai/multica/server/internal/logger"
 	"github.com/multica-ai/multica/server/internal/service"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
@@ -17,9 +20,11 @@ import (
 // Codes of the saves that sharing refuses. Clients word them by code; the CLI
 // prints the message.
 const (
-	codeQuickActionSharedAgent = "quick_action_shared_agent"
-	codeAutopilotSharedAgent   = "autopilot_shared_agent"
-	codeAutopilotSharedSquad   = "autopilot_shared_squad"
+	codeQuickActionSharedAgent   = "quick_action_shared_agent"
+	codeAutopilotSharedAgent     = "autopilot_shared_agent"
+	codeAutopilotSharedSquad     = "autopilot_shared_squad"
+	codeWorkflowStepPersonalCopy = "workflow_step_personal_copy"
+	codeProjectLeadPersonalCopy  = "project_lead_personal_copy"
 )
 
 // quickActionTargetPublic reports whether every member may use the target of a
@@ -66,6 +71,50 @@ func writeQuickActionNotPublic(w http.ResponseWriter, target quickActionTarget) 
 		return
 	}
 	writeError(w, http.StatusBadRequest, "a public quick action must use an agent every workspace member can trigger; make the agent public or set this action to private")
+}
+
+// refuseCopyHandlers refuses a workflow save that gives a step to a personal
+// copy: it runs only for its owner, so everybody else's issues would stop
+// there. A copy one of the saved steps already names is left alone, as in
+// validateHandoffHandlers.
+func (h *Handler) refuseCopyHandlers(ctx context.Context, w http.ResponseWriter, q *db.Queries, workspaceID pgtype.UUID, steps, previous []issueworkflow.Step) bool {
+	for _, step := range steps {
+		if step.Handler.Type != issueworkflow.HandlerAgent || slices.ContainsFunc(previous, func(p issueworkflow.Step) bool { return p.Handler == step.Handler }) {
+			continue
+		}
+		id, err := parseUUIDString(step.Handler.ID)
+		if err != nil {
+			continue // validateHandoffHandlers names the problem
+		}
+		if h.refusePersonalCopy(ctx, w, q, workspaceID, id, codeWorkflowStepPersonalCopy, "a personal copy runs only for its owner and cannot handle a workflow step; choose the shared agent instead") {
+			return true
+		}
+	}
+	return false
+}
+
+// refuseCopyAsLead refuses to make a personal copy the lead of a project,
+// whose workflow may hand steps to the lead.
+func (h *Handler) refuseCopyAsLead(w http.ResponseWriter, r *http.Request, workspaceID pgtype.UUID, leadType pgtype.Text, leadID pgtype.UUID) bool {
+	return leadType.String == "agent" && leadID.Valid &&
+		h.refusePersonalCopy(r.Context(), w, h.Queries, workspaceID, leadID, codeProjectLeadPersonalCopy, "a personal copy runs only for its owner and cannot lead a project; choose the shared agent instead")
+}
+
+func (h *Handler) refusePersonalCopy(ctx context.Context, w http.ResponseWriter, q *db.Queries, workspaceID, agentID pgtype.UUID, code, message string) bool {
+	agent, err := q.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: agentID, WorkspaceID: workspaceID})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false // the caller decides about unknown agents
+	}
+	if err != nil {
+		slog.Warn("load agent to check for a personal copy failed", "error", err, "agent_id", uuidToString(agentID))
+		writeError(w, http.StatusInternalServerError, "failed to check the agent")
+		return true
+	}
+	if !agent.DefinitionSourceID.Valid {
+		return false
+	}
+	writeErrorCode(w, http.StatusBadRequest, code, message)
+	return true
 }
 
 // issueWakeupListItem is a wakeup of the issue list with the reason it waits.
