@@ -75,8 +75,11 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
     hasExistingConfig: apps.some((a) => a.account_scope === "team"),
   });
   const canAddTeam = teamAccess.canAdd;
+  // The workspace's accounts set the row order, then any saved app without an
+  // active account. Switching an app on or off only changes its grant, so
+  // rows never jump position.
   const visibleSlugs = useMemo(() => {
-    const slugs = new Set(apps.map((app) => app.toolkit_slug));
+    const slugs = new Set<string>();
     for (const scope of SCOPES) {
       for (const connection of overview.data?.[scope] ?? []) {
         if (connection.status === "active") {
@@ -84,6 +87,7 @@ export function AgentAppsTab({ agent }: { agent: Agent }) {
         }
       }
     }
+    for (const app of apps) slugs.add(app.toolkit_slug);
     return [...slugs];
   }, [apps, overview.data]);
 

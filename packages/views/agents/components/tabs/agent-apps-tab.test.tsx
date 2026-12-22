@@ -107,6 +107,24 @@ describe("AgentAppsTab", () => {
     }));
   });
 
+  it("keeps each row in place when an app is enabled or disabled", async () => {
+    vi.mocked(api.listAgentApps).mockResolvedValue({ apps: [] });
+    overview.team = [{ id: "team-notion", toolkit_slug: "notion", status: "active", connected_at: "", last_used_at: null }];
+    overview.personal = [{ id: "my-gmail", toolkit_slug: "gmail", status: "active", connected_at: "", last_used_at: null }];
+    const user = userEvent.setup();
+    renderApps();
+    const rowOrder = () =>
+      screen.getAllByRole("switch").map((el) => el.getAttribute("aria-label"));
+    await screen.findByRole("switch", { name: "Enable Notion" });
+    expect(rowOrder()).toEqual(["Enable Notion", "Enable Gmail"]);
+    await user.click(screen.getByRole("switch", { name: "Enable Gmail" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable Gmail" })).toBeChecked());
+    expect(rowOrder()).toEqual(["Enable Notion", "Enable Gmail"]);
+    await user.click(screen.getByRole("switch", { name: "Enable Gmail" }));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Enable Gmail" })).not.toBeChecked());
+    expect(rowOrder()).toEqual(["Enable Notion", "Enable Gmail"]);
+  });
+
   it("revokes access by removing the app", async () => {
     const user = userEvent.setup();
     renderApps();
