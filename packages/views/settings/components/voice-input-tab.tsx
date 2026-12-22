@@ -461,7 +461,7 @@ function MicrophoneRows() {
         size="select-wide"
       >
         <div className="flex items-center gap-3">
-          <div className="flex h-3 flex-1 items-center gap-[3px]" aria-hidden>
+          <div className="flex h-3 flex-1 items-center gap-1" aria-hidden>
             {Array.from({ length: METER_SEGMENTS }, (_, index) => (
               <span
                 key={index}

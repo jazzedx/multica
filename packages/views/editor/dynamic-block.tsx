@@ -265,7 +265,7 @@ export function DynamicBlock({
           </TruncatedTooltip>
         )}
         {trimmedTitle && (
-          <span className="inline-flex h-[18px] shrink-0 items-center rounded-sm bg-secondary px-1.5 text-micro text-muted-foreground @max-[500px]/dynamic:hidden">
+          <span className="inline-flex h-4.5 shrink-0 items-center rounded-sm bg-secondary px-1.5 text-micro text-muted-foreground @max-[500px]/dynamic:hidden">
             {kindLabel}
           </span>
         )}
@@ -285,7 +285,7 @@ export function DynamicBlock({
         >
           <TabsList
             aria-label={t(($) => $.dynamic_block.view)}
-            className="shrink-0 gap-0.5 rounded-md p-0.5 group-data-horizontal/tabs:h-[26px] @min-[500px]/dynamic:mr-1"
+            className="shrink-0 gap-0.5 rounded-md p-0.5 group-data-horizontal/tabs:h-6.5 @min-[500px]/dynamic:mr-1"
           >
             {(["preview", "source"] as const).map((value) => {
               const label = value === "preview"
@@ -303,7 +303,7 @@ export function DynamicBlock({
                     <TabsTrigger
                       value={value}
                       aria-label={label}
-                      className="rounded-sm px-2 text-caption @max-[500px]/dynamic:w-[30px] @max-[500px]/dynamic:flex-none @max-[500px]/dynamic:px-1"
+                      className="rounded-sm px-2 text-caption @max-[500px]/dynamic:w-7.5 @max-[500px]/dynamic:flex-none @max-[500px]/dynamic:px-1"
                     >
                       <Glyph aria-hidden className="size-3.5 @min-[500px]/dynamic:hidden" />
                       <span className="@max-[500px]/dynamic:hidden">{label}</span>
@@ -666,7 +666,7 @@ function DynamicBlockErrorPanel({
     <div role="alert" className="flex gap-3 p-5 text-label">
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0 text-destructive" />
       <div className="min-w-0 flex-1">
-        <div className="font-semibold">
+        <div className="font-medium">
           {kind === "html"
             ? t(($) => $.dynamic_block.error_html)
             : t(($) => $.dynamic_block.error_mermaid)}
@@ -699,7 +699,7 @@ function DynamicBlockErrorPanel({
 export function DynamicBlockSkeleton({ className }: { className?: string }) {
   const { t } = useT("editor");
   return (
-    <div className={cn("flex h-full flex-col gap-3 px-5 py-[18px]", className)}>
+    <div className={cn("flex h-full flex-col gap-3 px-5 py-4.5", className)}>
       <div className="h-3 w-[38%] rounded-sm bg-muted" />
       <div className="min-h-3 flex-1 rounded-sm bg-muted" />
       <div className="flex items-center gap-1.5 text-caption text-muted-foreground">

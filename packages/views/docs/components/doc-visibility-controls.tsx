@@ -120,7 +120,7 @@ export function DocVisibilityPopover({ docId }: { docId: string }) {
             <Lock className="size-4" />
           </div>
           <div className="min-w-0">
-            <p className="text-body font-semibold leading-5 text-foreground">
+            <p className="text-body font-medium leading-5 text-foreground">
               {t(($) => $.visibility.private_title)}
             </p>
             <p className="mt-0.5 text-caption leading-4 text-muted-foreground">

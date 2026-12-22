@@ -185,9 +185,9 @@ function ThemeThumb({ theme }: { theme: ThemeSample }) {
 function ThemesArt() {
   const { t } = useT("settings");
   return (
-    <Surface className="top-4 left-6 w-[30rem]">
+    <Surface className="top-4 left-6 w-120">
       <div className="flex items-center gap-2 px-4 pt-3">
-        <span className="text-body font-semibold">{t(($) => $.appearance.store.title)}</span>
+        <span className="text-body font-medium">{t(($) => $.appearance.store.title)}</span>
         <span className="rounded-sm bg-muted px-1.5 text-micro font-medium text-muted-foreground">
           {t(($) => $.appearance.import.beta)}
         </span>
@@ -260,7 +260,7 @@ function EnvironmentsArt() {
   const expires = t(($) => $.environments.expires_in_hours, { count: 23 });
   return (
     <>
-      <Surface className="top-5 left-6 w-[19rem]">
+      <Surface className="top-5 left-6 w-76">
         <div className="flex h-9 items-center gap-1 px-3">
           <span className="text-label font-medium">{t(($) => $.environments.section_title)}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
@@ -279,7 +279,7 @@ function EnvironmentsArt() {
           <EnvRow icon={<Server />} name={SAMPLE.webApp} meta={`localhost:3000 · ${expires}`} />
         </div>
       </Surface>
-      <Menu className="top-[7.25rem] left-[8.75rem] w-44">
+      <Menu className="top-29 left-35 w-44">
         <MenuItem icon={<AppWindow />} active>
           {t(($) => $.environments.focus)}
         </MenuItem>
@@ -301,7 +301,7 @@ function TextLine({ words, selected }: { words: number[]; selected?: [number, nu
         return (
           <span
             key={i}
-            className={cn("flex h-5 items-center px-[3px]", inSelection && "bg-brand/20")}
+            className={cn("flex h-5 items-center px-1", inSelection && "bg-brand/20")}
           >
             <span
               className={cn("h-1.5 rounded-full", inSelection ? "bg-foreground/55" : "bg-muted-foreground/30")}
@@ -318,7 +318,7 @@ function AnnotationsArt() {
   const { t } = useT("issues");
   return (
     <>
-      <Surface className="top-5 left-6 w-[22rem]">
+      <Surface className="top-5 left-6 w-88">
         <div className="px-4 pt-3.5">
           <div className="flex items-center gap-2">
             <span className="grid size-5 place-items-center rounded-full bg-brand/10 text-brand">
@@ -339,7 +339,7 @@ function AnnotationsArt() {
           </span>
         </div>
       </Surface>
-      <Menu className="top-[5.4rem] left-[6rem] flex w-60 items-center gap-2 py-1 pr-1 pl-3">
+      <Menu className="top-21.5 left-24 flex w-60 items-center gap-2 py-1 pr-1 pl-3">
         <span className="min-w-0 flex-1 truncate text-label text-muted-foreground">
           {t(($) => $.reply.annotations.note_placeholder)}
         </span>
@@ -415,7 +415,7 @@ function SnoozeArt() {
   );
   return (
     <>
-      <Surface className="top-4 left-6 w-[15rem]">
+      <Surface className="top-4 left-6 w-60">
         <div className="flex h-8 items-center gap-1 px-3">
           <span className="text-label font-medium">{tLayout(($) => $.nav.inbox)}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
@@ -427,7 +427,7 @@ function SnoozeArt() {
           <InboxRowArt title={136} detail={72} agent />
         </div>
       </Surface>
-      <Menu className="top-[2.75rem] left-[8.75rem] w-56">
+      <Menu className="top-11 left-35 w-56">
         <div className="px-2 py-1 text-caption font-medium text-muted-foreground">{t(($) => $.snooze.menu_title)}</div>
         {relativeOptions.map((option, i) => renderRow(option, i === 0))}
         <div className="-mx-1 my-1 h-px bg-border" />
@@ -446,14 +446,14 @@ function VoiceArt() {
   const { t } = useT("editor");
   const { t: tIssues } = useT("issues");
   return (
-    <div className="absolute top-[5.75rem] left-6 w-[20.5rem]">
+    <div className="absolute top-23 left-6 w-82">
       <div className="absolute bottom-full left-1/2 z-10 mb-3 flex h-10 -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-full bg-multica-ink pr-4 pl-3.5 text-multica-paper shadow-floating">
         <span className="size-2 shrink-0 rounded-full bg-[#ff5a52]" />
-        <span className="flex h-5 items-center gap-[2px]">
+        <span className="flex h-5 items-center gap-0.5">
           {VOICE_LEVELS.map((level, i) => (
             <span
               key={i}
-              className={cn("w-[2.5px] rounded-full bg-current", level === 0 && "opacity-40")}
+              className={cn("w-0.5 rounded-full bg-current", level === 0 && "opacity-40")}
               style={{ height: level === 0 ? 2.5 : 2.5 + 17.5 * level }}
             />
           ))}
@@ -470,9 +470,9 @@ function VoiceArt() {
             <Paperclip className="size-4" />
           </span>
           <span className="grid size-7 place-items-center rounded-md bg-brand/10 text-brand">
-            <span className="flex h-3.5 items-center gap-[2px]">
+            <span className="flex h-3.5 items-center gap-0.5">
               {[0.7, 1, 0.8].map((h) => (
-                <span key={h} className="w-[3px] rounded-full bg-current" style={{ height: `${h * 100}%` }} />
+                <span key={h} className="w-1 rounded-full bg-current" style={{ height: `${h * 100}%` }} />
               ))}
             </span>
           </span>
@@ -497,7 +497,7 @@ function ChatWakeupArt() {
     relative: new Intl.RelativeTimeFormat(locale, { numeric: "auto" }).format(24, "hour"),
   });
   return (
-    <Surface className="top-4 left-6 w-[22rem]">
+    <Surface className="top-4 left-6 w-88">
       <div className="px-4 pt-3.5">
         <div className="flex items-center gap-2">
           <span className="grid size-5 place-items-center rounded-full bg-brand/10 text-brand">
@@ -532,7 +532,7 @@ function ChatSteeringArt() {
   const { t: tIssues } = useT("issues");
   return (
     <>
-      <Surface className="top-4 left-6 w-[21rem]">
+      <Surface className="top-4 left-6 w-84">
         <div className="px-4 pt-3.5 pb-8">
           <div className="flex items-center gap-2">
             <span className="grid size-5 place-items-center rounded-full bg-brand/10 text-brand">
@@ -549,7 +549,7 @@ function ChatSteeringArt() {
           </div>
         </div>
       </Surface>
-      <Surface className="top-[5.5rem] left-10 w-[21rem] bg-surface ring-brand/40">
+      <Surface className="top-22 left-10 w-84 bg-surface ring-brand/40">
         <p className="px-3 pt-2 text-caption text-brand">{tIssues(($) => $.comment.recipient_steer)}</p>
         <div className="flex h-7 items-center gap-1.5 px-3">
           {[38, 54, 26, 44].map((w) => (
@@ -580,16 +580,16 @@ function WeixinArt() {
   const { t } = useT("settings");
   return (
     <>
-      <Surface className="top-4 left-6 w-[14rem]">
+      <Surface className="top-4 left-6 w-56">
         <div className="flex flex-col items-center px-4 pt-3 pb-6 text-center">
-          <span className="text-label font-semibold">{t(($) => $.channels.connect_title)}</span>
+          <span className="text-label font-medium">{t(($) => $.channels.connect_title)}</span>
           <div className="mt-2.5 grid size-20 place-items-center rounded-md border bg-white">
             <QRCode value="https://multica.ai" size={64} />
           </div>
           <span className="mt-2 text-caption text-muted-foreground">{t(($) => $.weixin.scan_hint)}</span>
         </div>
       </Surface>
-      <Surface className="top-10 left-[16.25rem] w-[9.5rem]">
+      <Surface className="top-10 left-65 w-38">
         <div className="flex h-8 items-center gap-1.5 px-2.5">
           <WeChat className="size-3.5" style={{ color: WECHAT_GREEN }} />
           <span className="text-label font-medium">{SAMPLE.agent}</span>
@@ -629,7 +629,7 @@ function ProjectFoldersArt() {
   const { t } = useT("layout");
   return (
     <>
-      <Surface className="top-3 left-6 w-[15rem]">
+      <Surface className="top-3 left-6 w-60">
         <div className="flex h-8 items-center gap-1 px-3">
           <span className="text-label font-medium">{t(($) => $.nav.projects)}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
@@ -637,14 +637,14 @@ function ProjectFoldersArt() {
         </div>
         <div className="space-y-px px-1 pb-8">
           <FolderTreeRow icon={<FolderOpen />} label={FOLDER_SAMPLE.open} />
-          <div className="ml-5 space-y-px border-l border-surface-border pl-[5px]">
+          <div className="ml-5 space-y-px border-l border-surface-border pl-1">
             <FolderTreeRow icon={<FolderKanban />} label={SAMPLE.webApp} />
             <FolderTreeRow icon={<FolderKanban />} label={SAMPLE.desktopApp} />
           </div>
           <FolderTreeRow icon={<Folder />} label={FOLDER_SAMPLE.target} className="bg-accent ring-1 ring-surface-border" />
         </div>
       </Surface>
-      <Menu className="top-[7.6rem] left-[10.5rem] w-36 -rotate-3 py-0.5">
+      <Menu className="top-30.5 left-42 w-36 -rotate-3 py-0.5">
         <FolderTreeRow icon={<FolderKanban />} label={FOLDER_SAMPLE.dragged} />
       </Menu>
     </>
@@ -661,7 +661,7 @@ function InboxTabsArt() {
     { id: "archived", label: t(($) => $.list.archived_title), icon: <Archive className="size-3" /> },
   ];
   return (
-    <Surface className="top-4 left-6 w-[19rem]">
+    <Surface className="top-4 left-6 w-76">
       <div className="flex h-9 items-center gap-0.5 px-2">
         {tabs.map((tab, i) => (
           <span
@@ -697,7 +697,7 @@ function ProjectOverviewArt() {
   const done = PROJECT_TREND[PROJECT_TREND.length - 1]!;
   const points = PROJECT_TREND.map((value, i) => `${(i / (PROJECT_TREND.length - 1)) * 100},${32 - (value / PROJECT_SCOPE) * 30}`).join(" ");
   return (
-    <Surface className="top-4 left-6 w-[19.5rem]">
+    <Surface className="top-4 left-6 w-78">
       <div className="flex h-9 items-center gap-4 border-b border-surface-border px-4 text-label whitespace-nowrap">
         <span className="flex h-full items-center border-b-2 border-foreground font-medium">{t(($) => $.detail.tab_overview)}</span>
         <span className="flex items-center gap-1 text-muted-foreground">
@@ -712,7 +712,7 @@ function ProjectOverviewArt() {
           <TextLine words={[40, 28, 30]} />
           <TextLine words={[30, 44]} />
         </div>
-        <div className="w-[9.5rem] shrink-0 border-l border-surface-border px-3 pt-2.5 pb-4">
+        <div className="w-38 shrink-0 border-l border-surface-border px-3 pt-2.5 pb-4">
           <div className="text-caption font-medium text-muted-foreground">{t(($) => $.detail.section_progress)}</div>
           <div className="mt-0.5 truncate text-label font-medium tabular-nums">
             {t(($) => $.detail.progress_panel.summary, { count: PROJECT_SCOPE, completed: done })}
@@ -737,7 +737,7 @@ function InboxTriageArt() {
   const { t: tLayout } = useT("layout");
   return (
     <>
-      <Surface className="top-4 left-6 w-[13.5rem]">
+      <Surface className="top-4 left-6 w-54">
         <div className="flex h-8 items-center gap-1 px-3">
           <span className="text-label font-medium">{tLayout(($) => $.nav.inbox)}</span>
           <ChevronDown className="size-3 text-muted-foreground" />
@@ -749,7 +749,7 @@ function InboxTriageArt() {
           <InboxRowArt title={136} detail={72} agent />
         </div>
       </Surface>
-      <Menu className="top-[4.75rem] left-[9.75rem] w-44">
+      <Menu className="top-19 left-39 w-44">
         <MenuItem icon={<CircleDot />} active>
           {t(($) => $.context_menu.mark_unread)}
         </MenuItem>
@@ -798,7 +798,7 @@ function QuickSwitchArt() {
   const { t } = useT("modals");
   return (
     <>
-      <Surface className="top-6 left-6 w-[24rem]">
+      <Surface className="top-6 left-6 w-96">
         <div className="px-4 pt-3 text-caption text-muted-foreground">{t(($) => $.create_issue.agent_breadcrumb)}</div>
         <div className="px-3 pt-2 pb-3">
           <TextLine words={[44, 30, 58, 36, 48]} />
@@ -816,7 +816,7 @@ function QuickSwitchArt() {
           </span>
         </div>
       </Surface>
-      <div className="dark absolute top-[5.1rem] left-[10.5rem] z-10 inline-flex items-center gap-1.5 rounded-tooltip bg-(--tooltip) py-1 pr-1.5 pl-2.5 text-caption whitespace-nowrap text-tooltip-foreground shadow-(--tooltip-shadow)">
+      <div className="dark absolute top-20.5 left-42 z-10 inline-flex items-center gap-1.5 rounded-tooltip bg-(--tooltip) py-1 pr-1.5 pl-2.5 text-caption whitespace-nowrap text-tooltip-foreground shadow-(--tooltip-shadow)">
         {QUICK_SWITCH_ACTORS[1]!.name}
         <ShortcutKeycaps shortcut={createShortcutChord("2", { alt: true })} decorative />
       </div>
@@ -835,7 +835,7 @@ function IssueRelationsArt() {
   const { t } = useT("issues");
   const ended = RELATION_BLOCKERS.filter((b) => b.ended).length;
   return (
-    <Surface className="top-5 left-6 w-[19rem]">
+    <Surface className="top-5 left-6 w-76">
       <div className="flex h-8 items-center px-3">
         <span className="text-label font-medium">{t(($) => $.relations.title)}</span>
         <Plus className="ml-auto size-3.5 text-muted-foreground" />
@@ -876,8 +876,8 @@ function DocsArt() {
   const { t: tLayout } = useT("layout");
   return (
     <>
-      <Surface className="top-4 left-6 flex w-[21.5rem]">
-        <div className="w-[9rem] shrink-0 border-r border-surface-border px-1 pt-1 pb-8">
+      <Surface className="top-4 left-6 flex w-86">
+        <div className="w-36 shrink-0 border-r border-surface-border px-1 pt-1 pb-8">
           <div className="flex h-7 items-center px-2 text-label font-medium">
             {tLayout(($) => $.nav.docs)}
             <Plus className="ml-auto size-3.5 text-muted-foreground" />
@@ -902,7 +902,7 @@ function DocsArt() {
           </div>
         </div>
       </Surface>
-      <Menu className="top-[4.05rem] left-[13.5rem] flex items-center py-0.5">
+      <Menu className="top-16 left-54 flex items-center py-0.5">
         <MenuItem icon={<MessageSquare />}>{t(($) => $.comments.add)}</MenuItem>
       </Menu>
     </>
@@ -940,7 +940,7 @@ function PinnedCommentsArt() {
   const { t } = useT("issues");
   return (
     <>
-      <Surface className="top-4 left-6 w-[24rem]">
+      <Surface className="top-4 left-6 w-96">
         <div className="flex h-7 items-center px-3.5 pt-1 text-label font-medium">
           {t(($) => $.detail.activity_section)}
         </div>
@@ -961,7 +961,7 @@ function PinnedCommentsArt() {
           </div>
         </div>
       </Surface>
-      <Menu className="top-[8.5rem] left-[9rem] flex items-center py-0.5">
+      <Menu className="top-34 left-36 flex items-center py-0.5">
         <MenuItem icon={<Pin />} active>
           {t(($) => $.comment.pin.pin_action)}
         </MenuItem>
@@ -976,17 +976,17 @@ function BlockEditingArt() {
   const { t } = useT("editor");
   return (
     <>
-      <Surface className="top-4 left-6 w-[24rem]">
+      <Surface className="top-4 left-6 w-96">
         <div className="space-y-1.5 pt-2 pr-3.5 pb-8 pl-6">
           <div className="relative">
-            <GripVertical className="absolute top-[3px] -left-5 size-3.5 text-muted-foreground" />
+            <GripVertical className="absolute top-1 -left-5 size-3.5 text-muted-foreground" />
             <TextLine words={[44, 58, 32, 50]} />
           </div>
           <div className="flex items-center gap-2 rounded-md border border-success/25 bg-success/10 px-2 py-1.5">
             <Lightbulb className="size-3.5 shrink-0 text-success" />
             <TextLine words={[52, 36, 60, 28]} />
           </div>
-          <div className="flex h-5 items-center px-[3px] text-label">
+          <div className="flex h-5 items-center px-1 text-label">
             /
             <span className="ml-px h-3.5 w-px bg-foreground" />
           </div>
@@ -996,7 +996,7 @@ function BlockEditingArt() {
           </div>
         </div>
       </Surface>
-      <Menu className="top-[6.85rem] left-12 w-40">
+      <Menu className="top-27.5 left-12 w-40">
         <MenuItem icon={<Info />} active>
           {t(($) => $.block_menu.blocks.callout)}
         </MenuItem>
@@ -1013,7 +1013,7 @@ function MulticaMcpArt() {
   const { t: tIssues } = useT("issues");
   return (
     <>
-      <Surface className="top-4 left-6 w-[21.5rem]">
+      <Surface className="top-4 left-6 w-86">
         <div className="px-4 pt-3.5 pb-10">
           <div className="flex items-center gap-2">
             <span className="text-label font-medium">{t(($) => $.multica_mcp.endpoint_label)}</span>
@@ -1033,7 +1033,7 @@ function MulticaMcpArt() {
           </div>
         </div>
       </Surface>
-      <Menu className="top-[5.9rem] left-[5.5rem] w-[16rem] p-2.5">
+      <Menu className="top-23.5 left-22 w-64 p-2.5">
         <div className="flex items-center gap-2">
           <CommentAvatarArt name={SAMPLE.author} />
           <span className="shrink-0 text-label font-medium">{SAMPLE.author}</span>
@@ -1053,7 +1053,7 @@ function MulticaMcpArt() {
 
 function StepRefArt({ status, label }: { status: "in_review" | "blocked"; label: string }) {
   return (
-    <span className="mx-[3px] inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 text-label font-medium whitespace-nowrap">
+    <span className="mx-1 inline-flex h-5 shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 text-label font-medium whitespace-nowrap">
       <StatusIcon status={status} className="size-3.5" />
       {label}
     </span>
@@ -1063,7 +1063,7 @@ function StepRefArt({ status, label }: { status: "in_review" | "blocked"; label:
 function WorkflowRoutingArt() {
   const { t } = useT("issues");
   return (
-    <Surface className="top-4 left-6 w-[21rem]">
+    <Surface className="top-4 left-6 w-84">
       <div className="px-4 pt-3 pb-10">
         <span className="text-caption font-medium">{t(($) => $.workflows.handoff.instructions)}</span>
         <div className="mt-1.5 rounded-md border border-input">
@@ -1099,10 +1099,10 @@ function BillingPlansArt() {
   ];
   return (
     <>
-      <Surface className="top-3 left-6 w-[21rem]">
+      <Surface className="top-3 left-6 w-84">
         <div className="px-4 pt-3 pb-10">
           <div className="flex items-center gap-2">
-            <span className="text-body font-semibold">{t(($) => $.workspace.plan.business)}</span>
+            <span className="text-body font-medium">{t(($) => $.workspace.plan.business)}</span>
             <span className="inline-flex h-5 shrink-0 items-center rounded-md bg-primary px-1.5 text-micro font-medium text-primary-foreground">
               {t(($) => $.workspace.upgrade.recommended)}
             </span>
@@ -1117,7 +1117,7 @@ function BillingPlansArt() {
           </ul>
         </div>
       </Surface>
-      <Menu className="top-[6.125rem] left-[5.5rem] w-[16.5rem] p-2">
+      <Menu className="top-24.5 left-22 w-66 p-2">
         <div className="flex h-5 items-center gap-2 px-0.5">
           <Sparkles className="size-3.5 shrink-0 text-muted-foreground" />
           <span className="truncate text-label font-medium">{t(($) => $.launch.card_title)}</span>
@@ -1151,7 +1151,7 @@ function QuestionOptionArt({ selected, children }: { selected?: boolean; childre
 function AgentQuestionArt() {
   const { t } = useT("issues");
   return (
-    <Surface className="top-5 left-6 w-[21.5rem]">
+    <Surface className="top-5 left-6 w-86">
       <div className="px-2 pt-2.5 pb-1.5">
         <div className="px-1">
           <TextLine words={[52, 36, 44]} />
@@ -1198,16 +1198,16 @@ function SkillTriggerArt() {
   const { t } = useT("editor");
   return (
     <>
-      <Surface className="top-3 left-6 w-[22rem]">
+      <Surface className="top-3 left-6 w-88">
         <div className="flex items-center px-3.5 pt-3 pb-24">
           <TextLine words={[36, 24]} />
-          <span className="flex h-5 items-center px-[3px] font-mono text-label text-info">
+          <span className="flex h-5 items-center px-1 font-mono text-label text-info">
             ${SKILL_SAMPLE.query}
             <span className="ml-px h-3.5 w-px bg-foreground" />
           </span>
         </div>
       </Surface>
-      <Menu className="top-12 left-[5rem] w-[18rem]">
+      <Menu className="top-12 left-20 w-72">
         <div className="px-2 py-0.5 text-micro font-medium text-muted-foreground">
           {t(($) => $.skill_picker.group_enabled)}
         </div>
@@ -1227,7 +1227,7 @@ const MENTION_SAMPLE = { issue: "MUL-12", doc: DOCS_SAMPLE.doc };
 
 function MentionGroupLabelArt({ children }: { children: ReactNode }) {
   return (
-    <div className="px-3 pt-1 pb-0.5 text-micro font-semibold tracking-wide text-muted-foreground uppercase">
+    <div className="px-3 pt-1 pb-0.5 text-micro font-medium tracking-wide text-muted-foreground uppercase">
       {children}
     </div>
   );
@@ -1242,16 +1242,16 @@ function MentionTabsArt() {
   ];
   return (
     <>
-      <Surface className="top-3 left-6 w-[22rem]">
+      <Surface className="top-3 left-6 w-88">
         <div className="flex items-center px-3.5 pt-2.5 pb-24">
           <TextLine words={[36, 24]} />
-          <span className="flex h-5 items-center px-[3px] text-label">
+          <span className="flex h-5 items-center px-1 text-label">
             @
             <span className="ml-px h-3.5 w-px bg-foreground" />
           </span>
         </div>
       </Surface>
-      <Menu className="top-11 left-[5rem] w-[18rem] overflow-hidden p-0">
+      <Menu className="top-11 left-20 w-72 overflow-hidden p-0">
         <div className="flex items-center gap-1 border-b border-border/70 bg-muted/30 px-2 py-1.5">
           {tabs.map((tab) => (
             <span

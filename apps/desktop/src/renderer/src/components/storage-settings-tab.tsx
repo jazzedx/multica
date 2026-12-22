@@ -327,7 +327,7 @@ export function StorageSettingsTab() {
               <div className="flex flex-wrap items-center justify-between gap-4">
                 <div>
                   <div className="flex items-baseline gap-2">
-                    <span className="text-title-lg font-semibold tabular-nums">
+                    <span className="text-title-lg font-medium tabular-nums">
                       {formatStorageBytes(totalOccupied)}
                     </span>
                     <span className="text-caption text-muted-foreground">

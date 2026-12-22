@@ -20,6 +20,7 @@ import { useT } from "@multica/views/i18n";
 import type { WorkspaceOverview } from "../model";
 import type { Mission } from "../mission-model";
 import { PlotButton, PlotFrame } from "@multica/views/common/plot-frame";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PlotPager, PlotSearch } from "./plot-controls";
 import { FlowMap } from "./flow-map";
 import { matchesFlow, type FlowSelection } from "./flow-layout";
@@ -123,7 +124,6 @@ export function OverviewPlot({
       Icon: CheckCheck,
       value: summary.total > summary.closed ? summary.completion + "%" : "—",
       hint: t(($) => $.done_count, { count: summary.done }),
-      tone: "aqua",
       filter: { to: "done" },
     },
     {
@@ -131,7 +131,6 @@ export function OverviewPlot({
       Icon: ListChecks,
       value: summary.unstarted + summary.started,
       hint: t(($) => $.total_issues, { count: summary.total }),
-      tone: "blue",
       filter: { open: true },
     },
     {
@@ -139,7 +138,6 @@ export function OverviewPlot({
       Icon: GitBranch,
       value: summary.blocked,
       hint: t(($) => $.viz_working) + " · " + (flow.totals.get("started") ?? 0),
-      tone: "red",
       filter: { to: "blocked" },
     },
     {
@@ -147,7 +145,6 @@ export function OverviewPlot({
       Icon: Network,
       value: model.edges.reduce((sum, e) => sum + e.count, 0),
       hint: t(($) => $.connected_pairs, { count: model.edges.length }),
-      tone: "iris",
       go: () => onOpen("agents"),
     },
     {
@@ -155,7 +152,6 @@ export function OverviewPlot({
       Icon: Bot,
       value: online + " / " + model.agents.length,
       hint: t(($) => $.squad_count, { count: model.squads.length }),
-      tone: "amber",
       go: () => onOpen("squads"),
     },
   ];
@@ -166,41 +162,28 @@ export function OverviewPlot({
       title={t(($) => $.viz_distribution)}
       caption={<span className="viz-note viz-date">{t(($) => $.viz_share_hint)}</span>}
       tools={
-        <div className="viz-switch">
-          <PlotButton
-            title={t(($) => $.viz_by_owner)}
-            active={mode === "owners"}
-            onClick={() => {
-              change(null);
-              setMode("owners");
-            }}
-          >
-            <Bot />
-            {t(($) => $.viz_by_owner)}
-          </PlotButton>
-          <PlotButton
-            title={t(($) => $.viz_by_root)}
-            active={mode === "roots"}
-            onClick={() => {
-              change(null);
-              setMode("roots");
-            }}
-          >
-            <Layers />
-            {t(($) => $.viz_by_root)}
-          </PlotButton>
-        </div>
+        <SegmentedToggle
+          value={mode}
+          aria-label={t(($) => $.viz_distribution)}
+          options={[
+            ["owners", <><Bot />{t(($) => $.viz_by_owner)}</>],
+            ["roots", <><Layers />{t(($) => $.viz_by_root)}</>],
+          ]}
+          onChange={(next) => {
+            change(null);
+            setMode(next);
+          }}
+        />
       }
     >
       <div className="viz-kpis viz-overview-metrics">
-        {kpis.map(({ Icon, label, value, hint, tone, filter, go }) => (
+        {kpis.map(({ Icon, label, value, hint, filter, go }) => (
           <button
             type="button"
             key={label}
             className="viz-kpi"
             aria-label={label}
             title={Icon === Network ? t(($) => $.collaboration_hint) : hint}
-            style={{ color: ink(tone) }}
             aria-pressed={filter ? matches(filter) : undefined}
             onClick={() => (filter ? choose(filter) : go?.())}
           >

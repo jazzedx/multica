@@ -1,4 +1,23 @@
 {
+  "watch": {
+    "diff": "Voir les changements",
+    "title": "Notifications du dépôt",
+    "owners": "Responsables",
+    "mine": "Me prévenir",
+    "auto": "Si je suis responsable",
+    "on": "Suivre",
+    "off": "Désactiver",
+    "branches": "Branches (séparées par des virgules, * pour toutes)",
+    "hint": "Les envois et fusions confirmés des agents sont dans votre boîte de réception. Envoyer aussi à",
+    "email": "E-mail du compte",
+    "lark": "Feishu",
+    "unavailable": "Lecture indisponible pour cet espace. Vous pouvez désactiver les alertes.",
+    "error": "Vérifiez les branches et rouvrez si les responsables ont changé."
+  },
+  "decisions": {
+    "title": "À traiter",
+    "empty": "Rien à traiter."
+  },
   "page": {
     "title": "Boîte de réception"
   },
@@ -107,6 +126,7 @@
     "mentioned": "Mentionné",
     "review_requested": "Relecture demandée",
     "task_completed": "Exécution terminée",
+    "repository_changed": "Dépôt mis à jour",
     "task_failed": "Exécution en échec",
     "agent_blocked": "Agent bloqué",
     "agent_completed": "Agent terminé",

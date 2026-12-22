@@ -811,6 +811,7 @@ func main() {
 	// Start background workers.
 	sweepCtx, sweepCancel := context.WithCancel(context.Background())
 	startBlockedNotices(sweepCtx, bus, queries, h)
+	go h.RunRepositoryWatches(sweepCtx)
 	go h.RunWorkspaceServerSampler(sweepCtx)
 	autopilotCtx, autopilotCancel := context.WithCancel(context.Background())
 	telemetryWorker := selfhosttelemetry.New(pool, version, telemetryConfig, slog.Default())

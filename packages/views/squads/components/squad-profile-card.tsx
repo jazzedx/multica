@@ -74,7 +74,7 @@ export function SquadProfileCard({ squadId }: SquadProfileCardProps) {
         />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
-            <p className="truncate text-body font-semibold">{squad.name}</p>
+            <p className="truncate text-body font-medium">{squad.name}</p>
             {isArchived && (
               <span className="rounded-md bg-muted px-1.5 py-0.5 text-micro font-medium text-muted-foreground">
                 {t(($) => $.profile_card.archived)}
@@ -169,12 +169,12 @@ function MembersList({
               />
               <span className="min-w-0 flex-1 truncate font-medium">{name}</span>
               {isLeader && (
-                <span className="max-w-[4rem] shrink-0 truncate rounded-md bg-warning/15 px-1 py-0.5 text-micro font-medium text-warning">
+                <span className="max-w-16 shrink-0 truncate rounded-md bg-warning/15 px-1 py-0.5 text-micro font-medium text-warning">
                   {t(($) => $.members_tab.leader_chip)}
                 </span>
               )}
               {m.member_type === "member" && memberRole && (
-                <span className="max-w-[3.5rem] shrink-0 truncate text-muted-foreground">
+                <span className="max-w-14 shrink-0 truncate text-muted-foreground">
                   {memberRole}
                 </span>
               )}

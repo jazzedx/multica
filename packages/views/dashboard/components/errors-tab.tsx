@@ -243,12 +243,12 @@ function ErrorTrendCard({
   return (
     <div className="rounded-lg border bg-card p-4">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-        <h4 className="text-body font-semibold">
+        <h4 className="text-body font-medium">
           {weekly ? t(($) => $.weekly.title_errors) : t(($) => $.daily.title_errors)}
         </h4>
         <DimSegmented allowedDims={allowedDims} value={effectiveDim} onChange={setDim} />
       </div>
-      <div className="min-h-[240px]">
+      <div className="min-h-60">
         {weekly ? (
           <WeeklyErrorsChart data={weeklyErrors} />
         ) : (
@@ -281,7 +281,7 @@ function FailureMixCard({
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 pt-4 pb-3">
         {/* Spells out its own denominator: the rate tile above quotes a rate
             over every run, this section splits the failures alone. */}
-        <h4 className="text-body font-semibold">
+        <h4 className="text-body font-medium">
           {t(($) => $.errors.mix_title, { failed: totals.failed })}
         </h4>
         <button
@@ -389,7 +389,7 @@ function OffendersCard({
     <div className="rounded-lg border bg-card">
       <div className="flex flex-wrap items-center justify-between gap-3 border-b px-4 pt-4 pb-3">
         <div className="flex flex-wrap items-center gap-2.5">
-          <h4 className="text-body font-semibold">
+          <h4 className="text-body font-medium">
             {effectiveGroupBy === "squad"
               ? t(($) => $.errors.by_squad)
               : t(($) => $.errors.by_agent)}

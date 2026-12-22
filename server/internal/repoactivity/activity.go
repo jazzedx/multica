@@ -59,24 +59,25 @@ type Commit struct {
 func (c Commit) statsKnown() bool { return c.Additions != nil && c.Deletions != nil }
 
 type Merge struct {
-	squash      bool
-	baseSHA     string
-	StatsSource string `json:"stats_source"`
-	sourceTip   string
-	Number      int       `json:"number"`
-	Title       string    `json:"title"`
-	CreatedAt   time.Time `json:"pr_created_at,omitempty"`
-	MergedAt    time.Time `json:"merged_at,omitempty"`
-	SHA         string    `json:"sha"`
-	Author      string    `json:"author"`
-	Attribution string    `json:"attribution"`
-	AgentName   string    `json:"agent_name,omitempty"`
-	AgentID     string    `json:"agent_id,omitempty"`
-	Additions   *int      `json:"additions"`
-	Deletions   *int      `json:"deletions"`
-	Branch      string    `json:"branch,omitempty"`
-	Head        string    `json:"-"`
-	Origin      string    `json:"origin"`
+	squash       bool
+	baseSHA      string
+	StatsSource  string `json:"stats_source"`
+	sourceTip    string
+	Number       int       `json:"number"`
+	Title        string    `json:"title"`
+	CreatedAt    time.Time `json:"pr_created_at,omitempty"`
+	MergedAt     time.Time `json:"merged_at,omitempty"`
+	SHA          string    `json:"sha"`
+	Author       string    `json:"author"`
+	Attribution  string    `json:"attribution"`
+	AgentName    string    `json:"agent_name,omitempty"`
+	AgentID      string    `json:"agent_id,omitempty"`
+	Additions    *int      `json:"additions"`
+	Deletions    *int      `json:"deletions"`
+	TargetBranch string    `json:"-"`
+	Branch       string    `json:"branch,omitempty"`
+	Head         string    `json:"-"`
+	Origin       string    `json:"origin"`
 }
 type File struct {
 	ID         string `json:"id"`
@@ -433,7 +434,18 @@ func (c Client) History(ctx context.Context, since, until time.Time) (History, e
 // commitPage reads one page of commits for the window. more reports whether the
 // provider has another page.
 func (c Client) commitPage(ctx context.Context, p int, since, until time.Time) (commits []Commit, more bool, err error) {
+	return c.commitPageForBranch(ctx, p, since, until, "")
+}
+
+func (c Client) commitPageForBranch(ctx context.Context, p int, since, until time.Time, branch string) (commits []Commit, more bool, err error) {
 	q := c.page(p)
+	if branch != "" {
+		if c.Provider == "gitlab" {
+			q.Set("ref_name", branch)
+		} else {
+			q.Set("sha", branch)
+		}
+	}
 	q.Set("since", since.Format(time.RFC3339Nano))
 	q.Set("until", until.Format(time.RFC3339Nano))
 	// A Gitea host diffs every commit in the page for stat=true, so one

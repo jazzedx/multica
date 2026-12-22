@@ -101,6 +101,7 @@ type wireMerge struct {
 	MergeCommitSHA  string    `json:"merge_commit_sha"`
 	SquashCommitSHA string    `json:"squash_commit_sha"`
 	SHA             string    `json:"sha"`
+	TargetBranch    string    `json:"target_branch"`
 	SourceBranch    string    `json:"source_branch"`
 	SourceProjectID int       `json:"source_project_id"`
 	TargetProjectID int       `json:"target_project_id"`
@@ -119,6 +120,7 @@ func (r wireMerge) merge(provider string) Merge {
 		Number: r.Number, Title: r.Title, CreatedAt: r.CreatedAt, MergedAt: r.MergedAt,
 		SHA: r.MergeCommitSHA, Author: r.User.Login, Attribution: "unattributed",
 	}
+	v.TargetBranch = r.Base.Ref
 	v.baseSHA = r.MergeBase
 	v.sourceTip = r.Head.SHA
 	if r.Head.Repo.FullName != "" && r.Head.Repo.FullName == r.Base.Repo.FullName {
@@ -134,6 +136,7 @@ func (r wireMerge) merge(provider string) Merge {
 		}
 	}
 	if provider == "gitlab" {
+		v.TargetBranch = r.TargetBranch
 		v.squash = r.SquashCommitSHA != "" && (r.MergeCommitSHA == "" || r.MergeCommitSHA == r.SquashCommitSHA)
 		v.sourceTip = r.SHA
 		v.Number, v.Author = r.IID, r.Author.Username

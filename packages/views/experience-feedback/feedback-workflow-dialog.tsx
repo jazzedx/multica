@@ -36,7 +36,7 @@ export function FeedbackWorkflowDialog({
           <DialogTitle className="flex items-baseline gap-2">
             {t(($) => $.feedback_board.diagram)}
             {row ? (
-              <span className="font-mono text-[11px] text-faint-foreground">{row.display_id}</span>
+              <span className="font-mono text-micro text-faint-foreground">{row.display_id}</span>
             ) : null}
           </DialogTitle>
         </DialogHeader>

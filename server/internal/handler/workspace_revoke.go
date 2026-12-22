@@ -235,6 +235,12 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 		return empty, err
 	}
 
+	if err := qtx.DeleteChatSharesByCreator(ctx, db.DeleteChatSharesByCreatorParams{
+		WorkspaceID: workspaceID, CreatorID: userID,
+	}); err != nil {
+		return empty, err
+	}
+
 	if err := qtx.RevokeMemberAgentEditors(ctx, db.RevokeMemberAgentEditorsParams{
 		WorkspaceID: workspaceID,
 		UserID:      userID,

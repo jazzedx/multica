@@ -69,7 +69,7 @@ function ProjectProgressEmpty({ project, cancelled, readOnly }: { project: Proje
   return (
     <div className="space-y-2">
       <div className="flex items-baseline gap-2">
-        <span className="text-title font-semibold tabular-nums">0%</span>
+        <span className="text-title font-medium tabular-nums">0%</span>
         <span className="text-caption text-muted-foreground">{t(($) => $.detail.no_issues_yet)}</span>
       </div>
       <div className="h-2 rounded-full bg-muted" />
@@ -120,7 +120,7 @@ function ProgressSummary({ progress }: { progress: ProjectProgress }) {
   return (
     <div className="space-y-2">
       <div className="flex items-baseline gap-2">
-        <NumberFlow value={progress.percent} suffix="%" className="text-title font-semibold tabular-nums" />
+        <NumberFlow value={progress.percent} suffix="%" className="text-title font-medium tabular-nums" />
         <span className="text-caption text-muted-foreground">
           {t(($) => $.detail.progress_panel.summary, { count: progress.scope, completed: progress.completed })}
         </span>

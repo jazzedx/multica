@@ -139,7 +139,7 @@ export function TaskReviewPanel({
   return (
     <>
       <section className="space-y-2 rounded-xl border bg-card p-3.5 text-label">
-        <h3 className="font-semibold">
+        <h3 className="font-medium">
           {inReview ? t(($) => $.task.review.title) : t(($) => $.task.review.previous)}
         </h3>
         {query.isError || changed ? (

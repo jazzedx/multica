@@ -12,7 +12,7 @@ import { renderWithI18n } from "../../test/i18n";
 import { NavigationProvider, type NavigationAdapter } from "../../navigation";
 import { GuestWorkPanel } from "./guest-work-panel";
 
-const apiMock = vi.hoisted(() => ({ getIssue: vi.fn() }));
+const apiMock = vi.hoisted(() => ({ getIssue: vi.fn(), listInboxDecisions: vi.fn() }));
 
 vi.mock("@multica/core/api", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/api")>()),
@@ -34,6 +34,7 @@ vi.mock("@multica/core/paths", async (importOriginal) => {
 vi.mock("@multica/core/permissions", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/permissions")>()),
   useIsGuest: () => true,
+  useCurrentMember: () => ({ role: "guest" }),
 }));
 vi.mock("@multica/core/hooks", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@multica/core/hooks")>()),
@@ -133,6 +134,7 @@ describe("GuestWorkPanel", () => {
     const labels = Array.from(document.querySelectorAll("[data-mc='panel-section'] h3")).map((h) => h.textContent);
     expect(labels).toEqual(["Inbox", "Shared with you"]);
     expect(await within(inInbox()).findByRole("link", { name: INBOX_ROW_NAME })).toBeInTheDocument();
+    expect(apiMock.listInboxDecisions).not.toHaveBeenCalled();
   });
 
   it("opens a notification on the Inbox page and keeps its row lit", async () => {

@@ -70,7 +70,7 @@ function LaneLabel({ label, total, title }: { label: string; total: string; titl
   return (
     <div
       title={title}
-      className="flex h-[15px] items-baseline gap-1.5 pr-2.5 text-micro text-muted-foreground"
+      className="flex h-4 items-baseline gap-1.5 pr-2.5 text-micro text-muted-foreground"
     >
       <span className="truncate">{label}</span>
       <span className="ml-auto shrink-0 tabular-nums text-faint-foreground">{total}</span>
@@ -90,7 +90,7 @@ function LaneTrack({
   onSeek: (ms: number) => void;
 }) {
   return (
-    <div className="relative h-[15px] rounded-sm bg-muted/55">
+    <div className="relative h-4 rounded-sm bg-muted/55">
       {segments.map((segment) => (
         <DeferredTooltip
           key={`${segment.kind}:${segment.startMs}`}
@@ -278,7 +278,7 @@ export function RunTimeline({
             <Minus className="h-3 w-3" />
           </button>
         </TooltipHint>
-        <span className="min-w-[2rem] text-center text-micro tabular-nums text-muted-foreground">
+        <span className="min-w-8 text-center text-micro tabular-nums text-muted-foreground">
           {zoom}×
         </span>
         <TooltipHint label={t(($) => $.transcript.timeline_zoom_in)}>

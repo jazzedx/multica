@@ -157,7 +157,7 @@ export function ProjectOverviewBody({
             <div className="flex size-12 shrink-0 items-center justify-center rounded-xl border bg-muted/50 text-2xl">
               {project.icon || "📁"}
             </div>
-            <h2 className="min-w-0 flex-1 text-title font-semibold">{project.title}</h2>
+            <h2 className="min-w-0 flex-1 text-title font-medium">{project.title}</h2>
           </div>
 
           {project.description?.trim() && (
@@ -203,7 +203,7 @@ export function ProjectOverviewBody({
             key={`title-${project.id}`}
             defaultValue={titleDraft ?? project.title}
             placeholder={t(($) => $.detail.title_placeholder)}
-            className="min-w-0 flex-1 text-title font-semibold"
+            className="min-w-0 flex-1 text-title font-medium"
             onChange={onTitleDraftChange}
             onBlur={(value) => {
               const trimmed = value.trim();

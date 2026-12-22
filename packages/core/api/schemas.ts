@@ -1190,6 +1190,27 @@ export const ChatMessageSchema = z.object({
 export const ChatMessageListSchema = z.array(ChatMessageSchema).default([]);
 export const EMPTY_CHAT_MESSAGE_LIST: ChatMessage[] = [];
 
+const SharedChatMessagesSchema = z.array(z.object({
+  role: z.enum(["user", "assistant"]),
+  content: z.string(),
+})).min(1).max(100);
+
+export const ChatSharePreviewSchema = z.object({
+  messages: SharedChatMessagesSchema,
+  fingerprint: z.string().min(1),
+});
+
+export const ChatShareLinkSchema = z.object({
+  id: z.string().uuid(),
+  created_at: z.string(),
+  expires_at: z.string(),
+  message_count: z.number().int(),
+});
+
+export const SharedChatSchema = ChatShareLinkSchema.pick({
+  created_at: true, expires_at: true,
+}).extend({ messages: SharedChatMessagesSchema });
+
 export const ChatMessagesPageSchema = z.object({
   messages: z.array(ChatMessageSchema).default([]),
   limit: z.number().default(50),
@@ -4101,6 +4122,21 @@ export const InvolvedSquadIdsSchema = z
 // screening the inbox. Both endpoints share this boundary because they return
 // the same row shape and both feed the status/priority filter UI.
 
+const InboxDecisionSchema = z.object({
+  kind: z.enum(["question", "action", "review"]),
+  id: z.string().uuid(),
+  title: z.string().default(""),
+  summary: z.string().default(""),
+  issue_id: z.string().default(""),
+  identifier: z.string().default(""),
+  session_id: z.string().default(""),
+}).refine((item) => item.session_id
+  ? item.kind === "action" && z.string().uuid().safeParse(item.session_id).success
+  : z.string().uuid().safeParse(item.issue_id).success && !!item.identifier);
+export type InboxDecision = z.infer<typeof InboxDecisionSchema>;
+export const InboxDecisionListSchema = z.array(InboxDecisionSchema.nullable().catch(null))
+  .transform((items) => items.filter((item): item is InboxDecision => item !== null));
+
 export const InboxItemListSchema = z.array(
   z
     .object({
@@ -5603,6 +5639,7 @@ export const EMPTY_SKILL_VERSION: SkillVersion = {
 export const EMPTY_SKILL_SUMMARY_LIST: SkillSummary[] = [];
 
 export const SkillImportExistingSkillSchema = z.object({
+  revision: z.number().int().positive().optional().catch(undefined),
   id: z.string(),
   name: z.string(),
   created_by: z.string().optional(),

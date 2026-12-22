@@ -105,6 +105,7 @@ import {
 } from "./use-mark-done-archive";
 import { useInboxUnsubscribable, useUnsubscribeArchive } from "./use-unsubscribe-archive";
 import { inboxTabFromParam, inboxTabHref, type InboxTab, type InboxView } from "./inbox-view";
+import { InboxDecisions } from "./inbox-decisions";
 import { InboxTabs } from "./inbox-tabs";
 import { InboxArchivedBar } from "./inbox-bar";
 import { SnoozedInboxList } from "./snoozed-inbox-list";
@@ -1090,6 +1091,7 @@ export function InboxPage() {
   const listPanel = (
     <>
       {listHeader}
+      {tab === "inbox" && <InboxDecisions wsId={wsId} />}
       {!isSnoozedView && <InboxFilterChipsBar wsId={wsId} filters={effectiveFilters} />}
       {lookupLoading && (
         <p role="status" className="shrink-0 border-b px-3 py-2 text-caption text-muted-foreground">
@@ -1135,7 +1137,7 @@ export function InboxPage() {
   // crashed detail) need this one or they strand the reader with no nav.
   const compactHeader = isCompact ? (
     <PageHeader className="@container/issue-header">
-      <h1 className="min-w-0 flex-1 truncate text-body font-semibold">{tabLabel}</h1>
+      <h1 className="min-w-0 flex-1 truncate text-body font-medium">{tabLabel}</h1>
       {keptNotice}
     </PageHeader>
   ) : null;
@@ -1192,6 +1194,26 @@ export function InboxPage() {
         </div>
       ) : undefined}
     >
+      {(isArchivedView ? [detailItem] : activeRows)
+        .filter((row) => row?.type === "repository_changed" && row.issue_id === detailIssueId)
+        .slice(0, 5)
+        .map((row) => {
+          const repo = row?.details?.repository_id;
+          const commits = row?.details?.commits;
+          if (!row || !repo || !/^[0-9a-f]{32}$/.test(repo) || typeof commits !== "string") return null;
+          return (
+            <div key={row.id} className="flex max-h-20 shrink-0 flex-wrap items-center gap-2 overflow-auto border-b px-4 py-2 text-body">
+              <AppLink className="truncate font-medium underline" href={wsPaths.repositoryDetail(repo)}>
+                {row.body}
+              </AppLink>
+              {commits.split(",").filter((sha) => /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(sha)).map((sha) => (
+                <AppLink key={sha} className="text-brand underline" href={wsPaths.repositoryActivity(repo, sha)}>
+                  {t(($) => $.watch.diff)} {sha.slice(0, 8)}
+                </AppLink>
+              ))}
+            </div>
+          );
+        })}
       {detailItem?.type === "task_failed" && detailItem.details?.reason === "squad_definition_setup" && detailItem.details.definition_id && (
         <div className="border-b px-4 py-2 text-body">
           <AppLink className="font-medium underline" href={wsPaths.agentDetail(detailItem.details.definition_id)}>
@@ -1241,14 +1263,14 @@ export function InboxPage() {
     <>
     {!isCompact && (
       <PageHeader className="@container/issue-header">
-        <h1 className="min-w-0 flex-1 truncate text-body font-semibold">
+        <h1 className="min-w-0 flex-1 truncate text-body font-medium">
           {typeLabels[detailItem.type]}
         </h1>
         {keptNotice}
       </PageHeader>
     )}
     <div key={detailItem.id} className="animate-inbox-enter-fade min-h-0 flex-1 overflow-y-auto p-6">
-      <h2 className="text-title font-semibold">
+      <h2 className="text-title font-medium">
         {isQuotaNotice(detailItem.type)
           ? typeLabels[detailItem.type]
           : detailItem.type === "quick_create_failed"
@@ -1511,7 +1533,7 @@ export function InboxPage() {
   const emptyDetail = (
     <>
       <PageHeader>
-        <h1 className="text-body font-semibold">{tabLabel}</h1>
+        <h1 className="text-body font-medium">{tabLabel}</h1>
       </PageHeader>
       {liveFailed ? (
         <div className="flex min-h-0 flex-1 flex-col justify-center">{liveLoadFailed}</div>

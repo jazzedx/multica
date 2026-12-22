@@ -13,7 +13,7 @@ export function PipelineOriginChip({ origin }: { origin: PipelineOrigin | null }
   return (
     <span
       className={cn(
-        "inline-flex h-[18px] max-w-full items-center gap-1 rounded-md px-1.5 text-caption",
+        "inline-flex h-4.5 max-w-full items-center gap-1 rounded-md px-1.5 text-caption",
         ORIGIN_STYLE[display].chip,
       )}
     >

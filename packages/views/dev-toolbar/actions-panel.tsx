@@ -421,7 +421,7 @@ export function DevActions({ wsId }: { wsId: string | null }) {
           <span>Actions</span>
           <span className="tabular-nums text-foreground">{ACTION_COUNT}</span>
         </PopoverTrigger>
-        <PopoverContent side="top" align="end" sideOffset={6} className="h-[520px] w-[720px] gap-0 overflow-hidden p-0 text-caption">
+        <PopoverContent side="top" align="end" sideOffset={6} className="h-130 w-180 gap-0 overflow-hidden p-0 text-caption">
           <ActionsPanel wsId={wsId} onClose={() => setOpen(false)} />
         </PopoverContent>
       </Popover>

@@ -116,7 +116,7 @@ function GroupHeader({
   return (
     <div className="flex h-9 items-center gap-2 bg-muted/40 px-4 text-caption">
       <Icon aria-hidden="true" className="size-3.5 text-muted-foreground" />
-      <h3 className="font-semibold">{title}</h3>
+      <h3 className="font-medium">{title}</h3>
       <span className="font-mono tabular-nums text-muted-foreground">{count}</span>
     </div>
   );

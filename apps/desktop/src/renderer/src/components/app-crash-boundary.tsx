@@ -71,7 +71,7 @@ function CrashFallback({ error }: { error: Error }) {
         className="flex flex-1 items-center justify-center overflow-auto p-8"
       >
         <div className="max-w-xl rounded-lg border bg-card p-6 shadow-surface">
-          <h1 className="text-title font-semibold">{copy.crashTitle}</h1>
+          <h1 className="text-title font-medium">{copy.crashTitle}</h1>
           <p className="mt-3 text-body text-muted-foreground">
             {copy.crashDescription}
           </p>

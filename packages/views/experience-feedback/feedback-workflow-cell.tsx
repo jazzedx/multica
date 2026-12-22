@@ -23,7 +23,7 @@ function StatusDot({ variant }: { variant: ReturnType<typeof experienceFeedbackS
   return (
     <span
       className={cn(
-        "inline-block size-[7px] shrink-0 rounded-full align-middle",
+        "inline-block size-2 shrink-0 rounded-full align-middle",
         variant === "ring" && "border-[1.5px] border-muted-foreground/50 bg-transparent",
         variant === "brand" && "bg-brand",
         variant === "solid" && "bg-muted-foreground/70",

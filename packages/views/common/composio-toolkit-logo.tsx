@@ -2,7 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@multica/ui/lib/utils";
+import { ConfluenceMark } from "../settings/components/confluence-mark";
+import { DingTalkMark } from "../settings/components/dingtalk-mark";
 import { LarkMark } from "../settings/components/lark-mark";
+import { OnesMark } from "../settings/components/ones-mark";
 
 const COMPOSIO_LOGO_BASE_URL = "https://logos.composio.dev/api";
 
@@ -64,9 +67,48 @@ export function ComposioToolkitLogo({
     );
   }
 
+  // DingTalk's official app icon: the white wing mark on its blue tile. The
+  // catalog has no logo URL for the native app, so without this branch the
+  // card fell back to Composio's placeholder grid. The two stops are the
+  // vendor's own tile gradient (dingtalk.com app icon), kept literal because
+  // a third-party brand mark must not take the product's brand token.
+  if (normalizedSlug === "dingtalk") {
+    return (
+      <div
+        className={cn(
+          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-[linear-gradient(180deg,#01B5FF_0%,#0065FF_100%)] text-white",
+          className,
+        )}
+      >
+        <DingTalkMark className="size-[84%]" />
+      </div>
+    );
+  }
+
+  // OpenConnector lists ones and confluence with no iconUrl, and the hosted
+  // Composio logo endpoints return a placeholder grid for ones and Jira's
+  // two-triangle mark for confluence — neither is the vendor's icon. Draw the
+  // official marks locally so the common apps keep their real branding.
+  if (normalizedSlug === "ones") {
+    return (
+      <div
+        className={cn(
+          "inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-brand/20 bg-brand/10",
+          className,
+        )}
+      >
+        <OnesMark className="h-[66%] w-auto" />
+      </div>
+    );
+  }
+
+  if (normalizedSlug === "confluence") {
+    return <ConfluenceMark className={cn("h-8 w-8 shrink-0", className)} />;
+  }
+
   const imgClassName = cn("h-8 w-8 shrink-0 rounded-xs bg-muted object-contain", className);
   const fallbackClassName = cn(
-    "h-8 w-8 shrink-0 items-center justify-center rounded-xs bg-muted text-caption font-semibold text-muted-foreground",
+    "h-8 w-8 shrink-0 items-center justify-center rounded-xs bg-muted text-caption font-medium text-muted-foreground",
     className,
   );
   const lightSrc = lightSources[failedLightSources];

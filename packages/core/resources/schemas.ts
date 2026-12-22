@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const repositoryWatchSchema = z.object({
+  preference: z.enum(["auto", "on", "off"]),
+  branches: z.array(z.string()),
+  owners: z.array(z.string().uuid()),
+  email: z.boolean(),
+  lark: z.boolean(),
+  is_owner: z.boolean().catch(false),
+  can_manage: z.boolean().catch(false),
+  available: z.boolean().catch(false),
+});
+export type RepositoryWatch = z.infer<typeof repositoryWatchSchema>;
+
 const count = z.number().nonnegative();
 const optionalText = z.string().nullish();
 const metric = count.nullish().transform((value) => value ?? null);

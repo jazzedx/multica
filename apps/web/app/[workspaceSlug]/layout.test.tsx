@@ -117,6 +117,21 @@ beforeEach(() => {
 });
 
 describe("WorkspaceLayout", () => {
+  it("returns to a shared excerpt after login without carrying other query parameters", async () => {
+    const shared = "7fecd11f-f7ee-4b2e-b553-4d8a95fd25db";
+    state.pathname = "/acme/chat";
+    state.user = null;
+    window.history.replaceState(null, "", "/acme/chat?session=private&shared=" + shared + "&next=other");
+    try {
+      renderLayout();
+      await waitFor(() => expect(state.replace).toHaveBeenCalledWith(
+        "/login?next=" + encodeURIComponent("/acme/chat?shared=" + shared),
+      ));
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+
   it("keeps loading instead of showing NoAccess when the initial list request fails", async () => {
     state.workspaceError = true;
     const { queryClient } = renderLayout();

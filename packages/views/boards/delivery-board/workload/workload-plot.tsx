@@ -22,13 +22,13 @@ import { PlotFrame, PlotButton, PlotJump } from "../../../common/plot-frame";
 import { ratios, workSegments, type WorkloadMode } from "./workload-series";
 
 const colors = {
-  aqua: "var(--viz-aqua)",
-  blue: "var(--viz-blue)",
-  iris: "var(--viz-iris)",
-  muted: "var(--viz-muted)",
-  red: "var(--viz-red)",
-  green: "var(--viz-green)",
-  amber: "var(--viz-amber)",
+  aqua: "var(--chart-1)",
+  blue: "var(--chart-2)",
+  iris: "var(--chart-3)",
+  muted: "var(--muted-foreground)",
+  red: "var(--destructive)",
+  green: "var(--success)",
+  amber: "var(--chart-4)",
 };
 const gaugeKeys = ["issues_created", "runs", "tokens"] as const;
 type GaugeKey = (typeof gaugeKeys)[number];
@@ -118,7 +118,7 @@ function WorkGauges({
           })}
         </g>
         <circle r={52} fill={pigments[active]} fillOpacity=".05" />
-        <text y={4} className="viz-gauge-value font-semibold" textAnchor="middle" fill={pigments[active]}>
+        <text y={4} className="viz-gauge-value font-medium" textAnchor="middle" fill={pigments[active]}>
           {percentage(active)}
         </text>
         <text y={23} className="text-caption" textAnchor="middle" fill="var(--viz-muted)">
@@ -223,7 +223,6 @@ export function WorkloadPlot({
       title: t(($) => $.wl_created),
       icon: <Layers />,
       hint: t(($) => $.wl_done) + " " + summary.issues_done,
-      color: colors.aqua,
     },
     {
       key: "issues_completed",
@@ -233,21 +232,18 @@ export function WorkloadPlot({
         summary.issues_carried === undefined
           ? "—"
           : t(($) => $.wl_carried, { total: summary.issues_carried }),
-      color: colors.green,
     },
     {
       key: "runs",
       title: t(($) => $.wl_runs),
       icon: <Bot />,
       hint: t(($) => $.wl_success) + " " + (summary.success === null ? "—" : summary.success + "%"),
-      color: colors.iris,
     },
     {
       key: "tokens",
       title: t(($) => $.wl_tokens),
       icon: <Coins />,
       hint: t(($) => $.wl_reference_cost) + " " + referenceCost(summary),
-      color: colors.amber,
     },
   ] as const;
   const current = indicators.find((i) => i.key === mode)!;
@@ -309,7 +305,7 @@ export function WorkloadPlot({
           </b>
           <small>{t(($) => $.wl_of_members, { total: summary.members })}</small>
         </div>
-        {indicators.map(({ key, title, icon, hint, color }) => (
+        {indicators.map(({ key, title, icon, hint }) => (
           <button
             key={key}
             type="button"
@@ -317,7 +313,6 @@ export function WorkloadPlot({
             onClick={() => choose(key)}
             aria-pressed={mode === key}
             aria-label={title}
-            style={{ color }}
           >
             <span>
               {icon}
@@ -340,7 +335,6 @@ export function WorkloadPlot({
             one more headline card rather than a per-member column. */}
         <div
           className="viz-kpi viz-kpi-code"
-          style={{ color: colors.blue }}
           title={codeVisible
             ? t(($) => $.wl_code_title) + " · "
               + t(($) => $.wl_commits) + " " + (summary.commits ?? 0) + " · "
@@ -361,9 +355,9 @@ export function WorkloadPlot({
                 <span>−{(summary.code_deletions ?? 0).toLocaleString(locale)}</span>
               </b>
               <small>
-                {t(($) => $.wl_commits)} <b className="font-semibold text-foreground tabular-nums">{summary.commits ?? 0}</b>
+                {t(($) => $.wl_commits)} <b className="font-medium text-foreground tabular-nums">{summary.commits ?? 0}</b>
                 {" · "}
-                {t(($) => $.wl_code_merges)} <b className="font-semibold text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
+                {t(($) => $.wl_code_merges)} <b className="font-medium text-foreground tabular-nums">{summary.code_merges ?? 0}</b>
                 {coverageNote ? " · " + coverageNote : null}
               </small>
             </>

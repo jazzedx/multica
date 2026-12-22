@@ -605,7 +605,7 @@ export function CreateProjectModal({
             autoFocus
             defaultValue={draft.title}
             placeholder={t(($) => $.create_project.title_placeholder)}
-            className="text-title font-semibold"
+            className="text-title font-medium"
             onChange={(v) => updateTitle(v)}
             onSubmit={handleSubmit}
           />
@@ -808,7 +808,7 @@ export function CreateProjectModal({
                     {sourceMode === "local" ? (
                       <>
                         <FolderOpen className="size-3" />
-                        <span className="max-w-[12rem] truncate">
+                        <span className="max-w-48 truncate">
                           {selectedLocalPath
                             ? selectedLocalLabel ?? selectedLocalPath
                             : t(($) => $.create_project.source_pill_local)}

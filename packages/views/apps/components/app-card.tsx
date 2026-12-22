@@ -47,7 +47,7 @@ export function AppCard({
           {namePending ? (
             <>
               <span className="sr-only">{name}</span>
-              <Skeleton aria-hidden="true" className="my-[3px] h-3.5 w-24" />
+              <Skeleton aria-hidden="true" className="my-1 h-3.5 w-24" />
             </>
           ) : (
             name

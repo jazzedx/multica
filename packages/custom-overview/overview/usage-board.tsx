@@ -198,7 +198,7 @@ function TokenTiles({
             <span className="text-caption text-muted-foreground">{tile.label}</span>
           </CardHeader>
           <CardContent className="px-3">
-            <span className="block font-heading text-title-lg font-semibold tabular-nums leading-none">{tile.value}</span>
+            <span className="block font-heading text-title-lg font-medium tabular-nums leading-none">{tile.value}</span>
             {tile.detail && <span className="mt-1 block text-caption text-muted-foreground">{tile.detail}</span>}
           </CardContent>
         </Card>
@@ -236,7 +236,7 @@ function TimeTiles({ summary, coverage }: { summary: RunTimeSummary; coverage: s
               <span className="text-label text-muted-foreground">{tile.label}</span>
             </CardHeader>
             <CardContent className="flex items-end justify-between gap-2">
-              <span className="font-heading text-2xl font-semibold tabular-nums">{tile.value}</span>
+              <span className="font-heading text-2xl font-medium tabular-nums">{tile.value}</span>
               {tile.detail && <span className="pb-1 text-caption text-muted-foreground">{tile.detail}</span>}
             </CardContent>
           </Card>
@@ -270,7 +270,7 @@ function BarTrend({
             <span
               key={level}
               className={cn(
-                "absolute right-0 text-[10px] leading-none tabular-nums text-muted-foreground",
+                "absolute right-0 text-micro leading-none tabular-nums text-muted-foreground",
                 level === 1 && "top-0",
                 level === 0 && "bottom-0",
                 level !== 1 && level !== 0 && "-translate-y-1/2",
@@ -305,7 +305,7 @@ function BarTrend({
       </div>
       <div className="mt-1 flex gap-1 pl-16">
         {points.map((point) => (
-          <span key={point.date} className="min-w-0 flex-1 truncate text-center text-[9px] text-muted-foreground">
+          <span key={point.date} className="min-w-0 flex-1 truncate text-center text-micro text-muted-foreground">
             {point.date.slice(5)}
           </span>
         ))}
@@ -397,7 +397,7 @@ function AgentTimeCard({
                 />
               </span>
             </span>
-            <span className="w-24 shrink-0 text-right text-body font-semibold tabular-nums">
+            <span className="w-24 shrink-0 text-right text-body font-medium tabular-nums">
               {row.reportedRuns > 0 ? formatDuration(row.seconds) : t(($) => $.usage_unreported)}
             </span>
           </div>
@@ -469,13 +469,13 @@ function PhaseBreakdownCard({ rows, reported }: { rows: PhaseBreakdownRow[]; rep
               <div className="flex shrink-0 gap-4 text-right">
                 <div>
                   <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {row.seconds === null ? unreported : formatDuration(row.seconds)}
                   </span>
                 </div>
                 <div>
                   <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
-                  <span className="font-semibold tabular-nums">
+                  <span className="font-medium tabular-nums">
                     {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
                   </span>
                   {row.tokenScope === "phase" && (
@@ -619,13 +619,13 @@ function StageBreakdownCard({
                 <div className="flex shrink-0 gap-4 text-right">
                   <div>
                     <span className="block text-caption text-muted-foreground">{t(($) => $.usage_time_spent)}</span>
-                    <span className="font-semibold tabular-nums">
+                    <span className="font-medium tabular-nums">
                       {row.seconds === null ? unreported : formatDuration(row.seconds)}
                     </span>
                   </div>
                   <div>
                     <span className="block text-caption text-muted-foreground">{t(($) => $.usage_total_tokens)}</span>
-                    <span className="font-semibold tabular-nums">
+                    <span className="font-medium tabular-nums">
                       {row.tokens === null ? unreported : formatTokenCount(row.tokens.tokens)}
                     </span>
                     {row.tokenScope === "run" && (
@@ -768,7 +768,7 @@ function RankRow({
           <span className="block h-full rounded-full bg-info/70" style={{ width: `${share}%` }} />
         </span>
       </span>
-      <span className="w-20 shrink-0 text-right text-body font-semibold tabular-nums">{formatTokenCount(tokens)}</span>
+      <span className="w-20 shrink-0 text-right text-body font-medium tabular-nums">{formatTokenCount(tokens)}</span>
       <span className="w-10 shrink-0 text-right text-caption tabular-nums text-muted-foreground">{share}%</span>
     </>
   );
@@ -932,7 +932,7 @@ function UsageDetailTable({
             {t(($) => $.usage_no_matches)}
           </div>
         ) : (
-          <table className="w-full min-w-[72rem] border-collapse text-caption">
+          <table className="w-full min-w-288 border-collapse text-caption">
             <thead className="text-muted-foreground">
               <tr className="border-b">
                 <th className="px-2 py-1.5 text-left font-medium" aria-sort={sort.key === "label" ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
@@ -978,7 +978,7 @@ function UsageDetailTable({
                         </button>
                       ) : <span className="block truncate font-medium" title={row.label}>{row.label}</span>}
                     </td>
-                    <td className={cn(cell, "font-semibold")}>{formatTokenCount(row.tokens)}</td>
+                    <td className={cn(cell, "font-medium")}>{formatTokenCount(row.tokens)}</td>
                     <td className={cell}>{share}%</td>
                     <td className={cell}>
                       {formatUsageCost(row)}
@@ -1308,7 +1308,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                     </div>
                   ) : roles.map((role) => (
                     <div key={role.agentId} className="flex flex-wrap items-center gap-3 px-3 py-3">
-                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-label font-semibold">
+                      <span className="flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-label font-medium">
                         {agentLabel(role.agentId, agentNames, agentLabels).slice(0, 1).toUpperCase()}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -1324,7 +1324,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                         </span>
                       </span>
                       <span className="text-right">
-                        <span className="block text-body font-semibold tabular-nums">{formatTokenCount(role.tokens)}</span>
+                        <span className="block text-body font-medium tabular-nums">{formatTokenCount(role.tokens)}</span>
                         <span className="block text-caption text-muted-foreground">
                           {role.reportedRunCount < role.runCount
                             ? t(($) => $.usage_partial_report, {
@@ -1404,7 +1404,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                           </span>
                         </span>
                         <span className="w-20 shrink-0 text-right">
-                          <span className="block text-body font-semibold tabular-nums">
+                          <span className="block text-body font-medium tabular-nums">
                             {usage.reported ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
                           <span className="block text-caption text-muted-foreground">
@@ -1412,7 +1412,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                           </span>
                         </span>
                         <span className="w-24 shrink-0 text-right">
-                          <span className="block text-body font-semibold tabular-nums text-success">
+                          <span className="block text-body font-medium tabular-nums text-success">
                             {run.inFlight
                               ? t(($) => $.usage_time_in_flight)
                               : run.seconds === null
@@ -1548,7 +1548,7 @@ export function UsageBoard({ wsId, agents, squads }: {
                               {summary ? ` · ${t(($) => $.usage_metered_runs, { count: summary.metered_task_count ?? summary.task_count })}` : ""}
                             </span>
                           </span>
-                          <span className="w-20 shrink-0 text-right text-body font-semibold tabular-nums">
+                          <span className="w-20 shrink-0 text-right text-body font-medium tabular-nums">
                             {query?.isPending ? "…" : summary ? formatTokenCount(usage.tokens) : t(($) => $.usage_unreported)}
                           </span>
                         </button>

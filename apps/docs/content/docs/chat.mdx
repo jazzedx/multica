@@ -1,6 +1,6 @@
 ---
 title: Chat with agents
-description: A one-to-one conversation with an agent that only you can see. The agent starts with no issue context and doesn't create issues on its own; when you explicitly ask, it acts with your workspace access.
+description: A personal conversation with an agent. Select messages to share a read-only excerpt or save an image.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 Chat fits work that hasn't become a clear issue yet: sorting out ideas, checking on the workspace, discussing an approach, asking a question that doesn't belong to any issue, or having an agent finish a small task first.
 
-Chat is a one-to-one conversation between you and an [agent](/agents), off the [issue](/issues) board. The whole conversation is **fully private**: nobody else in the [workspace](/workspaces), admins included, can see it.
+Chat is a one-to-one conversation between you and an [agent](/agents), off the [issue](/issues) board. Personal links open only for you. [Workspace](/workspaces) owners and admins have a separate member chat history view.
 
 A chat is **not bound to any issue**. The agent isn't watching your board, doesn't automatically receive an issue's description and comments, and won't turn the conversation into issues on its own. It can still use the Multica CLI to query workspaces, projects, issues, and skills within its permissions, and when you explicitly ask, it acts with your workspace access, for example to create an issue.
 
@@ -80,7 +80,13 @@ Open a conversation on the Chat page and select **Issues** at the top right. The
 | Letting teammates see the background and continue the discussion | **Issue** |
 | A quick look at workspace information with no work record needed | **Chat** |
 
-Direct chats created in Multica can be read only by their creator, not by other members or admins. Put conclusions the team needs to see into an issue, a project description, or a skill.
+## Share an excerpt [#share-chat]
+
+Open the chat and choose Share. Select up to 100 messages, load earlier messages if needed, then choose Preview. Check the text for sensitive information. Attachments, detected URLs and later messages are excluded.
+
+Create and copy link lets signed-in members with access to the agent and any linked project read the selection. They cannot continue the conversation through the link. Links last 7 days by default. You can choose 1 or 30 days or revoke a link under Share → Manage links.
+
+To forward the excerpt in another app, use Save image or Copy text. You cannot revoke copies that have already been saved.
 
 ## Multi-turn context
 

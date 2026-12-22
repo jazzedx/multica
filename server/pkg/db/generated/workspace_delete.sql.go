@@ -440,6 +440,9 @@ deleted_lark_outbound_cards AS (
     DELETE FROM lark_outbound_card_message
     WHERE chat_session_id IN (SELECT id FROM ws_sessions)
 ),
+deleted_chat_shares AS (
+    DELETE FROM chat_share WHERE workspace_id = $1
+),
 deleted_chat_submission_receipts AS (
     DELETE FROM chat_submission_receipt WHERE chat_submission_receipt.workspace_id = $1
 ),
@@ -540,6 +543,9 @@ deleted_daemon_connections AS (
 deleted_squad_members AS (
     DELETE FROM squad_member
     WHERE squad_id IN (SELECT id FROM ws_squads)
+),
+deleted_repository_watches AS (
+    DELETE FROM repository_watch WHERE workspace_id = $1
 ),
 deleted_repository_history AS (
     DELETE FROM repository_activity_history WHERE workspace_id = $1

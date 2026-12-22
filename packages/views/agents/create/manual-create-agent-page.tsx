@@ -231,7 +231,7 @@ export function ManualCreateAgentPage() {
           )}
           {!duplicateId ? (
             <div className="mb-6 flex flex-wrap items-center justify-between gap-3">
-              <h2 className="min-w-0 text-title font-semibold tracking-tight">
+              <h2 className="min-w-0 text-title font-medium tracking-tight">
                 {t(($) => $.creation_studio.configure_title)}
               </h2>
               {canAskAi ? (

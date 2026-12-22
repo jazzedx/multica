@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5/pgtype"
@@ -94,6 +95,27 @@ func (h *Handler) importSkillFromArchive(w http.ResponseWriter, r *http.Request,
 		return
 	}
 
+	// Pin a confirmed replacement to the exact row and version shown in the dialog.
+	if target, rev := r.PostFormValue("target_skill_id"), r.PostFormValue("base_revision"); target != "" || rev != "" {
+		if _, ok := parseUUIDOrBadRequest(w, target, "target_skill_id"); !ok {
+			return
+		}
+		revision, err := strconv.ParseInt(rev, 10, 64)
+		if strategy != importOnConflictOverwrite || err != nil || revision < 1 {
+			writeError(w, http.StatusBadRequest, "expected overwrite with a positive base_revision")
+			return
+		}
+		imported.confirmedID = target
+		imported.confirmedRevision = revision
+	}
+	if r.PostForm.Has("rename_to") {
+		name := strings.TrimSpace(r.PostFormValue("rename_to"))
+		if strategy != importOnConflictFail || name == "" || strings.ContainsAny(name, "/\\\x00\r\n") || name == "." || name == ".." || len(name) > 255 {
+			writeError(w, http.StatusBadRequest, "invalid new skill name")
+			return
+		}
+		imported.name = name
+	}
 	h.finishSkillImport(w, r, workspaceID, workspaceUUID, creatorUUID, creatorID, strategy, true, imported, access)
 }
 

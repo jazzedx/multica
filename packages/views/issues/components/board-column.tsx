@@ -328,7 +328,7 @@ export const BoardColumn = memo(function BoardColumn({
           )}
         </div>
       </div>
-      <div className="relative min-h-[200px] flex-1 rounded-lg">
+      <div className="relative min-h-50 flex-1 rounded-lg">
         <AnimatePresence initial={false}>
           {hint && (
             <motion.div
@@ -506,7 +506,7 @@ function BoardGroupHeading({
         {group.project ? (
           <ProjectIcon project={group.project} size="sm" />
         ) : (
-          <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+          <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
             <FolderMinus className="size-3.5" />
           </span>
         )}
@@ -531,7 +531,7 @@ function BoardGroupHeading({
         showStatusDot={group.assigneeType === "agent"}
       />
     ) : (
-      <span className="flex size-[18px] shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
+      <span className="flex size-4.5 shrink-0 items-center justify-center rounded-full bg-background text-muted-foreground">
         <UserMinus className="size-3.5" />
       </span>
     );

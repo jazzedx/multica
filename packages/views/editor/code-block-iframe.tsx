@@ -31,7 +31,7 @@ interface CodeBlockIframeProps {
   /** Iframe title for accessibility. */
   title: string;
   className?: string;
-  /** Tailwind height token; defaults to h-[480px]. */
+  /** Tailwind height token; defaults to h-120. */
   heightClassName?: string;
   style?: CSSProperties;
   ref?: Ref<HTMLIFrameElement>;
@@ -42,7 +42,7 @@ export function CodeBlockIframe({
   html,
   title,
   className,
-  heightClassName = "h-[480px]",
+  heightClassName = "h-120",
   style,
   ref,
   onLoad,

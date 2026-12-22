@@ -115,7 +115,7 @@ export function JumpToLatestButton({
           <span
             data-jump-unread-count=""
             aria-hidden="true"
-            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-micro font-semibold tabular-nums text-brand-foreground"
+            className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-brand px-1 text-micro font-medium tabular-nums text-brand-foreground"
           >
             {unreadCount}
           </span>

@@ -707,7 +707,7 @@ export function ManualCreatePanel({
           (!!issue.project_id && !createWorkflow) ||
           (!!createWorkflow && stepHandsOff(workflowStep(createWorkflow, "todo")));
         toast.custom((toastId) => (
-          <div className="bg-popover text-popover-foreground border rounded-lg shadow-floating p-4 w-[360px]">
+          <div className="bg-popover text-popover-foreground border rounded-lg shadow-floating p-4 w-90">
             <div className="flex items-center gap-2 mb-2">
               {createdNotStarted ? (
                 <div className="flex items-center justify-center size-5 rounded-full bg-warning/15 text-warning">
@@ -908,7 +908,7 @@ export function ManualCreatePanel({
         if (dup) {
           toast.custom(
             (toastId) => (
-              <div className="bg-popover text-popover-foreground border rounded-lg shadow-floating p-4 w-[360px]">
+              <div className="bg-popover text-popover-foreground border rounded-lg shadow-floating p-4 w-90">
                 <div className="flex items-center gap-2 mb-2">
                   <div className="flex items-center justify-center size-5 rounded-full bg-warning/15 text-warning">
                     <AlertTriangle className="size-3" />
@@ -1179,7 +1179,7 @@ export function ManualCreatePanel({
                 autoFocus
                 defaultValue={titleSeed}
                 placeholder={t(($) => $.create_issue.title_placeholder)}
-                className="text-title font-semibold"
+                className="text-title font-medium"
                 onChange={(v) => updateTitle(v)}
                 // Chord only — plain Enter still just ends title editing (#5532).
                 onSubmitShortcut={handleSubmit}
@@ -1692,7 +1692,7 @@ export function ManualCreatePanel({
                     aria-busy={submitBusy || undefined}
                     className="relative group flex shrink-0 items-center gap-1.5 justify-self-end text-caption px-2 py-1 rounded-sm text-muted-foreground bg-brand/5 hover:bg-brand/10 hover:text-foreground transition-colors cursor-pointer disabled:cursor-not-allowed disabled:opacity-50"
                   >
-                    <ArrowLeftRight className="size-3.5 text-brand transition-transform duration-300 group-hover:rotate-180" />
+                    <ArrowLeftRight className="size-3.5 text-brand transition-transform duration-200 ease-ui-out group-hover:rotate-180" />
                     {t(($) => $.create_issue.switch_to_agent)}
                     <BorderBeam />
                   </button>

@@ -114,6 +114,46 @@ export const ExperienceFeedbackReporterSchema = z.object({
 
 export type ExperienceFeedbackReporter = z.infer<typeof ExperienceFeedbackReporterSchema>;
 
+export const ExperienceFeedbackEventHandlerSchema = z.object({
+  type: z.string().catch(""),
+  id: z.string().catch(""),
+  name: z.string().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackEventHandler = z.infer<typeof ExperienceFeedbackEventHandlerSchema>;
+
+export const ExperienceFeedbackEventChangeSchema = z.object({
+  field: z.string().catch(""),
+  from: z.string().catch(""),
+  to: z.string().catch(""),
+});
+
+export type ExperienceFeedbackEventChange = z.infer<typeof ExperienceFeedbackEventChangeSchema>;
+
+export const ExperienceFeedbackEventIssueSchema = z.object({
+  id: z.string().catch(""),
+  identifier: z.string().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackEventIssue = z.infer<typeof ExperienceFeedbackEventIssueSchema>;
+
+export const ExperienceFeedbackEventAttachmentSchema = z.object({
+  id: z.string().catch(""),
+  filename: z.string().catch(""),
+});
+
+export type ExperienceFeedbackEventAttachment = z.infer<typeof ExperienceFeedbackEventAttachmentSchema>;
+
+export const ExperienceFeedbackEventInitialSchema = z.object({
+  status: z.string().optional().catch(undefined),
+  handler: ExperienceFeedbackEventHandlerSchema.nullable().optional().catch(undefined),
+  title: z.string().optional().catch(undefined),
+  type_key: z.string().optional().catch(undefined),
+  scene_key: z.string().optional().catch(undefined),
+});
+
+export type ExperienceFeedbackEventInitial = z.infer<typeof ExperienceFeedbackEventInitialSchema>;
+
 export const ExperienceFeedbackEventSchema = z.object({
   id: z.string(),
   kind: z.string(),
@@ -124,6 +164,21 @@ export const ExperienceFeedbackEventSchema = z.object({
   to_status: z.string().optional().catch(undefined),
   // What the actor did; older servers omit it.
   action: z.string().optional().catch(undefined),
+  /** Handler before/after; absent on older servers and non-assignment events. */
+  handler_change: z
+    .object({
+      from: ExperienceFeedbackEventHandlerSchema.nullable().optional().catch(null),
+      to: ExperienceFeedbackEventHandlerSchema.nullable().optional().catch(null),
+    })
+    .optional()
+    .catch(undefined),
+  /** Field diffs recorded by content edits. */
+  changes: z.array(ExperienceFeedbackEventChangeSchema).optional().catch(undefined),
+  from_issue: ExperienceFeedbackEventIssueSchema.nullable().optional().catch(undefined),
+  to_issue: ExperienceFeedbackEventIssueSchema.nullable().optional().catch(undefined),
+  attachment: ExperienceFeedbackEventAttachmentSchema.nullable().optional().catch(undefined),
+  /** Initial values for the submission event. */
+  initial: ExperienceFeedbackEventInitialSchema.nullable().optional().catch(undefined),
   created_at: z.string(),
 });
 

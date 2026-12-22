@@ -751,6 +751,20 @@ type ChatSession struct {
 	ExplicitlyCreatedAt pgtype.Timestamptz `json:"explicitly_created_at"`
 }
 
+type ChatShare struct {
+	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
+	ID            pgtype.UUID        `json:"id"`
+	ChatSessionID pgtype.UUID        `json:"chat_session_id"`
+	CreatorID     pgtype.UUID        `json:"creator_id"`
+	MemberID      pgtype.UUID        `json:"member_id"`
+	AgentID       pgtype.UUID        `json:"agent_id"`
+	ProjectID     pgtype.UUID        `json:"project_id"`
+	MessageIds    []pgtype.UUID      `json:"message_ids"`
+	Fingerprint   string             `json:"fingerprint"`
+	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt     pgtype.Timestamptz `json:"expires_at"`
+}
+
 type ChatSubmissionReceipt struct {
 	ChatSessionID      pgtype.UUID        `json:"chat_session_id"`
 	WorkspaceID        pgtype.UUID        `json:"workspace_id"`
@@ -2330,6 +2344,20 @@ type RepositoryUpstream struct {
 	WorkspaceID  pgtype.UUID `json:"workspace_id"`
 	RepositoryID string      `json:"repository_id"`
 	CommitShas   []string    `json:"commit_shas"`
+}
+
+type RepositoryWatch struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RepositoryID string             `json:"repository_id"`
+	MemberID     pgtype.UUID        `json:"member_id"`
+	IsOwner      bool               `json:"is_owner"`
+	Preference   string             `json:"preference"`
+	Branches     []string           `json:"branches"`
+	Email        bool               `json:"email"`
+	Lark         bool               `json:"lark"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
+	Seen         []string           `json:"seen"`
 }
 
 type RuntimeProfile struct {

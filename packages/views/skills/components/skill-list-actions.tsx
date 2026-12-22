@@ -152,7 +152,7 @@ function SkillChips({ skills }: { skills: SkillSummary[] }) {
   const visible = skills.slice(0, MAX_SKILL_CHIPS);
   const overflow = skills.slice(MAX_SKILL_CHIPS);
   const chipClass =
-    "max-w-[10rem] truncate rounded-xs bg-muted px-1.5 py-0.5 text-caption text-muted-foreground";
+    "max-w-40 truncate rounded-xs bg-muted px-1.5 py-0.5 text-caption text-muted-foreground";
   return (
     <div className="flex flex-wrap items-center gap-1">
       {visible.map((s) => (
@@ -313,7 +313,7 @@ export function AddToAgentDialog({
       {/* Fixed-height dialog: header/chips/footer stay put, only the agent
           list scrolls (flex-1 + min-h-0). One size up from the default
           confirm dialogs — this is a working picker, not a prompt. */}
-      <DialogContent className="flex h-[32rem] max-h-[85%] max-w-lg flex-col">
+      <DialogContent className="flex h-128 max-h-[85%] max-w-lg flex-col">
         <DialogHeader>
           <DialogTitle className="text-body">
             {t(($) => $.actions.add_to_agent)}

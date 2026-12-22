@@ -22,7 +22,7 @@ export function DesktopAuthRecoveryPage({
       <div className="flex flex-1 items-center justify-center p-8">
         <div className="flex max-w-sm flex-col items-center text-center">
           <MulticaIcon size={48} />
-          <h1 className="mt-6 text-title font-semibold">
+          <h1 className="mt-6 text-title font-medium">
             {t(($) => $.desktop.recovery.title)}
           </h1>
           <p className="mt-2 text-body text-muted-foreground">

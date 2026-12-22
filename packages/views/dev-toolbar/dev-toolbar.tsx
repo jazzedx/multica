@@ -117,7 +117,7 @@ function Metric({
         <span className={cn("tabular-nums", TONE_CLASS[tone])}>{value}</span>
         {extra}
       </PopoverTrigger>
-      <PopoverContent side="top" align="end" sideOffset={6} className={cn("gap-0 overflow-hidden p-0 text-caption", wide ? "w-[600px]" : "w-[440px]")}>
+      <PopoverContent side="top" align="end" sideOffset={6} className={cn("gap-0 overflow-hidden p-0 text-caption", wide ? "w-150" : "w-110")}>
         {children}
       </PopoverContent>
     </Popover>

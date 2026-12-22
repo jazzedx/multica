@@ -42,7 +42,7 @@ export const PAGE_GUTTER = "px-[var(--page-padding-x,var(--space-md,1rem))]";
  * Not for list surfaces that are genuinely tables — Issues, My Issues, member
  * detail — which stay full-bleed on `PAGE_GUTTER` alone.
  */
-export const PAGE_RAIL = "mx-auto w-full max-w-[1440px]";
+export const PAGE_RAIL = "mx-auto w-full max-w-360";
 
 /**
  * The way back to the nav wherever it is not a permanent column: a sheet below

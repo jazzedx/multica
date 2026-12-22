@@ -538,7 +538,7 @@ export function CollectionList<T>({
     >
       <div
         role="rowheader"
-        className="flex h-10 items-center gap-2 rounded-lg bg-muted px-3 text-caption font-semibold"
+        className="flex h-10 items-center gap-2 rounded-lg bg-muted px-3 text-caption font-medium"
       >
         <span className="min-w-0 truncate">{group.label}</span>
         {group.count !== undefined ? (
@@ -1080,7 +1080,7 @@ function SkeletonRow<T>({
 }) {
   if (stackedRows) {
     return (
-      <div aria-hidden className="col-span-full flex min-h-[60px] flex-col justify-center gap-1.5 py-2">
+      <div aria-hidden className="col-span-full flex min-h-15 flex-col justify-center gap-1.5 py-2">
         <span className="flex items-center gap-2">
           <Skeleton className="h-5 w-16 shrink-0 rounded-full" />
           <Skeleton className="h-4 w-48 max-w-full" />

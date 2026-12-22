@@ -812,6 +812,28 @@ describe("WorkPanel and the open issue's project", () => {
     await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
   });
 
+  it("locates the issue in its project from a surface off the issue route", async () => {
+    const qc = renderPanel(`/acme/inbox?issue=${ISSUE.id}`, [], [PROJECT], [], [inboxItem(IN_PROJECT)]);
+    act(() => {
+      qc.setQueryData(issueDetailOptions("ws-1", ISSUE.id).queryKey, IN_PROJECT);
+    });
+
+    act(() => {
+      useSidebarTreeStore.getState().requestLocate({ issueId: ISSUE.id, source: PROJECT_SOURCE });
+    });
+
+    expect(useSidebarTreeStore.getState().expanded).toContain(PROJECT_SOURCE);
+    const list = await waitFor(() => {
+      const element = document.querySelector(`[data-sidebar-list="${PROJECT_SOURCE}"]`) as HTMLElement;
+      expect(within(element).getByRole("link", { name: ISSUE.title })).toBeInTheDocument();
+      return element;
+    });
+    await waitFor(() => expect(useSidebarTreeStore.getState().locate).toBeNull());
+    // The located row stays listed after the request settles instead of
+    // vanishing when the first page does not contain it.
+    expect(within(list).getByRole("link", { name: ISSUE.title })).toBeInTheDocument();
+  });
+
   it("scrolls to the issue only once its project has finished opening", async () => {
     const qc = renderPanel(`/acme/issues/${ISSUE.id}`, [], [PROJECT]);
     await openInProject(qc);

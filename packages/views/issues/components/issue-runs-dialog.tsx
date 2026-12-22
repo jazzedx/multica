@@ -269,7 +269,7 @@ function RunStats({ timeline }: { timeline: RunTimeline }) {
       <Stat label={t(($) => $.runs_timeline.stat_spent)}>
         {/* Proportional figures: a standalone hero number set in tabular
             digits reads loose. "—" when nothing reported usage — never $0. */}
-        <span className="text-display-sm font-semibold">
+        <span className="text-display-sm font-medium">
           {priced ? formatSpend({ cost: timeline.totalCost, credits: timeline.totalCredits }) : "—"}
         </span>
       </Stat>
@@ -1072,7 +1072,7 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
         : undefined;
 
   return (
-    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 pl-[4.5rem] text-caption md:grid-cols-[minmax(0,1fr)_16rem]">
+    <div id={id} className="grid grid-cols-1 gap-x-8 gap-y-4 px-3 pt-2 pb-4 pl-18 text-caption md:grid-cols-[minmax(0,1fr)_16rem]">
       {usage && breakdown ? (
         <div className="min-w-0">
           <div className="mb-2 text-micro font-medium uppercase tracking-wider text-muted-foreground">
@@ -1103,7 +1103,7 @@ function RunDetails({ id, run, reason }: { id: string; run: TimelineRun; reason:
             <span />
             <span className="font-medium">{t(($) => $.runs_timeline.detail_total)}</span>
             <span className="text-right font-medium">{hasTokenFigure(usage) ? formatTokens(usage.tokens) : "—"}</span>
-            <span className="min-w-14 max-w-64 break-words text-right font-semibold">{formatSpend(usage)}</span>
+            <span className="min-w-14 max-w-64 break-words text-right font-medium">{formatSpend(usage)}</span>
             <span />
           </div>
         </div>

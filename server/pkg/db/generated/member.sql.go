@@ -49,6 +49,7 @@ func (q *Queries) CreateMember(ctx context.Context, arg CreateMemberParams) (Mem
 }
 
 const deleteMember = `-- name: DeleteMember :exec
+WITH watches AS (DELETE FROM repository_watch WHERE member_id = $1)
 DELETE FROM member WHERE id = $1
 `
 

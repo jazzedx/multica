@@ -120,7 +120,7 @@ export function ContextReceiptButton({ taskId, open }: { taskId: string; open: b
       </PopoverTrigger>
       <PopoverContent
         align="end"
-        className="w-[36rem] max-w-[calc(100vw-2rem)] max-h-[min(36rem,calc(100vh-8rem))] overflow-y-auto p-3"
+        className="w-144 max-w-[calc(100vw-2rem)] max-h-[min(36rem,calc(100vh-8rem))] overflow-y-auto p-3"
       >
         <ContextReceiptView receipt={receipt} />
       </PopoverContent>

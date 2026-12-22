@@ -7,7 +7,7 @@ import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { BoardTableScroll } from "../../boards/board-table-scroll";
 
 const HEADER_CELL =
-  "px-3.5 py-2.5 text-left text-caption font-semibold text-muted-foreground";
+  "px-3.5 py-2.5 text-left text-caption font-medium text-muted-foreground";
 const BODY_CELL = "px-3.5 py-3 align-middle border-b border-border text-body";
 
 export type CollectionDataTableColumn<T> = {
@@ -22,6 +22,8 @@ export type CollectionDataTableColumn<T> = {
    */
   hideBelow?: "sm" | "md" | "lg" | "xl" | "2xl";
   align?: "left" | "right";
+  /** Let a long header wrap onto a second line instead of truncating. */
+  headerWrap?: boolean;
   /** Extra classes on every body cell of this column, e.g. `relative p-0`
    *  when the cell content itself fills the whole cell as a click target. */
   cellClassName?: string;
@@ -85,10 +87,12 @@ function SortableHeaderLabel({
   label,
   direction,
   onToggle,
+  wrap,
 }: {
   label: ReactNode;
   direction: CollectionDataTableSortDirection | null;
   onToggle: () => void;
+  wrap?: boolean;
 }) {
   return (
     <button
@@ -99,7 +103,7 @@ function SortableHeaderLabel({
         direction && "font-medium text-foreground",
       )}
     >
-      <span className="truncate">{label}</span>
+      <span className={cn(wrap ? "min-w-0 text-left whitespace-normal" : "truncate")}>{label}</span>
       {direction === "asc" ? (
         <ArrowUp className="size-3 shrink-0" aria-hidden />
       ) : direction === "desc" ? (
@@ -115,7 +119,7 @@ function SortableHeaderLabel({
 export function CollectionDataTableEmptyRow({
   colSpan,
   children,
-  minHeightClassName = "min-h-[280px]",
+  minHeightClassName = "min-h-70",
 }: {
   colSpan: number;
   children: ReactNode;
@@ -172,7 +176,7 @@ export function CollectionDataTable<T>({
   loading = false,
   empty,
   footer,
-  tableClassName = "min-w-[64rem]",
+  tableClassName = "min-w-256",
   className,
   onRowClick,
   sort,
@@ -214,6 +218,7 @@ export function CollectionDataTable<T>({
                 label={col.header}
                 direction={sorted}
                 onToggle={() => sort.onToggle(col.sortKey!)}
+                wrap={col.headerWrap}
               />
             ) : (
               col.header

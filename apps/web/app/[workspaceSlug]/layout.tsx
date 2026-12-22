@@ -30,8 +30,18 @@ export default function WorkspaceLayout({
   // to /login. Without this, the layout renders null and the user sees a
   // blank page stuck on /{slug}/...
   useEffect(() => {
-    if (!isAuthLoading && !user) router.replace(paths.login());
-  }, [isAuthLoading, user, router]);
+    if (isAuthLoading || user) return;
+    // A chat excerpt often opens in a different browser. Forward only the
+    // workspace chat route and share ID through the existing login flow.
+    const shared = new URLSearchParams(window.location.search).get("shared");
+    if (/^\/[a-z0-9_-]+\/chat$/i.test(pathname) &&
+        shared && /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(shared)) {
+      const next = pathname + "?shared=" + shared;
+      router.replace(paths.login() + "?next=" + encodeURIComponent(next));
+      return;
+    }
+    router.replace(paths.login());
+  }, [isAuthLoading, user, pathname, router]);
 
   // Hard onboarding gate. Authenticated user but onboarded_at NULL means
   // they bypassed /onboarding (typed the URL, deeplink, etc.). Redirect

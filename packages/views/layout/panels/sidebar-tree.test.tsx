@@ -163,10 +163,10 @@ describe("SidebarIssueList", () => {
     const unreadRow = screen.getByRole("link", { name: /Issue 1/ });
     expect(unreadRow.querySelector("[data-unread-tag]")).toHaveTextContent("New");
     expect(unreadRow.querySelector(".bg-brand")).not.toBeNull();
-    expect(unreadRow.querySelector("span.font-semibold")).not.toBeNull();
+    expect(unreadRow.querySelector("span.font-medium")).not.toBeNull();
     const readRow = screen.getByRole("link", { name: "Issue 2" });
     expect(readRow.querySelector("[data-unread-tag]")).toBeNull();
-    expect(readRow.querySelector("span.font-semibold")).toBeNull();
+    expect(readRow.querySelector("span.font-medium")).toBeNull();
   });
 
   it("loads more in steps, then shows less", () => {

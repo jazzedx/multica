@@ -84,11 +84,11 @@ export function DeleteRuntimeProfileDialog({
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent
-        className="w-[calc(100%-2rem)] !max-w-[440px] gap-0 overflow-hidden p-0"
+        className="w-[calc(100%-2rem)] !max-w-110 gap-0 overflow-hidden p-0"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="px-5 pb-4 pt-5">
-          <AlertDialogTitle className="font-sans text-title-sm font-semibold">
+          <AlertDialogTitle className="font-sans text-title-sm font-medium">
             {t(($) => $.profiles.delete_dialog.title)}
           </AlertDialogTitle>
           <AlertDialogDescription className="mt-1 text-left text-body leading-5 text-pretty">

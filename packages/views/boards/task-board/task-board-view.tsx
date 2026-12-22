@@ -108,7 +108,7 @@ export function TaskBoardView({
 
   if (!index) {
     return (
-      <div aria-hidden="true" className="mx-auto max-w-[1600px] space-y-3 px-5 py-4">
+      <div aria-hidden="true" className="mx-auto max-w-400 space-y-3 px-5 py-4">
         <Skeleton className="h-12 rounded-lg" />
         <Skeleton className="h-16 rounded-xl" />
         <Skeleton className="h-24 rounded-xl" />
@@ -117,7 +117,7 @@ export function TaskBoardView({
     );
   }
 
-  const taskBoardRail = "@container mx-auto w-full max-w-[1600px] px-3 sm:px-5";
+  const taskBoardRail = "@container mx-auto w-full max-w-400 px-3 sm:px-5";
 
   return (
     <>

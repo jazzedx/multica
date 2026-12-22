@@ -128,15 +128,15 @@ export function ThemeSwatch({ theme, mode }: { theme: Theme; mode: PreviewMode }
       aria-hidden="true"
       data-theme-swatch={theme.id}
       data-swatch-mode={mode}
-      className="flex h-4 w-6 shrink-0 items-end overflow-hidden rounded-xs p-[2px] ring-1 ring-foreground/10"
+      className="flex h-4 w-6 shrink-0 items-end overflow-hidden rounded-xs p-0.5 ring-1 ring-foreground/10"
       style={{ background: tokens["app-shell"] }}
     >
       <span
-        className="flex size-full flex-col justify-center gap-[2px] rounded-[calc(var(--radius-xs)/2)] px-[2px]"
+        className="flex size-full flex-col justify-center gap-0.5 rounded-[calc(var(--radius-xs)/2)] px-0.5"
         style={{ background: tokens["page-canvas"], boxShadow: `inset 0 0 0 0.5px ${tokens["surface-border"]}` }}
       >
-        <span className="h-[2px] w-3/5 rounded-full" style={{ background: tokens.foreground }} />
-        <span className="h-[2px] w-2/5 rounded-full" style={{ background: tokens.brand }} />
+        <span className="h-0.5 w-3/5 rounded-full" style={{ background: tokens.foreground }} />
+        <span className="h-0.5 w-2/5 rounded-full" style={{ background: tokens.brand }} />
       </span>
     </span>
   );

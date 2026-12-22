@@ -89,7 +89,7 @@ export function FeedbackDetailAttachments({
   return (
     <div className="mt-4 border-t border-border pt-3">
       <div className="mb-2 flex items-center gap-3">
-        <h3 className="text-label font-semibold text-muted-foreground">
+        <h3 className="text-label font-medium text-muted-foreground">
           {t(($) => $.feedback_board.attachments)}
         </h3>
         {canEdit ? (

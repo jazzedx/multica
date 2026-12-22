@@ -1720,7 +1720,7 @@ function SteerRow({ row, runStartMs, offsetChars }: TranscriptRowProps & { row: 
           <span>{t(($) => $.inline_run.steer_step_read)}</span>
           <time dateTime={row.startedAt}>{formatRunTime(row.startedAt, locale)}</time>
         </div>
-        <RichContent content={row.steer.content} density="compact" className="transcript-prose max-w-[62rem]" />
+        <RichContent content={row.steer.content} density="compact" className="transcript-prose max-w-248" />
       </div>
     </div>
   );
@@ -1823,7 +1823,7 @@ function ProseRow({ row, runStartMs, offsetChars }: TranscriptRowProps & { row: 
         <RichContent
           content={row.item.content ?? ""}
           density="compact"
-          className="transcript-prose max-w-[62rem]"
+          className="transcript-prose max-w-248"
         />
       </div>
     </div>
@@ -2076,10 +2076,10 @@ function StepInspector({
     // Full width below md: on a phone the dialog is narrower than this pane, and
     // a fixed 26rem pushed the header's close button past the clipped edge —
     // the reader had no way back to the step list.
-    <aside className="flex w-full shrink-0 flex-col border-l-0 bg-muted/25 md:w-[26rem] md:border-l">
+    <aside className="flex w-full shrink-0 flex-col border-l-0 bg-muted/25 md:w-104 md:border-l">
       <div className="flex items-center gap-2 border-b px-3 py-2">
         <StepIcon step={step} className="h-4 w-4 shrink-0 text-muted-foreground" />
-        <span title={title} className="line-clamp-3 min-w-0 wrap-anywhere text-label font-semibold">{title}</span>
+        <span title={title} className="line-clamp-3 min-w-0 wrap-anywhere text-label font-medium">{title}</span>
         <span className="flex flex-1 items-center gap-1.5 whitespace-nowrap text-micro text-muted-foreground">
           {offset && <span className="font-mono tabular-nums">{offset}</span>}
           {call?.durationMs !== undefined && (

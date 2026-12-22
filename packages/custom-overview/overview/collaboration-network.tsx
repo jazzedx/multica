@@ -99,7 +99,7 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
       <div className="min-w-0 overflow-x-auto border-b xl:border-r xl:border-b-0">
         <svg
           viewBox={`0 0 ${WIDTH} ${HEIGHT}`}
-          className="h-auto min-w-[680px] w-full"
+          className="h-auto min-w-170 w-full"
           role="group"
           aria-label={t(($) => $.collaboration)}
         >
@@ -234,9 +234,9 @@ export function CollaborationNetwork({ agents, edges, squads, squadFilter, onlin
           </div>
 
           <div className="grid grid-cols-3 divide-x rounded-lg border bg-muted/25 py-3 text-center">
-            <div><div className="text-title-sm font-semibold">{active.issueCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.tasks)}</div></div>
-            <div><div className="text-title-sm font-semibold">{active.partnerCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.partners)}</div></div>
-            <div><div className="text-title-sm font-semibold">{active.squadIds.length}</div><div className="text-caption text-muted-foreground">{t(($) => $.squads)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.issueCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.tasks)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.partnerCount}</div><div className="text-caption text-muted-foreground">{t(($) => $.partners)}</div></div>
+            <div><div className="text-title-sm font-medium">{active.squadIds.length}</div><div className="text-caption text-muted-foreground">{t(($) => $.squads)}</div></div>
           </div>
 
           <div className="min-h-0 flex-1">

@@ -13,12 +13,14 @@ import {
 import { toast } from "sonner";
 import { useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@multica/core/api";
+import { parseWithFallback } from "@multica/core/api/schema";
+import { SkillImportResultSchema } from "@multica/core/api/schemas";
 import {
   getCurrentSlug,
   getCurrentWsId,
   subscribeToCurrentSlug,
 } from "@multica/core/platform";
-import type { Skill } from "@multica/core/types";
+import type { Skill, SkillImportResult } from "@multica/core/types";
 import {
   discoverSkillArchivesFromPickerFiles,
   wrapExistingSkillArchive,
@@ -388,6 +390,65 @@ function UrlForm({
 
 // Local folder / archive import
 
+type ImportConflict = { id: string; name: string; revision?: number; can_overwrite?: boolean };
+type ImportChoice = { target: { id: string; revision: number } } | { renameTo: string };
+
+function ArchiveConflict({
+  existing, disabled, onResolve,
+}: {
+  existing: ImportConflict;
+  disabled: boolean;
+  onResolve: (choice: ImportChoice | null) => void;
+}) {
+  const { t } = useT("skills");
+  const [mode, setMode] = useState<"overwrite" | "rename" | null>(null);
+  const [name, setName] = useState(existing.name + "-2");
+  const canReplace = existing.can_overwrite && existing.revision;
+  const trimmed = name.trim();
+  return (
+    <div className="space-y-2 text-caption">
+      <p role="alert">{t(($) => $.runtime_import.conflict_single_title)} · {existing.name}</p>
+      {mode === "overwrite" && <p>{t(($) => $.detail.refresh.dialog.warning)}</p>}
+      {!existing.can_overwrite && <p>{t(($) => $.runtime_import.conflict_locked)}</p>}
+      {mode === "rename" && (
+        <Input
+          aria-label={t(($) => $.runtime_import.conflict_rename_label)}
+          value={name} disabled={disabled} onChange={(e) => setName(e.target.value)}
+        />
+      )}
+      <div className="flex flex-wrap gap-2">
+        {mode ? (
+          <>
+            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => setMode(null)}>
+              {t(($) => $.runtime_import.conflict_cancel)}
+            </Button>
+            <Button type="button" size="sm"
+              disabled={disabled || (mode === "rename" ? !trimmed || trimmed === existing.name : !canReplace)}
+              onClick={() => {
+                if (mode === "rename") onResolve({ renameTo: trimmed });
+                else if (existing.can_overwrite && existing.revision) onResolve({ target: { id: existing.id, revision: existing.revision } });
+              }}>
+              {mode === "overwrite" ? t(($) => $.detail.refresh.dialog.confirm) : t(($) => $.runtime_import.conflict_rename)}
+            </Button>
+          </>
+        ) : (
+          <>
+            {canReplace && <Button type="button" size="sm" disabled={disabled} onClick={() => setMode("overwrite")}>
+              {t(($) => $.runtime_import.conflict_overwrite)}
+            </Button>}
+            <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => setMode("rename")}>
+              {t(($) => $.runtime_import.conflict_rename)}
+            </Button>
+            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => onResolve(null)}>
+              {t(($) => $.runtime_import.conflict_skip)}
+            </Button>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
 function LocalForm({
   prepared,
   preparing,
@@ -449,7 +510,8 @@ function LocalForm({
     Record<
       string,
       {
-        status: "success" | "failed" | "uncertain";
+        status: "success" | "failed" | "uncertain" | "conflict" | "skipped";
+        conflict?: ImportConflict;
         error?: string;
         reconciliationName?: string | null;
       }
@@ -463,7 +525,7 @@ function LocalForm({
     (item) =>
       !workspaceChanged &&
       !item.error &&
-      !["success", "uncertain"].includes(results[item.id]?.status ?? ""),
+      !["success", "uncertain", "conflict", "skipped"].includes(results[item.id]?.status ?? ""),
   );
   const selected = eligible.filter((item) => !excluded.has(item.id));
   const completed = Object.keys(results).length > 0;
@@ -484,14 +546,14 @@ function LocalForm({
     }
   };
 
-  const submit = async () => {
-    if (running.current || !selected.length || !canContinue() || !owner.slug)
+  const submit = async (queue = selected, choice?: ImportChoice) => {
+    if (running.current || !queue.length || !canContinue() || !owner.slug)
       return;
     setBusy(true);
     stop.current = false;
     setCheckError("");
     try {
-      for (const item of selected) {
+      for (const item of queue) {
         if (stop.current || !canContinue()) break;
         let uploading = false;
         let reconciliationName: string | null = null;
@@ -505,11 +567,12 @@ function LocalForm({
             }));
             continue;
           }
-          reconciliationName = archive.reconciliationName;
+          reconciliationName = choice && "renameTo" in choice ? choice.renameTo : archive.reconciliationName;
           if (!canContinue()) break;
           uploading = true;
-          const skill = await api.importSkillArchive(archive.file, "fail", {
+          const skill = await api.importSkillArchive(archive.file, choice && "target" in choice ? "overwrite" : "fail", {
             workspaceSlug: owner.slug,
+            ...choice,
           });
           if (skill.workspace_id !== owner.wsId)
             throw new Error("Import response workspace mismatch");
@@ -531,6 +594,20 @@ function LocalForm({
             onCreated(skill);
           }
         } catch (err) {
+          if (err instanceof ApiError && err.status === 409 && canContinue()) {
+            const conflict = parseWithFallback<SkillImportResult | null>(err.body, SkillImportResultSchema, null, { endpoint: "POST /api/skills/import" });
+            const existing = conflict?.existing_skill;
+            if (conflict?.status === "conflict" && existing?.id && existing.name) {
+              setResults((prev) => ({
+                ...prev, [item.id]: {
+                  status: "conflict",
+                  conflict: choice && "renameTo" in choice ? prev[item.id]?.conflict : existing,
+                  error: choice && "renameTo" in choice ? t(($) => $.create.manual.name_conflict_hint) : undefined,
+                },
+              }));
+              continue;
+            }
+          }
           // A transport/server failure may occur after the server committed the import.
           const uncertain =
             uploading &&
@@ -723,6 +800,17 @@ function LocalForm({
                 {t(($) => $.create.local.toast_imported)}
               </p>
             )}
+            {results[item.id]?.conflict && (
+              <ArchiveConflict
+                existing={results[item.id]!.conflict!}
+                disabled={loading || workspaceChanged}
+                onResolve={(choice) => {
+                  if (choice) void submit([item], choice);
+                  else setResults((prev) => ({ ...prev, [item.id]: { status: "skipped" } }));
+                }}
+              />
+            )}
+            {results[item.id]?.status === "skipped" && <p>{t(($) => $.runtime_import.bulk_summary_skipped)}</p>}
             {results[item.id]?.error && (
               <p role="alert" className="text-caption text-destructive">
                 {results[item.id]?.error}
@@ -739,7 +827,7 @@ function LocalForm({
                 (result) => result.status === "success",
               ).length,
               failed: Object.values(results).filter(
-                (result) => result.status !== "success",
+                (result) => result.status === "failed" || result.status === "uncertain",
               ).length,
             })}
           </p>
@@ -785,7 +873,7 @@ function LocalForm({
         <Button
           type="button"
           size="sm"
-          onClick={submit}
+          onClick={() => void submit()}
           disabled={!selected.length || loading || preparing}
           aria-busy={loading}
         >

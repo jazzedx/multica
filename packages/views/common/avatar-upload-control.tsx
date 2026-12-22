@@ -106,7 +106,7 @@ function AvatarFallback({
       ? name.charAt(0).toUpperCase()
       : initialsOf(name);
   return (
-    <span className="font-semibold" style={{ fontSize: size * 0.4 }}>
+    <span className="font-medium" style={{ fontSize: size * 0.4 }}>
       {text}
     </span>
   );

@@ -219,7 +219,7 @@ function DigestVignette() {
   const { t } = useT("chat");
   return (
     <div className="flex w-43 flex-col gap-1.5">
-      <div className="flex items-center gap-1 self-start rounded-full bg-brand/12 px-2 py-0.5 text-micro font-semibold text-brand">
+      <div className="flex items-center gap-1 self-start rounded-full bg-brand/12 px-2 py-0.5 text-micro font-medium text-brand">
         <Clock aria-hidden="true" className="size-2.5" />
         {t(($) => $.onboarding_cards.digest_badge)}
       </div>

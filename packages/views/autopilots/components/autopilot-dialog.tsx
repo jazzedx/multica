@@ -559,7 +559,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
                 autoFocus={isCreate}
                 defaultValue={initial.title ?? ""}
                 placeholder={t(($) => $.dialog.title_placeholder)}
-                className="text-display-sm font-semibold tracking-tight"
+                className="text-display-sm font-medium tracking-tight"
                 onChange={setTitle}
                 onSubmit={handleSubmit}
               />
@@ -575,7 +575,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
             </div>
 
             <div className="px-6 pb-2 shrink-0 flex items-baseline gap-2">
-              <span className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase">
+              <span className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase">
                 {t(($) => $.dialog.runbook_label)}
               </span>
               <span className="text-caption text-muted-foreground">
@@ -584,7 +584,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
             </div>
 
             <div className="flex-1 min-h-0 px-6 pb-6 flex flex-col lg:h-full">
-              <div className="min-h-[200px] lg:min-h-0 lg:h-full overflow-y-auto rounded-lg border border-border bg-background transition-colors focus-within:border-input px-4 py-3">
+              <div className="min-h-50 lg:min-h-0 lg:h-full overflow-y-auto rounded-lg border border-border bg-background transition-colors focus-within:border-input px-4 py-3">
                 <ContentEditor
                   ref={runbookRef}
                   defaultValue={initial.description ?? ""}
@@ -598,7 +598,7 @@ export function AutopilotDialog(props: AutopilotDialogProps) {
           </div>
 
           {/* Right: Configuration */}
-          <aside className="w-full lg:w-[380px] shrink-0 overflow-visible lg:overflow-y-auto px-5 py-5 space-y-5 bg-muted/30">
+          <aside className="w-full lg:w-95 shrink-0 overflow-visible lg:overflow-y-auto px-5 py-5 space-y-5 bg-muted/30">
             <AgentSection
               ref={assigneeTriggerRef}
               selectedType={assigneeType}
@@ -734,7 +734,7 @@ function SectionLabel({
   required?: boolean;
 }) {
   return (
-    <div className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase mb-2">
+    <div className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase mb-2">
       {children}
       {required === true && (
         <span aria-hidden className="ml-0.5 text-destructive">
@@ -1114,7 +1114,7 @@ function WebhookCreatedPanel({
             <span className="inline-flex size-9 items-center justify-center rounded-full bg-primary/15 text-primary">
               <Webhook className="size-4" />
             </span>
-            <h2 className="text-title font-semibold tracking-tight">
+            <h2 className="text-title font-medium tracking-tight">
               {t(($) => $.dialog.webhook_created_title)}
             </h2>
           </div>
@@ -1123,7 +1123,7 @@ function WebhookCreatedPanel({
           </p>
 
           <div>
-            <div className="text-micro font-semibold tracking-[0.08em] text-muted-foreground uppercase mb-2">
+            <div className="text-micro font-medium tracking-[0.08em] text-muted-foreground uppercase mb-2">
               {t(($) => $.trigger_row.webhook_url_label)}
             </div>
             <WebhookUrlField url={url} size="md" />

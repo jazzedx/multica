@@ -432,6 +432,9 @@ import {
   ChatWakeupListSchema,
   ChatMessageListSchema,
   ChatMessagesPageSchema,
+  ChatShareLinkSchema,
+  ChatSharePreviewSchema,
+  SharedChatSchema,
   ChatPendingTaskSchema,
   AdminChatSessionListSchema,
   AdminChatTranscriptSchema,
@@ -668,6 +671,8 @@ import {
   IssueInboxReadSchema,
   InboxDeleteSchema,
   InboxItemListSchema,
+  InboxDecisionListSchema,
+  type InboxDecision,
   SnoozedInboxListSchema,
   SnoozeInboxIssueSchema,
   UnsnoozeInboxItemSchema,
@@ -4480,6 +4485,12 @@ export class ApiClient {
   }
 
   // Inbox
+  async listInboxDecisions(signal?: AbortSignal): Promise<InboxDecision[]> {
+    const endpoint = "/api/inbox/decisions";
+    const raw = await this.fetch<unknown>(endpoint, { signal });
+    return parseWithFallback<InboxDecision[]>(raw, InboxDecisionListSchema, [], { endpoint });
+  }
+
   async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
     const raw = await this.fetch<unknown>("/api/inbox", { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
@@ -5303,11 +5314,16 @@ export class ApiClient {
   async importSkillArchive(
     file: File,
     onConflict?: "fail" | "overwrite" | "rename" | "skip",
-    options?: { workspaceSlug: string },
+    options?: { workspaceSlug: string; target?: { id: string; revision: number }; renameTo?: string },
   ): Promise<Skill> {
     const formData = new FormData();
     formData.append("file", file, file.name || "skill.zip");
     if (onConflict) formData.append("on_conflict", onConflict);
+    if (options?.target) {
+      formData.append("target_skill_id", options.target.id);
+      formData.append("base_revision", String(options.target.revision));
+    }
+    if (options?.renameTo) formData.append("rename_to", options.renameTo);
 
     let res: Response;
     try {
@@ -5539,6 +5555,49 @@ export class ApiClient {
     return parseWithFallback(raw, AttachmentResponseSchema, EMPTY_ATTACHMENT, {
       endpoint: "POST /api/upload-file",
     });
+  }
+
+  private async fetchChatShare<T>(
+    workspaceId: string, path: string, schema: ZodType<T>, body?: unknown,
+  ): Promise<T> {
+    const raw = await this.fetch<unknown>(path, {
+      method: body ? "POST" : "GET",
+      headers: workspaceHeader({ workspaceId }),
+      body: body ? JSON.stringify(body) : undefined,
+      sensitiveBody: true,
+      cache: "no-store",
+    });
+    const parsed = parseWithFallback<T | null>(raw, schema, null, {
+      endpoint: "chat share", sensitive: true,
+    });
+    if (parsed === null) throw new Error("Invalid chat share response");
+    return parsed;
+  }
+
+  previewChatShare(ws: string, sessionId: string, messageIds: string[]) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares/preview`, ChatSharePreviewSchema, {
+      message_ids: messageIds,
+    });
+  }
+
+  createChatShare(ws: string, sessionId: string, messageIds: string[], fingerprint: string, days: number) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares`, ChatShareLinkSchema, {
+      message_ids: messageIds, fingerprint, days,
+    });
+  }
+
+  listChatShares(ws: string, sessionId: string) {
+    return this.fetchChatShare(ws, `/api/chat/sessions/${sessionId}/shares`, z.array(ChatShareLinkSchema));
+  }
+
+  revokeChatShare(workspaceId: string, sessionId: string, id: string): Promise<void> {
+    return this.fetch(`/api/chat/sessions/${sessionId}/shares/${encodeURIComponent(id)}`, {
+      method: "DELETE", headers: workspaceHeader({ workspaceId }),
+    });
+  }
+
+  readChatShare(ws: string, id: string) {
+    return this.fetchChatShare(ws, `/api/chat/shares/${encodeURIComponent(id)}`, SharedChatSchema);
   }
 
   // Chat Sessions

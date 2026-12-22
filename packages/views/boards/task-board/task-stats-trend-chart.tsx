@@ -35,7 +35,7 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
   return (
     <section className="overflow-hidden rounded-xl border bg-card">
       <div className="px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.task.stats.trend_title)}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.task.stats.trend_title)}</h3>
         <p className="text-caption text-muted-foreground">{t(($) => $.task.stats.trend_cap)}</p>
       </div>
       {buckets.length === 0 ? (
@@ -47,7 +47,7 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
           <div className="px-4 pb-2 pt-2">
             <div className="relative">
               <svg
-                className="pointer-events-none absolute inset-x-0 top-0 h-[96px] w-full overflow-visible"
+                className="pointer-events-none absolute inset-x-0 top-0 h-24 w-full overflow-visible"
                 viewBox={`0 0 100 ${BAR_AREA}`}
                 preserveAspectRatio="none"
                 aria-hidden
@@ -65,7 +65,7 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
               </svg>
               {/* Nodes are round HTML dots: a circle inside the stretched SVG
                   would be drawn as a wide ellipse. */}
-              <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-[96px]" aria-hidden>
+              <div className="pointer-events-none absolute inset-x-0 top-0 z-1 h-24" aria-hidden>
                 {line.map((point, index) =>
                   point.value > 0 ? (
                     <span
@@ -96,12 +96,12 @@ export function TaskStatsTrendChart({ buckets }: { buckets: DeliveryDayBucket[] 
                       key={bucket.date}
                       className="flex min-w-0 flex-col items-center justify-end gap-1"
                     >
-                      <div className="flex h-[96px] w-full flex-col items-center justify-end">
+                      <div className="flex h-24 w-full flex-col items-center justify-end">
                         <span className="mb-0.5 font-mono text-caption font-medium leading-none tabular-nums text-muted-foreground">
                           {total > 0 ? total : ""}
                         </span>
                         <div
-                          className="flex w-[64%] max-w-[1.25rem] flex-col justify-end overflow-hidden rounded-t-md bg-muted"
+                          className="flex w-[64%] max-w-5 flex-col justify-end overflow-hidden rounded-t-md bg-muted"
                           role="img"
                           tabIndex={0}
                           aria-label={tip}

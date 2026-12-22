@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Deploy the application services enabled in the current checkout of vertex-dev.
 # Each build has a distinct version for remote upgrades of connected machines.
+# Managed sites use China mirrors for build dependencies by default. Set
+# MIRROR=0 to use the upstream sources or MIRROR=1 to opt in on other hosts.
 #
 # Deployments run as a bus. The deploy registers itself as queued first, then
 # waits for the release lock; when its turn comes it docks a merge window
@@ -88,12 +90,6 @@ VERTEX_PERSONAL_QUERY=$(jq -er '
 export VERTEX_PERSONAL_QUERY
 if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
   runtime+=(-f docker-compose.vertex-harness.personal.yml)
-fi
-# Apply the runtime files last so the build uses the exact images that up
-# will start, including a custom registry or tag, instead of the dev tags.
-build=(-f docker-compose.selfhost.build.yml "${runtime[@]}")
-if [ "${MIRROR:-0}" = 1 ]; then
-  build+=(-f docker-compose.selfhost.build.mirror.yml)
 fi
 enabled=$(docker compose "${runtime[@]}" config --services)
 services=(backend frontend)
@@ -183,9 +179,11 @@ if [[ -x scripts/build-report.sh ]]; then
   fi
 fi
 
+mirror_default=0
 if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
   export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-$default_site}
   [[ -f $VERTEX_NGINX_SITE ]]
+  mirror_default=1
   exec 9>/run/lock/multica-release.lock
   # The queued builds board in order: wait for the running one instead of
   # failing like the pre-bus script did.
@@ -258,6 +256,13 @@ if [[ -x scripts/build-report.sh && -n ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
 fi
 
+# The runtime files select the exact images that up will start. The optional
+# mirror overlay only changes build arguments.
+build=(-f docker-compose.selfhost.build.yml "${runtime[@]}")
+if [[ ${MIRROR:-$mirror_default} == 1 ]]; then
+  build+=(-f docker-compose.selfhost.build.mirror.yml)
+  echo "==> Using China mirror configuration for build dependencies"
+fi
 echo "==> Building ${VERSION} (${COMMIT})"
 docker compose "${build[@]}" build "${services[@]}"
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then

@@ -245,7 +245,7 @@ export function SkillVersionsTab({
         </div>
       </aside>
 
-      <section className="flex min-h-[32rem] min-w-0 flex-1 flex-col md:min-h-0">
+      <section className="flex min-h-128 min-w-0 flex-1 flex-col md:min-h-0">
         <div className="flex h-10 shrink-0 items-center gap-3 border-b px-3 sm:px-4">
           <div
             role="tablist"

@@ -260,7 +260,7 @@ function UpdatePromptCardBody({
         <div className="min-w-0 flex-1">
           {inPopover ? (
             <>
-              <PopoverTitle className="text-body font-semibold">
+              <PopoverTitle className="text-body font-medium">
                 {label}
               </PopoverTitle>
               <PopoverDescription className="mt-0.5 text-caption">
@@ -269,7 +269,7 @@ function UpdatePromptCardBody({
             </>
           ) : (
             <>
-              <h2 id={titleId} className="text-body font-semibold">
+              <h2 id={titleId} className="text-body font-medium">
                 {label}
               </h2>
               <p className="mt-0.5 text-caption text-muted-foreground">

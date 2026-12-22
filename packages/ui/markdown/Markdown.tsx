@@ -203,13 +203,13 @@ function createComponents(
 
           // Fallback: render as a simple styled span
           return (
-            <span className="text-primary font-semibold mx-0.5">
+            <span className="text-primary font-medium mx-0.5">
               {children}
             </span>
           )
         }
         return (
-          <span className="text-primary font-semibold mx-0.5">
+          <span className="text-primary font-medium mx-0.5">
             {children}
           </span>
         )
@@ -304,16 +304,16 @@ function createComponents(
       ),
       thead: ({ children }) => <thead className="border-b">{children}</thead>,
       th: ({ children }) => (
-        <th className="text-left py-2 px-3 font-semibold text-muted-foreground">{children}</th>
+        <th className="text-left py-2 px-3 font-medium text-muted-foreground">{children}</th>
       ),
       td: ({ children }) => <td className="py-2 px-3 border-b border-border/50">{children}</td>,
       // Headings - H1/H2 same size, differentiated by weight
-      h1: ({ children }) => <h1 className="font-sans text-title-sm font-bold mt-5 mb-3">{children}</h1>,
+      h1: ({ children }) => <h1 className="font-sans text-title-sm font-medium mt-5 mb-3">{children}</h1>,
       h2: ({ children }) => (
-        <h2 className="font-sans text-title-sm font-semibold mt-4 mb-3">{children}</h2>
+        <h2 className="font-sans text-title-sm font-medium mt-4 mb-3">{children}</h2>
       ),
       h3: ({ children }) => (
-        <h3 className="font-sans text-body font-semibold mt-4 mb-2">{children}</h3>
+        <h3 className="font-sans text-body font-medium mt-4 mb-2">{children}</h3>
       ),
       // Blockquotes
       blockquote: ({ children }) => (
@@ -324,7 +324,7 @@ function createComponents(
       // Horizontal rules
       hr: () => <hr className="my-4 border-border" />,
       // Strong/emphasis
-      strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+      strong: ({ children }) => <strong className="font-medium">{children}</strong>,
       em: ({ children }) => <em className="italic">{children}</em>
     }
   }
@@ -379,16 +379,16 @@ function createComponents(
     ),
     thead: ({ children }) => <thead className="bg-muted/50">{children}</thead>,
     tbody: ({ children }) => <tbody className="divide-y divide-border">{children}</tbody>,
-    th: ({ children }) => <th className="text-left py-3 px-4 font-semibold text-body">{children}</th>,
+    th: ({ children }) => <th className="text-left py-3 px-4 font-medium text-body">{children}</th>,
     td: ({ children }) => <td className="py-3 px-4 text-body">{children}</td>,
     tr: ({ children }) => <tr className="hover:bg-muted/30 transition-colors">{children}</tr>,
     // Rich headings
-    h1: ({ children }) => <h1 className="font-sans text-title-sm font-bold mt-7 mb-4">{children}</h1>,
+    h1: ({ children }) => <h1 className="font-sans text-title-sm font-medium mt-7 mb-4">{children}</h1>,
     h2: ({ children }) => (
-      <h2 className="font-sans text-title-sm font-semibold mt-6 mb-3">{children}</h2>
+      <h2 className="font-sans text-title-sm font-medium mt-6 mb-3">{children}</h2>
     ),
-    h3: ({ children }) => <h3 className="font-sans text-body font-semibold mt-5 mb-3">{children}</h3>,
-    h4: ({ children }) => <h4 className="text-body font-semibold mt-3 mb-1">{children}</h4>,
+    h3: ({ children }) => <h3 className="font-sans text-body font-medium mt-5 mb-3">{children}</h3>,
+    h4: ({ children }) => <h4 className="text-body font-medium mt-3 mb-1">{children}</h4>,
     // Styled blockquotes
     blockquote: ({ children }) => (
       <blockquote className="border-l-4 border-foreground/30 bg-muted/30 pl-4 pr-3 py-2 my-3 rounded-r-md">
@@ -413,7 +413,7 @@ function createComponents(
     // Horizontal rules
     hr: () => <hr className="my-6 border-border" />,
     // Strong/emphasis
-    strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
+    strong: ({ children }) => <strong className="font-medium">{children}</strong>,
     em: ({ children }) => <em className="italic">{children}</em>,
     del: ({ children }) => <del className="line-through text-muted-foreground">{children}</del>
   }

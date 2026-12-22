@@ -363,7 +363,7 @@ export function AgentDetailInspector({
                 <div
                   ref={startersFocus.ref}
                   className={cn(
-                    "scroll-mt-4 transition-shadow duration-500",
+                    "scroll-mt-4 transition-shadow duration-150 ease-ui-out",
                     startersFocus.focused && "ring-2 ring-inset ring-brand/50",
                   )}
                 >

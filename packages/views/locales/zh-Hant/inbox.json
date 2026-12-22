@@ -1,4 +1,23 @@
 {
+  "watch": {
+    "diff": "查看變更",
+    "title": "變更通知",
+    "owners": "倉庫負責人",
+    "mine": "我的通知",
+    "auto": "僅在我負責時通知",
+    "on": "持續關注",
+    "off": "關閉通知",
+    "branches": "分支名稱（逗號分隔，* 代表全部）",
+    "hint": "確認智能體推送或合併後會通知到收件匣，也可加選以下管道。",
+    "email": "註冊信箱",
+    "lark": "飛書",
+    "unavailable": "工作區暫時無法讀取此倉庫，仍可關閉通知。",
+    "error": "請檢查分支名稱。若負責人已變更，請重新開啟設定。"
+  },
+  "decisions": {
+    "title": "待我處理",
+    "empty": "暫無待處理事項"
+  },
   "page": {
     "title": "收件箱"
   },
@@ -105,6 +124,7 @@
     "mentioned": "提及了你",
     "review_requested": "請求審查",
     "task_completed": "執行已完成",
+    "repository_changed": "程式碼倉庫已更新",
     "task_failed": "執行失敗",
     "agent_blocked": "AI 代理被阻塞",
     "agent_completed": "AI 代理已完成",

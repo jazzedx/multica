@@ -1,6 +1,6 @@
 ---
 title: "Discuter avec des agents"
-description: "Conversation en tête-à-tête avec un agent, visible de vous seul. L'agent démarre sans contexte de tâche et ne crée pas de tâches de lui-même ; quand vous le lui demandez explicitement, il agit avec vos accès à l'espace de travail."
+description: Échangez avec un agent et sélectionnez des messages à partager en lecture seule ou à enregistrer sous forme d’image.
 ---
 
 import { Callout } from "fumadocs-ui/components/callout";
@@ -9,7 +9,7 @@ import { ChatDemo } from "@/components/demos/chat-demo";
 
 Discussion convient aux sujets qui n'ont pas encore pris la forme d'une tâche claire : clarifier des idées, faire le point sur l'espace de travail, discuter d'une approche, poser une question qui ne relève d'aucune tâche, ou confier d'abord un petit travail à un agent.
 
-Une discussion est une conversation en tête-à-tête entre vous et un [agent](/agents), en dehors du tableau des [tâches](/issues). Elle est **entièrement privée** : personne d'autre dans l'[espace de travail](/workspaces), pas même les administrateurs, ne peut la voir.
+Une discussion est une conversation en tête-à-tête avec un [agent](/agents), en dehors du tableau des [tâches](/issues). Vous seul pouvez ouvrir le lien personnel. Les propriétaires et administrateurs de l’[espace de travail](/workspaces) disposent d’un historique des discussions des membres distinct.
 
 Une discussion n'est **liée à aucune tâche**. L'agent ne regarde pas votre tableau, ne reçoit pas automatiquement la description et les commentaires d'une tâche, et ne transforme pas la conversation en tâches de lui-même. Il peut toujours utiliser le CLI Multica pour consulter les espaces de travail, projets, tâches et skills dans la limite de ses autorisations, et quand vous le lui demandez explicitement, il agit avec vos accès à l'espace de travail, par exemple pour créer une tâche.
 
@@ -80,7 +80,13 @@ Dans une discussion, sélectionnez **Tâches** en haut à droite pour voir les t
 | Permettre à vos coéquipiers de voir le contexte et de poursuivre la discussion | **Tâche** |
 | Un coup d'œil rapide aux informations de l'espace de travail, sans besoin de garder une trace du travail | **Discussion** |
 
-Seul leur créateur peut lire les discussions directes créées dans Multica ; les autres membres et les administrateurs ne le peuvent pas. Consignez les conclusions que l'équipe doit voir dans une tâche, une description de projet ou un skill.
+## Partager un extrait [#share-chat]
+
+Dans la discussion, choisissez Partager. Chargez les messages précédents si nécessaire et sélectionnez jusqu’à 100 messages. Vérifiez dans Aperçu que le texte ne contient pas d’informations sensibles. Les pièces jointes, les URL détectées et les messages ultérieurs sont exclus.
+
+Choisissez Créer et copier le lien. Seuls les membres connectés ayant accès à l’agent et au projet associé peuvent lire l’extrait. Le lien ne permet pas de poursuivre la discussion. Il est valide 7 jours par défaut, ou 1 ou 30 jours au choix. Révoquez-le dans Partager → Gérer les liens.
+
+Pour transmettre l’extrait dans une autre application, choisissez Enregistrer l’image ou Copier le texte. Les copies enregistrées ne peuvent pas être révoquées.
 
 ## Contexte sur plusieurs tours
 

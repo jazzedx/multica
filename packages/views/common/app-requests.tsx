@@ -100,11 +100,13 @@ export function IssueAppRequests({
 
 /** Pending app confirmations of a chat, shown above its input. */
 export function ChatAppRequests({ sessionId }: { sessionId: string | null | undefined }) {
+  const { hash } = useNavigation();
+  const highlightId = /^#app-request-([a-zA-Z0-9_-]+)$/.exec(hash ?? "")?.[1];
   const wsId = useWorkspaceId();
   const enabled = useFeatureEnabled(COMPOSIO_MCP_APPS_FLAG, false) && !!sessionId;
   const { data } = useQuery({ ...chatAppRequestsOptions(wsId, sessionId ?? ""), enabled });
   useConnectReturn();
-  return <AppRequestList requests={data ?? []} />;
+  return <AppRequestList requests={data ?? []} highlightId={highlightId} />;
 }
 
 /** One request, looked up from its chat or the caller's pending list (Inbox). */
@@ -397,7 +399,7 @@ function AppRequestCard({
       ref={ref}
       data-app-request={request.id}
       className={cn(
-        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-300",
+        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-150 ease-ui-out",
         highlighted && "ring-2 ring-brand/60",
       )}
     >

@@ -210,7 +210,7 @@ export function AutopilotDescriptionBlock({
     >
       <div
         className={cn(
-          "flex min-h-[38px] items-center gap-2 px-2.5 py-1.5 text-caption transition-colors",
+          "flex min-h-9.5 items-center gap-2 px-2.5 py-1.5 text-caption transition-colors",
           expanded
             ? "rounded-t-lg border-b border-border/60 bg-muted/35"
             : "rounded-lg hover:bg-accent/50",

@@ -54,7 +54,7 @@ export function CompactNavSheet({ railFooterSlot }: { railFooterSlot?: ReactNode
         </SheetHeader>
         <AppRail footerSlot={railFooterSlot} />
         {hasPanel && (
-          <div className="my-2 mr-2 flex w-[260px] min-w-0 flex-col overflow-hidden rounded-xl bg-page-canvas shadow-surface ring-1 ring-surface-border">
+          <div className="my-2 mr-2 flex w-65 min-w-0 flex-col overflow-hidden rounded-xl bg-page-canvas shadow-surface ring-1 ring-surface-border">
             <PanelScrollFadeContext.Provider value={!coarsePointer}>
               <SpacePanelContent space={shell?.space ?? null} />
             </PanelScrollFadeContext.Provider>

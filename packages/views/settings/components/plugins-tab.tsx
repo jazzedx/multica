@@ -430,7 +430,7 @@ function PublishAndInstall({ wsId, canManage }: { wsId: string; canManage: boole
         {preview ? (
           <div className="space-y-4 border-t border-surface-border px-4 py-4">
             <div>
-              <div className="text-body font-semibold">{preview.manifest.name}</div>
+              <div className="text-body font-medium">{preview.manifest.name}</div>
               <p className="text-caption text-muted-foreground">
                 {t(($) => $.plugins.byline, {
                   author: preview.manifest.author.name,
@@ -588,7 +588,7 @@ function InstalledPlugin({
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2">
-              <span className="text-body font-semibold">{installation.name}</span>
+              <span className="text-body font-medium">{installation.name}</span>
               <Badge variant="secondary">{t(($) => $.plugins.version, { version: installation.version })}</Badge>
               {!installation.enabled ? (
                 <Badge variant="outline">{t(($) => $.plugins.states.disabled)}</Badge>

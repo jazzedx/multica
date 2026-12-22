@@ -58,6 +58,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"chat_message":                       workspaceDelete,
 	"chat_pinned_agent":                  workspaceDelete,
 	"chat_session":                       workspaceDelete,
+	"chat_share":                         workspaceDelete,
 	"chat_submission_receipt":            workspaceDelete,
 	"chat_wakeup":                        workspaceDelete,
 	"cli_login_code":                     workspaceDeleteKeep, // Account-scoped one-time login codes; account deletion removes them.
@@ -169,6 +170,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
 	"quick_action":                       workspaceDelete,
+	"repository_watch":                   workspaceDelete,
 	"repository_activity_history":        workspaceDelete,
 	"repository_upstream":                workspaceDelete,
 	"repository_commit_stats":            workspaceDeleteKeep, // Derived line counts under a workspace-derived repository hash; no workspace-scoped content, and a re-created repository reuses them.

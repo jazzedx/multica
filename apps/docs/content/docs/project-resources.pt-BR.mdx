@@ -18,6 +18,8 @@ Dois tipos de recurso são compatíveis hoje:
 | **Repositório do GitHub** | Código compartilhado pela equipe, com checkouts gerenciados pelo runtime | Um diretório de trabalho gerenciado pelo runtime |
 | **Diretório local** | Um checkout já existente, um repositório muito grande ou quando você quer inspecionar alterações locais diretamente | A pasta original ou um worktree isolado em um computador específico |
 
+リポジトリの **変更通知** で管理者が担当者を指定できます。フォローや停止、ブランチ（すべては `*`）、Feishu や登録メールを選択できます。共有の読み取り権限がある場合、確認済みのエージェントによるプッシュとマージから、権限のあるタスクと変更を受信トレイで開けます。
+
 ## Como os recursos entram em uma execução
 
 Quando um agente trabalha em uma tarefa dentro do projeto, o Multica adiciona o nome do projeto, a descrição do projeto e a lista de recursos ao contexto da execução e grava `.multica/project/resources.json` no diretório de trabalho.

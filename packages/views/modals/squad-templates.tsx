@@ -560,7 +560,7 @@ export function SquadTemplatesModal({
     >
       <DialogContent className="flex max-h-[85%] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
         <DialogHeader className="border-b px-5 py-3">
-          <DialogTitle className="text-title-sm font-semibold">
+          <DialogTitle className="text-title-sm font-medium">
             {uninstalling && active
               ? t(($) => $.squad_templates.uninstall.title, { name: localized(active.title, locale) })
               : t(($) => $.squad_templates.title)}

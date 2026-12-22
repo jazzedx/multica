@@ -785,7 +785,7 @@ export function MulticaMcpTab() {
                     <div className="flex min-w-0 flex-1 items-center gap-3">
                       <div
                         aria-hidden="true"
-                        className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-muted text-caption font-semibold text-foreground"
+                        className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-surface-border bg-muted text-caption font-medium text-foreground"
                       >
                         {clientInitials(item.name)}
                       </div>

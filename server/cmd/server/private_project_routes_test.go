@@ -38,6 +38,7 @@ type privateRouteResolver func(f *privateRouteFixture, caller string) string
 // caller's own, like a notification. Every route declaring one of these is
 // probed by TestEveryRouteByProjectObjectIDHidesPrivateProjects.
 var projectScopedRouteParams = map[string]privateRouteResolver{
+	"shares/{shareId}":                 func(f *privateRouteFixture, _ string) string { return f.chatShare() },
 	"delivery-packages/{projectId}":    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"projects/{id}":                    func(f *privateRouteFixture, _ string) string { return f.projectID },
 	"resources/{resourceId}":           func(f *privateRouteFixture, _ string) string { return f.projectResource() },
@@ -132,7 +133,7 @@ var routeParamsOutsideProjects = map[string]outsideProjectParam{
 	"system-wakeups/{rule}":          {why: "a system wakeup rule name", value: func(*privateRouteFixture) string { return "child_done" }},
 	"members/{userId}":               {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
 	"collaborators/{userId}":         {why: "a user", value: func(f *privateRouteFixture) string { return f.fx.UserID }},
-	"sessions/{sessionId}":           {why: "a chat or agent-builder session, which only its creator reaches; a hidden project drops out of its runs' context instead"},
+	"sessions/{sessionId}":           {why: "a chat or agent-builder session, which only its creator reaches; a hidden project drops out of its runs' context instead", value: func(f *privateRouteFixture) string { return f.chatSession() }},
 	"queued-tasks/{taskId}":          {why: "a run of the caller's own chat session"},
 	"draft-restores/{restoreId}":     {why: "a draft of the caller's own chat session"},
 	"wakeups/{wakeupId}":             {why: "a wakeup of the caller's own chat session"},
@@ -200,6 +201,7 @@ var privateProjectRouteRequests = map[string]privateRouteRequest{
 }
 
 type privateRouteShared struct {
+	postAsInsider                      func(path, body string) routeAnswer
 	insiderID                          string
 	agentID, runtimeID                 string
 	labelID, propertyID, quickActionID string
@@ -230,6 +232,36 @@ func (f *privateRouteFixture) once(key string, create func() string) string {
 func (f *privateRouteFixture) issue() string {
 	return f.once("issue", func() string {
 		return f.fx.Issue(f.t, "Private route probe issue", dbfx.Cols{"project_id": f.projectID})
+	})
+}
+
+func (f *privateRouteFixture) chatSession() string {
+	return f.once("chatSession", func() string {
+		return f.fx.ChatSession(f.t, f.shared.agentID, dbfx.Cols{
+			"creator_id": f.shared.insiderID, "project_id": f.projectID,
+		})
+	})
+}
+
+func (f *privateRouteFixture) chatShare() string {
+	return f.once("chatShare", func() string {
+		session := f.chatSession()
+		message := f.fx.Insert(f.t, "chat_message", dbfx.Cols{
+			"chat_session_id": session, "role": "assistant", "content": "Project excerpt",
+		})
+		path := "/api/chat/sessions/" + session + "/shares"
+		preview := f.shared.postAsInsider(path+"/preview", fmt.Sprintf(`{"message_ids":[%q]}`, message))
+		var selection struct{ Fingerprint string }
+		if preview.status != http.StatusOK || json.Unmarshal([]byte(preview.body), &selection) != nil || selection.Fingerprint == "" {
+			f.t.Fatalf("preview project excerpt: %v", preview)
+		}
+		f.fx.Cleanup(f.t, "DELETE FROM chat_share WHERE workspace_id=$1 AND chat_session_id=$2", f.fx.WorkspaceID, session)
+		created := f.shared.postAsInsider(path, fmt.Sprintf(`{"message_ids":[%q],"fingerprint":%q,"days":1}`, message, selection.Fingerprint))
+		var link struct{ ID string }
+		if created.status != http.StatusCreated || json.Unmarshal([]byte(created.body), &link) != nil || link.ID == "" {
+			f.t.Fatalf("share project excerpt: %v", created)
+		}
+		return link.ID
 	})
 }
 
@@ -536,6 +568,9 @@ func TestEveryRouteByProjectObjectIDHidesPrivateProjects(t *testing.T) {
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
 		return routeAnswer{rec.Code, rec.Body.String()}
+	}
+	shared.postAsInsider = func(path, body string) routeAnswer {
+		return call(insiderToken, http.MethodPost, path, body)
 	}
 
 	probe := func(t *testing.T, method, pattern string, params []routeParamRef, shape privateRouteRequest) {

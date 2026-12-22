@@ -222,7 +222,7 @@ export function ChooseRuntimePage({
             />
           )}
           <div className="flex flex-wrap items-center justify-between gap-4">
-            <h2 className="min-w-0 text-balance text-title font-semibold tracking-tight">
+            <h2 className="min-w-0 text-balance text-title font-medium tracking-tight">
               {t(($) => $.creation_studio.runtime_step.title)}
             </h2>
             <div className="relative w-full sm:w-60">

@@ -450,6 +450,30 @@ describe("CreateSkillDialog local import", () => {
     return rendered;
   }
 
+  it("resolves one conflict at a time and confirms the exact revision before replacing", async () => {
+    const { ApiError } = await import("@multica/core/api");
+    for (const name of ["alpha", "beta", "gamma"]) {
+      mockImportSkillArchive.mockRejectedValueOnce(new ApiError("Conflict", 409, "Conflict", {
+        status: "conflict", existing_skill: { name, id: name, revision: 7, can_overwrite: name === "alpha" },
+      }));
+    }
+    pickBatch();
+    fireEvent.click(await screen.findByRole("button", { name: "Import 3" }));
+    await screen.findAllByRole("button", { name: "Rename" });
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Skip" })).toHaveLength(3));
+    fireEvent.click(screen.getByRole("button", { name: "Overwrite" }));
+    expect(mockImportSkillArchive).toHaveBeenCalledTimes(3);
+    fireEvent.click(screen.getByRole("button", { name: "Update" }));
+    await waitFor(() => expect(mockImportSkillArchive).toHaveBeenCalledTimes(4));
+    expect(mockImportSkillArchive.mock.calls[3]?.slice(1)).toEqual(["overwrite", expect.objectContaining({target: {id: "alpha", revision: 7}})]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Skip" })[0]!);
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    fireEvent.change(screen.getByLabelText("New skill name"), { target: { value: "other-name" } });
+    fireEvent.click(screen.getByRole("button", { name: "Rename" }));
+    await waitFor(() => expect(mockImportSkillArchive).toHaveBeenCalledTimes(5));
+    expect(mockImportSkillArchive.mock.calls[4]?.slice(1)).toEqual(["fail", expect.objectContaining({renameTo: "other-name"})]);
+  });
+
   it("imports only selected items, continues after conflicts and retries only failures", async () => {
     const { onClose, onCreated } = pickBatch();
     await screen.findByText("alpha");

@@ -228,7 +228,7 @@ export function InboxEmptyState({
           <div className="mb-4 flex size-11 items-center justify-center rounded-xl bg-muted text-muted-foreground">
             <Filter className="size-5" />
           </div>
-          <h2 className="text-title font-semibold text-foreground">{t(($) => $.zero.filtered_title)}</h2>
+          <h2 className="text-title font-medium text-foreground">{t(($) => $.zero.filtered_title)}</h2>
           <p className="mt-1.5 text-label text-muted-foreground">
             {t(($) => $.zero.filtered_remaining, { count: totalActiveCount })}
           </p>
@@ -277,7 +277,7 @@ export function InboxEmptyState({
         >
           <Check className="size-5" />
         </div>
-        <h2 className="text-title font-semibold text-foreground">{t(($) => $.zero.cleared_title)}</h2>
+        <h2 className="text-title font-medium text-foreground">{t(($) => $.zero.cleared_title)}</h2>
         {lastCleared && (
           <p className="mt-1.5 flex flex-wrap items-center justify-center gap-1.5 text-label text-muted-foreground">
             <span>{clearedSummary(lastCleared)}</span>

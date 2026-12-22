@@ -1032,7 +1032,7 @@ export const MentionList = forwardRef<MentionListRef, MentionListProps>(
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain py-1">
           {groups.map((group) => (
             <div key={group.label}>
-              <div className="px-3 py-2 text-micro font-semibold uppercase tracking-wide text-muted-foreground">
+              <div className="px-3 py-2 text-micro font-medium uppercase tracking-wide text-muted-foreground">
                 {groupLabel(group.label)}
               </div>
               {renderRows(group)}

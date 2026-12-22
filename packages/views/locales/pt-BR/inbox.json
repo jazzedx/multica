@@ -1,4 +1,23 @@
 {
+  "watch": {
+    "diff": "Ver alterações",
+    "title": "Alertas de alterações",
+    "owners": "Responsáveis",
+    "mine": "Notificar",
+    "auto": "Quando sou responsável",
+    "on": "Seguir",
+    "off": "Silenciar",
+    "branches": "Branches (separadas por vírgula, * para todas)",
+    "hint": "Envios e mesclagens de agentes confirmados chegam à caixa de entrada. Enviar também para",
+    "email": "E-mail cadastrado",
+    "lark": "Feishu",
+    "unavailable": "A leitura pelo espaço está indisponível. Você pode silenciar os alertas.",
+    "error": "Confira as branches e reabra se os responsáveis mudaram."
+  },
+  "decisions": {
+    "title": "Aguardando minha ação",
+    "empty": "Nada pendente."
+  },
   "page": {
     "title": "Caixa de entrada"
   },
@@ -107,6 +126,7 @@
     "mentioned": "Mencionado",
     "review_requested": "Revisão solicitada",
     "task_completed": "Execução concluída",
+    "repository_changed": "Repositório atualizado",
     "task_failed": "Execução falhou",
     "agent_blocked": "Agente bloqueado",
     "agent_completed": "Agente concluiu",

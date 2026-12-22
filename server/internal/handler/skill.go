@@ -186,6 +186,7 @@ type SkillImportResult struct {
 }
 
 type ExistingSkillIdentity struct {
+	Revision     int64  `json:"revision,omitempty"`
 	ID           string `json:"id"`
 	Name         string `json:"name"`
 	CreatedBy    string `json:"created_by,omitempty"`
@@ -232,6 +233,7 @@ func (h *Handler) existingSkillIdentityByName(ctx context.Context, workspaceID p
 
 func existingSkillIdentity(skill db.Skill, userID string) ExistingSkillIdentity {
 	identity := ExistingSkillIdentity{
+		Revision:     skill.Revision,
 		ID:           uuidToString(skill.ID),
 		Name:         skill.Name,
 		CanOverwrite: canOverwriteSkillByLocalImport(userID, skill),
@@ -1031,12 +1033,14 @@ const (
 
 // importedSkill holds the data extracted from an external source.
 type importedSkill struct {
-	name        string
-	description string
-	content     string // SKILL.md body
-	files       []importedFile
-	bundleSize  int            // running sum of file content bytes for cap enforcement
-	origin      map[string]any // written into skill.config.origin so the UI can show provenance
+	confirmedID       string
+	confirmedRevision int64
+	name              string
+	description       string
+	content           string // SKILL.md body
+	files             []importedFile
+	bundleSize        int            // running sum of file content bytes for cap enforcement
+	origin            map[string]any // written into skill.config.origin so the UI can show provenance
 }
 
 type importedFile struct {
@@ -2517,6 +2521,8 @@ func skillImportOverwriteFailure(err error) (int, string) {
 		return http.StatusConflict, "target skill no longer exists"
 	case errors.Is(err, errSkillOverwriteForbidden):
 		return http.StatusForbidden, "only the skill creator can overwrite this skill"
+	case errors.Is(err, errSkillOverwriteChanged):
+		return http.StatusConflict, "skill changed during import"
 	case errors.Is(err, errSkillOverwriteNameMismatch):
 		return http.StatusConflict, "target skill name no longer matches the imported skill"
 	default:
@@ -2543,14 +2549,15 @@ func (h *Handler) resolveImportSkillConflict(w http.ResponseWriter, r *http.Requ
 			return
 		}
 		resp, err := h.overwriteSkillWithFiles(r.Context(), skillOverwriteInput{
-			WorkspaceID:   workspaceUUID,
-			TargetSkillID: existing.ID,
-			UserID:        creatorID,
-			ExpectedName:  name,
-			Description:   imported.description,
-			Content:       imported.content,
-			Config:        config,
-			Files:         files,
+			WorkspaceID:       workspaceUUID,
+			TargetSkillID:     existing.ID,
+			ConfirmedRevision: imported.confirmedRevision,
+			UserID:            creatorID,
+			ExpectedName:      name,
+			Description:       imported.description,
+			Content:           imported.content,
+			Config:            config,
+			Files:             files,
 		})
 		if err != nil {
 			status, reason := skillImportOverwriteFailure(err)
@@ -2753,6 +2760,9 @@ func (h *Handler) finishSkillImport(w http.ResponseWriter, r *http.Request, work
 				Status: "failed",
 				Reason: "failed to check for existing skill",
 			})
+			return
+		} else if imported.confirmedID != "" && (!found || uuidToString(existing.ID) != imported.confirmedID) {
+			writeError(w, http.StatusConflict, "skill changed during import")
 			return
 		} else if found {
 			h.resolveImportSkillConflict(w, r, strategy, workspaceID, workspaceUUID, creatorUUID, creatorID, name, imported, config, files, existing, access)

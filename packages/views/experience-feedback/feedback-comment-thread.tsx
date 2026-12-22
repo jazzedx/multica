@@ -33,10 +33,10 @@ export function FeedbackCommentThread({
             )}
           >
             <div className="mb-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
-              <span className="text-caption font-semibold text-foreground">
+              <span className="text-caption font-medium text-foreground">
                 {c.author_name?.trim() || c.author_id}
               </span>
-              <RelativeTime value={c.created_at} className="text-[11px] text-faint-foreground" />
+              <RelativeTime value={c.created_at} className="text-micro text-faint-foreground" />
             </div>
             <div className="text-foreground">
               <FeedbackCommentContent content={c.content} />

@@ -294,7 +294,7 @@ export function BillingPlanCards({
             >
               <div className="space-y-1">
                 <div className="flex items-center gap-2">
-                  <h3 className="text-title-sm font-semibold">
+                  <h3 className="text-title-sm font-medium">
                     {planLabel(plan)}
                   </h3>
                   {isCurrent ? (
@@ -313,7 +313,7 @@ export function BillingPlanCards({
                     className="h-5 w-48 max-w-full motion-reduce:animate-none"
                   />
                 ) : unitPrice ? (
-                  <p className="text-body font-semibold tabular-nums">
+                  <p className="text-body font-medium tabular-nums">
                     <LocalizedFlowText
                       text={unitPrice.template}
                       slots={{

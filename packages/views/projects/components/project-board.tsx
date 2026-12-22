@@ -186,7 +186,7 @@ function ProjectBoardColumnView({
         ref={attachColumn}
         data-tab-scroll-root={scrollKey}
         className={cn(
-          "min-h-[200px] flex-1 overflow-y-auto rounded-lg p-1 transition-colors",
+          "min-h-50 flex-1 overflow-y-auto rounded-lg p-1 transition-colors",
           isTarget && "bg-accent/60",
         )}
       >
@@ -299,7 +299,7 @@ function ProjectBoardCardContent({
                 {project.lead_type && project.lead_id ? (
                   <ActorAvatar actorType={project.lead_type} actorId={project.lead_id} size="sm" />
                 ) : (
-                  <span className="inline-flex h-[18px] w-[18px] rounded-full border border-dashed border-muted-foreground/30" />
+                  <span className="inline-flex h-4.5 w-4.5 rounded-full border border-dashed border-muted-foreground/30" />
                 )}
               </button>
             )}

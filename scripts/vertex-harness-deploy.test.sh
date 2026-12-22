@@ -18,10 +18,12 @@ cd "$fixture"
 export JWT_SECRET=fixture COLLAB_SECRET=fixture MULTICA_IMAGE_TAG=test-release
 export MULTICA_COLLAB_IMAGE=local/collab
 export COMPOSE_PROJECT_NAME=test-deploy
-# Keep a managed host's live nginx site and release lock out of the run.
+# Keep the host's private configuration and live nginx site out of the run.
+export MULTICA_PRIVATE_CONFIG_DIR="$fixture/private"
 unset VERTEX_NGINX_SITE
 export VERTEX_NGINX_DEFAULT_SITE="$fixture/no-site"
 unset MULTICA_POISSON_RUNTIME_ID MULTICA_POISSON_RUNTIME_KEY_FILE MULTICA_POISSON_RUNTIME_KEY_SOURCE
+unset MIRROR ALPINE_MIRROR GOPROXY NPM_REGISTRY
 
 git() {
   case "$1" in
@@ -68,6 +70,20 @@ run_deploy() {
   COMPOSE_PROFILES="$1" fail_at="${2:-}" bash scripts/vertex-harness-deploy.sh >output
 }
 
+check_direct_build() {
+  jq -e '[.services[].build.args? // {} | .ALPINE_MIRROR, .GOPROXY, .NPM_REGISTRY] | all(. == null)' build.json >/dev/null
+}
+
+check_mirror_build() {
+  jq -e '
+    [.services |
+      .backend.build.args.GOPROXY,
+      (.backend, .frontend, .collab | .build.args.ALPINE_MIRROR),
+      (.frontend, .collab | .build.args.NPM_REGISTRY)
+    ] | all((. // "") | startswith("https://"))
+  ' build.json >/dev/null
+}
+
 # Build reporting: the token comes from the backend settings Compose resolves,
 # the URL, workspace and repository from .env, and a shell value wins. Compose
 # is stubbed here so only the deploy script's own pickup is under test.
@@ -106,6 +122,7 @@ REPORT
 )
 
 run_deploy ""
+check_direct_build
 jq -e --arg version "$release-vtx.123456789" '
   .services.backend.build.args.VERSION == $version and
   .services.backend.build.args.CLI_VERSION == $version and
@@ -129,6 +146,7 @@ check_keys 0 up.json
 if grep -q '^personal-health' calls; then exit 1; fi
 
 MIRROR=1 run_deploy collab
+check_mirror_build
 grep -qx 'build backend frontend collab' calls
 grep -q '^up .* --no-deps --pull never --wait .* backend frontend collab$' calls
 grep -q '^exec -T backend .*http://collab:8095/health' calls
@@ -247,7 +265,12 @@ bus_case() {
 # batch head it will build and how many commits it carries.
 (
   bus_env
+  # Detect the managed site without any command-line overrides.
+  VERTEX_NGINX_DEFAULT_SITE=$VERTEX_NGINX_SITE
+  unset VERTEX_NGINX_SITE
+  rm -f build.json
   bus_case
+  check_mirror_build
   grep -q 'Docking the merge window for 2s' output
   grep -qx 'MULTICA_BUILD_RECORD_ID=q1' report.env
   grep -qx 'MULTICA_BUILD_BATCH_HEAD_SHA=aaabbb111' report.env
@@ -255,6 +278,16 @@ bus_case() {
   grep -qx 'MULTICA_BUILD_IS_EXPRESS=0' report.env
   waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
   (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
+)
+
+# A managed deployment can still opt out or override an individual mirror.
+(
+  bus_env
+  DEPLOY_BATCH_WINDOW=0
+  MIRROR=0 bus_case
+  check_direct_build
+  NPM_REGISTRY=https://npm.example bus_case
+  jq -e '[.services.frontend, .services.collab] | all(.build.args.NPM_REGISTRY == "https://npm.example")' build.json >/dev/null
 )
 
 # An express commit skips the window and still starts the same record.

@@ -125,7 +125,7 @@ export function InvitationsPage({ invitationId, onBack }: InvitationsPageProps) 
             <div className="flex h-12 w-12 items-center justify-center rounded-full bg-muted">
               <Mail className="h-6 w-6 text-muted-foreground" />
             </div>
-            <h2 className="text-title font-semibold">{t(($) => $.empty.title)}</h2>
+            <h2 className="text-title font-medium">{t(($) => $.empty.title)}</h2>
             {(notice || !hasOnboarded) && (
               <p className="text-body text-muted-foreground text-center">
                 {notice ? t(($) => $.linked[notice]) : t(($) => $.empty.hint)}
@@ -154,7 +154,7 @@ export function InvitationsPage({ invitationId, onBack }: InvitationsPageProps) 
               <Users className="h-6 w-6 text-primary" />
             </div>
             <div className="space-y-1">
-              <h2 className="text-title-lg font-semibold">{t(($) => $.list.title)}</h2>
+              <h2 className="text-title-lg font-medium">{t(($) => $.list.title)}</h2>
               {rows.length > 1 && (
                 <p className="text-body text-muted-foreground">{t(($) => $.list.subtitle)}</p>
               )}

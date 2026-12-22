@@ -52,7 +52,7 @@ export function FeedbackKpiStrip({
             )}
           >
             <span className="text-caption font-medium text-muted-foreground">{label}</span>
-            <span className="text-title-sm font-semibold tabular-nums text-foreground">
+            <span className="text-title-sm font-medium tabular-nums text-foreground">
               <NumberFlow value={value} />
             </span>
           </button>

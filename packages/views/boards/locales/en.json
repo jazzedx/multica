@@ -905,6 +905,7 @@
   "loading": "Loading board…",
   "workbench": {
     "title": "My workbench",
+    "recent": "Recently viewed",
     "filters": "Filter open tasks",
     "scopes": {
       "mine": "My actions",
@@ -964,6 +965,7 @@
     "parent": "Parent {{id}} · {{title}}",
     "due": "Due {{day}}",
     "open_issue": "Open task {{id}}",
+    "locate": "Show in sidebar",
     "wait": "Waiting {{age}}",
     "last": "Active {{age}} ago",
     "actions": {

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { describe, it, expect, vi, afterEach, beforeEach } from "vitest";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useAppearanceStore } from "@multica/core/appearance";
+import { api } from "@multica/core/api";
 import type { Agent } from "@multica/core/types";
 import { I18nProvider } from "@multica/core/i18n/react";
 import { memberListOptions } from "@multica/core/workspace/queries";
@@ -16,6 +17,11 @@ import {
 } from "../navigation";
 
 const TEST_RESOURCES = { en: { common: enCommon, chat: enChat } };
+
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: { readChatShare: vi.fn() },
+}));
 
 const lastMessageListProps = vi.hoisted(() => ({
   current: null as null | { revealKey?: string | null; enterTransition?: string | null },
@@ -153,6 +159,10 @@ const layout = vi.hoisted(() => ({ width: 1440 }));
 vi.mock("@multica/ui/hooks/use-mobile", () => ({
   useIsMobile: () => layout.width < 768,
   useIsCompact: () => layout.width < 768,
+}));
+vi.mock("@multica/core/hooks", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/hooks")>()),
+  useWorkspaceId: () => "ws-1",
 }));
 vi.mock("@multica/core/paths", () => ({
   useRequiredWorkspaceSlug: () => "acme",
@@ -356,6 +366,28 @@ beforeEach(() => {
 });
 
 describe("ChatPage URL synchronization", () => {
+  it("never opens a personal session when following a share, including a broken link", async () => {
+    const id = "e079ebe6-74ea-4f12-a405-0146b18545b1";
+    const read = vi.mocked(api.readChatShare).mockResolvedValue({
+      created_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + 60000).toISOString(),
+      messages: [{ role: "assistant", content: "Selected text" }],
+    });
+    try {
+      const { replace, rerender } = renderPage("session=private&shared=" + id);
+      expect(await screen.findByText("Selected text")).toBeInTheDocument();
+      expect(read).toHaveBeenCalledWith("ws-1", id);
+      rerender({ search: "session=private&shared=invalid" });
+      expect(screen.getByRole("alert")).toHaveTextContent(enChat.share.unavailable);
+      expect(screen.queryByText("Selected text")).toBeNull();
+      expect(read).toHaveBeenCalledTimes(1);
+      expect(mockSetActiveSession).not.toHaveBeenCalled();
+      expect(replace).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it.each(["/globex/issues", "/acme/issues"])(
     "does not redirect back to chat when the retained page observes %s",
     (pathname) => {

@@ -227,7 +227,7 @@ function ComparePane({
                 return (
                   <div key={key} className="min-w-0 rounded-lg border border-border/60 bg-surface px-2.5 py-2">
                     <dt className="truncate text-caption text-muted-foreground">{t(($) => $[summaryLabel(key)])}</dt>
-                    <dd className="flex flex-wrap items-baseline gap-x-1.5 text-label font-semibold tabular-nums">
+                    <dd className="flex flex-wrap items-baseline gap-x-1.5 text-label font-medium tabular-nums">
                       <span>{formatMetric(key, value, locale)}</span>
                       {side === "right" && diff ? <DeltaChip diff={diff} /> : null}
                     </dd>
@@ -239,7 +239,7 @@ function ComparePane({
               <p className="text-caption text-muted-foreground">{t(($) => $.wl_empty)}</p>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full min-w-[32rem] border-collapse text-caption">
+                <table className="w-full min-w-128 border-collapse text-caption">
                   <thead>
                     <tr className="border-b border-border/70 text-muted-foreground">
                       <th scope="col" className="px-1 py-1.5 text-left font-medium">{t(($) => $.wl_member)}</th>
@@ -310,7 +310,7 @@ function MemberDiffTable({ rows }: { rows: MemberDiff[] }) {
   }
   return (
     <div className="overflow-x-auto">
-      <table className="w-full min-w-[42rem] border-collapse text-caption">
+      <table className="w-full min-w-168 border-collapse text-caption">
         <thead>
           <tr className="border-b border-border/70 text-muted-foreground">
             <th scope="col" className="px-1 py-2 text-left font-medium">{t(($) => $.wl_member)}</th>
@@ -478,7 +478,7 @@ export function WorkloadCompareView({
           </CardHeader>
           <CardContent className="min-w-0 space-y-4">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[36rem] border-collapse text-body">
+              <table className="w-full min-w-144 border-collapse text-body">
                 <thead>
                   <tr className="border-b border-border/70 text-caption text-muted-foreground">
                     <th scope="col" className="px-2 py-2 text-left font-medium">{t(($) => $.wl_compare_metric_column)}</th>

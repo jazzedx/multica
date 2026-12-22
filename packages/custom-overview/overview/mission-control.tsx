@@ -344,7 +344,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                 {t(($) => $.mission_count, { count: model.missions.length })}
               </p>
             </CardHeader>
-            <CardContent className="max-h-72 space-y-1 overflow-y-auto lg:max-h-[760px]">
+            <CardContent className="max-h-72 space-y-1 overflow-y-auto lg:max-h-190">
               {model.missions.map((mission) => (
                 <MissionListItem
                   key={mission.root.id}
@@ -386,7 +386,7 @@ export function MissionControl({ issues, agents, squads, memberships, onlineAgen
                     ].map(({ label, value, icon: Icon }) => (
                       <div key={label} className="rounded-lg bg-muted/35 p-3">
                         <Icon className="size-3.5 text-muted-foreground" aria-hidden="true" />
-                        <div className="mt-2 text-title-sm font-semibold tabular-nums">{value}</div>
+                        <div className="mt-2 text-title-sm font-medium tabular-nums">{value}</div>
                         <div className="text-caption text-muted-foreground">{label}</div>
                       </div>
                     ))}

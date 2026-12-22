@@ -78,7 +78,7 @@ export function TaskRelayStepProgress({
           const mark = markByKey.get(step.status_key) ?? "skip";
           const lineTone = i < steps.length - 1 ? marks[i]?.mark ?? mark : null;
           return (
-            <li key={step.status_key} className="relative min-w-0 flex-1 first:[&::before]:left-[9px] last:[&::before]:right-[calc(100%-9px)]">
+            <li key={step.status_key} className="relative min-w-0 flex-1 first:[&::before]:left-2 last:[&::before]:right-[calc(100%-9px)]">
               {i < steps.length - 1 ? (
                 <span
                   className={cn(
@@ -106,12 +106,12 @@ export function TaskRelayStepProgress({
           return (
             <li
               key={step.status_key}
-              className="grid min-h-[30px] grid-cols-[14px_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-center gap-x-2.5 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
+              className="grid min-h-7.5 grid-cols-[14px_minmax(0,1fr)_minmax(0,0.85fr)_minmax(0,1fr)] items-center gap-x-2.5 border-b border-border py-1 text-caption text-muted-foreground last:border-b-0"
             >
               <span className={cn("size-2 justify-self-center rounded-full", MARK_DOT[mark].split(" ")[0], mark === "skip" ? "border border-dashed border-input bg-transparent" : "")} aria-hidden />
               <span
                 className={cn(
-                  "truncate text-label font-semibold leading-[18px]",
+                  "truncate text-label font-medium leading-4.5",
                   mark === "skip" ? "font-medium text-muted-foreground" : "text-foreground",
                   mark === "fail" && "text-destructive",
                   mark === "wait" && "text-warning",
@@ -120,13 +120,13 @@ export function TaskRelayStepProgress({
               >
                 {stepLabel(step)}
               </span>
-              <span className="max-w-[7rem] truncate">{handler ?? "—"}</span>
+              <span className="max-w-28 truncate">{handler ?? "—"}</span>
               <span
                 className={cn(
-                  "max-w-[11rem] truncate text-end",
-                  mark === "fail" && "font-semibold text-destructive",
-                  mark === "wait" && "font-semibold text-warning",
-                  mark === "cur" && "font-semibold text-brand",
+                  "max-w-44 truncate text-end",
+                  mark === "fail" && "font-medium text-destructive",
+                  mark === "wait" && "font-medium text-warning",
+                  mark === "cur" && "font-medium text-brand",
                 )}
               >
                 {result}

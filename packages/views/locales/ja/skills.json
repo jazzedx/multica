@@ -305,7 +305,7 @@
       "too_large": "このスキルは大きすぎてインポートできません。",
       "empty": "フォルダが空です。",
       "too_many_files": "このスキルのファイル数が多すぎてインポートできません。",
-      "name_conflict_hint": " インポートしたスキル名はすでに存在します。再試行する前に既存のものを削除してください。",
+      "name_conflict_hint": "同じ名前のスキルがすでに存在します",
       "fallback_error": "インポートに失敗しました",
       "cancel": "キャンセル",
       "import": "インポート",
@@ -332,7 +332,7 @@
       "importing_clawhub": "ClawHub からインポート中…",
       "importing_skills_sh": "Skills.sh からインポート中…",
       "importing_github": "GitHub からインポート中…",
-      "name_conflict_hint": " インポートしたスキル名はすでに存在します。再試行する前に既存のものを削除してください。",
+      "name_conflict_hint": "同じ名前のスキルがすでに存在します",
       "fallback_error": "インポートに失敗しました",
       "cancel": "キャンセル",
       "toast_imported": "スキルをインポートしました"

@@ -101,9 +101,9 @@ export function RevokeRuntimeAccessDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={(next) => !submitting && onOpenChange(next)}>
-      <AlertDialogContent className="w-[calc(100%-2rem)] !max-w-[560px] gap-0 overflow-hidden rounded-lg p-0">
+      <AlertDialogContent className="w-[calc(100%-2rem)] !max-w-140 gap-0 overflow-hidden rounded-lg p-0">
         <div className="px-5 pb-4 pt-5">
-          <AlertDialogTitle className="text-title-sm font-semibold">
+          <AlertDialogTitle className="text-title-sm font-medium">
             {t(($) => $.detail.visibility_revoke_dialog.title)}
           </AlertDialogTitle>
           <AlertDialogDescription className="mt-1 text-body leading-5 text-muted-foreground">

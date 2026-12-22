@@ -210,6 +210,8 @@ interface ProjectsSectionProps {
   totalProjects: number;
   plainRowsLit: boolean;
   activeIssueId: string | null;
+  /** The issue the panel keeps listed when its list's first page omits it. */
+  openIssueId: string | null;
   /** The one list that lights the open issue. */
   litSource: string | null;
   /** The row, a project's or "No project", that marks the open issue no list shows. */
@@ -224,6 +226,7 @@ export function ProjectsSection({
   totalProjects,
   plainRowsLit,
   activeIssueId,
+  openIssueId,
   litSource,
   locatedSource,
 }: ProjectsSectionProps) {
@@ -449,7 +452,12 @@ export function ProjectsSection({
   const isOpenProject = (project: Project) =>
     project.id === activeProjectId || locatedSource === projectSidebarSource(project.id);
 
-  const renderProject = (project: Project) => (
+  const renderProject = (project: Project) => {
+    const source = projectSidebarSource(project.id);
+    // A locate request can name an issue off its own route (Inbox detail,
+    // workbench drawer): mark and scroll to it in the project it belongs to.
+    const locating = locate?.source === source ? locate.issueId : null;
+    return (
     <ProjectTreeItem
       key={project.id}
       wsId={wsId}
@@ -459,12 +467,13 @@ export function ProjectsSection({
       showCount={projectSettings.showCount}
       minimalIcon={projectSettings.minimalIcons}
       issueSettings={issueSettings}
-      activeIssueId={litSource === projectSidebarSource(project.id) ? activeIssueId : null}
-      openIssueId={activeIssueId}
-      located={locatedSource === projectSidebarSource(project.id)}
+      activeIssueId={locating ?? (litSource === source ? activeIssueId : null)}
+      openIssueId={locating ?? openIssueId}
+      located={locatedSource === source || locating !== null}
       dropTarget={draggedIssue !== null && dragOverId === project.id}
     />
-  );
+    );
+  };
 
   return (
     <>
@@ -528,9 +537,17 @@ export function ProjectsSection({
                   userId={userId}
                   showCount={projectSettings.showCount}
                   issueSettings={issueSettings}
-                  activeIssueId={litSource === NO_PROJECT_SIDEBAR_SOURCE ? activeIssueId : null}
-                  openIssueId={activeIssueId}
-                  located={locatedSource === NO_PROJECT_SIDEBAR_SOURCE}
+                  activeIssueId={
+                    locate?.source === NO_PROJECT_SIDEBAR_SOURCE
+                      ? locate.issueId
+                      : litSource === NO_PROJECT_SIDEBAR_SOURCE
+                        ? activeIssueId
+                        : null
+                  }
+                  openIssueId={
+                    locate?.source === NO_PROJECT_SIDEBAR_SOURCE ? locate.issueId : openIssueId
+                  }
+                  located={locatedSource === NO_PROJECT_SIDEBAR_SOURCE || locate?.source === NO_PROJECT_SIDEBAR_SOURCE}
                   dropTarget={draggedIssue !== null && dragOverId === NO_PROJECT_ORDER_ID}
                 />
               ) : row.kind === "folder" ? (
@@ -790,7 +807,7 @@ function ProjectFolderTreeItem({
             icons sit on the folder's label column: 1px border + 5px + the
             row's 12px reaches the folder row's 12px + 16px icon + 10px gap. */}
         <SortableContext items={childIds} strategy={verticalListSortingStrategy}>
-          <ul id={listId} className="ml-5 space-y-px border-l border-surface-border pl-[5px]">
+          <ul id={listId} className="ml-5 space-y-px border-l border-surface-border pl-1">
             {children.length === 0 ? (
               <li className="flex h-7 items-center px-3 text-caption text-faint-foreground">
                 {folders.labels.empty}

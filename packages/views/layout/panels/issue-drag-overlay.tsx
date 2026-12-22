@@ -16,7 +16,7 @@ export function IssueDragOverlay({ issue, targetLabel }: { issue: Issue; targetL
   return (
     <div
       className={cn(
-        "flex w-60 cursor-grabbing items-center gap-2 rounded-lg bg-surface-raised px-2 py-[3px] text-label ring-1 ring-surface-border",
+        "flex w-60 cursor-grabbing items-center gap-2 rounded-lg bg-surface-raised px-2 py-1 text-label ring-1 ring-surface-border",
         ISSUE_DRAG_OVERLAY_CLASS,
       )}
     >

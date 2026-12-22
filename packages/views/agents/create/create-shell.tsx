@@ -143,7 +143,7 @@ function CreateStepper({ active }: { active: AgentCreateStep }) {
             >
               <span
                 className={cn(
-                  "flex size-[18px] shrink-0 items-center justify-center rounded-full border text-micro tabular-nums transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
+                  "flex size-4.5 shrink-0 items-center justify-center rounded-full border text-micro tabular-nums transition-colors duration-150 ease-ui-out motion-reduce:transition-none",
                   current && "border-primary bg-primary text-primary-foreground",
                   done && "border-success/30 bg-success/10 text-success",
                 )}

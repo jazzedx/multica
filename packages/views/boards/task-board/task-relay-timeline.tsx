@@ -27,13 +27,13 @@ export function TaskRelayTimeline({ timeline }: { timeline: TaskTimeline | null 
 
   return (
     <div className="relative mt-1 space-y-0">
-      <div className="relative ml-[7.75rem] h-[18px] border-l border-border">
+      <div className="relative ml-31 h-4.5 border-l border-border">
         {ticks.map((tick) => (
           <span
             key={tick.label}
             className={cn(
               "absolute top-0 text-caption tabular-nums text-muted-foreground",
-              tick.end ? "right-0 font-semibold text-foreground" : "left-0",
+              tick.end ? "right-0 font-medium text-foreground" : "left-0",
             )}
             style={tick.end ? undefined : { left: pct(tick.at), transform: "translateX(-50%)" }}
           >

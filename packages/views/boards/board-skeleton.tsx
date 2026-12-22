@@ -132,10 +132,10 @@ export function PipelineBoardSkeleton() {
           <Skeleton className="h-3 w-28 rounded-sm" />
         </div>
       </div>
-      <BoardSkeletonCard className="h-[220px]" rows={3} />
-      <BoardSkeletonCard className="h-[280px]" rows={6} />
-      <BoardSkeletonCard className="h-[220px]" rows={3} />
-      <BoardSkeletonCard className="h-[180px]" rows={2} />
+      <BoardSkeletonCard className="h-55" rows={3} />
+      <BoardSkeletonCard className="h-70" rows={6} />
+      <BoardSkeletonCard className="h-55" rows={3} />
+      <BoardSkeletonCard className="h-45" rows={2} />
     </BoardSkeletonFrame>
   );
 }
@@ -188,7 +188,7 @@ export function TaskBoardSkeleton({ tab }: { tab: "panel" | "list" | "stats" }) 
     return (
       <BoardSkeletonFrame>
         <BoardSkeletonToolbar />
-        <BoardSkeletonCard className="h-[420px]" rows={8} />
+        <BoardSkeletonCard className="h-105" rows={8} />
       </BoardSkeletonFrame>
     );
   }

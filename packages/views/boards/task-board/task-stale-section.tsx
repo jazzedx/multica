@@ -47,7 +47,7 @@ export function TaskStaleSection({
     <Collapsible className="overflow-hidden rounded-xl border bg-card" defaultOpen={false}>
       <CollapsibleTrigger className="flex w-full items-center justify-between gap-2 px-4 py-3 text-left hover:bg-surface-hover">
         <span>
-          <span className="text-label font-semibold">{t(($) => $.task.stale.title)}</span>
+          <span className="text-label font-medium">{t(($) => $.task.stale.title)}</span>
           <span className="ml-2 text-caption font-normal text-muted-foreground">
             {t(($) => $.task.stale.cap)}
           </span>
@@ -71,7 +71,7 @@ export function TaskStaleSection({
                       className="flex w-full min-h-12 flex-wrap items-center gap-x-2 gap-y-1 py-2.5 text-left hover:bg-surface-hover"
                       onClick={() => onOpenIssue(row.id)}
                     >
-                      <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+                      <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                         {row.issue.identifier}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-body font-medium text-foreground">
@@ -80,7 +80,7 @@ export function TaskStaleSection({
                       <span className="text-caption text-muted-foreground">
                         {statusLabel(row.issue.status)}
                       </span>
-                      <span className="font-mono text-caption font-semibold tabular-nums text-warning">
+                      <span className="font-mono text-caption font-medium tabular-nums text-warning">
                         {formatWaitSpan(staleMs)}
                       </span>
                       <span className="w-full truncate text-caption text-muted-foreground">{relay}</span>

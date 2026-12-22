@@ -33,7 +33,7 @@ WITH active_issue AS MATERIALIZED (
                WHEN i.type IN ('issue_assigned', 'unassigned', 'assignee_changed', 'issue_subscribed') THEN 'assign'
                WHEN i.type = 'review_requested' THEN 'review'
                WHEN i.type IN ('issue_created', 'status_changed', 'priority_changed', 'start_date_changed', 'due_date_changed', 'children_done') THEN 'change'
-               WHEN i.type IN ('task_completed', 'task_failed', 'agent_blocked', 'agent_completed') THEN 'run'
+               WHEN i.type IN ('task_completed', 'task_failed', 'repository_changed', 'agent_blocked', 'agent_completed') THEN 'run'
                ELSE 'system'
            END AS type_group,
            CASE WHEN i.actor_type = 'system' THEN 'system'
@@ -155,7 +155,7 @@ WITH active_issue AS MATERIALIZED (
                WHEN i.type IN ('issue_assigned', 'unassigned', 'assignee_changed', 'issue_subscribed') THEN 'assign'
                WHEN i.type = 'review_requested' THEN 'review'
                WHEN i.type IN ('issue_created', 'status_changed', 'priority_changed', 'start_date_changed', 'due_date_changed', 'children_done') THEN 'change'
-               WHEN i.type IN ('task_completed', 'task_failed', 'agent_blocked', 'agent_completed') THEN 'run'
+               WHEN i.type IN ('task_completed', 'task_failed', 'repository_changed', 'agent_blocked', 'agent_completed') THEN 'run'
                ELSE 'system'
            END AS type_group,
            CASE WHEN i.actor_type = 'system' THEN 'system'

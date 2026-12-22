@@ -69,7 +69,7 @@ export function ColumnHandoff({
           )
         }
       />
-      <PopoverContent align="end" className="w-[26rem] max-w-[calc(100vw-2rem)] p-4">
+      <PopoverContent align="end" className="w-104 max-w-[calc(100vw-2rem)] p-4">
         <div className="mb-3 space-y-0.5">
           <p className="text-body font-medium">{t(($) => $.workflows.handoff.title, { status: labelOf(status) })}</p>
           <p className="flex items-start gap-1.5 text-caption text-muted-foreground">

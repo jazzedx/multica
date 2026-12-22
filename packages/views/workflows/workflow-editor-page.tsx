@@ -525,7 +525,7 @@ export function WorkflowEditorPage({
               readOnly={!canEdit || isDefault}
               placeholder={t(($) => $.workflows.editor.name_placeholder)}
               onChange={(e) => setDraft((d) => ({ ...d, name: e.target.value }))}
-              className={cn(INLINE_FIELD, "h-9 text-title-lg font-semibold tracking-tight")}
+              className={cn(INLINE_FIELD, "h-9 text-title-lg font-medium tracking-tight")}
             />
             <input
               aria-label={t(($) => $.workflows.editor.description)}
@@ -958,7 +958,7 @@ function StepDetail({
   const title = (
     <>
       {key ? icon(key, "h-4 w-4 shrink-0") : <Plus aria-hidden className="size-4 shrink-0 text-muted-foreground" />}
-      <h3 className="min-w-0 truncate text-body font-semibold">{label}</h3>
+      <h3 className="min-w-0 truncate text-body font-medium">{label}</h3>
     </>
   );
 
