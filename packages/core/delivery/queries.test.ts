@@ -4,6 +4,7 @@ import { expect, it, vi } from "vitest";
 import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import { invalidateProjectProgress } from "../issues/ws-updaters";
+import { flushCoalescedRefresh } from "../realtime/coalesced-refresh";
 import {
   deliveryGroupRisksOptions,
   deliveryKeys,
@@ -42,7 +43,7 @@ it("fetches the last five of 55 project tasks, scoped to the same workspace", as
   client.clear();
 });
 
-it("invalidates task details with progress without touching a different workspace", () => {
+it("refreshes task details with progress in one batch, without touching a different workspace", async () => {
   const client = new QueryClient();
   const keys = [
     deliveryKeys.list("one"),
@@ -51,7 +52,11 @@ it("invalidates task details with progress without touching a different workspac
   ];
   keys.forEach((key) => client.setQueryData(key, []));
   invalidateProjectProgress(client, "one");
-  expect(keys.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([true, true, false]);
+  const stale = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+  // Every tab hears a label event: marked for the coalesced refresh, not refetched with it.
+  expect(stale()).toEqual([false, false, false]);
+  await flushCoalescedRefresh(client, "one");
+  expect(stale()).toEqual([true, true, false]);
   client.clear();
 });
 

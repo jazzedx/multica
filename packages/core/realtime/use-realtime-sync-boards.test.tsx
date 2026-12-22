@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WSClient } from "../api/ws-client";
 import { deliveryIssueKeys, deliveryKeys } from "../delivery/queries";
 import { issueWriteMovesWorkbench } from "../issues/board-refresh";
+import { issueDeliveryKeys } from "../issues/delivery";
 import { issueKeys } from "../issues/queries";
 import type { Issue, IssueUpdatedPayload } from "../types";
 import { workbenchKeys } from "../workbench/keys";
@@ -84,6 +85,7 @@ const NO_CHANGE = {
 describe("useRealtimeSync — delivery board and workbench", () => {
   let qc: QueryClient;
   let emit: (payload: Partial<IssueUpdatedPayload>) => void;
+  let send: (event: string, payload: unknown) => void;
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -104,7 +106,8 @@ describe("useRealtimeSync — delivery board and workbench", () => {
         <QueryClientProvider client={qc}>{children}</QueryClientProvider>
       ),
     });
-    emit = (payload) => act(() => handlers["issue:updated"]?.(payload));
+    send = (event, payload) => act(() => handlers[event]?.(payload));
+    emit = (payload) => send("issue:updated", payload);
   });
 
   afterEach(() => {
@@ -123,7 +126,7 @@ describe("useRealtimeSync — delivery board and workbench", () => {
   const projectTask: Board[] = ["rows", "risks", "otherGroupRisks", "tasks", "workbench"];
 
   it.each<[string, Partial<Issue>, Partial<IssueUpdatedPayload>, Board[]]>([
-    ["a title autosave", { title: "Renamed" }, { title_changed: true }, []],
+    ["a title, which only the task lists show", { title: "Renamed" }, { title_changed: true }, ["risks", "otherGroupRisks", "tasks"]],
     ["a description autosave", { description: "Body" }, {}, []],
     ["a start date, which no board reads", { start_date: "2026-12-22" }, { start_date_changed: true }, []],
     ["a status change", { status: "done" }, { status_changed: true }, projectTask],
@@ -163,6 +166,60 @@ describe("useRealtimeSync — delivery board and workbench", () => {
     emit({ issue: { ...issue, project_id: null, status: "done", revision: 2 }, ...NO_CHANGE, status_changed: true });
     await nextWindow();
     expect(new Set(refreshed())).toEqual(new Set([...everyRow, "noProjectTasks", "noProjectProgress"]));
+  });
+
+  it("refreshes the boards an issue is created in, with or without a project", async () => {
+    send("issue:created", { issue });
+    expect(refreshed()).toEqual([]);
+    await nextWindow();
+    expect(new Set(refreshed())).toEqual(new Set(projectTask));
+
+    for (const key of Object.values(boardKeys)) qc.setQueryData(key, {});
+    send("issue:created", { issue: { ...issue, id: "issue-2", project_id: null } });
+    await nextWindow();
+    expect(new Set(refreshed())).toEqual(new Set([...everyRow, "noProjectTasks", "noProjectProgress"]));
+  });
+
+  it("refreshes every board query when an issue is deleted, since the event names no project", async () => {
+    send("issue:deleted", { issue_id: issue.id });
+    expect(refreshed()).toEqual([]);
+    await nextWindow();
+    expect(refreshed()).toEqual(Object.keys(boardKeys));
+  });
+
+  describe("delivery overview on an open parent issue", () => {
+    const overview = issueDeliveryKeys.issue(WS, "root-1", "todo");
+    const root = { ...issue, id: "root-1" };
+    // Two levels down, so neither the event nor the cache leads to the root.
+    const grandchild = { ...issue, id: "grandchild-1", parent_issue_id: "child-1" };
+    const update = (target: Issue, flags: Partial<IssueUpdatedPayload>) =>
+      emit({ issue: { ...target, revision: 2 }, ...NO_CHANGE, ...flags });
+    const stale = () => qc.getQueryState(overview)?.isInvalidated;
+
+    beforeEach(() => qc.setQueryData(overview, {}));
+
+    it.each<[string, () => void]>([
+      ["the parent itself changes status", () => update({ ...root, status: "done" }, { status_changed: true })],
+      ["a nested sub-issue changes status", () => update({ ...grandchild, status: "done" }, { status_changed: true })],
+      ["a nested sub-issue moves to another project", () => update({ ...grandchild, project_id: "project-2" }, { project_changed: true })],
+      ["a nested sub-issue gets another parent", () => update({ ...grandchild, parent_issue_id: "child-2" }, { parent_changed: true })],
+      ["a nested sub-issue is created", () => send("issue:created", { issue: grandchild })],
+      ["a nested sub-issue is deleted", () => send("issue:deleted", { issue_id: grandchild.id })],
+    ])("refreshes when %s", async (_name, change) => {
+      change();
+      expect(stale()).toBe(false);
+      await nextWindow();
+      expect(stale()).toBe(true);
+    });
+
+    it("stays as it is on a title, description, priority or date", async () => {
+      update({ ...root, title: "Renamed" }, { title_changed: true });
+      update({ ...root, description: "Body" }, {});
+      update({ ...grandchild, priority: "high" }, { priority_changed: true });
+      update({ ...grandchild, due_date: "2026-12-23" }, { due_date_changed: true });
+      await nextWindow();
+      expect(stale()).toBe(false);
+    });
   });
 
   it("does not take a description event without a stage flag for a stage change", async () => {

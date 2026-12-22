@@ -246,6 +246,9 @@ describe("useRealtimeSync — project recent activity", () => {
       for (const handler of anyHandlers) handler({ type: "label:deleted", payload: { label_id: "label-1" } });
     });
     await advance(200);
+    // Held for the coalesced window, like every other project projection.
+    expect(qc.getQueryState(progressKey)?.isInvalidated).toBe(false);
+    await advance(1_000);
 
     expect(qc.getQueryState(progressKey)?.isInvalidated).toBe(true);
   });

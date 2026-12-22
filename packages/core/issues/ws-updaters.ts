@@ -6,7 +6,7 @@ import { labelKeys } from "../labels/queries";
 import { projectKeys } from "../projects/queries";
 import { deliveryIssueKeys, deliveryKeys } from "../delivery/queries";
 import { refreshProjectActivity } from "../projects/activity-refresh";
-import { refreshBoardsForIssueUpdate, type BoardIssueChange } from "./board-refresh";
+import { refreshBoardsForIssueMembership, refreshBoardsForIssueUpdate, type BoardIssueChange } from "./board-refresh";
 import {
   applyIssueChange,
   bucketedListEntries,
@@ -557,12 +557,12 @@ export function onIssueCreated(
   if (issue.project_id) {
     refreshProjectIssueProjections(qc, wsId, issue.project_id);
   }
+  refreshBoardsForIssueMembership(qc, wsId, issue.project_id || null);
   // Refresh every Project Gantt cache that might be observing this issue.
   // We mark the whole prefix rather than the issue's own project because a
   // fresh issue isn't necessarily scheduled yet; the active Gantt page (if
   // any) will refetch and pick it up if it qualifies.
   const marks: QueryFilters[] = [
-    { queryKey: workbenchKeys.all(wsId) },
     { queryKey: issueKeys.chatCreatedAll(wsId) },
     { queryKey: issueKeys.myAll(wsId) },
     { queryKey: issueKeys.flatAll(wsId) },
@@ -751,6 +751,7 @@ export function onIssueUpdated(
     assignee: aggregateChanged.assignee,
     dueDate: aggregateFieldChanged("due_date", meta.dueDateChanged),
     priority: aggregateFieldChanged("priority", meta.priorityChanged),
+    title: aggregateFieldChanged("title", meta.titleChanged),
     relations:
       meta.blockersChanged === true ||
       parentChanged ||
@@ -841,14 +842,16 @@ export function onIssueUpdated(
  */
 /** Progress counts issues by label, and a label event doesn't name the project. */
 export function invalidateProjectProgress(qc: QueryClient, wsId: string) {
-  qc.invalidateQueries({
-    queryKey: projectKeys.all(wsId),
-    predicate: ({ queryKey }) => queryKey[2] === "detail" && queryKey[4] === "progress",
-  });
-  // The delivery board's rows embed the same progress and the task health
-  // behind it, so the events that refresh one must refresh the other. Done
-  // here rather than at each event site: this is the one place they all reach.
-  qc.invalidateQueries({ queryKey: deliveryKeys.all(wsId) });
+  markForCoalescedRefresh(qc, wsId, [
+    {
+      queryKey: projectKeys.all(wsId),
+      predicate: ({ queryKey }) => queryKey[2] === "detail" && queryKey[4] === "progress",
+    },
+    // The delivery board's rows embed the same progress and the task health
+    // behind it, so the events that refresh one must refresh the other. Done
+    // here rather than at each event site: this is the one place they all reach.
+    { queryKey: deliveryKeys.all(wsId) },
+  ]);
 }
 
 export function onIssueLabelsChanged(
@@ -1190,10 +1193,8 @@ export function onIssueDeleted(
   issueId: string,
 ) {
   cleanupDeletedIssueCaches(qc, wsId, issueId);
-  markForCoalescedRefresh(qc, wsId, [
-    { queryKey: workbenchKeys.all(wsId) },
-    { queryKey: issueKeys.chatCreatedAll(wsId) },
-  ]);
+  markForCoalescedRefresh(qc, wsId, [{ queryKey: issueKeys.chatCreatedAll(wsId) }]);
+  refreshBoardsForIssueMembership(qc, wsId);
   // Deleting an original clears its duplicates' marks server-side.
   qc.invalidateQueries({ queryKey: issueKeys.duplicatesAll(wsId) });
   refreshProjectIssueProjections(qc, wsId);

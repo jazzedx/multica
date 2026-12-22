@@ -172,13 +172,14 @@ describe("onIssueLabelsChanged", () => {
     qc = new QueryClient();
   });
 
-  it.each([undefined, 2])("refreshes project progress, which counts issues by label (revision %s)", (revision) => {
+  it.each([undefined, 2])("refreshes project progress, which counts issues by label (revision %s)", async (revision) => {
     const progressKey = projectKeys.progress(WS_ID, PROJECT_ID);
     const membersKey = projectKeys.members(WS_ID, PROJECT_ID);
     qc.setQueryData(progressKey, { by_label: [] });
     qc.setQueryData(membersKey, []);
 
     onIssueLabelsChanged(qc, WS_ID, ISSUE_ID, [labelB], revision);
+    await flushCoalescedRefresh(qc, WS_ID);
 
     expect(qc.getQueryState(progressKey)?.isInvalidated).toBe(true);
     expect(qc.getQueryState(membersKey)?.isInvalidated).toBe(false);
