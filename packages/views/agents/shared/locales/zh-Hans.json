@@ -42,5 +42,8 @@
   },
   "wakeup": {
     "shared_agent_unavailable": "共享智能体暂不可用，重新共享后继续"
+  },
+  "standby": {
+    "colleagues_copy": "{{name}} 在 {{status}} 中处于待命状态。这是同事的个人副本，你无法启动。"
   }
 }

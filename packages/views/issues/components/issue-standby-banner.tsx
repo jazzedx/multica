@@ -14,6 +14,7 @@ import { useUpdateIssue } from "@multica/core/issues/mutations";
 import { agentTaskSnapshotOptions } from "@multica/core/agents";
 import { agentListOptions, squadListOptions } from "@multica/core/workspace/queries";
 import { useActorName } from "@multica/core/workspace/hooks";
+import { personalCopyListOptions } from "@multica/core/workspace/personal-copies";
 import { errorCode } from "@multica/core/api";
 import { Button } from "@multica/ui/components/ui/button";
 import {
@@ -23,7 +24,8 @@ import {
 } from "@multica/ui/components/ui/tooltip";
 import { cn } from "@multica/ui/lib/utils";
 import { definitionBindings } from "../../agents/definition-bindings";
-import { sharedRunner } from "../../agents/shared/shared-runner";
+import { useSharedAgentsT } from "../../agents/shared/i18n";
+import { isColleaguesCopy, sharedRunner } from "../../agents/shared/shared-runner";
 import { useSquadSetup } from "../../squads/use-squad-setup";
 import { useT } from "../../i18n";
 import { useStatusLabel } from "../utils/status-label";
@@ -64,6 +66,7 @@ function IssueStandbyBannerContent({
   wsId: string;
 }) {
   const { t } = useT("issues");
+  const { t: tShared } = useSharedAgentsT();
   const labelOf = useStatusLabel(wsId);
   const { getActorName } = useActorName();
   const updateIssue = useUpdateIssue();
@@ -86,6 +89,8 @@ function IssueStandbyBannerContent({
     ...squadListOptions(wsId),
     enabled: issue.assignee_type === "squad",
   });
+  // The name above already reads this directory, so it costs no request.
+  const { data: copies = [], isPending: copiesPending } = useQuery(personalCopyListOptions(wsId));
   const workflow = useProjectWorkflow(wsId, issue.project_id ?? undefined);
 
   if (taskGroups.running.length > 0 || taskGroups.queued.length > 0) return null;
@@ -109,17 +114,24 @@ function IssueStandbyBannerContent({
     assigned && agents && issue.assignee_type === "squad"
       ? sharedRunner(assigned, definitionBindings(agents, wsId, userId).workers, userId)
       : assigned;
+  const direct = issue.assignee_type === "agent";
+  const colleaguesCopy =
+    direct && !!agents && isColleaguesCopy(issue.assignee_id!, agents, copies, userId);
+  // An agent missing from the list may still turn out to be a colleague's copy.
+  const unknown = direct && runner === null && copiesPending;
   const unavailable =
-    runner !== undefined && (!runner || !runner.runtime_id || !!runner.archived_at);
+    !unknown && runner !== undefined && (!runner || !runner.runtime_id || !!runner.archived_at);
 
   const message = waiting
     ? t(($) => $.parked_status.banner_blocked, { name: assigneeName, status: statusName })
-    : unavailable
-      ? t(($) => $.parked_status.banner_unavailable, { name: assigneeName, status: statusName })
-      : t(($) => $.parked_status.banner_agent, { name: assigneeName, status: statusName });
+    : colleaguesCopy
+      ? tShared(($) => $.standby.colleagues_copy, { name: assigneeName, status: statusName })
+      : unavailable
+        ? t(($) => $.parked_status.banner_unavailable, { name: assigneeName, status: statusName })
+        : t(($) => $.parked_status.banner_agent, { name: assigneeName, status: statusName });
 
   const actionLabel =
-    waiting || unavailable
+    waiting || unavailable || colleaguesCopy
       ? t(($) => $.parked_status.banner_move_to_todo)
       : t(($) => $.parked_status.banner_move_and_start);
 

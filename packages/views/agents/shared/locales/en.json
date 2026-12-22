@@ -42,5 +42,8 @@
   },
   "wakeup": {
     "shared_agent_unavailable": "Waiting for the agent to be shared again"
+  },
+  "standby": {
+    "colleagues_copy": "{{name}} is paused in {{status}}. It is a colleague's personal copy, so you can't start it."
   }
 }

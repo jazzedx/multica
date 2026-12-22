@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   toastError: vi.fn(),
   handoffDialogOpen: false,
   answerHandoff: (_answer: { stopPreviousRuns: boolean; handoff: boolean }) => {},
+  copies: [] as unknown[] | Promise<never>,
   isParked: (status: string) => status === "backlog" || status === "icebox",
   activeTasks: [] as Array<{ id: string; issue_id: string; agent_id: string; status: string }>,
   agents: [
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     { id: "shared-ready", workspace_id: "ws-1", owner_id: "author", runtime_id: "rt-author", archived_at: null, share_definition: true, permission_mode: "public_to" },
     { id: "shared-unbound", workspace_id: "ws-1", owner_id: "author", runtime_id: "", archived_at: null, share_definition: true, permission_mode: "public_to" },
     { id: "my-copy", workspace_id: "ws-1", owner_id: "me", runtime_id: "rt-me", archived_at: null, definition_source_id: "shared-unbound", permission_mode: "private" },
+    { id: "listed-copy", workspace_id: "ws-1", owner_id: "them", runtime_id: "rt-them", archived_at: null, definition_source_id: "shared-ready", permission_mode: "private" },
   ],
   squads: [
     { id: "squad-1", leader_id: "agent-1" },
@@ -67,6 +69,9 @@ vi.mock("@multica/core/workspace/queries", () => ({
 vi.mock("@multica/core/workspace/hooks", () => ({
   useActorName: () => ({ getActorName: () => "Lambda" }),
 }));
+vi.mock("@multica/core/workspace/personal-copies", () => ({
+  personalCopyListOptions: () => ({ queryKey: ["copies"], queryFn: async () => mocks.copies }),
+}));
 vi.mock("../../workflows/handoff-confirm-dialog", () => ({
   WorkflowHandoffConfirmDialog: ({ issue, onConfirm }: { issue: { id: string } | null; onConfirm: typeof mocks.answerHandoff }) => {
     mocks.handoffDialogOpen = issue !== null;
@@ -84,6 +89,7 @@ afterEach(() => {
   mocks.toastError.mockReset();
   mocks.handoffDialogOpen = false;
   mocks.activeTasks = [];
+  mocks.copies = [];
 });
 
 function makeIssue(overrides: Partial<Issue> = {}): Issue {
@@ -222,5 +228,35 @@ describe("IssueStandbyBanner", () => {
       { id: "issue-1", status: "todo", stop_previous_assignee_runs: true },
       expect.any(Object),
     );
+  });
+  const colleaguesCopy = { id: "their-copy", name: "Lambda", owner_id: "them", definition_source_id: "shared-ready" };
+
+  it("says that a colleague's personal copy is not the viewer's to start", async () => {
+    mocks.copies = [colleaguesCopy];
+    renderBanner(makeIssue({ assignee_id: "their-copy" }));
+    expect(await screen.findByText(/a colleague's personal copy, so you can't start it/)).toBeInTheDocument();
+    expect(screen.queryByText(/runtime unavailable/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Move to Todo" })).toBeInTheDocument();
+  });
+
+  it("says the same to an admin, whose agent list holds the copy", async () => {
+    renderBanner(makeIssue({ assignee_id: "listed-copy" }));
+    expect(await screen.findByText(/so you can't start it/)).toBeInTheDocument();
+  });
+
+  it("does not call an agent unavailable while the copies are loading", async () => {
+    mocks.copies = new Promise<never>(() => {});
+    renderBanner(makeIssue({ assignee_id: "their-copy" }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.queryByText(/runtime unavailable/)).toBeNull();
+  });
+
+  it("keeps the ordinary wording for the viewer's own copy and for an unknown agent", async () => {
+    renderBanner(makeIssue({ assignee_id: "my-copy" }));
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)); });
+    expect(screen.getByRole("button", { name: "Move to Todo & start" })).toBeInTheDocument();
+    cleanup();
+    renderBanner(makeIssue({ assignee_id: "nobody-knows" }));
+    expect(await screen.findByText(/runtime unavailable/)).toBeInTheDocument();
   });
 });
