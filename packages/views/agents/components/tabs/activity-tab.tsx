@@ -279,7 +279,7 @@ function Metric({
   return (
     <div className="min-w-0">
       <div
-        className={`text-title font-semibold tabular-nums ${
+        className={`text-title font-medium tabular-nums ${
           destructive ? "text-destructive" : "text-foreground"
         }`}
       >

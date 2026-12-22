@@ -90,7 +90,7 @@ export function PipelineMergeTable({
           ) : null}
         </td>
         {showRepository ? (
-          <td className="max-w-[10rem] px-3 py-2 text-muted-foreground">
+          <td className="max-w-40 px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -98,10 +98,10 @@ export function PipelineMergeTable({
             />
           </td>
         ) : null}
-        <td className="max-w-[280px] px-3 py-2">
+        <td className="max-w-70 px-3 py-2">
           <TruncatedTooltip content={`#${row.number} ${row.title}`}>
             <span className="block min-w-0 truncate">
-              <span className="font-mono font-semibold">#{row.number}</span>{" "}
+              <span className="font-mono font-medium">#{row.number}</span>{" "}
               <span>{row.title}</span>
             </span>
           </TruncatedTooltip>
@@ -109,7 +109,7 @@ export function PipelineMergeTable({
         <td className="px-3 py-2">
           <PipelineOriginChip origin={row.origin} />
         </td>
-        <td className="max-w-[10rem] px-3 py-2">
+        <td className="max-w-40 px-3 py-2">
           {handlerLabel(row.origin, row.author, (name) =>
             t(($) => $.pipeline.handler_agent_via, { name }),
           )}
@@ -150,7 +150,7 @@ export function PipelineMergeTable({
         className="gap-0"
       >
         <div className="flex items-center gap-3 px-4 pt-2">
-          <h3 className="text-label font-semibold">{t(($) => $.pipeline.merges_title)}</h3>
+          <h3 className="text-label font-medium">{t(($) => $.pipeline.merges_title)}</h3>
         <TabsList variant="line">
           <TabsTrigger value="merged">
             {t(($) => $.pipeline.tab_merged, { count: mergedCount })}
@@ -172,7 +172,7 @@ export function PipelineMergeTable({
                 merges.length > 12 && "max-h-[min(70vh,520px)] overflow-y-auto",
               )}
             >
-              <table className="w-full min-w-[760px] border-collapse text-caption">
+              <table className="w-full min-w-190 border-collapse text-caption">
                 <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">{head}</thead>
                 <tbody>{merges.map(renderRow)}</tbody>
               </table>
@@ -204,7 +204,7 @@ export function PipelineMergeTable({
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[760px] border-collapse text-caption">
+              <table className="w-full min-w-190 border-collapse text-caption">
                 <thead>{head}</thead>
                 <tbody>{openRows.map(renderRow)}</tbody>
               </table>

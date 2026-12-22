@@ -9,7 +9,15 @@ import { Button } from "@multica/ui/components/ui/button";
 import { Skeleton } from "@multica/ui/components/ui/skeleton";
 import { useT } from "@multica/views/i18n";
 import { useOptionalNavigation } from "@multica/views/navigation";
-import { PlotButton } from "@multica/views/common/plot-frame";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
+import {
+  Select,
+  SelectContent,
+  SelectGroup,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@multica/ui/components/ui/select";
 import { graphOptions } from "../queries";
 import { shiftCalendarDay } from "@multica/core/calendar";
 import { RefreshCw } from "@multica/ui/icons";
@@ -203,35 +211,51 @@ function GraphStage({
   const toolbar = (
     <>
       {!!graph.projects.length && (
-        <select
-          className="viz-select"
-          aria-label={t(($) => $.usage_by_project)}
+        <Select
+          items={[
+            { value: "", label: t(($) => $.wl_all_projects) },
+            ...graph.projects.map((p) => ({ value: p.id, label: p.name })),
+          ]}
           value={selected}
-          onChange={(e) => setProject(e.target.value)}
+          onValueChange={(next) => {
+            if (next !== null) setProject(next);
+          }}
         >
-          <option value="">{t(($) => $.wl_all_projects)}</option>
-          {graph.projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
+          <SelectTrigger
+            size="sm"
+            className="w-auto max-w-50"
+            aria-label={t(($) => $.usage_by_project)}
+          >
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent align="start" className="w-auto min-w-(--anchor-width)">
+            <SelectGroup>
+              <SelectItem value="">{t(($) => $.wl_all_projects)}</SelectItem>
+              {graph.projects.map((p) => (
+                <SelectItem key={p.id} value={p.id}>
+                  {p.name}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+          </SelectContent>
+        </Select>
       )}
-      <div className="viz-switch" role="group" aria-label={t(($) => $.usage_range)}>
-        {RANGE_DAYS.map((n) => {
-          const label = n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all);
-          return (
-            <PlotButton key={n} title={label} active={days === n} onClick={() => setDays(n)}>
-              {label}
-            </PlotButton>
-          );
-        })}
-      </div>
+      <SegmentedToggle
+        value={String(days)}
+        aria-label={t(($) => $.usage_range)}
+        options={RANGE_DAYS.map((n) => [
+          String(n),
+          n ? t(($) => $.wl_days, { days: n }) : t(($) => $.viz_all),
+        ] as const)}
+        onChange={(next) => setDays(Number(next))}
+      />
       {/* Not `disabled` while fetching: that would drop keyboard focus to the
           page body (and out of fullscreen). Clicks are ignored instead. */}
-      <button
+      <Button
         type="button"
-        className="viz-button viz-refresh"
+        variant="ghost"
+        size="sm"
+        className="text-muted-foreground hover:text-foreground aria-disabled:opacity-50"
         aria-label={refreshName}
         title={refreshName}
         aria-disabled={refreshing || undefined}
@@ -241,8 +265,8 @@ function GraphStage({
         }}
       >
         <RefreshCw className={cn(refreshing && "animate-spin motion-reduce:animate-none")} />
-        <span>{shown}</span>
-      </button>
+        <span className="tabular-nums">{shown}</span>
+      </Button>
     </>
   );
   const plot = { ...scene, toolbar, resetKey, filterKey };

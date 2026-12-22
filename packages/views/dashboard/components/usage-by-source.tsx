@@ -125,10 +125,10 @@ export function UsageBySource({
   return (
     <section aria-label={t(($) => $.by_source.title)} className="rounded-lg border bg-card">
       <div className="border-b px-4 pt-4 pb-3">
-        <h4 className="text-body font-semibold">{t(($) => $.by_source.title)}</h4>
+        <h4 className="text-body font-medium">{t(($) => $.by_source.title)}</h4>
       </div>
       <div className="overflow-x-auto">
-        <div className="min-w-[40rem]">
+        <div className="min-w-160">
           <div className={`${GRID} border-b px-4 py-2 text-caption font-medium text-muted-foreground`}>
             <span>{t(($) => $.by_source.header_source)}</span>
             <span />

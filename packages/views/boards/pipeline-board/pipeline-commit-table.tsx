@@ -99,7 +99,7 @@ export function PipelineCommitTable({
           {day} {clock}
         </td>
         {showRepository ? (
-          <td className="max-w-[10rem] px-3 py-2 text-muted-foreground">
+          <td className="max-w-40 px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -107,15 +107,15 @@ export function PipelineCommitTable({
             />
           </td>
         ) : null}
-        <td className="max-w-[300px] px-3 py-2">
+        <td className="max-w-75 px-3 py-2">
           <TruncatedTooltip content={`${row.shortSha} ${row.subject}`}>
             <span className="block min-w-0 truncate">
-              <span className="font-mono font-semibold">{row.shortSha}</span>{" "}
+              <span className="font-mono font-medium">{row.shortSha}</span>{" "}
               <span>{row.subject}</span>
             </span>
           </TruncatedTooltip>
         </td>
-        <td className="max-w-[10rem] px-3 py-2">
+        <td className="max-w-40 px-3 py-2">
           <EllipsisText content={row.author} />
         </td>
         <td className="px-3 py-2">
@@ -138,7 +138,7 @@ export function PipelineCommitTable({
   return (
     <section id="pipeline-commit-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.pipeline.commits_title, { count: rows.length })}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.pipeline.commits_title, { count: rows.length })}</h3>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-4 pt-2 pb-2">
         <div role="group" aria-label={t(($) => $.pipeline.col_origin)} className="flex flex-wrap items-center gap-1.5">
@@ -160,7 +160,7 @@ export function PipelineCommitTable({
           }}
           items={memberItems}
         >
-          <SelectTrigger size="sm" className="h-7 w-[10rem] min-w-0" aria-label={t(($) => $.pipeline.col_member)}>
+          <SelectTrigger size="sm" className="h-7 w-40 min-w-0" aria-label={t(($) => $.pipeline.col_member)}>
             <SelectValue>
               {(selected) => (
                 <EllipsisText
@@ -185,7 +185,7 @@ export function PipelineCommitTable({
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">{t(($) => $.pipeline.commits_empty_filtered)}</p>
       ) : (
         <div className={filtered.length > 12 ? "max-h-[min(70vh,520px)] overflow-x-auto overflow-y-auto" : "overflow-x-auto"}>
-          <table className="w-full min-w-[760px] border-collapse text-caption">
+          <table className="w-full min-w-190 border-collapse text-caption">
             <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">
               <tr className="border-b text-left text-muted-foreground">
                 <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.col_time)}</th>

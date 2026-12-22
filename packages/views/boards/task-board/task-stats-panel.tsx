@@ -100,7 +100,7 @@ export function TaskStatsPanel({
       <section className="overflow-hidden rounded-xl border bg-card">
         <div className="flex flex-col gap-2 px-4 pt-3 sm:flex-row sm:items-start sm:justify-between">
           <div className="min-w-0 flex-1">
-            <h3 className="text-label font-semibold">{t(($) => $.task.stats.stage_title)}</h3>
+            <h3 className="text-label font-medium">{t(($) => $.task.stats.stage_title)}</h3>
             <p className="text-caption text-muted-foreground">
               {view === "summary"
                 ? t(($) => $.task.stats.stage_cap)
@@ -208,7 +208,7 @@ function SummaryView({
       </div>
       <div className="mt-3 border-t">
       <BoardTableScroll
-        tableClassName="min-w-[52rem]"
+        tableClassName="min-w-208"
         colGroup={
           <colgroup>
             <col className="w-[22%]" />
@@ -365,7 +365,7 @@ function SummaryStageRow({
                     className="flex w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left hover:bg-surface-hover"
                     onClick={() => onSelectTask(taskRow.id)}
                   >
-                    <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+                    <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                       {taskRow.issue.identifier}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -478,7 +478,7 @@ function SingleTaskView({
               <Button
                 variant="outline"
                 size="sm"
-                className="h-7 min-w-0 max-w-full flex-1 justify-start gap-2 text-label sm:max-w-[28rem]"
+                className="h-7 min-w-0 max-w-full flex-1 justify-start gap-2 text-label sm:max-w-112"
               >
                 <Search className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
                 <span className="font-mono tabular-nums">{task.issue.identifier}</span>
@@ -518,7 +518,7 @@ function SingleTaskView({
                         setSearch("");
                       }}
                     >
-                      <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+                      <span className="font-mono text-caption font-medium tabular-nums text-foreground">
                         {row.issue.identifier}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-body text-foreground">
@@ -584,7 +584,7 @@ function SingleTaskView({
 
       <div className="mt-3 border-t">
       <BoardTableScroll
-        tableClassName="min-w-[56rem]"
+        tableClassName="min-w-224"
         colGroup={
           <colgroup>
             <col className="w-[16%]" />

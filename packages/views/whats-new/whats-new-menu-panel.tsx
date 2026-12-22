@@ -48,7 +48,7 @@ export function WhatsNewMenuPanel({
         side="right"
         align="end"
         sideOffset={8}
-        className="w-[400px] gap-0 overflow-hidden rounded-xl p-0"
+        className="w-100 gap-0 overflow-hidden rounded-xl p-0"
       >
         <WhatsNewPanel releases={panel.releases} unreadVersions={panel.unreadVersions} onClose={() => panel.setOpen(false)} />
       </PopoverContent>

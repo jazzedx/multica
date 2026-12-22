@@ -256,7 +256,7 @@ export function CollapsibleCommentBody({
               <button
                 type="button"
                 onClick={handleExpand}
-                className="inline-flex h-[30px] cursor-pointer items-center gap-1.5 px-2.5 text-caption font-medium whitespace-nowrap text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
+                className="inline-flex h-7.5 cursor-pointer items-center gap-1.5 px-2.5 text-caption font-medium whitespace-nowrap text-foreground transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring"
               >
                 <ChevronDown className="size-3.5 shrink-0" aria-hidden />
                 <span>{t(($) => $.comment.fold.show_all)}</span>

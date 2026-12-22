@@ -252,11 +252,11 @@ export function McpOAuthAuthorizePage({
 
   return (
     <div className="flex min-h-svh flex-col items-center justify-center bg-background p-6">
-      <Card className="w-full max-w-[424px] shadow-floating">
+      <Card className="w-full max-w-106 shadow-floating">
         <CardHeader className="items-center text-center pb-2">
           <div className="mb-3 flex items-center justify-center gap-3">
             <div
-              className="flex size-10 items-center justify-center rounded-lg border border-surface-border bg-muted text-body font-semibold text-foreground"
+              className="flex size-10 items-center justify-center rounded-lg border border-surface-border bg-muted text-body font-medium text-foreground"
               aria-hidden="true"
             >
               {clientInitials(clientInfo.client_name)}
@@ -363,7 +363,7 @@ export function McpOAuthAuthorizePage({
                         : "border-surface-border bg-surface hover:bg-surface-hover/50",
                     )}
                   >
-                    <span className="flex items-center justify-between text-label font-semibold text-foreground">
+                    <span className="flex items-center justify-between text-label font-medium text-foreground">
                       <span>{t(($) => $.mcp_oauth.access[option].title)}</span>
                       <span
                         aria-hidden="true"

@@ -149,7 +149,7 @@ export function WakeupTimingEditor({
   const lastDay = startOfDay(now + maxMs);
 
   return (
-    <div data-slot="chat-wakeup-timing" className="flex flex-col gap-2 pt-1 pb-1 pl-[22px]">
+    <div data-slot="chat-wakeup-timing" className="flex flex-col gap-2 pt-1 pb-1 pl-5.5">
       {wakeup.kind === "check" && (
         <Line label={t(($) => $.wakeup.timing_interval)}>
           {intervals.map((seconds) => (

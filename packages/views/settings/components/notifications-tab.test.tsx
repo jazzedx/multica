@@ -55,7 +55,7 @@ describe("Inbox notification settings", () => {
     renderTab({ updates: "muted" });
     const inbox = screen.getByRole("region", { name: "Inbox" });
     const lines = Array.from(
-      inbox.querySelectorAll("[data-settings-anchor] .font-medium, .text-caption.font-medium"),
+      inbox.querySelectorAll("[data-settings-anchor] .font-medium:not(h3), .text-caption.font-medium"),
       (el) => el.textContent,
     );
     expect(lines).toEqual([

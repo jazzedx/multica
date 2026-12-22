@@ -85,7 +85,7 @@ export function AgentCreatedPage({ agentId }: { agentId: string }) {
                 />
               </span>
             )}
-            <h2 className="mt-5 text-balance text-title font-semibold tracking-tight">
+            <h2 className="mt-5 text-balance text-title font-medium tracking-tight">
               {isLoading
                 ? t(($) => $.creation_studio.done.loading)
                 : t(($) => $.creation_studio.done.title, { name })}

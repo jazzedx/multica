@@ -188,7 +188,7 @@ export function PinnedSection({ pins, wsId }: { pins: PanelPins; wsId: string })
         <button
           type="button"
           aria-expanded={expanded}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded
@@ -256,7 +256,7 @@ function SortablePinItem({
         <span className="flex min-w-0 flex-1 items-center gap-1.5">
           <ShimmerText
             active={running}
-            className={cn("min-w-0 truncate", SIDEBAR_SHIMMER_CLASS, unread && "font-semibold text-foreground")}
+            className={cn("min-w-0 truncate", SIDEBAR_SHIMMER_CLASS, unread && "font-medium text-foreground")}
           >
             {label}
           </ShimmerText>

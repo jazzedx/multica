@@ -73,7 +73,7 @@ export function TaskKpiStrip({
             <span className="flex flex-wrap items-baseline gap-x-2">
               <span
                 className={cn(
-                  "text-title-sm font-semibold tabular-nums",
+                  "text-title-sm font-medium tabular-nums",
                   k.warn ? "text-warning" : "text-foreground",
                 )}
               >

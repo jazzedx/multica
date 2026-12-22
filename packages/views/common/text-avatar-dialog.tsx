@@ -49,7 +49,7 @@ function TextAvatarPreview({
   return (
     <span
       aria-hidden
-      className="flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-semibold leading-none"
+      className="flex shrink-0 select-none items-center justify-center overflow-hidden rounded-full font-medium leading-none"
       style={{
         width: size,
         height: size,

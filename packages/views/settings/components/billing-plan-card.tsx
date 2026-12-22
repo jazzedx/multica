@@ -211,7 +211,7 @@ export function BillingPlanCard({
           <div className="flex flex-wrap items-start justify-between gap-4 md:flex-nowrap">
             <div className="min-w-0 flex-1 space-y-1">
               <div className="flex flex-wrap items-center gap-2">
-                <h3 className="text-title-lg font-semibold tracking-tight">
+                <h3 className="text-title-lg font-medium tracking-tight">
                   {isActiveTrial ? t(($) => $.workspace.plan.business) : planDisplayName}
                 </h3>
                 {isActiveTrial ? (
@@ -404,7 +404,7 @@ export function BillingPlanCard({
                 <span className="text-body font-medium">
                   {t(($) => $.workspace.seats.title)}
                 </span>
-                <span className="text-body font-semibold tabular-nums">
+                <span className="text-body font-medium tabular-nums">
                   <LocalizedFlowText
                     text={t(($) => $.workspace.seats.occupied_summary, {
                       occupied: flowToken("occupied"),

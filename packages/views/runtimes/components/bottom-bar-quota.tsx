@@ -334,7 +334,7 @@ function PopoverRuntimeCard({
         </div>
       </button>
 
-      <div className="space-y-2 pl-[22px]">
+      <div className="space-y-2 pl-5.5">
         {entry.views.map((view, idx) => (
           <PopoverWindowMeter
             key={`${view.window.kind}-${view.window.label ?? idx}`}
@@ -466,7 +466,7 @@ export function RuntimeQuotaStatus({ wsId }: { wsId: string }) {
         side="top"
         align="start"
         sideOffset={8}
-        className="w-[348px] gap-0 overflow-hidden p-0"
+        className="w-87 gap-0 overflow-hidden p-0"
         data-slot="runtime-quota-popover"
       >
         <div className="flex items-center justify-between border-b border-border/70 px-3 pt-2 pb-1.5">
@@ -511,7 +511,7 @@ export function RuntimeQuotaStatus({ wsId }: { wsId: string }) {
           </div>
         </div>
 
-        <div className="max-h-[400px] overflow-y-auto">
+        <div className="max-h-100 overflow-y-auto">
           {activeTab === "my_online" ? (
             partitioned.myOnline.length > 0 ? (
               <div className="divide-y divide-border/50">

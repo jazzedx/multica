@@ -538,7 +538,7 @@ export function InboxSection({
         ) : list.load === "failed" ? (
           // A list that never loaded is not an empty Inbox: say so and offer
           // another try rather than "No notifications".
-          <div role="alert" className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <div role="alert" className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             <span className="min-w-0 flex-1 truncate">{tInbox(($) => $.errors.load_failed)}</span>
             <button
               type="button"
@@ -550,7 +550,7 @@ export function InboxSection({
             </button>
           </div>
         ) : list.filtered ? (
-          <div className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <div className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             <span className="min-w-0 flex-1 truncate">{tInbox(($) => $.filters.empty)}</span>
             <button
               type="button"
@@ -561,7 +561,7 @@ export function InboxSection({
             </button>
           </div>
         ) : list.load === "loaded" ? (
-          <p className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+          <p className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
             {t(($) => $.panels.work.inbox_empty)}
           </p>
         ) : null}
@@ -602,7 +602,7 @@ export function InboxSection({
           <button
             type="button"
             aria-expanded={expanded}
-            className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+            className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
             onClick={() => setExpanded(!expanded)}
           >
             {expanded
@@ -670,7 +670,7 @@ function InboxTabBody({
             <Skeleton className="h-3 w-8 shrink-0" />
           </div>
         ) : (
-          <div key={i} className="flex h-[50px] items-center gap-2.5 px-2">
+          <div key={i} className="flex h-12.5 items-center gap-2.5 px-2">
             <Skeleton className="size-6 shrink-0 rounded-full" />
             <div className="min-w-0 flex-1 space-y-1.5">
               <Skeleton className="h-3.5 w-4/5" />
@@ -1094,7 +1094,7 @@ const InboxRow = memo(function InboxRow({
   // Leads the row like a Pinned or tree issue row. Display only: the link
   // covers the row, and the hover card already names the status.
   const statusIcon = status && (
-    <span data-inbox-status={status} aria-hidden className={cn("flex shrink-0", !compact && "mt-[3px]")}>
+    <span data-inbox-status={status} aria-hidden className={cn("flex shrink-0", !compact && "mt-1")}>
       <StatusIcon
         status={status}
         category={categoryOf(status)}
@@ -1368,7 +1368,7 @@ function SectionMoreButton({ expanded, hidden, onToggle }: { expanded: boolean; 
     <button
       type="button"
       aria-expanded={expanded}
-      className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+      className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
       onClick={onToggle}
     >
       {expanded ? t(($) => $.sidebar.show_fewer_pins) : t(($) => $.sidebar.show_more_pins, { count: hidden })}
@@ -1379,7 +1379,7 @@ function SectionMoreButton({ expanded, hidden, onToggle }: { expanded: boolean; 
 /** A quiet line in place of a tab's rows: empty, or failed with another try. */
 function SectionNote({ children, retry }: { children: ReactNode; retry?: { label: string; busy: boolean; run: () => void } }) {
   return (
-    <div role={retry ? "alert" : undefined} className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+    <div role={retry ? "alert" : undefined} className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
       <span className="min-w-0 flex-1 truncate">{children}</span>
       {retry && (
         <button
@@ -1572,7 +1572,7 @@ function ArchivedSectionList({
     }
     if (filtered && query.isSuccess) {
       return (
-        <div className={cn(PANEL_ROW_CLASS, "pl-[2.375rem] text-caption text-faint-foreground")}>
+        <div className={cn(PANEL_ROW_CLASS, "pl-9.5 text-caption text-faint-foreground")}>
           <span className="min-w-0 flex-1 truncate">{t(($) => $.filters.empty)}</span>
           <button
             type="button"
@@ -1605,7 +1605,7 @@ function ArchivedSectionList({
         <button
           type="button"
           disabled={query.isFetchingNextPage}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption disabled:opacity-50")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption disabled:opacity-50")}
           onClick={() => void query.fetchNextPage()}
         >
           {query.isFetchingNextPage

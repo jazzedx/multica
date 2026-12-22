@@ -54,7 +54,7 @@ export function PanelHeader({
             here would also cut off its hover background. */}
         <Heading
           className={cn(
-            "text-title-sm font-semibold",
+            "text-title-sm font-medium",
             typeof title === "string" ? "truncate" : "flex min-w-0",
           )}
         >

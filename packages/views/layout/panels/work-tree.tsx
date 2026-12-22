@@ -790,7 +790,7 @@ function ProjectFolderTreeItem({
             icons sit on the folder's label column: 1px border + 5px + the
             row's 12px reaches the folder row's 12px + 16px icon + 10px gap. */}
         <SortableContext items={childIds} strategy={verticalListSortingStrategy}>
-          <ul id={listId} className="ml-5 space-y-px border-l border-surface-border pl-[5px]">
+          <ul id={listId} className="ml-5 space-y-px border-l border-surface-border pl-1">
             {children.length === 0 ? (
               <li className="flex h-7 items-center px-3 text-caption text-faint-foreground">
                 {folders.labels.empty}

@@ -546,7 +546,7 @@ function DropInsertionLine({ position }: { position: "before" | "after" }) {
         position === "before" ? "-top-px" : "-bottom-px",
       )}
     >
-      <span className="absolute -top-[2.5px] -left-[3px] size-[7px] rounded-full bg-brand" />
+      <span className="absolute -top-[2.5px] -left-[3px] size-2 rounded-full bg-brand" />
     </div>
   );
 }
@@ -2008,7 +2008,7 @@ function DocFolderItem({
       <PanelDisclosure open={open}>
         {/* Connector sits on the folder icon's centre line (`ml-5`):
             12px row padding + 8px half-icon = 20px. */}
-        <div className="ml-5 border-l border-surface-border pl-[5px]">
+        <div className="ml-5 border-l border-surface-border pl-1">
           {children}
         </div>
       </PanelDisclosure>

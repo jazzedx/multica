@@ -88,7 +88,7 @@ export function BoardSelect({
           {(selected) => (
             <span className="flex min-w-0 items-center gap-1">
               {label ? <span className="shrink-0 text-muted-foreground">{label}</span> : null}
-              <span className="truncate text-left font-semibold text-foreground">{labelOf(selected)}</span>
+              <span className="truncate text-left font-medium text-foreground">{labelOf(selected)}</span>
             </span>
           )}
         </SelectValue>

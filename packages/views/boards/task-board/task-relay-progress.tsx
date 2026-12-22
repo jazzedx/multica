@@ -17,7 +17,7 @@ export function TaskRelayProgress({
   const label = t(($) => $.task.relay_progress_aria);
   return (
     <span
-      className={cn("inline-flex h-[5px] w-[86px] shrink-0 gap-0.5", className)}
+      className={cn("inline-flex h-1 w-21.5 shrink-0 gap-0.5", className)}
       role="img"
       aria-label={label}
       title={label}

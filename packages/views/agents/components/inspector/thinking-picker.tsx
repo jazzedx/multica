@@ -102,8 +102,8 @@ export function ThinkingPicker({
       onOpenChange={setOpen}
       width={
         variant === "field"
-          ? "w-[var(--anchor-width)] min-w-[14rem] max-w-md"
-          : "w-auto min-w-[14rem] max-w-md"
+          ? "w-[var(--anchor-width)] min-w-56 max-w-md"
+          : "w-auto min-w-56 max-w-md"
       }
       align="start"
       tooltip={triggerTitle}

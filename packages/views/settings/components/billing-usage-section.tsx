@@ -176,7 +176,7 @@ export function BillingUsageSection({
             </div>
 
             {quotaUsage.kind === "unlimited" ? (
-              <p className="text-title font-semibold tabular-nums">
+              <p className="text-title font-medium tabular-nums">
                 {t(($) => $.workspace.limits.unlimited)}
               </p>
             ) : quotaPending ? (
@@ -192,7 +192,7 @@ export function BillingUsageSection({
             ) : quotaUsage.kind === "metered" ? (
               <>
                 <div className="flex flex-wrap items-baseline justify-between gap-2">
-                  <span className="text-title font-semibold tabular-nums">
+                  <span className="text-title font-medium tabular-nums">
                     <LocalizedFlowText
                       text={t(($) => $.workspace.limits.usage_total, {
                         total: flowToken("total"),
@@ -257,7 +257,7 @@ export function BillingUsageSection({
               <div className="space-y-2">
                 {autopilotLimit.mode === "limited" &&
                 autopilotLimit.limit !== null ? (
-                  <p className="text-body font-semibold tabular-nums">
+                  <p className="text-body font-medium tabular-nums">
                     {t(($) => $.workspace.limits.per_month, {
                       count: autopilotLimit.limit,
                     })}
@@ -319,7 +319,7 @@ export function BillingUsageSection({
               {appCallRow.kind === "metered" ? (
                 <>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-title font-semibold tabular-nums">
+                    <span className="text-title font-medium tabular-nums">
                       <LocalizedFlowText
                         text={t(($) => $.workspace.limits.usage_total, {
                           total: flowToken("total"),
@@ -371,7 +371,7 @@ export function BillingUsageSection({
               ) : (
                 <div className="space-y-2">
                   {appCallRow.limit !== null ? (
-                    <p className="text-body font-semibold tabular-nums">
+                    <p className="text-body font-medium tabular-nums">
                       {t(($) => $.workspace.limits.per_month, {
                         count: appCallRow.limit,
                       })}
@@ -413,7 +413,7 @@ export function BillingUsageSection({
               {storageRow.kind === "metered" ? (
                 <>
                   <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="text-title font-semibold tabular-nums">
+                    <span className="text-title font-medium tabular-nums">
                       {t(($) => $.workspace.limits.usage_total, {
                         total: formatStorageBytes(storageRow.usedBytes, locale),
                         limit: formatStorageBytes(storageRow.limitBytes, locale),
@@ -439,7 +439,7 @@ export function BillingUsageSection({
               ) : (
                 <div className="space-y-2">
                   {storageRow.limitBytes !== null ? (
-                    <p className="text-body font-semibold tabular-nums">
+                    <p className="text-body font-medium tabular-nums">
                       {formatStorageBytes(storageRow.limitBytes, locale)}
                     </p>
                   ) : null}

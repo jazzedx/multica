@@ -47,7 +47,7 @@ function StuckTasksPill({
     >
       <AppLink
         href={href}
-        className="inline-flex h-[22px] min-w-0 items-center gap-1.5 rounded-md bg-page-canvas pr-2 pl-1.5 text-caption font-medium text-foreground ring-1 ring-surface-border outline-none transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+        className="inline-flex h-5.5 min-w-0 items-center gap-1.5 rounded-md bg-page-canvas pr-2 pl-1.5 text-caption font-medium text-foreground ring-1 ring-surface-border outline-none transition-colors hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         <TriangleAlert aria-hidden className="size-3.5 shrink-0 text-warning" />
         <span className="truncate">{label}</span>
@@ -118,7 +118,7 @@ export function AppBottomBar() {
       data-mc="bottom-bar"
       // pr: the card's mr-2 plus a gutter that puts the last icon on the same
       // column as the page header's trailing action.
-      className="hidden h-8 shrink-0 items-center justify-between gap-4 pr-[18px] pl-3 md:flex"
+      className="hidden h-8 shrink-0 items-center justify-between gap-4 pr-4.5 pl-3 md:flex"
     >
       <div className="flex min-w-0 items-center gap-1">
         {!guest && <TrialStatus wsId={wsId} />}

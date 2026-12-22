@@ -45,7 +45,7 @@ import { FeedbackCopyButton } from "./feedback-copy-button";
 import { experienceFeedbackStatusLabel } from "./feedback-labels";
 import { feedbackWriteErrorMessage } from "./feedback-errors";
 
-const SECTION_TITLE = "mb-2 text-label font-semibold text-muted-foreground";
+const SECTION_TITLE = "mb-2 text-label font-medium text-muted-foreground";
 
 export type FeedbackDetailTab = "detail" | "workflow" | "comments" | "activity";
 type DetailTab = FeedbackDetailTab;
@@ -268,7 +268,7 @@ export function FeedbackDetailSheet({
                 <div className="min-w-0 flex-1">
                   <div className="mb-1 flex flex-wrap items-center gap-2">
                     <span className="inline-flex items-center gap-1">
-                      <span className="font-mono text-[11px] text-faint-foreground">{detail.display_id}</span>
+                      <span className="font-mono text-micro text-faint-foreground">{detail.display_id}</span>
                       <FeedbackCopyButton
                         target={{ display_id: detail.display_id, title: detail.title, url: detail.url }}
                         size="xs"
@@ -279,7 +279,7 @@ export function FeedbackDetailSheet({
                     <FeedbackLinkedIssueCell
                       row={detail}
                       showEmptyValue={false}
-                      className="text-[11px]"
+                      className="text-micro"
                       onLink={(_row, issue) => linkMutation.mutate(issue)}
                     />
                   </div>
@@ -288,11 +288,11 @@ export function FeedbackDetailSheet({
                       value={draftTitle}
                       onChange={(e) => setDraftTitle(e.target.value)}
                       maxLength={500}
-                      className="h-9 text-title-sm font-semibold"
+                      className="h-9 text-title-sm font-medium"
                       aria-label={t(($) => $.feedback_ui.detail.title_label)}
                     />
                   ) : (
-                    <DialogTitle className="text-title-sm font-semibold tracking-tight">
+                    <DialogTitle className="text-title-sm font-medium tracking-tight">
                       {detail.title}
                     </DialogTitle>
                   )}
@@ -360,7 +360,7 @@ export function FeedbackDetailSheet({
                     onClick={() => setTab(entry.key)}
                     className={
                       tab === entry.key
-                        ? "rounded-md bg-surface-selected px-2 py-1 text-caption font-semibold text-foreground"
+                        ? "rounded-md bg-surface-selected px-2 py-1 text-caption font-medium text-foreground"
                         : "rounded-md px-2 py-1 text-caption text-muted-foreground hover:bg-surface-hover"
                     }
                   >
@@ -543,7 +543,7 @@ export function FeedbackDetailSheet({
                   <section aria-label={t(($) => $.feedback_ui.detail.tab_comments)}>
                     {detail.status === "awaiting_verification" && detail.permissions.can_verify ? (
                       <div className="mb-4 rounded-lg border border-border bg-surface p-3.5">
-                        <h4 className="mb-2 text-body-sm font-semibold">{t(($) => $.feedback_board.verify)}</h4>
+                        <h4 className="mb-2 text-body-sm font-medium">{t(($) => $.feedback_board.verify)}</h4>
                         <p className="mb-2.5 text-body-sm text-muted-foreground">
                           {t(($) => $.feedback_board.verify_hint)}
                         </p>

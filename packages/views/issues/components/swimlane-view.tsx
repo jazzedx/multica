@@ -1626,7 +1626,7 @@ function SwimLaneViewImpl({
 
       <DragOverlay dropAnimation={dropAnimation}>
         {activeIssue ? (
-          <div className={`w-[280px] ${ISSUE_DRAG_OVERLAY_CLASS}`}>
+          <div className={`w-70 ${ISSUE_DRAG_OVERLAY_CLASS}`}>
             <BoardCardContent
               issue={activeIssue}
               childProgress={childProgressMap.get(activeIssue.id)}
@@ -1757,7 +1757,7 @@ function DraggableSwimLane({
               size="sm"
             />
           )}
-          <span className="truncate text-body font-semibold">{lane.title}</span>
+          <span className="truncate text-body font-medium">{lane.title}</span>
           {lane.identifier && (
             <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-micro font-medium tabular-nums text-muted-foreground">
               {lane.identifier}
@@ -1886,7 +1886,7 @@ function SwimLaneCell({
   }, [status, lane, projectId, onCreateIssue]);
 
   return (
-    <div className={`flex min-h-[120px] flex-col rounded-xl ${cfg?.columnBg ?? "bg-muted/40"} p-2`}>
+    <div className={`flex min-h-30 flex-col rounded-xl ${cfg?.columnBg ?? "bg-muted/40"} p-2`}>
       <div
         ref={setNodeRef}
         className={`flex-1 space-y-2 rounded-sm p-1 transition-colors ${

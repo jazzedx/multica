@@ -638,7 +638,7 @@ function LarkQRCode({ step, url, error }: { step: "register" | "auth"; url?: str
 function LarkSteps({ step }: { step: "register" | "auth" }) {
   const { t } = useT("settings");
   const creating = step === "register";
-  const marker = "inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-micro font-semibold";
+  const marker = "inline-flex size-4.5 shrink-0 items-center justify-center rounded-full text-micro font-medium";
   const active = "bg-brand text-brand-foreground";
   return (
     <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-caption">

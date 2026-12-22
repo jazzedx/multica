@@ -153,7 +153,7 @@ function TrialReminderBanner({
     >
       <Hourglass aria-hidden="true" className="size-4 shrink-0 text-warning" />
       <p className="min-w-0 flex-1 text-body">
-        <span className="font-semibold">{title}</span>{" "}
+        <span className="font-medium">{title}</span>{" "}
         <span className="text-muted-foreground">
           {t(($) => $.trial.reminder.body, { date: formatDate(trial.endsAt, locale) })}
         </span>
@@ -233,7 +233,7 @@ function TrialWelcomeCard({
       <div className="flex items-start gap-2 pr-6">
         <Sparkles aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-brand" />
         <div className="min-w-0">
-          <h2 id={titleId} className="text-body font-semibold">
+          <h2 id={titleId} className="text-body font-medium">
             {t(($) => $.trial.welcome.title, { count: trial.totalDays })}
           </h2>
           <p className="mt-1 text-label text-muted-foreground">{t(($) => $.trial.welcome.body)}</p>

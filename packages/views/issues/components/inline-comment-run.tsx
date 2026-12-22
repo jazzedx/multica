@@ -321,7 +321,7 @@ function InlineCommentRunBody({ run, className, viewState, showIdentity = false,
         data-run-id={task.id}
         data-quiet-run-row
         className={cn(
-          "min-w-0 text-label text-muted-foreground transition-colors duration-700",
+          "min-w-0 text-label text-muted-foreground transition-colors duration-150 ease-ui-out",
           highlighted && "rounded-md bg-[color-mix(in_srgb,var(--card)_95%,var(--brand)_5%)]",
           className,
         )}

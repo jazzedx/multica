@@ -358,7 +358,7 @@ function AppsDirectory() {
             }}
             placeholder={t(($) => $.connected_apps.hub.search)}
             aria-label={t(($) => $.connected_apps.hub.search)}
-            className="h-8 w-full rounded-lg border border-input bg-transparent pl-[37px] pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
+            className="h-8 w-full rounded-lg border border-input bg-transparent pl-9 pr-8 text-body outline-none placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
           />
           {query ? (
             <button
@@ -419,7 +419,7 @@ function AppsDirectory() {
             {content}
             {showPopular && (catalogPending || loaded.directory.popular.length > 0) && (
               <section className="space-y-3">
-                <h3 className="text-body font-semibold">
+                <h3 className="text-body font-medium">
                   {t(($) => $.connected_apps.hub.popular, { workspace: workspaceName })}
                 </h3>
                 {catalogPending ? (

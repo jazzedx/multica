@@ -38,7 +38,7 @@ interface LabelChipProps {
 export function LabelChip({ label, onRemove, className, fullName }: LabelChipProps) {
   const { t } = useT("labels");
   const textColor = labelTextColor(label.color);
-  const nameClass = fullName ? "break-all" : "truncate max-w-[12rem]";
+  const nameClass = fullName ? "break-all" : "truncate max-w-48";
   return (
     <span
       data-slot="label-chip"

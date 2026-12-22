@@ -150,7 +150,7 @@ export function StepSidebar({
     // was left with ~87px of form. StepProgressBar carries the same
     // information — and the Back button that lives in this header — at those
     // widths.
-    <aside className="hidden w-[15rem] shrink-0 p-2 md:block md:w-[19rem] md:p-3 lg:w-[22rem] lg:p-4">
+    <aside className="hidden w-60 shrink-0 p-2 md:block md:w-76 md:p-3 lg:w-88 lg:p-4">
       <div className="dark relative isolate flex h-full w-full flex-col overflow-hidden rounded-2xl bg-background px-5 pb-5 text-foreground ring-1 ring-border">
         <div
           aria-hidden
@@ -170,7 +170,7 @@ export function StepSidebar({
           <header className="flex min-h-9 shrink-0 items-center justify-between gap-3">
             <MulticaWordmark
               title={t(($) => $.step_nav.wordmark)}
-              className="h-[17px] text-foreground"
+              className="h-4 text-foreground"
             />
             {onBack ? (
               <IconButton

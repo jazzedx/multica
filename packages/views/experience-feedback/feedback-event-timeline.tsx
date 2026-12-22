@@ -121,7 +121,7 @@ function changeDiff(
       key={`${ev.id}-change-${index}`}
       className="mt-1.5 rounded-md border border-border/60 bg-muted/30 px-2.5 py-2"
     >
-      <div className="mb-1 text-[11px] font-medium text-muted-foreground">{label}</div>
+      <div className="mb-1 text-micro font-medium text-muted-foreground">{label}</div>
       <del className="block whitespace-pre-wrap break-words text-body-sm text-muted-foreground line-through decoration-muted-foreground/70">
         {from}
       </del>
@@ -259,11 +259,11 @@ export function FeedbackEventTimeline({
         return (
           <li
             key={ev.id}
-            className={cn("relative pb-4 pl-[22px]", isLast && "pb-0")}
+            className={cn("relative pb-4 pl-5.5", isLast && "pb-0")}
           >
             <span
               className={cn(
-                "absolute left-[5px] top-1.5 size-2 rounded-full",
+                "absolute left-1 top-1.5 size-2 rounded-full",
                 isActive ? "bg-brand" : "bg-border",
               )}
               aria-hidden
@@ -274,14 +274,14 @@ export function FeedbackEventTimeline({
                 aria-hidden
               />
             ) : null}
-            <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] leading-4 text-faint-foreground">
+            <div className="mb-0.5 flex flex-wrap items-center gap-x-1.5 text-micro leading-4 text-faint-foreground">
               <span>{t(($) => $.feedback_timeline.operator, { actor })}</span>
               <span aria-hidden>·</span>
               <time dateTime={ev.created_at}>
                 {t(($) => $.feedback_timeline.changed_at, { time: exactTime })}
               </time>
             </div>
-            <strong className="text-body-sm font-semibold text-foreground">{title}</strong>
+            <strong className="text-body-sm font-medium text-foreground">{title}</strong>
             {lines.length > 0 ? <div className="mt-1 space-y-1">{lines}</div> : null}
           </li>
         );

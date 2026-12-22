@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { ChevronLeft, ChevronRight, Pause, Play, RotateCcw } from "@multica/ui/icons";
+import { Slider } from "@multica/ui/components/ui/slider";
 import { useT } from "@multica/views/i18n";
 import { PlotButton } from "@multica/views/common/plot-frame";
 
@@ -66,7 +67,7 @@ export function Playback({
     <div className="viz-playback">
       <div className="viz-row gap-1">
         <PlotButton
-          className="viz-play"
+          className="rounded-full bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground"
           title={playing ? t(($) => $.viz_pause) : t(($) => $.viz_play)}
           onClick={() => {
             if (!playing) onStart?.();
@@ -88,21 +89,18 @@ export function Playback({
       </div>
       <label className="viz-scrubber">
         <span className="viz-note">{label}</span>
-        <input
-          type="range"
+        <Slider
+          className="min-w-16 flex-1"
           min={0}
           max={count}
           step={1}
           value={step}
           aria-label={label}
           aria-valuetext={title}
-          style={{
-            background: `linear-gradient(to right, var(--viz-aqua) ${(100 * step) / count}%, var(--viz-line) 0) center / 100% 4px no-repeat`,
-          }}
-          onChange={(e) => {
-            const n = e.target.valueAsNumber;
-            if (n === 0) seek(null);
-            else change(n - 1);
+          onValueChange={(n) => {
+            const next = Array.isArray(n) ? n[0]! : n;
+            if (next === 0) seek(null);
+            else change(next - 1);
           }}
         />
       </label>

@@ -155,7 +155,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
               <span>{label}</span>
               <span
                 className={cn(
-                  "text-title-lg font-semibold tabular-nums text-foreground",
+                  "text-title-lg font-medium tabular-nums text-foreground",
                   n && key === "waiting"
                     ? "text-warning"
                     : n && (key === "mine" || key === "review")
@@ -183,7 +183,7 @@ export function WorkbenchView({ onHeaderSync }: { onHeaderSync: Sync }) {
             scope === "risk" ? "border-warning/60 bg-warning/5" : "bg-card",
           )}
         >
-          <span className="flex items-center gap-1.5 font-semibold">
+          <span className="flex items-center gap-1.5 font-medium">
             {data.counts.risk ? (
               <TriangleAlert className="size-3.5 text-warning" aria-hidden />
             ) : (

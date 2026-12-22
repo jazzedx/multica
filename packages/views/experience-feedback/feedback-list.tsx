@@ -45,7 +45,7 @@ export function FeedbackSourceChip({ row }: { row: ExperienceFeedbackListItem })
   const label = row.source_workspace.name || row.source_workspace.slug;
   if (!label) return null;
   return (
-    <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-[11px] leading-none text-muted-foreground">
+    <span className="shrink-0 rounded-full border border-border bg-muted px-1.5 py-0.5 text-micro leading-none text-muted-foreground">
       {t(($) => $.feedback_board.source_label, { workspace: label })}
     </span>
   );
@@ -90,7 +90,7 @@ function buildFeedbackColumns({
     {
       key: "display_id",
       header: t(($) => $.feedback_ui.list.display_id),
-      width: "w-[12rem]",
+      width: "w-48",
       sortKey: "display_id",
       cell: (row) => (
         <span className="flex min-w-0 items-center gap-1">
@@ -108,7 +108,7 @@ function buildFeedbackColumns({
     {
       key: "type",
       header: t(($) => $.feedback_ui.list.type),
-      width: "w-20",
+      width: "w-32",
       sortKey: "type_key",
       // The tag carries the type hue; the row reads kind-first because the
       // colour is consistent everywhere the type appears.
@@ -129,8 +129,9 @@ function buildFeedbackColumns({
     {
       key: "status",
       header: t(($) => $.feedback_board.status),
-      width: "w-[7.5rem]",
+      width: "w-36",
       sortKey: "status",
+      headerWrap: true,
       cell: (row) => (
         <FeedbackWorkflowCell
           row={row}
@@ -176,7 +177,7 @@ function buildFeedbackColumns({
       ) : (
         t(($) => $.feedback_board.reporter)
       ),
-      width: "w-[7.5rem]",
+      width: "w-30",
       cell: (row) =>
         row.reporter.name?.trim() ? (
           <TruncatedTooltip content={row.reporter.name}>
@@ -201,7 +202,7 @@ function buildFeedbackColumns({
       ) : (
         t(($) => $.feedback_ui.list.current_handler)
       ),
-      width: "w-[7.5rem]",
+      width: "w-40",
       cellClassName: "relative p-0",
       // Mostly empty for members; below `xl` nine columns do not fit, so it
       // yields (the detail sheet still shows it).
@@ -229,7 +230,7 @@ function buildFeedbackColumns({
       ) : (
         t(($) => $.feedback_ui.list.linked_issue)
       ),
-      width: "w-[12rem]",
+      width: "w-48",
       cellClassName: "relative p-0",
       cell: (row) => (
         <FeedbackLinkedIssueCell
@@ -243,7 +244,7 @@ function buildFeedbackColumns({
     {
       key: "actions",
       header: t(($) => $.feedback_ui.list.actions),
-      width: "w-[9rem]",
+      width: "w-36",
       align: "left",
       cell: (row) => (
         <FeedbackListRowAction
@@ -449,7 +450,7 @@ export function ExperienceFeedbackList({
         footer={footer}
         onRowClick={onOpenRow && openUnlessSelecting}
         sort={sort}
-        tableClassName="min-w-[64rem] xl:min-w-[72rem] 2xl:min-w-[78rem]"
+        tableClassName="min-w-256 xl:min-w-288 2xl:min-w-312"
         className="hidden sm:flex"
       />
     ) : null}
@@ -590,7 +591,7 @@ function FeedbackCardList({
           ))
         )}
         {!loading && rows.length === 0 ? (
-          <li className="flex min-h-[280px] items-center justify-center">{empty}</li>
+          <li className="flex min-h-70 items-center justify-center">{empty}</li>
         ) : null}
       </ul>
       {footer ? <div className="shrink-0 border-t border-border bg-surface px-4 py-2">{footer}</div> : null}

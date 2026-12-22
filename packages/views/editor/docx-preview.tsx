@@ -125,7 +125,7 @@ export function DocxPreview({
       >
         {state.html.trim() ? (
           <div
-            className="rich-text-editor space-y-3 text-body leading-relaxed [&_a]:text-brand [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground [&_h1]:mt-6 [&_h1]:text-title-lg [&_h1]:font-semibold [&_h2]:mt-5 [&_h2]:text-title [&_h2]:font-semibold [&_h3]:mt-4 [&_h3]:text-title-sm [&_h3]:font-semibold [&_img]:my-3 [&_img]:max-w-full [&_img]:rounded-md [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-border [&_th]:bg-muted/50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_ul]:list-disc [&_ul]:pl-6"
+            className="rich-text-editor space-y-3 text-body leading-relaxed [&_a]:text-brand [&_a]:underline [&_blockquote]:border-l-2 [&_blockquote]:border-border [&_blockquote]:pl-4 [&_blockquote]:text-muted-foreground [&_h1]:mt-6 [&_h1]:text-title-lg [&_h1]:font-medium [&_h2]:mt-5 [&_h2]:text-title [&_h2]:font-medium [&_h3]:mt-4 [&_h3]:text-title-sm [&_h3]:font-medium [&_img]:my-3 [&_img]:max-w-full [&_img]:rounded-md [&_ol]:list-decimal [&_ol]:pl-6 [&_table]:my-4 [&_table]:w-full [&_table]:border-collapse [&_td]:border [&_td]:border-border [&_td]:px-2.5 [&_td]:py-1.5 [&_th]:border [&_th]:border-border [&_th]:bg-muted/50 [&_th]:px-2.5 [&_th]:py-1.5 [&_th]:text-left [&_th]:font-medium [&_ul]:list-disc [&_ul]:pl-6"
             dangerouslySetInnerHTML={{ __html: state.html }}
           />
         ) : (

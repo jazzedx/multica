@@ -48,7 +48,7 @@ export function TaskCard({
     <>
       <span className="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
         <BoardStatusIcon status={entry.status} className="text-faint-foreground" />
-        <span className="font-mono text-caption font-semibold text-foreground tabular-nums">
+        <span className="font-mono text-caption font-medium text-foreground tabular-nums">
           {entry.identifier}
         </span>
       </span>
@@ -89,7 +89,7 @@ export function TaskCard({
       {relay.sub && density === "column" ? (
         <p
           className={cn(
-            "line-clamp-2 text-caption leading-[18px] text-muted-foreground",
+            "line-clamp-2 text-caption leading-4.5 text-muted-foreground",
             relay.sub.late && "text-warning",
           )}
         >
@@ -97,7 +97,7 @@ export function TaskCard({
         </p>
       ) : null}
       {density === "column" ? (
-        <div className="mt-0.5 flex min-h-[18px] flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+        <div className="mt-0.5 flex min-h-4.5 flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
           <TaskRelayProgress columnId={entry.columnId} className="ml-auto" />
         </div>
       ) : null}
@@ -141,7 +141,7 @@ export function TaskLaneRowItem({
     <>
       <span className="flex shrink-0 items-center gap-1.5 text-caption text-muted-foreground">
         <BoardStatusIcon status={entry.status} className="text-faint-foreground" />
-        <span className="font-mono text-caption font-semibold tabular-nums text-foreground">
+        <span className="font-mono text-caption font-medium tabular-nums text-foreground">
           {entry.identifier}
         </span>
       </span>

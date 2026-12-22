@@ -124,12 +124,12 @@ function JoinInner() {
         <CardContent className="space-y-4 pt-6">
           {joined ? (
             <>
-              <h1 className="text-title-lg font-semibold text-center">{t(($) => $.join.joined_title)}</h1>
+              <h1 className="text-title-lg font-medium text-center">{t(($) => $.join.joined_title)}</h1>
               <p className="text-center text-muted-foreground">{t(($) => $.join.redirecting)}</p>
             </>
           ) : infoError ? (
             <>
-              <h1 className="text-title-lg font-semibold text-center">{t(($) => $.join.error_title)}</h1>
+              <h1 className="text-title-lg font-medium text-center">{t(($) => $.join.error_title)}</h1>
               <p className="text-center text-muted-foreground">{infoError}</p>
               <div className="flex justify-center pt-2">
                 <Button variant="outline" onClick={() => router.push("/")}>
@@ -141,7 +141,7 @@ function JoinInner() {
             <div className="py-6 text-center text-muted-foreground">{t(($) => $.join.loading)}</div>
           ) : workspaceFull ? (
             <>
-              <h1 className="text-title-lg font-semibold text-center">
+              <h1 className="text-title-lg font-medium text-center">
                 {t(($) => $.join.full_title, { workspace: info.workspace_name })}
               </h1>
               <p className="text-center text-muted-foreground">{t(($) => $.join.full_description)}</p>
@@ -155,7 +155,7 @@ function JoinInner() {
             </>
           ) : (
             <>
-              <h1 className="text-title-lg font-semibold text-center">
+              <h1 className="text-title-lg font-medium text-center">
                 {t(($) => $.join.title, { workspace: info.workspace_name })}
               </h1>
               {info.creator_name && (

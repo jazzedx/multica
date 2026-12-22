@@ -139,9 +139,9 @@ export function PipelineCicdPanel({
   return (
     <section id="pipeline-cicd-section" className="overflow-hidden rounded-xl border bg-card scroll-mt-3">
       <div className="flex flex-wrap items-center gap-2 px-4 pt-3">
-        <h3 className="text-label font-semibold">{t(($) => $.pipeline.cicd_title)}</h3>
+        <h3 className="text-label font-medium">{t(($) => $.pipeline.cicd_title)}</h3>
         {building ? (
-          <span className="inline-flex h-[18px] items-center rounded-full bg-warning/15 px-1.5 text-caption text-warning">
+          <span className="inline-flex h-4.5 items-center rounded-full bg-warning/15 px-1.5 text-caption text-warning">
             {t(($) => $.pipeline.cicd_building)}
           </span>
         ) : null}
@@ -183,7 +183,7 @@ export function PipelineCicdPanel({
                 <span aria-hidden>·</span>
                 <span
                   className={cn(
-                    "inline-flex h-[18px] items-center rounded-full px-1.5 text-caption",
+                    "inline-flex h-4.5 items-center rounded-full px-1.5 text-caption",
                     deploymentStatusClass(current.status),
                   )}
                 >
@@ -193,7 +193,7 @@ export function PipelineCicdPanel({
             ) : null}
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] border-collapse text-caption">
+            <table className="w-full min-w-190 border-collapse text-caption">
               <thead>
                 <tr className="border-y border-border text-left text-muted-foreground">
                   <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.cicd_col_version)}</th>
@@ -221,11 +221,11 @@ export function PipelineCicdPanel({
                           row.status === "failed" && "bg-danger/5",
                         )}
                       >
-                        <td className="whitespace-nowrap px-4 py-2 font-mono font-semibold">
+                        <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">
                           {row.version}
                           {batchCount > 1 ? (
                             <span
-                              className="ml-1.5 inline-flex h-[18px] items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
+                              className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
                               title={
                                 `${t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}\n` +
                                 passengerLines(passengers).join("\n")
@@ -241,7 +241,7 @@ export function PipelineCicdPanel({
                           ) : (
                             <span
                               className={cn(
-                                "inline-flex h-[18px] items-center whitespace-nowrap rounded-md px-1.5 text-caption",
+                                "inline-flex h-4.5 items-center whitespace-nowrap rounded-md px-1.5 text-caption",
                                 deploymentStatusClass(row.status),
                               )}
                             >
@@ -256,7 +256,7 @@ export function PipelineCicdPanel({
                           )}
                           {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
                         </td>
-                        <td className="max-w-[220px] px-3 py-2 font-mono">
+                        <td className="max-w-55 px-3 py-2 font-mono">
                           <EllipsisText
                             content={
                               row.commit_sha
@@ -265,13 +265,13 @@ export function PipelineCicdPanel({
                             }
                           />
                         </td>
-                        <td className="max-w-[160px] px-3 py-2 text-muted-foreground">
+                        <td className="max-w-40 px-3 py-2 text-muted-foreground">
                           <EllipsisText content={row.commit_author || "—"} />
                         </td>
-                        <td className="max-w-[160px] px-3 py-2 font-mono text-muted-foreground">
+                        <td className="max-w-40 px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.branch || "—"} />
                         </td>
-                        <td className="max-w-[180px] px-3 py-2 font-mono text-muted-foreground">
+                        <td className="max-w-45 px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.image || "—"} />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
@@ -406,7 +406,7 @@ function ExpressChip({ downgraded }: { downgraded: boolean }) {
   return (
     <Popover>
       <PopoverTrigger
-        className="ml-1.5 inline-flex h-[18px] items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
+        className="ml-1.5 inline-flex h-4.5 items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
         aria-label={t(($) => $.pipeline.cicd_express_chip)}
       >
         {t(($) => $.pipeline.cicd_express_chip)}

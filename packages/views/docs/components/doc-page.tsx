@@ -155,7 +155,7 @@ export function DocPage({
   return <DocEditor key={`${wsId}:${docId}`} doc={query.data} restoreScroll={restoreScroll} />;
 }
 
-const DOC_TITLE_CLASS = "text-display-sm font-semibold leading-snug wrap-anywhere";
+const DOC_TITLE_CLASS = "text-display-sm font-medium leading-snug wrap-anywhere";
 const BREADCRUMB_FOLDER_CLASS = "min-w-0 max-w-48 truncate";
 
 /**

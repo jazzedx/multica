@@ -187,7 +187,7 @@ export function FeedbackWorkflowDiagram({
                 strokeWidth={1.25}
                 markerEnd="url(#feedback-workflow-arrow)"
               />
-              <text x={labelX} y={labelY} textAnchor={labelAnchor} className="fill-muted-foreground text-[10px]">
+              <text x={labelX} y={labelY} textAnchor={labelAnchor} className="fill-muted-foreground text-micro">
                 {label}
               </text>
             </g>
@@ -215,7 +215,7 @@ export function FeedbackWorkflowDiagram({
                 y={pos.y}
                 textAnchor="middle"
                 dominantBaseline="middle"
-                className={`text-[11px] font-semibold ${nodeText(status, row.type_key)}`}
+                className={`text-micro font-medium ${nodeText(status, row.type_key)}`}
               >
                 {experienceFeedbackStatusLabel(t, status, row.type_key)}
               </text>

@@ -493,7 +493,7 @@ export function CollectionPageState({
         >
           <Icon aria-hidden="true" />
         </EmptyMedia>
-        <EmptyTitle className={compact ? undefined : "text-title-sm font-semibold"}>
+        <EmptyTitle className={compact ? undefined : "text-title-sm font-medium"}>
           {title}
         </EmptyTitle>
         {description ? (

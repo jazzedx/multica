@@ -269,7 +269,7 @@ export function PrivateProjectLock() {
 /** Issues under an expanded row sit flush and a step smaller than the rows
  *  around them, so a group reads as one block. */
 const TREE_CHILD_ROW_CLASS =
-  "flex min-h-[26px] w-full items-center gap-2 rounded-lg px-2 py-[3px] text-left text-label transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+  "flex min-h-6.5 w-full items-center gap-2 rounded-lg px-2 py-1 text-left text-label transition-colors outline-none focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** An issue row whose context menu is open stays lit as if hovered. The
  *  selected row keeps its own fill. */
@@ -387,9 +387,9 @@ export function SidebarIssueList({
   // child icons on the parent's label column: 1px border + 9px + the child
   // row's 8px reaches the parent row's 12px + 16px icon + 10px gap.
   return (
-    <ul id={id} data-sidebar-list={source} className="mb-2 ml-5 border-l border-surface-border pl-[9px]">
+    <ul id={id} data-sidebar-list={source} className="mb-2 ml-5 border-l border-surface-border pl-2">
       {params === undefined && paramsError ? (
-        <li className="flex h-[26px] items-center gap-2 px-2 text-caption text-faint-foreground">
+        <li className="flex h-6.5 items-center gap-2 px-2 text-caption text-faint-foreground">
           <span className="min-w-0 truncate">{t(($) => $.panels.work.project_issues_error)}</span>
           {onRetry && (
             <button
@@ -405,14 +405,14 @@ export function SidebarIssueList({
       ) : params === undefined || (params && query.isPending) ? (
         <>
           {["w-28", "w-20", "w-24"].map((widthClass, i) => (
-            <li key={i} className="flex h-[26px] items-center gap-2 px-2">
+            <li key={i} className="flex h-6.5 items-center gap-2 px-2">
               <Skeleton className="size-3 shrink-0 rounded-full" />
               <Skeleton className={cn("h-3", widthClass)} />
             </li>
           ))}
         </>
       ) : query.isError || issues.length === 0 ? (
-        <li className="flex h-[26px] items-center px-2 text-caption text-faint-foreground">
+        <li className="flex h-6.5 items-center px-2 text-caption text-faint-foreground">
           {query.isError
             ? t(($) => $.panels.work.project_issues_error)
             : t(($) => $.panels.work.project_issues_empty)}
@@ -736,7 +736,7 @@ const SidebarIssueRow = memo(function SidebarIssueRow({
             className={cn(
               "min-w-0 flex-1 truncate",
               SIDEBAR_SHIMMER_CLASS,
-              !inFlight && unread && "font-semibold text-foreground",
+              !inFlight && unread && "font-medium text-foreground",
             )}
           >
             {issue.title}

@@ -95,7 +95,7 @@ export function AccountsList({
     return (
       <section aria-label={title} className="space-y-3">
         <div className="space-y-0.5">
-          <h3 className="text-body font-semibold">{title}</h3>
+          <h3 className="text-body font-medium">{title}</h3>
           <p className="text-caption text-muted-foreground">{description}</p>
         </div>
         {list.length === 0 ? (

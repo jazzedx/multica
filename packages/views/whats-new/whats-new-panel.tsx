@@ -42,7 +42,7 @@ export function WhatsNewPanel({
   return (
     <div className="flex flex-col" data-slot="whats-new-panel">
       <div className="flex h-12 shrink-0 items-center gap-1.5 border-b border-border pr-2 pl-4">
-        <h2 className="flex-1 text-title-sm font-semibold">{t(($) => $.whats_new.panel.title)}</h2>
+        <h2 className="flex-1 text-title-sm font-medium">{t(($) => $.whats_new.panel.title)}</h2>
         <IconButton label={t(($) => $.whats_new.panel.close)} onClick={onClose}>
           <X />
         </IconButton>
@@ -58,12 +58,12 @@ export function WhatsNewPanel({
               className={cn(index > 0 && "mt-5 border-t border-border pt-5")}
             >
               <div className="mb-3 flex items-center gap-2 text-label">
-                <span className={cn("font-semibold tabular-nums", !unread && "text-muted-foreground")}>
+                <span className={cn("font-medium tabular-nums", !unread && "text-muted-foreground")}>
                   {versionLabel(release.version)}
                 </span>
                 <span className="text-muted-foreground">{formatReleaseDate(release.date, i18n.language)}</span>
                 {unread && (
-                  <span className="ml-auto inline-flex h-[18px] items-center rounded-xs bg-brand/10 px-1.5 text-micro font-medium text-brand">
+                  <span className="ml-auto inline-flex h-4.5 items-center rounded-xs bg-brand/10 px-1.5 text-micro font-medium text-brand">
                     {t(($) => $.whats_new.panel.new)}
                   </span>
                 )}

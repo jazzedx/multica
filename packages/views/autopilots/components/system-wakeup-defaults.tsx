@@ -133,7 +133,7 @@ function InstructionDialog({ rule, canManage }: { rule: WorkspaceSystemWakeup; c
         <Pencil aria-hidden="true" />
         {label}
       </DialogTrigger>
-      <DialogContent className="sm:max-w-[520px]">
+      <DialogContent className="sm:max-w-130">
         <form
           className="grid gap-4"
           onSubmit={async (event) => {

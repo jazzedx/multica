@@ -259,7 +259,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
       {/* Summary counts */}
       <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-5">
         <div className="rounded-md bg-success/10 px-3 py-2">
-          <div className="text-title font-semibold text-success">
+          <div className="text-title font-medium text-success">
             {created.length}
           </div>
           <div className="text-caption text-muted-foreground">
@@ -267,7 +267,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
           </div>
         </div>
         <div className="rounded-md bg-info/10 px-3 py-2">
-          <div className="text-title font-semibold text-info">
+          <div className="text-title font-medium text-info">
             {updated.length}
           </div>
           <div className="text-caption text-muted-foreground">
@@ -275,7 +275,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
           </div>
         </div>
         <div className="rounded-md bg-warning/10 px-3 py-2">
-          <div className="text-title font-semibold text-warning">
+          <div className="text-title font-medium text-warning">
             {conflicts.length}
           </div>
           <div className="text-caption text-muted-foreground">
@@ -283,7 +283,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
           </div>
         </div>
         <div className="rounded-md bg-muted px-3 py-2">
-          <div className="text-title font-semibold text-muted-foreground">
+          <div className="text-title font-medium text-muted-foreground">
             {skipped.length}
           </div>
           <div className="text-caption text-muted-foreground">
@@ -291,7 +291,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
           </div>
         </div>
         <div className="rounded-md bg-destructive/10 px-3 py-2">
-          <div className="text-title font-semibold text-destructive">
+          <div className="text-title font-medium text-destructive">
             {failed.length}
           </div>
           <div className="text-caption text-muted-foreground">
@@ -310,7 +310,7 @@ function BulkImportSummary({ results }: { results: BulkImportResult[] }) {
             <ResultIcon status={r.status} />
             <span className="min-w-0 flex-1 truncate">{r.name}</span>
             {r.error && (
-              <span className="max-w-[200px] shrink-0 truncate text-muted-foreground">
+              <span className="max-w-50 shrink-0 truncate text-muted-foreground">
                 {r.error}
               </span>
             )}

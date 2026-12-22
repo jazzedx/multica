@@ -282,7 +282,7 @@ export function InlineCreateIssuePopover({
         visibility: positioned || !anchor ? "visible" : "hidden",
       }}
       className={cn(
-        "flex w-[344px] max-w-[calc(100vw-1rem)] flex-col gap-2.5 rounded-lg border border-surface-border bg-popover p-3 text-popover-foreground shadow-menu",
+        "flex w-86 max-w-[calc(100vw-1rem)] flex-col gap-2.5 rounded-lg border border-surface-border bg-popover p-3 text-popover-foreground shadow-menu",
         !reduceMotion && "animate-in fade-in duration-[120ms] ease-ui-out motion-reduce:animate-none",
       )}
     >
@@ -435,7 +435,7 @@ export function InlineCreateIssuePopover({
                 </span>
                 <kbd
                   aria-hidden="true"
-                  className="inline-flex h-4 min-w-[18px] items-center justify-center rounded-xs border border-current/25 px-1 font-sans text-[10px] leading-none opacity-75"
+                  className="inline-flex h-4 min-w-4.5 items-center justify-center rounded-xs border border-current/25 px-1 font-sans text-micro leading-none opacity-75"
                 >
                   ↵
                 </kbd>

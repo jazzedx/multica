@@ -83,7 +83,7 @@ function AgentStatusSection({
           type="button"
           aria-expanded={expanded}
           aria-controls={listId}
-          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-[2.375rem] text-caption")}
+          className={cn(PANEL_ROW_CLASS, panelRowStateClass(false), "pl-9.5 text-caption")}
           onClick={() => setExpanded(!expanded)}
         >
           {expanded

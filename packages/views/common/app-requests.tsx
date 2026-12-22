@@ -399,7 +399,7 @@ function AppRequestCard({
       ref={ref}
       data-app-request={request.id}
       className={cn(
-        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-300",
+        "rounded-lg border border-brand/40 bg-brand/5 p-3 transition-shadow duration-150 ease-ui-out",
         highlighted && "ring-2 ring-brand/60",
       )}
     >

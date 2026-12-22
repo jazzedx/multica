@@ -42,7 +42,7 @@ export function SourceContextContent({
       className={cn("space-y-8", className)}
     >
       <section className="space-y-4">
-        <h3 className="break-words text-body font-semibold text-pretty">
+        <h3 className="break-words text-body font-medium text-pretty">
           {sourceIssue.identifier} · {sourceIssue.title}
           {issueTitleSuffix}
         </h3>

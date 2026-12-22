@@ -42,7 +42,7 @@ function WorkspaceAvatar({ name, avatarUrl, size = "sm", radius = "circle", clas
   return (
     <span
       className={cn(
-        "inline-flex shrink-0 items-center justify-center border bg-muted font-semibold text-muted-foreground",
+        "inline-flex shrink-0 items-center justify-center border bg-muted font-medium text-muted-foreground",
         sizeMap[size],
         className,
         radiusMap[radius]

@@ -1852,7 +1852,7 @@ export function IssueFilterMenu({
         )}
         <PopoverContent
           align={align}
-          className="w-[680px] max-w-[calc(100vw-2rem)] gap-0 p-0"
+          className="w-170 max-w-[calc(100vw-2rem)] gap-0 p-0"
           data-testid="advanced-filter-panel"
         >
           <AdvancedFilterPanel fields={searchFields} />

@@ -47,7 +47,7 @@ function IssueAssigneeAvatar({
   );
 }
 
-const SNIPPET_CLASS = "flex items-start gap-2 pl-[26px]";
+const SNIPPET_CLASS = "flex items-start gap-2 pl-6.5";
 
 export function ProjectResultRow({
   project,

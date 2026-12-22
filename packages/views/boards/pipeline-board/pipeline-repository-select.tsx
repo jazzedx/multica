@@ -50,7 +50,7 @@ export function PipelineRepositorySelect({
           an ellipsis with the full name on hover. */}
       <SelectTrigger
         size="sm"
-        className={cn("h-8 w-[17rem] max-w-full min-w-0", className)}
+        className={cn("h-8 w-68 max-w-full min-w-0", className)}
         aria-label={t(($) => $.pipeline.repo_label)}
       >
         <SelectValue>

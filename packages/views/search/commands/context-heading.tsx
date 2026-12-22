@@ -20,7 +20,7 @@ export function ContextHeading({
       <span className="shrink-0">{label}</span>
       {(subject || detail) && <span aria-hidden="true">·</span>}
       {icon}
-      {subject && <span className="shrink-0 font-semibold text-foreground">{subject}</span>}
+      {subject && <span className="shrink-0 font-medium text-foreground">{subject}</span>}
       {detail && <span className="min-w-0 truncate font-normal">{detail}</span>}
     </>
   );

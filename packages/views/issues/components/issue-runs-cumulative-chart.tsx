@@ -192,7 +192,7 @@ export function RunCumulativeChart({
         {/* Lane labels, aligned with the lanes in the plot column. */}
         <div className="w-24 shrink-0" aria-hidden>
           <div style={{ height: plotHeight }} />
-          <div className={cn(plotHeight > 0 && "mt-[9px]")}>
+          <div className={cn(plotHeight > 0 && "mt-2")}>
             {timeline.lanes.map((lane) => (
               <div key={lane.agentId} className="flex h-5 min-w-0 items-center gap-1.5">
                 <ActorAvatar actorType="agent" actorId={lane.agentId} name={timeline.agentNames.get(lane.agentId)} profileRequiresDirectoryEntry size="xs" />
@@ -273,15 +273,15 @@ export function RunCumulativeChart({
           {/* Rows, not tracks, carry `data-lane`, and they touch: moving from one
               lane to the next never crosses a gap that belongs to no lane, which
               would briefly hand the hover to every agent's runs. */}
-          <div className={cn(plotHeight > 0 && "mt-[9px]")}>
+          <div className={cn(plotHeight > 0 && "mt-2")}>
             {timeline.lanes.map((lane) => (
-              <div key={lane.agentId} data-lane={lane.agentId} className="py-[3px]">
+              <div key={lane.agentId} data-lane={lane.agentId} className="py-1">
                 <div className="relative h-3.5 rounded-xs bg-muted/60">
                   {lane.runs.map((run) => (
                     <span
                       key={run.task.id}
                       className={cn(
-                        "absolute inset-y-0.5 min-w-[3px] rounded-xs transition-opacity",
+                        "absolute inset-y-0.5 min-w-1 rounded-xs transition-opacity",
                         laneTone(run, run === peak),
                         hovered && run !== hovered && "opacity-35",
                       )}

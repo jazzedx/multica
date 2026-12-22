@@ -47,7 +47,7 @@ export function TaskBoardToolbar({
             render={
               <Button variant="outline" size="sm" className="h-7 gap-1 text-label font-medium">
                 {t(($) => $.task.workflow.label)}
-                <span className="max-w-[12rem] truncate font-semibold text-foreground">{currentLabel}</span>
+                <span className="max-w-48 truncate font-medium text-foreground">{currentLabel}</span>
                 <ChevronDown className="size-3.5 text-muted-foreground" aria-hidden />
               </Button>
             }

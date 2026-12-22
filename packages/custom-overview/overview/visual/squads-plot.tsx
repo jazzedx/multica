@@ -17,6 +17,7 @@ import {
 import { activitySummary, assignedOrHandled, isRun, teamRecords } from "./activity-series";
 import { usePlayback } from "./playback";
 import { PlotButton, PlotFrame, usePlotSize } from "@multica/views/common/plot-frame";
+import { SegmentedToggle } from "@multica/views/common/segmented-toggle";
 import { PlotPager } from "./plot-controls";
 import {
   cellEvents,
@@ -258,7 +259,7 @@ function SquadActivity({
       >
         <div className="viz-squad-chart viz-dots">
           <div className="viz-grid-title">
-            <h3 className="truncate font-semibold">{actorName(index.actors.get(team.id))}</h3>
+            <h3 className="truncate font-medium">{actorName(index.actors.get(team.id))}</h3>
             <span className="viz-note">{t(($) => $.viz_columns, { days: grid.span })}</span>
             <PlotPager
               page={page}
@@ -306,14 +307,15 @@ function SquadActivity({
           {/* The tabs name and count both lists; the shown list's pager sits
               on their row. */}
           <div className="viz-aside-tabs">
-            <div className="viz-switch">
-              <PlotButton title={recordsTab} onClick={() => setShowTasks(false)} active={!showTasks}>
-                {recordsTab}
-              </PlotButton>
-              <PlotButton title={tasksTab} onClick={() => setShowTasks(true)} active={showTasks}>
-                {tasksTab}
-              </PlotButton>
-            </div>
+            <SegmentedToggle
+              value={showTasks ? "tasks" : "records"}
+              aria-label={t(($) => $.viz_records_tab, { count: filtered.length })}
+              options={[
+                ["records", recordsTab],
+                ["tasks", tasksTab],
+              ]}
+              onChange={(next) => setShowTasks(next === "tasks")}
+            />
             {showTasks ? (
               <div key="tasks" className="viz-aside-pager">
                 <PlotPager page={listPage} total={taskPages} onPage={setTaskPage} />
