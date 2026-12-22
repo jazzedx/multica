@@ -9186,3 +9186,72 @@ describe("MULT-226 docs workbench guidance integration", () => {
     expect(toast.textContent).toContain("查看下一步");
   });
 });
+
+describe("MULT-233 docs workbench home layout", () => {
+  function composerInput(container: HTMLElement): HTMLTextAreaElement {
+    return container.querySelector("[data-ai-composer] textarea") as HTMLTextAreaElement;
+  }
+
+  it("首屏只有一个主按钮，机制说明文案与三层重复入口不再出现", async () => {
+    const { container } = renderWorkbench(
+      { requirements: [], projectRequirements: [] },
+      { openContext: false },
+    );
+    await waitFor(() => {
+      if (!container.querySelector("[data-home-primary]")) throw new Error("home primary missing");
+    });
+    expect(container.querySelectorAll("[data-home-primary]")).toHaveLength(1);
+    expect(container.textContent).not.toContain("折叠对话气泡为时间线摘要");
+    expect(container.textContent).not.toContain("按意图分流");
+    expect(container.textContent).not.toContain("文档工作台：一步步把需求写成文档");
+
+    const more = container.querySelector("[data-home-more]") as HTMLElement;
+    expect(more).toBeTruthy();
+    expect(more.querySelector("[data-guidance-teaching]")).toBeTruthy();
+    expect(more.querySelector("[data-guidance-how]")).toBeTruthy();
+    expect(more.querySelector("[data-guidance-terms]")).toBeTruthy();
+    expect(more.querySelector("[data-guidance-tour-entry]")).toBeTruthy();
+  });
+
+  it("空数据主按钮来自真实数据，点击后新建候选需求", async () => {
+    const { container } = renderWorkbench(
+      { requirements: [], projectRequirements: [] },
+      { openContext: false },
+    );
+    const primary = await waitFor(() => {
+      const node = container.querySelector("[data-home-primary]") as HTMLButtonElement | null;
+      if (!node) throw new Error("home primary missing");
+      return node;
+    });
+    expect(primary.textContent).toContain("新建候选需求");
+    fireEvent.click(primary);
+    expect(mocks.onOpenResearchWorkbench).toHaveBeenCalledWith({ zone: "output" });
+  });
+
+  it("真实会话出现对话记录分隔，路由卡降级为用户语言 caption", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    fireEvent.change(composerInput(container), { target: { value: "生成接口契约" } });
+    fireEvent.click(container.querySelector("[data-composer-send]") as HTMLElement);
+    await waitFor(() => expect(container.querySelector("[data-home-divider]")).toBeTruthy());
+    const route = await waitFor(() => {
+      const node = container.querySelector('[data-route-card="studio"]') as HTMLElement | null;
+      if (!node) throw new Error("route card missing");
+      return node;
+    });
+    expect(route.textContent).toContain("已按你的描述找到入口：规格流程");
+    expect(route.querySelector("p")?.className).toContain("text-caption");
+    expect(route.className).toContain("border-dashed");
+  });
+
+  it("输入区 grid 对齐且按钮不被压缩，建议提示响应窄视口", async () => {
+    const { container } = renderWorkbench({}, { openContext: false });
+    await waitFor(() => expect(container.querySelector("[data-ai-composer]")).toBeTruthy());
+    const send = container.querySelector("[data-composer-send]") as HTMLElement;
+    expect(send.className).toContain("shrink-0");
+    expect((send.parentElement as HTMLElement).className).toContain("grid-cols-[minmax(0,1fr)_auto]");
+    expect(composerInput(container).className).toContain("min-w-0");
+    const suggestions = container.querySelector("[data-home-suggestions]") as HTMLElement;
+    expect(suggestions.className).toContain("min-w-0");
+    expect(suggestions.querySelector("button")?.className).toContain("break-words");
+  });
+});

@@ -138,7 +138,7 @@ export function routeForIntent(intent: DocsIntent): DocsIntentRoute {
         intent: "requirement",
         stageId: "docs.spec",
         target: "studio",
-        title: "按意图分流入规格流程",
+        title: "已按你的描述找到入口：规格流程",
         description: "按标准需求走 G2–G5 规格分析、产物登记与门禁签认。",
         nextStepAction: "进入规格流程",
       };

@@ -6,6 +6,7 @@ import {
   contextualExamples,
   deriveGuidanceState,
   deriveNextAction,
+  derivePrimaryAction,
   emptyStateCopy,
   humanizeRuleLabel,
   readTourSeen,
@@ -16,6 +17,26 @@ import {
   type TourStorage,
 } from "./guidance-model";
 import { DOCS_COPY } from "./copy";
+
+describe("derivePrimaryAction", () => {
+  it("有可续接会话时唯一主按钮为续接", () => {
+    expect(
+      derivePrimaryAction({ hasLastSession: true, hasRequirement: true }),
+    ).toEqual({ id: "continue", label: DOCS_COPY.shell.continueOpen });
+  });
+
+  it("无需求时唯一主按钮为新建候选需求", () => {
+    expect(
+      derivePrimaryAction({ hasLastSession: false, hasRequirement: false }),
+    ).toEqual({ id: "newRequirement", label: DOCS_COPY.shell.newCandidateAction });
+  });
+
+  it("有需求但无续接会话时唯一主按钮为直接描述", () => {
+    expect(
+      derivePrimaryAction({ hasLastSession: false, hasRequirement: true }),
+    ).toEqual({ id: "describe", label: DOCS_COPY.shell.primaryDescribe });
+  });
+});
 
 function makeStorage(initial: string | null = null): TourStorage & { data: Record<string, string> } {
   const data: Record<string, string> = {};

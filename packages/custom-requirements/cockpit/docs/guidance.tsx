@@ -33,38 +33,23 @@ export interface StarterCard {
   enabled: boolean;
 }
 
-/** 首页冷启动：价值说明 + 职责边界 + 3 张真实起手式卡 + 3 步运作说明。 */
+/** 首屏起手式：只保留 3 张真实数据卡作为次级动作；教学收纳到 CockpitHomeTeaching。 */
 export function CockpitHomeGuidance({
   cards,
   onStarter,
-  onStartTour,
-  onBoundary,
-  showTourEntry = true,
 }: {
   cards: readonly StarterCard[];
   onStarter: (id: StarterCard["id"]) => void;
-  onStartTour: () => void;
-  onBoundary: () => void;
-  showTourEntry?: boolean;
 }) {
   return (
-    <section data-guidance-home className="grid gap-4 rounded-xl border bg-card p-4">
-      <div className="grid gap-1.5">
-        <h2 className="break-words font-heading text-body font-semibold">{copy.valueTitle}</h2>
-        <p className="text-label text-muted-foreground">{copy.valueHint}</p>
-        <p className="text-caption text-muted-foreground">
-          {copy.boundary}{" "}
-          <button
-            type="button"
-            onClick={onBoundary}
-            className={cn("underline underline-offset-2 text-foreground", focusRing())}
-          >
-            {copy.boundaryAction}
-          </button>
-        </p>
-      </div>
-
-      <div role="group" aria-label={copy.howTitle} data-guidance-starters className="grid gap-2 sm:grid-cols-3">
+    <section data-guidance-home className="grid gap-2">
+      <h3 className="text-caption font-medium text-muted-foreground">{copy.starterLabel}</h3>
+      <div
+        role="group"
+        aria-label={copy.starterLabel}
+        data-guidance-starters
+        className="grid gap-2 sm:grid-cols-3"
+      >
         {cards.map((card) => (
           <button
             key={card.id}
@@ -84,7 +69,32 @@ export function CockpitHomeGuidance({
           </button>
         ))}
       </div>
+    </section>
+  );
+}
 
+/** 教学收纳区：运作说明 / 术语 / 新手引导，放在 data-home-more 内，可展开、可重看。 */
+export function CockpitHomeTeaching({
+  onStartTour,
+  onBoundary,
+  showTourEntry = true,
+}: {
+  onStartTour: () => void;
+  onBoundary: () => void;
+  showTourEntry?: boolean;
+}) {
+  return (
+    <div data-guidance-teaching className="grid gap-2">
+      <p className="text-caption text-muted-foreground">
+        {copy.boundary}{" "}
+        <button
+          type="button"
+          onClick={onBoundary}
+          className={cn("underline underline-offset-2 text-foreground", focusRing())}
+        >
+          {copy.boundaryAction}
+        </button>
+      </p>
       <div data-guidance-how className="grid gap-1.5">
         <h3 className="text-label font-semibold">{copy.howTitle}</h3>
         <ol className="grid gap-1">
@@ -96,8 +106,10 @@ export function CockpitHomeGuidance({
           ))}
         </ol>
       </div>
-
-      <div data-guidance-terms className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground">
+      <div
+        data-guidance-terms
+        className="flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-muted-foreground"
+      >
         <span>{copy.termsLabel}</span>
         <TermHint term="gate" />
         <TermHint term="oq" />
@@ -106,13 +118,12 @@ export function CockpitHomeGuidance({
         <TermHint term="pending" />
         <TermHint term="focusReview" />
       </div>
-
       {showTourEntry ? (
         <Button type="button" size="sm" variant="outline" data-guidance-tour-entry onClick={onStartTour}>
           {copy.tourEntry}
         </Button>
       ) : null}
-    </section>
+    </div>
   );
 }
 
@@ -335,27 +346,37 @@ export function ContextualComposer({
   disabled?: boolean;
 }) {
   return (
-    <div data-guidance-composer className="grid gap-1">
+    <div data-guidance-composer className="grid min-w-0 max-w-full gap-1">
       <span className="text-caption text-muted-foreground">{copy.composerHint}</span>
-      <div role="group" aria-label={copy.composerHint} className="flex flex-wrap gap-1.5">
-        {examples.map((example) => (
-          <button
-            key={example}
-            type="button"
-            disabled={disabled}
-            data-composer-example={example}
-            onClick={() => onPick(example)}
-            className={cn(
-              "rounded-md border bg-card px-2 py-1 text-caption text-foreground transition-colors duration-150",
-              "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
-              focusRing(),
-              "motion-reduce:transition-none",
-            )}
-          >
-            {example}
-          </button>
-        ))}
-      </div>
+      <details data-guidance-composer-more open className="min-w-0 max-w-full">
+        <summary className={cn("cursor-pointer text-caption text-muted-foreground", focusRing())}>
+          {copy.composerMoreExamples}
+        </summary>
+        <div
+          role="group"
+          aria-label={copy.composerHint}
+          className="mt-1 flex min-w-0 max-w-full flex-wrap gap-1.5"
+        >
+          {examples.map((example) => (
+            <button
+              key={example}
+              type="button"
+              disabled={disabled}
+              title={example}
+              data-composer-example={example}
+              onClick={() => onPick(example)}
+              className={cn(
+                "min-w-0 max-w-full whitespace-normal break-words rounded-md border bg-card px-2 py-1 text-caption text-foreground transition-colors duration-150",
+                "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-50",
+                focusRing(),
+                "motion-reduce:transition-none",
+              )}
+            >
+              {example}
+            </button>
+          ))}
+        </div>
+      </details>
     </div>
   );
 }

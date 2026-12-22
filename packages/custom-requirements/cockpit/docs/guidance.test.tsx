@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import {
   CockpitHomeGuidance,
+  CockpitHomeTeaching,
   ContextualComposer,
   GuideOverlay,
   SmartEmptyState,
@@ -26,7 +27,7 @@ function makeStorage(): TourStorage & { data: Record<string, string> } {
 }
 
 describe("CockpitHomeGuidance", () => {
-  it("首屏给出价值说明、职责边界、3 张起手式卡与 3 步运作说明", () => {
+  it("首屏只保留 3 张真实起手式卡，教学文案不常驻", () => {
     render(
       <CockpitHomeGuidance
         cards={[
@@ -35,20 +36,16 @@ describe("CockpitHomeGuidance", () => {
           { id: "otherDoc", title: "写别的文档", hint: "用文档工坊", enabled: true },
         ]}
         onStarter={() => undefined}
-        onStartTour={() => undefined}
-        onBoundary={() => undefined}
       />,
     );
-    expect(screen.getByText("文档工作台：一步步把需求写成文档")).toBeTruthy();
-    expect(screen.getByText("去调研工作台")).toBeTruthy();
+    expect(screen.queryByText("文档工作台：一步步把需求写成文档")).toBeNull();
+    expect(screen.queryByText("这里怎么运作")).toBeNull();
     expect(screen.getAllByRole("button", { name: /接着上次做|开始新需求|写别的文档/ })).toHaveLength(3);
     expect((screen.getByText("开始新需求").closest("button") as HTMLButtonElement).disabled).toBe(true);
-    expect(screen.getByRole("button", { name: "看 1 分钟新手引导" })).toBeTruthy();
   });
 
-  it("点击起手式卡与边界入口触发回调", () => {
+  it("点击起手式卡触发回调", () => {
     const onStarter = vi.fn();
-    const onBoundary = vi.fn();
     render(
       <CockpitHomeGuidance
         cards={[
@@ -57,12 +54,23 @@ describe("CockpitHomeGuidance", () => {
           { id: "otherDoc", title: "写别的文档", hint: "", enabled: true },
         ]}
         onStarter={onStarter}
-        onStartTour={() => undefined}
-        onBoundary={onBoundary}
       />,
     );
     fireEvent.click(screen.getByText("接着上次做"));
     expect(onStarter).toHaveBeenCalledWith("continue");
+  });
+});
+
+describe("CockpitHomeTeaching", () => {
+  it("教学收纳区包含运作说明、术语、职责边界与可重看的新手引导入口", () => {
+    const onStartTour = vi.fn();
+    const onBoundary = vi.fn();
+    render(<CockpitHomeTeaching onStartTour={onStartTour} onBoundary={onBoundary} />);
+    expect(document.querySelector("[data-guidance-teaching]")).toBeTruthy();
+    expect(screen.getByText("这里怎么运作")).toBeTruthy();
+    expect(screen.getByText("去调研工作台")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "看 1 分钟新手引导" }));
+    expect(onStartTour).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByText("去调研工作台"));
     expect(onBoundary).toHaveBeenCalledOnce();
   });
@@ -114,6 +122,17 @@ describe("ContextualComposer", () => {
     render(<ContextualComposer examples={["给「多镜头分镜」写一份 PRD"]} onPick={onPick} />);
     fireEvent.click(screen.getByText("给「多镜头分镜」写一份 PRD"));
     expect(onPick).toHaveBeenCalledWith("给「多镜头分镜」写一份 PRD");
+  });
+
+  it("示例提示可收起且子项响应窄视口不横向溢出", () => {
+    const example = "给「多镜头分镜」写一份 PRD";
+    render(<ContextualComposer examples={[example]} onPick={() => undefined} />);
+    expect(document.querySelector("[data-guidance-composer-more]")).toBeTruthy();
+    const chip = screen.getByText(example);
+    expect(chip.className).toContain("min-w-0");
+    expect(chip.className).toContain("max-w-full");
+    expect(chip.className).toContain("break-words");
+    expect(chip.getAttribute("title")).toBe(example);
   });
 });
 

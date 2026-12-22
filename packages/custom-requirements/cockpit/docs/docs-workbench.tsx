@@ -21,6 +21,7 @@ import { DOCS_COPY } from "./copy";
 import {
   ActionToast,
   CockpitHomeGuidance,
+  CockpitHomeTeaching,
   ContextualComposer,
   GuideOverlay,
   SmartEmptyState,
@@ -32,6 +33,7 @@ import {
   classifyEmptyState,
   contextualExamples,
   deriveGuidanceState,
+  derivePrimaryAction,
   starterCards,
 } from "./guidance-model";
 import { askDocsAssistant, askWorkshopAssistant } from "./api";
@@ -974,6 +976,26 @@ export function DocsWorkbench({
       }),
     [continueData, allRequirements.length],
   );
+  const primaryAction = useMemo(
+    () =>
+      derivePrimaryAction({
+        hasLastSession: Boolean(continueData),
+        hasRequirement: allRequirements.length > 0,
+      }),
+    [continueData, allRequirements.length],
+  );
+  const runPrimaryAction = () => {
+    if (primaryAction.id === "continue") {
+      resumeLastSession();
+      return;
+    }
+    if (primaryAction.id === "newRequirement") {
+      openNewCandidate();
+      return;
+    }
+    setComposerText("");
+    composerRef.current?.focus();
+  };
   const runGuidanceAction = (actionId: string) => {
     if (actionId === "sign-gate") {
       openPendingFromAutoAdvance();
@@ -1873,11 +1895,11 @@ export function DocsWorkbench({
           data-conversation-toolbar
           className="flex min-w-0 flex-wrap items-center justify-between gap-2"
         >
-          <p className="min-w-0 break-words text-caption text-muted-foreground">
-            {onlyArtifacts
-              ? DOCS_COPY.shell.onlyArtifactsCollapsed(turns.length)
-              : DOCS_COPY.shell.onlyArtifactsHint}
-          </p>
+          {onlyArtifacts ? (
+            <p className="min-w-0 break-words text-caption text-muted-foreground">
+              {DOCS_COPY.shell.onlyArtifactsCollapsed(turns.length)}
+            </p>
+          ) : null}
           <Button
             type="button"
             size="sm"
@@ -2039,10 +2061,10 @@ export function DocsWorkbench({
               {turn.route ? (
                 <div
                   data-route-card={turn.route.target}
-                  className="ml-9 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border bg-background px-3 py-2"
+                  className="ml-9 flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-lg border border-dashed bg-background px-3 py-1.5"
                 >
                   <div className="min-w-0">
-                    <p className="text-label font-medium text-foreground">{turn.route.title}</p>
+                    <p className="text-caption font-medium text-foreground">{turn.route.title}</p>
                     <p className="break-words text-caption text-muted-foreground">
                       {turn.route.description}
                     </p>
@@ -2113,6 +2135,9 @@ export function DocsWorkbench({
           {DOCS_COPY.shell.homeTitle}
         </h2>
         <p className="max-w-xl text-body text-muted-foreground">{DOCS_COPY.shell.homeHint}</p>
+        <Button type="button" size="sm" data-home-primary onClick={runPrimaryAction}>
+          {primaryAction.label}
+        </Button>
       </div>
 
       <CockpitHomeGuidance
@@ -2125,8 +2150,6 @@ export function DocsWorkbench({
             else openNewCandidate();
           } else openWorkshopWork();
         }}
-        onStartTour={openTour}
-        onBoundary={() => onOpenResearchWorkbench({ zone: "output" })}
       />
 
       {!catalogLoading ? (
@@ -2155,7 +2178,7 @@ export function DocsWorkbench({
         role="group"
         aria-label={DOCS_COPY.shell.suggestionLabel}
         data-home-suggestions
-        className="flex flex-wrap justify-center gap-2"
+        className="flex min-w-0 max-w-full flex-wrap justify-center gap-2"
       >
         {DOCS_COPY.shell.suggestions.map((suggestion) => (
           <button
@@ -2163,9 +2186,10 @@ export function DocsWorkbench({
             type="button"
             data-suggestion={suggestion.text}
             disabled={sending}
+            title={suggestion.text}
             onClick={() => void submitTurn(suggestion.prompt)}
             className={cn(
-              "rounded-md border bg-card px-3 py-1.5 text-label text-foreground transition-colors duration-150",
+              "min-w-0 max-w-full whitespace-normal break-words rounded-md border bg-card px-3 py-1.5 text-label text-foreground transition-colors duration-150",
               "hover:bg-muted/40 disabled:cursor-not-allowed disabled:opacity-60",
               focusRing(),
               "motion-reduce:transition-none",
@@ -2212,6 +2236,10 @@ export function DocsWorkbench({
           {DOCS_COPY.shell.quickLibrary}
         </Button>
       </div>
+        <CockpitHomeTeaching
+          onStartTour={openTour}
+          onBoundary={() => onOpenResearchWorkbench({ zone: "output" })}
+        />
         </div>
       </details>
 
@@ -2939,7 +2967,17 @@ export function DocsWorkbench({
             ) : null}
 
             {turns.length > 0 ? (
-              <div className="mb-4">{renderConversationTurns()}</div>
+              <>
+                <div
+                  data-home-divider
+                  className="mb-3 flex min-w-0 items-center gap-2 text-caption text-muted-foreground"
+                >
+                  <span className="h-px min-w-0 flex-1 bg-border" aria-hidden="true" />
+                  <span>{DOCS_COPY.shell.conversationDivider}</span>
+                  <span className="h-px min-w-0 flex-1 bg-border" aria-hidden="true" />
+                </div>
+                <div className="mb-4">{renderConversationTurns()}</div>
+              </>
             ) : null}
 
             {view === "home" ? renderHome() : null}
@@ -3060,7 +3098,7 @@ export function DocsWorkbench({
 
               <div
                 className={cn(
-                  "flex min-w-0 items-end gap-2 rounded-xl border bg-card p-2",
+                  "grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-xl border bg-card p-2",
                   dragActive ? "border-primary/50" : undefined,
                 )}
               >
@@ -3074,7 +3112,7 @@ export function DocsWorkbench({
                   }}
                   rows={2}
                   placeholder={composerPlaceholder}
-                  className="min-h-10 flex-1 resize-none border-0 bg-transparent text-label shadow-none"
+                  className="min-h-10 min-w-0 w-full resize-none border-0 bg-transparent text-label shadow-none"
                 />
                 <Button
                   type="submit"
@@ -3083,6 +3121,7 @@ export function DocsWorkbench({
                   aria-label={
                     sending ? DOCS_COPY.shell.composerSendingAria : DOCS_COPY.shell.composerSendAria
                   }
+                  className="shrink-0"
                   data-composer-send
                 >
                   {sending ? (

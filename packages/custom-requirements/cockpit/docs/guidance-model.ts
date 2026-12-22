@@ -202,6 +202,26 @@ export function starterCards(input: {
   ];
 }
 
+/**
+ * 首屏唯一主按钮：完全由真实数据推导，只有一个动作。
+ * 有可续接会话时优先续接；无需求时新建候选需求；其余聚焦输入框自行描述。
+ */
+export type PrimaryActionId = "continue" | "newRequirement" | "describe";
+
+export function derivePrimaryAction(input: {
+  hasLastSession: boolean;
+  hasRequirement: boolean;
+}): { id: PrimaryActionId; label: string } {
+  const shell = DOCS_COPY.shell;
+  if (input.hasLastSession) {
+    return { id: "continue", label: shell.continueOpen };
+  }
+  if (!input.hasRequirement) {
+    return { id: "newRequirement", label: shell.newCandidateAction };
+  }
+  return { id: "describe", label: shell.primaryDescribe };
+}
+
 /** 可点击的示例指令：点击只填入输入框，不冒充已发送的历史记录。 */
 export function contextualExamples(requirement: string | null): string[] {
   const name = requirement && requirement.trim() ? requirement.trim() : "这个需求";
