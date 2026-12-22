@@ -1,0 +1,16 @@
+{
+  "site": {
+    "loading": "Loading your connection…",
+    "load_failed": "Couldn't load your current connection.",
+    "retry": "Try again",
+    "relay_gone": "The relay station this account used is no longer available. Choose another one, or turn forwarding off.",
+    "relay_placeholder": "Choose a relay station",
+    "relay_saved": "The saved relay station",
+    "relay_status": {
+      "online": "Online",
+      "offline": "Offline",
+      "paused": "Paused",
+      "unknown": "Status unknown"
+    }
+  }
+}

@@ -1,0 +1,175 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { I18nProvider } from "@multica/core/i18n/react";
+import enCommon from "../locales/en/common.json";
+import enSettings from "../locales/en/settings.json";
+import zhSettings from "../locales/zh-Hans/settings.json";
+import enApps from "../apps/locales/en.json";
+import zhApps from "../apps/locales/zh-Hans.json";
+
+const mockApi = vi.hoisted(() => ({
+  getSiteAppInfo: vi.fn(),
+  connectSiteApp: vi.fn(),
+  getAppsOverview: vi.fn(),
+  listWorkspaceRelays: vi.fn(),
+}));
+
+vi.mock("@multica/core/api", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@multica/core/api")>()),
+  api: mockApi,
+}));
+vi.mock("@multica/core/hooks", () => ({ useWorkspaceId: () => "ws-1" }));
+vi.mock("@multica/core/workspace/hooks", () => ({
+  useActorName: () => ({ getActorName: (_type: string, id: string) => id }),
+}));
+vi.mock("./use-viewer-apps-overview", () => ({
+  useViewerAppsOverview: () => ({ agent_apps: [] }),
+}));
+
+import { ConnectSiteAppDialog } from "./connect-site-app-dialog";
+
+const copy = enSettings.connected_apps.site_connect;
+const relay = (id: string, status = "online", extra = {}) => ({ id, name: `relay-${id}`, status, platform: null, last_seen_at: null, ...extra });
+const info = (relayId?: string) => ({
+  slug: "ones",
+  name: "Ones",
+  default_site: "https://ones.example.test",
+  existing: {
+    id: "conn-1", toolkit_slug: "ones", status: "active", connected_at: "", last_used_at: null,
+    metadata: { account_name: "alice", site_url: "https://ones.example.test", ...(relayId ? { relay_id: relayId } : {}) },
+  },
+});
+
+function setup({ saved = null as unknown, relays = [] as unknown[] } = {}) {
+  mockApi.getSiteAppInfo.mockResolvedValue(saved ?? { ...info(), existing: null });
+  mockApi.listWorkspaceRelays.mockResolvedValue({ relays, can_manage: true });
+}
+
+function renderDialog(locale: "en" | "zh-Hans" = "en") {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  const ui = (open: boolean) => (
+    <QueryClientProvider client={qc}>
+      <I18nProvider
+        locale={locale}
+        resources={{ en: { common: enCommon, settings: enSettings }, "zh-Hans": { common: enCommon, settings: zhSettings } }}
+      >
+        <ConnectSiteAppDialog open={open} onOpenChange={vi.fn()} slug="ones" name="Ones" />
+      </I18nProvider>
+    </QueryClientProvider>
+  );
+  const view = render(ui(true));
+  return { reopen: () => { view.rerender(ui(false)); view.rerender(ui(true)); } };
+}
+
+const relaySwitch = () => screen.findByRole("switch", { name: copy.relay_toggle });
+const relaySelect = () => screen.queryByRole("combobox", { name: copy.relay_select_label });
+
+async function submit(button: string) {
+  fireEvent.change(screen.getByLabelText(copy.username_label), { target: { value: "alice" } });
+  fireEvent.change(screen.getByLabelText(copy.password_label), { target: { value: "pw" } });
+  fireEvent.click(screen.getByRole("button", { name: button }));
+  await waitFor(() => expect(mockApi.connectSiteApp).toHaveBeenCalled());
+  return mockApi.connectSiteApp.mock.calls[0]?.[1];
+}
+
+describe("ConnectSiteAppDialog", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockApi.getAppsOverview.mockResolvedValue({ catalog_mode: "all", can_manage: true, team: [], personal: [], agent_apps: [] });
+    mockApi.connectSiteApp.mockResolvedValue({ connection: info().existing });
+  });
+
+  it("keeps forwarding turned off when an account that used a relay is re-authorised", async () => {
+    setup({ saved: info("a"), relays: [relay("a"), relay("b")] });
+    renderDialog();
+    const toggle = await relaySwitch();
+    expect(toggle).toBeChecked();
+    fireEvent.click(toggle);
+    expect(toggle).not.toBeChecked();
+    expect(await submit(copy.reauthorize)).toMatchObject({ use_relay: false, relay_id: undefined });
+  });
+
+  it("keeps the relay the member switches to", async () => {
+    setup({ saved: info("a"), relays: [relay("a"), relay("b", "offline")] });
+    renderDialog();
+    await relaySwitch();
+    expect(relaySelect()).toHaveTextContent("relay-a · Online");
+    const user = userEvent.setup();
+    await user.click(relaySelect()!);
+    await user.click(await screen.findByRole("option", { name: "relay-b · Offline" }));
+    await waitFor(() => expect(relaySelect()).toHaveTextContent("relay-b"));
+    expect(await submit(copy.reauthorize)).toMatchObject({ use_relay: true, relay_id: "b" });
+  });
+
+  it("does not move a direct connection to a relay", async () => {
+    setup({ saved: info(), relays: [relay("a")] });
+    renderDialog();
+    expect(await relaySwitch()).not.toBeChecked();
+    expect(await submit(copy.reauthorize)).toMatchObject({ use_relay: false });
+  });
+
+  it("uses the first online relay for a new connection", async () => {
+    setup({ relays: [relay("a", "offline"), relay("p", "online", { paused: true }), relay("b"), relay("r", "revoked")] });
+    renderDialog();
+    expect(await relaySwitch()).toBeChecked();
+    expect(relaySelect()).toHaveTextContent("relay-b");
+  });
+
+  it.each([
+    ["no relay", []],
+    ["only an offline relay", [relay("a", "offline")]],
+  ])("opens a new connection as a direct one with %s", async (_name, relays) => {
+    setup({ relays });
+    renderDialog();
+    expect(await relaySwitch()).not.toBeChecked();
+    expect(screen.queryByText(copy.relay_none)).toBeNull();
+    expect(await submit(copy.connect)).toMatchObject({ use_relay: false });
+  });
+
+  it("asks for another relay when the saved one was revoked", async () => {
+    setup({ saved: info("a"), relays: [relay("a", "revoked"), relay("b")] });
+    renderDialog();
+    expect(await relaySwitch()).toBeChecked();
+    expect(screen.getByText(enApps.site.relay_gone)).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText(copy.password_label), { target: { value: "pw" } });
+    fireEvent.click(screen.getByRole("button", { name: copy.reauthorize }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(copy.relay_required);
+    expect(mockApi.connectSiteApp).not.toHaveBeenCalled();
+  });
+
+  it("keeps the saved relay when the relay list cannot be read", async () => {
+    setup({ saved: info("a") });
+    mockApi.listWorkspaceRelays.mockRejectedValue(new Error("boom"));
+    renderDialog();
+    expect(await relaySwitch()).toBeChecked();
+    expect(relaySelect()).toHaveTextContent(enApps.site.relay_saved);
+    expect(await submit(copy.reauthorize)).toMatchObject({ use_relay: true, relay_id: "a" });
+  });
+
+  it("reads the saved account again on every opening", async () => {
+    setup({ saved: info("a"), relays: [relay("a")] });
+    const { reopen } = renderDialog();
+    expect(await relaySwitch()).toBeChecked();
+    mockApi.getSiteAppInfo.mockResolvedValue(info());
+    reopen();
+    await waitFor(async () => expect(await relaySwitch()).not.toBeChecked());
+  });
+
+  it("offers a retry instead of a form that forgot the relay", async () => {
+    setup({ saved: info("a"), relays: [relay("a")] });
+    mockApi.getSiteAppInfo.mockRejectedValueOnce(new Error("boom"));
+    renderDialog();
+    expect(await screen.findByText(enApps.site.load_failed)).toBeInTheDocument();
+    expect(screen.queryByRole("switch")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: enApps.site.retry }));
+    expect(await relaySwitch()).toBeChecked();
+  });
+
+  it("translates the relay status", async () => {
+    setup({ saved: info("a"), relays: [relay("a", "offline")] });
+    renderDialog("zh-Hans");
+    expect(await screen.findByRole("combobox")).toHaveTextContent(`relay-a · ${zhApps.site.relay_status.offline}`);
+  });
+});

@@ -417,6 +417,7 @@ const codeHostIdentitiesSchema = z.object({
   }).strip()),
 });
 import { getApiRequestObserver } from "./request-observer";
+import { SiteAppConnectResponseSchema, SiteAppInfoSchema } from "../connected-apps/site-app-schemas";
 import { ApiError, errorCode } from "./errors";
 import {
   RuntimeProfileSchema,
@@ -7983,10 +7984,8 @@ export class ApiClient {
   async getSiteAppInfo(slug: string): Promise<SiteAppInfoResponse> {
     const endpoint = `/api/apps/site/${encodeURIComponent(slug)}/info`;
     const raw = await this.fetch<unknown>(endpoint);
-    const parsed = raw as SiteAppInfoResponse | null;
-    if (!parsed || typeof parsed !== "object" || typeof parsed.slug !== "string") {
-      throw new Error(`Malformed response from ${endpoint}`);
-    }
+    const parsed = parseWithFallback<SiteAppInfoResponse | null>(raw, SiteAppInfoSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
     return parsed;
   }
 
@@ -7999,11 +7998,9 @@ export class ApiClient {
       method: "POST",
       body: JSON.stringify(body),
     });
-    const parsed = raw as { connection?: AppConnection } | null;
-    if (!parsed || typeof parsed !== "object" || !parsed.connection) {
-      throw new Error(`Malformed response from ${endpoint}`);
-    }
-    return { connection: parsed.connection };
+    const parsed = parseWithFallback<{ connection: AppConnection } | null>(raw, SiteAppConnectResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
   }
 
   async getDingTalkAppInfo(): Promise<DingTalkAppInfoResponse> {

@@ -5966,9 +5966,11 @@ const AppConnectionMetadataSchema = z.object({
   account_name: z.string().optional().catch(undefined),
   granted_domains: z.array(z.string()).optional().catch(undefined),
   granted_scopes: z.array(z.string()).optional().catch(undefined),
+  site_url: z.string().optional().catch(undefined),
+  relay_id: z.string().optional().catch(undefined),
 }).loose();
 
-const AppConnectionSchema = z.object({
+export const AppConnectionSchema = z.object({
   id: z.string(),
   toolkit_slug: z.string(),
   status: z.string().default("active"),

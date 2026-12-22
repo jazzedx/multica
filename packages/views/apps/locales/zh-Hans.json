@@ -1,0 +1,16 @@
+{
+  "site": {
+    "loading": "正在读取当前连接…",
+    "load_failed": "无法读取当前连接。",
+    "retry": "重试",
+    "relay_gone": "这个账号之前使用的中转站已不可用。请另选一个，或关闭转发。",
+    "relay_placeholder": "选择中转站",
+    "relay_saved": "已保存的中转站",
+    "relay_status": {
+      "online": "在线",
+      "offline": "离线",
+      "paused": "已暂停",
+      "unknown": "状态未知"
+    }
+  }
+}
