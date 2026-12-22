@@ -749,9 +749,9 @@ func (s *Service) CallSiteAppTool(ctx context.Context, acct account, slug, toolS
 	if issued != "" && issued != conn.AccessToken && entry.Adapter == "sonarqube" {
 		if sealed, serr := s.sealSiteSecret(issued); serr == nil {
 			if uerr := s.q.UpdateSiteAppConnectionTokens(ctx, db.UpdateSiteAppConnectionTokensParams{
-				ID: row.ID, McpToken: row.McpToken, ApiKey: row.ApiKey, AccessToken: sealed,
-			}); uerr == nil {
-				row.AccessToken = sealed
+				ID: row.ID, McpToken: row.McpToken, ApiKey: row.ApiKey, AccessToken: sealed, AuthVersion: row.AuthVersion,
+			}); uerr != nil {
+				slog.Warn("connectedapps: save issued site app token failed", "app", spec.Slug, "error", uerr)
 			}
 		}
 	}

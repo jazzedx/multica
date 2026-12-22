@@ -54,12 +54,16 @@ SELECT * FROM site_app_connection
 WHERE id = $1;
 
 -- name: UpdateSiteAppConnectionTokens :exec
+-- Stores tokens a call was issued, unless the account was disconnected or
+-- connected again while the call ran.
 UPDATE site_app_connection
 SET mcp_token    = $2,
     api_key      = $3,
     access_token = $4,
     updated_at   = now()
-WHERE id = $1;
+WHERE id = $1
+  AND status = 'active'
+  AND auth_version = sqlc.arg(auth_version);
 
 -- name: SetSiteAppConnectionStatus :exec
 -- Revoking wipes every secret and bumps auth_version.

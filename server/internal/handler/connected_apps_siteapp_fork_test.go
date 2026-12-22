@@ -121,3 +121,54 @@ func TestSiteAppConnectErrorsAreTyped(t *testing.T) {
 		t.Errorf("opted-out relay: %d %s", w.Code, w.Body.String())
 	}
 }
+
+func (f *appsFixture) attachSiteApp(t *testing.T, slug string) {
+	t.Helper()
+	if w := f.connectSite(t, slug, map[string]any{"username": "alice", "password": "pw"}); w.Code != http.StatusOK {
+		t.Fatalf("connect %s: %d %s", slug, w.Code, w.Body.String())
+	}
+	if w := f.putAgentApps(t, testUserID, []map[string]string{{"toolkit_slug": slug, "account_scope": "personal", "level": "write"}}); w.Code != http.StatusOK {
+		t.Fatalf("attach %s: %d %s", slug, w.Code, w.Body.String())
+	}
+}
+
+// A call that is issued a token may only save it on the account it signed in
+// with: not on one disconnected or connected again while the call ran.
+func TestSiteAppCallSavesIssuedTokenOnlyOnItsOwnConnection(t *testing.T) {
+	var during func()
+	f := newSiteAppsFixture(t, func(_, method, tool string) (string, string, error) {
+		switch {
+		case method == "tools/list":
+			return `{"jsonrpc":"2.0","id":1,"result":{"tools":[{"name":"get_quality_gate"}]}}`, "", nil
+		case tool == "get_quality_gate":
+			if during != nil {
+				during()
+			}
+			return `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`, "issued-during-call", nil
+		}
+		return `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`, "", nil
+	})
+	for _, tc := range []struct {
+		name  string
+		sql   string
+		saved bool
+	}{
+		{"unchanged", `SELECT $1::uuid`, true},
+		{"disconnected", `UPDATE site_app_connection SET status = 'revoked', auth_version = auth_version + 1 WHERE owner_id = $1`, false},
+		{"expired", `UPDATE site_app_connection SET status = 'expired' WHERE owner_id = $1`, false},
+		{"connected again", `UPDATE site_app_connection SET auth_version = auth_version + 1 WHERE owner_id = $1`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f.attachSiteApp(t, "sonarqube")
+			during = func() { dbfx.Exec(t, tc.sql, testUserID) }
+			if _, text, isError := f.gateway(t, f.token(t), "apps_run_tool", map[string]any{"tool": "SONARQUBE_GET_QUALITY_GATE", "arguments": map[string]any{}}); isError {
+				t.Fatalf("call failed: %s", text)
+			}
+			var saved bool
+			dbfx.QueryRow(t, `SELECT access_token IS NOT NULL FROM site_app_connection WHERE owner_id = $1 AND app_slug = 'sonarqube'`, testUserID).Scan(&saved)
+			if saved != tc.saved {
+				t.Errorf("token saved = %v, want %v", saved, tc.saved)
+			}
+		})
+	}
+}

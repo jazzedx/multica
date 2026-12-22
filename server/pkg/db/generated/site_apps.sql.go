@@ -265,6 +265,8 @@ SET mcp_token    = $2,
     access_token = $4,
     updated_at   = now()
 WHERE id = $1
+  AND status = 'active'
+  AND auth_version = $5
 `
 
 type UpdateSiteAppConnectionTokensParams struct {
@@ -272,14 +274,18 @@ type UpdateSiteAppConnectionTokensParams struct {
 	McpToken    []byte      `json:"mcp_token"`
 	ApiKey      []byte      `json:"api_key"`
 	AccessToken []byte      `json:"access_token"`
+	AuthVersion int64       `json:"auth_version"`
 }
 
+// Stores tokens a call was issued, unless the account was disconnected or
+// connected again while the call ran.
 func (q *Queries) UpdateSiteAppConnectionTokens(ctx context.Context, arg UpdateSiteAppConnectionTokensParams) error {
 	_, err := q.db.Exec(ctx, updateSiteAppConnectionTokens,
 		arg.ID,
 		arg.McpToken,
 		arg.ApiKey,
 		arg.AccessToken,
+		arg.AuthVersion,
 	)
 	return err
 }
