@@ -23,7 +23,7 @@ import { createLogger } from "../logger";
 import { clearWorkspaceStorage } from "../platform/storage-cleanup";
 import { defaultStorage } from "../platform/storage";
 import { getCurrentWsId, getCurrentSlug } from "../platform/workspace-storage";
-import { refreshExperienceFeedback } from "../experience-feedback/queries";
+import { experienceFeedbackKeys } from "../experience-feedback/queries";
 import { issueKeys } from "../issues/queries";
 import { findCachedIssue } from "../issues/undo";
 import type { SidebarIssuesRequest } from "../issues/sidebar-list";
@@ -767,7 +767,6 @@ function isSettledOrPendingCronPreview(query: Query): boolean {
 function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
   const wsId = getCurrentWsId();
   if (wsId) {
-    void refreshExperienceFeedback(qc, wsId);
     qc.invalidateQueries({ queryKey: issueKeys.all(wsId) });
     void refreshIssueUnread(qc, wsId);
     qc.invalidateQueries({ queryKey: subscribedIssueKeys.all(wsId) });
@@ -823,6 +822,7 @@ function invalidateWorkspaceScopedQueries(qc: QueryClient): void {
         { queryKey: workspaceKeys.agents(wsId) },
         { queryKey: runtimeKeys.all(wsId) },
         { queryKey: ["issue-wakeup-summaries", wsId] },
+        { queryKey: experienceFeedbackKeys.all(wsId) },
       ],
     );
     // Every open tab reconnects, and these two stay mounted for the whole
@@ -1033,9 +1033,11 @@ export function useRealtimeSync(
 
     // A newly matching row may be absent from the viewer's filtered page.
     // Refresh the active views together, including counters and suggestions.
+    // The rail badge keeps the summary mounted in every tab, and a change to a
+    // linked issue sends this event too, so it takes the coalesced refresh.
     const refreshFeedback = () => {
       const wsId = getCurrentWsId();
-      if (wsId) void refreshExperienceFeedback(qc, wsId);
+      if (wsId) markForCoalescedRefresh(qc, wsId, [{ queryKey: experienceFeedbackKeys.all(wsId) }]);
     };
     const refreshMap: Record<string, () => void> = {
       feedback: refreshFeedback,

@@ -1,12 +1,13 @@
 /**
  * @vitest-environment jsdom
  */
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { focusManager, QueryClient, QueryClientProvider, QueryObserver } from "@tanstack/react-query";
 import { act, cleanup, renderHook } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { WSClient } from "../api/ws-client";
 import { experienceFeedbackKeys } from "../experience-feedback/queries";
+import { COALESCED_REFRESH_WINDOW_MS, discardCoalescedRefreshes } from "./coalesced-refresh";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
 
 vi.mock("../platform/workspace-storage", () => ({
@@ -55,39 +56,61 @@ describe("useRealtimeSync — experience feedback", () => {
   let qc: QueryClient;
   beforeEach(() => {
     vi.useFakeTimers();
+    focusManager.setFocused(true);
     qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
   afterEach(() => {
     cleanup();
+    discardCoalescedRefreshes(qc);
     qc.clear();
+    focusManager.setFocused(undefined);
     vi.useRealTimers();
   });
 
-  const feedbackRefreshes = (calls: unknown[][]) =>
-    calls.filter(([filters]) =>
-      JSON.stringify((filters as { queryKey?: unknown } | undefined)?.queryKey) ===
-        JSON.stringify(experienceFeedbackKeys.all("ws-1")),
-    ).length;
+  // The rail badge keeps the summary mounted in every tab.
+  const mountSummary = () => {
+    const queryKey = experienceFeedbackKeys.summary("ws-1");
+    const queryFn = vi.fn(async () => ({}));
+    qc.setQueryData(queryKey, {});
+    new QueryObserver(qc, { queryKey, queryFn, staleTime: Infinity }).subscribe(() => {});
+    return queryFn;
+  };
+  const settle = () => act(() => vi.advanceTimersByTimeAsync(COALESCED_REFRESH_WINDOW_MS * 2));
 
-  it("leaves feedback alone on issue events and refreshes it on feedback:changed", async () => {
-    const { handlers, anyHandlers } = mount(qc);
-    const spy = vi.spyOn(qc, "invalidateQueries");
+  it("leaves feedback alone on issue events", async () => {
+    const { handlers } = mount(qc);
+    const summary = mountSummary();
 
     act(() => {
       handlers["issue:updated"]?.({ issue: { id: "i1" }, status_changed: true, assignee_changed: true });
       handlers["issue:deleted"]?.({ issue_id: "i1" });
     });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
-    expect(feedbackRefreshes(spy.mock.calls)).toBe(0);
+    await settle();
+    expect(summary).not.toHaveBeenCalled();
+  });
 
-    act(() => {
-      for (const handler of anyHandlers) handler({ type: "feedback:changed", payload: {} });
-    });
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(500);
-    });
-    expect(feedbackRefreshes(spy.mock.calls)).toBe(1);
+  it("answers a burst of feedback:changed with one refresh, held while the page is hidden", async () => {
+    const { anyHandlers } = mount(qc);
+    const summary = mountSummary();
+    const burst = async () => {
+      for (let i = 0; i < 4; i++) {
+        act(() => {
+          for (const handler of anyHandlers) handler({ type: "feedback:changed", payload: {} });
+        });
+        await act(() => vi.advanceTimersByTimeAsync(200));
+      }
+    };
+    await burst();
+    await settle();
+    expect(summary).toHaveBeenCalledTimes(1);
+
+    act(() => focusManager.setFocused(false));
+    await burst();
+    await settle();
+    expect(summary).toHaveBeenCalledTimes(1);
+
+    act(() => focusManager.setFocused(true));
+    await settle();
+    expect(summary).toHaveBeenCalledTimes(2);
   });
 });

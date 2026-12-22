@@ -33,6 +33,9 @@ import { setApiInstance } from "../api";
 import type { ApiClient } from "../api/client";
 import type { AgentTask, Invitation, IssueTableQuerySpec } from "../types";
 import { collaborationKeys } from "../collaboration/keys";
+import { deliveryKeys } from "../delivery/queries";
+import { experienceFeedbackKeys } from "../experience-feedback/queries";
+import { workbenchKeys } from "../workbench/keys";
 import { getCurrentWsId } from "../platform/workspace-storage";
 import { forgetLocalSearchIndex } from "../search-index/instance";
 import { useRealtimeSync, type RealtimeSyncStores } from "./use-realtime-sync";
@@ -162,14 +165,13 @@ describe("useRealtimeSync — ws instance change", () => {
     // workspaceWorkingAgents + chatKeys.all + 5 per-issue prefixes + 6 per-chat
     // prefixes + 1 workspaceKeys.list() + 1 cross-workspace inbox unread summary
     // + 1 issue unread marks + 1 subscribed issue ids + 1 account invitation
-    // list + the fork's experience feedback = 22 calls). Workspace catalog,
-    // list, and aggregate queries go through the coalesced refresh instead.
+    // list = 21 calls). Workspace catalog, list, and aggregate queries, and the
+    // fork's experience feedback, go through the coalesced refresh instead.
     //
     // Awaited rather than counted synchronously: the inbox unread summary
     // refresh cancels any in-flight request before invalidating (see
     // onInboxSummaryInvalidate), so that one lands after the synchronous ones.
-    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(22));
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["workspaces", "ws-1", "experience-feedback"] });
+    await waitFor(() => expect(invalidateSpy).toHaveBeenCalledTimes(21));
   });
 
   it("does not re-invalidate when rerendered with the same ws instance", () => {
@@ -1930,6 +1932,9 @@ describe("useRealtimeSync — hidden reconnect deferral for non-issue workspace 
       { name: "issueViews", key: issueViewKeys.all("ws-1") },
       { name: "issueViewPrefs", key: issueViewPrefKeys.all("ws-1") },
       { name: "docs", key: docKeys.tree("ws-1") },
+      { name: "experienceFeedback", key: experienceFeedbackKeys.summary("ws-1") },
+      { name: "deliveryRows", key: deliveryKeys.list("ws-1") },
+      { name: "workbench", key: workbenchKeys.viewer("ws-1", "u1") },
     ].map((entry) => {
       const fn = vi.fn(async () => []);
       qc.setQueryData(entry.key, []);
