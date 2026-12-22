@@ -19,7 +19,7 @@ import {
 import { cn } from "@multica/ui/lib/utils";
 import { AppLink } from "@multica/views/navigation";
 import { CONSOLE_COPY } from "./copy";
-import { formatRelative } from "./model";
+import { formatRelative, RUN_STATUS_LABEL, RUN_STATUS_TONE } from "./model";
 import {
   buttonClass,
   cardLabelClass,
@@ -31,6 +31,8 @@ import {
   TonePill,
 } from "./primitives";
 import {
+  buildWorkspaceRunIndex,
+  lookupWorkspaceRun,
   normalizeWorkspaceFilters,
   parseWorkspaceEnvelope,
   WORKSPACE_ENDPOINT,
@@ -42,7 +44,9 @@ import {
   type WorkspaceEnvelope,
   type WorkspaceFilterPatch,
   type WorkspaceFilters,
+  type WorkspaceNodeRef,
   type WorkspaceProjectSummary,
+  type WorkspaceRunRef,
   type WorkspaceStatusFilter,
 } from "./workspace-model";
 
@@ -64,6 +68,12 @@ export interface WorkspaceViewProps {
     page?: number | null;
   };
   onFiltersChange: (patch: WorkspaceFilterPatch) => void;
+  /** Live pipeline state used only to link work items to their run; null when unavailable or demo. */
+  pipeline?: {
+    runs: readonly WorkspaceRunRef[];
+    nodes: readonly WorkspaceNodeRef[];
+  } | null;
+  onOpenRun?: (runId: string, nodeId: string | null) => void;
 }
 
 async function fetchWorkspaceEnvelope(filters: WorkspaceFilters): Promise<WorkspaceEnvelope> {
@@ -212,7 +222,12 @@ function ProjectCard({
   );
 }
 
-export function WorkspaceView({ filters: rawFilters, onFiltersChange }: WorkspaceViewProps) {
+export function WorkspaceView({
+  filters: rawFilters,
+  onFiltersChange,
+  pipeline = null,
+  onOpenRun,
+}: WorkspaceViewProps) {
   const filters = useMemo(
     () =>
       normalizeWorkspaceFilters({
@@ -222,6 +237,10 @@ export function WorkspaceView({ filters: rawFilters, onFiltersChange }: Workspac
         page: rawFilters?.page,
       }),
     [rawFilters?.q, rawFilters?.status, rawFilters?.project, rawFilters?.page],
+  );
+  const runIndex = useMemo(
+    () => (pipeline ? buildWorkspaceRunIndex(pipeline.runs, pipeline.nodes) : null),
+    [pipeline],
   );
   const [searchDraft, setSearchDraft] = useState(filters.q);
   const onFiltersChangeRef = useRef(onFiltersChange);
@@ -471,49 +490,90 @@ export function WorkspaceView({ filters: rawFilters, onFiltersChange }: Workspac
           </div>
         ) : (
           <div>
-            <div className="hidden grid-cols-[minmax(0,1.7fr)_120px_150px_140px_96px] gap-3 border-b border-[#eef2f7] bg-[#f8fafc] px-4 py-2 text-[10.5px] font-semibold tracking-[0.5px] text-[#64748b] uppercase min-[1180px]:grid">
+            <div className="hidden grid-cols-[minmax(0,1.6fr)_96px_110px_120px_150px_80px] gap-3 border-b border-[#eef2f7] bg-[#f8fafc] px-4 py-2 text-[10.5px] font-semibold tracking-[0.5px] text-[#64748b] uppercase min-[1180px]:grid">
               <span>{WS_COPY.columns.item}</span>
               <span>{WS_COPY.columns.status}</span>
               <span>{WS_COPY.columns.assignee}</span>
               <span>{WS_COPY.columns.project}</span>
+              <span>{WS_COPY.columns.pipeline}</span>
               <span>{WS_COPY.columns.updated}</span>
             </div>
-            {list.items.map((item) => (
-              <AppLink
-                key={item.id}
-                href={item.url}
-                aria-label={WS_COPY.openIssueLabel(item.identifier)}
-                className="grid grid-cols-1 gap-2 border-b border-[#eef2f7] px-4 py-3 text-left transition-colors duration-150 last:border-b-0 hover:bg-[#f8fafc] focus-visible:outline-2 focus-visible:outline-solid focus-visible:-outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none min-[1180px]:grid-cols-[minmax(0,1.7fr)_120px_150px_140px_96px] min-[1180px]:items-center min-[1180px]:gap-3"
-              >
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-1.5">
-                    <MonoTag>{item.identifier}</MonoTag>
-                    <span className="truncate text-[12.5px] font-semibold text-[#0f172a]">
-                      {item.title}
-                    </span>
+            {list.items.map((item) => {
+              const runMatch = runIndex ? lookupWorkspaceRun(runIndex, item) : null;
+              return (
+                <div
+                  key={item.id}
+                  className="grid grid-cols-1 gap-2 border-b border-[#eef2f7] px-4 py-3 text-left transition-colors duration-150 last:border-b-0 hover:bg-[#f8fafc] motion-reduce:transition-none min-[1180px]:grid-cols-[minmax(0,1.6fr)_96px_110px_120px_150px_80px] min-[1180px]:items-center min-[1180px]:gap-3"
+                >
+                  <div className="min-w-0">
+                    <AppLink
+                      href={item.url}
+                      aria-label={WS_COPY.openIssueLabel(item.identifier)}
+                      className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-sm focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+                    >
+                      <MonoTag>{item.identifier}</MonoTag>
+                      <span className="truncate text-[12.5px] font-semibold text-[#0f172a] hover:underline">
+                        {item.title}
+                      </span>
+                    </AppLink>
+                    {item.parent_id ? (
+                      <div className="mt-1 text-[10.5px] text-[#94a3b8]">
+                        {WS_COPY.parentHint(item.parent_identifier ?? item.parent_id.slice(0, 8))}
+                      </div>
+                    ) : null}
                   </div>
-                  {item.parent_id ? (
-                    <div className="mt-1 text-[10.5px] text-[#94a3b8]">
-                      {WS_COPY.parentHint(item.parent_identifier ?? item.parent_id.slice(0, 8))}
-                    </div>
-                  ) : null}
+                  <div>
+                    <TonePill tone={workspaceStatusTone(item.status_category)}>
+                      {workspaceStatusLabel(item)}
+                    </TonePill>
+                  </div>
+                  <div className="truncate text-[11.5px] text-[#334155]">
+                    {workspaceAssigneeLabel(item)}
+                  </div>
+                  <div className="truncate text-[11.5px] text-[#475569]">
+                    {workspaceProjectLabel(item)}
+                  </div>
+                  <div className="min-w-0">
+                    {runIndex === null ? (
+                      <span
+                        className="text-[11px] text-[#94a3b8]"
+                        title={WS_COPY.pipelineUnknownHint}
+                      >
+                        {WS_COPY.pipelineUnknown}
+                      </span>
+                    ) : runMatch ? (
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span title={runMatch.runTitle}>
+                          <TonePill tone={RUN_STATUS_TONE[runMatch.status]}>
+                            {RUN_STATUS_LABEL[runMatch.status]}
+                          </TonePill>
+                        </span>
+                        {onOpenRun ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenRun(runMatch.runId, runMatch.nodeId)}
+                            aria-label={WS_COPY.openRunLabel(runMatch.runTitle)}
+                            className="rounded-sm text-[11px] font-semibold text-[#4f46e5] underline-offset-2 hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring motion-reduce:transition-none"
+                          >
+                            {WS_COPY.pipelineOpenRun}
+                          </button>
+                        ) : null}
+                      </div>
+                    ) : (
+                      <span
+                        className="text-[11px] text-[#94a3b8]"
+                        title={WS_COPY.pipelineNoRunHint}
+                      >
+                        {WS_COPY.pipelineNoRun}
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-[#94a3b8]">
+                    {formatRelative(item.updated_at)}
+                  </div>
                 </div>
-                <div>
-                  <TonePill tone={workspaceStatusTone(item.status_category)}>
-                    {workspaceStatusLabel(item)}
-                  </TonePill>
-                </div>
-                <div className="truncate text-[11.5px] text-[#334155]">
-                  {workspaceAssigneeLabel(item)}
-                </div>
-                <div className="truncate text-[11.5px] text-[#475569]">
-                  {workspaceProjectLabel(item)}
-                </div>
-                <div className="text-[11px] text-[#94a3b8]">
-                  {formatRelative(item.updated_at)}
-                </div>
-              </AppLink>
-            ))}
+              );
+            })}
           </div>
         )}
 

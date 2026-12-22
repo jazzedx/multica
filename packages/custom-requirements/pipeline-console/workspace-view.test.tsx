@@ -7,6 +7,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { loadDemoEnvelope } from "../server/pipeline-console/git";
 import { PipelineConsolePage } from "./console-page";
 import { CONSOLE_COPY } from "./copy";
+import { RUN_STATUS_LABEL } from "./model";
 import {
   WORKSPACE_ENDPOINT,
   type WorkspaceEnvelopeAvailable,
@@ -164,6 +165,67 @@ function workspaceUrls(): string[] {
     .filter((url) => url.startsWith(WORKSPACE_ENDPOINT));
 }
 
+function liveSnapshot() {
+  if (!demoEnvelope.available) throw new Error("demo snapshot unavailable");
+  const snapshot = demoEnvelope.snapshot;
+  const firstRun = snapshot.runs[0];
+  const firstNode = snapshot.nodes[0];
+  if (!firstRun || !firstNode) throw new Error("demo run/node missing");
+  return {
+    available: true as const,
+    snapshot: {
+      ...snapshot,
+      source: { ...snapshot.source, mode: "live" as const },
+      runs: [
+        {
+          ...firstRun,
+          id: "run-root-1",
+          title: "登录问题整改",
+          status: "waiting_confirmation" as const,
+          status_reason: "等待人工签认",
+          updated_at: "2026-12-21T13:00:00.000Z",
+          root_issue: {
+            ...firstRun.root_issue,
+            id: "i1",
+            identifier: "MULT-1",
+            title: "修复登录问题",
+          },
+          node_ids: [],
+        },
+        {
+          ...firstRun,
+          id: "run-node-3",
+          title: "需求评审流水线",
+          status: "in_progress" as const,
+          status_reason: "控制循环推进中",
+          updated_at: "2026-12-21T12:30:00.000Z",
+          root_issue: {
+            ...firstRun.root_issue,
+            id: "root-other",
+            identifier: "MULT-999",
+            title: "其他根工作项",
+          },
+          node_ids: ["node-3"],
+        },
+      ],
+      nodes: [
+        ...snapshot.nodes,
+        {
+          ...firstNode,
+          id: "node-3",
+          key: "node-3",
+          identifier: "MULT-3",
+          title: "积压需求",
+          deps: [],
+          fix_node_ids: [],
+          fix_of: null,
+          evidence_ids: [],
+        },
+      ],
+    },
+  };
+}
+
 function renderPage() {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, gcTime: 0 } },
@@ -213,6 +275,8 @@ describe("workspace view", () => {
 
     const projectButton = screen.getByRole("button", { name: /线性研发流水线/ });
     expect(projectButton.getAttribute("aria-pressed")).toBe("false");
+    expect(screen.getAllByTitle(WS_COPY.pipelineUnknownHint)).toHaveLength(3);
+    expect(screen.queryByRole("button", { name: /查看运行/ })).toBeNull();
   });
 
   it("navigates from the sidebar and restores filters from the URL hash", async () => {
@@ -421,5 +485,43 @@ describe("workspace view", () => {
     renderPage();
     expect(await screen.findByText(WS_COPY.emptyFilteredTitle)).toBeTruthy();
     expect(screen.getByText(WS_COPY.emptyFilteredHint)).toBeTruthy();
+  });
+
+  it("links work items to their live pipeline run and opens the run detail", async () => {
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      const raw = String(url);
+      if (raw.startsWith(WORKSPACE_ENDPOINT)) return envelope();
+      return liveSnapshot();
+    });
+    window.history.replaceState(null, "", "/acme/cockpit/pipeline#view=workspace");
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: WS_COPY.title });
+
+    expect(screen.getAllByText(RUN_STATUS_LABEL.waiting_confirmation).length).toBeGreaterThan(0);
+    expect(screen.getByTitle("登录问题整改")).toBeTruthy();
+    expect(screen.getByText(WS_COPY.pipelineNoRun)).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: WS_COPY.openRunLabel("登录问题整改") }));
+    expect(await screen.findByRole("heading", { name: "登录问题整改" })).toBeTruthy();
+    expect(window.location.hash).toContain("view=run");
+    expect(window.location.hash).toContain("run=run-root-1");
+  });
+
+  it("deep-links a work item matched as a run node", async () => {
+    apiMock.request.mockImplementation(async (url: unknown) => {
+      const raw = String(url);
+      if (raw.startsWith(WORKSPACE_ENDPOINT)) return envelope();
+      return liveSnapshot();
+    });
+    window.history.replaceState(null, "", "/acme/cockpit/pipeline#view=workspace");
+    renderPage();
+    await screen.findByRole("heading", { level: 1, name: WS_COPY.title });
+
+    fireEvent.click(screen.getByRole("button", { name: WS_COPY.openRunLabel("需求评审流水线") }));
+    expect(await screen.findByRole("heading", { name: "需求评审流水线" })).toBeTruthy();
+    await waitFor(() => {
+      expect(window.location.hash).toContain("run=run-node-3");
+      expect(window.location.hash).toContain("node=node-3");
+    });
   });
 });

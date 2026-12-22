@@ -4,7 +4,11 @@
  * This view reads real Multica workspace projects and work items through the
  * console's own server endpoint. Multica work items (issues an agent or a
  * person works on directly) are not pipeline runs and never enter `runs/`.
+ * Live runs are matched here only to link a work item to the run that owns it
+ * (as root issue or dispatched node); the workspace list itself is unchanged.
  */
+
+import type { RunStatus } from "./model";
 
 export type WorkspaceStatusCategory = "unstarted" | "started" | "done" | "closed";
 export type WorkspaceStatusFilter = "all" | WorkspaceStatusCategory;
@@ -342,4 +346,108 @@ export function workspaceProjectLabel(
   if (item.project_title) return item.project_title;
   if (item.project_id) return `项目 ${item.project_id.slice(0, 8)}`;
   return "未归属项目";
+}
+
+export interface WorkspaceRunRef {
+  id: string;
+  title: string;
+  status: RunStatus;
+  updated_at: string;
+  root_issue: { id: string; identifier: string };
+  node_ids: readonly string[];
+}
+
+export interface WorkspaceNodeRef {
+  id: string;
+  identifier: string;
+}
+
+export interface WorkspaceRunMatch {
+  runId: string;
+  runTitle: string;
+  status: RunStatus;
+  updatedAt: string;
+  nodeId: string | null;
+}
+
+export interface WorkspaceRunIndex {
+  byIssueId: Map<string, WorkspaceRunMatch>;
+  byIssueIdentifier: Map<string, WorkspaceRunMatch>;
+}
+
+function normalizeIssueIdentifier(value: string | null | undefined): string {
+  return typeof value === "string" ? value.trim().toUpperCase() : "";
+}
+
+function preferRunMatch(
+  current: WorkspaceRunMatch | undefined,
+  next: WorkspaceRunMatch,
+): WorkspaceRunMatch {
+  if (!current) return next;
+  const currentTime = Date.parse(current.updatedAt);
+  const nextTime = Date.parse(next.updatedAt);
+  if (!Number.isNaN(currentTime) && !Number.isNaN(nextTime) && nextTime !== currentTime) {
+    return nextTime > currentTime ? next : current;
+  }
+  if (Number.isNaN(currentTime) && !Number.isNaN(nextTime)) return next;
+  if (!Number.isNaN(currentTime) && Number.isNaN(nextTime)) return current;
+  if (current.nodeId === null) return current;
+  if (next.nodeId === null) return next;
+  return current;
+}
+
+function putRunMatch(
+  map: Map<string, WorkspaceRunMatch>,
+  key: string,
+  match: WorkspaceRunMatch,
+) {
+  map.set(key, preferRunMatch(map.get(key), match));
+}
+
+export function buildWorkspaceRunIndex(
+  runs: readonly WorkspaceRunRef[],
+  nodes: readonly WorkspaceNodeRef[],
+): WorkspaceRunIndex {
+  const nodeById = new Map<string, WorkspaceNodeRef>();
+  for (const node of nodes) {
+    if (node.id) nodeById.set(node.id, node);
+  }
+  const byIssueId = new Map<string, WorkspaceRunMatch>();
+  const byIssueIdentifier = new Map<string, WorkspaceRunMatch>();
+  for (const run of runs) {
+    if (!run.id) continue;
+    const base = {
+      runId: run.id,
+      runTitle: run.title,
+      status: run.status,
+      updatedAt: run.updated_at,
+    };
+    if (run.root_issue.id) {
+      putRunMatch(byIssueId, run.root_issue.id, { ...base, nodeId: null });
+    }
+    const rootIdentifier = normalizeIssueIdentifier(run.root_issue.identifier);
+    if (rootIdentifier) {
+      putRunMatch(byIssueIdentifier, rootIdentifier, { ...base, nodeId: null });
+    }
+    for (const nodeId of run.node_ids) {
+      const node = nodeById.get(nodeId);
+      const identifier = normalizeIssueIdentifier(node?.identifier);
+      if (!identifier) continue;
+      putRunMatch(byIssueIdentifier, identifier, { ...base, nodeId });
+    }
+  }
+  return { byIssueId, byIssueIdentifier };
+}
+
+export function lookupWorkspaceRun(
+  index: WorkspaceRunIndex,
+  item: Pick<WorkspaceWorkItem, "id" | "identifier">,
+): WorkspaceRunMatch | null {
+  if (item.id) {
+    const byId = index.byIssueId.get(item.id);
+    if (byId) return byId;
+  }
+  const identifier = normalizeIssueIdentifier(item.identifier);
+  if (!identifier) return null;
+  return index.byIssueIdentifier.get(identifier) ?? null;
 }

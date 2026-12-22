@@ -2,6 +2,8 @@ export { PipelineConsolePage, type PipelineConsolePageProps } from "./console-pa
 export { CONSOLE_COPY } from "./copy";
 export { WorkspaceView, type WorkspaceViewProps } from "./workspace-view";
 export {
+  buildWorkspaceRunIndex,
+  lookupWorkspaceRun,
   normalizeWorkspaceFilters,
   parseWorkspaceEnvelope,
   WORKSPACE_BUILTIN_STATUS_LABEL,
@@ -25,7 +27,11 @@ export {
   type WorkspaceInfo,
   type WorkspaceListPage,
   type WorkspaceMetrics,
+  type WorkspaceNodeRef,
   type WorkspaceProjectSummary,
+  type WorkspaceRunIndex,
+  type WorkspaceRunMatch,
+  type WorkspaceRunRef,
   type WorkspaceStatusCategory,
   type WorkspaceStatusFilter,
   type WorkspaceWorkItem,

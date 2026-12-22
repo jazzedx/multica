@@ -256,6 +256,11 @@ export function PipelineConsolePage({
     return snapshot.runs.find((run) => run.id === wanted) ?? null;
   }, [snapshot, location, initialRun]);
 
+  const workspacePipeline = useMemo(() => {
+    if (!snapshot || snapshot.source.mode === "demo") return null;
+    return { runs: snapshot.runs, nodes: snapshot.nodes };
+  }, [snapshot]);
+
   const issueHref = workspaceSlug
     ? (issue: InboxIssueLink) => paths.workspace(workspaceSlug).issueDetail(issueRouteRef(issue))
     : undefined;
@@ -271,6 +276,10 @@ export function PipelineConsolePage({
           page: location.page ?? null,
         }}
         onFiltersChange={(patch) => go(patch)}
+        pipeline={workspacePipeline}
+        onOpenRun={(runId, nodeId) =>
+          go({ view: "run", run: runId, node: nodeId, tab: "dag" })
+        }
       />
     );
   } else if (query.isLoading) {

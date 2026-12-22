@@ -3,6 +3,8 @@
 import { describe, expect, it } from "vitest";
 import { buildConsoleHash, parseConsoleHash } from "./model";
 import {
+  buildWorkspaceRunIndex,
+  lookupWorkspaceRun,
   normalizeWorkspaceFilters,
   parseWorkspaceEnvelope,
   WORKSPACE_ENDPOINT,
@@ -12,6 +14,8 @@ import {
   workspaceStatusLabel,
   workspaceStatusTone,
   type WorkspaceEnvelopeAvailable,
+  type WorkspaceNodeRef,
+  type WorkspaceRunRef,
 } from "./workspace-model";
 
 const ENVELOPE: WorkspaceEnvelopeAvailable = {
@@ -222,6 +226,83 @@ describe("workspace model helpers", () => {
       run: null,
       node: null,
       tab: "dag",
+    });
+  });
+
+  it("matches work items to their pipeline run by root issue or dispatched node", () => {
+    const nodes: WorkspaceNodeRef[] = [{ id: "n-child", identifier: "MULT-3" }];
+    const run = (
+      overrides: Partial<WorkspaceRunRef> & Pick<WorkspaceRunRef, "id">,
+    ): WorkspaceRunRef => ({
+      title: "运行",
+      status: "in_progress",
+      updated_at: "2026-12-21T10:00:00.000Z",
+      root_issue: { id: "issue-root", identifier: "MULT-100" },
+      node_ids: [],
+      ...overrides,
+    });
+    const runs: WorkspaceRunRef[] = [
+      run({
+        id: "run-old",
+        updated_at: "2026-12-20T10:00:00.000Z",
+        root_issue: { id: "i1", identifier: "MULT-1" },
+      }),
+      run({
+        id: "run-new",
+        status: "waiting_confirmation",
+        updated_at: "2026-12-21T10:00:00.000Z",
+        root_issue: { id: "i1", identifier: "MULT-1" },
+      }),
+      run({
+        id: "run-node",
+        status: "delivered",
+        updated_at: "2026-12-21T11:00:00.000Z",
+        root_issue: { id: "root-other", identifier: "MULT-999" },
+        node_ids: ["n-child"],
+      }),
+    ];
+    const index = buildWorkspaceRunIndex(runs, nodes);
+    expect(lookupWorkspaceRun(index, { id: "i1", identifier: "MULT-1" })).toMatchObject({
+      runId: "run-new",
+      status: "waiting_confirmation",
+      nodeId: null,
+    });
+    expect(lookupWorkspaceRun(index, { id: "i1", identifier: "MULT-OLD" })?.runId).toBe("run-new");
+    expect(lookupWorkspaceRun(index, { id: "other-id", identifier: " mult-1 " })?.runId).toBe(
+      "run-new",
+    );
+    expect(lookupWorkspaceRun(index, { id: "i3", identifier: "MULT-3" })).toMatchObject({
+      runId: "run-node",
+      status: "delivered",
+      nodeId: "n-child",
+    });
+    expect(lookupWorkspaceRun(index, { id: "i9", identifier: "MULT-9" })).toBeNull();
+  });
+
+  it("prefers the root issue link over a node link when runs share the same update time", () => {
+    const nodes: WorkspaceNodeRef[] = [{ id: "n-child", identifier: "MULT-1" }];
+    const runs: WorkspaceRunRef[] = [
+      {
+        id: "run-node",
+        title: "子节点运行",
+        status: "in_progress",
+        updated_at: "2026-12-21T10:00:00.000Z",
+        root_issue: { id: "root-other", identifier: "MULT-999" },
+        node_ids: ["n-child"],
+      },
+      {
+        id: "run-root",
+        title: "入口运行",
+        status: "in_progress",
+        updated_at: "2026-12-21T10:00:00.000Z",
+        root_issue: { id: "i1", identifier: "MULT-1" },
+        node_ids: [],
+      },
+    ];
+    const index = buildWorkspaceRunIndex(runs, nodes);
+    expect(lookupWorkspaceRun(index, { id: "other-id", identifier: "MULT-1" })).toMatchObject({
+      runId: "run-root",
+      nodeId: null,
     });
   });
 });
