@@ -1157,12 +1157,27 @@ describe("CreateIssueModal", () => {
     expect(mockClearDraft).not.toHaveBeenCalled();
   });
 
-  it("keeps new edits made during a label refresh against an older server", async () => {
+  it("does not read a label rejection out of the error text", async () => {
+    const user = userEvent.setup();
+    mockDraftStore.draft.manual.title = "Keep this draft";
+    mockDraftStore.draft.manual.labelIds = ["bug"];
+    mockCreateIssue.mockRejectedValueOnce(
+      new ApiError("one or more labels not found in this workspace", 400, "Bad Request"),
+    );
+    renderModal(<CreateIssueModal onClose={vi.fn()} />);
+    await user.click(screen.getByRole("button", { name: "Create issue" }));
+    await waitFor(() => expect(mockToastError).toHaveBeenCalled());
+    expect(mockListLabels).not.toHaveBeenCalled();
+    expect(mockDraftStore.draft.manual.labelIds).toEqual(["bug"]);
+    expect(mockClearDraft).not.toHaveBeenCalled();
+  });
+
+  it("keeps new edits made during a label refresh", async () => {
     const user = userEvent.setup();
     mockDraftStore.draft.manual.title = "Keep this draft";
     mockDraftStore.draft.manual.labelIds = ["deleted"];
     mockCreateIssue.mockRejectedValueOnce(
-      new ApiError("one or more labels not found in this workspace", 400, "Bad Request"),
+      new ApiError("Label missing", 400, "Bad Request", { code: "invalid_issue_label" }),
     );
     let resolve!: (value: unknown) => void;
     mockListLabels.mockReturnValueOnce(new Promise((done) => { resolve = done; }));

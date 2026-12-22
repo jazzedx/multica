@@ -839,8 +839,7 @@ export function ManualCreatePanel({
       }
       if (
         err instanceof ApiError && err.status === 400 && labelIds.length > 0 &&
-        (sourceCode === "invalid_issue_label" ||
-          (!sourceCode && err.message === "one or more labels not found in this workspace"))
+        sourceCode === "invalid_issue_label"
       ) {
         if (!mountedRef.current) return false;
         // The picker hides deleted labels, but the draft still holds their IDs.
