@@ -1117,6 +1117,21 @@ describe("ApiClient label response schemas", () => {
   });
 });
 
+describe("ApiClient agent editors", () => {
+  it("fails closed for malformed permissions and accepts a member-only response", async () => {
+    const fetchEditors = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: "true" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: true })));
+    vi.stubGlobal("fetch", fetchEditors);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: false, editor_ids: [], history: [] });
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: true, editor_ids: [], history: [] });
+    const headers = new Headers(fetchEditors.mock.calls[0][1].headers);
+    expect(headers.get("X-Workspace-ID")).toBe("w");
+    expect(headers.get("X-Workspace-Slug")).toBeFalsy();
+  });
+});
+
 describe("ApiClient agent builder runtime switch", () => {
   it("PATCHes the session runtime endpoint and returns the runtime the server bound", async () => {
     const fetchMock = vi.fn().mockResolvedValue(

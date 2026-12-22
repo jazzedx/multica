@@ -61,13 +61,27 @@ function renderSettings(
 }
 
 describe("AgentAccessSettings plan access", () => {
+  const setAgentEditor = vi.fn(async () => {});
   beforeEach(() => {
     feature = "available";
     setApiInstance({
+      getAgentEditors: vi.fn(async () => ({ can_edit: true, editor_ids: [], history: [] })),
+      setAgentEditor,
       getWorkspaceFeatures: vi.fn(async () => ({ features: { agent_invocation_members: feature } })),
     } as unknown as ApiClient);
   });
   afterEach(cleanup);
+
+  it("offers editing only to people already in the saved audience", async () => {
+    renderSettings(agent({
+      permission_mode: "public_to",
+      invocation_targets: [{ target_type: "member", target_id: "u1" }],
+    }));
+    const grant = await screen.findByRole("switch", { name: "Allow Alice to edit" });
+    expect(screen.queryByRole("switch", { name: "Allow Bob to edit" })).not.toBeInTheDocument();
+    fireEvent.click(grant);
+    await waitFor(() => expect(setAgentEditor).toHaveBeenCalledWith("a1", "u1", true, "ws-1"));
+  });
 
   it("offers Specific people when the plan includes it", async () => {
     renderSettings(agent({}));

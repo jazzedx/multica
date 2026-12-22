@@ -12,6 +12,7 @@ import {
 } from "../../settings/components/settings-layout";
 import { useT } from "../../i18n";
 import { AccessPicker } from "./inspector/access-picker";
+import { AgentEditorSettings } from "./agent-editor-settings";
 import { useAgentAccessDecision } from "./use-can-edit-agent-access";
 
 export function AgentAccessSettings({
@@ -66,6 +67,10 @@ export function AgentAccessSettings({
           />
         </SettingsCard>
       </SettingsSection>
+      {canEdit && currentUserId && currentUserId === agent.owner_id &&
+        !agent.archived_at && !agent.definition_source_id && !agent.system_key && (
+          <AgentEditorSettings key={agent.id} agent={agent} members={members} ownerId={currentUserId} />
+        )}
       <SettingsSection title={t(($) => $.access.run_logs_title)}>
         <SettingsCard>
           <SettingsRow

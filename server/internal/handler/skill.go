@@ -3143,9 +3143,6 @@ func (h *Handler) SetAgentSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "edit skills on the original agent")
 		return
 	}
-	if !h.canManageAgent(w, r, agent) {
-		return
-	}
 
 	var req SetAgentSkillsRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -3161,21 +3158,18 @@ func (h *Handler) SetAgentSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve skill access")
 		return
 	}
-	if !h.validateAgentSkillIDsInWorkspace(w, r, agent, skillUUIDs, viewer) {
-		return
-	}
-	if len(skillUUIDs) > 0 && h.rejectQoderOverrides(w, r, agent, qoderOverrides{skills: len(skillUUIDs)}) {
-		return
-	}
-
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to start transaction")
+	tx, agent, ok := h.beginAgentSkillEdit(w, r, agent)
+	if !ok {
 		return
 	}
 	defer tx.Rollback(r.Context())
-
 	qtx := h.Queries.WithTx(tx)
+	if !validateAgentSkillIDsInWorkspace(qtx, w, r, agent, skillUUIDs, viewer) {
+		return
+	}
+	if rejectAgentSkillOverrides(qtx, w, r, agent, len(skillUUIDs)) {
+		return
+	}
 
 	if err := qtx.RemoveAgentSkillsNotIn(r.Context(), db.RemoveAgentSkillsNotInParams{
 		AgentID:      agent.ID,
@@ -3200,7 +3194,6 @@ func (h *Handler) SetAgentSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to commit")
 		return
 	}
-
 	h.writeUpdatedAgentSkills(w, r, agent, viewer)
 }
 
@@ -3212,9 +3205,6 @@ func (h *Handler) AddAgentSkills(w http.ResponseWriter, r *http.Request) {
 	}
 	if agent.DefinitionSourceID.Valid {
 		writeError(w, http.StatusForbidden, "edit skills on the original agent")
-		return
-	}
-	if !h.canManageAgent(w, r, agent) {
 		return
 	}
 
@@ -3232,21 +3222,19 @@ func (h *Handler) AddAgentSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve skill access")
 		return
 	}
-	if !h.validateAgentSkillIDsInWorkspace(w, r, agent, skillUUIDs, viewer) {
-		return
-	}
-	if len(skillUUIDs) > 0 && h.rejectQoderOverrides(w, r, agent, qoderOverrides{skills: len(skillUUIDs)}) {
-		return
-	}
-
-	tx, err := h.TxStarter.Begin(r.Context())
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to start transaction")
+	tx, agent, ok := h.beginAgentSkillEdit(w, r, agent)
+	if !ok {
 		return
 	}
 	defer tx.Rollback(r.Context())
-
 	qtx := h.Queries.WithTx(tx)
+	if !validateAgentSkillIDsInWorkspace(qtx, w, r, agent, skillUUIDs, viewer) {
+		return
+	}
+	if rejectAgentSkillOverrides(qtx, w, r, agent, len(skillUUIDs)) {
+		return
+	}
+
 	for _, skillID := range skillUUIDs {
 		if err := qtx.AddAgentSkill(r.Context(), db.AddAgentSkillParams{
 			AgentID: agent.ID,
@@ -3262,7 +3250,6 @@ func (h *Handler) AddAgentSkills(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to commit")
 		return
 	}
-
 	h.writeUpdatedAgentSkills(w, r, agent, viewer)
 }
 
@@ -3274,9 +3261,6 @@ func (h *Handler) SetAgentSkillEnabled(w http.ResponseWriter, r *http.Request) {
 	}
 	if agent.DefinitionSourceID.Valid {
 		writeError(w, http.StatusForbidden, "edit skills on the original agent")
-		return
-	}
-	if !h.canManageAgent(w, r, agent) {
 		return
 	}
 
@@ -3296,9 +3280,15 @@ func (h *Handler) SetAgentSkillEnabled(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve skill access")
 		return
 	}
+	tx, agent, ok := h.beginAgentSkillEdit(w, r, agent)
+	if !ok {
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
 	// Toggling an existing binding is allowed whether or not the caller can
 	// see the skill: it changes only what their agent loads.
-	rows, err := h.Queries.SetAgentSkillEnabled(r.Context(), db.SetAgentSkillEnabledParams{
+	rows, err := qtx.SetAgentSkillEnabled(r.Context(), db.SetAgentSkillEnabledParams{
 		AgentID: agent.ID,
 		SkillID: skillID,
 		Enabled: *req.Enabled,
@@ -3312,6 +3302,10 @@ func (h *Handler) SetAgentSkillEnabled(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to commit")
+		return
+	}
 	h.writeUpdatedAgentSkills(w, r, agent, viewer)
 }
 
@@ -3327,9 +3321,6 @@ func (h *Handler) RemoveAgentSkill(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusForbidden, "edit skills on the original agent")
 		return
 	}
-	if !h.canManageAgent(w, r, agent) {
-		return
-	}
 	skillID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "skillId"), "skill_id")
 	if !ok {
 		return
@@ -3339,11 +3330,21 @@ func (h *Handler) RemoveAgentSkill(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "failed to resolve skill access")
 		return
 	}
-	if err := h.Queries.RemoveAgentSkill(r.Context(), db.RemoveAgentSkillParams{
+	tx, agent, ok := h.beginAgentSkillEdit(w, r, agent)
+	if !ok {
+		return
+	}
+	defer tx.Rollback(r.Context())
+	qtx := h.Queries.WithTx(tx)
+	if err := qtx.RemoveAgentSkill(r.Context(), db.RemoveAgentSkillParams{
 		AgentID: agent.ID,
 		SkillID: skillID,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to remove agent skill")
+		return
+	}
+	if err := tx.Commit(r.Context()); err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to commit")
 		return
 	}
 	h.writeUpdatedAgentSkills(w, r, agent, viewer)
@@ -3352,8 +3353,8 @@ func (h *Handler) RemoveAgentSkill(w http.ResponseWriter, r *http.Request) {
 // validateAgentSkillIDsInWorkspace answers 404 for a requested skill outside
 // the agent's workspace, or one the caller cannot see that is not already
 // bound to the agent: a caller can keep such a binding but not create one.
-func (h *Handler) validateAgentSkillIDsInWorkspace(w http.ResponseWriter, r *http.Request, agent db.Agent, skillUUIDs []pgtype.UUID, viewer skillViewer) bool {
-	boundIDs, err := h.Queries.ListAgentSkillIDs(r.Context(), agent.ID)
+func validateAgentSkillIDsInWorkspace(q *db.Queries, w http.ResponseWriter, r *http.Request, agent db.Agent, skillUUIDs []pgtype.UUID, viewer skillViewer) bool {
+	boundIDs, err := q.ListAgentSkillIDs(r.Context(), agent.ID)
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to list agent skills")
 		return false
@@ -3365,7 +3366,7 @@ func (h *Handler) validateAgentSkillIDsInWorkspace(w http.ResponseWriter, r *htt
 			continue
 		}
 		seen[key] = struct{}{}
-		skill, err := h.Queries.GetSkillInWorkspace(r.Context(), db.GetSkillInWorkspaceParams{
+		skill, err := q.GetSkillInWorkspace(r.Context(), db.GetSkillInWorkspaceParams{
 			ID:          skillID,
 			WorkspaceID: agent.WorkspaceID,
 		})

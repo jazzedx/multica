@@ -810,6 +810,21 @@
       "tooltip": "Espacio de trabajo: todos los de este espacio de trabajo pueden usar este agente"
     }
   },
+  "editors": {
+    "title": "Quién puede editar este agente",
+    "hint": "Se puede cambiar el nombre, la descripción, las instrucciones y las habilidades. Afecta a futuras ejecuciones de todos, incluido el uso de aplicaciones conectadas. Elige solo a personas de confianza.",
+    "share_first": "Primero comparte el agente con miembros normales y guarda los cambios. Solo el propietario puede dar permiso de edición.",
+    "search": "Buscar por nombre o correo",
+    "toggle": "Permitir que {{name}} edite",
+    "retry": "Recargar permisos de edición",
+    "failed": "No se pudieron guardar los permisos",
+    "history": "Ediciones y restauraciones recientes",
+    "former": "Antiguo miembro",
+    "restore": "Restaurar valores anteriores",
+    "confirm": "Se recuperarán los valores anteriores de los campos indicados. Los cambios posteriores en esos campos se sobrescribirán. Los demás ajustes no cambiarán.",
+    "restored": "Valores restaurados",
+    "restore_failed": "No se pudo restaurar. Revisa el nombre y los permisos de las habilidades."
+  },
   "access": {
     "section_title": "Quién puede ejecutar este agente",
     "tooltip": "Acceso: quién puede ejecutar este agente",

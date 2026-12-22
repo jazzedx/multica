@@ -3423,6 +3423,17 @@ export const EMPTY_AGENT_BUILDER_SESSION_LIST: {
   sessions: AgentBuilderSessionSummary[];
 } = { sessions: [] };
 
+export const AgentEditorsSchema = z.object({
+  can_edit: z.boolean().default(false),
+  editor_ids: z.array(z.string()).nullish().transform((ids) => ids ?? []),
+  history: z.array(z.object({
+    id: z.string(),
+    actor_id: z.string(),
+    created_at: z.string(),
+    fields: z.array(z.string()).default([]),
+  })).nullish().transform((rows) => rows ?? []),
+});
+
 export const AgentBuilderRuntimeSwitchSchema = z.object({
   runtime_id: z.string(),
 }).loose();

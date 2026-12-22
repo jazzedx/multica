@@ -50,6 +50,7 @@ interface InspectorProps {
   members: MemberWithUser[];
   currentUserId: string | null;
   canEdit: boolean;
+  canEditContent?: boolean;
   onUpdate: (id: string, data: Record<string, unknown>) => Promise<void>;
   /** Rendered last in the form column, below the execution settings. */
   footer?: ReactNode;
@@ -116,6 +117,7 @@ export function AgentDetailInspector({
   members,
   currentUserId,
   canEdit,
+  canEditContent = canEdit,
   onUpdate,
   footer,
 }: InspectorProps) {
@@ -210,7 +212,7 @@ export function AgentDetailInspector({
     savedValue: savedProfile,
     onSave: saveProfile,
     enabled:
-      canEdit &&
+      canEditContent &&
       profileDraft.name.length > 0 &&
       isAgentDescriptionWithinLimit(profileDraft.description),
     isEqual: profileDraftsEqual,
@@ -318,7 +320,7 @@ export function AgentDetailInspector({
                     value={name}
                     onChange={(event) => nameField.edit(event.target.value)}
                     onBlur={profileAutoSave.flush}
-                    disabled={!canEdit}
+                    disabled={!canEditContent}
                     aria-invalid={nameInvalid || undefined}
                   />
                   {nameInvalid ? (
@@ -342,7 +344,7 @@ export function AgentDetailInspector({
                     value={description}
                     onChange={(event) => descriptionField.edit(event.target.value)}
                     onBlur={profileAutoSave.flush}
-                    disabled={!canEdit || !!agent.definition_source_id}
+                    disabled={!canEditContent || !!agent.definition_source_id}
                     rows={5}
                     // No maxLength: it counts UTF-16 units and would disagree
                     // with the counter on emoji. Past the limit the counter

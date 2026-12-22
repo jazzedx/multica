@@ -2329,7 +2329,11 @@ func writeDefinitionShareBlocked(w http.ResponseWriter, blockers []db.ListAgentD
 	})
 }
 
-// canManageAgent checks whether the current user can update or archive an agent.
+func (h *Handler) hasAgentManagementRole(r *http.Request, agent db.Agent, member db.Member) bool {
+	return roleAllowed(member.Role, "owner", "admin") || h.requestIsUser(r, agent.OwnerID)
+}
+
+// canManageAgent checks whether the current user can manage or archive an agent.
 // Only the agent owner or workspace owner/admin can manage any agent,
 // regardless of whether it is public or private.
 func (h *Handler) canManageAgent(w http.ResponseWriter, r *http.Request, agent db.Agent) bool {
@@ -2338,9 +2342,7 @@ func (h *Handler) canManageAgent(w http.ResponseWriter, r *http.Request, agent d
 	if !ok {
 		return false
 	}
-	isAdmin := roleAllowed(member.Role, "owner", "admin")
-	isAgentOwner := h.requestIsUser(r, agent.OwnerID)
-	if !isAdmin && !isAgentOwner {
+	if !h.hasAgentManagementRole(r, agent, member) {
 		writeError(w, http.StatusForbidden, "only the agent owner can manage this agent")
 		return false
 	}
@@ -2353,15 +2355,37 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !h.canManageAgent(w, r, existing) {
-		return
-	}
-
 	var req UpdateAgentRequest
 	rawFields, err := decodeJSONBodyWithRawFields(r.Body, &req)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
+	}
+
+	editTx, existing, ok := h.beginAgentContentEdit(w, r, existing)
+	if !ok {
+		return
+	}
+	if editTx != nil {
+		defer editTx.Rollback(r.Context())
+		fields := make([]string, 0, 3)
+		for key := range rawFields {
+			if key != "name" && key != "description" && key != "instructions" {
+				writeError(w, http.StatusForbidden, "editors may only update name, description and instructions")
+				return
+			}
+			if !bytes.Equal(rawFields[key], []byte("null")) {
+				fields = append(fields, key)
+			}
+		}
+		if req.Name == nil && req.Description == nil && req.Instructions == nil {
+			writeError(w, http.StatusBadRequest, "an editable field is required")
+			return
+		}
+		slices.Sort(fields)
+		if !recordAgentEdit(w, r, h.Queries.WithTx(editTx), existing, fields) {
+			return
+		}
 	}
 
 	if req.DefinitionSquadID != "" && (req.RuntimeID == nil || len(rawFields) != 2 || isMachineCredentialActor(r) || !h.requestIsUser(r, existing.OwnerID)) {
@@ -2883,12 +2907,14 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Only binding writes and turning on definition sharing need this
-	// transaction. Hold the same runtime lock as revocation until the new
+	// Hold the same runtime lock as revocation until the new
 	// binding commits; a preflight-only check is stale as soon as a public
 	// runtime becomes private.
 	updateQueries := h.Queries
-	var bindingTx pgx.Tx
+	bindingTx := editTx
+	if bindingTx != nil {
+		updateQueries = h.Queries.WithTx(bindingTx)
+	}
 	// Set when queued/deferred rows were re-stamped, so the new runtime's daemon
 	// is woken after commit instead of waiting out its empty-claim cache.
 	var pendingMovedTo pgtype.UUID
@@ -3002,6 +3028,17 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	// Change the audience and drop grants that are no longer eligible under
+	// the same agent row lock as owner revocation and delegated edits.
+	if replacePermissionTargets && bindingTx == nil {
+		bindingTx, err = h.TxStarter.Begin(r.Context())
+		if err != nil {
+			writeError(w, 500, "failed to start access update")
+			return
+		}
+		defer bindingTx.Rollback(r.Context())
+		updateQueries = h.Queries.WithTx(bindingTx)
+	}
 	updated, err := updateQueries.UpdateAgent(r.Context(), params)
 	if err != nil {
 		// A rename onto another active agent's name — mirror CreateAgent and
@@ -3020,6 +3057,17 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if replacePermissionTargets {
+		if err := replaceInvocationTargetsWithQueries(r.Context(), updateQueries, updated.ID, parseUUID(requestUserID(r)), resolvedPerm.targets); err != nil {
+			slog.Warn("update agent: persist invocation targets failed", append(logger.RequestAttrs(r), "error", err, "agent_id", id)...)
+			writeError(w, http.StatusInternalServerError, "failed to update invocation targets")
+			return
+		}
+		if err := updateQueries.PruneAgentEditors(r.Context(), db.PruneAgentEditorsParams{WorkspaceID: updated.WorkspaceID, AgentID: updated.ID}); err != nil {
+			writeError(w, 500, "failed to revoke editors")
+			return
+		}
+	}
 	if bindingTx != nil {
 		if err := bindingTx.Commit(r.Context()); err != nil {
 			writeError(w, http.StatusInternalServerError, "failed to commit agent binding")
@@ -3081,16 +3129,6 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// Invocation targets (MUL-3963): replace wholesale when the owner touched
-	// permission. Done after the row update so a permission_mode flip and its
-	// targets land together.
-	if replacePermissionTargets {
-		if err := h.replaceInvocationTargets(r.Context(), updated.ID, parseUUID(requestUserID(r)), resolvedPerm.targets); err != nil {
-			slog.Warn("update agent: persist invocation targets failed", append(logger.RequestAttrs(r), "error", err, "agent_id", id)...)
-			writeError(w, http.StatusInternalServerError, "failed to update invocation targets")
-			return
-		}
-	}
 	invocationAdmission.admitted(r.Context())
 
 	resp := h.agentToResponse(updated)
@@ -3118,6 +3156,11 @@ func (h *Handler) UpdateAgent(w http.ResponseWriter, r *http.Request) {
 	// runtime), but they must not learn more from the mutation response than
 	// GET /api/agents/{id} shows them.
 	h.redactAgentMutationResponse(r, updated, actorType, userID, &resp)
+	if editTx != nil {
+		// Delegated edits never need secrets, including for requests without
+		// a cached workspace member in the context.
+		redactMcpConfig(&resp)
+	}
 	if h.composioMCPAppsEnabled(r.Context()) && !h.requestIsUser(r, updated.OwnerID) {
 		redactComposioToolkitAllowlist(&resp)
 	}

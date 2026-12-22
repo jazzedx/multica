@@ -3082,6 +3082,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetAgent)
 					r.Put("/", h.UpdateAgent)
+					r.With(handler.RequireHumanActor).Get("/editors", h.GetAgentEditors)
+					r.With(handler.RequireHumanActor).Put("/editors/{userID}", h.SetAgentEditor)
+					r.With(handler.RequireHumanActor).Post("/editor-history/{revisionID}/restore", h.RestoreAgentEditorRevision)
 					r.Get("/apps", h.ListAgentApps)
 					r.With(handler.RequireHumanActor).Put("/apps", h.UpdateAgentApps)
 					r.Post("/archive", h.ArchiveAgent)

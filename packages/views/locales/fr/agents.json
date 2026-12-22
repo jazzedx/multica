@@ -835,6 +835,21 @@
       "tooltip": "Espace de travail · tout le monde dans cet espace de travail peut utiliser cet agent"
     }
   },
+  "editors": {
+    "title": "Qui peut modifier cet agent",
+    "hint": "Les éditeurs peuvent modifier le nom, la description, les instructions et les compétences. Cela affecte les prochaines exécutions de tous, y compris les applications connectées. Choisissez des personnes de confiance.",
+    "share_first": "Partagez d’abord l’agent avec des membres ordinaires et enregistrez. Seul le propriétaire peut accorder le droit de modification.",
+    "search": "Rechercher par nom ou adresse e-mail",
+    "toggle": "Autoriser {{name}} à modifier",
+    "retry": "Recharger les droits de modification",
+    "failed": "Impossible d’enregistrer les droits",
+    "history": "Modifications et restaurations récentes",
+    "former": "Ancien membre",
+    "restore": "Restaurer les valeurs précédentes",
+    "confirm": "Les champs indiqués retrouveront leurs valeurs précédentes. Les modifications ultérieures de ces champs seront écrasées. Les autres paramètres restent inchangés.",
+    "restored": "Valeurs restaurées",
+    "restore_failed": "Restauration impossible. Vérifiez le nom et les droits sur les compétences."
+  },
   "access": {
     "section_title": "Qui peut exécuter cet agent",
     "tooltip": "Accès · qui peut exécuter cet agent",

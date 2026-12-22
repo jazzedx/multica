@@ -235,6 +235,13 @@ func (h *Handler) revokeMember(ctx context.Context, workspaceID, userID, memberI
 		return empty, err
 	}
 
+	if err := qtx.RevokeMemberAgentEditors(ctx, db.RevokeMemberAgentEditorsParams{
+		WorkspaceID: workspaceID,
+		UserID:      userID,
+	}); err != nil {
+		return empty, err
+	}
+
 	// skill.visible_to has no FK either: drop this member from every skill's
 	// list here, so a re-invited user does not regain restricted skills.
 	if err := qtx.RemoveUserFromSkillVisibleTo(ctx, db.RemoveUserFromSkillVisibleToParams{

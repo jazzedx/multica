@@ -38,6 +38,7 @@ import { useWorkspacePaths } from "@multica/core/paths";
 import { isArchivableAgent, isMikaAgent } from "@multica/core/onboarding";
 import {
   agentDetailOptions,
+  agentEditorsOptions,
   agentListOptions,
   cacheAgentResponse,
   memberListOptions,
@@ -175,13 +176,18 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
     useMemo(() => (agent ? { kind: "agent", agent } : null), [agent]),
   );
 
-  // Backend gates archive and restore identically to edit, so a single
-  // `canEdit` covers them all.
+  // Management and delegated content editing are separate capabilities.
   const {
     canAssign,
     canEdit,
     isLoading: permissionsLoading,
   } = useAgentPermissions(agent, wsId);
+
+  const checkEditor = !!agent && !canEdit.allowed && !permissionsLoading &&
+    !agent.archived_at && !agent.system_key && !agent.definition_source_id &&
+    agent.permission_mode === "public_to" && !!currentUser?.id;
+  const editor = useQuery(agentEditorsOptions(wsId, agentId, checkEditor ? currentUser.id : ""));
+  const canEditContent = canEdit.allowed || (checkEditor && editor.isSuccess && editor.data.can_edit);
 
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [confirmCancelRuns, setConfirmCancelRuns] = useState(false);
@@ -626,7 +632,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
   );
 
   const notices = [
-    !canEdit.allowed && (
+    !canEditContent && (
       <CapabilityBanner
         key="capability"
         reason={canEdit.reason}
@@ -774,8 +780,9 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
           <AgentChannelsSection agent={agent} />
 
           <AgentInstructionsSection
+            key={`${agent.id}:${canEditContent}`}
             agent={agent}
-            canEdit={canEdit.allowed && !agent.definition_source_id}
+            canEdit={canEditContent && !agent.definition_source_id}
             onUpdate={handleUpdate}
           />
 
@@ -791,7 +798,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
               )}
               <AgentSkillsSection
                 agent={agent}
-                canEdit={canEdit.allowed && !agent.definition_source_id}
+                canEdit={canEditContent && !agent.definition_source_id}
                 onManage={() => openAdvanced("skills")}
               />
             </>
@@ -807,6 +814,7 @@ export function AgentDetailPage({ agentId }: AgentDetailPageProps) {
         onUpdate={handleUpdate}
         currentUserId={currentUserId}
         canEdit={canEdit.allowed}
+        canEditContent={canEditContent}
         section={advancedSection}
         onSectionChange={openAdvanced}
         lifecycle={

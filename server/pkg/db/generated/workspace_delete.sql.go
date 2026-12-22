@@ -514,6 +514,12 @@ deleted_issue_pr_automation AS (
 deleted_issue_pr_exclusions AS (
     DELETE FROM issue_pull_request_exclusion WHERE workspace_id = $1
 ),
+deleted_agent_editors AS (
+    DELETE FROM agent_editor WHERE workspace_id = $1
+),
+deleted_agent_editor_revisions AS (
+    DELETE FROM agent_editor_revision WHERE workspace_id = $1
+),
 deleted_agent_invocation_targets AS (
     DELETE FROM agent_invocation_target
     WHERE agent_id IN (SELECT id FROM ws_agents)

@@ -444,6 +444,7 @@ import {
   CommentTriggerPreviewSchema,
   IssueTriggerPreviewSchema,
   AgentBuilderRuntimeSwitchSchema,
+  AgentEditorsSchema,
   AgentBuilderSessionSchema,
   AgentBuilderSessionListSchema,
   AgentAvatarSuggestionSchema,
@@ -3125,6 +3126,28 @@ export class ApiClient {
       method: "PUT",
       headers: workspaceHeader(workspace),
       body: JSON.stringify(data),
+    });
+  }
+
+  async getAgentEditors(id: string, workspaceId: string) {
+    const raw = await this.fetch<unknown>(`/api/agents/${id}/editors`, {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    return parseWithFallback<z.infer<typeof AgentEditorsSchema>>(
+      raw, AgentEditorsSchema, { can_edit: false, editor_ids: [], history: [] },
+      { endpoint: "GET /api/agents/{id}/editors", sensitive: true },
+    );
+  }
+
+  async setAgentEditor(id: string, userId: string, enabled: boolean, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editors/${encodeURIComponent(userId)}`, {
+      method: "PUT", headers: workspaceHeader({ workspaceId }), body: JSON.stringify({ enabled }),
+    });
+  }
+
+  async restoreAgentEdit(id: string, revisionId: string, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editor-history/${encodeURIComponent(revisionId)}/restore`, {
+      method: "POST", headers: workspaceHeader({ workspaceId }),
     });
   }
 

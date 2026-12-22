@@ -49,6 +49,7 @@ Every agent has an owner and an Access setting. Access decides who can run it, m
 Some rules that matter for teams:
 
 - Workspace `owner`s and `admin`s can see and manage every agent, but cannot use their role to run an agent they were not granted. Only the agent's owner can change its Access.
+- Give a trusted maintainer editing access to just one agent in **Settings → Access**. Turning editing off keeps their existing access to run it. Removing them from the audience clears their editing grant.
 - Guests cannot run or @-mention agents.
 - The assignee picker and the @-mention menu only list agents the person can run.
 - A squad does not widen access: to assign or @-mention a squad, a person must be allowed to run its leader.
