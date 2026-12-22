@@ -300,7 +300,7 @@ func TestExperienceFeedbackHubWritePermissions(t *testing.T) {
 	// A source-workspace member who did not report it may not edit or delete.
 	updateReq := withURLParams(
 		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
-			"title": "Edited by someone else", "body": "body", "scene_key": "feedback.hub",
+			"title": "Edited by someone else", "body": "body", "scene_key": "work.projects", "type_key": "optimization",
 		}), sourceMember),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
@@ -314,11 +314,15 @@ func TestExperienceFeedbackHubWritePermissions(t *testing.T) {
 	// The reporter may still edit their own feedback.
 	reporterUpdate := withURLParams(
 		asUser(newRequest(http.MethodPut, "/api/workspaces/"+testWorkspaceID+"/experience-feedback/"+created.DisplayID, map[string]any{
-			"title": "Edited by reporter", "body": "body", "scene_key": "feedback.hub",
+			"title": "Edited by reporter", "body": "body", "scene_key": "work.projects", "type_key": "optimization",
 		}), testUserID),
 		"id", testWorkspaceID, "ref", created.DisplayID,
 	)
-	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, reporterUpdate).Want(http.StatusOK)
+	var reclassified ExperienceFeedbackListItem
+	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, reporterUpdate).Want(http.StatusOK).JSON(&reclassified)
+	if reclassified.DisplayID != created.DisplayID || reclassified.TypeKey != "optimization" || reclassified.SceneKey != "work.projects" {
+		t.Fatalf("the reporter should be able to reclassify their feedback: %+v", reclassified)
+	}
 
 	// Walk the feedback to awaiting_verification as a hub member, then the
 	// reporter may pass verification while another source member may not.

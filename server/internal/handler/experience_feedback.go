@@ -575,10 +575,16 @@ func experienceFeedbackItem(
 	links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView,
 	acc experienceFeedbackAccess,
 ) ExperienceFeedbackListItem {
+	// The original type owns the number forever. Reclassification changes
+	// the category shown to users without breaking existing references.
+	currentType := row.TypeKey
+	if row.TypeOverride.Valid {
+		currentType = row.TypeOverride.String
+	}
 	item := ExperienceFeedbackListItem{
 		ID:        uuidToString(row.ID),
 		DisplayID: experienceFeedbackDisplayID(row.TypeKey, row.Number),
-		TypeKey:   row.TypeKey,
+		TypeKey:   currentType,
 		Title:     row.Title,
 		SceneKey:  row.SceneKey,
 		Status:    row.Status,

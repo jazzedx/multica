@@ -58,6 +58,7 @@ func newFeedbackCreateTestCmd() *cobra.Command {
 
 func newFeedbackEditTestCmd() *cobra.Command {
 	cmd := &cobra.Command{Use: "edit"}
+	cmd.Flags().String("type", "", "")
 	cmd.Flags().String("title", "", "")
 	cmd.Flags().String("body", "", "")
 	cmd.Flags().String("body-file", "", "")
@@ -423,6 +424,34 @@ func TestFeedbackEditMergesFieldsFromPriorGet(t *testing.T) {
 	}
 	if putBody["scene_key"] != "feedback.hub" {
 		t.Fatalf("scene_key = %v, want the preserved scene", putBody["scene_key"])
+	}
+	if _, ok := putBody["type_key"]; ok {
+		t.Fatal("an unrelated edit must not overwrite the current type")
+	}
+}
+
+func TestFeedbackEditTypeOnly(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		item := feedbackTestItem("VERT-BUG-7")
+		item["type_key"] = "problem"
+		if r.Method == http.MethodPut {
+			var body map[string]any
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Error(err)
+			}
+			if body["type_key"] != "optimization" || body["scene_key"] != item["scene_key"] || body["title"] != item["title"] {
+				t.Errorf("unexpected edit: %+v", body)
+			}
+			item["type_key"] = body["type_key"]
+		}
+		_ = json.NewEncoder(w).Encode(item)
+	}))
+	defer srv.Close()
+	setCLITestServerEnv(t, srv.URL)
+	cmd := newFeedbackEditTestCmd()
+	_ = cmd.Flags().Set("type", "optimization")
+	if _, err := captureStdout(t, func() error { return runFeedbackEdit(cmd, []string{"VERT-BUG-7"}) }); err != nil {
+		t.Fatal(err)
 	}
 }
 

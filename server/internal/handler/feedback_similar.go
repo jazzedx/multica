@@ -75,7 +75,7 @@ func rankFeedbackTitles(query, scene string, rows []db.ListFeedbackTitlesRow) []
 		if row.Status != "closed" && row.Status != "declined" {
 			score += 4
 		}
-		match := feedbackMatch{DisplayID: experienceFeedbackDisplayID(row.TypeKey, row.Number), Title: row.Title, Status: row.Status, TypeKey: row.TypeKey, score: score}
+		match := feedbackMatch{DisplayID: experienceFeedbackDisplayID(row.TypeKey, row.Number), Title: row.Title, Status: row.Status, TypeKey: row.CurrentTypeKey, score: score}
 		pos := 0
 		for pos < len(best) && best[pos].score >= score {
 			pos++

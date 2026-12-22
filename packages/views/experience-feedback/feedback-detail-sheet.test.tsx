@@ -1,12 +1,20 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, expect, it, vi } from "vitest";
 import { ApiClient, setApiInstance } from "@multica/core/api";
 import { renderWithI18n } from "../test/i18n";
 import { FeedbackDetailSheet } from "./feedback-detail-sheet";
 
-vi.mock("./feedback-scene-catalog", () => ({
-  useFeedbackSceneCatalog: () => ({ labelFor: () => "", sceneLineFor: () => "" }),
+vi.mock("./feedback-scene-catalog", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./feedback-scene-catalog")>()),
+  useFeedbackSceneCatalog: () => ({
+    groups: [{ id: "work", label: "工作", items: [
+      { key: "work.projects", label: "项目" }, { key: "boards.collab.task", label: "任务" },
+    ] }],
+    labelFor: (key: string) => key,
+    sceneLineFor: (key: string) => key,
+  }),
 }));
 vi.mock("./feedback-comment-composer", () => ({
   FeedbackCommentComposer: ({ value, onChange }: { value: string; onChange: (next: string) => void }) => (
@@ -84,6 +92,52 @@ it("reads the detail once after saving an edit", async () => {
   const detailReads = requests.filter((r) => r === "GET /api/workspaces/ws/experience-feedback/F-1");
   expect(requests[0]).toBe("PUT /api/workspaces/ws/experience-feedback/F-1");
   expect(detailReads).toHaveLength(1);
+});
+
+it("edits classification from the list pencil and resets unsaved changes on cancel", async () => {
+  const put = vi.fn();
+  let item = {
+    id: "feedback-1", display_id: "VERT-BUG-7", type_key: "problem", title: "Original",
+    scene_key: "boards.task", status: "pending", updated_at: "2026-01-01",
+    reporter: { type: "member", id: "u1" }, body: "Keep this", permissions: { can_edit: true },
+  };
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/comments")) return Response.json([]);
+    if (init?.method === "PUT") {
+      const payload = JSON.parse(String(init.body));
+      put(payload);
+      item = { ...item, ...payload };
+    }
+    return Response.json(item);
+  });
+  setApiInstance(new ApiClient("https://example.test"));
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  renderWithI18n(
+    <QueryClientProvider client={client}>
+      <FeedbackDetailSheet workspaceId="ws" refId="VERT-BUG-7" initialEditing onClose={vi.fn()} />
+    </QueryClientProvider>,
+    { locale: "zh-Hans" },
+  );
+  const type = (label: RegExp) => screen.getByRole("radio", { name: label });
+  await screen.findByRole("radiogroup");
+  expect(screen.getByRole("combobox")).toHaveTextContent("任务");
+  fireEvent.click(type(/需求/));
+  fireEvent.click(screen.getByRole("button", { name: "取消" }));
+  expect(put).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "编辑" }));
+  expect(type(/问题/)).toHaveAttribute("aria-checked", "true");
+  fireEvent.click(type(/优化单/));
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("combobox"));
+  await user.click(await screen.findByRole("option", { name: "项目" }));
+  expect(screen.getByRole("combobox")).toHaveTextContent("项目");
+  fireEvent.click(screen.getByRole("button", { name: "保存" }));
+  await waitFor(() => expect(put).toHaveBeenCalledWith({
+    title: "Original", body: "Keep this", type_key: "optimization", scene_key: "work.projects",
+  }));
+  await waitFor(() => expect(screen.queryByRole("radiogroup")).toBeNull());
+  expect(screen.getByText("VERT-BUG-7")).toBeInTheDocument();
+  expect(screen.getByText("work.projects")).toBeInTheDocument();
 });
 
 it("says a linked task drives the feedback only once it is accepted", async () => {

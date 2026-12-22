@@ -1215,6 +1215,7 @@ type ExperienceFeedback struct {
 	SubmittedByID      pgtype.UUID        `json:"submitted_by_id"`
 	AdditionalIssueIds []pgtype.UUID      `json:"additional_issue_ids"`
 	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
+	TypeOverride       pgtype.Text        `json:"type_override"`
 }
 
 type ExperienceFeedbackComment struct {

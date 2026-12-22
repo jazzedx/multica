@@ -871,14 +871,14 @@ func experienceFeedbackTransitionTarget(action, requestedToStatus, status string
 }
 
 type updateExperienceFeedbackContentRequest struct {
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	SceneKey string `json:"scene_key"`
+	Title    string  `json:"title"`
+	Body     string  `json:"body"`
+	SceneKey string  `json:"scene_key"`
+	TypeKey  *string `json:"type_key"`
 }
 
-// UpdateExperienceFeedbackContent edits the reporter's own words: title, rich
-// text body and scene. Any workspace member may edit any feedback so the team
-// can collaborate on it.
+// UpdateExperienceFeedbackContent uses the same edit permission for content
+// and classification. Older clients omit type_key and keep the current type.
 func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return
@@ -926,6 +926,14 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	req.Title = strings.TrimSpace(req.Title)
 	req.Body = strings.TrimSpace(req.Body)
 	req.SceneKey = strings.TrimSpace(req.SceneKey)
+	var newType pgtype.Text
+	if req.TypeKey != nil {
+		newType = pgtype.Text{String: strings.TrimSpace(*req.TypeKey), Valid: true}
+		if !validExperienceFeedbackTypeKey(newType.String) {
+			writeError(w, http.StatusBadRequest, "invalid feedback type")
+			return
+		}
+	}
 	if !validExperienceFeedbackFields(req.Title, req.Body, req.SceneKey) {
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
 		return
@@ -945,6 +953,7 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 		Title:       req.Title,
 		Body:        req.Body,
 		SceneKey:    req.SceneKey,
+		NewTypeKey:  newType,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")

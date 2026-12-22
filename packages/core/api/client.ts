@@ -6251,7 +6251,7 @@ export class ApiClient {
   async updateExperienceFeedback(
     workspaceId: string,
     ref: string,
-    body: { title: string; body: string; scene_key: string },
+    body: { title: string; body: string; scene_key: string; type_key?: string },
   ) {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,

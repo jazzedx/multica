@@ -142,11 +142,12 @@ var feedbackCreateCmd = &cobra.Command{
 
 var feedbackEditCmd = &cobra.Command{
 	Use:   "edit <ref>",
-	Short: "Edit the title, body or scene of a feedback item",
-	Long: "Change the title, body or scene of an experience feedback item.\n\n" +
+	Short: "Edit a feedback item's type, scene, title or body",
+	Long: "Change the type, scene, title or body without changing the original feedback ID or link.\n\n" +
 		"The CLI fetches the current detail first and merges unchanged fields, because the server PUT requires " +
 		"title, body and scene_key together. Pass --body or --body-file (not both). Passing no change flag is an error.",
 	Example: `  $ multica feedback edit VERT-FEAT-12 --title "共享智能体运行时（更新）"
+  $ multica feedback edit VERT-BUG-7 --type optimization --scene work.projects
   $ multica feedback edit VERT-FEAT-12 --body-file ./body.md --output json`,
 	Args: exactArgs(1),
 	RunE: runFeedbackEdit,
@@ -229,6 +230,7 @@ func init() {
 	feedbackEditCmd.Flags().String("body", "", "New body text")
 	feedbackEditCmd.Flags().String("body-file", "", "Read the new body from a UTF-8 file")
 	feedbackEditCmd.Flags().String("scene", "", "New scene key")
+	feedbackEditCmd.Flags().String("type", "", "New type key (problem, optimization, requirement)")
 	feedbackEditCmd.Flags().String("output", "table", "Output format: table or json")
 
 	feedbackCommentCmd.Flags().String("content", "", "Comment text")
@@ -935,8 +937,14 @@ func runFeedbackEdit(cmd *cobra.Command, args []string) error {
 	}
 	titleSet := cmd.Flags().Changed("title")
 	sceneSet := cmd.Flags().Changed("scene")
-	if !titleSet && !sceneSet && !bodySet {
-		return fmt.Errorf("nothing to edit: pass --title, --body/--body-file, or --scene")
+	typeSet := cmd.Flags().Changed("type")
+	typeKey, _ := cmd.Flags().GetString("type")
+	typeKey = strings.TrimSpace(typeKey)
+	if typeSet && typeKey == "" {
+		return fmt.Errorf("--type must not be empty")
+	}
+	if !titleSet && !sceneSet && !typeSet && !bodySet {
+		return fmt.Errorf("nothing to edit: pass --title, --body/--body-file, --type or --scene")
 	}
 
 	client, err := feedbackClient(cmd)
@@ -973,9 +981,15 @@ func runFeedbackEdit(cmd *cobra.Command, args []string) error {
 	}
 
 	payload := map[string]any{"title": title, "body": body, "scene_key": scene}
+	if typeSet {
+		payload["type_key"] = typeKey
+	}
 	var item map[string]any
 	if err := client.PutJSON(ctx, basePath+"/"+url.PathEscape(ref), payload, &item); err != nil {
 		return fmt.Errorf("edit feedback: %w", err)
+	}
+	if typeSet && strVal(item, "type_key") != typeKey {
+		return fmt.Errorf("the server did not apply the requested feedback type")
 	}
 	output, _ := cmd.Flags().GetString("output")
 	if output == "json" {
