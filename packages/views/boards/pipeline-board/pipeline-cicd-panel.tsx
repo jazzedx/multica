@@ -72,6 +72,22 @@ export function activeBuild(records: BuildDeployment[], now: number): BuildDeplo
   return newest;
 }
 
+/**
+ * The build that is live: the one the backend names, else (an older backend)
+ * the newest succeeded build among the listed rows.
+ */
+export function liveBuild(
+  records: BuildDeployment[],
+  reported: BuildDeployment | null | undefined,
+): BuildDeployment | null {
+  return (
+    reported ??
+    records.find((row) => row.status === "succeeded" && row.deployed_at) ??
+    records.find((row) => row.status === "succeeded") ??
+    null
+  );
+}
+
 /** Newest first; a broken release stays in time order rather than pinned up. */
 export function sortDeployments(records: BuildDeployment[]): BuildDeployment[] {
   return [...records].sort((a, b) => b.started_at.localeCompare(a.started_at));
@@ -141,6 +157,7 @@ export function busCommitLines(
 
 export function PipelineCicdPanel({
   deployments,
+  currentBuild,
   durationStats,
   isError,
   isLoading,
@@ -148,7 +165,9 @@ export function PipelineCicdPanel({
   tz,
 }: {
   deployments: BuildDeployment[] | undefined;
-  /** Typical / fastest / slowest successful build over the whole window. */
+  /** The live build when the backend reports it; it may be older than the listed rows. */
+  currentBuild?: BuildDeployment | null;
+  /** Typical / fastest / slowest successful build over all history. */
   durationStats?: BuildDurationStats | null;
   isError?: boolean;
   isLoading?: boolean;
@@ -160,10 +179,7 @@ export function PipelineCicdPanel({
   const locale = useLocale();
   const records = deployments ?? [];
   const building = activeBuild(records, Date.now());
-  const current =
-    records.find((row) => row.status === "succeeded" && row.deployed_at) ??
-    records.find((row) => row.status === "succeeded") ??
-    null;
+  const current = liveBuild(records, currentBuild);
   const groups = sortDeployments(records).map((row) => [row]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<PipelinePageSize>(DEFAULT_PIPELINE_PAGE_SIZE);

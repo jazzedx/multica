@@ -313,7 +313,34 @@ LIMIT $2`, wsUUID, limit, repoUUID)
 		writeError(w, http.StatusInternalServerError, "failed to summarize build durations")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items, "duration_stats": stats})
+	current, err := h.currentBuild(r.Context(), wsUUID, repoUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load the current build")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"build_deployments": items, "duration_stats": stats, "current_build": current,
+	})
+}
+
+// currentBuild returns the build that is live, or nil when none ever
+// succeeded: the newest succeeded one, preferring one that reported a deploy
+// time. It is read apart from the list, because enough queued, merged or
+// failed records can push it past the listed rows.
+func (h *Handler) currentBuild(ctx context.Context, ws, repo pgtype.UUID) (*BuildDeploymentResponse, error) {
+	row, err := scanBuildDeployment(h.DB.QueryRow(ctx, `SELECT `+buildDeploymentColumns+`
+FROM build_deployments
+WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2) AND status = 'succeeded'
+ORDER BY (deployed_at IS NULL), started_at DESC, id DESC
+LIMIT 1`, ws, repo))
+	if isNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	resp := buildDeploymentToResponse(row)
+	return &resp, nil
 }
 
 // Build duration summary for the pipeline board: the typical (median), fastest

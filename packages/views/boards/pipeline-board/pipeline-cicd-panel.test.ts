@@ -8,6 +8,7 @@ import {
   busCommitLines,
   busPassengers,
   carriedByRow,
+  liveBuild,
   queuedCount,
 } from "./pipeline-cicd-panel";
 
@@ -104,6 +105,21 @@ describe("activeBuild", () => {
 
   it("returns null for no records", () => {
     expect(activeBuild([], NOW)).toBeNull();
+  });
+});
+
+describe("liveBuild", () => {
+  const listed = build({ id: "b2", status: "succeeded" });
+  const deployed = build({ id: "b1", status: "succeeded", deployed_at: "2026-12-18T10:10:00Z" });
+
+  it("uses the reported build even when no listed row went live", () => {
+    expect(liveBuild([build({ id: "b9", status: "superseded" })], deployed)).toBe(deployed);
+  });
+
+  it("falls back to the listed rows when the backend reports none", () => {
+    expect(liveBuild([listed, deployed], null)).toBe(deployed);
+    expect(liveBuild([listed], undefined)).toBe(listed);
+    expect(liveBuild([build({ id: "b9", status: "building" })], null)).toBeNull();
   });
 });
 

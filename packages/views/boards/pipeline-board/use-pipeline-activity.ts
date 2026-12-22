@@ -206,6 +206,7 @@ export function usePipelineActivity(filters: PipelineFilterState) {
     share,
     collaborationIndex,
     deployments: deploymentsQuery.data?.build_deployments,
+    currentBuild: deploymentsQuery.data?.current_build ?? null,
     durationStats: deploymentsQuery.data?.duration_stats ?? null,
     deploymentsError: deploymentsQuery.isError,
     deploymentsLoading: deploymentsQuery.isPending,

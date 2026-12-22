@@ -70,6 +70,23 @@ it("posts the identifiers for an owner lookup and survives a malformed answer", 
   expect(await new QueryClient().fetchQuery(issueOwnersOptions("ws", ["VTX-2"]))).toEqual([]);
 });
 
+it("reads the current build and survives a backend that omits or garbles it", async () => {
+  const live = { id: "b-1", version: "v0.12.3", status: "succeeded", started_at: "2026-12-01T00:00:00Z" };
+  const request = vi
+    .mocked(api.request)
+    .mockReset()
+    .mockResolvedValueOnce({ build_deployments: [], current_build: live })
+    .mockResolvedValueOnce({ build_deployments: [live] })
+    .mockResolvedValueOnce({ build_deployments: [live], current_build: "nope" });
+  const load = () => new QueryClient().fetchQuery(buildDeploymentsOptions("ws"));
+  expect((await load()).current_build).toMatchObject(live);
+  for (const answer of [await load(), await load()]) {
+    expect(answer.current_build).toBeNull();
+    expect(answer.build_deployments).toHaveLength(1);
+  }
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
 it("scopes the build list to the selected repository", async () => {
   const request = vi.mocked(api.request).mockReset().mockResolvedValue({ build_deployments: [] });
   const client = new QueryClient();

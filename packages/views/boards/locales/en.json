@@ -561,7 +561,7 @@
     "cicd_help_title": "How deploy builds work",
     "cicd_help_window": "Builds dock at a merge window before departing, so commits landing meanwhile ship in the same build: the build target is vertex-dev's latest commit, not only yours. A quiet branch departs early instead of waiting out the window.",
     "cicd_help_express": "A commit message with 【加急】 or a Deploy-Express: true trailer skips the window; one express ride per commit author per 30 minutes, the rest queue normally.",
-    "cicd_help_stats": "Durations count only successful builds.",
+    "cicd_help_stats": "Durations cover all history, not just the builds listed, and count only successful builds.",
     "cicd_help_express_count": "incl. {{count}} express"
   },
   "ops": {

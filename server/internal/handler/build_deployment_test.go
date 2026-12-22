@@ -198,6 +198,52 @@ VALUES ($1, $2::uuid, $3, 0, 1, $4, 'succeeded', now(), now(), now())`,
 	testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusBadRequest)
 }
 
+// The live build is reported on its own, however many newer records that never
+// went live push it out of the listed rows.
+func TestListBuildDeploymentsReportsCurrentBuild(t *testing.T) {
+	ws := dbfx.Workspace(t, "Build current", "build-current-"+uuid.NewString())
+	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)
+	repo, otherRepo := uuid.NewString(), uuid.NewString()
+	insert := func(seq int, status, repository string, deployed bool) {
+		dbfx.Exec(t, `INSERT INTO build_deployments
+    (workspace_id, repository_id, version, year_offset, month, seq, status, started_at, deployed_at, created_at, updated_at)
+VALUES ($1, $2, $3, 0, 1, $4, $5, now() - interval '1 day' + make_interval(mins => $4),
+        CASE WHEN $6 THEN now() END, now(), now())`,
+			ws, repository, deployment.FormatVersion(0, 1, seq), seq, status, deployed)
+	}
+	type listing struct {
+		BuildDeployments []BuildDeploymentResponse `json:"build_deployments"`
+		CurrentBuild     *BuildDeploymentResponse  `json:"current_build"`
+	}
+	list := func(query string) listing {
+		t.Helper()
+		req := withURLParam(newRequest(http.MethodGet, "/api/workspaces/"+ws+"/build-deployments"+query, nil), "workspaceId", ws)
+		var got listing
+		testutil.Call(t, testHandler.ListBuildDeployments, req).Want(http.StatusOK).JSON(&got)
+		return got
+	}
+	if got := list(""); got.CurrentBuild != nil {
+		t.Fatalf("current with no builds = %+v, want null", got.CurrentBuild)
+	}
+
+	insert(1, buildDeploymentStatusSucceeded, otherRepo, true)
+	insert(2, buildDeploymentStatusSucceeded, repo, true)
+	insert(3, buildDeploymentStatusSucceeded, repo, false)
+	for seq := 4; seq < 4+buildDeploymentsDefaultLimit; seq++ {
+		insert(seq, buildDeploymentStatusSuperseded, repo, false)
+	}
+	got := list("")
+	if len(got.BuildDeployments) != buildDeploymentsDefaultLimit {
+		t.Fatalf("listed %d rows, want %d", len(got.BuildDeployments), buildDeploymentsDefaultLimit)
+	}
+	if got.CurrentBuild == nil || got.CurrentBuild.Seq != 2 {
+		t.Fatalf("current = %+v, want the deployed build 2", got.CurrentBuild)
+	}
+	if got = list("?repository_id=" + otherRepo); got.CurrentBuild == nil || got.CurrentBuild.Seq != 1 {
+		t.Fatalf("current of the other repository = %+v, want build 1", got.CurrentBuild)
+	}
+}
+
 func TestQueueBuildDeploymentDeduplicatesAndThrottlesExpress(t *testing.T) {
 	ws := dbfx.Workspace(t, "Build queue", "build-queue-"+uuid.NewString())
 	dbfx.Cleanup(t, "DELETE FROM build_deployments WHERE workspace_id = $1", ws)

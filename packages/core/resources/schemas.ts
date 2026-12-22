@@ -307,6 +307,8 @@ export type BuildDurationStats = z.infer<typeof buildDurationStatsSchema>;
 export const buildDeploymentsSchema = z.object({
   build_deployments: z.array(buildDeploymentSchema).default([]),
   duration_stats: buildDurationStatsSchema.nullish().transform((value) => value ?? null).catch(null),
+  // The live build, wherever it is in the history. An older backend omits it.
+  current_build: buildDeploymentSchema.nullish().transform((value) => value ?? null).catch(null),
 });
 // One malformed row drops out instead of failing the whole lookup.
 const issueOwner = z.object({

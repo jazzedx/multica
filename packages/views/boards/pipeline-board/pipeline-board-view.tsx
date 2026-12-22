@@ -15,7 +15,7 @@ import { PipelineMergeTable, type PipelineMergeTab } from "./pipeline-merge-tabl
 import { PipelineBoardHeader } from "./pipeline-board-header";
 import { PipelineDailyChart } from "./pipeline-daily-chart";
 import { PipelineCommitTable } from "./pipeline-commit-table";
-import { PipelineCicdPanel } from "./pipeline-cicd-panel";
+import { PipelineCicdPanel, liveBuild } from "./pipeline-cicd-panel";
 import { TablePager } from "../../common/table-pager";
 import {
   DEFAULT_PIPELINE_PAGE_SIZE,
@@ -168,8 +168,7 @@ export function PipelineBoardView({
 
   const deployments = activity.deployments ?? [];
   const currentDeployment =
-    deployments.find((row) => row.status === "succeeded" && row.deployed_at) ??
-    deployments.find((row) => row.status === "succeeded") ??
+    liveBuild(deployments, activity.currentBuild) ??
     deployments.find((row) => row.status === "building") ??
     null;
   const deployedAt = currentDeployment?.deployed_at ?? currentDeployment?.finished_at;
@@ -244,6 +243,7 @@ export function PipelineBoardView({
 
       <PipelineCicdPanel
         deployments={activity.deployments}
+        currentBuild={activity.currentBuild}
         durationStats={activity.durationStats}
         isError={activity.deploymentsError}
         isLoading={activity.deploymentsLoading}
