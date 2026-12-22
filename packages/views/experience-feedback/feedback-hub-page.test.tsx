@@ -411,6 +411,16 @@ describe("Feedback hub list errors", () => {
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent("此服务器未开启体验反馈。");
     expect(alert.textContent).not.toContain("experience_feedback");
+    expect(within(screen.getByRole("banner")).getByRole("heading", { level: 1 })).toHaveTextContent("体验反馈");
+  });
+
+  it("names itself in the shared page header, which carries the way back to the nav", async () => {
+    renderHub("member");
+    const header = screen.getByRole("banner");
+    expect(header).toHaveAttribute("data-mc", "page-header");
+    expect(within(header).getByRole("heading", { level: 1 })).toHaveTextContent("体验反馈");
+    expect(document.querySelector('[data-slot="page-intro"]')).toHaveAttribute("data-feature", "feedback");
+    await screen.findByText("Total 40");
   });
 
   it("shows the error inside the table with a way out of the filters", async () => {

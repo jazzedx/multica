@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { EXPERIENCE_FEEDBACK_V1_FLAG } from "@multica/core/feature-flags";
 import { useFeatureEnabled } from "@multica/core/config";
 import type { ExperienceFeedbackListItem } from "@multica/core/experience-feedback/types";
-import { MessageSquare, TriangleAlert } from "@multica/ui/icons";
+import { TriangleAlert } from "@multica/ui/icons";
 import { useWorkspaceId } from "@multica/core/hooks";
 import {
   refreshExperienceFeedback,
@@ -18,7 +18,11 @@ import {
   experienceFeedbackSummaryOptions,
 } from "@multica/core/experience-feedback/queries";
 import { Button } from "@multica/ui/components/ui/button";
+import { cn } from "@multica/ui/lib/utils";
+import { PageIntro } from "../explain";
+import { featureEntry } from "../feature-map/registry";
 import { CollectionPageState } from "../layout/collection-page";
+import { PAGE_GUTTER, PageHeader } from "../layout/page-header";
 import { formattableTimeZone } from "../common/relative-time";
 import { TablePager } from "../common/table-pager";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
@@ -62,6 +66,21 @@ function parseUrlView(value: string | null): FeedbackView {
 
 function parseUrlBucket(value: string | null): FeedbackBucket {
   return URL_BUCKETS.find((bucket) => bucket === value) ?? "all";
+}
+
+const FeedbackIcon = featureEntry("feedback").icon;
+
+/** The shared page header; it also carries the only way back to the nav on a phone. */
+function FeedbackPageHeader() {
+  const { t } = useT("issues");
+  return (
+    <PageHeader>
+      <h1 className="flex min-w-0 items-center gap-2 text-body font-medium">
+        <FeedbackIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+        <span className="truncate">{t(($) => $.feedback_board.hub)}</span>
+      </h1>
+    </PageHeader>
+  );
 }
 
 export function FeedbackHubPage() {
@@ -444,11 +463,14 @@ export function FeedbackHubPage() {
 
   if (!enabled) {
     return (
-      <CollectionPageState
-        icon={MessageSquare}
-        title={t(($) => $.feedback_board.hub)}
-        description={t(($) => $.feedback_board.not_enabled)}
-      />
+      <div className="flex h-full min-h-0 flex-col">
+        <FeedbackPageHeader />
+        <CollectionPageState
+          icon={FeedbackIcon}
+          title={t(($) => $.feedback_board.hub)}
+          description={t(($) => $.feedback_board.not_enabled)}
+        />
+      </div>
     );
   }
 
@@ -469,171 +491,176 @@ export function FeedbackHubPage() {
   const showSourceFilter = (summary?.sources ?? []).length > 0;
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 p-4">
-      <header className="flex flex-col gap-1">
-        <h1 className="text-title font-medium text-foreground">{t(($) => $.feedback_board.hub)}</h1>
-        <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
-        {summary?.hub_workspace_slug ? (
-          <p className="text-caption text-muted-foreground">
-            {t(($) => $.feedback_board.manage_in_hub)}{" "}
-            <AppLink
-              href={paths.workspace(summary.hub_workspace_slug).feedback()}
-              className="text-info hover:underline"
-            >
-              {t(($) => $.feedback_board.open_hub)}
-            </AppLink>
-          </p>
-        ) : null}
-      </header>
+    <div className="flex h-full min-h-0 flex-col">
+      <FeedbackPageHeader />
+      <PageIntro feature="feedback" />
+      {/* The list fills what is left, but never less than a few rows: on a
+          phone or in a short window this column scrolls instead. */}
+      <div className={cn("flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pb-4", PAGE_GUTTER)}>
+        <div className="flex flex-col gap-1">
+          <p className="text-caption text-muted-foreground">{t(($) => $.feedback_board.scope)}</p>
+          {summary?.hub_workspace_slug ? (
+            <p className="text-caption text-muted-foreground">
+              {t(($) => $.feedback_board.manage_in_hub)}{" "}
+              <AppLink
+                href={paths.workspace(summary.hub_workspace_slug).feedback()}
+                className="text-info hover:underline"
+              >
+                {t(($) => $.feedback_board.open_hub)}
+              </AppLink>
+            </p>
+          ) : null}
+        </div>
 
-      <FeedbackKpiStrip
-        counts={{
-          all: summary?.all ?? 0,
-          accepted: summary?.accepted_bucket ?? 0,
-          closed: summary?.closed_bucket ?? 0,
-          pending_admin: isAdmin ? summary?.pending_for_admin ?? 0 : undefined,
-          needs_verify: summary?.needs_verify_for_reporter ?? 0,
-        }}
-        selected={view === "all" ? bucket : view === "pending_admin" || view === "needs_verify" ? view : null}
-        onSelect={(next) => {
-          // The cards count the whole hub, unfiltered, so every card opens
-          // exactly the set it counts: filters are cleared for all of them.
-          if (next === "pending_admin" || next === "needs_verify") {
+        <FeedbackKpiStrip
+          counts={{
+            all: summary?.all ?? 0,
+            accepted: summary?.accepted_bucket ?? 0,
+            closed: summary?.closed_bucket ?? 0,
+            pending_admin: isAdmin ? summary?.pending_for_admin ?? 0 : undefined,
+            needs_verify: summary?.needs_verify_for_reporter ?? 0,
+          }}
+          selected={view === "all" ? bucket : view === "pending_admin" || view === "needs_verify" ? view : null}
+          onSelect={(next) => {
+            // The cards count the whole hub, unfiltered, so every card opens
+            // exactly the set it counts: filters are cleared for all of them.
+            if (next === "pending_admin" || next === "needs_verify") {
+              setBucket("all");
+              setView(next);
+            } else {
+              setBucket(next);
+              setView("all");
+            }
+            setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
+            setPage(1);
+          }}
+        />
+
+        <FeedbackToolbar
+          view={view}
+          isAdmin={isAdmin}
+          typeKey={typeKey}
+          titleSearch={titleSearch}
+          onTitleSearchChange={(keyword) => updateFilter({ ...filter, keyword })}
+          onViewChange={(next) => {
+            if (next === "mine_submitted" || next === "needs_verify") {
+              setFilter({ ...filter, submitterIds: [] });
+            } else if (next === "pending") {
+              setFilter({ ...filter, assigneeIds: [] });
+            }
             setBucket("all");
             setView(next);
-          } else {
-            setBucket(next);
-            setView("all");
+            setPage(1);
+          }}
+          onTypeChange={(next) => {
+            updateFilter({ ...filter, types: next === "all" ? [] : [next] });
+          }}
+          sourceWorkspaceId={filter.sourceWorkspaceId}
+          sourceOptions={showSourceFilter ? sourceOptions : []}
+          onSourceChange={(next) => updateFilter({ ...filter, sourceWorkspaceId: next })}
+          onCreate={() => setCreateOpen(true)}
+          filterControl={
+            <FeedbackAdvancedFilterPopover
+              wsId={wsId}
+              filter={filter}
+              total={list?.total ?? 0}
+              statusOptions={experienceFeedbackStatusOptions(t)}
+              typeOptions={experienceFeedbackTypeOptions(t)}
+              sourceOptions={showSourceFilter ? sourceOptions : []}
+              activeFilterCount={experienceFeedbackFilterCount(filter)}
+              onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
+              onReset={() =>
+                updateFilter({
+                  ...filter,
+                  submitterIds: [],
+                  assigneeIds: [],
+                  statuses: [],
+                  types: [],
+                  createdFrom: "",
+                  createdTo: "",
+                  sourceWorkspaceId: "",
+                  linkedIssueStatuses: [],
+                })
+              }
+            />
           }
-          setFilter(EMPTY_EXPERIENCE_FEEDBACK_FILTER);
-          setPage(1);
-        }}
-      />
+        />
 
-      <FeedbackToolbar
-        view={view}
-        isAdmin={isAdmin}
-        typeKey={typeKey}
-        titleSearch={titleSearch}
-        onTitleSearchChange={(keyword) => updateFilter({ ...filter, keyword })}
-        onViewChange={(next) => {
-          if (next === "mine_submitted" || next === "needs_verify") {
-            setFilter({ ...filter, submitterIds: [] });
-          } else if (next === "pending") {
-            setFilter({ ...filter, assigneeIds: [] });
-          }
-          setBucket("all");
-          setView(next);
-          setPage(1);
-        }}
-        onTypeChange={(next) => {
-          updateFilter({ ...filter, types: next === "all" ? [] : [next] });
-        }}
-        sourceWorkspaceId={filter.sourceWorkspaceId}
-        sourceOptions={showSourceFilter ? sourceOptions : []}
-        onSourceChange={(next) => updateFilter({ ...filter, sourceWorkspaceId: next })}
-        onCreate={() => setCreateOpen(true)}
-        filterControl={
-          <FeedbackAdvancedFilterPopover
-            wsId={wsId}
-            filter={filter}
-            total={list?.total ?? 0}
-            statusOptions={experienceFeedbackStatusOptions(t)}
-            typeOptions={experienceFeedbackTypeOptions(t)}
-            sourceOptions={showSourceFilter ? sourceOptions : []}
-            activeFilterCount={experienceFeedbackFilterCount(filter)}
-            onApply={(next) => updateFilter({ ...next, keyword: filter.keyword })}
-            onReset={() =>
-              updateFilter({
-                ...filter,
-                submitterIds: [],
-                assigneeIds: [],
-                statuses: [],
-                types: [],
-                createdFrom: "",
-                createdTo: "",
-                sourceWorkspaceId: "",
-                linkedIssueStatuses: [],
-              })
-            }
-          />
-        }
-      />
+        <FeedbackFilterChips
+          filter={filter}
+          memberName={nameOf}
+          sourceOptions={showSourceFilter ? sourceOptions : []}
+          onChange={updateFilter}
+          onClearAll={clearFilters}
+        />
 
-      <FeedbackFilterChips
-        filter={filter}
-        memberName={nameOf}
-        sourceOptions={showSourceFilter ? sourceOptions : []}
-        onChange={updateFilter}
-        onClearAll={clearFilters}
-      />
-
-      <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
-        {/* A failed (re)fetch with rows already loaded keeps showing them. Only
-            a list that never loaded shows the error, and it stays inside the
-            table so the toolbar, the filters that may have caused it and any
-            open dialog remain mounted. */}
-        {listQuery.isError && !list ? (
-          <CollectionPageState
-            icon={TriangleAlert}
-            title={t(($) => $.feedback_board.hub)}
-            description={t(($) => $.feedback_board.load_failed)}
-            tone="destructive"
-            actions={
-              <>
-                <Button variant="outline" size="sm" onClick={() => void invalidateFeedback()}>
-                  {tBoards(($) => $.retry)}
-                </Button>
-                {filtered ? (
-                  <Button variant="ghost" size="sm" onClick={clearFilters}>
-                    {tLayout(($) => $.collection.clear_filters)}
+        <div className="flex min-h-80 flex-1 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+          {/* A failed (re)fetch with rows already loaded keeps showing them. Only
+              a list that never loaded shows the error, and it stays inside the
+              table so the toolbar, the filters that may have caused it and any
+              open dialog remain mounted. */}
+          {listQuery.isError && !list ? (
+            <CollectionPageState
+              icon={TriangleAlert}
+              title={t(($) => $.feedback_board.hub)}
+              description={t(($) => $.feedback_board.load_failed)}
+              tone="destructive"
+              actions={
+                <>
+                  <Button variant="outline" size="sm" onClick={() => void invalidateFeedback()}>
+                    {tBoards(($) => $.retry)}
                   </Button>
-                ) : null}
-              </>
-            }
-          />
-        ) : (
-          <ExperienceFeedbackList
-            rows={list?.items ?? []}
-            loading={listQuery.isLoading}
-            totalInWorkspace={summary?.all ?? 0}
-            filtered={filtered}
-            hasSearch={titleSearch.trim() !== ""}
-            onClearFilters={clearFilters}
-            onCreate={handleCreate}
-            onOpenRow={openDetail}
-            onEditRow={handleEditRow}
-            onDeleteRow={handleDelete}
-            onAssignRow={handleAssign}
-            onLinkRow={handleLink}
-            onTransitionStatus={handleTransitionStatus}
-            onViewWorkflow={handleViewWorkflow}
-            onHandover={handleHandover}
-            statusPending={transitionStatusMutation.isPending}
-            handoverPending={handoverPending}
-            deletePending={deleteMutation.isPending}
-            submitterFilter={submitterFilter}
-            assigneeFilter={assigneeFilter}
-            linkedStatusFilter={linkedStatusFilter}
-            sort={listSort}
-            footer={
-              list && list.total > 0 ? (
-                <TablePager
-                  total={list.total}
-                  page={page}
-                  pageSize={pageSize}
-                  pageSizeOptions={[10, 20, 50]}
-                  className="border-t-0 bg-transparent px-0 py-0"
-                  onPageChange={setPage}
-                  onPageSizeChange={(size) => {
-                    setPageSize(size);
-                    setPage(1);
-                  }}
-                />
-              ) : undefined
-            }
-          />
-        )}
+                  {filtered ? (
+                    <Button variant="ghost" size="sm" onClick={clearFilters}>
+                      {tLayout(($) => $.collection.clear_filters)}
+                    </Button>
+                  ) : null}
+                </>
+              }
+            />
+          ) : (
+            <ExperienceFeedbackList
+              rows={list?.items ?? []}
+              loading={listQuery.isLoading}
+              totalInWorkspace={summary?.all ?? 0}
+              filtered={filtered}
+              hasSearch={titleSearch.trim() !== ""}
+              onClearFilters={clearFilters}
+              onCreate={handleCreate}
+              onOpenRow={openDetail}
+              onEditRow={handleEditRow}
+              onDeleteRow={handleDelete}
+              onAssignRow={handleAssign}
+              onLinkRow={handleLink}
+              onTransitionStatus={handleTransitionStatus}
+              onViewWorkflow={handleViewWorkflow}
+              onHandover={handleHandover}
+              statusPending={transitionStatusMutation.isPending}
+              handoverPending={handoverPending}
+              deletePending={deleteMutation.isPending}
+              submitterFilter={submitterFilter}
+              assigneeFilter={assigneeFilter}
+              linkedStatusFilter={linkedStatusFilter}
+              sort={listSort}
+              footer={
+                list && list.total > 0 ? (
+                  <TablePager
+                    total={list.total}
+                    page={page}
+                    pageSize={pageSize}
+                    pageSizeOptions={[10, 20, 50]}
+                    className="border-t-0 bg-transparent px-0 py-0"
+                    onPageChange={setPage}
+                    onPageSizeChange={(size) => {
+                      setPageSize(size);
+                      setPage(1);
+                    }}
+                  />
+                ) : undefined
+              }
+            />
+          )}
+        </div>
       </div>
 
       <FeedbackCreateDialog
