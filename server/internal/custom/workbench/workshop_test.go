@@ -15,13 +15,20 @@ func TestProjectSystemPromptForStage(t *testing.T) {
 			t.Fatalf("workshop prompt missing %q", want)
 		}
 	}
+	// docs.spec free-form Q&A uses the Q&A prompt; the PRD/UED draft prompts
+	// are selected independently by the spec_draft intent (prepareSpecDraftPlan).
 	spec := projectSystemPromptForStage("docs.spec")
-	if spec != specPrdSystemPrompt {
-		t.Fatalf("docs.spec should select the dedicated PRD spec prompt")
+	if spec != projectSystemPrompt {
+		t.Fatalf("docs.spec should fall back to the generic project Q&A prompt")
 	}
-	for _, want := range []string{"核心流程", "异常流", "Given-When-Then", "非功能六项", "待确认", "来源", "JSON"} {
+	for _, want := range []string{"\"reply\"", "grounded", "suggestedQuestions"} {
 		if !strings.Contains(spec, want) {
-			t.Fatalf("spec prompt missing %q", want)
+			t.Fatalf("docs.spec Q&A prompt missing %q", want)
+		}
+	}
+	for _, unwanted := range []string{"Given-When-Then", "核心流程", "异常流", "非功能六项"} {
+		if strings.Contains(spec, unwanted) {
+			t.Fatalf("docs.spec Q&A prompt must not contain PRD draft marker %q", unwanted)
 		}
 	}
 	if got := projectSystemPromptForStage("docs.other"); got != projectSystemPrompt {

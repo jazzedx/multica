@@ -194,3 +194,74 @@ func TestProjectReplyUnavailableHasNoStructuredAnswer(t *testing.T) {
 		})
 	}
 }
+
+// docs.spec free-form Q&A (the docs workbench homepage chat) must use the
+// generic project Q&A prompt and parse the reply field; it must not receive
+// the PRD draft prompt whose JSON shape has no reply.
+func TestDocsSpecFreeFormQuestionUsesQAPromptAndParsesReply(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{
+		enabled: true,
+		raw:     `{"reply":"上次你完成了 MULT-226 的方案设计。","grounded":false,"citations":[],"suggestedQuestions":[]}`,
+	}
+	request := map[string]string{
+		"projectId": testProjectID,
+		"stageId":   SpecStageID,
+		"message":   "上次我做啥了",
+	}
+
+	var out projectAvailableReply
+	callAssistant(t, Endpoint{Store: store, Runner: model}, request).
+		Want(http.StatusOK).
+		JSON(&out)
+
+	if !out.Available || out.Reply != "上次你完成了 MULT-226 的方案设计。" {
+		t.Fatalf("response = %+v, want the parsed reply", out)
+	}
+	if model.systemPrompt != projectSystemPrompt {
+		t.Fatal("docs.spec free-form Q&A did not use the generic project Q&A prompt")
+	}
+	if !strings.Contains(model.systemPrompt, `"reply"`) || strings.Contains(model.systemPrompt, "Given-When-Then") {
+		t.Fatalf("docs.spec Q&A prompt has the wrong shape:\n%s", model.systemPrompt)
+	}
+}
+
+// A PRD draft shape still is not a valid project Q&A answer: when the model
+// really returns non-conforming JSON, the structured unavailable reason is
+// kept instead of being misread as a reply.
+func TestParseProjectReplyAcceptsReplyShapeAndRejectsSpecDraftShape(t *testing.T) {
+	parsed, ok := parseProjectReply(
+		`{"reply":"上次你完成了 MULT-226 的方案设计。","grounded":false,"citations":[],"suggestedQuestions":[]}`,
+		projectFacts{},
+	)
+	if !ok || strings.TrimSpace(parsed.Reply) == "" {
+		t.Fatalf("parseProjectReply(reply shape) = (%+v, %v), want ok with a reply", parsed, ok)
+	}
+	if _, ok := parseProjectReply(
+		`{"requirements":[{"title":"列表导出"}],"citations":[],"pending":["待确认：导出上限"]}`,
+		projectFacts{},
+	); ok {
+		t.Fatal("parseProjectReply(spec draft shape) = ok, want unavailable for missing reply")
+	}
+}
+
+func TestDocsSpecFreeFormQuestionKeepsUnavailableReasonForDraftShape(t *testing.T) {
+	store := projectWorkbenchStore(t)
+	model := &fakeModel{
+		enabled: true,
+		raw:     `{"requirements":[{"title":"列表导出"}],"citations":[],"pending":["待确认：导出上限"]}`,
+	}
+	request := map[string]string{
+		"projectId": testProjectID,
+		"stageId":   SpecStageID,
+		"message":   "上次我做啥了",
+	}
+
+	var out unavailableReply
+	callAssistant(t, Endpoint{Store: store, Runner: model}, request).
+		Want(http.StatusOK).
+		JSON(&out)
+	if out.Available || out.Reason != ReasonBadModelOutput {
+		t.Fatalf("response = %+v, want %q", out, ReasonBadModelOutput)
+	}
+}

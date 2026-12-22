@@ -95,7 +95,14 @@ const researchMeetingSystemPrompt = `你是项目调研工作台的「会议纪�
 // projectSystemPromptForStage selects the fixed system prompt for a
 // project-scoped assistant request. The docs workshop, 4A architecture and
 // research deliverable panels get their document-generation prompts; every
-// other stage keeps the research Q&A prompt.
+// other stage, including docs.spec free-form Q&A, keeps the research Q&A
+// prompt whose JSON shape is {"reply": ...}.
+//
+// This function only serves Q&A paths parsed by parseProjectReply. PRD/UED
+// draft prompts (specPrdSystemPrompt / specUedSystemPrompt) are selected by
+// prepareSpecDraftPlan from DraftKind for the spec_draft intent; never return
+// a draft prompt from here by stageId, or free-form Q&A output will fail to
+// parse for lacking a reply field.
 func projectSystemPromptForStage(stageID string) string {
 	switch strings.TrimSpace(stageID) {
 	case WorkshopStageID:
@@ -106,8 +113,6 @@ func projectSystemPromptForStage(stageID string) string {
 		return researchReportSystemPrompt
 	case ResearchMeetingStageID:
 		return researchMeetingSystemPrompt
-	case SpecStageID:
-		return specPrdSystemPrompt
 	}
 	return projectSystemPrompt
 }
