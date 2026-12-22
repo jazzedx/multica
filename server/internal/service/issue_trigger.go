@@ -249,6 +249,8 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 				return declineRun(dispatch.ReasonInvocationNotAllowed)
 			}
 			leader = executor
+		} else if leader.ShareDefinition && !in.EnteredHandoffStep && !s.sharedLeaderIsForAuthor(ctx, issue, leader) {
+			return declineRun(dispatch.ReasonSharedLeaderUnresolved)
 		}
 		if !canAccess(leader) {
 			return declineRun(dispatch.ReasonInvocationNotAllowed)
