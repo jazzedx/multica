@@ -171,3 +171,80 @@ func TestCollaborationIssueStagesSkipsTerminalStatus(t *testing.T) {
 		t.Fatalf("stage = %+v, want 2h finished in_progress", stages[0])
 	}
 }
+
+func TestCollaborationIssueStagesReasonsNeverOverlap(t *testing.T) {
+	ctx := t.Context()
+	ws := parseUUID("00000000-0000-4000-8000-000000000001")
+	at := func(hour, minute int) pgtype.Timestamptz {
+		return pgtype.Timestamptz{Time: time.Date(2026, 12, 10, hour, minute, 0, 0, time.UTC), Valid: true}
+	}
+	now := at(20, 0).Time
+	// In progress 08:00-12:00, in review 12:00-18:00, then done.
+	moves := []db.ListStatusMovesByIssuesRow{
+		{FromStatus: issuestatus.InProgress, ToStatus: issuestatus.InReview, CreatedAt: at(12, 0)},
+		{FromStatus: issuestatus.InReview, ToStatus: issuestatus.Done, CreatedAt: at(18, 0)},
+	}
+	type split struct{ agent, human, runtime, queue time.Duration }
+	cases := []struct {
+		name     string
+		runs     []db.ListCollaborationRunsRow
+		progress split
+		review   split
+	}{
+		{
+			name:   "idle time stays unexplained",
+			review: split{human: 6 * time.Hour},
+		},
+		{
+			name: "overlapping runs count once",
+			runs: []db.ListCollaborationRunsRow{
+				{Status: "completed", CreatedAt: at(9, 0), StartedAt: at(9, 0), CompletedAt: at(11, 0)},
+				{Status: "completed", CreatedAt: at(8, 30), StartedAt: at(9, 30), CompletedAt: at(10, 0)},
+				{Status: "completed", CreatedAt: at(10, 0), StartedAt: at(10, 0), CompletedAt: at(11, 30)},
+			},
+			// The second run's wait counts only until the first one works.
+			progress: split{agent: 150 * time.Minute, runtime: 30 * time.Minute},
+			review:   split{human: 6 * time.Hour},
+		},
+		{
+			name: "runs come before the review wait",
+			runs: []db.ListCollaborationRunsRow{
+				{Status: "completed", CreatedAt: at(13, 0), StartedAt: at(14, 0), CompletedAt: at(15, 0)},
+				{Status: "queued", CreatedAt: at(17, 0)},
+			},
+			review: split{agent: time.Hour, runtime: time.Hour, queue: time.Hour, human: 3 * time.Hour},
+		},
+		{
+			name: "a run across a status change is split between the stages",
+			runs: []db.ListCollaborationRunsRow{
+				{Status: "completed", CreatedAt: at(11, 0), StartedAt: at(11, 0), CompletedAt: at(19, 0)},
+			},
+			progress: split{agent: time.Hour},
+			review:   split{agent: 6 * time.Hour},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			resolver := issuestatus.NewResolver(ws)
+			stages := collaborationIssueStages(ctx, nil, resolver, at(8, 0), issuestatus.Done, moves, tc.runs, now)
+			got := map[string]split{}
+			for _, stage := range stages {
+				if sum := stage.AgentMs + stage.HumanMs + stage.RuntimeMs + stage.QueueMs; sum > stage.DurationMs {
+					t.Errorf("%s reasons add up to %d ms, more than its %d ms", stage.StatusKey, sum, stage.DurationMs)
+				}
+				got[stage.StatusKey] = split{
+					agent:   time.Duration(stage.AgentMs) * time.Millisecond,
+					human:   time.Duration(stage.HumanMs) * time.Millisecond,
+					runtime: time.Duration(stage.RuntimeMs) * time.Millisecond,
+					queue:   time.Duration(stage.QueueMs) * time.Millisecond,
+				}
+			}
+			if got[issuestatus.InProgress] != tc.progress {
+				t.Errorf("in_progress = %+v, want %+v", got[issuestatus.InProgress], tc.progress)
+			}
+			if got[issuestatus.InReview] != tc.review {
+				t.Errorf("in_review = %+v, want %+v", got[issuestatus.InReview], tc.review)
+			}
+		})
+	}
+}

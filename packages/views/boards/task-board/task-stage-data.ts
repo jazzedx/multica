@@ -108,6 +108,39 @@ export function sumSegments(s: DurationSegments): number {
   return s.agentMs + s.humanMs + s.runtimeMs + s.queueMs;
 }
 
+/** A stage's time in whole percent; the five parts always add up to 100. */
+export type StageReasonShares = Record<"agent" | "human" | "runtime" | "queue" | "idle", number>;
+
+/**
+ * Each reason's share of the stage's whole duration, with the time no reason
+ * explains as `idle`. An older server can send reasons that overlap and add
+ * up to more than the duration; their sum is the whole then. Rounding goes to
+ * the largest remainders, so the parts of a row never read as 101%.
+ */
+export function stageReasonShares(row: Pick<StageAggregateRow, "durationMs" | "reasons">): StageReasonShares | null {
+  const explained = sumSegments(row.reasons);
+  const whole = Math.max(row.durationMs, explained);
+  if (!(whole > 0)) return null;
+  const shares: StageReasonShares = {
+    agent: row.reasons.agentMs,
+    human: row.reasons.humanMs,
+    runtime: row.reasons.runtimeMs,
+    queue: row.reasons.queueMs,
+    idle: whole - explained,
+  };
+  const remainders: { part: keyof StageReasonShares; rest: number }[] = [];
+  let missing = 100;
+  for (const part of ["agent", "human", "runtime", "queue", "idle"] as const) {
+    const exact = (shares[part] / whole) * 100;
+    shares[part] = Math.floor(exact);
+    missing -= shares[part];
+    remainders.push({ part, rest: exact - shares[part] });
+  }
+  remainders.sort((a, b) => b.rest - a.rest);
+  for (const { part } of remainders.slice(0, missing)) shares[part] += 1;
+  return shares;
+}
+
 export function buildStageAggregates(
   rows: readonly TaskRow[],
   index: CollaborationIndex,

@@ -10,6 +10,7 @@ import {
   columnAverage,
   median,
   stageOrder,
+  stageReasonShares,
   stageTone,
   valueTone,
 } from "./task-stage-data";
@@ -220,6 +221,49 @@ describe("buildStageAggregates", () => {
       runtimeMs: 0,
       queueMs: 0,
     });
+  });
+});
+
+describe("stageReasonShares", () => {
+  const total = (shares: ReturnType<typeof stageReasonShares>) =>
+    Object.values(shares ?? {}).reduce((sum, value) => sum + value, 0);
+
+  it("divides by the stage's duration and shows unexplained time as idle", () => {
+    expect(
+      stageReasonShares({
+        durationMs: 10 * HOUR,
+        reasons: { agentMs: 2 * HOUR, humanMs: HOUR, runtimeMs: 0, queueMs: 0 },
+      }),
+    ).toEqual({ agent: 20, human: 10, runtime: 0, queue: 0, idle: 70 });
+    expect(
+      stageReasonShares({ durationMs: HOUR, reasons: { agentMs: 0, humanMs: 0, runtimeMs: 0, queueMs: 0 } }),
+    ).toEqual({ agent: 0, human: 0, runtime: 0, queue: 0, idle: 100 });
+  });
+
+  it("adds up to exactly 100 after rounding", () => {
+    for (const [agentMs, humanMs, runtimeMs, queueMs, durationMs] of [
+      [335, 665, 0, 0, 1000],
+      [1, 1, 1, 0, 3],
+      [125, 125, 125, 125, 1000],
+      [1, 0, 0, 0, 100_000],
+    ] as const) {
+      expect(total(stageReasonShares({ durationMs, reasons: { agentMs, humanMs, runtimeMs, queueMs } }))).toBe(100);
+    }
+  });
+
+  it("stays at 100 when an older server sends overlapping reasons", () => {
+    expect(
+      stageReasonShares({
+        durationMs: 4 * HOUR,
+        reasons: { agentMs: 4 * HOUR, humanMs: 4 * HOUR, runtimeMs: 0, queueMs: 0 },
+      }),
+    ).toEqual({ agent: 50, human: 50, runtime: 0, queue: 0, idle: 0 });
+  });
+
+  it("has nothing to share for a stage without time", () => {
+    expect(
+      stageReasonShares({ durationMs: 0, reasons: { agentMs: 0, humanMs: 0, runtimeMs: 0, queueMs: 0 } }),
+    ).toBeNull();
   });
 });
 

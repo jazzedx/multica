@@ -22,6 +22,8 @@ type CollaborationIssueDuration struct {
 // CollaborationIssueStage is the time one visible issue spent in one status
 // it visited. A status the issue is still in has no left_at and counts up to
 // the snapshot; the four reason bands split that time by what was happening.
+// They never overlap, and what they leave of duration_ms is time that no run
+// in the snapshot and no review wait explains.
 type CollaborationIssueStage struct {
 	StatusKey  string  `json:"status_key"`
 	EnteredAt  string  `json:"entered_at"`
@@ -217,30 +219,81 @@ func collaborationIssueReasonSpans(runs []db.ListCollaborationRunsRow, now time.
 			out.queue = out.add(out.queue, run.CreatedAt.Time, now)
 		}
 	}
+	out.agent = mergeTimeSpans(out.agent)
+	out.runtime = mergeTimeSpans(out.runtime)
+	out.queue = mergeTimeSpans(out.queue)
 	return out
 }
 
-func overlapMillis(aStart, aEnd, bStart, bEnd time.Time) int64 {
-	start := aStart
-	if bStart.After(start) {
-		start = bStart
+// mergeTimeSpans sorts spans and joins the ones that overlap or touch, so time
+// shared by two runs is held once.
+func mergeTimeSpans(spans []timeSpan) []timeSpan {
+	sorted := append([]timeSpan(nil), spans...)
+	sort.Slice(sorted, func(i, j int) bool { return sorted[i].start.Before(sorted[j].start) })
+	out := make([]timeSpan, 0, len(sorted))
+	for _, span := range sorted {
+		if last := len(out) - 1; last >= 0 && !span.start.After(out[last].end) {
+			if span.end.After(out[last].end) {
+				out[last].end = span.end
+			}
+			continue
+		}
+		out = append(out, span)
 	}
-	end := aEnd
-	if bEnd.Before(end) {
-		end = bEnd
-	}
-	if !end.After(start) {
-		return 0
-	}
-	return end.Sub(start).Milliseconds()
+	return out
 }
 
-func overlapAllMillis(span collaborationStageSpan, spans []timeSpan) int64 {
-	var total int64
-	for _, other := range spans {
-		total += overlapMillis(span.start, span.end, other.start, other.end)
+// takeCovered splits free by the time spans cover: how much is covered, and
+// the free time that is left. Both inputs are sorted and do not overlap, as
+// mergeTimeSpans returns them, and so is the result.
+func takeCovered(free, spans []timeSpan) (time.Duration, []timeSpan) {
+	var covered time.Duration
+	left := make([]timeSpan, 0, len(free))
+	next := 0
+	for _, slot := range free {
+		for next < len(spans) && !spans[next].end.After(slot.start) {
+			next++
+		}
+		cursor := slot.start
+		for i := next; i < len(spans) && spans[i].start.Before(slot.end); i++ {
+			start, end := spans[i].start, spans[i].end
+			if start.Before(cursor) {
+				start = cursor
+			}
+			if end.After(slot.end) {
+				end = slot.end
+			}
+			if start.After(cursor) {
+				left = append(left, timeSpan{start: cursor, end: start})
+			}
+			covered += end.Sub(start)
+			cursor = end
+		}
+		if slot.end.After(cursor) {
+			left = append(left, timeSpan{start: cursor, end: slot.end})
+		}
 	}
-	return total
+	return covered, left
+}
+
+// splitStageSpan gives every moment of a stay to at most one reason, so the
+// reasons never add up to more than the stay. What a run was doing comes
+// first (working, then waiting for a runtime, then queued); a review status
+// only means waiting for a person while no run explains the time.
+func splitStageSpan(span collaborationStageSpan, reasons collaborationReasonSpans, waitsForHuman bool) (agent, human, runtime, queue int64) {
+	free := []timeSpan{{start: span.start, end: span.end}}
+	take := func(spans []timeSpan) int64 {
+		var covered time.Duration
+		covered, free = takeCovered(free, spans)
+		return covered.Milliseconds()
+	}
+	agent = take(reasons.agent)
+	runtime = take(reasons.runtime)
+	queue = take(reasons.queue)
+	if waitsForHuman {
+		human = take([]timeSpan{{start: span.start, end: span.end}})
+	}
+	return agent, human, runtime, queue
 }
 
 type collaborationStageAcc struct {
@@ -255,7 +308,7 @@ type collaborationStageAcc struct {
 }
 
 // collaborationIssueStages folds an issue's stage spans into one entry per
-// status, with the four reason bands intersected per status.
+// status, with the time of each split across the four reason bands.
 func collaborationIssueStages(
 	ctx context.Context,
 	queries *db.Queries,
@@ -290,12 +343,11 @@ func collaborationIssueStages(
 			entry.leftAt = span.end
 		}
 		entry.duration += span.end.Sub(span.start).Milliseconds()
-		entry.agent += overlapAllMillis(span, reasons.agent)
-		entry.runtime += overlapAllMillis(span, reasons.runtime)
-		entry.queue += overlapAllMillis(span, reasons.queue)
-		if waitsForHumanConfirm(ctx, queries, resolver, span.statusKey) {
-			entry.human += span.end.Sub(span.start).Milliseconds()
-		}
+		agent, human, runtime, queue := splitStageSpan(span, reasons, waitsForHumanConfirm(ctx, queries, resolver, span.statusKey))
+		entry.agent += agent
+		entry.human += human
+		entry.runtime += runtime
+		entry.queue += queue
 		entry.visits++
 	}
 	active := !collaborationTerminalStatus(ctx, queries, resolver, currentStatus)
