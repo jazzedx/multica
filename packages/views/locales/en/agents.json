@@ -10,12 +10,12 @@
     "reselect": "This machine is no longer available. Choose another."
   },
   "definition": {
-    "choose_runtime": "Choose your runtime to run your copy. Future edits by the author apply to your tasks.",
+    "choose_runtime": "Choose your computer to run your copy. Future edits by the author apply to your tasks.",
     "in_use": "This agent still runs for other people in: {{names}}. Remove it there before making it a shared agent.",
     "share": "Make it a shared agent",
     "stop": "Stop sharing and make private",
-    "help": "Each member uses it through their own copy, on their own runtime. Your description, instructions and skills stay in sync.",
-    "choose": "Choose your runtime to create your copy, private to you. Future edits by the author apply to your tasks.",
+    "help": "Each member uses it through their own copy, on their own computer. Your description, instructions and skills stay in sync.",
+    "choose": "Choose your computer to create your copy, private to you. Future edits by the author apply to your tasks.",
     "open": "Open my copy",
     "source": "View shared agent",
     "revoked": "Sharing unavailable. Check access with the owner."
@@ -89,7 +89,7 @@
     "access": "Access"
   },
   "row": {
-    "copy": "Copy",
+    "copy": "Personal copy",
     "you": "You",
     "archived": "Archived",
     "needs_runtime": "Needs a runtime",

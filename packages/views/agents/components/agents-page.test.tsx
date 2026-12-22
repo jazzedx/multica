@@ -595,15 +595,15 @@ it.each([
   renderPage();
   const copyRow = screen.getByText(copyName, { selector: "span" }).closest('[role="row"]') as HTMLElement;
   expect(copyRow).toHaveAttribute("data-row-id", "personal");
-  expect(within(copyRow).getByText("Copy")).toBeInTheDocument();
+  expect(within(copyRow).getByText("Personal copy")).toBeInTheDocument();
   expect(within(copyRow).queryByText("You")).toBeNull();
   const sourceRow = document.querySelector('[role="row"][data-row-id="source"]');
-  if (sourceRow) expect(within(sourceRow as HTMLElement).queryByText("Copy")).toBeNull();
+  if (sourceRow) expect(within(sourceRow as HTMLElement).queryByText("Personal copy")).toBeNull();
 });
 
-it("tags a copy 副本 in Chinese", () => {
+it("tags a copy 个人副本 in Chinese", () => {
   mocks.agents = [makeAgent({ id: "personal", name: "Personal", definition_source_id: "gone" })];
   renderPage("zh-Hans");
   const row = screen.getByText("Personal").closest('[role="row"]') as HTMLElement;
-  expect(within(row).getByText("副本")).toBeInTheDocument();
+  expect(within(row).getByText("个人副本")).toBeInTheDocument();
 });
