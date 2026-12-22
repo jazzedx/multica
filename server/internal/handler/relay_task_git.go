@@ -116,6 +116,9 @@ func (h *Handler) addRelayGitForClaim(ctx context.Context, task db.AgentTaskQueu
 			byMode[conn.AuthMode] = run
 		}
 		if run.Task == "" || run.Workspace != resp.WorkspaceID || !relayClaimBoundToTask(task, run) {
+			if scopedPersonal && !checked {
+				logSquadGitWithheld(ctx, task)
+			}
 			if scopedPersonal && !checked && resp.Agent != nil {
 				resp.Agent.Instructions += "\n\nPersonal Git access is unavailable for this run. Ask a member to request the operation directly on the assigned issue. Do not use another account or local credentials."
 			}
