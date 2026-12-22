@@ -878,6 +878,7 @@ describe("Sidebar variant (MUL-8425)", () => {
     expect(await screen.findByText("TES-1")).toBeInTheDocument();
     expect(screen.getByText("Example")).toBeInTheDocument();
     expect(menuLabels()).toEqual([
+      "Rename issue",
       "StatusTodo",
       "PriorityMedium",
       "AssigneeTest User",
@@ -892,6 +893,23 @@ describe("Sidebar variant (MUL-8425)", () => {
     expect(screen.getByTestId("row")).toHaveAttribute("data-popup-open");
     // No workdir entry, so the menu has no reason to fetch the task list.
     expect(listTasksByIssueMock).not.toHaveBeenCalled();
+  });
+
+  it("renames the right-clicked project issue without opening its page", async () => {
+    openSidebarMenu({ ...mockIssue, project_id: "p-1", title: "Project task" } as Issue);
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Rename issue" }));
+    expect(mockOpenModal).toHaveBeenCalledWith("issue-rename", {
+      issueId: "issue-1",
+      identifier: "TES-1",
+      title: "Project task",
+    });
+  });
+
+  it("does not offer rename to guests in the project sidebar", async () => {
+    viewer.role = "guest";
+    openSidebarMenu({ ...mockIssue, project_id: "p-1" } as Issue);
+    await screen.findByRole("menuitem", { name: "Copy issue ID" });
+    await waitFor(() => expect(screen.queryByText("Rename issue")).not.toBeInTheDocument());
   });
 
   it("marks an unread issue as read", async () => {

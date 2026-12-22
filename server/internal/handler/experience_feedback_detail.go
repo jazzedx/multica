@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"unicode/utf8"
 
@@ -45,8 +46,91 @@ type ExperienceFeedbackEventView struct {
 	// Action names what the actor did (set_handler, link_issue, updated,
 	// attachment_added, ...), so the timeline can describe events that do not
 	// change the status.
-	Action    string `json:"action,omitempty"`
-	CreatedAt string `json:"created_at"`
+	Action        string                                 `json:"action,omitempty"`
+	HandlerChange *ExperienceFeedbackHandlerChangeView   `json:"handler_change,omitempty"`
+	Changes       []ExperienceFeedbackEventChangeView    `json:"changes,omitempty"`
+	FromIssue     *ExperienceFeedbackEventIssueView      `json:"from_issue,omitempty"`
+	ToIssue       *ExperienceFeedbackEventIssueView      `json:"to_issue,omitempty"`
+	Attachment    *ExperienceFeedbackEventAttachmentView `json:"attachment,omitempty"`
+	Initial       *ExperienceFeedbackEventInitialView    `json:"initial,omitempty"`
+	CreatedAt     string                                 `json:"created_at"`
+}
+
+// ExperienceFeedbackHandlerChangeView carries the handler before and after an
+// assignment. A nil From means "unassigned" (the change is known); the whole
+// HandlerChange is nil when the event did not record a handler change.
+type ExperienceFeedbackHandlerChangeView struct {
+	From *ExperienceFeedbackHandlerView `json:"from"`
+	To   *ExperienceFeedbackHandlerView `json:"to"`
+}
+
+type ExperienceFeedbackEventChangeView struct {
+	Field string `json:"field"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+}
+
+type ExperienceFeedbackEventIssueView struct {
+	ID         string `json:"id"`
+	Identifier string `json:"identifier,omitempty"`
+}
+
+type ExperienceFeedbackEventAttachmentView struct {
+	ID       string `json:"id"`
+	Filename string `json:"filename"`
+}
+
+type ExperienceFeedbackEventInitialView struct {
+	Status   string                         `json:"status,omitempty"`
+	Handler  *ExperienceFeedbackHandlerView `json:"handler"`
+	Title    string                         `json:"title,omitempty"`
+	TypeKey  string                         `json:"type_key,omitempty"`
+	SceneKey string                         `json:"scene_key,omitempty"`
+}
+
+// feedbackEventPayload is the subset of experience_feedback_event.payload the
+// detail response reads. Pointer fields distinguish "recorded as unassigned"
+// from "older event did not record it".
+type feedbackEventPayload struct {
+	Action          string                              `json:"action"`
+	IssueID         string                              `json:"issue_id"`
+	FromIssueID     string                              `json:"from_issue_id"`
+	HandlerType     string                              `json:"handler_type"`
+	HandlerID       string                              `json:"handler_id"`
+	FromHandlerType *string                             `json:"from_handler_type"`
+	FromHandlerID   *string                             `json:"from_handler_id"`
+	Changes         []ExperienceFeedbackEventChangeView `json:"changes"`
+	AttachmentID    string                              `json:"attachment_id"`
+	Status          string                              `json:"status"`
+	Title           string                              `json:"title"`
+	TypeKey         string                              `json:"type_key"`
+	SceneKey        string                              `json:"scene_key"`
+	SourceIDs       []pgtype.UUID                       `json:"source_issue_ids"`
+}
+
+func feedbackEventHandlerRefs(p feedbackEventPayload) []feedbackActorRef {
+	var refs []feedbackActorRef
+	add := func(kind, id string) {
+		if kind == "" || id == "" {
+			return
+		}
+		if _, err := util.ParseUUID(id); err != nil {
+			return
+		}
+		refs = append(refs, feedbackActorRef{kind, parseUUID(id)})
+	}
+	add(p.HandlerType, p.HandlerID)
+	if p.FromHandlerType != nil && p.FromHandlerID != nil {
+		add(*p.FromHandlerType, *p.FromHandlerID)
+	}
+	return refs
+}
+
+func stringValue(v *string) string {
+	if v == nil {
+		return ""
+	}
+	return *v
 }
 
 type ExperienceFeedbackCommentView struct {
@@ -220,24 +304,125 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		writeError(w, http.StatusInternalServerError, "failed to load feedback")
 		return ExperienceFeedbackDetailResponse{}, false
 	}
+	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), row.ID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load feedback")
+		return ExperienceFeedbackDetailResponse{}, false
+	}
+	attachmentNames := make(map[string]string, len(attachments))
+	for _, a := range attachments {
+		attachmentNames[uuidToString(a.ID)] = a.Filename
+	}
+
+	payloads := make([]feedbackEventPayload, len(events))
 	refs := make([]feedbackActorRef, 0, len(events)+1)
-	for _, ev := range events {
+	for i, ev := range events {
 		refs = append(refs, feedbackActorRef{ev.ActorType, ev.ActorID})
+		var payload feedbackEventPayload
+		if len(ev.Payload) > 0 && json.Unmarshal(ev.Payload, &payload) != nil {
+			payload.Action = ""
+		}
+		payloads[i] = payload
+		refs = append(refs, feedbackEventHandlerRefs(payload)...)
 	}
 	if row.SubmittedByType.Valid {
 		refs = append(refs, feedbackActorRef{row.SubmittedByType.String, row.SubmittedByID})
 	}
 	names := h.feedbackActorNames(r, refs)
+
+	handlerView := func(kind, id string) *ExperienceFeedbackHandlerView {
+		if kind == "" || id == "" {
+			return nil
+		}
+		if _, err := util.ParseUUID(id); err != nil {
+			return nil
+		}
+		return &ExperienceFeedbackHandlerView{
+			Type: kind,
+			ID:   id,
+			Name: names[feedbackActorRef{kind, parseUUID(id)}],
+		}
+	}
+
+	// Tasks referenced by link events, resolved only for the hub (where the
+	// issues live) and only when still visible to the viewer. Newer events
+	// store the issue UUID; older rows stored an identifier like VTX-12.
+	issueRefs := map[string]ExperienceFeedbackEventIssueView{}
+	if acc.seesHub() {
+		rawIDs := map[string]bool{}
+		for _, payload := range payloads {
+			for _, id := range []string{payload.IssueID, payload.FromIssueID} {
+				if id != "" {
+					rawIDs[id] = true
+				}
+			}
+		}
+		if len(rawIDs) > 0 {
+			if ws, err := h.Queries.GetWorkspace(r.Context(), wsUUID); err == nil {
+				if prefix := IssuePrefixForWorkspace(ws); prefix != "" {
+					hidden, err := h.hiddenProjects(r, uuidToString(wsUUID))
+					if err == nil {
+						byUUID := map[string]ExperienceFeedbackEventIssueView{}
+						var ids []pgtype.UUID
+						for raw := range rawIDs {
+							if _, err := util.ParseUUID(raw); err == nil {
+								ids = append(ids, parseUUID(raw))
+								continue
+							}
+							issue, found, err := h.resolveIssueByIdentifierWithDescription(r.Context(), raw, uuidToString(wsUUID), false)
+							if err != nil || !found || !hidden.CanSeeProject(issue.ProjectID) {
+								continue
+							}
+							key := uuidToString(issue.ID)
+							view := ExperienceFeedbackEventIssueView{
+								ID:         key,
+								Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
+							}
+							byUUID[key] = view
+							issueRefs[raw] = view
+						}
+						for uid, issue := range h.visibleFeedbackIssues(r, wsUUID, ids) {
+							key := uuidToString(uid)
+							byUUID[key] = ExperienceFeedbackEventIssueView{
+								ID:         key,
+								Identifier: prefix + "-" + strconv.Itoa(int(issue.Number)),
+							}
+						}
+						for raw := range rawIDs {
+							if _, ok := issueRefs[raw]; ok {
+								continue
+							}
+							parsed, err := util.ParseUUID(raw)
+							if err != nil {
+								continue
+							}
+							if view, ok := byUUID[uuidToString(parsed)]; ok {
+								issueRefs[raw] = view
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+	issueRef := func(id string) *ExperienceFeedbackEventIssueView {
+		if id == "" {
+			return nil
+		}
+		if view, ok := issueRefs[id]; ok {
+			v := view
+			return &v
+		}
+		return nil
+	}
+
 	eventViews := make([]ExperienceFeedbackEventView, 0, len(events))
 	var sourceIDs []pgtype.UUID
-	for _, ev := range events {
-		var payload struct {
-			Action    string        `json:"action"`
-			SourceIDs []pgtype.UUID `json:"source_issue_ids"`
-		}
-		if len(ev.Payload) > 0 && json.Unmarshal(ev.Payload, &payload) != nil {
-			payload.Action = ""
-		}
+	// Handler state carried through older events, which only stored the new
+	// handler: derive their "before" value from the previous assignment.
+	trackedHandlerType, trackedHandlerID := "", ""
+	for i, ev := range events {
+		payload := payloads[i]
 		if ev.ActorType == "system" && ev.Kind == "system" && payload.Action == "archive_source_issues" {
 			// Keep this migration record out of the public timeline.
 			sourceIDs = append(sourceIDs, payload.SourceIDs...)
@@ -258,6 +443,52 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		if ev.ToStatus.Valid {
 			view.ToStatus = ev.ToStatus.String
 		}
+		if payload.Action == "created" {
+			status := payload.Status
+			if status == "" {
+				status = view.ToStatus
+			}
+			if status == "" {
+				status = "pending"
+			}
+			view.Initial = &ExperienceFeedbackEventInitialView{
+				Status:   status,
+				Handler:  handlerView(trackedHandlerType, trackedHandlerID),
+				Title:    payload.Title,
+				TypeKey:  payload.TypeKey,
+				SceneKey: payload.SceneKey,
+			}
+			trackedHandlerType, trackedHandlerID = payload.HandlerType, payload.HandlerID
+		} else if payload.FromHandlerType != nil || payload.FromHandlerID != nil {
+			view.HandlerChange = &ExperienceFeedbackHandlerChangeView{
+				From: handlerView(stringValue(payload.FromHandlerType), stringValue(payload.FromHandlerID)),
+				To:   handlerView(payload.HandlerType, payload.HandlerID),
+			}
+			trackedHandlerType, trackedHandlerID = payload.HandlerType, payload.HandlerID
+		} else if payload.HandlerType != "" && payload.HandlerID != "" &&
+			(payload.Action == "set_handler" || payload.Action == "accept") {
+			view.HandlerChange = &ExperienceFeedbackHandlerChangeView{
+				From: handlerView(trackedHandlerType, trackedHandlerID),
+				To:   handlerView(payload.HandlerType, payload.HandlerID),
+			}
+			trackedHandlerType, trackedHandlerID = payload.HandlerType, payload.HandlerID
+		}
+		if len(payload.Changes) > 0 {
+			view.Changes = append([]ExperienceFeedbackEventChangeView(nil), payload.Changes...)
+		}
+		switch payload.Action {
+		case "link_issue":
+			view.FromIssue = issueRef(payload.FromIssueID)
+			view.ToIssue = issueRef(payload.IssueID)
+		case "add_issue", "remove_issue":
+			view.ToIssue = issueRef(payload.IssueID)
+		}
+		if payload.Action == "attachment_added" && payload.AttachmentID != "" {
+			view.Attachment = &ExperienceFeedbackEventAttachmentView{
+				ID:       payload.AttachmentID,
+				Filename: attachmentNames[payload.AttachmentID],
+			}
+		}
 		eventViews = append(eventViews, view)
 	}
 
@@ -275,11 +506,6 @@ func (h *Handler) experienceFeedbackDetailResponse(w http.ResponseWriter, r *htt
 		}
 		submittedBy.Name = names[feedbackActorRef{row.SubmittedByType.String, row.SubmittedByID}]
 		detail.SubmittedBy = submittedBy
-	}
-	attachments, err := h.Queries.ListFeedbackAttachments(r.Context(), row.ID)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "failed to load feedback")
-		return ExperienceFeedbackDetailResponse{}, false
 	}
 	// Older feedback could persist an attachment URL in the body before the
 	// attachment row gained feedback_id. Recover only those exact source files
@@ -703,16 +929,22 @@ func (h *Handler) TransitionExperienceFeedback(w http.ResponseWriter, r *http.Re
 		updated = u
 	}
 
-	payload := map[string]string{"action": req.Action}
+	// The timeline shows what changed: record the handler before/after and
+	// the previous primary task, not only the action name.
+	payload := map[string]any{"action": req.Action}
 	if req.Note != "" {
 		payload["note"] = req.Note
 	}
-	if req.IssueID != "" {
-		payload["issue_id"] = req.IssueID
-	}
-	if req.HandlerType != "" && req.HandlerID != "" {
+	if assigning {
 		payload["handler_type"] = req.HandlerType
 		payload["handler_id"] = req.HandlerID
+		payload["from_handler_type"] = row.HandlerType.String
+		payload["from_handler_id"] = uuidToString(row.HandlerID)
+	} else if req.IssueID != "" {
+		payload["issue_id"] = req.IssueID
+	}
+	if linkAction && req.Action == "link_issue" && row.LinkedIssueID.Valid {
+		payload["from_issue_id"] = uuidToString(row.LinkedIssueID)
 	}
 	payloadBytes, _ := json.Marshal(payload)
 	eventKind := "status_change"
@@ -871,14 +1103,14 @@ func experienceFeedbackTransitionTarget(action, requestedToStatus, status string
 }
 
 type updateExperienceFeedbackContentRequest struct {
-	Title    string `json:"title"`
-	Body     string `json:"body"`
-	SceneKey string `json:"scene_key"`
+	Title    string  `json:"title"`
+	Body     string  `json:"body"`
+	SceneKey string  `json:"scene_key"`
+	TypeKey  *string `json:"type_key"`
 }
 
-// UpdateExperienceFeedbackContent edits the reporter's own words: title, rich
-// text body and scene. Any workspace member may edit any feedback so the team
-// can collaborate on it.
+// UpdateExperienceFeedbackContent uses the same edit permission for content
+// and classification. Older clients omit type_key and keep the current type.
 func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http.Request) {
 	if !h.requireExperienceFeedbackV1(w, r) {
 		return
@@ -926,6 +1158,14 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	req.Title = strings.TrimSpace(req.Title)
 	req.Body = strings.TrimSpace(req.Body)
 	req.SceneKey = strings.TrimSpace(req.SceneKey)
+	var newType pgtype.Text
+	if req.TypeKey != nil {
+		newType = pgtype.Text{String: strings.TrimSpace(*req.TypeKey), Valid: true}
+		if !validExperienceFeedbackTypeKey(newType.String) {
+			writeError(w, http.StatusBadRequest, "invalid feedback type")
+			return
+		}
+	}
 	if !validExperienceFeedbackFields(req.Title, req.Body, req.SceneKey) {
 		writeError(w, http.StatusBadRequest, "invalid feedback fields")
 		return
@@ -939,24 +1179,47 @@ func (h *Handler) UpdateExperienceFeedbackContent(w http.ResponseWriter, r *http
 	defer tx.Rollback(r.Context())
 	qtx := h.Queries.WithTx(tx)
 
+	fromType := row.TypeKey
+	if row.TypeOverride.Valid {
+		fromType = row.TypeOverride.String
+	}
+	toType := fromType
+	if newType.Valid {
+		toType = newType.String
+	}
 	updated, err := qtx.UpdateExperienceFeedbackContent(r.Context(), db.UpdateExperienceFeedbackContentParams{
 		WorkspaceID: storageWS,
 		ID:          row.ID,
 		Title:       req.Title,
 		Body:        req.Body,
 		SceneKey:    req.SceneKey,
+		NewTypeKey:  newType,
 	})
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
 		return
 	}
+	changes := make([]ExperienceFeedbackEventChangeView, 0, 4)
+	if row.Title != req.Title {
+		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "title", From: row.Title, To: req.Title})
+	}
+	if row.Body != req.Body {
+		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "body", From: row.Body, To: req.Body})
+	}
+	if row.SceneKey != req.SceneKey {
+		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "scene_key", From: row.SceneKey, To: req.SceneKey})
+	}
+	if fromType != toType {
+		changes = append(changes, ExperienceFeedbackEventChangeView{Field: "type_key", From: fromType, To: toType})
+	}
+	editPayload, _ := json.Marshal(map[string]any{"action": "updated", "changes": changes})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: storageWS,
 		FeedbackID:  row.ID,
 		Kind:        "system",
 		ActorType:   actor.Type,
 		ActorID:     parseUUID(actor.ID),
-		Payload:     []byte(`{"action":"updated"}`),
+		Payload:     editPayload,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to update feedback")
 		return

@@ -98,6 +98,7 @@ import { useFormatRelativeDate } from "./labels";
 import { ProjectStatusBadge, ProjectPriorityBadge } from "./project-badge";
 import { ProjectLeadPicker } from "./project-lead-picker";
 import { ProjectBoard, ProjectBoardLoading, type ProjectBoardColumn } from "./project-board";
+import { useRestoredViewState, useViewStateWriter } from "../../platform/scroll-restoration";
 import { ProjectDate, projectDueState } from "./project-date";
 import {
   NO_FOLDER_KEY,
@@ -371,7 +372,17 @@ export function ProjectsPage() {
     return s;
   }, [pins]);
 
-  const [scope, setScope] = useState<ProjectScope>("all");
+  // Restore the same rows before the table or board applies its scroll offsets.
+  const scopeKey = `project-scope:${wsId}:${currentUser?.id}`;
+  const savedScope = useRestoredViewState(scopeKey);
+  const writeViewState = useViewStateWriter();
+  const [scope, selectScope] = useState<ProjectScope>(
+    () => PROJECT_SCOPES.find((value) => value === savedScope) ?? "all",
+  );
+  const setScope = (next: ProjectScope) => {
+    selectScope(next);
+    writeViewState(scopeKey, next === "all" ? undefined : next);
+  };
   const [selectedIds, setSelectedIds] = useState<ReadonlySet<string>>(new Set());
 
   const activeFilterCount = countActiveFilters(filters);

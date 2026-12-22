@@ -37,8 +37,8 @@ export function SyncHourglass({
     <svg
       viewBox="0 0 24 24"
       className={cn(
-        "size-3.5 shrink-0 text-faint-foreground",
-        syncing && "motion-safe:animate-spin motion-reduce:animate-none",
+        "size-3.5 shrink-0 text-muted-foreground",
+        syncing && !reduceMotion && "animate-spin motion-reduce:animate-none",
       )}
       aria-hidden="true"
     >

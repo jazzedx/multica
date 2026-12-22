@@ -277,6 +277,72 @@ func TestExperienceFeedbackPlainMemberCanCollaborate(t *testing.T) {
 	testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, updateReq).Want(http.StatusOK)
 }
 
+func TestExperienceFeedbackReclassify(t *testing.T) {
+	created := createExperienceFeedbackForTest(t, "SidebarRenameClassification")
+	base := "/api/workspaces/" + testWorkspaceID + "/experience-feedback"
+	edit := func(category, scene string, status int) ExperienceFeedbackListItem {
+		t.Helper()
+		payload := map[string]any{"title": created.Title, "body": "body", "scene_key": scene}
+		if category != "" {
+			payload["type_key"] = category
+		}
+		req := withURLParams(asUser(newRequest(http.MethodPut, base+"/"+created.DisplayID, payload), testUserID),
+			"id", testWorkspaceID, "ref", created.DisplayID)
+		result := testutil.Call(t, testHandler.UpdateExperienceFeedbackContent, req).Want(status)
+		var item ExperienceFeedbackListItem
+		if status == http.StatusOK {
+			result.JSON(&item)
+			if item.DisplayID != created.DisplayID || item.ID != created.ID || item.URL != created.URL || item.Status != created.Status {
+				t.Fatalf("reclassification changed identity or status: %+v", item)
+			}
+		}
+		return item
+	}
+	if item := edit("optimization", "work.projects", http.StatusOK); item.TypeKey != "optimization" || item.SceneKey != "work.projects" {
+		t.Fatalf("unexpected classification: %+v", item)
+	}
+	edit("unsupported", "feedback.hub", http.StatusBadRequest)
+	edit(" ", "feedback.hub", http.StatusBadRequest)
+	edit("problem", " ", http.StatusBadRequest)
+	var detail ExperienceFeedbackDetailResponse
+	get := withURLParams(asUser(newRequest(http.MethodGet, base+"/"+created.DisplayID, nil), testUserID),
+		"id", testWorkspaceID, "ref", created.DisplayID)
+	testutil.Call(t, testHandler.GetExperienceFeedbackDetail, get).Want(http.StatusOK).JSON(&detail)
+	if detail.ID != created.ID || detail.TypeKey != "optimization" || detail.SceneKey != "work.projects" || detail.Body != "body" {
+		t.Fatalf("original link returned wrong detail: %+v", detail)
+	}
+	for query, want := range map[string]int{
+		"type_key=optimization&scene_key=work.projects&sort=type_key": 1,
+		"type_keys=optimization,requirement&sort=workflow":            1,
+		"type_key=problem": 0,
+		"type_keys=problem,requirement&sort=workflow": 0,
+	} {
+		req := withURLParams(asUser(newRequest(http.MethodGet, base+"?q="+created.Title+"&"+query, nil), testUserID), "id", testWorkspaceID)
+		var page struct {
+			Items []ExperienceFeedbackListItem
+			Total int
+		}
+		testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&page)
+		if page.Total != want || len(page.Items) != want || (want == 1 && (page.Items[0].ID != created.ID || page.Items[0].TypeKey != "optimization")) {
+			t.Fatalf("filter %s returned %+v", query, page)
+		}
+	}
+	req := withURLParams(asUser(newRequest(http.MethodGet, base+"?similar_title="+created.Title, nil), testUserID), "id", testWorkspaceID)
+	var similar struct{ Matches []feedbackMatch }
+	testutil.Call(t, testHandler.ListExperienceFeedback, req).Want(http.StatusOK).JSON(&similar)
+	if len(similar.Matches) == 0 || similar.Matches[0].DisplayID != created.DisplayID || similar.Matches[0].TypeKey != "optimization" {
+		t.Fatalf("similar feedback lost its label or original link: %+v", similar)
+	}
+	if item := edit("", "work.views", http.StatusOK); item.TypeKey != "optimization" || item.SceneKey != "work.views" {
+		t.Fatal("scene-only edits by older clients must preserve the new type")
+	}
+	for _, category := range []string{"requirement", "problem"} {
+		if item := edit(category, "work.views", http.StatusOK); item.TypeKey != category {
+			t.Fatalf("expected %s, got %s", category, item.TypeKey)
+		}
+	}
+}
+
 func TestUpdateExperienceFeedbackContent(t *testing.T) {
 	withExperienceFeedbackV1(t)
 	created := createExperienceFeedbackForTest(t, "Editable title")

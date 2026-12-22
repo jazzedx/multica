@@ -835,6 +835,31 @@
       "tooltip": "Workspace · everyone in this workspace can use this agent"
     }
   },
+  "editor_roster": {
+    "title": "Editors",
+    "show": "Who can edit {{name}}",
+    "owner": "Agent owner",
+    "admins": "Workspace admins",
+    "explicit": "Individually granted",
+    "empty": "No individual grants",
+    "manage": "Manage access",
+    "retry": "Retry"
+  },
+  "editors": {
+    "title": "Who can edit this agent",
+    "hint": "Editors can change its name, description, instructions and skills. Only choose people you trust. Changes affect future runs for everyone, including how connected apps are used.",
+    "share_first": "First share this agent with regular workspace members and save. Only the owner can grant editing access.",
+    "search": "Search by name or email",
+    "toggle": "Allow {{name}} to edit",
+    "retry": "Reload editor permissions",
+    "failed": "Could not save editing permissions",
+    "history": "Recent edits and restores",
+    "former": "Former member",
+    "restore": "Restore previous values",
+    "confirm": "This replaces the fields listed in this entry with their values before the change. Later edits to those fields will be overwritten. Other settings stay unchanged.",
+    "restored": "Previous values restored",
+    "restore_failed": "Could not restore. Check the name and skill permissions."
+  },
   "access": {
     "section_title": "Who can run this agent",
     "tooltip": "Access · who may run this agent",

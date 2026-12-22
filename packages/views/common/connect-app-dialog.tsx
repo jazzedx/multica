@@ -21,6 +21,7 @@ import { useActorName } from "@multica/core/workspace/hooks";
 import type { AppAccountScope, AppActionClass } from "@multica/core/types";
 import { ComposioToolkitLogo } from "./composio-toolkit-logo";
 import { ConnectLarkAppDialog } from "./connect-lark-app-dialog";
+import { ConnectDingTalkAppDialog } from "./connect-dingtalk-app-dialog";
 import { useViewerAppsOverview } from "./use-viewer-apps-overview";
 import { usePaidFeatureErrorMessage } from "../billing";
 import { useT } from "../i18n";
@@ -67,6 +68,17 @@ export function ConnectAppDialog({
         name={name}
         initialStep={initialStep}
         requestedScopes={requestedScopes}
+      />
+    );
+  }
+  if (slug.trim().toLowerCase() === "dingtalk") {
+    return (
+      <ConnectDingTalkAppDialog
+        open={open}
+        onOpenChange={onOpenChange}
+        scope={scope}
+        name={name}
+        initialStep={initialStep}
       />
     );
   }

@@ -18,6 +18,11 @@ export function deploymentStatusClass(status: BuildDeployment["status"]): string
       return "bg-danger/15 text-danger";
     case "building":
       return "bg-warning/15 text-warning";
+    case "queued":
+      return "bg-info/15 text-info";
+    // Merged into a later build: quiet, never an error color.
+    case "superseded":
+      return "bg-surface-hover text-muted-foreground";
   }
 }
 

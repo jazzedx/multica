@@ -282,23 +282,34 @@ describe("CreateSquadModal", () => {
     mocks.members = [makeMember(ME, "Myself"), wsMember];
   });
 
-  it("offers the shared definition only as a member and hides private agents", () => {
+  it("offers a shared role in both pickers and hides private agents", () => {
     mocks.agents.push(
       { ...otherAgent, id: "source", name: "Shared definition", share_definition: true },
       { ...otherAgent, id: "private", name: "Private agent", permission_mode: "private" },
     );
     renderModal();
-    expect(screen.getAllByText("Shared definition")).toHaveLength(1);
+    expect(screen.getAllByText("Shared definition")).toHaveLength(2);
     expect(screen.queryByText("Private agent")).toBeNull();
     expect(screen.getAllByText("OtherAgentOne")).toHaveLength(2);
   });
 
-  it("keeps the viewer's own shared definition out of the leader picker", () => {
-    mocks.agents.push({ ...myAgent, id: "mine-shared", name: "My shared role", share_definition: true });
+  it("saves the shared role as leader even when searching by personal copy name", async () => {
+    mocks.agents.push(
+      { ...otherAgent, id: "source", name: "Review", share_definition: true },
+      { ...myAgent, id: "copy", name: "Personal reviewer", definition_source_id: "source" },
+      { ...otherAgent, owner_id: ME, id: "mine-shared", name: "My shared role", share_definition: true },
+    );
+    mocks.createSquad.mockResolvedValueOnce(makeSquad());
     renderModal();
-    // The owner's shared definition only runs for its owner, so it is not a
-    // leader candidate.
-    expect(screen.queryAllByText("My shared role")).toHaveLength(0);
+    expect(screen.getAllByText("My shared role")).toHaveLength(2);
+    fireEvent.change(screen.getAllByRole("textbox").find((input) =>
+      input.getAttribute("placeholder") === enModals.create_squad.picker_search_placeholder,
+    )!, { target: { value: "Personal reviewer" } });
+    fireEvent.click(firstMatch("Review"));
+    fireEvent.change(screen.getByPlaceholderText(/e\.g\. Frontend Team/i), { target: { value: "Squad" } });
+    fireEvent.click(getSubmitButton());
+    await waitFor(() => expect(mocks.createSquad).toHaveBeenCalledWith(expect.objectContaining({ leader_id: "source" })));
+    expect(mocks.addSquadMember).not.toHaveBeenCalled();
   });
 
   it("recognizes a personal copy in one shared slot and never adds the leader twice", async () => {
@@ -310,15 +321,14 @@ describe("CreateSquadModal", () => {
     mocks.addSquadMember.mockResolvedValueOnce({});
     renderModal();
     const label = /My copy "Personal reviewer" · My computer linked · Desktop/;
-    expect(screen.getAllByText(label)).toHaveLength(1);
-    fireEvent.click(screen.getByText(label));
+    expect(screen.getAllByText(label)).toHaveLength(2);
+    fireEvent.click(screen.getAllByText(label)[1]!);
     expect(screen.getByRole("combobox")).toHaveTextContent(label);
-    fireEvent.click(screen.getByText("Personal reviewer"));
-    expect(screen.queryByText(label)).toBeNull();
+    fireEvent.click(firstMatch("Review"));
     expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
     fireEvent.click(firstMatch("MineAgentOne"));
     expect(screen.queryByRole("button", { name: "Remove Review" })).toBeNull();
-    fireEvent.click(screen.getByText(label));
+    fireEvent.click(screen.getAllByText(label)[1]!);
     fireEvent.change(screen.getByPlaceholderText(/e\.g\. Frontend Team/i), { target: { value: "Squad" } });
     fireEvent.click(getSubmitButton());
     await waitFor(() => expect(mocks.addSquadMember).toHaveBeenCalledTimes(1));

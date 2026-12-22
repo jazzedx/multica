@@ -21,6 +21,7 @@ import (
 	"github.com/multica-ai/multica/server/internal/util"
 	"github.com/multica-ai/multica/server/internal/util/secretbox"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
+	"github.com/multica-ai/multica/server/pkg/dbid"
 	"github.com/multica-ai/multica/server/pkg/protocol"
 )
 
@@ -182,4 +183,67 @@ func TestBlockedNoticeFeishuOnlyBoundMember(t *testing.T) {
 		t.Fatal(err)
 	}
 	send(ws, uid, 1)
+}
+
+func TestRepositoryNoticeRechecksPreferencesAndProject(t *testing.T) {
+	fx := workspaceFixture(t)
+	uid := fx.User(t, "Repository subscriber", "repository-subscriber@example.test")
+	mid := fx.Member(t, testWorkspaceID, uid, "member")
+	project := fx.Project(t, "Repository notices")
+	issue := fx.Issue(t, "Adjust total", testutil.Cols{"project_id": project})
+	fx.Cleanup(t, "DELETE FROM inbox_item WHERE issue_id=$1", issue)
+	fx.Cleanup(t, "DELETE FROM repository_watch WHERE member_id=$1", mid)
+	ws, _ := util.ParseUUID(testWorkspaceID)
+	recipient, _ := util.ParseUUID(uid)
+	issueID, _ := util.ParseUUID(issue)
+	fx.Exec(t, `INSERT INTO repository_watch(workspace_id,repository_id,member_id,preference,email,lark) VALUES($1,'fixture',$2,'on',true,false)`, ws, mid)
+	q := db.New(testPool)
+	bus := events.New()
+	jobs := subscribeBlockedNotices(bus)
+	item, ok, err := inbox.Deliver(t.Context(), q, bus, inbox.Notification{Params: db.CreateInboxItemParams{
+		ID: dbid.NewV7(), WorkspaceID: ws, RecipientType: "member", RecipientID: recipient, IssueID: issueID, Type: "repository_changed", Severity: "info", Title: "Adjust total", Body: pgtype.Text{Valid: true, String: "demo · main"}, Details: json.RawMessage(`{"repository_id":"fixture","branch":"main"}`),
+	}})
+	if err != nil || !ok {
+		t.Fatal(err)
+	}
+	var job db.GetInboxItemInWorkspaceParams
+	select {
+	case job = <-jobs:
+	default:
+		t.Fatal("missing repository event")
+	}
+	if job.ID != item.ID {
+		t.Fatal("wrong event")
+	}
+	var emails, dms int
+	n := blockedNotifier{q: q, appURL: "https://app.example.test",
+		email: func(_ context.Context, to string, msg service.BlockedIssueNotice) error {
+			if !msg.RepositoryChange || to != "repository-subscriber@example.test" || !strings.Contains(msg.Title, "demo · main") || !strings.Contains(msg.Link, "/issues/") {
+				t.Fatal("missing repository or task")
+			}
+			emails++
+			return nil
+		},
+		lark: func(_ context.Context, workspace, user pgtype.UUID, text, id string) error {
+			if workspace != ws || user != recipient || !strings.Contains(text, "Adjust total") {
+				t.Fatal("unexpected DM")
+			}
+			dms++
+			return nil
+		}}
+	check := func(a, b int) {
+		t.Helper()
+		emails, dms = 0, 0
+		if err := n.deliver(t.Context(), job); err != nil || emails != a || dms != b {
+			t.Fatalf("got %d emails and %d messages, want %d and %d, %v", emails, dms, a, b, err)
+		}
+	}
+	check(1, 0)
+	fx.Exec(t, "UPDATE repository_watch SET lark=true,email=false WHERE member_id=$1", mid)
+	check(0, 1)
+	setNotificationPref(t, uid, inbox.GroupAgentActivity, "muted")
+	check(0, 0)
+	setNotificationPref(t, uid, inbox.GroupAgentActivity, "all")
+	fx.Exec(t, "UPDATE project SET visibility='private' WHERE id=$1", project)
+	check(0, 0)
 }

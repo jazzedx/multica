@@ -2629,6 +2629,25 @@
       "toast_retry_failed": "Não foi possível iniciar a instalação do lark-cli.",
       "toast_copied": "Comando manual copiado.",
       "toast_copy_failed": "Área de transferência indisponível. Copie o comando abaixo manualmente."
+    },
+    "dingtalk_connect": {
+      "official_client_note": "Usa o cliente CLI oficial do DingTalk para login por QR; você não precisa criar um app nem colar uma URL MCP.",
+      "manual_toggle": "Tem um app próprio da empresa? Informe AppKey / AppSecret",
+      "manual_required": "Informe AppKey e AppSecret.",
+      "manual_app_id_label": "AppKey",
+      "manual_app_id_placeholder": "AppKey (dingxxxxxx)",
+      "manual_app_secret_label": "AppSecret",
+      "manual_app_secret_placeholder": "AppSecret",
+      "auth_title": "Autorizar DingTalk",
+      "auth_description": "Escaneie o QR code com o DingTalk e aprove o acesso. O Multica armazena o token com segurança no servidor.",
+      "scan_auth_hint": "Escaneie com o DingTalk para autorizar",
+      "user_code_hint": "Ou digite o código {{code}} no DingTalk",
+      "token_managed_note": "Os tokens são criptografados no servidor do Multica e renovados automaticamente. Nenhuma URL MCP para colar.",
+      "qr_expired": "O QR code expirou ou a autorização foi cancelada. Atualize para tentar novamente.",
+      "manual_badge": "App próprio",
+      "team_coming_soon_hint": "O DingTalk atualmente suporta apenas contas pessoais.",
+      "capabilities_note": "As ferramentas do DingTalk são executadas pelo gateway de apps do Multica com sua conta DingTalk, com regras de ação, aprovações e limites de taxa. As credenciais ficam no servidor.",
+      "reauthorize": "Reautorizar"
     }
   },
   "voice_input": {

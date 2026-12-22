@@ -3100,6 +3100,17 @@ const ChatChannelSourceSchema = z.object({
   route_revision: z.number().default(0),
 }).loose();
 
+const ChatCreatedIssueSchema = z.object({
+  id: z.string().min(1),
+  identifier: z.string().min(1),
+  title: z.string(),
+  status: z.string().catch(""),
+});
+export type ChatCreatedIssue = z.infer<typeof ChatCreatedIssueSchema>;
+export const ChatCreatedIssuesSchema = z
+  .array(ChatCreatedIssueSchema.nullable().catch(null))
+  .transform((rows) => rows.filter((row) => row !== null));
+
 export const ChatSessionSchema: z.ZodType<ChatSession> = z.object({
   id: z.string(),
   workspace_id: z.string().default(""),
@@ -3411,6 +3422,21 @@ export const AgentBuilderSessionListSchema = z.object({
 export const EMPTY_AGENT_BUILDER_SESSION_LIST: {
   sessions: AgentBuilderSessionSummary[];
 } = { sessions: [] };
+
+export const OwnedAgentEditorsSchema = z.object({
+  editors: z.array(z.object({ agent_id: z.string(), user_id: z.string() })),
+});
+
+export const AgentEditorsSchema = z.object({
+  can_edit: z.boolean().default(false),
+  editor_ids: z.array(z.string()).nullish().transform((ids) => ids ?? []),
+  history: z.array(z.object({
+    id: z.string(),
+    actor_id: z.string(),
+    created_at: z.string(),
+    fields: z.array(z.string()).default([]),
+  })).nullish().transform((rows) => rows ?? []),
+});
 
 export const AgentBuilderRuntimeSwitchSchema = z.object({
   runtime_id: z.string(),
@@ -4074,6 +4100,21 @@ export const InvolvedSquadIdsSchema = z
 // empty list — the affected view then reads as empty rather than white-
 // screening the inbox. Both endpoints share this boundary because they return
 // the same row shape and both feed the status/priority filter UI.
+
+const InboxDecisionSchema = z.object({
+  kind: z.enum(["question", "action", "review"]),
+  id: z.string().uuid(),
+  title: z.string().default(""),
+  summary: z.string().default(""),
+  issue_id: z.string().default(""),
+  identifier: z.string().default(""),
+  session_id: z.string().default(""),
+}).refine((item) => item.session_id
+  ? item.kind === "action" && z.string().uuid().safeParse(item.session_id).success
+  : z.string().uuid().safeParse(item.issue_id).success && !!item.identifier);
+export type InboxDecision = z.infer<typeof InboxDecisionSchema>;
+export const InboxDecisionListSchema = z.array(InboxDecisionSchema.nullable().catch(null))
+  .transform((items) => items.filter((item): item is InboxDecision => item !== null));
 
 export const InboxItemListSchema = z.array(
   z
@@ -5577,6 +5618,7 @@ export const EMPTY_SKILL_VERSION: SkillVersion = {
 export const EMPTY_SKILL_SUMMARY_LIST: SkillSummary[] = [];
 
 export const SkillImportExistingSkillSchema = z.object({
+  revision: z.number().int().positive().optional().catch(undefined),
   id: z.string(),
   name: z.string(),
   created_by: z.string().optional(),
@@ -6121,6 +6163,42 @@ export const LarkAuthPollResponseSchema = z.object({
   account_name: z.string().optional().catch(undefined),
   granted_scopes: z.array(z.string()).optional().catch(undefined),
   granted_domains: z.array(z.string()).optional().catch(undefined),
+  interval: z.number().optional().catch(undefined),
+  message: z.string().optional().catch(undefined),
+}).loose();
+
+export const DingTalkAppInfoResponseSchema = z.object({
+  existing_app: z.object({
+    app_id: z.string().min(1),
+    auth_mode: z.string().catch("mcp_cli"),
+    status: z.string().catch("active"),
+    account_name: z.string().optional().catch(undefined),
+    corp_name: z.string().optional().catch(undefined),
+  }).loose().nullable().optional().transform((v) => v ?? null),
+}).loose();
+
+export const EMPTY_DINGTALK_APP_INFO = {
+  existing_app: null,
+};
+
+export const DingTalkManualAppResponseSchema = z.object({
+  status: z.string().min(1),
+  app_id: z.string().min(1),
+  auth_mode: z.string().min(1),
+}).loose();
+
+export const DingTalkAuthBeginResponseSchema = z.object({
+  session_token: z.string().min(1),
+  verification_url: z.string().min(1),
+  user_code: z.string().optional().catch(undefined),
+  expires_in: z.number().catch(900),
+  interval: z.number().catch(5),
+  auth_mode: z.string().catch("mcp_cli"),
+  client_id: z.string().catch(""),
+}).loose();
+
+export const DingTalkAuthPollResponseSchema = z.object({
+  status: z.enum(["pending", "connected", "expired", "denied", "error"]),
   interval: z.number().optional().catch(undefined),
   message: z.string().optional().catch(undefined),
 }).loose();

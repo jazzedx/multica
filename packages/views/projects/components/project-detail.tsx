@@ -3,7 +3,7 @@
 import { useMemo, useState, useCallback, useRef, useEffect } from "react";
 import { useRegisterCommandBarContext } from "../../search/register-context";
 import { useDefaultLayout, usePanelRef } from "react-resizable-panels";
-import { Archive, ArchiveRestore, BellOff, BellRing, FileQuestion, Link2, PanelRight, Pencil, Pin, PinOff, Trash2, Type } from "@multica/ui/icons";
+import { Archive, ArchiveRestore, ArrowLeft, BellOff, BellRing, FileQuestion, Link2, PanelRight, Pencil, Pin, PinOff, Trash2, Type } from "@multica/ui/icons";
 import { useQuery } from "@tanstack/react-query";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText, copyTextAndHtml } from "@multica/ui/lib/clipboard";
@@ -593,6 +593,19 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
     </Tooltip>
   );
 
+  const projectListLink = (
+    <AppLink
+      href={wsPaths.projects()}
+      aria-label={t(($) => $.archive.back_to_list)}
+      title={t(($) => $.archive.back_to_list)}
+      className={cn(buttonVariants({ variant: "ghost", size: "sm" }), "h-7 shrink-0 gap-1 px-1.5 text-muted-foreground")}
+    >
+      <ArrowLeft className="size-4" aria-hidden="true" />
+      <span className="hidden @2xl/project-header:inline @2xl/issue-header:inline">
+        {t(($) => $.detail.back_to_list)}
+      </span>
+    </AppLink>
+  );
   const projectTabs = (
     <ProjectTabs tab={tab} onTabChange={handleTabChange} issueCount={project.issue_count} />
   );
@@ -603,6 +616,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
         <>
           <ProjectOverviewHeader
             project={project}
+            beforeTitle={projectListLink}
             tabs={projectTabs}
             menu={projectMenu}
             badge={archived ? <ArchivedProjectTag /> : undefined}
@@ -635,6 +649,7 @@ export function ProjectDetail({ projectId }: { projectId: string }) {
               <IssueViewHeader
                 controller={controller}
                 base={{ kind: "project", project }}
+                beforeTitle={projectListLink}
                 baseBadge={archived ? <ArchivedProjectTag /> : undefined}
                 hideCreate={archived}
                 afterTitle={projectTabs}

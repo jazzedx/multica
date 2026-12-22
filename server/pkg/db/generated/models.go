@@ -100,6 +100,26 @@ type AgentBuilderDraft struct {
 	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
 }
 
+type AgentEditor struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	OwnerID     pgtype.UUID        `json:"owner_id"`
+	MemberID    pgtype.UUID        `json:"member_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
+type AgentEditorRevision struct {
+	WorkspaceID pgtype.UUID        `json:"workspace_id"`
+	AgentID     pgtype.UUID        `json:"agent_id"`
+	OwnerID     pgtype.UUID        `json:"owner_id"`
+	ID          pgtype.UUID        `json:"id"`
+	ActorID     pgtype.UUID        `json:"actor_id"`
+	Fields      []string           `json:"fields"`
+	Previous    []byte             `json:"previous"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+}
+
 // Allow-list of who may invoke a public_to agent (MUL-3963). One row per (agent, target_type, target); targets stack and canInvokeAgent OR-matches. workspace rows store the agent workspace_id in target_id; member rows store the user id; team rows are reserved and inert in V1. Rows only matter when agent.permission_mode = public_to. No DB foreign keys: agent_id / created_by / member target_id relationships are maintained in the application layer (see migration comment).
 type AgentInvocationTarget struct {
 	ID         pgtype.UUID        `json:"id"`
@@ -460,26 +480,32 @@ type AutopilotTrigger struct {
 }
 
 type BuildDeployment struct {
-	ID            pgtype.UUID        `json:"id"`
-	WorkspaceID   pgtype.UUID        `json:"workspace_id"`
-	RepositoryID  pgtype.UUID        `json:"repository_id"`
-	Version       string             `json:"version"`
-	YearOffset    int32              `json:"year_offset"`
-	Month         int32              `json:"month"`
-	Seq           int32              `json:"seq"`
-	CommitSha     string             `json:"commit_sha"`
-	CommitSubject string             `json:"commit_subject"`
-	Branch        string             `json:"branch"`
-	Status        string             `json:"status"`
-	StartedAt     pgtype.Timestamptz `json:"started_at"`
-	FinishedAt    pgtype.Timestamptz `json:"finished_at"`
-	DeployedAt    pgtype.Timestamptz `json:"deployed_at"`
-	Image         string             `json:"image"`
-	Environment   string             `json:"environment"`
-	TriggeredBy   string             `json:"triggered_by"`
-	CreatedAt     pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt     pgtype.Timestamptz `json:"updated_at"`
-	CommitAuthor  string             `json:"commit_author"`
+	ID                pgtype.UUID        `json:"id"`
+	WorkspaceID       pgtype.UUID        `json:"workspace_id"`
+	RepositoryID      pgtype.UUID        `json:"repository_id"`
+	Version           string             `json:"version"`
+	YearOffset        int32              `json:"year_offset"`
+	Month             int32              `json:"month"`
+	Seq               int32              `json:"seq"`
+	CommitSha         string             `json:"commit_sha"`
+	CommitSubject     string             `json:"commit_subject"`
+	Branch            string             `json:"branch"`
+	Status            string             `json:"status"`
+	StartedAt         pgtype.Timestamptz `json:"started_at"`
+	FinishedAt        pgtype.Timestamptz `json:"finished_at"`
+	DeployedAt        pgtype.Timestamptz `json:"deployed_at"`
+	Image             string             `json:"image"`
+	Environment       string             `json:"environment"`
+	TriggeredBy       string             `json:"triggered_by"`
+	CreatedAt         pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt         pgtype.Timestamptz `json:"updated_at"`
+	CommitAuthor      string             `json:"commit_author"`
+	SupersededBy      pgtype.UUID        `json:"superseded_by"`
+	IsExpress         bool               `json:"is_express"`
+	ExpressDowngraded bool               `json:"express_downgraded"`
+	QueuedAt          pgtype.Timestamptz `json:"queued_at"`
+	BatchHeadSha      string             `json:"batch_head_sha"`
+	BatchCommitCount  int32              `json:"batch_commit_count"`
 }
 
 type ChannelBindingToken struct {
@@ -977,6 +1003,32 @@ type DeliveryPackage struct {
 	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
 }
 
+type DingtalkAppConnection struct {
+	ID               pgtype.UUID        `json:"id"`
+	AppSlug          string             `json:"app_slug"`
+	Scope            string             `json:"scope"`
+	OwnerID          pgtype.UUID        `json:"owner_id"`
+	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
+	ConnectedBy      pgtype.UUID        `json:"connected_by"`
+	AuthMode         string             `json:"auth_mode"`
+	ClientID         string             `json:"client_id"`
+	ClientSecret     []byte             `json:"client_secret"`
+	AccessToken      []byte             `json:"access_token"`
+	RefreshToken     []byte             `json:"refresh_token"`
+	ExpiresAt        pgtype.Timestamptz `json:"expires_at"`
+	RefreshExpiresAt pgtype.Timestamptz `json:"refresh_expires_at"`
+	CorpID           string             `json:"corp_id"`
+	CorpName         string             `json:"corp_name"`
+	UserID           string             `json:"user_id"`
+	AccountName      string             `json:"account_name"`
+	Status           string             `json:"status"`
+	ConnectedAt      pgtype.Timestamptz `json:"connected_at"`
+	LastUsedAt       pgtype.Timestamptz `json:"last_used_at"`
+	CreatedAt        pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
+	AuthVersion      int64              `json:"auth_version"`
+}
+
 type DingtalkBotIdentity struct {
 	WorkspaceID      pgtype.UUID        `json:"workspace_id"`
 	InstallationID   pgtype.UUID        `json:"installation_id"`
@@ -1215,6 +1267,7 @@ type ExperienceFeedback struct {
 	SubmittedByID      pgtype.UUID        `json:"submitted_by_id"`
 	AdditionalIssueIds []pgtype.UUID      `json:"additional_issue_ids"`
 	SourceWorkspaceID  pgtype.UUID        `json:"source_workspace_id"`
+	TypeOverride       pgtype.Text        `json:"type_override"`
 }
 
 type ExperienceFeedbackComment struct {
@@ -2277,6 +2330,20 @@ type RepositoryUpstream struct {
 	WorkspaceID  pgtype.UUID `json:"workspace_id"`
 	RepositoryID string      `json:"repository_id"`
 	CommitShas   []string    `json:"commit_shas"`
+}
+
+type RepositoryWatch struct {
+	WorkspaceID  pgtype.UUID        `json:"workspace_id"`
+	RepositoryID string             `json:"repository_id"`
+	MemberID     pgtype.UUID        `json:"member_id"`
+	IsOwner      bool               `json:"is_owner"`
+	Preference   string             `json:"preference"`
+	Branches     []string           `json:"branches"`
+	Email        bool               `json:"email"`
+	Lark         bool               `json:"lark"`
+	UpdatedAt    pgtype.Timestamptz `json:"updated_at"`
+	CheckedAt    pgtype.Timestamptz `json:"checked_at"`
+	Seen         []string           `json:"seen"`
 }
 
 type RuntimeProfile struct {

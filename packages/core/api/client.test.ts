@@ -1117,6 +1117,41 @@ describe("ApiClient label response schemas", () => {
   });
 });
 
+describe("ApiClient agent editors", () => {
+  it("scopes the roster to the workspace and distinguishes malformed data from no grants", async () => {
+    const editors = [{ agent_id: "a", user_id: "member" }];
+    const fetchRoster = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors: [] })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ editors: [{ agent_id: "a" }] })));
+    vi.stubGlobal("fetch", fetchRoster);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.listOwnedAgentEditors("w")).resolves.toEqual(editors);
+    await expect(client.listOwnedAgentEditors("w")).resolves.toEqual([]);
+    await expect(client.listOwnedAgentEditors("w")).rejects.toThrow("Invalid agent editor roster");
+    for (const [url, init] of fetchRoster.mock.calls) {
+      expect(url).toBe("https://api.example.test/api/agents/editor-roster");
+      expect(new Headers(init?.headers).get("X-Workspace-ID")).toBe("w");
+    }
+  });
+
+  it("fails closed for malformed permissions and accepts a member-only response", async () => {
+    const fetchEditors = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: "true" })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ can_edit: true })));
+    vi.stubGlobal("fetch", fetchEditors);
+    const client = new ApiClient("https://api.example.test");
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: false, editor_ids: [], history: [] });
+    await expect(client.getAgentEditors("a", "w")).resolves.toEqual({ can_edit: true, editor_ids: [], history: [] });
+    expect(fetchEditors).toHaveBeenCalledTimes(2);
+    for (const [, init] of fetchEditors.mock.calls) {
+      const headers = new Headers(init?.headers);
+      expect(headers.get("X-Workspace-ID")).toBe("w");
+      expect(headers.get("X-Workspace-Slug")).toBe("");
+    }
+  });
+});
+
 describe("ApiClient agent builder runtime switch", () => {
   it("PATCHes the session runtime endpoint and returns the runtime the server bound", async () => {
     const fetchMock = vi.fn().mockResolvedValue(

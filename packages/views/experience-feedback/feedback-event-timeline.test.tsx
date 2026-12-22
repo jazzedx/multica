@@ -3,38 +3,149 @@ import { afterEach, expect, it, vi } from "vitest";
 import { renderWithI18n } from "../test/i18n";
 import { FeedbackEventTimeline } from "./feedback-event-timeline";
 
-vi.mock("../common/relative-time", () => ({ RelativeTime: () => null }));
+vi.mock("../common/relative-time", () => ({
+  RelativeTime: () => null,
+  formattableTimeZone: (zone: string) => zone,
+  formatExactTime: (iso: string) => iso,
+}));
 
 afterEach(cleanup);
 
 const base = { actor_type: "member", actor_id: "u1", actor_name: "Ada", created_at: "2026-01-01T00:00:00Z" };
 
 const events = [
-  { ...base, id: "e1", kind: "system", to_status: "pending", action: "created" },
-  { ...base, id: "e2", kind: "assignment", action: "set_handler" },
-  { ...base, id: "e3", kind: "status_change", action: "add_issue" },
-  { ...base, id: "e4", kind: "system", action: "updated" },
-  { ...base, id: "e5", kind: "system", action: "attachment_added" },
-  { ...base, id: "e6", kind: "status_change", from_status: "pending", to_status: "accepted", action: "accept" },
-  { ...base, id: "e7", kind: "status_change" },
+  {
+    ...base,
+    id: "e1",
+    kind: "system",
+    action: "created",
+    to_status: "pending",
+    initial: { status: "pending", handler: null, title: "Old title", type_key: "problem", scene_key: "feedback.hub" },
+  },
+  {
+    ...base,
+    id: "e2",
+    kind: "assignment",
+    action: "set_handler",
+    handler_change: { from: null, to: { type: "member", id: "u2", name: "Bob" } },
+  },
+  {
+    ...base,
+    id: "e3",
+    kind: "system",
+    action: "updated",
+    changes: [
+      { field: "title", from: "Old title", to: "New title" },
+      { field: "body", from: "Old body", to: "New body" },
+    ],
+  },
+  {
+    ...base,
+    id: "e4",
+    kind: "status_change",
+    action: "link_issue",
+    from_issue: { id: "i1", identifier: "VTX-1" },
+    to_issue: { id: "i2", identifier: "VTX-2" },
+  },
+  {
+    ...base,
+    id: "e5",
+    kind: "status_change",
+    action: "add_issue",
+    to_issue: { id: "i3", identifier: "VTX-3" },
+  },
+  {
+    ...base,
+    id: "e6",
+    kind: "system",
+    action: "attachment_added",
+    attachment: { id: "a1", filename: "shot.png" },
+  },
+  {
+    ...base,
+    id: "e7",
+    kind: "status_change",
+    from_status: "pending",
+    to_status: "accepted",
+    action: "accept",
+    handler_change: { from: null, to: { type: "member", id: "u2", name: "Bob" } },
+  },
+  {
+    ...base,
+    id: "e8",
+    actor_type: "system",
+    actor_id: "00000000-0000-0000-0000-000000000000",
+    actor_name: undefined,
+    kind: "system",
+    from_status: "accepted",
+    to_status: "in_progress",
+    action: "sync_issue",
+    handler_change: {
+      from: { type: "member", id: "u2", name: "Bob" },
+      to: { type: "member", id: "u3", name: "Carol" },
+    },
+  },
 ];
 
-it("describes each event in words instead of its raw kind", () => {
+it("shows operator, exact time, initial state and change details for each event", () => {
   renderWithI18n(<FeedbackEventTimeline events={events} typeKey="problem" />, { locale: "en" });
-  for (const text of [
-    "Ada submitted the feedback",
-    "Ada changed the handler",
-    "Ada added a linked task",
-    "Ada edited the feedback",
-    "Ada added an attachment",
-    "Ada updated the feedback",
-  ]) {
-    expect(screen.getByText(text)).toBeInTheDocument();
-  }
+  // Every event names its operator and time.
+  expect(screen.getAllByText(/^Operator: /)).toHaveLength(events.length);
+  expect(screen.getAllByText(/^Time: /)).toHaveLength(events.length);
+
+  expect(screen.getByText("Ada submitted the feedback")).toBeInTheDocument();
+  expect(screen.getByText("Initial state: Pending · Handler: Unassigned")).toBeInTheDocument();
+
+  expect(screen.getByText("Ada changed the handler")).toBeInTheDocument();
+  expect(screen.getAllByText('Handler changed from "Unassigned" to "Bob"').length).toBeGreaterThanOrEqual(2);
+
+  expect(screen.getByText("Ada edited the feedback")).toBeInTheDocument();
+  expect(screen.getByText("Old title", { selector: "del" })).toBeInTheDocument();
+  expect(screen.getByText("New title")).toBeInTheDocument();
+  expect(screen.getByText("Old body", { selector: "del" })).toBeInTheDocument();
+  expect(screen.getByText("New body")).toBeInTheDocument();
+
+  expect(screen.getByText('Linked task changed from "VTX-1" to "VTX-2"')).toBeInTheDocument();
+  expect(screen.getByText('Added linked task "VTX-3"')).toBeInTheDocument();
+  expect(screen.getByText("Attachment: shot.png")).toBeInTheDocument();
+
+  expect(screen.getByText('Changed from "Pending" to "Accepted"')).toBeInTheDocument();
+  expect(screen.getAllByText('Handler changed from "Unassigned" to "Bob"').length).toBeGreaterThanOrEqual(2);
+
+  expect(screen.getByText("System · In development")).toBeInTheDocument();
+  expect(screen.getByText('Handler changed from "Bob" to "Carol"')).toBeInTheDocument();
+  expect(screen.getByText("Operator: System")).toBeInTheDocument();
   expect(document.body.textContent).not.toMatch(/assignment|status_change|· system/);
 });
 
 it("uses the zh-Hans phrases", () => {
-  renderWithI18n(<FeedbackEventTimeline events={events.slice(1, 2)} />, { locale: "zh-Hans" });
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[events[0]!, events[1]!, events[2]!, events[7]!]}
+      typeKey="problem"
+    />,
+    { locale: "zh-Hans" },
+  );
+  expect(screen.getByText("Ada 提交反馈")).toBeInTheDocument();
+  expect(screen.getByText("初始状态：待处理 · 处理人：未指派")).toBeInTheDocument();
   expect(screen.getByText("Ada 更改了处理人")).toBeInTheDocument();
+  expect(screen.getByText("处理人由「未指派」变更为「Bob」")).toBeInTheDocument();
+  expect(screen.getByText("处理人由「Bob」变更为「Carol」")).toBeInTheDocument();
+  expect(screen.getAllByText("操作人：Ada").length).toBeGreaterThanOrEqual(2);
+  expect(screen.getByText("操作人：系统")).toBeInTheDocument();
+  expect(screen.getAllByText(/^时间：/)).toHaveLength(4);
+});
+
+it("falls back to a note when an older event did not record change details", () => {
+  renderWithI18n(
+    <FeedbackEventTimeline
+      events={[
+        { ...base, id: "old-1", kind: "assignment", action: "set_handler" },
+        { ...base, id: "old-2", kind: "system", action: "updated" },
+      ]}
+      typeKey="problem"
+    />,
+    { locale: "zh-Hans" },
+  );
+  expect(screen.getAllByText("未记录具体变更内容")).toHaveLength(2);
 });

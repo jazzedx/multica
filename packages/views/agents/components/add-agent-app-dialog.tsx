@@ -101,7 +101,7 @@ export function AddAgentAppDialog({
               overview.data,
               app.slug,
               app.recommended_scope,
-              teamAccess.canAdd && app.provider !== "multica_cli" && app.slug !== "feishu",
+              teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && app.slug !== "feishu" && app.slug !== "dingtalk",
             ),
             level: "write",
           },
@@ -123,7 +123,7 @@ export function AddAgentAppDialog({
       overview.data,
       app.slug,
       app.recommended_scope,
-      teamAccess.canAdd && app.provider !== "multica_cli" && app.slug !== "feishu",
+      teamAccess.canAdd && app.provider !== "multica_cli" && app.provider !== "multica_native" && app.slug !== "feishu" && app.slug !== "dingtalk",
     );
     const status = scope === "team"
       ? t(($) => $.add_app_dialog.team_connected)

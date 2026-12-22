@@ -32,6 +32,8 @@ The table can show start date, due date, progress, and last activity. Sort by th
 
 ## Project page
 
+From any project tab, select the back arrow beside the project name to return to **All projects**. In the same tab, the list keeps your scope, filters, search and scroll position. The arrow also opens the workspace’s project list when you follow a shared link.
+
 Opening a project shows three tabs:
 
 - **Overview** — the project's name, icon, collapsible description (shared with agents as context), and attached resources.
@@ -55,6 +57,8 @@ progress = issues in the done category ÷ (all issues in the project − issues 
 Among the built-in statuses, `done` counts as completed and `cancelled` is closed. A closed issue has left the project's scope, so it counts neither as completed nor toward the total; the project shows how many were cancelled next to its progress. Custom statuses follow their category. The percentage is rounded down, so 100% means every issue still in scope is done. A project with no issues in scope shows 0%.
 
 Project status and issue status are independent: finishing every issue does not set the project to `completed`, and changing the project's status does not bulk-change its issues.
+
+To rename an issue without opening it, expand the project in the sidebar, right-click the issue and choose **Rename issue**. Enter the new title and press Enter.
 
 <ProjectDemo />
 

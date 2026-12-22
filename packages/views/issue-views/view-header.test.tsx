@@ -67,6 +67,9 @@ const adapterFor = (pathname: string, search = ""): NavigationAdapter => ({
 });
 
 const controller = {
+  viewMode: "board",
+  issueSearch: "",
+  setIssueSearch: vi.fn(),
   hasActiveFilters: false,
   isRefreshing: false,
   surfaceIssues: [],
@@ -114,6 +117,12 @@ beforeEach(() => {
   useIssueViewRenameStore.setState({ target: null });
   useIssueViewEditStore.setState({ viewId: null });
   myIssuesViewStore.setState({ scope: "assigned" });
+});
+
+it("searches issue content separately from the filter menu", () => {
+  renderHeader("workspace", "workspace:all");
+  fireEvent.change(screen.getByRole("searchbox", { name: /description/i }), { target: { value: "handoff" } });
+  expect(controller.setIssueSearch).toHaveBeenCalledWith("handoff");
 });
 
 describe("IssueViewHeader copy link", () => {

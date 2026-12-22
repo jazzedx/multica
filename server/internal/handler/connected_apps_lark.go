@@ -26,6 +26,8 @@ type AppConnectionMetadata struct {
 	AccountName    string   `json:"account_name,omitempty"`
 	GrantedDomains []string `json:"granted_domains,omitempty"`
 	GrantedScopes  []string `json:"granted_scopes,omitempty"`
+	AuthMode       string   `json:"auth_mode,omitempty"`
+	CorpName       string   `json:"corp_name,omitempty"`
 }
 
 func connectionFromLark(row db.LarkAppConnection) AppConnectionResponse {

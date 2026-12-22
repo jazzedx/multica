@@ -2277,8 +2277,8 @@ func appendIssueDateFilter(where []string, addArg func(any) string, filter *issu
 // appendIssueTableSearchFilter adds a quick identity search to the ordinary
 // ListIssues window. Unlike the ranked global search endpoint, this predicate
 // preserves the table's active filters, explicit sort, total, and pagination.
-// Every word must appear in the title; a complete identifier (or bare issue
-// number) also matches the immutable numeric issue number.
+// Each word may appear in either the title or the description. A complete
+// identifier or bare number can also match the immutable issue number.
 func appendIssueTableSearchFilter(where []string, addArg func(any) string, raw string) []string {
 	query := strings.TrimSpace(raw)
 	if query == "" {
@@ -2288,12 +2288,12 @@ func appendIssueTableSearchFilter(where []string, addArg func(any) string, raw s
 	words := splitSearchTerms(strings.ToLower(query))
 	ors := make([]string, 0, 2)
 	if len(words) > 0 {
-		titleMatches := make([]string, 0, len(words))
+		matches := make([]string, 0, len(words))
 		for _, word := range words {
-			pattern := "%" + escapeLike(word) + "%"
-			titleMatches = append(titleMatches, fmt.Sprintf("LOWER(i.title) LIKE %s", addArg(pattern)))
+			pattern := addArg("%" + escapeLike(word) + "%")
+			matches = append(matches, fmt.Sprintf("(LOWER(i.title) LIKE %[1]s OR LOWER(i.description) LIKE %[1]s)", pattern))
 		}
-		ors = append(ors, "("+strings.Join(titleMatches, " AND ")+")")
+		ors = append(ors, "("+strings.Join(matches, " AND ")+")")
 	}
 	if number, ok := parseQueryNumber(query); ok {
 		ors = append(ors, fmt.Sprintf("i.number = %s", addArg(number)))
@@ -3247,7 +3247,11 @@ func (h *Handler) QuickCreateIssue(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusBadRequest, "squad is archived")
 			return
 		}
-		agentUUID = squad.LeaderID
+		agentUUID, ok = h.squadExecutorID(r, squad)
+		if !ok {
+			writeError(w, http.StatusForbidden, "you do not have permission to assign work to this squad")
+			return
+		}
 	} else {
 		var ok bool
 		agentUUID, ok = parseUUIDOrBadRequest(w, req.AgentID, "agent_id")
@@ -3924,8 +3928,11 @@ func (h *Handler) CreateIssue(w http.ResponseWriter, r *http.Request) {
 	if createWorkflow != nil && req.AssigneeType == nil && req.AssigneeID == nil {
 		if step, ok := createWorkflow.Step(status); ok && step.HandsOff() {
 			candidate := db.Issue{CreatorType: creatorType, CreatorID: parseUUID(actualCreatorID), OriginType: originType, OriginID: originID}
-			t, id, resolved, err := h.resolveWorkflowHandler(r.Context(), step, createWorkflowProject, candidate)
+			t, id, resolved, err := h.resolveWorkflowExecution(r, step, createWorkflowProject, candidate, nil)
 			if err != nil {
+				if writeIssueWorkflowError(w, err) {
+					return
+				}
 				slog.Error("create issue: resolve workflow handler", append(logger.RequestAttrs(r), "error", err)...)
 				writeError(w, http.StatusInternalServerError, "failed to resolve workflow handler")
 				return
@@ -5099,13 +5106,17 @@ func (h *Handler) validateAssigneePair(ctx context.Context, r *http.Request, wor
 		if squad.ArchivedAt.Valid {
 			return http.StatusBadRequest, "cannot assign to an archived squad"
 		}
-		leader, err := h.Queries.GetAgent(ctx, squad.LeaderID)
+		leader, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: wsUUID})
 		if err != nil || leader.ArchivedAt.Valid {
 			return http.StatusBadRequest, "squad leader is archived; cannot assign to this squad"
 		}
 		actorType, actorID := h.resolveActor(r, requestUserID(r), workspaceID)
 		effectiveInvoker := h.invokeOriginatorFromRequest(r, actorType, actorID)
-		if !h.canInvokeAgent(ctx, leader, actorType, actorID, effectiveInvoker, workspaceID) {
+		leader, err = h.directSquadLeader(r, leader)
+		if errors.Is(err, errWorkflowSquadSetup) {
+			return http.StatusConflict, errWorkflowSquadSetup.message
+		}
+		if err != nil || !h.canInvokeAgent(ctx, leader, actorType, actorID, effectiveInvoker, workspaceID) {
 			// Same wording rule as the agent branch above; "this squad"
 			// avoids disclosing the leader agent's permission mode.
 			return http.StatusForbidden, "you do not have permission to assign work to this squad"

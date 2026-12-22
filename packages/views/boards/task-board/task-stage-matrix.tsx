@@ -6,7 +6,14 @@ import { cn } from "@multica/ui/lib/utils";
 import { useBoardsT } from "../i18n";
 import { BoardTableScroll } from "../board-table-scroll";
 import { formatWaitSpan } from "./task-board-format";
-import { sumSegments, type StageAggregateRow } from "./task-stage-data";
+import {
+  columnAverage,
+  sumSegments,
+  valueTone,
+  type StageAggregateRow,
+} from "./task-stage-data";
+import { StageTag } from "./task-stage-tag";
+import { ToneValue } from "./task-stage-value";
 
 /** 工序 × 原因: each stage's time split across the four reason bands. */
 export function TaskStageMatrix({
@@ -19,6 +26,17 @@ export function TaskStageMatrix({
   const { t } = useBoardsT();
   const rows = aggregates.filter((a) => a.durationMs > 0);
   const totalMs = rows.reduce((sum, a) => sum + a.durationMs, 0);
+  const reasonTotalOf = (row: StageAggregateRow) => sumSegments(row.reasons);
+  const pctOf = (row: StageAggregateRow, ms: number) => {
+    const total = reasonTotalOf(row);
+    return total > 0 ? (ms / total) * 100 : null;
+  };
+  const avgPct = {
+    agent: columnAverage(rows.map((r) => pctOf(r, r.reasons.agentMs))),
+    human: columnAverage(rows.map((r) => pctOf(r, r.reasons.humanMs))),
+    runtime: columnAverage(rows.map((r) => pctOf(r, r.reasons.runtimeMs))),
+    queue: columnAverage(rows.map((r) => pctOf(r, r.reasons.queueMs))),
+  };
 
   return (
     <Collapsible className="overflow-hidden rounded-xl border bg-card" defaultOpen={false}>
@@ -61,30 +79,36 @@ export function TaskStageMatrix({
             }
           >
             {rows.map((row) => {
-              const reasonTotal = sumSegments(row.reasons);
-              const pct = (ms: number) =>
-                reasonTotal > 0 && ms > 0 ? `${Math.round((ms / reasonTotal) * 100)}%` : "—";
+              const cell = (ms: number, average: number | null) => {
+                const raw = pctOf(row, ms);
+                if (raw == null || ms <= 0) {
+                  return <span className="text-muted-foreground">—</span>;
+                }
+                return (
+                  <ToneValue tone={valueTone(raw, average)} className="tabular-nums">
+                    {Math.round(raw)}%
+                  </ToneValue>
+                );
+              };
               return (
                 <tr key={row.statusKey} className="border-b last:border-b-0">
                   <td className="px-3 py-2.5">
                     <span className="text-body font-medium">{stageLabel(row.statusKey)}</span>
                     {row.bottleneck ? (
-                      <span className="ml-1.5 rounded-xs bg-muted px-1.5 text-caption text-foreground">
-                        {t(($) => $.task.stats.bottleneck)}
-                      </span>
+                      <StageTag>{t(($) => $.task.stats.bottleneck)}</StageTag>
                     ) : null}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {pct(row.reasons.agentMs)}
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">
+                    {cell(row.reasons.agentMs, avgPct.agent)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {pct(row.reasons.humanMs)}
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">
+                    {cell(row.reasons.humanMs, avgPct.human)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {pct(row.reasons.runtimeMs)}
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">
+                    {cell(row.reasons.runtimeMs, avgPct.runtime)}
                   </td>
-                  <td className="px-3 py-2.5 text-right tabular-nums text-muted-foreground">
-                    {pct(row.reasons.queueMs)}
+                  <td className="px-3 py-2.5 text-right text-muted-foreground">
+                    {cell(row.reasons.queueMs, avgPct.queue)}
                   </td>
                   <td className="px-3 py-2.5 text-right font-mono tabular-nums text-foreground">
                     {formatWaitSpan(row.durationMs)}

@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Deploy the application services enabled in the current checkout of vertex-dev.
 # Each build has a distinct version for remote upgrades of connected machines.
+# Managed sites use China mirrors for build dependencies by default. Set
+# MIRROR=0 to use the upstream sources or MIRROR=1 to opt in on other hosts.
+#
+# Deployments run as a bus. The deploy registers itself as queued first, then
+# waits for the release lock; when its turn comes it docks a merge window
+# (DEPLOY_BATCH_WINDOW seconds, default 300) so commits landing meanwhile ride
+# the same build, and builds origin/vertex-dev's HEAD instead of the commit
+# that triggered the deploy — one bus carries everyone who docked with it. A
+# commit a later bus already brought live is reported as superseded instead of
+# built. A commit whose message contains 【加急】 or the trailer
+# Deploy-Express: true skips the window; the server allows one express ride
+# per commit author per 30 minutes and queues the rest like any other build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -15,10 +27,25 @@ export MULTICA_PRIVATE_CONFIG_DIR=${MULTICA_PRIVATE_CONFIG_DIR:-/data/workspace/
 scripts/persist-selfhost-lark-key.sh
 
 base=$(sed -n 's/^ARG CLI_VERSION=//p' Dockerfile)
-COMMIT=$(git rev-parse HEAD)
-VERSION="${base}-vtx.$(git rev-parse --short=9 HEAD)"
+TRIGGER_SHA=$(git rev-parse HEAD)
 DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-export COMMIT VERSION DATE CLI_VERSION="$VERSION" NEXT_PUBLIC_APP_VERSION="$VERSION"
+
+# Express lane: the commit message is both trigger and audit record. Either a
+# 【加急】 marker anywhere in the message or a Deploy-Express: true trailer
+# skips the merge window; the server throttles to one ride per commit author
+# per 30 minutes and downgrades the rest to a normal queued build.
+commit_message=$(git log -1 --format=%B "$TRIGGER_SHA" 2>/dev/null || true)
+IS_EXPRESS=0
+if [[ $commit_message == *【加急】* ]] || grep -qiE '^Deploy-Express:[[:space:]]*true' <<<"$commit_message"; then
+  IS_EXPRESS=1
+fi
+export MULTICA_BUILD_IS_EXPRESS=$IS_EXPRESS
+
+# The record reports the commit that asked for the deploy, not the batch head
+# the bus ends up building; the head goes out with the start report.
+export MULTICA_BUILD_COMMIT_SHA=${MULTICA_BUILD_COMMIT_SHA:-$TRIGGER_SHA}
+export MULTICA_BUILD_COMMIT_SUBJECT=${MULTICA_BUILD_COMMIT_SUBJECT:-$(git log -1 --format=%s "$TRIGGER_SHA" 2>/dev/null || true)}
+export MULTICA_BUILD_COMMIT_AUTHOR=${MULTICA_BUILD_COMMIT_AUTHOR:-$(git log -1 --format=%an "$TRIGGER_SHA" 2>/dev/null || true)}
 
 # Build-deployment reporting is optional: scripts/build-report.sh exits 0
 # quietly when MULTICA_BUILD_REPORT_URL/TOKEN/WORKSPACE_ID are not set, so
@@ -47,13 +74,6 @@ trap report_fail_on_exit EXIT
 # fall back to an in-place restart when a configured site is missing.
 # VERTEX_NGINX_DEFAULT_SITE only exists so tests can ignore the host's site.
 default_site=${VERTEX_NGINX_DEFAULT_SITE:-/etc/nginx/sites-enabled/multica}
-if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
-  export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-$default_site}
-  [[ -f $VERTEX_NGINX_SITE ]]
-  exec 9>/run/lock/multica-release.lock
-  flock -n 9 || { echo "Another release is running" >&2; exit 1; }
-  export MULTICA_IMAGE_TAG="$VERSION"
-fi
 
 runtime=(-f docker-compose.selfhost.yml -f docker-compose.vertex-harness.yml)
 # Read the effective settings through Compose, including .env overrides. Do
@@ -71,12 +91,6 @@ export VERTEX_PERSONAL_QUERY
 if [[ $VERTEX_PERSONAL_QUERY == enabled ]]; then
   runtime+=(-f docker-compose.vertex-harness.personal.yml)
 fi
-# Apply the runtime files last so the build uses the exact images that up
-# will start, including a custom registry or tag, instead of the dev tags.
-build=(-f docker-compose.selfhost.build.yml "${runtime[@]}")
-if [ "${MIRROR:-0}" = 1 ]; then
-  build+=(-f docker-compose.selfhost.build.mirror.yml)
-fi
 enabled=$(docker compose "${runtime[@]}" config --services)
 services=(backend frontend)
 collab_enabled=false
@@ -85,6 +99,12 @@ if grep -qx collab <<<"$enabled"; then
   collab_enabled=true
 fi
 
+QUEUE_ID=""
+LATEST_ID=""
+LATEST_HEAD=""
+LATEST_VERSION=""
+batch_head=""
+batch_count=0
 if [[ -x scripts/build-report.sh ]]; then
   # The report token is a backend setting: reuse it so the operator sets it
   # once, and report to the local backend unless told otherwise.
@@ -103,11 +123,146 @@ if [[ -x scripts/build-report.sh ]]; then
   fi
   export MULTICA_BUILD_REPORT_TOKEN MULTICA_BUILD_REPORT_URL MULTICA_BUILD_WORKSPACE_ID \
     MULTICA_BUILD_REPOSITORY_ID
-  report_output=$(MULTICA_BUILD_COMMIT_SHA="${MULTICA_BUILD_COMMIT_SHA:-$COMMIT}" \
+  # The board's environment column used to stay empty because this was never
+  # set; derive it from this build so every report carries it. An explicit
+  # value from the shell or .env still wins. The image is derived after the
+  # bus picks its batch head, since the tag stamps what is actually built.
+  MULTICA_BUILD_ENVIRONMENT=${MULTICA_BUILD_ENVIRONMENT:-${MULTICA_BUILD_ENVIRONMENT_NAME:-vertex-harness}}
+  export MULTICA_BUILD_ENVIRONMENT
+
+  if [[ -n $MULTICA_BUILD_REPORT_TOKEN ]]; then
+    # Register on the bus before waiting for the release lock: the board shows
+    # the wait, the server dedups and throttles, and this process learns
+    # whether a later bus already carried its commit. The queue lock only
+    # serializes this registration, so it is held for milliseconds.
+    queue_lock=/run/lock/multica-queue.lock
+    : >"$queue_lock" 2>/dev/null || queue_lock="${TMPDIR:-/tmp}/multica-queue.lock"
+    # Redirections on `exec` persist for the whole script, so the stderr
+    # silencing must stay scoped to the group or every later build-report
+    # warning would vanish from the deploy log.
+    { exec 8>"$queue_lock"; } 2>/dev/null || exec 8>/dev/null
+    flock 8
+    # The supersede checks compare against commits from vertex-dev, so make
+    # sure they are in this checkout before comparing.
+    git fetch origin vertex-dev --quiet 2>/dev/null || true
+    queue_output=$(scripts/build-report.sh queue || true)
+    QUEUE_ID=$(sed -n 's/^ID=//p' <<<"$queue_output" | head -n 1)
+    queue_version=$(sed -n 's/^VERSION=//p' <<<"$queue_output" | head -n 1)
+    deduplicated=$(sed -n 's/^DEDUPLICATED=//p' <<<"$queue_output" | head -n 1)
+    EXPRESS_DOWNGRADED=$(sed -n 's/^EXPRESS_DOWNGRADED=//p' <<<"$queue_output" | head -n 1)
+    LATEST_ID=$(sed -n 's/^LATEST_ID=//p' <<<"$queue_output" | head -n 1)
+    LATEST_HEAD=$(sed -n 's/^LATEST_HEAD=//p' <<<"$queue_output" | head -n 1)
+    LATEST_VERSION=$(sed -n 's/^LATEST_VERSION=//p' <<<"$queue_output" | head -n 1)
+    if [[ -z $LATEST_HEAD ]]; then
+      # Older records predate batch heads; the commit they built is the next
+      # best thing to compare against.
+      LATEST_HEAD=$(sed -n 's/^LATEST_COMMIT_SHA=//p' <<<"$queue_output" | head -n 1)
+    fi
+    # Release the queue lock before the possibly long release-lock wait.
+    { exec 8>&-; } 2>/dev/null || true
+    if [[ $deduplicated == 1 ]]; then
+      echo "==> Commit ${TRIGGER_SHA:0:9} already has a queued or finished build (${queue_version:-unknown}); nothing to do"
+      exit 0
+    fi
+    if [[ -n $LATEST_HEAD ]] && git merge-base --is-ancestor "$TRIGGER_SHA" "$LATEST_HEAD" 2>/dev/null; then
+      # A later bus already brought this commit live; do not even take the
+      # release lock.
+      echo "==> Commit ${TRIGGER_SHA:0:9} was already carried live by ${LATEST_VERSION:-a later build}; marking superseded"
+      if [[ -n $QUEUE_ID ]]; then
+        MULTICA_BUILD_SUPERSEDED_BY="$LATEST_ID" scripts/build-report.sh finish "$QUEUE_ID" superseded || true
+      fi
+      exit 0
+    fi
+    if [[ $IS_EXPRESS == 1 && $EXPRESS_DOWNGRADED == 1 ]]; then
+      echo "==> Express downgraded: this author already used the express lane in the last 30 minutes"
+    fi
+  fi
+fi
+
+mirror_default=0
+if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
+  export VERTEX_NGINX_SITE=${VERTEX_NGINX_SITE:-$default_site}
+  [[ -f $VERTEX_NGINX_SITE ]]
+  mirror_default=1
+  exec 9>/run/lock/multica-release.lock
+  # The queued builds board in order: wait for the running one instead of
+  # failing like the pre-bus script did.
+  flock 9
+  if [[ -n $QUEUE_ID ]]; then
+    # This deploy's turn: a newer bus may have carried its commit while it
+    # waited, in which case building would ship the same thing twice.
+    turn_latest_head=""
+    if [[ -x scripts/build-report.sh ]]; then
+      latest_output=$(scripts/build-report.sh latest || true)
+      turn_latest_id=$(sed -n 's/^LATEST_ID=//p' <<<"$latest_output" | head -n 1)
+      turn_latest_head=$(sed -n 's/^LATEST_HEAD=//p' <<<"$latest_output" | head -n 1)
+      turn_latest_version=$(sed -n 's/^LATEST_VERSION=//p' <<<"$latest_output" | head -n 1)
+      if [[ -z $turn_latest_head ]]; then
+        turn_latest_head=$(sed -n 's/^LATEST_COMMIT_SHA=//p' <<<"$latest_output" | head -n 1)
+      fi
+    fi
+    if [[ -n $turn_latest_head ]] && git merge-base --is-ancestor "$TRIGGER_SHA" "$turn_latest_head" 2>/dev/null; then
+      echo "==> Commit ${TRIGGER_SHA:0:9} was carried live by ${turn_latest_version:-a later build}; marking superseded"
+      if [[ -n ${QUEUE_ID:-} ]]; then
+        MULTICA_BUILD_SUPERSEDED_BY="${turn_latest_id:-}" scripts/build-report.sh finish "$QUEUE_ID" superseded || true
+      fi
+      exit 0
+    fi
+    # Dock the merge window: commits landing while it runs ride this build.
+    # Express skips the stop; a downgraded express queues like everything else.
+    if [[ $IS_EXPRESS != 1 || ${EXPRESS_DOWNGRADED:-0} == 1 ]]; then
+      window=${DEPLOY_BATCH_WINDOW:-300}
+      [[ $window =~ ^[0-9]+$ ]] || window=300
+      if (( window > 0 )); then
+        echo "==> Docking the merge window for ${window}s: commits landing meanwhile ride this build"
+        sleep "$window"
+      fi
+    fi
+    # Build the vertex-dev HEAD as of the end of the window, not the commit
+    # that triggered the deploy.
+    git fetch origin vertex-dev --quiet 2>/dev/null || true
+    fetched_head=$(git rev-parse origin/vertex-dev 2>/dev/null || true)
+    if [[ -n $fetched_head && $fetched_head != "$TRIGGER_SHA" ]] &&
+      git checkout --quiet --detach "$fetched_head" 2>/dev/null; then
+      batch_head=$fetched_head
+    else
+      # No reachable vertex-dev ref: build this checkout as before.
+      batch_head=$TRIGGER_SHA
+    fi
+    if [[ -n $turn_latest_head && $turn_latest_head != "$batch_head" ]]; then
+      batch_count=$(git rev-list --count "$turn_latest_head..$batch_head" 2>/dev/null || echo 0)
+    fi
+  fi
+  COMMIT=$(git rev-parse HEAD)
+  VERSION="${base}-vtx.$(git rev-parse --short=9 HEAD)"
+  export MULTICA_IMAGE_TAG="$VERSION"
+else
+  # No cutover configured on this host: no release lock, no bus.
+  COMMIT=$TRIGGER_SHA
+fi
+VERSION=${VERSION:-"${base}-vtx.$(git rev-parse --short=9 HEAD)"}
+export COMMIT VERSION DATE CLI_VERSION="$VERSION" NEXT_PUBLIC_APP_VERSION="$VERSION"
+# The image tag stamps the batch head the bus actually builds.
+MULTICA_BUILD_IMAGE=${MULTICA_BUILD_IMAGE:-${MULTICA_BUILD_IMAGE_NAME:-ghcr.io/multica-ai/multica-backend}:$VERSION}
+export MULTICA_BUILD_IMAGE
+
+if [[ -x scripts/build-report.sh && -n ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
+  # Move the queued record to building, or (older flow, no queue step) create
+  # the record now. The board learns what the bus actually builds.
+  report_output=$(MULTICA_BUILD_RECORD_ID="$QUEUE_ID" \
+    MULTICA_BUILD_BATCH_HEAD_SHA="$batch_head" \
+    MULTICA_BUILD_BATCH_COMMIT_COUNT="$batch_count" \
     scripts/build-report.sh start || true)
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
 fi
 
+# The runtime files select the exact images that up will start. The optional
+# mirror overlay only changes build arguments.
+build=(-f docker-compose.selfhost.build.yml "${runtime[@]}")
+if [[ ${MIRROR:-$mirror_default} == 1 ]]; then
+  build+=(-f docker-compose.selfhost.build.mirror.yml)
+  echo "==> Using China mirror configuration for build dependencies"
+fi
 echo "==> Building ${VERSION} (${COMMIT})"
 docker compose "${build[@]}" build "${services[@]}"
 if [[ -n ${VERTEX_NGINX_SITE:-} ]]; then

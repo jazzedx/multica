@@ -33,6 +33,7 @@ export function useTypeLabels(): Record<InboxItemType, string> {
     doc_mentioned: t(($) => $.types.doc_mentioned),
     review_requested: t(($) => $.types.review_requested),
     task_completed: t(($) => $.types.task_completed),
+    repository_changed: t(($) => $.types.repository_changed),
     task_failed: t(($) => $.types.task_failed),
     agent_blocked: t(($) => $.types.agent_blocked),
     agent_completed: t(($) => $.types.agent_completed),

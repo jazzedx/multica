@@ -32,6 +32,7 @@ import {
   ChatDraftRestoresResponseSchema,
   ChatPendingTaskSchema,
   ChatSessionListSchema,
+  ChatCreatedIssuesSchema,
   ChatSessionSchema,
   PrioritizeQueuedChatTaskResponseSchema,
   CreateFeedbackResponseSchema,
@@ -144,6 +145,16 @@ const baseIssue = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
 };
+
+describe("ChatCreatedIssuesSchema", () => {
+  it("drops malformed links and keeps custom statuses and valid neighbors", () => {
+    const row = { id: "a", identifier: "DEV-1", title: "Design", status: "custom" };
+    expect(ChatCreatedIssuesSchema.parse([null, row, { ...row, identifier: "" }, { id: 42 }])).toEqual([row]);
+    expect(parseWithFallback({}, ChatCreatedIssuesSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/issues",
+    })).toEqual([]);
+  });
+});
 
 describe("ChatSessionSchema", () => {
   const baseSession = {

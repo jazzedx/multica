@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { isAgentRuntimeBound, useWorkspacePresenceMap, type AgentAvailability } from "@multica/core/agents";
 import { useWorkspaceId } from "@multica/core/hooks";
+import { sharedSquadRoleIds } from "../squads/shared-roles";
 import { canAssignAgentToIssue, useCurrentMember } from "@multica/core/permissions";
 import { runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import {
@@ -67,11 +68,12 @@ export function useActorDirectory(enabled: boolean) {
   }, [agentsData, byAgent, role, runtimes, userId]);
 
   const squads = useMemo<SquadEntry[]>(() => {
-    const assignable = new Set(agents.filter((entry) => entry.assignable).map((entry) => entry.agent.id));
+    const assignable = sharedSquadRoleIds(agentsData, userId, role);
+    for (const entry of agents) if (entry.assignable) assignable.add(entry.agent.id);
     return squadsData
       .filter((squad) => !squad.archived_at)
       .map((squad) => ({ squad, assignable: assignable.has(squad.leader_id) }));
-  }, [agents, squadsData]);
+  }, [agents, agentsData, role, squadsData, userId]);
 
   return useMemo(() => ({ agents, squads, members }), [agents, squads, members]);
 }

@@ -52,6 +52,12 @@ var (
 		"/api/webhooks/stripe",
 		"/api/contact-sales",
 	}
+	// Patterns at or under these carry a closed name but are served on purpose:
+	// the native DingTalk Connected App (VTX-255) lives under /api/apps/dingtalk
+	// and is not the DingTalk messaging channel.
+	openRoutePrefixes = []string{
+		"/api/apps/dingtalk",
+	}
 )
 
 func routeIsClosed(pattern string) bool {
@@ -61,6 +67,11 @@ func routeIsClosed(pattern string) bool {
 	for _, prefix := range closedRoutePrefixes {
 		if pattern == prefix || strings.HasPrefix(pattern, prefix+"/") {
 			return true
+		}
+	}
+	for _, prefix := range openRoutePrefixes {
+		if pattern == prefix || strings.HasPrefix(pattern, prefix+"/") {
+			return false
 		}
 	}
 	for _, segment := range strings.Split(pattern, "/") {

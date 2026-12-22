@@ -269,6 +269,7 @@ function IssueSurfaceContent({
   // changes; the slow poll only catches what changes without them.
   useQuery({ ...workspaceWakeupSummariesOptions(workspaceId), refetchInterval: 60_000 });
   const { t } = useT("projects");
+  const { t: tIssues } = useT("issues");
   const paths = useWorkspacePaths();
   const controller = useIssueSurfaceController({
     scope,
@@ -296,6 +297,17 @@ function IssueSurfaceContent({
     [clientFilter, controller.issues],
   );
   const firstIssue = issues[0] ?? tableLoadedIssues[0];
+  const { visibleStatuses, statusPagination } = controller;
+  const boardSearch = controller.viewMode === "board" && controller.tableQuerySpec?.search;
+  // A match in the last column should be in sight even on a narrow board.
+  // Keep pending and failed columns available until their counts are known.
+  const boardStatuses = useMemo(() => {
+    if (!boardSearch || !statusPagination) return visibleStatuses;
+    return visibleStatuses.filter((key) => {
+      const page = statusPagination[key];
+      return !page || page.total > 0 || page.loaded > 0 || page.isError || page.isLoading;
+    });
+  }, [visibleStatuses, statusPagination, boardSearch]);
   useWarmRoute("issue", firstIssue ? paths.issueDetail(issueRouteRef(firstIssue)) : null);
   const swimlaneIssues = useMemo(
     () =>
@@ -361,7 +373,18 @@ function IssueSurfaceContent({
           // agents-working chip drops you into most often (MUL-5525). This
           // branch precedes `renderEmpty` on purpose: every surface's own empty
           // copy describes the unfiltered case.
-          controller.hasActiveFilters ? (
+          controller.viewMode !== "gantt" && controller.issueSearch?.trim() ? (
+            <CollectionPageState
+              size="compact"
+              icon={FilterX}
+              title={tIssues(($) => $.actor_issues.search_empty)}
+              actions={
+                <Button variant="outline" size="sm" onClick={() => controller.setIssueSearch("")}>
+                  {tIssues(($) => $.table.search_clear)}
+                </Button>
+              }
+            />
+          ) : controller.hasActiveFilters ? (
             <FilteredEmptyState />
           ) : renderEmpty ? (
             renderEmpty(renderContext)
@@ -403,7 +426,7 @@ function IssueSurfaceContent({
             {controller.viewMode === "board" && (
               <BoardView
                 issues={issues}
-                visibleStatuses={controller.visibleStatuses}
+                visibleStatuses={boardStatuses}
                 onMoveIssue={controller.moveIssue}
                 childProgressMap={controller.childProgressMap}
                 projectMap={controller.projectMap}
@@ -429,8 +452,8 @@ function IssueSurfaceContent({
               <TableView
                 serverQuery={controller.tableQuerySpec}
                 childProgressMap={controller.childProgressMap}
-                search={controller.tableSearch}
-                onSearchChange={controller.setTableSearch}
+                search={controller.issueSearch}
+                onSearchChange={controller.setIssueSearch}
                 onLoadedIssuesChange={handleTableLoadedIssuesChange}
                 onCreateIssue={guest ? undefined : openCreateIssue}
                 exportIssues={controller.exportTableIssues}

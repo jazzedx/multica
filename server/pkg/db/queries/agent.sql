@@ -68,12 +68,7 @@ FOR SHARE;
 -- name: ListAgentDefinitionShareBlockers :many
 -- Places that run the agent for people other than its owner. Sharing the
 -- definition makes the agent owner-only, so each of these would stop working.
--- Personal-runtime squad slots are excluded: they run members' own copies.
-SELECT 'squad_leader'::text AS kind, s.id, s.name
-FROM squad s
-WHERE s.workspace_id = sqlc.arg(workspace_id) AND s.leader_id = sqlc.arg(agent_id)
-  AND s.archived_at IS NULL
-UNION ALL
+-- Squad leaders and personal worker slots resolve the caller's own copy.
 SELECT 'squad_member'::text AS kind, s.id, s.name
 FROM squad_member sm
 JOIN squad s ON s.id = sm.squad_id
@@ -84,7 +79,11 @@ UNION ALL
 SELECT 'autopilot'::text AS kind, a.id, a.title AS name
 FROM autopilot a
 WHERE a.workspace_id = sqlc.arg(workspace_id) AND a.status <> 'archived'
-  AND a.assignee_type = 'agent' AND a.assignee_id = sqlc.arg(agent_id)
+  AND ((a.assignee_type = 'agent' AND a.assignee_id = sqlc.arg(agent_id))
+    OR (a.assignee_type = 'squad' AND EXISTS (
+        SELECT 1 FROM squad s WHERE s.id = a.assignee_id AND s.workspace_id = a.workspace_id
+          AND s.leader_id = sqlc.arg(agent_id) AND s.archived_at IS NULL
+    )))
 UNION ALL
 SELECT 'workflow'::text AS kind, w.id, w.name
 FROM issue_workflow w

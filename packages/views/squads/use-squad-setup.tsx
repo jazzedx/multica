@@ -7,7 +7,7 @@ import { api } from "@multica/core/api";
 import { useAuthStore } from "@multica/core/auth";
 import { useSquadComputerStore } from "@multica/core/issues/stores/squad-computer-store";
 import { isRuntimeUsableForUser, runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
-import type { AgentRuntime, SquadMember } from "@multica/core/types";
+import type { Agent, AgentRuntime, SquadMember } from "@multica/core/types";
 import { workspaceKeys } from "@multica/core/workspace/queries";
 import { Button } from "@multica/ui/components/ui/button";
 import { Checkbox } from "@multica/ui/components/ui/checkbox";
@@ -96,7 +96,12 @@ export function useSquadSetup(wsId: string) {
       // newly added shared role; ask the server then.
       const rosterState = qc.getQueryState<SquadMember[]>(workspaceKeys.squadMembers(wsId, squadId));
       const roster = rosterState && !rosterState.isInvalidated ? rosterState.data : undefined;
-      if (roster && !roster.some((m) => m.use_personal_runtime)) return true;
+      if (roster && !roster.some((m) => m.use_personal_runtime)) {
+        // The leader can enable sharing without editing the roster.
+        const agents = qc.getQueryState<Agent[]>(workspaceKeys.agents(wsId));
+        const roles = new Set(agents?.data?.filter((agent) => agent.share_definition).map((agent) => agent.id));
+        if (!agents?.isInvalidated && !roster.some((m) => m.member_type === "agent" && roles.has(m.member_id))) return true;
+      }
       const check = async () => {
         const setup = await api.getSquadPersonalSetup(squadId);
         if (!current() || setup.workspace_id !== wsId || setup.user_id !== user.id) return null;

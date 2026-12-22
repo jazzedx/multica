@@ -7,6 +7,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/projectaccess"
 	db "github.com/multica-ai/multica/server/pkg/db/generated"
 )
@@ -17,13 +18,28 @@ type squadSetupItem struct {
 	ExistingID string `json:"existing_id,omitempty"`
 }
 
-func (h *Handler) canBindSquadDefinition(ctx context.Context, squadID, ws, source, user pgtype.UUID) bool {
-	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: ws})
-	if err != nil || squad.ArchivedAt.Valid || squad.LeaderID == source {
+func (h *Handler) canSetUpSquad(ctx context.Context, squad db.Squad, user pgtype.UUID) bool {
+	leader, err := h.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: squad.WorkspaceID})
+	if err != nil || leader.ArchivedAt.Valid || squad.ArchivedAt.Valid {
 		return false
 	}
+	if leader.ShareDefinition {
+		return h.canUseSquadDefinition(ctx, leader, user)
+	}
+	return h.canInvokeAgent(ctx, leader, "member", uuidToString(user), "", uuidToString(squad.WorkspaceID))
+}
+
+func (h *Handler) canBindSquadDefinition(ctx context.Context, squadID, ws, source, user pgtype.UUID) bool {
+	squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: ws})
+	if err != nil || !h.canSetUpSquad(ctx, squad, user) {
+		return false
+	}
+	// The caller already verified the source grant and runtime ownership.
+	if squad.LeaderID == source {
+		return true
+	}
 	shared, err := h.Queries.HasSquadDefinition(ctx, db.HasSquadDefinitionParams{SquadID: squadID, WorkspaceID: ws, MemberID: source})
-	return err == nil && shared && h.canEnqueueSquadLeader(ctx, squad.LeaderID, "member", uuidToString(user), "", uuidToString(ws))
+	return err == nil && shared
 }
 
 // SquadPersonalSetup is a read-only preflight. Never return another member's
@@ -39,8 +55,8 @@ func (h *Handler) SquadPersonalSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	user := member.UserID
-	if isMachineCredentialActor(r) || !h.requestIsUser(r, user) || projectaccess.IsGuestRole(member.Role) || squad.ArchivedAt.Valid ||
-		!h.canEnqueueSquadLeader(ctx, squad.LeaderID, "member", uuidToString(user), "", workspaceID) {
+	if isMachineCredentialActor(r) || !h.requestIsUser(r, user) || projectaccess.IsGuestRole(member.Role) ||
+		!h.canSetUpSquad(ctx, squad, user) {
 		writeError(w, http.StatusForbidden, "squad unavailable")
 		return
 	}
@@ -72,8 +88,8 @@ func (h *Handler) SquadPersonalSetup(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		item := squadSetupItem{ID: uuidToString(source.ID), Name: source.Name}
-		worker, bound, err := h.personalSquadAgent(ctx, source, user)
-		if errors.Is(err, errSquadBindingConflict) {
+		worker, bound, err := agentinvoke.PersonalSquadAgent(ctx, h.Queries, source, user)
+		if errors.Is(err, agentinvoke.ErrSquadBindingConflict) {
 			writeError(w, http.StatusConflict, "resolve conflicting personal bindings before assigning")
 			return
 		}

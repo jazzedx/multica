@@ -274,13 +274,6 @@ func execute(ctx context.Context, t Target, secret string, o Operation, dial dia
 }
 
 func executeWithTrust(ctx context.Context, t Target, secret string, o Operation, dial dialFunc, trust *sshHostTrust) (v any, err error) {
-	defer func() {
-		// A remote failure that ends at the operation deadline is a timeout,
-		// whatever step the deadline interrupted.
-		if errors.Is(err, ErrUnavailable) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			err = ErrTimeout
-		}
-	}()
 	if err := t.Validate(); err != nil {
 		return nil, err
 	}
@@ -302,6 +295,18 @@ func executeWithTrust(ctx context.Context, t Target, secret string, o Operation,
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.deadline())
 	defer cancel()
+	end, _ := ctx.Deadline()
+	defer func() {
+		// A socket can hit its deadline before the context timer runs.
+		// Check both before canceling the operation ourselves.
+		if !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrAuth) {
+			return
+		}
+		cause := ctx.Err()
+		if errors.Is(cause, context.DeadlineExceeded) || (cause == nil && !time.Now().Before(end)) {
+			err = ErrTimeout
+		}
+	}()
 	addr := net.JoinHostPort(t.Host, strconv.Itoa(t.Port))
 	c, e := dial(ctx, "tcp", addr)
 	if e != nil {
@@ -310,7 +315,6 @@ func executeWithTrust(ctx context.Context, t Target, secret string, o Operation,
 	defer c.Close()
 	stop := context.AfterFunc(ctx, func() { c.Close() })
 	defer stop()
-	end, _ := ctx.Deadline()
 	c.SetDeadline(end)
 	p, _ := virtualPath(o.Path)
 	o.Path = p

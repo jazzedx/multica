@@ -292,6 +292,9 @@ import type {
   LarkRegisterPollResponse,
   LarkAuthBeginResponse,
   LarkAuthPollResponse,
+  DingTalkAppInfoResponse,
+  DingTalkAuthBeginResponse,
+  DingTalkAuthPollResponse,
   AppCatalogResponse,
   AppRule,
   AppToolCall,
@@ -430,6 +433,8 @@ import {
   AdminChatSessionListSchema,
   AdminChatTranscriptSchema,
   ChatSessionListSchema,
+  ChatCreatedIssuesSchema,
+  type ChatCreatedIssue,
   PrioritizeQueuedChatTaskResponseSchema,
   SendChatMessageResponseSchema,
   StartMikaOnboardingResponseSchema,
@@ -442,6 +447,8 @@ import {
   CommentTriggerPreviewSchema,
   IssueTriggerPreviewSchema,
   AgentBuilderRuntimeSwitchSchema,
+  AgentEditorsSchema,
+  OwnedAgentEditorsSchema,
   AgentBuilderSessionSchema,
   AgentBuilderSessionListSchema,
   AgentAvatarSuggestionSchema,
@@ -636,6 +643,11 @@ import {
   LarkManualAppResponseSchema,
   LarkRegisterBeginResponseSchema,
   LarkRegisterPollResponseSchema,
+  DingTalkAppInfoResponseSchema,
+  EMPTY_DINGTALK_APP_INFO,
+  DingTalkManualAppResponseSchema,
+  DingTalkAuthBeginResponseSchema,
+  DingTalkAuthPollResponseSchema,
   AppRequestListSchema,
   AppRequestSchema,
   AppRulesResponseSchema,
@@ -653,6 +665,8 @@ import {
   IssueInboxReadSchema,
   InboxDeleteSchema,
   InboxItemListSchema,
+  InboxDecisionListSchema,
+  type InboxDecision,
   SnoozedInboxListSchema,
   SnoozeInboxIssueSchema,
   UnsnoozeInboxItemSchema,
@@ -3126,6 +3140,40 @@ export class ApiClient {
     });
   }
 
+  async listOwnedAgentEditors(workspaceId: string) {
+    const raw = await this.fetch<unknown>("/api/agents/editor-roster", {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    const data = parseWithFallback<z.infer<typeof OwnedAgentEditorsSchema> | null>(
+      raw, OwnedAgentEditorsSchema, null,
+      { endpoint: "GET /api/agents/editor-roster", sensitive: true },
+    );
+    if (!data) throw new Error("Invalid agent editor roster");
+    return data.editors;
+  }
+
+  async getAgentEditors(id: string, workspaceId: string) {
+    const raw = await this.fetch<unknown>(`/api/agents/${id}/editors`, {
+      headers: workspaceHeader({ workspaceId }),
+    });
+    return parseWithFallback<z.infer<typeof AgentEditorsSchema>>(
+      raw, AgentEditorsSchema, { can_edit: false, editor_ids: [], history: [] },
+      { endpoint: "GET /api/agents/{id}/editors", sensitive: true },
+    );
+  }
+
+  async setAgentEditor(id: string, userId: string, enabled: boolean, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editors/${encodeURIComponent(userId)}`, {
+      method: "PUT", headers: workspaceHeader({ workspaceId }), body: JSON.stringify({ enabled }),
+    });
+  }
+
+  async restoreAgentEdit(id: string, revisionId: string, workspaceId: string): Promise<void> {
+    return this.fetch(`/api/agents/${id}/editor-history/${encodeURIComponent(revisionId)}/restore`, {
+      method: "POST", headers: workspaceHeader({ workspaceId }),
+    });
+  }
+
   async archiveAgent(id: string): Promise<Agent> {
     return this.fetch(`/api/agents/${id}/archive`, { method: "POST" });
   }
@@ -4331,6 +4379,13 @@ export class ApiClient {
     });
   }
 
+  async listChatCreatedIssues(sessionId: string): Promise<ChatCreatedIssue[]> {
+    const raw = await this.fetch<unknown>(`/api/chat/sessions/${encodeURIComponent(sessionId)}/issues`);
+    return parseWithFallback<ChatCreatedIssue[]>(raw, ChatCreatedIssuesSchema, [], {
+      endpoint: "GET /api/chat/sessions/:id/issues",
+    });
+  }
+
   /** Every run a chat produced, newest first, each with the usage it reported. */
   async listChatSessionTaskRuns(sessionId: string): Promise<AgentTask[]> {
     const raw = await this.fetch<unknown>(`/api/chat/sessions/${sessionId}/task-runs`);
@@ -4424,6 +4479,12 @@ export class ApiClient {
   }
 
   // Inbox
+  async listInboxDecisions(signal?: AbortSignal): Promise<InboxDecision[]> {
+    const endpoint = "/api/inbox/decisions";
+    const raw = await this.fetch<unknown>(endpoint, { signal });
+    return parseWithFallback<InboxDecision[]>(raw, InboxDecisionListSchema, [], { endpoint });
+  }
+
   async listInbox(signal?: AbortSignal): Promise<InboxItem[]> {
     const raw = await this.fetch<unknown>("/api/inbox", { signal });
     return parseWithFallback(raw, InboxItemListSchema, EMPTY_INBOX_ITEMS, {
@@ -5247,11 +5308,16 @@ export class ApiClient {
   async importSkillArchive(
     file: File,
     onConflict?: "fail" | "overwrite" | "rename" | "skip",
-    options?: { workspaceSlug: string },
+    options?: { workspaceSlug: string; target?: { id: string; revision: number }; renameTo?: string },
   ): Promise<Skill> {
     const formData = new FormData();
     formData.append("file", file, file.name || "skill.zip");
     if (onConflict) formData.append("on_conflict", onConflict);
+    if (options?.target) {
+      formData.append("target_skill_id", options.target.id);
+      formData.append("base_revision", String(options.target.revision));
+    }
+    if (options?.renameTo) formData.append("rename_to", options.renameTo);
 
     let res: Response;
     try {
@@ -6251,7 +6317,7 @@ export class ApiClient {
   async updateExperienceFeedback(
     workspaceId: string,
     ref: string,
-    body: { title: string; body: string; scene_key: string },
+    body: { title: string; body: string; scene_key: string; type_key?: string },
   ) {
     const raw = await this.fetch<unknown>(
       `/api/workspaces/${workspaceId}/experience-feedback/${encodeURIComponent(ref)}`,
@@ -7850,6 +7916,54 @@ export class ApiClient {
     });
     const endpoint = "POST /api/apps/lark/auth/poll";
     const parsed = parseWithFallback<LarkAuthPollResponse | null>(raw, LarkAuthPollResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  // Native DingTalk app connect flow (VTX-255).
+  async getDingTalkAppInfo(): Promise<DingTalkAppInfoResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/info");
+    return parseWithFallback<DingTalkAppInfoResponse>(raw, DingTalkAppInfoResponseSchema, EMPTY_DINGTALK_APP_INFO, {
+      endpoint: "GET /api/apps/dingtalk/info",
+    });
+  }
+
+  async saveDingTalkManualApp(
+    scope: AppAccountScope,
+    clientId: string,
+    clientSecret: string,
+  ): Promise<{ status: string; app_id: string; auth_mode: string }> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/manual-app", {
+      method: "POST",
+      body: JSON.stringify({ scope, client_id: clientId, client_secret: clientSecret }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/manual-app";
+    const parsed = parseWithFallback<{ status: string; app_id: string; auth_mode: string } | null>(raw, DingTalkManualAppResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async beginDingTalkAppAuth(scope: AppAccountScope): Promise<DingTalkAuthBeginResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/begin", {
+      method: "POST",
+      body: JSON.stringify({ scope }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/begin";
+    const parsed = parseWithFallback<DingTalkAuthBeginResponse | null>(raw, DingTalkAuthBeginResponseSchema, null, { endpoint });
+    if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
+    return parsed;
+  }
+
+  async pollDingTalkAppAuth(
+    scope: AppAccountScope,
+    sessionToken: string,
+  ): Promise<DingTalkAuthPollResponse> {
+    const raw = await this.fetch<unknown>("/api/apps/dingtalk/auth/poll", {
+      method: "POST",
+      body: JSON.stringify({ scope, session_token: sessionToken }),
+    });
+    const endpoint = "POST /api/apps/dingtalk/auth/poll";
+    const parsed = parseWithFallback<DingTalkAuthPollResponse | null>(raw, DingTalkAuthPollResponseSchema, null, { endpoint });
     if (!parsed) throw new Error(`Malformed response from ${endpoint}`);
     return parsed;
   }

@@ -82,19 +82,22 @@ export function ProjectTabs({
 /** Header for the Overview and Activity tabs: the same project menu as the Issues tab, without view controls. */
 export function ProjectOverviewHeader({
   project,
+  beforeTitle,
   tabs,
   menu,
   badge,
   trailing,
 }: {
   project: Project;
+  beforeTitle: ReactNode;
   tabs: ReactNode;
   menu: ReactNode;
   badge?: ReactNode;
   trailing: ReactNode;
 }) {
   return (
-    <PageHeader>
+    <PageHeader className="@container/project-header">
+      {beforeTitle}
       <div className="flex min-w-0 flex-1 items-center gap-1 self-stretch">
         <DropdownMenu>
           <h1 className="flex min-w-20">

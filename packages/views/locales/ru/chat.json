@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "Задачи",
+    "title": "Задачи, созданные в этом чате",
+    "empty": "В этом чате пока нет созданных задач",
+    "error": "Не удалось загрузить задачи"
+  },
   "usage": {
     "label": "Usage of this chat",
     "runs": "Runs",

@@ -20,6 +20,7 @@ import { AgentsPage } from "./agents-page";
 const mocks = vi.hoisted(() => ({
   agents: [] as Agent[],
   agentsLoading: false,
+  rosterFailed: false,
   runCounts: [] as Array<{ agent_id: string; run_count: number }>,
   runCountsPending: false,
   activity: {
@@ -57,6 +58,21 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@tanstack/react-query", () => ({
   useQuery: (options: { queryKey?: readonly unknown[] }) => {
     const key = options.queryKey?.[0];
+    if (key === "members") {
+      return { data: [
+        { user_id: "user-1", name: "Alex", role: "owner" },
+        { user_id: "editor", name: "Taylor", role: "member" },
+        { user_id: "admin", name: "Casey", role: "admin" },
+        { user_id: "bot", name: "Bot account", role: "admin", kind: "service" },
+      ] };
+    }
+    if (key === "editor-roster") {
+      return {
+        data: [{ agent_id: "a-alpha", user_id: "editor" }],
+        isError: mocks.rosterFailed,
+        refetch: vi.fn(),
+      };
+    }
     if (key === "agents") {
       return {
         data: mocks.agents,
@@ -140,6 +156,7 @@ vi.mock("@multica/core/paths", () => ({
 vi.mock("@multica/core/workspace/queries", () => ({
   agentListOptions: () => ({ queryKey: ["agents"] }),
   memberListOptions: () => ({ queryKey: ["members"] }),
+  ownedAgentEditorsOptions: (ws: string, viewer: string) => ({ queryKey: ["editor-roster", ws, viewer] }),
   workspaceKeys: { agents: (wsId: string) => ["agents", wsId] },
 }));
 
@@ -250,6 +267,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   mocks.agents = [ALPHA, BETA];
   mocks.agentsLoading = false;
+  mocks.rosterFailed = false;
   mocks.runCounts = [];
   mocks.runCountsPending = false;
   mocks.activity = { byAgent: new Map(), loading: false };
@@ -482,6 +500,48 @@ describe("AgentsPage model column (GitHub #9500)", () => {
 
     expect(screen.getByText("Model")).toBeInTheDocument();
     expect(screen.getAllByText("claude").length).toBeGreaterThan(0);
+  });
+});
+
+describe("AgentsPage editor roster", () => {
+  it("separates individual grants from workspace managers and opens access for the right agent", async () => {
+    const adapter = renderPage();
+    expect(screen.getByText("No individual grants")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("Taylor"));
+    const panel = within(await screen.findByRole("dialog"));
+    expect(panel.getByText("Agent owner")).toBeInTheDocument();
+    expect(panel.getByText("Workspace admins").parentElement).toHaveTextContent("Casey");
+    expect(panel.getByText("Individually granted").parentElement).toHaveTextContent("Taylor");
+    expect(panel.queryByText("Bot account")).toBeNull();
+    expect(adapter.push).not.toHaveBeenCalled();
+    fireEvent.click(panel.getByText("Manage access"));
+    expect(adapter.push).toHaveBeenCalledWith("/test-workspace/agents/a-alpha?view=access");
+  });
+
+  it.each([
+    { owner_id: "admin" }, { workspace_id: "elsewhere" },
+    { definition_source_id: "source" }, { system_key: "system" },
+  ])("hides grants on ineligible rows %o", (change) => {
+    mocks.agents = [{ ...ALPHA, ...change }, BETA];
+    renderPage();
+    expect(screen.queryByText("Taylor")).toBeNull();
+    expect(screen.queryByLabelText("Who can edit Alpha Agent")).toBeNull();
+    expect(screen.getByText("No individual grants")).toBeInTheDocument();
+  });
+
+  it("does not show stale names or claim no grants on error", () => {
+    mocks.rosterFailed = true;
+    renderPage();
+    expect(screen.queryByText("Taylor")).toBeNull();
+    expect(screen.queryByText("No individual grants")).toBeNull();
+    expect(screen.getAllByText("Retry").length).toBeGreaterThan(0);
+  });
+
+  it("respects the hidden column preference on narrow and wide screens", () => {
+    mocks.viewState.hiddenColumns.push("editors");
+    renderPage();
+    expect(screen.queryByText("Editors")).toBeNull();
+    expect(screen.queryByLabelText("Who can edit Alpha Agent")).toBeNull();
   });
 });
 

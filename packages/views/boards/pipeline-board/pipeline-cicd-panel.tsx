@@ -1,12 +1,13 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { toast } from "sonner";
-import type { BuildDeployment } from "@multica/core/resources";
+import type { BuildDeployment, BuildDurationStats } from "@multica/core/resources";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { Copy, Rocket } from "@multica/ui/icons";
+import { Copy, HelpCircle, Rocket } from "@multica/ui/icons";
 import { Badge } from "@multica/ui/components/ui/badge";
 import { Button } from "@multica/ui/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { cn } from "@multica/ui/lib/utils";
 import { copyText } from "@multica/ui/lib/clipboard";
 import { TablePager } from "../../common/table-pager";
@@ -62,30 +63,60 @@ export function sortDeployments(records: BuildDeployment[]): BuildDeployment[] {
   return [...records].sort((a, b) => b.started_at.localeCompare(a.started_at));
 }
 
+/** How many deploys are waiting for the release lock. */
+export function queuedCount(records: BuildDeployment[]): number {
+  return records.filter((row) => row.status === "queued").length;
+}
+
 /**
- * Consecutive deployments of the same source commit collapse into one row
- * (shown as "×N"). Only neighbours are merged on purpose: a commit deployed
- * again after another one was is a different event and keeps its own row.
+ * The queued records one build carried: each points at the build that took
+ * its commit live. They supply the "+N commits" hover with SHA, subject and
+ * author per passenger.
  */
-export function groupDeploymentsByCommit(records: BuildDeployment[]): BuildDeployment[][] {
-  const groups: BuildDeployment[][] = [];
-  for (const row of records) {
-    const prev = groups[groups.length - 1];
-    const head = prev?.[0];
-    if (prev && head?.commit_sha && head.commit_sha === row.commit_sha) prev.push(row);
-    else groups.push([row]);
-  }
-  return groups;
+export function busPassengers(records: BuildDeployment[], row: BuildDeployment): BuildDeployment[] {
+  return records.filter((record) => record.superseded_by === row.id);
+}
+
+/** The build that carried a superseded row live, when it is on the board. */
+export function carriedByRow(
+  records: BuildDeployment[],
+  row: BuildDeployment,
+): BuildDeployment | null {
+  if (!row.superseded_by) return null;
+  return records.find((record) => record.id === row.superseded_by) ?? null;
+}
+
+/**
+ * The "+N" a build row shows: how many commits it carried past the previous
+ * build, falling back to the passengers linked to it when the deploy did not
+ * report a count.
+ */
+export function busCommitCount(row: BuildDeployment, passengers: BuildDeployment[]): number {
+  if (row.batch_commit_count > 1) return row.batch_commit_count;
+  if (passengers.length > 0) return passengers.length + 1;
+  return 0;
+}
+
+/** "abc1234 fix the outage (Ada)" per queued record a build carried. */
+function passengerLines(passengers: BuildDeployment[]): string[] {
+  return passengers.map((record) => {
+    const sha = record.commit_sha ? `${record.commit_sha.slice(0, 7)} ` : "";
+    const author = record.commit_author ? ` (${record.commit_author})` : "";
+    return `${sha}${record.commit_subject ?? ""}${author}`;
+  });
 }
 
 export function PipelineCicdPanel({
   deployments,
+  durationStats,
   isError,
   isLoading,
   filtered,
   tz,
 }: {
   deployments: BuildDeployment[] | undefined;
+  /** Typical / fastest / slowest successful build over the whole window. */
+  durationStats?: BuildDurationStats | null;
   isError?: boolean;
   isLoading?: boolean;
   /** The list is narrowed to one repository by the board's filter. */
@@ -100,7 +131,7 @@ export function PipelineCicdPanel({
     records.find((row) => row.status === "succeeded" && row.deployed_at) ??
     records.find((row) => row.status === "succeeded") ??
     null;
-  const groups = groupDeploymentsByCommit(sortDeployments(records));
+  const groups = sortDeployments(records).map((row) => [row]);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const paged = pipelinePage(groups, page, pageSize);
@@ -114,6 +145,9 @@ export function PipelineCicdPanel({
             {t(($) => $.pipeline.cicd_building)}
           </span>
         ) : null}
+        <BusStatusLine records={records} building={building} />
+        {records.length > 0 ? <BusHelp stats={durationStats} /> : null}
+        <DurationFigures stats={durationStats} />
       </div>
       {isError ? (
         <p className="px-4 py-8 text-center text-caption text-muted-foreground">
@@ -175,68 +209,98 @@ export function PipelineCicdPanel({
               <tbody>
                 {paged.rows.map((group) => {
                   const row = group[0]!;
-                  const repeats = group.length;
+                  const passengers = busPassengers(records, row);
+                  const batchCount = busCommitCount(row, passengers);
+                  const carried = carriedByRow(records, row);
                   return (
-                    <tr
-                      key={row.id}
-                      className={cn(
-                        "border-b last:border-b-0 hover:bg-surface-hover",
-                        row.status === "failed" && "bg-danger/5",
-                      )}
-                    >
-                      <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">
-                        {row.version}
-                        {repeats > 1 ? (
-                          <span
-                            className={cn(
-                              "ml-1.5 inline-flex h-4.5 items-center rounded-full px-1.5 font-sans font-medium text-caption",
-                              row.status === "failed" ? "bg-danger/15 text-danger" : "bg-surface-hover text-muted-foreground",
-                            )}
-                            title={t(($) => $.pipeline.cicd_repeat_tip, { count: repeats })}
-                          >
-                            ×{repeats}
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2">
-                        {row.status === "failed" ? (
-                          <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
-                        ) : (
-                          <span
-                            className={cn(
-                              "inline-flex h-4.5 items-center whitespace-nowrap rounded-md px-1.5 text-caption",
-                              deploymentStatusClass(row.status),
-                            )}
-                          >
-                            {t(($) => $.pipeline.cicd_status[row.status])}
-                          </span>
+                    <Fragment key={row.id}>
+                      <tr
+                        id={`build-row-${row.id}`}
+                        className={cn(
+                          "border-b last:border-b-0 hover:bg-surface-hover",
+                          row.status === "failed" && "bg-danger/5",
                         )}
-                      </td>
-                      <td className="max-w-55 px-3 py-2 font-mono">
-                        <EllipsisText
-                          content={
-                            row.commit_sha
-                              ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
-                              : "—"
-                          }
-                        />
-                      </td>
-                      <td className="max-w-40 px-3 py-2 text-muted-foreground">
-                        <EllipsisText content={row.commit_author || "—"} />
-                      </td>
-                      <td className="max-w-40 px-3 py-2 font-mono text-muted-foreground">
-                        <EllipsisText content={row.branch || "—"} />
-                      </td>
-                      <td className="max-w-45 px-3 py-2 font-mono text-muted-foreground">
-                        <EllipsisText content={row.image || "—"} />
-                      </td>
-                      <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
-                        {formatTime(row.started_at, tz, locale)}
-                      </td>
-                      <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
-                        {formatBuildDuration(row.started_at, row.finished_at) ?? "—"}
-                      </td>
-                    </tr>
+                      >
+                        <td className="whitespace-nowrap px-4 py-2 font-mono font-medium">
+                          {row.version}
+                          {batchCount > 1 ? (
+                            <span
+                              className="ml-1.5 inline-flex h-4.5 items-center rounded-full bg-surface-hover px-1.5 font-sans font-medium text-caption text-muted-foreground"
+                              title={
+                                `${t(($) => $.pipeline.cicd_batch_tip, { count: batchCount })}\n` +
+                                passengerLines(passengers).join("\n")
+                              }
+                            >
+                              {t(($) => $.pipeline.cicd_batch_commits, { count: batchCount })}
+                            </span>
+                          ) : null}
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2">
+                          {row.status === "failed" ? (
+                            <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
+                          ) : (
+                            <span
+                              className={cn(
+                                "inline-flex h-4.5 items-center whitespace-nowrap rounded-md px-1.5 text-caption",
+                                deploymentStatusClass(row.status),
+                              )}
+                            >
+                              {row.status === "building" || row.status === "queued" ? (
+                                <span
+                                  aria-hidden="true"
+                                  className="mr-1 size-1.5 rounded-full bg-current motion-safe:animate-pulse motion-reduce:animate-none"
+                                />
+                              ) : null}
+                              {t(($) => $.pipeline.cicd_status[row.status])}
+                            </span>
+                          )}
+                          {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
+                        </td>
+                        <td className="max-w-55 px-3 py-2 font-mono">
+                          <EllipsisText
+                            content={
+                              row.commit_sha
+                                ? `${row.commit_sha.slice(0, 7)}${row.commit_subject ? ` ${row.commit_subject}` : ""}`
+                                : "—"
+                            }
+                          />
+                        </td>
+                        <td className="max-w-40 px-3 py-2 text-muted-foreground">
+                          <EllipsisText content={row.commit_author || "—"} />
+                        </td>
+                        <td className="max-w-40 px-3 py-2 font-mono text-muted-foreground">
+                          <EllipsisText content={row.branch || "—"} />
+                        </td>
+                        <td className="max-w-45 px-3 py-2 font-mono text-muted-foreground">
+                          <EllipsisText content={row.image || "—"} />
+                        </td>
+                        <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
+                          {formatTime(row.started_at, tz, locale)}
+                        </td>
+                        <td className="whitespace-nowrap px-4 py-2 text-right font-mono text-muted-foreground tabular-nums">
+                          {row.status === "queued" || row.status === "superseded"
+                            ? "—"
+                            : (formatBuildDuration(row.started_at, row.finished_at) ?? "—")}
+                        </td>
+                      </tr>
+                      {row.status === "superseded" && carried ? (
+                        <tr className="border-b last:border-b-0">
+                          <td colSpan={8} className="px-4 pt-0 pb-2 text-caption text-muted-foreground">
+                            <button
+                              type="button"
+                              className="hover:text-foreground hover:underline"
+                              onClick={() =>
+                                document
+                                  .getElementById(`build-row-${carried.id}`)
+                                  ?.scrollIntoView({ block: "center" })
+                              }
+                            >
+                              {t(($) => $.pipeline.cicd_superseded_by, { version: carried.version })}
+                            </button>
+                          </td>
+                        </tr>
+                      ) : null}
+                    </Fragment>
                   );
                 })}
               </tbody>
@@ -257,6 +321,148 @@ export function PipelineCicdPanel({
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * The bus line beside the block title: how many deploys are waiting for the
+ * next build, what the running one carries, and — when nothing is in flight —
+ * a pointer at the express lane for urgent fixes.
+ */
+function BusStatusLine({
+  records,
+  building,
+}: {
+  records: BuildDeployment[];
+  building: BuildDeployment | null;
+}) {
+  const { t } = useBoardsT();
+  if (records.length === 0) return null;
+  const queued = queuedCount(records);
+  if (building) {
+    const carried = building.batch_commit_count;
+    if (carried <= 1 && queued === 0) return null;
+    return (
+      <span className="text-caption text-muted-foreground">
+        {carried > 1 ? t(($) => $.pipeline.cicd_bus_building, { count: carried }) : null}
+        {carried > 1 && queued > 0 ? <span aria-hidden> · </span> : null}
+        {queued > 0 ? t(($) => $.pipeline.cicd_bus_queued, { count: queued }) : null}
+      </span>
+    );
+  }
+  if (queued > 0) {
+    return (
+      <span className="text-caption text-muted-foreground">
+        {t(($) => $.pipeline.cicd_bus_queued, { count: queued })}
+        <span aria-hidden> · </span>
+        {t(($) => $.pipeline.cicd_bus_next)}
+      </span>
+    );
+  }
+  return (
+    <span className="text-caption text-muted-foreground">
+      {t(($) => $.pipeline.cicd_bus_idle_hint)}
+    </span>
+  );
+}
+
+/**
+ * The rules beside the block title: what the merge window and the express
+ * lane do, and how the duration figures are counted. Explanation only —
+ * nothing here triggers a deploy.
+ */
+function BusHelp({ stats }: { stats?: BuildDurationStats | null }) {
+  const { t } = useBoardsT();
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={t(($) => $.pipeline.cicd_help_title)}
+        className="inline-flex size-5 items-center justify-center rounded-full text-muted-foreground hover:bg-surface-hover hover:text-foreground"
+      >
+        <HelpCircle aria-hidden="true" className="size-3.5" />
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 space-y-2 p-3 text-caption">
+        <div className="font-medium text-foreground">{t(($) => $.pipeline.cicd_help_title)}</div>
+        <p>{t(($) => $.pipeline.cicd_help_window)}</p>
+        <p>{t(($) => $.pipeline.cicd_help_express)}</p>
+        <p>
+          {t(($) => $.pipeline.cicd_help_stats)}
+          {stats && stats.express_count > 0
+            ? ` ${t(($) => $.pipeline.cicd_help_express_count, { count: stats.express_count })}`
+            : ""}
+        </p>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/**
+ * The chip beside a build's status marking an express ride. Clicking it
+ * explains how the build was triggered; a throttled express says it queued
+ * normally instead.
+ */
+function ExpressChip({ downgraded }: { downgraded: boolean }) {
+  const { t } = useBoardsT();
+  return (
+    <Popover>
+      <PopoverTrigger
+        className="ml-1.5 inline-flex h-4.5 items-center rounded-full border border-warning/50 px-1.5 text-caption font-medium text-warning"
+        aria-label={t(($) => $.pipeline.cicd_express_chip)}
+      >
+        {t(($) => $.pipeline.cicd_express_chip)}
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-64 p-3 text-caption">
+        {downgraded
+          ? t(($) => $.pipeline.cicd_express_downgraded)
+          : t(($) => $.pipeline.cicd_express_note)}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+/** `4m22s` / `40m00s` / `1h05m` from whole seconds; "—" without a figure. */
+export function formatDurationSeconds(seconds: number | null | undefined): string {
+  if (seconds == null) return "—";
+  const total = Math.max(0, Math.round(seconds));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hours > 0) return `${hours}h${String(minutes).padStart(2, "0")}m`;
+  return `${minutes}m${String(secs).padStart(2, "0")}s`;
+}
+
+/**
+ * The deploy-health summary beside the block title: the typical build (a
+ * median, so one slow build cannot speak for the rest), and the fastest and
+ * slowest with the version to find them in the table. Hidden until the backend
+ * reports a usable sample.
+ */
+function DurationFigures({ stats }: { stats?: BuildDurationStats | null }) {
+  const { t } = useBoardsT();
+  if (!stats || stats.samples === 0 || stats.median_seconds == null) return null;
+  const label = "text-caption text-muted-foreground";
+  const value = "font-mono font-medium tabular-nums text-foreground";
+  return (
+    <dl className="ml-auto flex flex-wrap items-center gap-x-4 gap-y-1 text-caption">
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_typical)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.median_seconds)}</dd>
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_fastest)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.fastest_seconds)}</dd>
+        {stats.fastest_version ? (
+          <dd className={`${label} font-mono`}>({stats.fastest_version})</dd>
+        ) : null}
+      </div>
+      <div className="flex items-baseline gap-1.5">
+        <dt className={label}>{t(($) => $.pipeline.cicd_duration_slowest)}</dt>
+        <dd className={value}>{formatDurationSeconds(stats.slowest_seconds)}</dd>
+        {stats.slowest_version ? (
+          <dd className={`${label} font-mono`}>({stats.slowest_version})</dd>
+        ) : null}
+      </div>
+    </dl>
   );
 }
 

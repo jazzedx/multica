@@ -5981,11 +5981,6 @@ func (q *Queries) ListActiveTasksByIssueFamily(ctx context.Context, arg ListActi
 }
 
 const listAgentDefinitionShareBlockers = `-- name: ListAgentDefinitionShareBlockers :many
-SELECT 'squad_leader'::text AS kind, s.id, s.name
-FROM squad s
-WHERE s.workspace_id = $1 AND s.leader_id = $2
-  AND s.archived_at IS NULL
-UNION ALL
 SELECT 'squad_member'::text AS kind, s.id, s.name
 FROM squad_member sm
 JOIN squad s ON s.id = sm.squad_id
@@ -5996,7 +5991,11 @@ UNION ALL
 SELECT 'autopilot'::text AS kind, a.id, a.title AS name
 FROM autopilot a
 WHERE a.workspace_id = $1 AND a.status <> 'archived'
-  AND a.assignee_type = 'agent' AND a.assignee_id = $2
+  AND ((a.assignee_type = 'agent' AND a.assignee_id = $2)
+    OR (a.assignee_type = 'squad' AND EXISTS (
+        SELECT 1 FROM squad s WHERE s.id = a.assignee_id AND s.workspace_id = a.workspace_id
+          AND s.leader_id = $2 AND s.archived_at IS NULL
+    )))
 UNION ALL
 SELECT 'workflow'::text AS kind, w.id, w.name
 FROM issue_workflow w
@@ -6018,7 +6017,7 @@ type ListAgentDefinitionShareBlockersRow struct {
 
 // Places that run the agent for people other than its owner. Sharing the
 // definition makes the agent owner-only, so each of these would stop working.
-// Personal-runtime squad slots are excluded: they run members' own copies.
+// Squad leaders and personal worker slots resolve the caller's own copy.
 func (q *Queries) ListAgentDefinitionShareBlockers(ctx context.Context, arg ListAgentDefinitionShareBlockersParams) ([]ListAgentDefinitionShareBlockersRow, error) {
 	rows, err := q.db.Query(ctx, listAgentDefinitionShareBlockers, arg.WorkspaceID, arg.AgentID)
 	if err != nil {

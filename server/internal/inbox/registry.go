@@ -46,6 +46,7 @@ var typeGroups = map[string]string{
 	"priority_changed":   GroupUpdates,
 	"start_date_changed": GroupUpdates,
 	"due_date_changed":   GroupUpdates,
+	"repository_changed": GroupAgentActivity,
 	"task_failed":        GroupAgentActivity,
 	"app_action_result":  GroupAgentActivity,
 	"issue_created":      GroupNewIssues,

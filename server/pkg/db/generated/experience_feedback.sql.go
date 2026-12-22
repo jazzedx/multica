@@ -15,7 +15,7 @@ const countExperienceFeedback = `-- name: CountExperienceFeedback :one
 SELECT count(*)::bigint
 FROM experience_feedback ef
 WHERE ef.workspace_id = $1
-  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($2::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = $2)
   AND ($3::text IS NULL OR ef.scene_key = $3)
   AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
@@ -25,7 +25,7 @@ WHERE ef.workspace_id = $1
   )
   AND (
     cardinality($7::text[]) = 0
-    OR ef.type_key = ANY ($7::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
@@ -199,7 +199,7 @@ INSERT INTO experience_feedback (
 ) VALUES (
     $1, $2, $3, $4, $5, $6, 'pending', $7, $8, $9, $10
 )
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type CreateExperienceFeedbackParams struct {
@@ -248,6 +248,7 @@ func (q *Queries) CreateExperienceFeedback(ctx context.Context, arg CreateExperi
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -466,7 +467,7 @@ func (q *Queries) DeleteExperienceFeedbackRowsByWorkspace(ctx context.Context, w
 }
 
 const getExperienceFeedbackByID = `-- name: GetExperienceFeedbackByID :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2
 `
@@ -498,12 +499,13 @@ func (q *Queries) GetExperienceFeedbackByID(ctx context.Context, arg GetExperien
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
 
 const getExperienceFeedbackByTypeNumber = `-- name: GetExperienceFeedbackByTypeNumber :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 FROM experience_feedback
 WHERE workspace_id = $1 AND type_key = $2 AND number = $3
 `
@@ -536,6 +538,7 @@ func (q *Queries) GetExperienceFeedbackByTypeNumber(ctx context.Context, arg Get
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -585,10 +588,10 @@ func (q *Queries) IncrementExperienceFeedbackCounter(ctx context.Context, arg In
 }
 
 const listExperienceFeedback = `-- name: ListExperienceFeedback :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 FROM experience_feedback ef
 WHERE ef.workspace_id = $1
-  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($2::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = $2)
   AND ($3::text IS NULL OR ef.scene_key = $3)
   AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
@@ -598,7 +601,7 @@ WHERE ef.workspace_id = $1
   )
   AND (
     cardinality($7::text[]) = 0
-    OR ef.type_key = ANY ($7::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
@@ -685,8 +688,8 @@ ORDER BY
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END ASC NULLS LAST,
   CASE WHEN $18::text = 'display_id' AND $19::text = 'desc'
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN $18::text = 'type_key' AND $19::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
-  CASE WHEN $18::text = 'type_key' AND $19::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
+  CASE WHEN $18::text = 'type_key' AND $19::text = 'asc' THEN COALESCE(ef.type_override, ef.type_key) END ASC NULLS LAST,
+  CASE WHEN $18::text = 'type_key' AND $19::text = 'desc' THEN COALESCE(ef.type_override, ef.type_key) END DESC NULLS LAST,
   CASE WHEN $18::text = 'title' AND $19::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
   CASE WHEN $18::text = 'title' AND $19::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
   CASE WHEN $18::text = 'status' AND $19::text = 'asc' THEN
@@ -778,6 +781,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 			&i.SubmittedByID,
 			&i.AdditionalIssueIds,
 			&i.SourceWorkspaceID,
+			&i.TypeOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -790,7 +794,7 @@ func (q *Queries) ListExperienceFeedback(ctx context.Context, arg ListExperience
 }
 
 const listExperienceFeedbackByLegacyAttachment = `-- name: ListExperienceFeedbackByLegacyAttachment :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 FROM experience_feedback
 WHERE workspace_id = $1
   AND source_workspace_id = $2
@@ -840,6 +844,7 @@ func (q *Queries) ListExperienceFeedbackByLegacyAttachment(ctx context.Context, 
 			&i.SubmittedByID,
 			&i.AdditionalIssueIds,
 			&i.SourceWorkspaceID,
+			&i.TypeOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -1029,10 +1034,10 @@ func (q *Queries) ListExperienceFeedbackSources(ctx context.Context, workspaceID
 }
 
 const listExperienceFeedbackWorkflowOrder = `-- name: ListExperienceFeedbackWorkflowOrder :many
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 FROM experience_feedback ef
 WHERE ef.workspace_id = $1
-  AND ($2::text IS NULL OR ef.type_key = $2)
+  AND ($2::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = $2)
   AND ($3::text IS NULL OR ef.scene_key = $3)
   AND ($4::uuid IS NULL OR ef.source_workspace_id = $4)
   AND (
@@ -1042,7 +1047,7 @@ WHERE ef.workspace_id = $1
   )
   AND (
     cardinality($7::text[]) = 0
-    OR ef.type_key = ANY ($7::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY ($7::text[])
   )
   AND (
     cardinality($8::uuid[]) = 0
@@ -1208,6 +1213,7 @@ func (q *Queries) ListExperienceFeedbackWorkflowOrder(ctx context.Context, arg L
 			&i.SubmittedByID,
 			&i.AdditionalIssueIds,
 			&i.SourceWorkspaceID,
+			&i.TypeOverride,
 		); err != nil {
 			return nil, err
 		}
@@ -1408,7 +1414,7 @@ func (q *Queries) ListFeedbackSourcesLinkedToIssue(ctx context.Context, arg List
 }
 
 const listFeedbackTitles = `-- name: ListFeedbackTitles :many
-SELECT type_key, number, title, scene_key, status
+SELECT type_key, number, title, scene_key, status, COALESCE(type_override, type_key)::text AS current_type_key
 FROM experience_feedback
 WHERE workspace_id = $1
   AND (
@@ -1427,11 +1433,12 @@ type ListFeedbackTitlesParams struct {
 }
 
 type ListFeedbackTitlesRow struct {
-	TypeKey  string `json:"type_key"`
-	Number   int32  `json:"number"`
-	Title    string `json:"title"`
-	SceneKey string `json:"scene_key"`
-	Status   string `json:"status"`
+	TypeKey        string `json:"type_key"`
+	Number         int32  `json:"number"`
+	Title          string `json:"title"`
+	SceneKey       string `json:"scene_key"`
+	Status         string `json:"status"`
+	CurrentTypeKey string `json:"current_type_key"`
 }
 
 // Candidates for the similar-title hint, ranked in Go. Bounded to the most
@@ -1452,6 +1459,7 @@ func (q *Queries) ListFeedbackTitles(ctx context.Context, arg ListFeedbackTitles
 			&i.Title,
 			&i.SceneKey,
 			&i.Status,
+			&i.CurrentTypeKey,
 		); err != nil {
 			return nil, err
 		}
@@ -1464,7 +1472,7 @@ func (q *Queries) ListFeedbackTitles(ctx context.Context, arg ListFeedbackTitles
 }
 
 const lockFeedbackLinks = `-- name: LockFeedbackLinks :one
-SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id FROM experience_feedback
+SELECT id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override FROM experience_feedback
 WHERE workspace_id = $1 AND id = $2
 FOR NO KEY UPDATE
 `
@@ -1496,6 +1504,7 @@ func (q *Queries) LockFeedbackLinks(ctx context.Context, arg LockFeedbackLinksPa
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -1521,7 +1530,7 @@ const setFeedbackLinks = `-- name: SetFeedbackLinks :one
 UPDATE experience_feedback
 SET linked_issue_id = $3, additional_issue_ids = $4, updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type SetFeedbackLinksParams struct {
@@ -1558,6 +1567,7 @@ func (q *Queries) SetFeedbackLinks(ctx context.Context, arg SetFeedbackLinksPara
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -1569,7 +1579,7 @@ SET status = 'accepted',
     handler_id = $4,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2 AND status = 'pending'
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type UpdateExperienceFeedbackAcceptedParams struct {
@@ -1606,6 +1616,7 @@ func (q *Queries) UpdateExperienceFeedbackAccepted(ctx context.Context, arg Upda
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -1615,9 +1626,10 @@ UPDATE experience_feedback
 SET title = $3,
     body = $4,
     scene_key = $5,
+    type_override = NULLIF(COALESCE($6::text, type_override), type_key),
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type UpdateExperienceFeedbackContentParams struct {
@@ -1626,6 +1638,7 @@ type UpdateExperienceFeedbackContentParams struct {
 	Title       string      `json:"title"`
 	Body        string      `json:"body"`
 	SceneKey    string      `json:"scene_key"`
+	NewTypeKey  pgtype.Text `json:"new_type_key"`
 }
 
 func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg UpdateExperienceFeedbackContentParams) (ExperienceFeedback, error) {
@@ -1635,6 +1648,7 @@ func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg Updat
 		arg.Title,
 		arg.Body,
 		arg.SceneKey,
+		arg.NewTypeKey,
 	)
 	var i ExperienceFeedback
 	err := row.Scan(
@@ -1656,6 +1670,7 @@ func (q *Queries) UpdateExperienceFeedbackContent(ctx context.Context, arg Updat
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -1666,7 +1681,7 @@ SET handler_type = $3,
     handler_id = $4,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type UpdateExperienceFeedbackHandlerParams struct {
@@ -1703,6 +1718,7 @@ func (q *Queries) UpdateExperienceFeedbackHandler(ctx context.Context, arg Updat
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }
@@ -1712,7 +1728,7 @@ UPDATE experience_feedback
 SET status = $3,
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
-RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id
+RETURNING id, workspace_id, type_key, number, title, body, scene_key, status, reporter_user_id, handler_type, handler_id, linked_issue_id, created_at, updated_at, submitted_by_type, submitted_by_id, additional_issue_ids, source_workspace_id, type_override
 `
 
 type UpdateExperienceFeedbackStatusParams struct {
@@ -1743,6 +1759,7 @@ func (q *Queries) UpdateExperienceFeedbackStatus(ctx context.Context, arg Update
 		&i.SubmittedByID,
 		&i.AdditionalIssueIds,
 		&i.SourceWorkspaceID,
+		&i.TypeOverride,
 	)
 	return i, err
 }

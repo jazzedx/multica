@@ -61,6 +61,8 @@ import { AgentAccessDemo } from "@/components/demos/agent-access-demo";
 
 <AgentAccessDemo />
 
+在智能体列表中，只有智能体所有者可以查看该智能体的**可编辑成员**。这一列只显示单独授权的成员。点击成员姓名或**未单独授权**，即可分组查看智能体所有者、工作区管理员和单独授权的成员。窄屏下点击智能体名称旁的人数图标。选择**管理访问权限**可调整授权。
+
 <Callout type="info">
 工作区 `owner` 和 `admin` 可以查看并管理所有智能体，但不能绕过 Access 运行别人的"仅自己"智能体。
 </Callout>
@@ -71,6 +73,7 @@ import { AgentAccessDemo } from "@/components/demos/agent-access-demo";
 |---|---|
 | 在智能体列表和选择器中看到它 | 智能体 owner、工作区 `owner` 和 `admin`，以及 Access 授权的成员 |
 | 修改配置 | 智能体 owner、工作区 `owner` 和 `admin` |
+| 修改名称、描述、指令和已分配的工作区 skill | 上述管理者和智能体所有者指定的成员 |
 | 修改 Access | 只有智能体 owner |
 | 修改**限制查看工具详情** | 智能体 owner、工作区 `owner` 和 `admin`（仅限真人成员） |
 

@@ -107,6 +107,25 @@ function renderContent(content: string) {
 }
 
 describe("bare entity URLs in readonly content", () => {
+  it.each([APP_ORIGIN, APP_ORIGIN + "/", "/"])("recovers a verified issue number linked to the app root %s", (href) => {
+    resolvedIssue = { id: ISSUE_ID, identifier: "MUL-1" } as Issue;
+    const { getByTestId } = renderContent(`Created [MUL-1](${href}) today.`);
+    expect(getByTestId("issue-chip").textContent).toBe(ISSUE_ID);
+  });
+
+  it("keeps the original destination when the issue number cannot be resolved", () => {
+    const { getByRole } = renderContent(`[MUL-1](${APP_ORIGIN}/)`);
+    expect(getByRole("link", { name: "MUL-1" }).getAttribute("href")).toBe(APP_ORIGIN + "/");
+  });
+
+  it.each(["https://elsewhere.test/", APP_ORIGIN + "/other/issues/MUL-2", APP_ORIGIN + "/?q=test", APP_ORIGIN + "/#notes"])(
+    "leaves a labeled destination intact: %s", (href) => {
+      resolvedIssue = { id: ISSUE_ID, identifier: "MUL-1" } as Issue;
+      const { getByRole } = renderContent(`[MUL-1](${href})`);
+      expect(getByRole("link", { name: "MUL-1" }).getAttribute("href")).toBe(href);
+    },
+  );
+
   it("renders a pasted project URL as a project chip linking to the project", () => {
     const { container, getByTestId } = renderContent(
       `Tracked under ${APP_ORIGIN}/acme/projects/${PROJECT_ID} for now.`,

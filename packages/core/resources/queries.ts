@@ -10,6 +10,8 @@ import {
   diffSchema,
   issueOwnersSchema,
   repositoriesSchema,
+  repositoryWatchSchema,
+  type RepositoryWatch,
   sampleSchema,
   serverSchema,
   type ConnectionInput,
@@ -37,6 +39,21 @@ async function read<S extends z.ZodType>(
   if (parsed === null) throw new Error("Invalid resource response");
   return parsed;
 }
+export const watchOptions = (ws: string, id: string) =>
+  queryOptions({
+    queryKey: ["repository-activity", ws, id, "watch"],
+    queryFn: ({ signal }) => read(repo(ws, id) + "/watch", repositoryWatchSchema, signal),
+    retry: false,
+  });
+
+export async function saveWatch(
+  ws: string, id: string,
+  input: Pick<RepositoryWatch, "preference" | "branches" | "email" | "lark"> &
+    { owners?: string[]; previous_owners?: string[] },
+) {
+  await api.request(repo(ws, id) + "/watch", { method: "PUT", body: JSON.stringify(input) });
+}
+
 export const repositoryListOptions = (ws: string) =>
   queryOptions({
     queryKey: ["repository-activity", ws],

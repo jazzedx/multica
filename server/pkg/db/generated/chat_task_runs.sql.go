@@ -11,6 +11,67 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const listChatCreatedIssues = `-- name: ListChatCreatedIssues :many
+WITH RECURSIVE created AS NOT MATERIALIZED (
+    SELECT i.id, t.chat_session_id, t.issue_id AS source_id
+    FROM agent_task_queue t
+    JOIN agent a ON a.id = t.agent_id AND a.workspace_id = $1
+    JOIN issue i ON i.origin_id = t.id AND i.origin_type IN ('agent_create', 'quick_create')
+    WHERE i.workspace_id = $1
+      AND i.creator_type = 'agent' AND i.creator_id = t.agent_id
+      AND ($2::uuid[] IS NULL OR NOT (COALESCE(i.project_id, '00000000-0000-0000-0000-000000000000'::uuid) = ANY($2::uuid[])))
+), related(id) AS (
+    SELECT c.id FROM created c WHERE c.chat_session_id = $3::uuid
+    UNION
+    SELECT c.id FROM related r JOIN created c ON c.source_id = r.id
+    WHERE c.chat_session_id IS NULL
+)
+SELECT i.id, i.number, i.title, i.status
+FROM related r JOIN issue i ON i.id = r.id
+WHERE i.workspace_id = $1
+ORDER BY i.created_at DESC, i.id DESC
+`
+
+type ListChatCreatedIssuesParams struct {
+	WorkspaceID      pgtype.UUID   `json:"workspace_id"`
+	HiddenProjectIds []pgtype.UUID `json:"hidden_project_ids"`
+	ChatSessionID    pgtype.UUID   `json:"chat_session_id"`
+}
+
+type ListChatCreatedIssuesRow struct {
+	ID     pgtype.UUID `json:"id"`
+	Number int32       `json:"number"`
+	Title  string      `json:"title"`
+	Status string      `json:"status"`
+}
+
+// Follow the creating run, including further work split off by an issue's
+// agent. Only traverse visible issues. UNION also terminates on a cycle.
+func (q *Queries) ListChatCreatedIssues(ctx context.Context, arg ListChatCreatedIssuesParams) ([]ListChatCreatedIssuesRow, error) {
+	rows, err := q.db.Query(ctx, listChatCreatedIssues, arg.WorkspaceID, arg.HiddenProjectIds, arg.ChatSessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListChatCreatedIssuesRow{}
+	for rows.Next() {
+		var i ListChatCreatedIssuesRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.Number,
+			&i.Title,
+			&i.Status,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listChatSessionTaskUsage = `-- name: ListChatSessionTaskUsage :many
 SELECT
     tu.task_id,

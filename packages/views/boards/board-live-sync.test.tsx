@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { useReducedMotion } from "@multica/core/appearance";
 import { BoardLiveSync } from "./board-live-sync";
 
-vi.mock("@multica/core/appearance", () => ({ useReducedMotion: () => true }));
+vi.mock("@multica/core/appearance", () => ({ useReducedMotion: vi.fn(() => true) }));
 vi.mock("./use-board-clock", () => ({ useBoardClock: () => ({ format: () => "10:00" }) }));
 vi.mock("./i18n", () => ({ useBoardsT: () => ({ t: () => "Refresh" }) }));
 
@@ -13,11 +14,26 @@ const advance = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(start);
+  vi.mocked(useReducedMotion).mockReturnValue(true);
 });
 afterEach(() => {
   cleanup();
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it("stops the hourglass immediately when motion is reduced during a refresh", () => {
+  vi.mocked(useReducedMotion).mockReturnValue(false);
+  const props = { variant: "pipeline" as const, updatedAt: start, syncing: true, onRefresh: vi.fn() };
+  const { rerender } = render(<BoardLiveSync {...props} />);
+  const button = screen.getByRole("button");
+  const spinning = () => button.querySelector("svg")?.getAttribute("class")?.includes("animate-spin");
+  expect(spinning()).toBe(true);
+
+  vi.mocked(useReducedMotion).mockReturnValue(true);
+  rerender(<BoardLiveSync {...props} />);
+  expect(spinning()).toBe(false);
+  expect(button.getAttribute("aria-busy")).toBe("true");
 });
 
 it("retries on the next minute after an unchanged timestamp and avoids duplicate clicks", () => {

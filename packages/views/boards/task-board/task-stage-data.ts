@@ -214,22 +214,48 @@ export function median(values: readonly number[]): number | null {
   return sorted.length % 2 === 0 ? ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2 : (sorted[mid] ?? 0);
 }
 
-/** The stacked bar's colour order: adjacent stages always differ. */
+/** The stacked bar's categorical palette, in fixed workflow order.
+ *
+ * Stages are identities, not magnitudes, so they take the categorical
+ * `--chart-cat-*` tokens rather than the sequential `--chart-1..5` ramp. The
+ * palette is never looped: a workflow with more than 8 stages falls back to
+ * neutral ink so two stages never share a colour by cycling. */
 const STAGE_TONES = [
-  "bg-chart-1",
-  "bg-chart-3",
-  "bg-chart-5",
-  "bg-chart-2",
-  "bg-chart-4",
-  "bg-chart-1/60",
-  "bg-chart-3/60",
-  "bg-chart-5/60",
-  "bg-chart-2/60",
-  "bg-chart-4/60",
-  "bg-muted-foreground/50",
-  "bg-muted-foreground/30",
+  "bg-chart-cat-1",
+  "bg-chart-cat-2",
+  "bg-chart-cat-3",
+  "bg-chart-cat-4",
+  "bg-chart-cat-5",
+  "bg-chart-cat-6",
+  "bg-chart-cat-7",
+  "bg-chart-cat-8",
 ] as const;
 
+const STAGE_OVERFLOW_TONES = ["bg-muted-foreground", "bg-faint-foreground"] as const;
+
 export function stageTone(index: number): string {
-  return STAGE_TONES[index % STAGE_TONES.length]!;
+  if (index < STAGE_TONES.length) return STAGE_TONES[index]!;
+  return STAGE_OVERFLOW_TONES[(index - STAGE_TONES.length) % STAGE_OVERFLOW_TONES.length]!;
+}
+
+/** Whether a value sits above or below the average of its column. */
+export type ValueTone = "above" | "below" | "near";
+
+export function columnAverage(values: readonly (number | null | undefined)[]): number | null {
+  let sum = 0;
+  let count = 0;
+  for (const value of values) {
+    if (value == null || !Number.isFinite(value)) continue;
+    sum += value;
+    count += 1;
+  }
+  return count > 0 ? sum / count : null;
+}
+
+/** Compares a value to its column average; an empty or zero average is neutral. */
+export function valueTone(value: number, average: number | null): ValueTone | null {
+  if (average == null || !Number.isFinite(average) || average <= 0) return null;
+  if (value > average) return "above";
+  if (value < average) return "below";
+  return "near";
 }

@@ -112,6 +112,8 @@ Access decides which members can run this agent (assign, @-mention, or chat):
 
 Only the agent owner can change Access; workspace admins cannot. Workspace `owner`s and `admin`s can manage the rest of the configuration, but cannot use their admin role to run agents they aren't granted.
 
+In **Settings → Access**, save the audience first. The agent owner can then grant editing to individual regular members in that audience. Editors can change the name, description, instructions and assigned workspace skills for this agent only. Their changes affect future runs, including how connected apps are used. This grants no access to credentials, runtime settings, sharing or archiving. The owner can review the last 30 delegated edits and restores here and restore the fields affected by an entry.
+
 After creation, **Settings → Access → Run logs** also includes **Restrict tool details**, which the agent owner or a workspace `owner` or `admin` can turn on so only they see tool inputs and outputs in run logs while everyone else still sees tool names, durations, thinking, and replies. See [Permissions and Access](/agents#permissions-and-access).
 
 ## Configuration after creation

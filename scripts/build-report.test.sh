@@ -97,4 +97,101 @@ VERTEX_NGINX_SITE=$site MULTICA_BUILD_REPORT_URL=http://127.0.0.1:9000 \
   bash "$script" finish build-1 failed
 grep -qx 'http://127.0.0.1:9000/api/workspaces/ws-1/build-deployments/build-1/finish' urls
 
+run_queue() {
+  : >requests
+  printf '%s\n' "$@" >responses
+  bash "$script" queue >output 2>errors
+}
+
+# queue registers the deploy and reports the server's decision: a fresh
+# record with its version, and the newest build that started for the
+# supersede check.
+run_queue '200 {"id":"q-1","version":"v0.12.6","deduplicated":false,"express_downgraded":false,"latest_id":"b-1","latest_head_sha":"head123","latest_commit_sha":"c123","latest_status":"succeeded","latest_version":"v0.12.5"}'
+grep -qx 'ID=q-1' output
+grep -qx 'VERSION=v0.12.6' output
+grep -qx 'DEDUPLICATED=0' output
+grep -qx 'EXPRESS_DOWNGRADED=0' output
+grep -qx 'LATEST_ID=b-1' output
+grep -qx 'LATEST_HEAD=head123' output
+grep -qx 'http://report.test/api/workspaces/ws-1/build-deployments/queue' urls
+
+# An express commit is flagged in the queue payload.
+: >requests
+printf '%s\n' '200 {"id":"q-2","version":"v0.12.7","deduplicated":false,"express_downgraded":true}' >responses
+MULTICA_BUILD_IS_EXPRESS=1 bash "$script" queue >output 2>errors
+grep -q '"is_express":true' requests
+grep -qx 'EXPRESS_DOWNGRADED=1' output
+
+# A commit that is building or already live is deduplicated by the server;
+# the caller reports against the existing record.
+run_queue '200 {"id":"b-1","version":"v0.12.3","deduplicated":true,"express_downgraded":false}'
+grep -qx 'DEDUPLICATED=1' output
+grep -qx 'ID=b-1' output
+
+# A failing queue report stays quiet and never fails the caller.
+run_queue '500 {"error":"boom"}'
+[[ ! -s output ]]
+grep -q 'queue failed with HTTP 500' errors
+
+# latest prints the newest started build, or nothing when there is none.
+run_latest() {
+  : >requests
+  printf '%s\n' "$@" >responses
+  bash "$script" latest >output 2>errors
+}
+run_latest '200 {"build_deployment":{"id":"b-1","status":"succeeded","batch_head_sha":"head123","commit_sha":"c123","version":"v0.12.5"}}'
+grep -qx 'LATEST_ID=b-1' output
+grep -qx 'LATEST_HEAD=head123' output
+grep -qx 'LATEST_VERSION=v0.12.5' output
+grep -qx 'http://report.test/api/workspaces/ws-1/build-deployments/latest' urls
+run_latest '200 {"build_deployment":null}'
+[[ ! -s output ]]
+run_latest '404 {}'
+[[ ! -s output ]]
+
+# start moves a queued record instead of creating a new one, and carries the
+# batch head and commit count the bus builds.
+: >requests
+printf '%s\n' '200 {"id":"q-1","version":"v0.12.6"}' >responses
+MULTICA_BUILD_RECORD_ID=q-1 MULTICA_BUILD_BATCH_HEAD_SHA=head123 \
+  MULTICA_BUILD_BATCH_COMMIT_COUNT=3 bash "$script" start >output 2>errors
+grep -qx 'ID=q-1' output
+grep -q '"queued_id":"q-1"' requests
+grep -q '"batch_head_sha":"head123"' requests
+grep -q '"batch_commit_count":3' requests
+
+# finish accepts superseded and names the later build that carried it live.
+: >urls
+: >requests
+printf '%s\n' '200 {}' >responses
+MULTICA_BUILD_SUPERSEDED_BY=b-1 bash "$script" finish q-1 superseded
+grep -q '"status":"superseded"' requests
+grep -q '"superseded_by":"b-1"' requests
+
+# A loopback slot URL follows the slot the proxy routes to even before the
+# deploy script has decided on VERTEX_NGINX_SITE (queue time): the default
+# site is read then, and the configured port keeps winning while the proxy
+# still routes to it.
+printf '%s\n' '  proxy_pass http://127.0.0.1:13180;' >site-13180
+printf '%s\n' '  proxy_pass http://127.0.0.1:13080;' >site-13080
+(
+  unset VERTEX_NGINX_SITE
+  export MULTICA_BUILD_REPORT_URL=http://127.0.0.1:13080/
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13180 run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13180/api/workspaces/ws-1/build-deployments/latest' urls
+  if grep -q '127.0.0.1:13080' urls; then echo "Slot fallback ignored the default site" >&2; exit 1; fi
+  : >urls
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13080 run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13080/api/workspaces/ws-1/build-deployments/latest' urls
+  if grep -q '127.0.0.1:13180' urls; then echo "Slot fallback overrode the routed port" >&2; exit 1; fi
+  : >urls
+  VERTEX_NGINX_SITE=$PWD/site-13180 VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13080 \
+    run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13180/api/workspaces/ws-1/build-deployments/latest' urls
+  # No site file at all: the configured URL is kept as is.
+  : >urls
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/absent-site run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13080/api/workspaces/ws-1/build-deployments/latest' urls
+)
+
 echo "build-report tests passed"

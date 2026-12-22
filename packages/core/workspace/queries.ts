@@ -89,6 +89,24 @@ export function agentListOptions(wsId: string) {
   });
 }
 
+export function ownedAgentEditorsOptions(wsId: string, viewerId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.agents(wsId), "editor-roster", viewerId] as const,
+    queryFn: () => api.listOwnedAgentEditors(wsId),
+    enabled: !!wsId && !!viewerId,
+    retry: false,
+  });
+}
+
+export function agentEditorsOptions(wsId: string, agentId: string, viewerId: string) {
+  return queryOptions({
+    queryKey: [...workspaceKeys.agent(wsId, agentId), "editors", viewerId] as const,
+    queryFn: () => api.getAgentEditors(agentId, wsId),
+    enabled: !!wsId && !!agentId && !!viewerId,
+    retry: false,
+  });
+}
+
 export function agentDetailOptions(wsId: string, agentId: string) {
   return queryOptions({
     queryKey: workspaceKeys.agent(wsId, agentId),

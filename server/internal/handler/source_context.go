@@ -857,7 +857,11 @@ func (h *Handler) prepareAgentCommentSubIssue(w http.ResponseWriter, r *http.Req
 		if err != nil || squad.ArchivedAt.Valid {
 			return nil, sourceContextBadRequest("squad not found or archived")
 		}
-		agentID = squad.LeaderID
+		executor, ok := h.squadExecutorID(r, squad)
+		if !ok {
+			return nil, sourceContextBadRequest("squad leader unavailable")
+		}
+		agentID = executor
 	} else {
 		parsed, err := util.ParseUUID(strings.TrimSpace(input.AgentID))
 		if err != nil {

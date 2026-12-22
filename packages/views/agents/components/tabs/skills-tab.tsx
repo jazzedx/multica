@@ -56,11 +56,13 @@ export function SkillsTab({
   runtime,
   currentUserId,
   canEdit = true,
+  canEditRuntime = canEdit,
 }: {
   agent: Agent;
   runtime: AgentRuntime | null;
   currentUserId?: string | null;
   canEdit?: boolean;
+  canEditRuntime?: boolean;
 }) {
   const { t } = useT("agents");
   const qc = useQueryClient();
@@ -351,7 +353,7 @@ export function SkillsTab({
                       </span>
                     </span>
                   </button>
-                  {canEdit &&
+                  {canEditRuntime &&
                     skill.can_disable === true &&
                     skill.root &&
                     (busy ? (

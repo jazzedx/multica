@@ -42,4 +42,21 @@ describe("ComposioToolkitLogo", () => {
       "https://logos.composio.dev/api/notion?theme=dark",
     );
   });
+
+  it("renders the official DingTalk mark instead of the Composio placeholder", () => {
+    const { container } = render(<ComposioToolkitLogo slug="dingtalk" name="DingTalk" />);
+
+    expect(container.querySelectorAll("img")).toHaveLength(0);
+    expect(container.querySelector('[data-testid="dingtalk-mark"]')).toBeTruthy();
+  });
+
+  it("renders the official Ones and Confluence marks", () => {
+    const ones = render(<ComposioToolkitLogo slug="ones" name="Ones" />);
+    expect(ones.container.querySelectorAll("img")).toHaveLength(0);
+    expect(ones.container.querySelector('[data-testid="ones-mark"]')).toBeTruthy();
+
+    const confluence = render(<ComposioToolkitLogo slug="confluence" name="Confluence" />);
+    expect(confluence.container.querySelectorAll("img")).toHaveLength(0);
+    expect(confluence.container.querySelector('[data-testid="confluence-mark"]')).toBeTruthy();
+  });
 });

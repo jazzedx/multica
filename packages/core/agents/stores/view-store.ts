@@ -67,6 +67,7 @@ export const EMPTY_AGENT_FILTERS: AgentListFilters = {
 export type AgentColumnKey =
   | "status"
   | "owner"
+  | "editors"
   | "access"
   | "runtime"
   | "lastActive"

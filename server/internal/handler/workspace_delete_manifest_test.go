@@ -23,6 +23,8 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"activity_log":                       workspaceDelete,
 	"agent":                              workspaceDelete,
 	"agent_builder_draft":                workspaceDelete,
+	"agent_editor":                       workspaceDelete,
+	"agent_editor_revision":              workspaceDelete,
 	"agent_invocation_target":            workspaceDelete,
 	"agent_runtime":                      workspaceDelete,
 	"data_encryption_key":                workspaceDeleteKeep, // Global data keys, not workspace-owned.
@@ -167,6 +169,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"project_subscriber":                 workspaceDelete,
 	"project_resource":                   workspaceDelete,
 	"quick_action":                       workspaceDelete,
+	"repository_watch":                   workspaceDelete,
 	"repository_activity_history":        workspaceDelete,
 	"repository_upstream":                workspaceDelete,
 	"repository_commit_stats":            workspaceDeleteKeep, // Derived line counts under a workspace-derived repository hash; no workspace-scoped content, and a re-created repository reuses them.
@@ -213,6 +216,7 @@ var workspaceDeletionManifest = map[string]workspaceDeleteAction{
 	"workspace_composio_connection":      workspaceDelete,
 	"remote_app_connection":              workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
 	"lark_app_connection":                workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
+	"dingtalk_app_connection":            workspaceDelete, // team rows (owner_id = workspace) and personal rows made in the workspace
 	"remote_app_oauth_client":            workspaceDeleteKeep,
 	"agent_app":                          workspaceDelete,
 	"app_action_rule":                    workspaceDelete,

@@ -20,11 +20,13 @@ export type AppActionPolicy = "allow" | "confirm" | "block";
 export type AppCatalogMode = "all" | "curated" | "custom";
 
 export interface AppConnectionMetadata {
-  brand?: "feishu" | "lark" | string;
+  brand?: "feishu" | "lark" | "dingtalk" | string;
   app_id?: string;
   account_name?: string;
   granted_domains?: string[];
   granted_scopes?: string[];
+  auth_mode?: "mcp_cli" | "manual_app" | string;
+  corp_name?: string;
 }
 
 export interface AppConnection {
@@ -152,6 +154,35 @@ export interface LarkAuthBeginResponse {
 }
 
 export interface LarkAuthPollResponse {
+  status: "pending" | "connected" | "expired" | "denied" | "error";
+  interval?: number;
+  message?: string;
+  connection?: AppConnection;
+}
+
+export interface DingTalkExistingAppInfo {
+  app_id: string;
+  auth_mode: "mcp_cli" | "manual_app" | string;
+  status: string;
+  account_name?: string;
+  corp_name?: string;
+}
+
+export interface DingTalkAppInfoResponse {
+  existing_app?: DingTalkExistingAppInfo | null;
+}
+
+export interface DingTalkAuthBeginResponse {
+  session_token: string;
+  verification_url: string;
+  user_code: string;
+  expires_in: number;
+  interval: number;
+  auth_mode: "mcp_cli" | "manual_app" | string;
+  client_id: string;
+}
+
+export interface DingTalkAuthPollResponse {
   status: "pending" | "connected" | "expired" | "denied" | "error";
   interval?: number;
   message?: string;

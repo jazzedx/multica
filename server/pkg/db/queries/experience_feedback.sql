@@ -62,7 +62,7 @@ RETURNING *;
 SELECT *
 FROM experience_feedback ef
 WHERE ef.workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(type_key)::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
@@ -72,7 +72,7 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
@@ -159,8 +159,8 @@ ORDER BY
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'display_id' AND sqlc.arg(sort_dir)::text = 'desc'
     THEN (CASE ef.type_key WHEN 'problem' THEN 'VERT-BUG' WHEN 'optimization' THEN 'VERT-IMPROVE' WHEN 'requirement' THEN 'VERT-FEAT' ELSE ef.type_key END) || '-' || lpad(ef.number::text, 10, '0') END DESC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'asc' THEN ef.type_key END ASC NULLS LAST,
-  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'desc' THEN ef.type_key END DESC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'asc' THEN COALESCE(ef.type_override, ef.type_key) END ASC NULLS LAST,
+  CASE WHEN sqlc.arg(sort_field)::text = 'type_key' AND sqlc.arg(sort_dir)::text = 'desc' THEN COALESCE(ef.type_override, ef.type_key) END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'asc' THEN lower(ef.title) END ASC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'title' AND sqlc.arg(sort_dir)::text = 'desc' THEN lower(ef.title) END DESC NULLS LAST,
   CASE WHEN sqlc.arg(sort_field)::text = 'status' AND sqlc.arg(sort_dir)::text = 'asc' THEN
@@ -181,7 +181,7 @@ LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 SELECT *
 FROM experience_feedback ef
 WHERE ef.workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(type_key)::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
@@ -191,7 +191,7 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
@@ -290,7 +290,7 @@ LIMIT sqlc.arg(page_limit) OFFSET sqlc.arg(page_offset);
 SELECT count(*)::bigint
 FROM experience_feedback ef
 WHERE ef.workspace_id = sqlc.arg(workspace_id)
-  AND (sqlc.narg(type_key)::text IS NULL OR ef.type_key = sqlc.narg(type_key))
+  AND (sqlc.narg(type_key)::text IS NULL OR COALESCE(ef.type_override, ef.type_key) = sqlc.narg(type_key))
   AND (sqlc.narg(scene_key)::text IS NULL OR ef.scene_key = sqlc.narg(scene_key))
   AND (sqlc.narg(source_workspace_id)::uuid IS NULL OR ef.source_workspace_id = sqlc.narg(source_workspace_id))
   AND (
@@ -300,7 +300,7 @@ WHERE ef.workspace_id = sqlc.arg(workspace_id)
   )
   AND (
     cardinality(sqlc.narg(type_keys)::text[]) = 0
-    OR ef.type_key = ANY (sqlc.narg(type_keys)::text[])
+    OR COALESCE(ef.type_override, ef.type_key) = ANY (sqlc.narg(type_keys)::text[])
   )
   AND (
     cardinality(sqlc.narg(submitter_ids)::uuid[]) = 0
@@ -451,6 +451,7 @@ UPDATE experience_feedback
 SET title = $3,
     body = $4,
     scene_key = $5,
+    type_override = NULLIF(COALESCE(sqlc.narg(new_type_key)::text, type_override), type_key),
     updated_at = now()
 WHERE workspace_id = $1 AND id = $2
 RETURNING *;
@@ -495,7 +496,7 @@ WHERE feedback_id = $1;
 -- Candidates for the similar-title hint, ranked in Go. Bounded to the most
 -- recently updated feedback so a request costs the same however large the
 -- hub grows.
-SELECT type_key, number, title, scene_key, status
+SELECT type_key, number, title, scene_key, status, COALESCE(type_override, type_key)::text AS current_type_key
 FROM experience_feedback
 WHERE workspace_id = sqlc.arg(workspace_id)
   AND (

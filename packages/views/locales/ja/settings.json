@@ -2606,6 +2606,25 @@
       "toast_retry_failed": "lark-cli のインストールを開始できませんでした。",
       "toast_copied": "手動インストールコマンドをコピーしました。",
       "toast_copy_failed": "クリップボードにコピーできませんでした。下のコマンドを手動でコピーしてください。"
+    },
+    "dingtalk_connect": {
+      "official_client_note": "DingTalk 公式 CLI クライアントで QR サインインするため、アプリ作成や MCP URL の貼り付けは不要です。",
+      "manual_toggle": "企業の自社アプリを使う場合は AppKey / AppSecret を入力",
+      "manual_required": "AppKey と AppSecret の両方を入力してください。",
+      "manual_app_id_label": "AppKey",
+      "manual_app_id_placeholder": "AppKey (dingxxxxxx)",
+      "manual_app_secret_label": "AppSecret",
+      "manual_app_secret_placeholder": "AppSecret",
+      "auth_title": "DingTalk を認可",
+      "auth_description": "DingTalk で QR コードをスキャンしてアクセスを承認します。トークンは Multica サーバーで安全に保管されます。",
+      "scan_auth_hint": "DingTalk でスキャンして承認",
+      "user_code_hint": "または DingTalk でコード {{code}} を入力",
+      "token_managed_note": "トークンは Multica サーバーで暗号化され自動更新されます。MCP URL の入力は不要です。",
+      "qr_expired": "QR コードの有効期限が切れたか、認可がキャンセルされました。更新して再試行してください。",
+      "manual_badge": "自社アプリ",
+      "team_coming_soon_hint": "DingTalk は現在個人アカウントのみ対応しています。",
+      "capabilities_note": "DingTalk ツールはあなたの DingTalk アカウントで Multica アプリゲートウェイ経由で実行され、アクションルール・承認・レート制限が適用されます。認証情報はサーバーにのみ保管されます。",
+      "reauthorize": "再認可"
     }
   },
   "voice_input": {

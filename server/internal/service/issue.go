@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/analytics"
 	"github.com/multica-ai/multica/server/internal/events"
 	"github.com/multica-ai/multica/server/internal/fieldlimit"
@@ -1118,29 +1119,43 @@ func (s *IssueService) shouldEnqueueSquadLeaderOnAssign(ctx context.Context, iss
 	if err != nil || blocked {
 		return false
 	}
-	return s.isSquadLeaderReady(ctx, issue)
+	return issue.AssigneeType.String == "squad" && issue.AssigneeID.Valid
 }
 
-func (s *IssueService) isSquadLeaderReady(ctx context.Context, issue db.Issue) bool {
-	if !issue.AssigneeType.Valid || issue.AssigneeType.String != "squad" || !issue.AssigneeID.Valid {
-		return false
+// A newly created issue can carry the creator's own assignment or the
+// authenticated run that created it. Never infer a user from the squad.
+func (s *IssueService) createdIssueLeader(ctx context.Context, issue db.Issue, squad db.Squad, kind, actor string) (db.Agent, bool) {
+	leader, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: issue.WorkspaceID})
+	if err != nil || leader.ArchivedAt.Valid || squad.ArchivedAt.Valid {
+		return db.Agent{}, false
 	}
-	squad, err := s.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
-		ID:          issue.AssigneeID,
-		WorkspaceID: issue.WorkspaceID,
-	})
-	if err != nil {
-		return false
+	if leader.ShareDefinition {
+		if kind != issue.CreatorType || actor != util.UUIDToString(issue.CreatorID) {
+			return db.Agent{}, false
+		}
+		user := issue.CreatorID
+		switch kind {
+		case "agent":
+			if !issue.OriginID.Valid || (issue.OriginType.String != "quick_create" && issue.OriginType.String != "agent_create") {
+				return db.Agent{}, false
+			}
+			run, err := s.Queries.GetAgentTaskInWorkspace(ctx, db.GetAgentTaskInWorkspaceParams{ID: issue.OriginID, WorkspaceID: issue.WorkspaceID})
+			if err != nil || run.Status != "running" || run.AgentID != issue.CreatorID || !run.OriginatorUserID.Valid {
+				return db.Agent{}, false
+			}
+			user = run.OriginatorUserID
+		case "member":
+		default:
+			return db.Agent{}, false
+		}
+		executor, bound, err := agentinvoke.PersonalSquadAgent(ctx, s.Queries, leader, user)
+		if err != nil || !bound || !agentinvoke.Invocable(ctx, s.Queries, executor, kind, actor, util.UUIDToString(user), util.UUIDToString(issue.WorkspaceID)) {
+			return db.Agent{}, false
+		}
+		leader = executor
 	}
-	agent, err := s.Queries.GetAgent(ctx, squad.LeaderID)
-	if err != nil {
-		return false
-	}
-	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), agent)
-	if err != nil {
-		return false
-	}
-	return verdict.Ready()
+	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), leader)
+	return leader, err == nil && verdict.Ready()
 }
 
 func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, authorType, authorID string) pgtype.UUID {
@@ -1151,21 +1166,25 @@ func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issu
 	if err != nil {
 		return pgtype.UUID{}
 	}
+	leader, ready := s.createdIssueLeader(ctx, issue, squad, authorType, authorID)
+	if !ready {
+		return pgtype.UUID{}
+	}
 	hasPending, err := s.Queries.HasPendingTaskForIssueAndAgent(ctx, db.HasPendingTaskForIssueAndAgentParams{
 		IssueID: issue.ID,
-		AgentID: squad.LeaderID,
+		AgentID: leader.ID,
 		// Key dedup on the reviewed head (TEN-356).
 		HeadSha: headShaText(s.TaskService.ResolveIssueReviewSHA(ctx, issue.ID)),
 	})
 	if err != nil || hasPending {
 		return pgtype.UUID{}
 	}
-	task, err := s.TaskService.EnqueueTaskForSquadLeader(ctx, issue, squad.LeaderID, squad.ID, triggerCommentID, OriginDerived)
+	task, err := s.TaskService.EnqueueTaskForSquadLeader(ctx, issue, leader.ID, squad.ID, triggerCommentID, OriginDerived)
 	if err != nil {
 		slog.Warn("enqueue squad leader task on create failed",
 			"issue_id", util.UUIDToString(issue.ID),
 			"squad_id", util.UUIDToString(squad.ID),
-			"leader_id", util.UUIDToString(squad.LeaderID),
+			"leader_id", util.UUIDToString(leader.ID),
 			"error", err)
 		return pgtype.UUID{}
 	}

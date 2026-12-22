@@ -35,6 +35,8 @@ The same archive format works from the CLI:
 
 ```bash
 multica skill import --file ./review-helper.skill
+
+On a folder or archive upload, resolve each duplicate separately. Confirm an overwrite to replace the entire file set, including removal of files missing from the upload. Access, assignments and version history stay with the original skill.
 ```
 
 If a skill with the same name already exists in the workspace, the import can stop, overwrite the existing content, save under a new name, or skip. Overwriting through import is limited to the skill's creator; a workspace `admin` who can edit the skill in the app still cannot overwrite it via import. To pull a newer version of a skill that is already in the workspace, use [Updating an imported skill](#updating-an-imported-skill) instead.

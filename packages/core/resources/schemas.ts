@@ -1,5 +1,17 @@
 import { z } from "zod";
 
+export const repositoryWatchSchema = z.object({
+  preference: z.enum(["auto", "on", "off"]),
+  branches: z.array(z.string()),
+  owners: z.array(z.string().uuid()),
+  email: z.boolean(),
+  lark: z.boolean(),
+  is_owner: z.boolean().catch(false),
+  can_manage: z.boolean().catch(false),
+  available: z.boolean().catch(false),
+});
+export type RepositoryWatch = z.infer<typeof repositoryWatchSchema>;
+
 const count = z.number().nonnegative();
 const optionalText = z.string().nullish();
 const metric = count.nullish().transform((value) => value ?? null);
@@ -248,17 +260,39 @@ export const buildDeploymentSchema = z.object({
   commit_subject: optionalText,
   commit_author: optionalText,
   branch: optionalText,
-  status: z.enum(["building", "succeeded", "failed"]).catch("failed"),
+  // queued waits for the release lock; superseded never built because a later
+  // bus carried its commit live.
+  status: z.enum(["building", "succeeded", "failed", "queued", "superseded"]).catch("failed"),
   started_at: z.string(),
   finished_at: optionalText,
   deployed_at: optionalText,
   image: optionalText,
   environment: optionalText,
   triggered_by: optionalText,
+  superseded_by: optionalText,
+  is_express: z.boolean().default(false),
+  express_downgraded: z.boolean().default(false),
+  queued_at: optionalText,
+  batch_head_sha: optionalText,
+  batch_commit_count: count.default(0),
   created_at: optionalText,
 });
+// Build duration figures over a workspace's successful builds. Every figure is
+// optional: a workspace without a usable build reports no samples, and an older
+// backend omits the object entirely, which reads the same on the board.
+export const buildDurationStatsSchema = z.object({
+  samples: count.default(0),
+  median_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  fastest_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  slowest_seconds: count.nullish().transform((value) => value ?? null).catch(null),
+  express_count: count.default(0),
+  fastest_version: optionalText,
+  slowest_version: optionalText,
+});
+export type BuildDurationStats = z.infer<typeof buildDurationStatsSchema>;
 export const buildDeploymentsSchema = z.object({
   build_deployments: z.array(buildDeploymentSchema).default([]),
+  duration_stats: buildDurationStatsSchema.nullish().transform((value) => value ?? null).catch(null),
 });
 // One malformed row drops out instead of failing the whole lookup.
 const issueOwner = z.object({

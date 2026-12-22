@@ -125,14 +125,16 @@ func (h *Handler) createSkillWithFiles(ctx context.Context, input skillCreateInp
 var (
 	errSkillOverwriteNotFound     = errors.New("target skill not found")
 	errSkillOverwriteForbidden    = errors.New("not permitted to overwrite target skill")
+	errSkillOverwriteChanged      = errors.New("skill changed during import")
 	errSkillOverwriteNameMismatch = errors.New("target skill name does not match the imported skill")
 	errSkillOverwriteNameConflict = errors.New("another skill in the workspace already has the imported name")
 )
 
 type skillOverwriteInput struct {
-	WorkspaceID   pgtype.UUID
-	TargetSkillID pgtype.UUID
-	UserID        string // re-checked against the skill creator inside the tx
+	ConfirmedRevision int64
+	WorkspaceID       pgtype.UUID
+	TargetSkillID     pgtype.UUID
+	UserID            string // re-checked against the skill creator inside the tx
 	// ExpectedName, when non-empty, must equal the target's current name. Guards
 	// against a client sending the wrong target_skill_id and overwriting a
 	// different skill than the one the conflict dialog showed the user. The
@@ -192,6 +194,19 @@ func (h *Handler) overwriteSkillWithFiles(ctx context.Context, input skillOverwr
 			return SkillWithFilesResponse{}, errSkillOverwriteNotFound
 		}
 		return SkillWithFilesResponse{}, err
+	}
+	if input.ConfirmedRevision > 0 {
+		locked, lockErr := qtx.LockSkillForVersioning(ctx, existing.ID)
+		if errors.Is(lockErr, pgx.ErrNoRows) {
+			return SkillWithFilesResponse{}, errSkillOverwriteNotFound
+		}
+		if lockErr != nil {
+			return SkillWithFilesResponse{}, lockErr
+		}
+		if locked.WorkspaceID != input.WorkspaceID || locked.Revision != input.ConfirmedRevision {
+			return SkillWithFilesResponse{}, errSkillOverwriteChanged
+		}
+		existing = locked
 	}
 	allowOverwrite := input.AllowOverwrite
 	if allowOverwrite == nil {

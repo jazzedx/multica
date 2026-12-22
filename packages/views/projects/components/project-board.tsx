@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -156,6 +156,15 @@ function ProjectBoardColumnView({
 }) {
   const { t } = useT("projects");
   const { setNodeRef, isOver, active } = useDroppable({ id: column.key });
+  const scrollKey = `project-board:${column.key}`;
+  const restoreScrollRef = useRestoredScrollRef(scrollKey);
+  const attachColumn = useCallback(
+    (el: HTMLDivElement | null) => {
+      setNodeRef(el);
+      restoreScrollRef(el);
+    },
+    [setNodeRef, restoreScrollRef],
+  );
   const isTarget =
     isOver && (active?.data.current as DragData | undefined)?.columnKey !== column.key;
 
@@ -174,7 +183,8 @@ function ProjectBoardColumnView({
         </span>
       </div>
       <div
-        ref={setNodeRef}
+        ref={attachColumn}
+        data-tab-scroll-root={scrollKey}
         className={cn(
           "min-h-50 flex-1 overflow-y-auto rounded-lg p-1 transition-colors",
           isTarget && "bg-accent/60",

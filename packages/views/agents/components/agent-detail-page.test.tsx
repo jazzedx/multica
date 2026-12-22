@@ -66,7 +66,9 @@ vi.mock("./tabs/activity-tab", () => ({
   ),
 }));
 vi.mock("./agent-instructions-section", () => ({
-  AgentInstructionsSection: () => <div>instructions-section</div>,
+  AgentInstructionsSection: ({ canEdit }: { canEdit: boolean }) => (
+    <div data-editable={canEdit}>instructions-section</div>
+  ),
 }));
 vi.mock("./agent-channels-section", () => ({
   AgentChannelLinks: () => <div>channel-links</div>,
@@ -149,6 +151,7 @@ const mockToastError = vi.hoisted(() => vi.fn());
 const mockToastSuccess = vi.hoisted(() => vi.fn());
 const mockModalOpen = vi.hoisted(() => vi.fn());
 const mockGetAgent = vi.hoisted(() => vi.fn());
+const mockEditors = vi.hoisted(() => vi.fn());
 const mockUpdateAgent = vi.hoisted(() => vi.fn());
 const mockArchiveAgent = vi.hoisted(() => vi.fn());
 const mockCancelAgentTasks = vi.hoisted(() => vi.fn());
@@ -173,6 +176,11 @@ vi.mock("@multica/core/workspace/queries", () => ({
     queryFn: () => mockGetAgent(agentId),
     enabled: !!wsId && !!agentId,
     retry: false,
+  }),
+  agentEditorsOptions: (wsId: string, agentId: string, viewerId: string) => ({
+    queryKey: ["agents", wsId, "detail", agentId, "editors", viewerId],
+    queryFn: () => mockEditors(agentId, viewerId),
+    enabled: !!viewerId,
   }),
   cacheAgentResponse: (
     queryClient: QueryClient,
@@ -335,6 +343,7 @@ beforeEach(() => {
   presenceRef.current = new Map();
   runtimesRef.current = [];
   agentsRef.current = [baseAgent];
+  mockEditors.mockResolvedValue({ can_edit: false });
   mockGetAgent.mockRejectedValue(new ApiError("not found", 404, "Not Found"));
   mockUpdateAgent.mockResolvedValue({ ...baseAgent, model: "new-model" });
   mockArchiveAgent.mockResolvedValue(undefined);
@@ -344,6 +353,15 @@ beforeEach(() => {
 });
 
 describe("AgentDetailPage direct-detail fallback", () => {
+  it("lets a named editor update instructions but not archive the agent", async () => {
+    mockEditors.mockResolvedValue({ can_edit: true });
+    renderPage();
+    await waitFor(() => expect(screen.getByText("instructions-section")).toHaveAttribute("data-editable", "true"));
+    expect(mockEditors).toHaveBeenCalledWith("agent-1", "user-1");
+    const menu = openMoreActions();
+    expect(within(menu).queryByRole("menuitem", { name: "Archive agent" })).not.toBeInTheDocument();
+  });
+
   it("does not fetch detail when the workspace list already has the agent", async () => {
     renderPage();
 

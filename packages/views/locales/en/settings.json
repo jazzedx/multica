@@ -2629,6 +2629,25 @@
       "toast_retry_failed": "Could not trigger lark-cli install.",
       "toast_copied": "Manual install command copied.",
       "toast_copy_failed": "Clipboard unavailable. Copy the command below manually."
+    },
+    "dingtalk_connect": {
+      "official_client_note": "Uses DingTalk's official CLI client for QR sign-in, so you don't need to create an app or paste an MCP URL.",
+      "manual_toggle": "Use an enterprise self-built app? Enter AppKey / AppSecret",
+      "manual_required": "Please enter both AppKey and AppSecret.",
+      "manual_app_id_label": "AppKey",
+      "manual_app_id_placeholder": "AppKey (dingxxxxxx)",
+      "manual_app_secret_label": "AppSecret",
+      "manual_app_secret_placeholder": "AppSecret",
+      "auth_title": "Authorize DingTalk",
+      "auth_description": "Scan the QR code with DingTalk and approve access. Multica stores the token securely on the server.",
+      "scan_auth_hint": "Scan with DingTalk to authorize",
+      "user_code_hint": "Or enter code {{code}} in DingTalk",
+      "token_managed_note": "Tokens are encrypted on the Multica server and refreshed automatically. No MCP URL to paste.",
+      "qr_expired": "QR code expired or authorization was cancelled. Refresh to try again.",
+      "manual_badge": "Self-built app",
+      "team_coming_soon_hint": "DingTalk currently supports personal accounts only.",
+      "capabilities_note": "DingTalk tools run through Multica's Apps gateway with your DingTalk account, so action rules, approvals, and rate limits apply. Credentials stay on the server.",
+      "reauthorize": "Reauthorize"
     }
   },
   "voice_input": {

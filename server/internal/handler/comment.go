@@ -16,6 +16,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/multica-ai/multica/server/internal/agentinvoke"
 	"github.com/multica-ai/multica/server/internal/agentquestion"
 	"github.com/multica-ai/multica/server/internal/attribution"
 	"github.com/multica-ai/multica/server/internal/dbreader"
@@ -3421,26 +3422,29 @@ func (h *Handler) routeConversationContinuationToAgent(ctx context.Context, issu
 		ID:          agentID,
 		WorkspaceID: issue.WorkspaceID,
 	})
-	if err != nil || !agent.RuntimeID.Valid || agent.ArchivedAt.Valid {
+	if err != nil || agent.ArchivedAt.Valid {
 		return commentAgentTrigger{}, false
 	}
-	if !h.canInvokeAgent(ctx, agent, "member", memberID, memberID, uuidToString(issue.WorkspaceID)) {
+	var target *db.Squad
+	if squadID.Valid {
+		squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{ID: squadID, WorkspaceID: issue.WorkspaceID})
+		if err != nil || squad.ArchivedAt.Valid || squad.LeaderID != agent.ID {
+			return commentAgentTrigger{}, false
+		}
+		leader, ok := h.squadCommentLeader(ctx, issue, squad, agent, "member", memberID, opts)
+		if !ok {
+			return commentAgentTrigger{}, false
+		}
+		agent, target = leader, &squad
+	}
+	if !agent.RuntimeID.Valid || !h.canInvokeAgent(ctx, agent, "member", memberID, memberID, uuidToString(issue.WorkspaceID)) {
 		return commentAgentTrigger{}, false
 	}
-	hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, agentID, opts)
+	hasPending, err := h.hasPendingTaskForIssueAndAgent(ctx, issue.ID, agent.ID, opts)
 	if err != nil {
 		return commentAgentTrigger{}, false
 	}
-	trigger := commentAgentTrigger{Agent: agent, Source: commentTriggerSourceConversation, AlreadyPending: hasPending}
-	if squadID.Valid {
-		if squad, err := h.Queries.GetSquadInWorkspace(ctx, db.GetSquadInWorkspaceParams{
-			ID:          squadID,
-			WorkspaceID: issue.WorkspaceID,
-		}); err == nil {
-			trigger.Squad = &squad
-		}
-	}
-	return trigger, true
+	return commentAgentTrigger{Agent: agent, Squad: target, Source: commentTriggerSourceConversation, AlreadyPending: hasPending}, true
 }
 
 func (h *Handler) routeAssigneeFallback(ctx context.Context, issue db.Issue, authorType, authorID string, opts commentTriggerComputeOptions) (commentAgentTrigger, bool) {
@@ -3762,7 +3766,7 @@ func (h *Handler) resolveMentionedAgentCommentTriggers(ctx context.Context, issu
 				blockTarget("agent", m.ID, ReasonInvocationNotAllowed)
 				continue
 			}
-			worker, ok, err := h.personalSquadAgent(ctx, agent, person)
+			worker, ok, err := agentinvoke.PersonalSquadAgent(ctx, h.Queries, agent, person)
 			if err != nil {
 				blockTarget("agent", m.ID, ReasonInternalError)
 				continue

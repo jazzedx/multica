@@ -514,6 +514,12 @@ deleted_issue_pr_automation AS (
 deleted_issue_pr_exclusions AS (
     DELETE FROM issue_pull_request_exclusion WHERE workspace_id = $1
 ),
+deleted_agent_editors AS (
+    DELETE FROM agent_editor WHERE workspace_id = $1
+),
+deleted_agent_editor_revisions AS (
+    DELETE FROM agent_editor_revision WHERE workspace_id = $1
+),
 deleted_agent_invocation_targets AS (
     DELETE FROM agent_invocation_target
     WHERE agent_id IN (SELECT id FROM ws_agents)
@@ -534,6 +540,9 @@ deleted_daemon_connections AS (
 deleted_squad_members AS (
     DELETE FROM squad_member
     WHERE squad_id IN (SELECT id FROM ws_squads)
+),
+deleted_repository_watches AS (
+    DELETE FROM repository_watch WHERE workspace_id = $1
 ),
 deleted_repository_history AS (
     DELETE FROM repository_activity_history WHERE workspace_id = $1
@@ -627,6 +636,10 @@ deleted_remote_app_connections AS (
 ),
 deleted_lark_app_connections AS (
     DELETE FROM lark_app_connection
+    WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
+),
+deleted_dingtalk_app_connections AS (
+    DELETE FROM dingtalk_app_connection
     WHERE (scope = 'team' AND owner_id = $1) OR workspace_id = $1
 ),
 deleted_personal_composio_connections AS (

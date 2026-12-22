@@ -61,6 +61,8 @@ The demo below starts at Only me, switches to the other two options in turn, and
 
 <AgentAccessDemo />
 
+Only the agent owner can open the **Editors** column in the agent list for that agent. It shows individual grants at a glance. Select a name or **No individual grants** to see the owner, workspace admins, and individually granted editors in separate groups. On a narrow screen, select the people icon beside the agent name. **Manage access** opens the agent’s access settings.
+
 <Callout type="info">
 Workspace `owner`s and `admin`s can see and manage every agent, but cannot bypass Access to run someone else's "Only me" agent.
 </Callout>
@@ -71,6 +73,7 @@ Everything other than running it is split like this:
 |---|---|
 | See it in the agent list and pickers | The agent owner, workspace `owner`s and `admin`s, and members Access grants |
 | Edit its configuration | The agent owner and workspace `owner`s and `admin`s |
+| Edit the name, description, instructions and assigned workspace skills | The same managers and members selected by the agent owner |
 | Change Access | Only the agent owner |
 | Change **Restrict tool details** | The agent owner and workspace `owner`s and `admin`s (human members only) |
 

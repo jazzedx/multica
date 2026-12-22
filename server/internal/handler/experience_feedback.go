@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -575,10 +576,16 @@ func experienceFeedbackItem(
 	links map[pgtype.UUID]ExperienceFeedbackLinkedIssueView,
 	acc experienceFeedbackAccess,
 ) ExperienceFeedbackListItem {
+	// The original type owns the number forever. Reclassification changes
+	// the category shown to users without breaking existing references.
+	currentType := row.TypeKey
+	if row.TypeOverride.Valid {
+		currentType = row.TypeOverride.String
+	}
 	item := ExperienceFeedbackListItem{
 		ID:        uuidToString(row.ID),
 		DisplayID: experienceFeedbackDisplayID(row.TypeKey, row.Number),
-		TypeKey:   row.TypeKey,
+		TypeKey:   currentType,
 		Title:     row.Title,
 		SceneKey:  row.SceneKey,
 		Status:    row.Status,
@@ -1160,6 +1167,13 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 			return
 		}
 	}
+	createdPayload, _ := json.Marshal(map[string]any{
+		"action":    "created",
+		"status":    "pending",
+		"title":     created.Title,
+		"type_key":  created.TypeKey,
+		"scene_key": created.SceneKey,
+	})
 	if _, err := qtx.CreateExperienceFeedbackEvent(r.Context(), db.CreateExperienceFeedbackEventParams{
 		WorkspaceID: acc.storageWS,
 		FeedbackID:  created.ID,
@@ -1167,7 +1181,7 @@ func (h *Handler) CreateExperienceFeedbackItem(w http.ResponseWriter, r *http.Re
 		ActorType:   actor.Type,
 		ActorID:     parseUUID(actor.ID),
 		ToStatus:    pgtype.Text{String: "pending", Valid: true},
-		Payload:     []byte(`{"action":"created"}`),
+		Payload:     createdPayload,
 	}); err != nil {
 		writeError(w, http.StatusInternalServerError, "failed to create feedback")
 		return

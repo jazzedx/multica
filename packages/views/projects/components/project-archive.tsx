@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Archive } from "@multica/ui/icons";
 import { cn } from "@multica/ui/lib/utils";
-import { Button, buttonVariants } from "@multica/ui/components/ui/button";
+import { Button } from "@multica/ui/components/ui/button";
 import { Spinner } from "@multica/ui/components/ui/spinner";
 import {
   Dialog,
@@ -16,13 +16,11 @@ import {
   DialogTitle,
 } from "@multica/ui/components/ui/dialog";
 import { useWorkspaceId } from "@multica/core/hooks";
-import { useWorkspacePaths } from "@multica/core/paths";
 import { autopilotListOptions } from "@multica/core/autopilots/queries";
 import { useArchiveProject, useRestoreProject } from "@multica/core/projects";
 import type { Project, ProjectStatus } from "@multica/core/types";
 import { useT } from "../../i18n";
 import { CollectionTag } from "../../layout/collection-list";
-import { AppLink } from "../../navigation";
 
 function errorMessage(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
@@ -240,7 +238,6 @@ export function ArchivedProjectNotice({
   readOnly?: boolean;
 }) {
   const { t } = useT("projects");
-  const wsPaths = useWorkspacePaths();
   const restore = useRestoreProjects();
   return (
     <div
@@ -252,12 +249,6 @@ export function ArchivedProjectNotice({
     >
       <Archive className="size-3.5 shrink-0 text-muted-foreground" />
       <span className="min-w-0 flex-1">{t(($) => $.archive.notice)}</span>
-      <AppLink
-        href={wsPaths.projects()}
-        className={cn(buttonVariants({ variant: "ghost", size: "xs" }), "shrink-0")}
-      >
-        {t(($) => $.archive.back_to_list)}
-      </AppLink>
       {!readOnly && (
         <Button variant="outline" size="xs" onClick={() => restore(project)}>
           {t(($) => $.page.restore)}

@@ -10,6 +10,7 @@ const CLASSES = ["read", "write", "send", "delete", "share"] as const;
 export function AppCapabilitiesCard({ slug }: { slug?: string }) {
   const { t } = useT("settings");
   const isLarkCLI = slug?.trim().toLowerCase() === "feishu";
+  const isDingTalk = slug?.trim().toLowerCase() === "dingtalk";
   return (
     <ObjectPanelSection title={t(($) => $.connected_apps.app_page.capabilities_title)}>
       <ul className="space-y-1.5">
@@ -26,7 +27,9 @@ export function AppCapabilitiesCard({ slug }: { slug?: string }) {
       <p className="pt-2 text-caption text-muted-foreground">
         {isLarkCLI
           ? t(($) => $.connected_apps.lark_connect.capabilities_note)
-          : t(($) => $.connected_apps.app_page.capabilities_note)}
+          : isDingTalk
+            ? t(($) => $.connected_apps.dingtalk_connect.capabilities_note)
+            : t(($) => $.connected_apps.app_page.capabilities_note)}
       </p>
     </ObjectPanelSection>
   );

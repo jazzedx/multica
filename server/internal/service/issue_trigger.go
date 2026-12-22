@@ -43,6 +43,7 @@ const (
 // only the duplicate enqueue is suppressed. Cross-issue handoffs to a fresh
 // target remain runnable. A nil func means "do not suppress".
 type IssueTriggerProbe struct {
+	ResolveSharedLeader          func(source db.Agent) (db.Agent, bool)
 	CanAccessAgent               func(agent db.Agent) bool
 	IsSelfLoop                   func(targetAgentID pgtype.UUID) bool
 	SuppressActiveSelfAssignment func(agentID pgtype.UUID) bool
@@ -228,8 +229,8 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if err != nil {
 			return declineRun(dispatch.ReasonTargetUnavailable)
 		}
-		leader, err := s.Queries.GetAgent(ctx, squad.LeaderID)
-		if err != nil {
+		leader, err := s.Queries.GetAgentInWorkspace(ctx, db.GetAgentInWorkspaceParams{ID: squad.LeaderID, WorkspaceID: issue.WorkspaceID})
+		if err != nil || squad.ArchivedAt.Valid {
 			return declineRun(dispatch.ReasonTargetUnavailable)
 		}
 		if in.EnteredHandoffStep && in.WorkflowSquadExecutor.Valid {
@@ -242,6 +243,12 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 			if err != nil || leader.DefinitionSourceID != squad.LeaderID {
 				return declineRun(dispatch.ReasonTargetUnavailable)
 			}
+		} else if leader.ShareDefinition && !in.EnteredHandoffStep && probe.ResolveSharedLeader != nil {
+			executor, ok := probe.ResolveSharedLeader(leader)
+			if !ok {
+				return declineRun(dispatch.ReasonInvocationNotAllowed)
+			}
+			leader = executor
 		}
 		if !canAccess(leader) {
 			return declineRun(dispatch.ReasonInvocationNotAllowed)

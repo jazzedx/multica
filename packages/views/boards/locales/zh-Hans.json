@@ -309,6 +309,8 @@
       "vs_avg_near": "接近平均 {{span}}",
       "vs_avg_above": "高于平均 {{span}}",
       "stage_in_progress_hint": "当前工序按「进入至今」计时并标注「进行中」；未到达的后续工序不显示、不预估。",
+      "value_above_avg": "高于该列平均值",
+      "value_below_avg": "低于该列平均值",
       "legend_total": "合计"
     },
     "review": {
@@ -481,7 +483,9 @@
     "cicd_status": {
       "building": "构建中",
       "succeeded": "成功",
-      "failed": "失败"
+      "failed": "失败",
+      "queued": "排队中",
+      "superseded": "已并入"
     },
     "cicd_empty_desc": "部署流程用 scripts/build-report.sh 上报构建开始和结果后，每次构建会连同版本、来源提交、镜像和环境显示在这里。",
     "cicd_empty_admin": "前提：服务器设置了 MULTICA_BUILD_REPORT_TOKEN，部署环境向脚本提供同一个令牌、本服务地址和本工作区 ID。",
@@ -528,11 +532,28 @@
     },
     "cicd_col_branch": "分支",
     "cicd_col_duration": "时长",
-    "cicd_repeat_tip": "同一提交连续部署 {{count}} 次",
     "total_commits": "总提交",
     "cicd_col_author": "最后提交人",
     "daily_window_total": "时间窗合计：{{commits}} 次提交",
-    "cicd_pager_label": "构建与部署记录页码"
+    "cicd_pager_label": "构建与部署记录页码",
+    "cicd_duration_typical": "典型时长",
+    "cicd_duration_fastest": "最快",
+    "cicd_duration_slowest": "最慢",
+    "cicd_superseded_by": "→ 由 {{version}} 带上线",
+    "cicd_batch_commits": "+{{count}} 个提交",
+    "cicd_batch_tip": "本班携带 {{count}} 个提交：",
+    "cicd_bus_queued": "班车：排队中 {{count}} 个提交",
+    "cicd_bus_next": "下一班待发车",
+    "cicd_bus_building": "班车：本班载 {{count}} 个提交",
+    "cicd_bus_idle_hint": "紧急修复可在提交信息加【加急】",
+    "cicd_express_chip": "加急",
+    "cicd_express_note": "本次由提交信息【加急】触发 · 跳过合并窗口",
+    "cicd_express_downgraded": "加急已降级：30 分钟内已使用过",
+    "cicd_help_title": "部署构建规则",
+    "cicd_help_window": "构建发车前会停靠合并窗口，窗口内到达的提交合成一班构建：构建目标是 vertex-dev 的最新提交，不只是你自己的提交。",
+    "cicd_help_express": "提交信息含【加急】或 Deploy-Express: true 可跳过合并窗口立即构建；同一提交者 30 分钟内限一次，超限的加急按普通构建排队。",
+    "cicd_help_stats": "时长统计只计成功构建。",
+    "cicd_help_express_count": "含 {{count}} 次加急"
   },
   "ops": {
     "drawer_server_detail": "服务器详情",

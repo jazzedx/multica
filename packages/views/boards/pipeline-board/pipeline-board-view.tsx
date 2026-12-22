@@ -220,6 +220,7 @@ export function PipelineBoardView({
 
       <PipelineCicdPanel
         deployments={activity.deployments}
+        durationStats={activity.durationStats}
         isError={activity.deploymentsError}
         isLoading={activity.deploymentsLoading}
         filtered={activity.deploymentsFiltered}

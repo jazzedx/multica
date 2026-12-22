@@ -8,6 +8,7 @@ import { CollapsedNavTrigger } from "../../layout/page-header";
 import { useInboxFilterStore } from "@multica/core/inbox/filter-store";
 import { useInboxSelectionStore } from "@multica/core/inbox/selection-store";
 import { useCommandBarContextStore } from "@multica/core/command-bar";
+import { InboxDecisions } from "./inbox-decisions";
 import { InboxPage } from "./inbox-page";
 
 vi.mock("sonner", () => ({
@@ -24,6 +25,7 @@ const listData: { active: InboxItem[]; archived: InboxItem[]; lookup?: InboxItem
   tasks: [],
 };
 
+let viewerRole: string | null = "member";
 const NO_SNOOZED: never[] = [];
 const queryCalls: Array<{ queryKey: readonly unknown[]; enabled?: boolean }> = [];
 const lookupState = { isLoading: false, isError: false, refetch: vi.fn() };
@@ -40,6 +42,7 @@ vi.mock("@tanstack/react-query", () => ({
     data: options.queryKey.includes("archived")
       ? { items: listData.lookup ?? listData.archived, hasMore: false, nextCursor: null }
       : options.queryKey.includes("agent-task-snapshot") ? listData.tasks
+      : options.queryKey.includes("decisions") ? []
       : options.queryKey.includes("working-agents") ? []
       : options.queryKey.includes("snoozed") ? NO_SNOOZED : listData.active,
     isLoading: false,
@@ -68,6 +71,7 @@ vi.mock("@multica/core/hooks", () => ({
 
 vi.mock("@multica/core/permissions", () => ({
   useIsGuest: () => false,
+  useCurrentMember: () => ({ role: viewerRole }),
 }));
 
 vi.mock("@multica/core/paths", () => ({
@@ -92,6 +96,7 @@ vi.mock("@multica/core/issues/stores/draft-store", () => ({
 }));
 
 vi.mock("@multica/core/inbox/queries", () => ({
+  inboxKeys: { all: (ws: string) => ["inbox", ws] },
   inboxListOptions: () => ({ queryKey: ["inbox", "workspace-1", "list"] }),
   archivedInboxPagesOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "pages"] }),
   archivedInboxLookupOptions: () => ({ queryKey: ["inbox", "workspace-1", "archived", "lookup"] }),
@@ -339,6 +344,25 @@ function inboxCommands() {
   if (entry?.context.kind !== "inbox") throw new Error("the Inbox registered no command bar context");
   return entry.context;
 }
+
+it("waits for confirmed membership before requesting decisions and skips guests", () => {
+  const enabled = () => queryCalls.filter((q) => q.queryKey.includes("decisions")).at(-1)?.enabled;
+  viewerRole = null;
+  try {
+    const { rerender, container } = render(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(false);
+    viewerRole = "guest";
+    rerender(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(false);
+    expect(container.querySelector("button")).toBeNull();
+    viewerRole = "member";
+    rerender(<InboxDecisions wsId="workspace-1" />);
+    expect(enabled()).toBe(true);
+    expect(container.querySelector("button")).not.toBeNull();
+  } finally {
+    viewerRole = "member";
+  }
+});
 
 describe("InboxPage", () => {
   it("chooses a fresh anchor after returning to the list and reopening the same issue", () => {

@@ -260,7 +260,12 @@ func (h *Handler) requireAssigneeCanAccessProject(w http.ResponseWriter, r *http
 		if err != nil {
 			return true // validateAssigneePair owns the missing-squad answer
 		}
-		agentID = squad.LeaderID
+		leader, ok := h.squadExecutorID(r, squad)
+		if !ok {
+			writeError(w, http.StatusForbidden, "squad leader unavailable")
+			return false
+		}
+		agentID = leader
 	default:
 		return true
 	}

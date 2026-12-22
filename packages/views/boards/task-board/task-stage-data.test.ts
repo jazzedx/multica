@@ -7,8 +7,11 @@ import { workflowScopeFromParam } from "./task-board-scope";
 import {
   buildSingleTaskStages,
   buildStageAggregates,
+  columnAverage,
   median,
   stageOrder,
+  stageTone,
+  valueTone,
 } from "./task-stage-data";
 import { buildDeliveryTrendBuckets } from "./task-stats-data";
 import { trendLinePoints } from "./task-stats-trend-chart";
@@ -299,5 +302,30 @@ describe("trendLinePoints", () => {
     expect(points[1]?.y).toBeLessThan(points[0]!.y);
     expect(points[0]?.x).toBe(25);
     expect(points[1]?.x).toBe(75);
+  });
+});
+
+describe("stageTone", () => {
+  it("assigns categorical slots in fixed order and never loops past 8", () => {
+    expect(stageTone(0)).toBe("bg-chart-cat-1");
+    expect(stageTone(7)).toBe("bg-chart-cat-8");
+    const overflow = [stageTone(8), stageTone(9), stageTone(10)];
+    expect(overflow).toEqual(["bg-muted-foreground", "bg-faint-foreground", "bg-muted-foreground"]);
+    expect(overflow.some((tone) => tone.startsWith("bg-chart-"))).toBe(false);
+  });
+});
+
+describe("valueTone", () => {
+  it("averages finite values and ignores missing ones", () => {
+    expect(columnAverage([2, 4, null, undefined, Number.NaN])).toBe(3);
+    expect(columnAverage([null, undefined])).toBeNull();
+  });
+
+  it("classifies above, below and exact-average values", () => {
+    expect(valueTone(10, 8)).toBe("above");
+    expect(valueTone(6, 8)).toBe("below");
+    expect(valueTone(8, 8)).toBe("near");
+    expect(valueTone(10, null)).toBeNull();
+    expect(valueTone(10, 0)).toBeNull();
   });
 });

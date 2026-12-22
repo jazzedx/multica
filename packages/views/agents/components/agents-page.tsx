@@ -33,9 +33,11 @@ import {
 import { useAuthStore } from "@multica/core/auth";
 import { useWorkspaceId } from "@multica/core/hooks";
 import { useWorkspacePaths } from "@multica/core/paths";
+import { humanMembers, isServiceAccountMember } from "@multica/core/workspace/members";
 import {
   agentListOptions,
   memberListOptions,
+  ownedAgentEditorsOptions,
 } from "@multica/core/workspace/queries";
 import { runtimeDisplayLabel, runtimeListOptions } from "@multica/core/runtimes";
 import { Button } from "@multica/ui/components/ui/button";
@@ -70,6 +72,7 @@ import { definitionBindings } from "../definition-bindings";
 import { useBindingLabel } from "../use-binding-label";
 import { availabilityConfig } from "../presence";
 import { AgentRowActions } from "./agent-row-actions";
+import { AgentEditorCell } from "./agent-editor-cell";
 import { AgentSetupChecklist } from "./agent-setup-checklist";
 import {
   AgentListFilterMenu,
@@ -408,6 +411,11 @@ function LastActiveCell({ row }: { row: AgentListRow }) {
   );
 }
 
+function ownsOriginal({ agent, isOwnedByMe }: AgentListRow, wsId: string) {
+  return isOwnedByMe && agent.workspace_id === wsId && !agent.archived_at &&
+    !agent.system_key && !agent.definition_source_id;
+}
+
 // Page
 
 export function AgentsPage(_props: AgentsPageProps = {}) {
@@ -431,7 +439,8 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
   const { data: runtimes = [], isSuccess: runtimesLoaded } = useQuery(
     runtimeListOptions(wsId),
   );
-  const { data: members = [] } = useQuery(memberListOptions(wsId));
+  const { data: members = [], isError: membersFailed, isPending: membersPending, refetch: retryMembers } =
+    useQuery(memberListOptions(wsId));
   const { data: runCountsRaw = [], isPending: runCountsPending } = useQuery(
     agentRunCounts30dOptions(wsId),
   );
@@ -547,6 +556,47 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
     isWorkspaceAdmin,
   ]);
 
+  const hasOriginals = scopeRows.some((row) => ownsOriginal(row, wsId));
+  const showEditors = hasOriginals && !hiddenColumns.includes("editors");
+  const { data: grants, isError: rosterFailed, refetch: retryRoster } = useQuery(
+    ownedAgentEditorsOptions(wsId, showEditors ? currentUser?.id ?? "" : ""),
+  );
+  const managers = useMemo(() => humanMembers(members).filter(
+    (member) => member.role === "owner" || member.role === "admin",
+  ), [members]);
+  const editorsByAgent = useMemo(() => {
+    const grouped = new Map<string, MemberWithUser[] | null>();
+    for (const grant of grants ?? []) {
+      const member = membersById.get(grant.user_id);
+      const list = grouped.get(grant.agent_id);
+      // A missing member can mean the two requests straddled a membership
+      // change. Do not present a partial roster as a complete one.
+      if (!member || member.role !== "member" || isServiceAccountMember(member)) {
+        grouped.set(grant.agent_id, null);
+      } else if (list === undefined) {
+        grouped.set(grant.agent_id, [member]);
+      } else {
+        list?.push(member);
+      }
+    }
+    return grouped;
+  }, [grants, membersById]);
+  const renderEditors = useCallback((row: AgentListRow, compact = false) => {
+    if (!showEditors || !ownsOriginal(row, wsId)) return compact ? null : <CollectionEmptyValue />;
+    const editors = editorsByAgent.get(row.agent.id);
+    const failed = rosterFailed || membersFailed || (!membersPending && (!row.owner || editors === null));
+    return (
+      <AgentEditorCell
+        agent={row.agent}
+        owner={row.owner}
+        managers={managers}
+        editors={grants && !membersPending ? editors ?? [] : undefined}
+        compact={compact}
+        retry={failed ? () => { void retryMembers(); void retryRoster(); } : undefined}
+      />
+    );
+  }, [showEditors, wsId, rosterFailed, membersFailed, membersPending, managers, grants, editorsByAgent, retryMembers, retryRoster]);
+
   // Visible rows: search and filters, then sort.
   const rows = useMemo<AgentListRow[]>(() => {
     const filtered = scopeRows.filter(
@@ -615,14 +665,20 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "name",
         header: t(($) => $.columns.agent),
+        width: showEditors ? 144 : undefined,
         sortKey: "name",
-        cell: (row) => <NameCell row={row} />,
+        cell: (row) => (
+          <>
+            <NameCell row={row} />
+            <span className="shrink-0 @2xl:hidden">{renderEditors(row, true)}</span>
+          </>
+        ),
       },
       {
         key: "status",
-        // Sized for the worst case "Online · 2 tasks".
+        // Leave room for the editor roster alongside the default columns.
         header: t(($) => $.columns.status),
-        width: 132,
+        width: showEditors ? 92 : 132,
         core: true,
         hideable: true,
         cell: (row) => <StatusCell row={row} />,
@@ -630,10 +686,18 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "owner",
         header: t(($) => $.columns.owner),
-        width: 132,
+        width: showEditors ? 84 : 132,
         hideable: true,
         cell: (row) => <OwnerCell row={row} />,
       },
+      ...(hasOriginals ? [{
+        key: "editors",
+        header: t(($) => $.editor_roster.title),
+        width: 96,
+        hideable: true,
+        interactive: true,
+        cell: (row: AgentListRow) => renderEditors(row),
+      }] : []),
       {
         key: "access",
         header: t(($) => $.columns.access),
@@ -644,14 +708,14 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "runtime",
         header: t(($) => $.columns.runtime),
-        width: 152,
+        width: showEditors ? 92 : 152,
         hideable: true,
         cell: (row) => <RuntimeCell row={row} />,
       },
       {
         key: "model",
         header: t(($) => $.columns.model),
-        width: 140,
+        width: showEditors ? 84 : 140,
         hideable: true,
         cell: (row) => (
           <TruncatedTooltip content={row.agent.model || undefined}>
@@ -662,7 +726,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
       {
         key: "lastActive",
         header: t(($) => $.columns.last_active),
-        width: 104,
+        width: showEditors ? 88 : 104,
         sortKey: "lastActive",
         hideable: true,
         cell: (row) => <LastActiveCell row={row} />,
@@ -690,7 +754,7 @@ export function AgentsPage(_props: AgentsPageProps = {}) {
         ),
       },
     ],
-    [t, locale],
+    [t, locale, hasOriginals, showEditors, renderEditors],
   );
 
   const sort: CollectionSort = {

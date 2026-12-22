@@ -2606,6 +2606,25 @@
       "toast_retry_failed": "触发自动安装失败。",
       "toast_copied": "已复制手动安装命令。",
       "toast_copy_failed": "无法写入剪贴板，请手动复制下方命令。"
+    },
+    "dingtalk_connect": {
+      "official_client_note": "使用钉钉官方 CLI 客户端扫码授权，无需手动创建应用或粘贴 MCP 地址。",
+      "manual_toggle": "已有企业自建应用？展开填写 AppKey / AppSecret",
+      "manual_required": "请同时填写 AppKey 和 AppSecret。",
+      "manual_app_id_label": "AppKey",
+      "manual_app_id_placeholder": "AppKey（dingxxxxxx）",
+      "manual_app_secret_label": "AppSecret",
+      "manual_app_secret_placeholder": "AppSecret",
+      "auth_title": "授权钉钉访问",
+      "auth_description": "使用钉钉扫码并同意授权，凭证将加密托管在 Multica 服务端。",
+      "scan_auth_hint": "使用钉钉扫码同意授权",
+      "user_code_hint": "或在钉钉中输入验证码：{{code}}",
+      "token_managed_note": "授权后凭证加密托管在 Multica 服务端并自动续期，无需填写 MCP 地址。",
+      "qr_expired": "二维码已过期或已取消授权，请刷新重试。",
+      "manual_badge": "企业自建应用",
+      "team_coming_soon_hint": "钉钉目前仅支持个人账号。",
+      "capabilities_note": "钉钉工具通过 Multica 应用网关以你的钉钉账号执行，受动作规则、审批与速率限制约束；凭证仅保存在服务端。",
+      "reauthorize": "重新授权"
     }
   },
   "voice_input": {

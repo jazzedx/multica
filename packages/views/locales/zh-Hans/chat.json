@@ -1,4 +1,10 @@
 {
+  "created_issues": {
+    "short": "任务",
+    "title": "本次聊天创建的任务",
+    "empty": "本次聊天还没有创建任务",
+    "error": "任务加载失败"
+  },
   "usage": {
     "label": "这次聊天的用量",
     "runs": "运行次数",

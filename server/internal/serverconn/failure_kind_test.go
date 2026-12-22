@@ -16,6 +16,37 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// The socket deadline may fire before the context's timer is scheduled.
+type pendingDeadlineContext struct {
+	context.Context
+	end time.Time
+}
+
+func (c pendingDeadlineContext) Deadline() (time.Time, bool) { return c.end, true }
+
+func TestConnectionTimeoutBeforeContextNotification(t *testing.T) {
+	ctx := pendingDeadlineContext{t.Context(), time.Now().Add(-time.Second)}
+	target := Target{Name: "fixture", Protocol: "ftp", Host: "fixture", Port: 21, Username: "viewer", AuthType: "password"}
+	dial := func(context.Context, string, string) (net.Conn, error) {
+		client, server := net.Pipe()
+		t.Cleanup(func() { server.Close() })
+		return client, nil
+	}
+	if _, err := execute(ctx, target, "pw", Operation{Operation: "test"}, dial); !errors.Is(err, ErrTimeout) {
+		t.Fatalf("expired socket deadline returned %v, want timeout", err)
+	}
+
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := execute(canceled, target, "pw", Operation{Operation: "test"}, dial); !errors.Is(err, ErrUnavailable) || errors.Is(err, ErrTimeout) {
+		t.Fatalf("canceled operation returned %v, want unavailable without timeout", err)
+	}
+	denied := func(context.Context, string, string) (net.Conn, error) { return nil, ErrAuth }
+	if _, err := execute(ctx, target, "pw", Operation{Operation: "test"}, denied); !errors.Is(err, ErrAuth) {
+		t.Fatalf("explicit rejection returned %v, want authentication failure", err)
+	}
+}
+
 // Connection failures carry a kind that still matches ErrUnavailable.
 func TestConnectionFailureKinds(t *testing.T) {
 	for _, kind := range []error{ErrUnreachable, ErrAuth, ErrTimeout} {

@@ -3068,6 +3068,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			r.Get("/api/agent-avatars/suggestion", h.SuggestAgentAvatar)
 			r.Route("/api/agents", func(r chi.Router) {
 				r.Get("/", h.ListAgents)
+				r.With(handler.RequireHumanActor).Get("/editor-roster", h.ListOwnedAgentEditors)
 				r.Post("/", h.CreateAgent)
 				// The workspace's built-in Chief of Staff. Server-owned: the
 				// caller supplies only a runtime and a language, so a client
@@ -3082,6 +3083,9 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Route("/{id}", func(r chi.Router) {
 					r.Get("/", h.GetAgent)
 					r.Put("/", h.UpdateAgent)
+					r.With(handler.RequireHumanActor).Get("/editors", h.GetAgentEditors)
+					r.With(handler.RequireHumanActor).Put("/editors/{userID}", h.SetAgentEditor)
+					r.With(handler.RequireHumanActor).Post("/editor-history/{revisionID}/restore", h.RestoreAgentEditorRevision)
 					r.Get("/apps", h.ListAgentApps)
 					r.With(handler.RequireHumanActor).Put("/apps", h.UpdateAgentApps)
 					r.Post("/archive", h.ArchiveAgent)
@@ -3262,6 +3266,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 					r.Get("/messages/page", h.ListChatMessagesPage)
 					r.Get("/pending-task", h.GetPendingChatTask)
 					r.Get("/task-runs", h.ListChatSessionTaskRuns)
+					r.Get("/issues", h.ListChatCreatedIssues)
 					r.Delete("/queued-tasks", h.ClearQueuedChatTasks)
 					r.Post("/queued-tasks/{taskId}/prioritize", h.PrioritizeQueuedChatTask)
 					r.Post("/read", h.MarkChatSessionRead)
@@ -3335,6 +3340,11 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 				r.Post("/lark/manual-app", h.SaveLarkManualApp)
 				r.Post("/lark/auth/begin", h.BeginLarkAppAuth)
 				r.Post("/lark/auth/poll", h.PollLarkAppAuth)
+				// Native DingTalk app connect flow (VTX-255).
+				r.Get("/dingtalk/info", h.GetDingTalkAppInfo)
+				r.Post("/dingtalk/manual-app", h.SaveDingTalkManualApp)
+				r.Post("/dingtalk/auth/begin", h.BeginDingTalkAppAuth)
+				r.Post("/dingtalk/auth/poll", h.PollDingTalkAppAuth)
 			})
 			r.With(handler.RequireHumanActor).Get("/api/app-calls", h.ListIssueAppCalls)
 			r.Route("/api/app-requests", func(r chi.Router) {
@@ -3349,6 +3359,7 @@ func NewRouterWithOptions(pool *pgxpool.Pool, hub *realtime.Hub, bus *events.Bus
 			// walks these routes and fails on one that skips it.
 			r.Route("/api/inbox", func(r chi.Router) {
 				r.Get("/", h.ListInbox)
+				r.Get("/decisions", h.ListInboxDecisions)
 				// Archived notifications, for the inbox's "Archived" sub-view.
 				// Separate from "/" so the main list keeps its contract and
 				// never carries the unbounded archive.

@@ -1,3 +1,4 @@
+import { sharedSquadRoleIds } from "./shared-roles";
 import { useQuery } from "@tanstack/react-query";
 import { runtimeListOptions } from "@multica/core/runtimes";
 import { definitionBindings } from "../agents/definition-bindings";
@@ -11,12 +12,10 @@ import type { Agent, MemberRole } from "@multica/core/types";
 // server at execution time and must not become duplicate roster choices.
 export function squadMemberAgents(agents: Agent[], userId: string | null, role: MemberRole | null) {
   if (!role || !userId) return [];
+  const shared = sharedSquadRoleIds(agents, userId, role);
   return agents.filter((agent) => {
     if (agent.archived_at || agent.definition_source_id) return false;
-    if (agent.share_definition) {
-      return agent.permission_mode === "public_to" &&
-        canAssignAgentToIssue({ ...agent, share_definition: false }, { userId, role }).allowed;
-    }
+    if (agent.share_definition) return shared.has(agent.id);
     return canAssignAgentToIssue(agent, { userId, role }).allowed;
   });
 }

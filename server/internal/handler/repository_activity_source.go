@@ -26,6 +26,7 @@ type repositorySource struct {
 	Provider              string `json:"provider"`
 	Description           string `json:"description"`
 	Status                string `json:"status"`
+	remote                *url.URL
 	base, tokenCiphertext string
 	installations         []int64
 	relayConnection       *db.VcsConnection
@@ -137,6 +138,7 @@ func repositorySources(ws db.Workspace, conns []db.VcsConnection, insts []db.Git
 		identity := ref.URL
 		u, ok := repositoryURL(ref.URL)
 		if ok {
+			v.remote = u
 			v.Name = strings.TrimPrefix(u.Path, "/")
 			identity = u.Scheme + "://" + u.Host + u.Path
 			// A standalone SSH repository has no provider namespace. Never
@@ -238,6 +240,38 @@ func (h *Handler) activitySources(w http.ResponseWriter, r *http.Request) ([]rep
 	return sources, wsID, member, true
 }
 
+func (h *Handler) workspaceActivitySources(ctx context.Context, wsID pgtype.UUID) ([]repositorySource, error) {
+	ws, err := h.Queries.GetWorkspace(ctx, wsID)
+	if err != nil {
+		return nil, errActivitySourcesNotFound
+	}
+	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, wsID)
+	if err != nil {
+		return nil, errActivitySourcesConnections
+	}
+	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(ctx, wsID)
+	if err != nil {
+		return nil, errActivitySourcesInstallations
+	}
+	sources, err := repositorySources(ws, conns, insts, h.isVCSAvailable() && h.isVCSConfigured())
+	if err != nil {
+		return nil, errActivitySourcesConfig
+	}
+	return sources, nil
+}
+
+func (h *Handler) openBoardToken(s *repositorySource) bool {
+	if s.boardTokenCiphertext == "" || !h.isVCSAvailable() || !h.isVCSConfigured() {
+		return false
+	}
+	token, err := h.openVCSSecret(s.boardTokenCiphertext)
+	if err != nil || strings.TrimSpace(token) == "" {
+		return false
+	}
+	s.boardToken = strings.TrimSpace(token)
+	return true
+}
+
 // activitySourcesFor is activitySources for a caller that resolved the
 // workspace and member itself (the dashboard routes take the workspace from
 // middleware rather than a path param). It returns an error instead of writing
@@ -261,21 +295,9 @@ func (h *Handler) activitySourcesFor(
 	if member.WorkspaceID != wsID || member.Role == "guest" {
 		return nil, errActivitySourcesDenied
 	}
-	ws, err := h.Queries.GetWorkspace(ctx, wsID)
+	sources, err := h.workspaceActivitySources(ctx, wsID)
 	if err != nil {
-		return nil, errActivitySourcesNotFound
-	}
-	conns, err := h.Queries.ListVCSConnectionsByWorkspace(ctx, wsID)
-	if err != nil {
-		return nil, errActivitySourcesConnections
-	}
-	insts, err := h.Queries.ListGitHubInstallationsByWorkspace(ctx, wsID)
-	if err != nil {
-		return nil, errActivitySourcesInstallations
-	}
-	sources, err := repositorySources(ws, conns, insts, h.isVCSAvailable() && h.isVCSConfigured())
-	if err != nil {
-		return nil, errActivitySourcesConfig
+		return nil, err
 	}
 	personalConfigured := sync.OnceValue(func() bool {
 		userID, verified := poissonVerifiedBrowserUser(r)
@@ -287,17 +309,6 @@ func (h *Handler) activitySourcesFor(
 	})
 	// The board service token is a workspace credential: reads that resolve it
 	// no longer depend on the requesting member's own binding.
-	boardToken := func(s *repositorySource) bool {
-		if s.boardTokenCiphertext == "" || !h.isVCSAvailable() || !h.isVCSConfigured() {
-			return false
-		}
-		token, err := h.openVCSSecret(s.boardTokenCiphertext)
-		if err != nil || strings.TrimSpace(token) == "" {
-			return false
-		}
-		s.boardToken = strings.TrimSpace(token)
-		return true
-	}
 	for i := range sources {
 		s := &sources[i]
 		if s.Provider == "ssh" {
@@ -307,7 +318,7 @@ func (h *Handler) activitySourcesFor(
 			}
 			continue
 		}
-		if boardToken(s) {
+		if h.openBoardToken(s) {
 			// A relayed host still has to be reachable through its station
 			// before the token matters, so its route checks stay in place.
 			if s.relayConnection == nil {

@@ -1,5 +1,6 @@
 "use client";
 
+import { sharedSquadRoleIds } from "../squads/shared-roles";
 import { useSquadSetup } from "../squads/use-squad-setup";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
@@ -197,10 +198,6 @@ export function AgentCreatePanel({
     [members, userId],
   );
 
-  // Visible = not archived AND assignable by this user. Squads inherit
-  // their leader agent's reachability: the backend always routes a squad
-  // pick to the leader, so hiding squads whose leader isn't visible keeps
-  // the picker honest with what the server would actually accept.
   const visibleAgents = useMemo(
     () =>
       agents.filter(
@@ -215,15 +212,10 @@ export function AgentCreatePanel({
     () => new Set(visibleAgents.map((a) => a.id)),
     [visibleAgents],
   );
-  const visibleSquads = useMemo(
-    () =>
-      squads.filter(
-        (s) =>
-          !s.archived_at &&
-          visibleAgentIds.has(s.leader_id),
-      ),
-    [squads, visibleAgentIds],
-  );
+  const visibleSquads = useMemo(() => {
+    const shared = sharedSquadRoleIds(agents, userId, memberRole);
+    return squads.filter((s) => !s.archived_at && (visibleAgentIds.has(s.leader_id) || shared.has(s.leader_id)));
+  }, [agents, memberRole, squads, userId, visibleAgentIds]);
 
   const lastActorType = useQuickCreateStore((s) => s.lastActorType);
   const lastActorId = useQuickCreateStore((s) => s.lastActorId);
@@ -307,8 +299,9 @@ export function AgentCreatePanel({
     if (actor.type === "agent") return visibleAgents.find((a) => a.id === actor.id);
     const squad = visibleSquads.find((s) => s.id === actor.id);
     if (!squad) return undefined;
-    return visibleAgents.find((a) => a.id === squad.leader_id);
-  }, [actor, visibleAgents, visibleSquads]);
+    return visibleAgents.find((a) => a.id === squad.leader_id) ??
+      visibleAgents.find((a) => a.definition_source_id === squad.leader_id && a.owner_id === userId);
+  }, [actor, userId, visibleAgents, visibleSquads]);
 
   const selectedSquad = useMemo<Squad | undefined>(() => {
     if (actor?.type !== "squad") return undefined;

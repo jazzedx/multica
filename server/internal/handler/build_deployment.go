@@ -23,12 +23,15 @@ import (
 
 const buildDeploymentColumns = `id, workspace_id, repository_id, version, year_offset, month, seq,
 commit_sha, commit_subject, commit_author, branch, status, started_at, finished_at, deployed_at,
-image, environment, triggered_by, created_at`
+image, environment, triggered_by, superseded_by, is_express, express_downgraded, queued_at,
+batch_head_sha, batch_commit_count, created_at`
 
 const (
-	buildDeploymentStatusBuilding  = "building"
-	buildDeploymentStatusSucceeded = "succeeded"
-	buildDeploymentStatusFailed    = "failed"
+	buildDeploymentStatusBuilding   = "building"
+	buildDeploymentStatusSucceeded  = "succeeded"
+	buildDeploymentStatusFailed     = "failed"
+	buildDeploymentStatusQueued     = "queued"
+	buildDeploymentStatusSuperseded = "superseded"
 )
 
 const (
@@ -41,11 +44,15 @@ const (
 	// buildDeploymentAllocateAttempts bounds the retries of a server-allocated
 	// version that lost a race on the (workspace, month, seq) unique index.
 	buildDeploymentAllocateAttempts = 5
-	// buildDeploymentStaleAfter is how long a build may stay 'building'
-	// before the list reports it as failed. The deploy script reports finish
-	// from an EXIT trap, which never runs after SIGKILL or a host reboot, and
-	// nothing else moves a row out of 'building'.
+	// buildDeploymentStaleAfter is how long a build may stay 'building' or
+	// 'queued' before the list reports it as failed. The deploy script reports
+	// finish from an EXIT trap, which never runs after SIGKILL or a host
+	// reboot, and nothing else moves a row out of either state.
 	buildDeploymentStaleAfter = 2 * time.Hour
+	// buildDeploymentExpressThrottle: one express ride (an express commit that
+	// actually skipped the merge window) per commit author per window. A later
+	// express from the same author is queued as a normal build instead.
+	buildDeploymentExpressThrottle = 30 * time.Minute
 )
 
 type BuildDeploymentResponse struct {
@@ -67,29 +74,44 @@ type BuildDeploymentResponse struct {
 	Image         string  `json:"image"`
 	Environment   string  `json:"environment"`
 	TriggeredBy   string  `json:"triggered_by"`
-	CreatedAt     string  `json:"created_at"`
+	SupersededBy  *string `json:"superseded_by"`
+	IsExpress     bool    `json:"is_express"`
+	// ExpressDowngraded: the commit asked for express but the author had
+	// already used the express lane inside the throttle window, so the build
+	// queues like any other.
+	ExpressDowngraded bool    `json:"express_downgraded"`
+	QueuedAt          *string `json:"queued_at"`
+	BatchHeadSHA      string  `json:"batch_head_sha"`
+	BatchCommitCount  int     `json:"batch_commit_count"`
+	CreatedAt         string  `json:"created_at"`
 }
 
 type buildDeploymentRow struct {
-	ID            pgtype.UUID
-	WorkspaceID   pgtype.UUID
-	RepositoryID  pgtype.UUID
-	Version       string
-	YearOffset    int32
-	Month         int32
-	Seq           int32
-	CommitSHA     string
-	CommitSubject string
-	CommitAuthor  string
-	Branch        string
-	Status        string
-	StartedAt     pgtype.Timestamptz
-	FinishedAt    pgtype.Timestamptz
-	DeployedAt    pgtype.Timestamptz
-	Image         string
-	Environment   string
-	TriggeredBy   string
-	CreatedAt     pgtype.Timestamptz
+	ID                pgtype.UUID
+	WorkspaceID       pgtype.UUID
+	RepositoryID      pgtype.UUID
+	Version           string
+	YearOffset        int32
+	Month             int32
+	Seq               int32
+	CommitSHA         string
+	CommitSubject     string
+	CommitAuthor      string
+	Branch            string
+	Status            string
+	StartedAt         pgtype.Timestamptz
+	FinishedAt        pgtype.Timestamptz
+	DeployedAt        pgtype.Timestamptz
+	Image             string
+	Environment       string
+	TriggeredBy       string
+	SupersededBy      pgtype.UUID
+	IsExpress         bool
+	ExpressDowngraded bool
+	QueuedAt          pgtype.Timestamptz
+	BatchHeadSHA      string
+	BatchCommitCount  int32
+	CreatedAt         pgtype.Timestamptz
 }
 
 func scanBuildDeployment(scanner interface{ Scan(...any) error }) (buildDeploymentRow, error) {
@@ -97,32 +119,39 @@ func scanBuildDeployment(scanner interface{ Scan(...any) error }) (buildDeployme
 	err := scanner.Scan(
 		&row.ID, &row.WorkspaceID, &row.RepositoryID, &row.Version, &row.YearOffset, &row.Month, &row.Seq,
 		&row.CommitSHA, &row.CommitSubject, &row.CommitAuthor, &row.Branch, &row.Status, &row.StartedAt, &row.FinishedAt, &row.DeployedAt,
-		&row.Image, &row.Environment, &row.TriggeredBy, &row.CreatedAt,
+		&row.Image, &row.Environment, &row.TriggeredBy, &row.SupersededBy, &row.IsExpress, &row.ExpressDowngraded, &row.QueuedAt,
+		&row.BatchHeadSHA, &row.BatchCommitCount, &row.CreatedAt,
 	)
 	return row, err
 }
 
 func buildDeploymentToResponse(row buildDeploymentRow) BuildDeploymentResponse {
 	return BuildDeploymentResponse{
-		ID:            uuidToString(row.ID),
-		WorkspaceID:   uuidToString(row.WorkspaceID),
-		RepositoryID:  uuidToPtr(row.RepositoryID),
-		Version:       row.Version,
-		YearOffset:    int(row.YearOffset),
-		Month:         int(row.Month),
-		Seq:           int(row.Seq),
-		CommitSHA:     row.CommitSHA,
-		CommitSubject: row.CommitSubject,
-		CommitAuthor:  row.CommitAuthor,
-		Branch:        row.Branch,
-		Status:        row.Status,
-		StartedAt:     timestampToString(row.StartedAt),
-		FinishedAt:    timestampToPtr(row.FinishedAt),
-		DeployedAt:    timestampToPtr(row.DeployedAt),
-		Image:         row.Image,
-		Environment:   row.Environment,
-		TriggeredBy:   row.TriggeredBy,
-		CreatedAt:     timestampToString(row.CreatedAt),
+		ID:                uuidToString(row.ID),
+		WorkspaceID:       uuidToString(row.WorkspaceID),
+		RepositoryID:      uuidToPtr(row.RepositoryID),
+		Version:           row.Version,
+		YearOffset:        int(row.YearOffset),
+		Month:             int(row.Month),
+		Seq:               int(row.Seq),
+		CommitSHA:         row.CommitSHA,
+		CommitSubject:     row.CommitSubject,
+		CommitAuthor:      row.CommitAuthor,
+		Branch:            row.Branch,
+		Status:            row.Status,
+		StartedAt:         timestampToString(row.StartedAt),
+		FinishedAt:        timestampToPtr(row.FinishedAt),
+		DeployedAt:        timestampToPtr(row.DeployedAt),
+		Image:             row.Image,
+		Environment:       row.Environment,
+		TriggeredBy:       row.TriggeredBy,
+		SupersededBy:      uuidToPtr(row.SupersededBy),
+		IsExpress:         row.IsExpress,
+		ExpressDowngraded: row.ExpressDowngraded,
+		QueuedAt:          timestampToPtr(row.QueuedAt),
+		BatchHeadSHA:      row.BatchHeadSHA,
+		BatchCommitCount:  int(row.BatchCommitCount),
+		CreatedAt:         timestampToString(row.CreatedAt),
 	}
 }
 
@@ -131,6 +160,8 @@ func buildDeploymentToResponse(row buildDeploymentRow) BuildDeploymentResponse {
 // has no user login and authenticates with MULTICA_BUILD_REPORT_TOKEN.
 func (h *Handler) RegisterBuildDeploymentReportRoutes(r chi.Router) {
 	r.Post("/api/workspaces/{workspaceId}/build-deployments", h.CreateBuildDeployment)
+	r.Post("/api/workspaces/{workspaceId}/build-deployments/queue", h.QueueBuildDeployment)
+	r.Get("/api/workspaces/{workspaceId}/build-deployments/latest", h.LatestBuildDeployment)
 	r.Post("/api/workspaces/{workspaceId}/build-deployments/{id}/finish", h.FinishBuildDeployment)
 }
 
@@ -266,15 +297,85 @@ LIMIT $2`, wsUUID, limit, repoUUID)
 		writeError(w, http.StatusInternalServerError, "failed to list build deployments")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items})
+	stats, err := h.buildDurationStats(r.Context(), wsUUID, repoUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to summarize build durations")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"build_deployments": items, "duration_stats": stats})
 }
 
-// expireStaleBuild reports a build that has been 'building' for longer than
+// Build duration summary for the pipeline board: the typical (median), fastest
+// and slowest successful build. Computed over every matching row, not the
+// listed page. Only real successful builds count: a failed build has no
+// meaningful duration, and a backfilled record whose finish predates its start
+// (negative elapsed) is not a measurement and would drag any average negative.
+type buildDurationStats struct {
+	Samples int `json:"samples"`
+	// Seconds; null when there is no usable sample.
+	Median  *int `json:"median_seconds"`
+	Fastest *int `json:"fastest_seconds"`
+	Slowest *int `json:"slowest_seconds"`
+	// Express builds are real builds and count in the figures; the board notes
+	// how many of the samples came through the express lane.
+	ExpressCount int `json:"express_count"`
+	// Version of the fastest and slowest build, for a link back to the row.
+	FastestVersion string `json:"fastest_version,omitempty"`
+	SlowestVersion string `json:"slowest_version,omitempty"`
+}
+
+func (h *Handler) buildDurationStats(ctx context.Context, ws, repo pgtype.UUID) (buildDurationStats, error) {
+	var stats buildDurationStats
+	var median, fastest, slowest *int
+	// The version subselects are NULL for a workspace without a usable build,
+	// so they scan through pointers and not into the response's strings.
+	var fastestVersion, slowestVersion *string
+	err := h.DB.QueryRow(ctx, `WITH d AS (
+	SELECT version, started_at, extract(epoch FROM (finished_at - started_at))::bigint AS secs
+	FROM build_deployments
+	WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2)
+	  AND status = 'succeeded' AND finished_at IS NOT NULL
+	  AND finished_at > started_at
+)
+SELECT count(*),
+	(SELECT percentile_cont(0.5) WITHIN GROUP (ORDER BY secs)::bigint FROM d),
+	(SELECT min(secs) FROM d),
+	(SELECT max(secs) FROM d),
+	(SELECT count(*) FROM build_deployments
+	 WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2)
+	   AND status = 'succeeded' AND is_express),
+	(SELECT version FROM d ORDER BY secs ASC, started_at DESC LIMIT 1),
+	(SELECT version FROM d ORDER BY secs DESC, started_at DESC LIMIT 1)
+FROM d`, ws, repo).Scan(&stats.Samples, &median, &fastest, &slowest, &stats.ExpressCount, &fastestVersion, &slowestVersion)
+	if err != nil {
+		return stats, err
+	}
+	stats.Median, stats.Fastest, stats.Slowest = median, fastest, slowest
+	if fastestVersion != nil {
+		stats.FastestVersion = *fastestVersion
+	}
+	if slowestVersion != nil {
+		stats.SlowestVersion = *slowestVersion
+	}
+	return stats, nil
+}
+
+// expireStaleBuild reports a build that has been 'building' — or a queued one
+// whose deploy died before it ever reached the lock — for longer than
 // buildDeploymentStaleAfter as failed. The stored row is left alone, so a
 // late finish report still records the real outcome.
 func expireStaleBuild(row buildDeploymentRow, now time.Time) buildDeploymentRow {
-	if row.Status == buildDeploymentStatusBuilding && row.StartedAt.Valid &&
-		now.Sub(row.StartedAt.Time) > buildDeploymentStaleAfter {
+	if row.Status != buildDeploymentStatusBuilding && row.Status != buildDeploymentStatusQueued {
+		return row
+	}
+	ref := row.StartedAt
+	if row.Status == buildDeploymentStatusQueued {
+		ref = row.QueuedAt
+		if !ref.Valid {
+			ref = row.CreatedAt
+		}
+	}
+	if ref.Valid && now.Sub(ref.Time) > buildDeploymentStaleAfter {
 		row.Status = buildDeploymentStatusFailed
 	}
 	return row
@@ -290,6 +391,42 @@ type createBuildDeploymentRequest struct {
 	Image         string  `json:"image"`
 	Environment   string  `json:"environment"`
 	TriggeredBy   string  `json:"triggered_by"`
+	// QueuedID moves a build queued by the queue endpoint into 'building'
+	// instead of inserting a new row: the deploy script queues before it waits
+	// for the release lock, so the board shows the wait, and the same record
+	// carries the build once it starts.
+	QueuedID  string `json:"queued_id"`
+	IsExpress bool   `json:"is_express"`
+	// ExpressDowngraded records that the express request was throttled; the
+	// row keeps is_express so the board can show why it queued normally.
+	ExpressDowngraded bool `json:"express_downgraded"`
+	// The vertex-dev HEAD the bus actually builds, and how many commits it
+	// carries past the previous build.
+	BatchHeadSHA     string `json:"batch_head_sha"`
+	BatchCommitCount int    `json:"batch_commit_count"`
+}
+
+// insertBuildDeployment writes a new record in one of the two opening states:
+// 'building' for a report that skipped the queue (older scripts), 'queued'
+// for one that registered before waiting for the release lock.
+func (h *Handler) insertBuildDeployment(ctx context.Context, wsUUID, repoUUID pgtype.UUID,
+	versionText string, version deployment.Version, req *createBuildDeploymentRequest, status string,
+) (buildDeploymentRow, error) {
+	// Serialize the insert with LockWorkspaceForDelete. A delayed report must
+	// not recreate a build after the workspace has been removed.
+	return scanBuildDeployment(h.DB.QueryRow(ctx, `WITH live AS (
+    SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE
+)
+INSERT INTO build_deployments
+    (workspace_id, repository_id, version, year_offset, month, seq,
+     commit_sha, commit_subject, commit_author, branch, status, image, environment, triggered_by,
+     is_express, express_downgraded, queued_at, started_at, created_at, updated_at)
+SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, now(), now(), now(), now()
+FROM live
+RETURNING `+buildDeploymentColumns,
+		wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
+		req.CommitSHA, req.CommitSubject, req.CommitAuthor, req.Branch, status, req.Image, req.Environment,
+		req.TriggeredBy, req.IsExpress, req.ExpressDowngraded))
 }
 
 // CreateBuildDeployment handles POST /api/workspaces/{workspaceId}/build-deployments.
@@ -314,6 +451,13 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		repoUUID = parsed
+	}
+
+	// A queued build starts: the same record the board has shown as queued
+	// since the deploy script registered moves to 'building'.
+	if strings.TrimSpace(req.QueuedID) != "" {
+		h.startQueuedBuildDeployment(w, r, wsUUID, &req)
+		return
 	}
 
 	var version deployment.Version
@@ -346,7 +490,6 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 	// A server-allocated version can collide with a concurrent report that
 	// read the same MAX(seq); retry the allocation a few times before giving
 	// up. An explicit version is attempted once.
-	var row buildDeploymentRow
 	for attempt := 1; ; attempt++ {
 		if !explicitVersion {
 			now := time.Now().UTC()
@@ -361,23 +504,11 @@ func (h *Handler) CreateBuildDeployment(w http.ResponseWriter, r *http.Request) 
 			versionText = version.String()
 		}
 
-		// Serialize the insert with LockWorkspaceForDelete. A delayed report must
-		// not recreate a build after the workspace has been removed.
-		var err error
-		row, err = scanBuildDeployment(h.DB.QueryRow(r.Context(), `WITH live AS (
-    SELECT id FROM workspace WHERE id = $1 FOR KEY SHARE
-)
-INSERT INTO build_deployments
-    (workspace_id, repository_id, version, year_offset, month, seq,
-     commit_sha, commit_subject, commit_author, branch, status, image, environment, triggered_by,
-     started_at, created_at, updated_at)
-SELECT live.id, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'building', $11, $12, $13, now(), now(), now()
-FROM live
-RETURNING `+buildDeploymentColumns,
-			wsUUID, repoUUID, versionText, version.YearOffset, version.Month, version.Seq,
-			req.CommitSHA, req.CommitSubject, req.CommitAuthor, req.Branch, req.Image, req.Environment, req.TriggeredBy))
+		row, err := h.insertBuildDeployment(r.Context(), wsUUID, repoUUID, versionText, version, &req,
+			buildDeploymentStatusBuilding)
 		if err == nil {
-			break
+			writeJSON(w, http.StatusCreated, buildDeploymentToResponse(row))
+			return
 		}
 		if isNotFound(err) {
 			writeError(w, http.StatusNotFound, "workspace not found")
@@ -403,7 +534,244 @@ RETURNING `+buildDeploymentColumns,
 		})
 		return
 	}
-	writeJSON(w, http.StatusCreated, buildDeploymentToResponse(row))
+}
+
+// startQueuedBuildDeployment moves a build from 'queued' to 'building' when
+// its deploy reaches the front of the line. A row already 'building' answers
+// 200 so a retried report stays idempotent; any other state is a conflict.
+func (h *Handler) startQueuedBuildDeployment(w http.ResponseWriter, r *http.Request,
+	wsUUID pgtype.UUID, req *createBuildDeploymentRequest,
+) {
+	idUUID, err := parseUUIDStrict(strings.TrimSpace(req.QueuedID))
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "invalid queued id")
+		return
+	}
+	if req.BatchCommitCount < 0 {
+		writeError(w, http.StatusBadRequest, "invalid batch_commit_count")
+		return
+	}
+	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `UPDATE build_deployments SET
+    status = $3,
+    started_at = now(),
+    batch_head_sha = $4,
+    batch_commit_count = $5,
+    image = CASE WHEN $6::text <> '' THEN $6::text ELSE image END,
+    updated_at = now()
+WHERE id = $1 AND workspace_id = $2 AND status = 'queued'
+RETURNING `+buildDeploymentColumns, idUUID, wsUUID, buildDeploymentStatusBuilding,
+		strings.TrimSpace(req.BatchHeadSHA), req.BatchCommitCount, strings.TrimSpace(req.Image)))
+	if err == nil {
+		writeJSON(w, http.StatusOK, buildDeploymentToResponse(row))
+		return
+	}
+	if !isNotFound(err) {
+		writeError(w, http.StatusInternalServerError, "failed to start build deployment")
+		return
+	}
+	// The row exists but is no longer queued: a start report that arrives
+	// twice is answered with the row it already moved.
+	var status string
+	if selErr := h.DB.QueryRow(r.Context(),
+		`SELECT status FROM build_deployments WHERE id = $1 AND workspace_id = $2`,
+		idUUID, wsUUID).Scan(&status); selErr == nil && status == buildDeploymentStatusBuilding {
+		row, selErr = scanBuildDeployment(h.DB.QueryRow(r.Context(), `SELECT `+buildDeploymentColumns+`
+FROM build_deployments WHERE id = $1 AND workspace_id = $2`, idUUID, wsUUID))
+		if selErr == nil {
+			writeJSON(w, http.StatusOK, buildDeploymentToResponse(row))
+			return
+		}
+	}
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error":  "build_deployment_not_queued",
+		"status": status,
+	})
+}
+
+type queueBuildDeploymentResponse struct {
+	ID      string `json:"id"`
+	Version string `json:"version"`
+	// Deduplicated: the same commit already has a building or succeeded
+	// record, so the caller does not queue again.
+	Deduplicated      bool `json:"deduplicated"`
+	ExpressDowngraded bool `json:"express_downgraded"`
+	// The newest build that started, for the deploy script's supersede check:
+	// if that build's head contains the caller's commit, a later bus already
+	// carried it and the caller reports superseded instead of building.
+	LatestID        string `json:"latest_id,omitempty"`
+	LatestHeadSHA   string `json:"latest_head_sha,omitempty"`
+	LatestCommitSHA string `json:"latest_commit_sha,omitempty"`
+	LatestStatus    string `json:"latest_status,omitempty"`
+	LatestVersion   string `json:"latest_version,omitempty"`
+}
+
+// QueueBuildDeployment handles POST /api/workspaces/{workspaceId}/build-deployments/queue.
+func (h *Handler) QueueBuildDeployment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireBuildReportToken(w, r) {
+		return
+	}
+	wsUUID, ok := parseUUIDOrBadRequest(w, chi.URLParam(r, "workspaceId"), "workspace id")
+	if !ok || !buildReportWorkspaceAllowed(w, wsUUID) {
+		return
+	}
+	var req createBuildDeploymentRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	var repoUUID pgtype.UUID
+	if req.RepositoryID != nil && strings.TrimSpace(*req.RepositoryID) != "" {
+		parsed, err := parseUUIDStrict(strings.TrimSpace(*req.RepositoryID))
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid repository id")
+			return
+		}
+		repoUUID = parsed
+	}
+	if repoUUID.Valid {
+		configured, err := h.buildRepositoryConfigured(r.Context(), wsUUID, repoUUID)
+		if err != nil {
+			if isNotFound(err) {
+				writeError(w, http.StatusNotFound, "workspace not found")
+			} else {
+				writeError(w, http.StatusInternalServerError, "failed to load workspace repositories")
+			}
+			return
+		}
+		if !configured {
+			writeError(w, http.StatusBadRequest, "repository is not configured in this workspace")
+			return
+		}
+	}
+
+	respond := func(row buildDeploymentRow, deduplicated, expressDowngraded bool) {
+		resp := queueBuildDeploymentResponse{
+			ID:                uuidToString(row.ID),
+			Version:           row.Version,
+			Deduplicated:      deduplicated,
+			ExpressDowngraded: expressDowngraded,
+		}
+		if latest, found, err := h.latestStartedBuild(r.Context(), wsUUID, repoUUID); err == nil && found {
+			resp.LatestID = uuidToString(latest.ID)
+			resp.LatestHeadSHA = latest.BatchHeadSHA
+			resp.LatestCommitSHA = latest.CommitSHA
+			resp.LatestStatus = latest.Status
+			resp.LatestVersion = latest.Version
+		}
+		writeJSON(w, http.StatusOK, resp)
+	}
+
+	// Same-SHA dedup: a commit that is building or already live does not
+	// queue again; the caller reports against the existing record instead.
+	if strings.TrimSpace(req.CommitSHA) != "" {
+		row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `SELECT `+buildDeploymentColumns+`
+FROM build_deployments
+WHERE workspace_id = $1 AND commit_sha = $2 AND ($3::uuid IS NULL OR repository_id = $3)
+  AND status IN ('building', 'succeeded')
+ORDER BY started_at DESC, id DESC
+LIMIT 1`, wsUUID, req.CommitSHA, repoUUID))
+		if err == nil {
+			respond(row, true, false)
+			return
+		}
+		if !isNotFound(err) {
+			writeError(w, http.StatusInternalServerError, "failed to check for an existing build")
+			return
+		}
+	}
+
+	// Express throttle: an express commit that already skipped the window for
+	// this author inside the throttle window rides as a normal build instead.
+	expressDowngraded := false
+	if req.IsExpress {
+		var recent int
+		if err := h.DB.QueryRow(r.Context(), `SELECT count(*) FROM build_deployments
+WHERE workspace_id = $1 AND commit_author = $2 AND is_express AND NOT express_downgraded
+  AND created_at > now() - $3::interval`,
+			wsUUID, req.CommitAuthor, buildDeploymentExpressThrottle.String()).Scan(&recent); err == nil && recent > 0 {
+			expressDowngraded = true
+		}
+	}
+	req.ExpressDowngraded = expressDowngraded
+
+	// The queued row allocates its version now: every report consumes a
+	// number, and the board shows the version it will ship under while it
+	// waits.
+	var row buildDeploymentRow
+	for attempt := 1; ; attempt++ {
+		now := time.Now().UTC()
+		yearOffset := now.Year() - deployment.FirstVersionYear
+		month := int(now.Month())
+		nextSeq, err := h.nextBuildDeploymentSeq(r.Context(), wsUUID, yearOffset, month)
+		if err != nil {
+			writeError(w, http.StatusInternalServerError, "failed to allocate version")
+			return
+		}
+		version := deployment.Version{YearOffset: yearOffset, Month: month, Seq: nextSeq}
+		row, err = h.insertBuildDeployment(r.Context(), wsUUID, repoUUID, version.String(), version, &req,
+			buildDeploymentStatusQueued)
+		if err == nil {
+			respond(row, false, expressDowngraded)
+			return
+		}
+		if isNotFound(err) {
+			writeError(w, http.StatusNotFound, "workspace not found")
+			return
+		}
+		if !isUniqueViolation(err) || attempt >= buildDeploymentAllocateAttempts {
+			writeError(w, http.StatusInternalServerError, "failed to queue build deployment")
+			return
+		}
+	}
+}
+
+// latestStartedBuild returns the newest build that started (building or
+// succeeded). Failed builds never carry anything: a commit not in the latest
+// usable bus's head still needs a build.
+func (h *Handler) latestStartedBuild(ctx context.Context, ws, repo pgtype.UUID) (buildDeploymentRow, bool, error) {
+	row, err := scanBuildDeployment(h.DB.QueryRow(ctx, `SELECT `+buildDeploymentColumns+`
+FROM build_deployments
+WHERE workspace_id = $1 AND ($2::uuid IS NULL OR repository_id = $2)
+  AND status IN ('building', 'succeeded')
+ORDER BY started_at DESC, id DESC
+LIMIT 1`, ws, repo))
+	if isNotFound(err) {
+		return row, false, nil
+	}
+	if err != nil {
+		return row, false, err
+	}
+	return row, true, nil
+}
+
+// LatestBuildDeployment handles GET /api/workspaces/{workspaceId}/build-deployments/latest.
+func (h *Handler) LatestBuildDeployment(w http.ResponseWriter, r *http.Request) {
+	if !h.requireBuildReportToken(w, r) {
+		return
+	}
+	wsUUID, ok := parseUUIDOrBadRequest(w, workspaceIDFromRequest(r), "workspace id")
+	if !ok || !buildReportWorkspaceAllowed(w, wsUUID) {
+		return
+	}
+	var repoUUID pgtype.UUID
+	if raw := strings.TrimSpace(r.URL.Query().Get("repository_id")); raw != "" {
+		parsed, err := parseUUIDStrict(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid repository id")
+			return
+		}
+		repoUUID = parsed
+	}
+	row, found, err := h.latestStartedBuild(r.Context(), wsUUID, repoUUID)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "failed to load the latest build")
+		return
+	}
+	if !found {
+		writeJSON(w, http.StatusOK, map[string]any{"build_deployment": nil})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"build_deployment": buildDeploymentToResponse(row)})
 }
 
 // nextBuildDeploymentSeq returns the first free seq of a workspace's month.
@@ -420,6 +788,9 @@ type finishBuildDeploymentRequest struct {
 	Image      *string `json:"image"`
 	DeployedAt *string `json:"deployed_at"`
 	FinishedAt *string `json:"finished_at"`
+	// SupersededBy names the later build that carried this one's commit live;
+	// only accepted with the superseded status.
+	SupersededBy *string `json:"superseded_by"`
 }
 
 func parseOptionalTime(raw *string, field string) (pgtype.Timestamptz, string) {
@@ -451,8 +822,9 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	if req.Status != buildDeploymentStatusSucceeded && req.Status != buildDeploymentStatusFailed {
-		writeError(w, http.StatusBadRequest, "status must be succeeded or failed")
+	if req.Status != buildDeploymentStatusSucceeded && req.Status != buildDeploymentStatusFailed &&
+		req.Status != buildDeploymentStatusSuperseded {
+		writeError(w, http.StatusBadRequest, "status must be succeeded, failed or superseded")
 		return
 	}
 	finishedAt, badField := parseOptionalTime(req.FinishedAt, "finished_at")
@@ -465,15 +837,45 @@ func (h *Handler) FinishBuildDeployment(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "invalid "+badField)
 		return
 	}
+	// A superseded build points at the later bus that carried its commit live.
+	var supersededBy pgtype.UUID
+	if req.SupersededBy != nil && strings.TrimSpace(*req.SupersededBy) != "" {
+		raw := strings.TrimSpace(*req.SupersededBy)
+		if req.Status != buildDeploymentStatusSuperseded {
+			writeError(w, http.StatusBadRequest, "superseded_by requires the superseded status")
+			return
+		}
+		parsed, err := parseUUIDStrict(raw)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "invalid superseded_by")
+			return
+		}
+		var one int
+		if selErr := h.DB.QueryRow(r.Context(),
+			`SELECT 1 FROM build_deployments WHERE id = $1 AND workspace_id = $2`, parsed, wsUUID).Scan(&one); selErr != nil {
+			writeError(w, http.StatusBadRequest, "unknown superseded_by build")
+			return
+		}
+		supersededBy = parsed
+	}
+	// A superseded report arrives for a build still queued (it never reached
+	// the lock) or one that had already started; succeeded and failed finish
+	// a running build only.
+	allowedStatuses := []string{buildDeploymentStatusBuilding}
+	if req.Status == buildDeploymentStatusSuperseded {
+		allowedStatuses = append(allowedStatuses, buildDeploymentStatusQueued)
+	}
 
 	row, err := scanBuildDeployment(h.DB.QueryRow(r.Context(), `UPDATE build_deployments SET
     status = $3,
     finished_at = COALESCE($4::timestamptz, now()),
     deployed_at = COALESCE($5::timestamptz, deployed_at),
     image = CASE WHEN $6::text IS NOT NULL THEN $6::text ELSE image END,
+    superseded_by = COALESCE($7::uuid, superseded_by),
     updated_at = now()
-WHERE id = $1 AND workspace_id = $2 AND status = 'building'
-RETURNING `+buildDeploymentColumns, idUUID, wsUUID, req.Status, finishedAt, deployedAt, req.Image))
+WHERE id = $1 AND workspace_id = $2 AND status = ANY($8::text[])
+RETURNING `+buildDeploymentColumns, idUUID, wsUUID, req.Status, finishedAt, deployedAt, req.Image,
+		supersededBy, allowedStatuses))
 	if err != nil {
 		if isNotFound(err) {
 			var existing string

@@ -309,6 +309,8 @@
       "vs_avg_near": "Near average {{span}}",
       "vs_avg_above": "Above average {{span}}",
       "stage_in_progress_hint": "The current stage counts from entry to now and is marked in progress; later stages are not shown or estimated.",
+      "value_above_avg": "Above the column average",
+      "value_below_avg": "Below the column average",
       "legend_total": "Total"
     },
     "review": {
@@ -481,7 +483,9 @@
     "cicd_status": {
       "building": "Building",
       "succeeded": "Succeeded",
-      "failed": "Failed"
+      "failed": "Failed",
+      "queued": "Queued",
+      "superseded": "Merged"
     },
     "cicd_empty_desc": "Each build appears here with its version, source commit, image and environment once the deploy process reports it with scripts/build-report.sh.",
     "cicd_empty_admin": "Prerequisite: the server sets MULTICA_BUILD_REPORT_TOKEN, and the deploy environment passes the same token, this server's URL and this workspace's ID to the script.",
@@ -528,11 +532,28 @@
     },
     "cicd_col_branch": "Branch",
     "cicd_col_duration": "Duration",
-    "cicd_repeat_tip": "Deployed {{count}} times from the same commit",
     "total_commits": "Total commits",
     "cicd_col_author": "Last committer",
     "daily_window_total": "Window total: {{commits}} commits",
-    "cicd_pager_label": "Build and deployment pages"
+    "cicd_pager_label": "Build and deployment pages",
+    "cicd_duration_typical": "Typical",
+    "cicd_duration_fastest": "Fastest",
+    "cicd_duration_slowest": "Slowest",
+    "cicd_superseded_by": "→ carried live by {{version}}",
+    "cicd_batch_commits": "+{{count}} commits",
+    "cicd_batch_tip": "This build carried {{count}} commits:",
+    "cicd_bus_queued": "Bus: {{count}} commits waiting",
+    "cicd_bus_next": "next bus waiting to depart",
+    "cicd_bus_building": "Bus: carrying {{count}} commits",
+    "cicd_bus_idle_hint": "For an urgent fix, add 【加急】 to the commit message",
+    "cicd_express_chip": "Express",
+    "cicd_express_note": "Triggered by the commit message 【加急】 · skips the merge window",
+    "cicd_express_downgraded": "Express downgraded: this author already used it within 30 minutes",
+    "cicd_help_title": "How deploy builds work",
+    "cicd_help_window": "Builds dock at a merge window before departing, so commits landing meanwhile ship in the same build: the build target is vertex-dev's latest commit, not only yours.",
+    "cicd_help_express": "A commit message with 【加急】 or a Deploy-Express: true trailer skips the window; one express ride per commit author per 30 minutes, the rest queue normally.",
+    "cicd_help_stats": "Durations count only successful builds.",
+    "cicd_help_express_count": "incl. {{count}} express"
   },
   "ops": {
     "drawer_server_detail": "Server details",

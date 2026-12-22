@@ -39,11 +39,23 @@ export function AppAccountsSection({
   };
 
   const isLarkCLI = slug.trim().toLowerCase() === "feishu";
-  const personalAccount = isLarkCLI ? accountFor(overview, "personal", slug) : undefined;
+  const isDingTalk = slug.trim().toLowerCase() === "dingtalk";
+  const isNativePersonal = isLarkCLI || isDingTalk;
+  const personalAccount = isNativePersonal ? accountFor(overview, "personal", slug) : undefined;
   const larkMeta = personalAccount?.metadata;
   const grantedDomainCount = larkMeta?.granted_domains?.length ?? 0;
   const accountName = personalAccount?.status === "active" && larkMeta?.account_name;
-  const personalTitle = isLarkCLI ? (
+  const personalTitle = isDingTalk ? (
+    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-normal">
+      <span>{t(($) => $.connected_apps.owner.personal)}</span>
+      {accountName && <span className="font-normal wrap-anywhere text-muted-foreground">· {accountName}</span>}
+      {larkMeta?.auth_mode === "manual_app" && (
+        <Badge variant="outline" className="text-micro font-normal">
+          {t(($) => $.connected_apps.dingtalk_connect.manual_badge)}
+        </Badge>
+      )}
+    </span>
+  ) : isLarkCLI ? (
     <span className="flex flex-wrap items-center gap-x-1.5 gap-y-1 whitespace-normal">
       <span>{t(($) => $.connected_apps.owner.personal)}</span>
       {accountName && <span className="font-normal wrap-anywhere text-muted-foreground">· {accountName}</span>}
@@ -68,7 +80,7 @@ export function AppAccountsSection({
         {t(($) => $.connected_apps.app_page.accounts_description, { app: name, workspace })}
       </p>
       <ObjectSectionCard>
-        {isLarkCLI ? (
+        {isNativePersonal ? (
           <div className="space-y-0.5 px-4 py-3">
             <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-body font-medium">
               {t(($) => $.connected_apps.owner.team)}
@@ -77,7 +89,9 @@ export function AppAccountsSection({
               </Badge>
             </div>
             <p className="text-caption text-muted-foreground">
-              {t(($) => $.connected_apps.lark_connect.team_coming_soon_hint)}
+              {isDingTalk
+                ? t(($) => $.connected_apps.dingtalk_connect.team_coming_soon_hint)
+                : t(($) => $.connected_apps.lark_connect.team_coming_soon_hint)}
             </p>
           </div>
         ) : (
@@ -102,12 +116,13 @@ export function AppAccountsSection({
           overview={overview}
           title={personalTitle}
           subtitle={
-            <p className={cn("text-caption text-muted-foreground", isLarkCLI ? "text-pretty" : "truncate")}>
+            <p className={cn("text-caption text-muted-foreground", isNativePersonal ? "text-pretty" : "truncate")}>
               {domainSummary && <>{domainSummary} · </>}
+              {isDingTalk && personalAccount?.status === "active" && larkMeta?.corp_name && <>{larkMeta.corp_name} · </>}
               {t(($) => $.connected_apps.app_page.your_account_hint)}
             </p>
           }
-          connectedAction={isLarkCLI && (
+          connectedAction={isLarkCLI ? (
             <Button
               size="xs"
               variant="outline"
@@ -115,7 +130,15 @@ export function AppAccountsSection({
             >
               {t(($) => $.connected_apps.lark_connect.manage_scopes)}
             </Button>
-          )}
+          ) : isDingTalk ? (
+            <Button
+              size="xs"
+              variant="outline"
+              onClick={() => setConnecting({ scope: "personal", initialStep: "auth" })}
+            >
+              {t(($) => $.connected_apps.dingtalk_connect.reauthorize)}
+            </Button>
+          ) : undefined}
           on={on}
         />
         {isLarkCLI && <LarkAppFailureBanner overview={overview} />}

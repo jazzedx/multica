@@ -640,6 +640,16 @@ and dark differ, both defaults are given.
 | `--chart-3` | `oklch(0.76 0.10 255)` / `oklch(0.52 0.10 255)` | Third chart series. |
 | `--chart-4` | `oklch(0.85 0.06 255)` / `oklch(0.42 0.06 255)` | Fourth chart series. |
 | `--chart-5` | `oklch(0.92 0.03 255)` / `oklch(0.32 0.03 255)` | Fifth chart series. |
+| `--chart-cat-1` | `var(--brand)` | Categorical chart slot 1 (blue). |
+| `--chart-cat-2` | `oklch(0.68 0.18 50)` / `oklch(0.68 0.17 50)` | Categorical chart slot 2 (orange). |
+| `--chart-cat-3` | `oklch(0.62 0.12 190)` / `oklch(0.66 0.12 190)` | Categorical chart slot 3 (teal). |
+| `--chart-cat-4` | `oklch(0.64 0.13 85)` / `oklch(0.68 0.13 85)` | Categorical chart slot 4 (amber). |
+| `--chart-cat-5` | `oklch(0.62 0.19 345)` / `oklch(0.64 0.18 345)` | Categorical chart slot 5 (magenta). |
+| `--chart-cat-6` | `var(--success)` | Categorical chart slot 6 (green). |
+| `--chart-cat-7` | `oklch(0.55 0.18 295)` / `oklch(0.64 0.17 295)` | Categorical chart slot 7 (purple). |
+| `--chart-cat-8` | `oklch(0.60 0.20 25)` / `oklch(0.66 0.18 25)` | Categorical chart slot 8 (red). |
+| `--value-above-fg` | `color-mix(in srgb, var(--warning) 45%, var(--foreground))` | Text above a column average (higher / needs attention). |
+| `--value-below-fg` | `var(--success)` | Text below a column average (lower / favourable). |
 | `--find-match` | `oklch(0.92 0.15 100)` / `oklch(0.82 0.16 100)` | In-page find match. |
 | `--find-match-active` | `oklch(0.82 0.17 62)` / `oklch(0.76 0.18 60)` | The current find match. |
 | `--find-match-foreground` | `oklch(0.22 0.03 92)` / `oklch(0.18 0.02 92)` | Text on a find match. |
@@ -1054,6 +1064,16 @@ set when the host defines it; `--background`, colours and fonts follow the
 | `--chart-3` | colour | Chart series 3. |
 | `--chart-4` | colour | Chart series 4. |
 | `--chart-5` | colour | Chart series 5. |
+| `--chart-cat-1` | colour | Categorical chart slot 1. |
+| `--chart-cat-2` | colour | Categorical chart slot 2. |
+| `--chart-cat-3` | colour | Categorical chart slot 3. |
+| `--chart-cat-4` | colour | Categorical chart slot 4. |
+| `--chart-cat-5` | colour | Categorical chart slot 5. |
+| `--chart-cat-6` | colour | Categorical chart slot 6. |
+| `--chart-cat-7` | colour | Categorical chart slot 7. |
+| `--chart-cat-8` | colour | Categorical chart slot 8. |
+| `--value-above-fg` | colour | Text above a column average. |
+| `--value-below-fg` | colour | Text below a column average. |
 
 ### Code highlighting
 

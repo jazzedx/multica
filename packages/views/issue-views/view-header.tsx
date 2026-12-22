@@ -18,6 +18,7 @@ import {
   Pencil,
   Plus,
   SquarePen,
+  Search,
   Star,
   EyeOff,
   Filter,
@@ -26,6 +27,7 @@ import {
   Users,
 } from "@multica/ui/icons";
 import { Button } from "@multica/ui/components/ui/button";
+import { Popover, PopoverContent, PopoverTrigger } from "@multica/ui/components/ui/popover";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Separator } from "@multica/ui/components/ui/separator";
 import {
@@ -81,6 +83,7 @@ import { RefreshablePageIcon } from "../layout/refreshable-page-icon";
 import { ActionShortcutKeycaps } from "../common/shortcut-keycaps";
 import { ProjectIcon } from "../projects/components/project-icon";
 import { IssueDisplayControls, IssueFilterMenu } from "../issues/components/issues-header";
+import { IssueSearchField } from "../issues/components/issue-search-field";
 import { ChipSpan, useFilterChips, type FilterChip } from "../issues/components/filter-chips-bar";
 import { useViewBaseline } from "../issues/surface/view-baseline-context";
 import { WorkspaceAgentWorkingChip } from "../issues/components/workspace-agent-working-chip";
@@ -126,6 +129,7 @@ export function IssueViewHeader({
   baseMenu,
   baseBadge,
   hideCreate = false,
+  beforeTitle,
   afterTitle,
   trailing,
 }: {
@@ -137,6 +141,8 @@ export function IssueViewHeader({
   baseBadge?: ReactNode;
   /** Drops the new-issue button, e.g. on an archived project. */
   hideCreate?: boolean;
+  /** Parent navigation that stays visible when a saved view replaces the title. */
+  beforeTitle?: ReactNode;
   /** Page-level navigation right after the title, e.g. the project's tabs. */
   afterTitle?: ReactNode;
   /** Layout toggles at the far end, e.g. the project's properties panel. */
@@ -203,6 +209,12 @@ export function IssueViewHeader({
   const needsSetup = !!activeView && canManage && isIssueViewUndefined(activeView);
   const [setupFilterOpen, setSetupFilterOpen] = useState(false);
   const [filterOpen, setFilterOpen] = useState(false);
+  const searchField = {
+    value: controller.issueSearch,
+    onChange: controller.setIssueSearch,
+    placeholder: t(($) => $.table.search_placeholder),
+    clearLabel: t(($) => $.table.search_clear),
+  };
   const editViewId = useIssueViewEditStore((s) => s.viewId);
   const stopEdit = useIssueViewEditStore((s) => s.stop);
   useEffect(() => {
@@ -358,7 +370,9 @@ export function IssueViewHeader({
       <RefreshablePageIcon refreshing={controller.isRefreshing}>
         {activeBuiltin ? BUILTIN_VIEW_ICON[activeBuiltin] : activeView ? <Layers className="size-4" /> : baseIcon}
       </RefreshablePageIcon>
-      <span className="min-w-0 truncate">{activeView ? activeViewName : baseName}</span>
+      <span className={cn("min-w-0 truncate", beforeTitle && "@max-md/issue-header:sr-only")}>
+        {activeView ? activeViewName : baseName}
+      </span>
       {!activeView && baseBadge}
     </>
   );
@@ -366,6 +380,7 @@ export function IssueViewHeader({
   return (
     <>
       <PageHeader className="@container/issue-header">
+        {beforeTitle}
         <div className="flex min-w-0 flex-1 items-center gap-1 self-stretch overflow-x-clip">
           {renaming && activeView ? (
             <span className="flex min-w-0 shrink-0 items-center gap-2">
@@ -382,13 +397,17 @@ export function IssueViewHeader({
             </span>
           ) : (
             <DropdownMenu>
-              <h1 className="flex min-w-20">
+              <h1 className={cn("flex min-w-20", beforeTitle && "@max-md/issue-header:min-w-0 @max-md/issue-header:shrink-0")}>
                 <DropdownMenuTrigger
                   render={
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="h-7 min-w-0 max-w-64 shrink gap-2 px-2 text-body font-medium text-foreground"
+                      title={beforeTitle ? activeViewName ?? baseName : undefined}
+                      className={cn(
+                        "h-7 min-w-0 max-w-64 shrink gap-2 px-2 text-body font-medium text-foreground",
+                        beforeTitle && "@max-md/issue-header:gap-1 @max-md/issue-header:px-1",
+                      )}
                     />
                   }
                 >
@@ -546,6 +565,25 @@ export function IssueViewHeader({
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
+          {controller.viewMode !== "table" && controller.viewMode !== "gantt" && (
+            <>
+              <IssueSearchField {...searchField} className="hidden @3xl/issue-header:block" />
+              <Popover>
+                <PopoverTrigger
+                  aria-label={searchField.placeholder}
+                  className={cn(
+                    "flex size-7 items-center justify-center rounded-md text-muted-foreground outline-none hover:bg-accent focus-visible:ring-1 focus-visible:ring-brand @3xl/issue-header:hidden",
+                    searchField.value && "bg-brand/10 text-brand",
+                  )}
+                >
+                  <Search className="size-4" />
+                </PopoverTrigger>
+                <PopoverContent aria-label={searchField.placeholder} align="end" className="w-auto p-2">
+                  <IssueSearchField {...searchField} />
+                </PopoverContent>
+              </Popover>
+            </>
+          )}
           {showAgentsChip && (
             <WorkspaceAgentWorkingChip
               value={agentRunningFilter}

@@ -8,7 +8,7 @@ import {
   experienceFeedbackDetailOptions,
   refreshExperienceFeedback,
 } from "@multica/core/experience-feedback/queries";
-import { useFeedbackSceneCatalog } from "./feedback-scene-catalog";
+import { normalizeFeedbackSceneKey, useFeedbackSceneCatalog } from "./feedback-scene-catalog";
 import {
   Dialog,
   DialogContent,
@@ -17,6 +17,7 @@ import {
 } from "@multica/ui/components/ui/dialog";
 import { Button } from "@multica/ui/components/ui/button";
 import { Input } from "@multica/ui/components/ui/input";
+import { Label } from "@multica/ui/components/ui/label";
 import { IconButton } from "@multica/ui/components/common/icon-button";
 import { Pencil, X } from "@multica/ui/icons";
 import { toast } from "sonner";
@@ -27,6 +28,8 @@ import { paths, issueRouteRef } from "@multica/core/paths";
 import { AppLink } from "../navigation";
 import { FeedbackDetailAttachments } from "./feedback-detail-attachments";
 import { FeedbackTypeTag } from "./feedback-type-tag";
+import { FeedbackTypePicker } from "./feedback-type-picker";
+import { FeedbackSceneSelect } from "./feedback-scene-select";
 import { FeedbackStatusBadge } from "./feedback-status-badge";
 import { FeedbackWorkflowDiagram } from "./feedback-workflow-diagram";
 import { FeedbackEventTimeline } from "./feedback-event-timeline";
@@ -87,6 +90,8 @@ export function FeedbackDetailSheet({
   const [editing, setEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [draftBody, setDraftBody] = useState("");
+  const [draftType, setDraftType] = useState<string>();
+  const [draftScene, setDraftScene] = useState<string>();
   const editorKeyRef = useRef(0);
   // Set while the sheet opens in edit mode; consumed once the detail is loaded
   // so the drafts can be seeded from it.
@@ -165,7 +170,8 @@ export function FeedbackDetailSheet({
       api.updateExperienceFeedback(workspaceId, refId!, {
         title: draftTitle.trim(),
         body: draftBody.trim(),
-        scene_key: detail?.scene_key ?? "feedback.hub",
+        scene_key: draftScene ?? detail!.scene_key,
+        type_key: draftType,
       }),
     onSuccess: async () => {
       await invalidateAll();
@@ -185,26 +191,25 @@ export function FeedbackDetailSheet({
     onError: () => toast.error(t(($) => $.feedback_ui.toast.comment_failed)),
   });
 
-  const { labelFor: sceneLabel, sceneLineFor } = useFeedbackSceneCatalog();
+  const { groups, labelFor: sceneLabel, sceneLineFor } = useFeedbackSceneCatalog();
   const canEdit = !!detail?.permissions.can_edit;
 
-  const startEditing = () => {
-    if (!detail) return;
+  const startEditing = useCallback(() => {
+    if (!detail?.permissions.can_edit) return;
+    setTab("detail");
     setDraftTitle(detail.title);
     setDraftBody(detail.body);
+    setDraftType(undefined);
+    setDraftScene(undefined);
     editorKeyRef.current += 1;
     setEditing(true);
-  };
+  }, [detail]);
 
   useEffect(() => {
     if (!editOnLoadRef.current || !detail) return;
     editOnLoadRef.current = false;
-    if (!detail.permissions.can_edit) return;
-    setDraftTitle(detail.title);
-    setDraftBody(detail.body);
-    editorKeyRef.current += 1;
-    setEditing(true);
-  }, [detail]);
+    startEditing();
+  }, [detail, startEditing]);
 
   const transitions = detail?.transitions ?? [];
   const showOps = !!detail && transitions.length > 0;
@@ -269,7 +274,7 @@ export function FeedbackDetailSheet({
                         size="xs"
                       />
                     </span>
-                    <FeedbackTypeTag typeKey={detail.type_key} />
+                    {!editing && <FeedbackTypeTag typeKey={detail.type_key} />}
                     <FeedbackStatusBadge status={detail.status} typeKey={detail.type_key} />
                     <FeedbackLinkedIssueCell
                       row={detail}
@@ -292,7 +297,7 @@ export function FeedbackDetailSheet({
                     </DialogTitle>
                   )}
                   <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-caption text-muted-foreground">
-                    <span title={sceneLineFor(detail.scene_key)}>{sceneLabel(detail.scene_key)}</span>
+                    {!editing && <span title={sceneLineFor(detail.scene_key)}>{sceneLabel(detail.scene_key)}</span>}
                     <span>
                       {t(($) => $.feedback_board.reporter)} {detail.reporter.name?.trim() || "—"}
                       <RelativeTime value={detail.updated_at} className="ml-1 text-faint-foreground" />
@@ -370,7 +375,22 @@ export function FeedbackDetailSheet({
                 {tab === "detail" ? (
                   <section aria-label={t(($) => $.feedback_ui.detail.description)}>
                     {editing ? (
-                      <div className="flex min-w-0 flex-col gap-2">
+                      <div className="flex min-w-0 flex-col gap-3">
+                        <fieldset disabled={saveMutation.isPending} className="grid min-w-0 gap-1.5">
+                          <legend className="mb-1.5 text-label">{t(($) => $.feedback_board.type)}</legend>
+                          <FeedbackTypePicker value={draftType ?? detail.type_key} onValueChange={setDraftType} />
+                        </fieldset>
+                        <div className="grid gap-1.5">
+                          <Label htmlFor="feedback-edit-scene" className="text-label">
+                            {t(($) => $.feedback_board.scene)}
+                          </Label>
+                          <FeedbackSceneSelect
+                            id="feedback-edit-scene"
+                            groups={groups}
+                            value={draftScene ?? normalizeFeedbackSceneKey(detail.scene_key)}
+                            onValueChange={setDraftScene}
+                          />
+                        </div>
                         <FeedbackRichEditorField
                           key={editorKeyRef.current}
                           value={draftBody}
@@ -393,7 +413,7 @@ export function FeedbackDetailSheet({
                             type="button"
                             size="sm"
                             onClick={() => saveMutation.mutate()}
-                            disabled={saveMutation.isPending || !draftTitle.trim()}
+                            disabled={!canEdit || saveMutation.isPending || !draftTitle.trim() || !(draftScene ?? detail.scene_key)}
                           >
                             {saveMutation.isPending
                               ? t(($) => $.feedback_ui.detail.saving)
@@ -515,7 +535,7 @@ export function FeedbackDetailSheet({
                       }}
                     />
                     <h3 className={`${SECTION_TITLE} mt-5`}>{t(($) => $.feedback_board.history)}</h3>
-                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} sceneLabel={sceneLabel} />
                   </section>
                 ) : null}
 
@@ -568,7 +588,7 @@ export function FeedbackDetailSheet({
 
                 {tab === "activity" ? (
                   <section aria-label={t(($) => $.feedback_ui.detail.tab_activity)}>
-                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} />
+                    <FeedbackEventTimeline events={detail.events} typeKey={detail.type_key} sceneLabel={sceneLabel} />
                   </section>
                 ) : null}
               </div>

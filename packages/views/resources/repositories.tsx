@@ -17,6 +17,7 @@ import { cn } from "@multica/ui/lib/utils";
 import { useViewingTimezone } from "../common/use-viewing-timezone";
 import { AppLink, useNavigation } from "../navigation";
 import { TeachingEmptyState, useWorkspaceAdmin } from "../explain";
+import { WatchButton } from "./repository-watch";
 import { Patch } from "./patch";
 import {
   ActivitySummary,
@@ -128,7 +129,10 @@ export function RepositoryDetailPage({
         }),
         label: t("repositories"),
       }}
-      actions={<RangePicker />}
+      actions={<>
+        {repo && <WatchButton key={ws + repo.id} ws={ws} id={repo.id} />}
+        <RangePicker />
+      </>}
     >
       <RepositoryDashboard
         repositories={repo ? [repo] : []}

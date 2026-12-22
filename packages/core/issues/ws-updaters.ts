@@ -534,6 +534,7 @@ export function onIssueCreated(
   // any) will refetch and pick it up if it qualifies.
   const marks: QueryFilters[] = [
     { queryKey: workbenchKeys.all(wsId) },
+    { queryKey: issueKeys.chatCreatedAll(wsId) },
     { queryKey: issueKeys.myAll(wsId) },
     { queryKey: issueKeys.flatAll(wsId) },
     { queryKey: issueKeys.projectGanttAll(wsId) },
@@ -644,6 +645,7 @@ export function onIssueUpdated(
     refreshSidebar: false,
   });
   invalidateSidebarListsForIssue(qc, wsId, issue.id, [oldProjectId, issue.project_id]);
+  markForCoalescedRefresh(qc, wsId, [{ queryKey: issueKeys.chatCreatedAll(wsId) }]);
   // Group counts, branch membership and hierarchy are server-owned. Never
   // guess deltas from a partial branch; refetch the active Table queries.
   refreshIssueTableQueries(qc, wsId);
@@ -1040,7 +1042,10 @@ export function onIssueDeleted(
   issueId: string,
 ) {
   cleanupDeletedIssueCaches(qc, wsId, issueId);
-  markForCoalescedRefresh(qc, wsId, [{ queryKey: workbenchKeys.all(wsId) }]);
+  markForCoalescedRefresh(qc, wsId, [
+    { queryKey: workbenchKeys.all(wsId) },
+    { queryKey: issueKeys.chatCreatedAll(wsId) },
+  ]);
   // Deleting an original clears its duplicates' marks server-side.
   qc.invalidateQueries({ queryKey: issueKeys.duplicatesAll(wsId) });
   refreshProjectIssueProjections(qc, wsId);
