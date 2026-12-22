@@ -6,6 +6,10 @@ name: Migration numbers
 # Pull requests get the check as usual; every push that adds migrations to
 # main re-checks all open PRs and posts the result as a commit status on each
 # PR head, so a stale green turns red before anyone merges it.
+# The check also refuses an added migration that is not numbered by a UTC
+# timestamp, and a branch that renames or removes a merged migration. It does
+# not know which ref an upstream merge brings in: for that one, run it by hand
+# with --upstream (docs/upstream-merge.zh.md).
 on:
   pull_request:
     branches: [vertex-dev]
@@ -13,6 +17,7 @@ on:
       - "server/migrations/**"
       - "scripts/check-open-migration-numbers.mjs"
       - "scripts/check-migration-numbers.mjs"
+      - "scripts/vertex/migration-names.mjs"
       - ".github/workflows/migration-numbers.yml"
   push:
     branches: [vertex-dev]
@@ -20,6 +25,7 @@ on:
       - "server/migrations/**"
       - "scripts/check-open-migration-numbers.mjs"
       - "scripts/check-migration-numbers.mjs"
+      - "scripts/vertex/migration-names.mjs"
       - ".github/workflows/migration-numbers.yml"
   workflow_dispatch:
 

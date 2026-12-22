@@ -9,8 +9,9 @@
 - 营销页继续删除，商业许可证目录 `packages/ee`、`server/ee` 必须整目录删除。
 - 桌面端、移动端保留源码、移出构建，两个目录与上游逐字一致，见 [桌面端和移动端目录的去留](fork-desktop-mobile-decision.zh.md)。
 - 上游的入口按"关入口、留代码"处理，开关集中在两处，见 [私有部署的开关](fork-deployment.zh.md)。
-- 上游新增的迁移在合并时顺延改号，排到二开已用编号之后。这是到 v0.17.0 为止的做法，
-  下次合并起改为二开迁移用独立编号段，见[下次合并时一并做](#下次合并时一并做)。
+- **上游迁移用上游的原名，合并时不改号；二开新迁移用 UTC 时间戳编号**（2026-12-22 定）。
+  新迁移一律用 `node scripts/vertex/new-migration.mjs <snake_case_name>` 生成，不取"下一个号"，
+  见[迁移编号](#迁移编号)。
 - **commit message 用 `VTX-<编号> 【类型】主题`**（2026-12-21 定）。类型取
   `feat|fix|docs|refactor|perf|test|chore|style|ci|build`，`VERT-<编号>` 同样接受。
   merge、revert 和上游合并提交豁免。校验在 `scripts/vertex/check-commit-message.mjs`：
@@ -45,7 +46,8 @@
      - `FEATURE`：其余真正要看代码的冲突。
    - 不报冲突、但会被加回来的裁剪路径。只处理冲突列表的话，这些文件会悄悄进来。
    - 合并结果里的禁止引用。
-   - 上游新增的迁移里，编号已被二开占用的那些。
+   - 上游新增的迁移里，编号已被二开占用的那些。二开迁移不再占用上游的编号，这里应为 0；
+     不为 0 说明有二开迁移用错了编号，先处理它，不要改上游的。
    - 二开在"必须与上游一致"的目录里的改动。
 3. 在工作分支上合并：`git merge <ref>`。有冲突就停在合并状态，不要急着提交。
 4. 合并后处理：
@@ -61,8 +63,12 @@
    - `TRIM`：删掉禁止的引用，例如 `server/sqlc.yaml` 里整段 `ee/` 配置。
    - `GENERATED`：任取一边，先解决源文件（`server/pkg/db/queries/*.sql`、各 `package.json`），再重新生成：
      `make sqlc`、`pnpm install --lockfile-only`，改过 `reserved_slugs.json` 时还要 `pnpm generate:reserved-slugs`。
-   - `MIGRATION`：给预检列出的撞号迁移改号，同步改迁移登记和引用这些文件名的测试。
-     下次合并不再这样做，先按[下次合并时一并做](#下次合并时一并做)改编号规则。
+   - `MIGRATION`：上游的迁移文件按原名、原内容合入，不改号。`server/cmd/migrate/main.go` 等登记和测试取上游一边，
+     再补回二开的几行钩子；二开自己的登记在 `*_fork.go` 里，不参与冲突。
+     `server/sqlc.yaml` 的迁移列表保持上游各行在前，二开的五位、十四位两行在后。
+     上游带来了新迁移的，把 `server/internal/migrations/migrations_lint_fork_test.go` 里的 `lastMergedUpstreamNumber`
+     改成上游的最高编号（预检会打印这个数）；不改的话第 7 步的 Go 测试会报错。没有冲突时也要改。
+     上游自己给已合入的迁移改了名的，用上游的新名，并把旧名登记到 `server/cmd/migrate/renamed_migrations_fork.go`。
    - `DOC-LOCALE`：先取上游的措辞，再只在中英文里补回二开的改动
      （二开功能只维护 zh-Hans / en 文案，见「定下来的做法」）。
    - `FEATURE`：逐个看代码。动手前先查 `git log upstream/main -- <路径>`，上游已经做了同一件事的，用上游的实现。
@@ -71,7 +77,13 @@
    - `pnpm test:scripts`（含裁剪守卫）；
    - `cd server && go build ./... && go test ./cmd/server -run 'TestDeployment|TestRouteFamily|TestCloseDeploymentRoutes' && go test ./internal/featureflags`
      （`cmd/server` 的测试需要数据库，用临时库，不要指向在用的实例）；
-   - `cd server && go test ./internal/migrations ./cmd/migrate`；
+   - 迁移编号：提交合并后运行
+     `node scripts/check-migration-numbers.mjs --base origin/vertex-dev --head HEAD --upstream <ref>`，
+     `<ref>` 与第 3 步相同。上游带来的文件按 `<ref>` 里的同名文件放行，其余新增迁移仍须用时间戳。
+     `migration-numbers` 工作流不知道合的是哪个版本，合并若走 PR，这项检查会报失败，以手工运行的结果为准；
+   - `cd server && go test ./internal/migrations ./cmd/migrate`（同样用临时库）；
+   - 在一个新建的空库上完整执行一次迁移：`cd server && DATABASE_URL=<临时库> go run ./cmd/migrate up`。
+     上游的新迁移会排在所有二开迁移之前，这一步确认它们之间没有依赖冲突；
    - `pnpm --filter @multica/views exec vitest run feature-map`；
    - 前端的类型检查、lint 和测试。
 
@@ -119,28 +131,38 @@
   每次合并按 `FEATURE` 冲突逐个看。
 - 新写代码从现在起直接落独立文件，别再往这三个文件里加整块。
 
-## 下次合并时一并做
+## 迁移编号
 
-**二开迁移改用独立编号段**（2026-12-20 定）。目标是上游迁移原名合入，不再改号。和合并放在一起做，
-是因为那时撞号的上游迁移本来就要处理，也能看到上游怎么处理编号越过 999。
+`server/migrations` 里有三类文件，按数字前缀从小到大执行，前缀相同再按文件名：
 
-现状：
+| 编号 | 归属 | 说明 |
+| --- | --- | --- |
+| 三位、四位 | 上游 | 文件名和内容与上游一致，二开不在这里新增 |
+| `90xxx`（五位） | 二开存量 | 改规则前已部署的二开迁移，在原编号前加 `90`。这一段已封闭，不再新增 |
+| 十四位 `YYYYMMDDHHMMSS` | 二开新增 | 创建时的 UTC 时间，由生成脚本写入 |
 
-- 上游 v0.17.0 的迁移到 857，二开已用到 939，`upstream/main` 在 2026-12-20 到 950。按原来的做法要给
-  85 个上游迁移改号（up、down 共 170 个文件），改完编号越过 1000。
-- 迁移按文件名的字符串顺序执行（`server/internal/migrations/migrations.go`），`1000_` 会排在 `939_` 之前。
-- 迁移是否已执行，按文件名逐个记在 `schema_migrations` 里。
+**新增迁移**：
 
-要定下并落地的：
+```bash
+node scripts/vertex/new-migration.mjs <snake_case_name>   # 或 pnpm new:migration <snake_case_name>
+```
 
-1. 排序改为按数字前缀。先看上游在那个版本里怎么处理四位编号，能沿用就沿用。
-2. 划定二开编号段（例如 5000 起），二开的新迁移只用这一段；`scripts/check-migration-numbers.mjs`
-   和预检里的撞号检查按新规则改。
-3. 存量怎么处理：以前改过号的上游迁移是否恢复原名，已有的二开迁移是否搬进新编号段。凡是改文件名的，
-   都要给已部署的库一份改名对照（更新 `schema_migrations` 里的记录），否则这些迁移会重跑。
-4. 二开迁移写成不依赖先后的形式（`IF EXISTS` / `IF NOT EXISTS`）。新库上是上游迁移全部在前、二开在后；
-   已部署的库上，后合入的上游迁移排在已执行的二开迁移之后。
-5. 做完后更新本文"定下来的做法"和第 5 步的 `MIGRATION` 一条。
+- 新库上先执行全部上游迁移，再执行二开的；已部署的库上，后合入的上游迁移在已执行过的二开迁移之后才执行。
+  所以二开迁移不能依赖"排在某个上游迁移之前"，对可能已存在或已删除的对象用 `IF EXISTS` / `IF NOT EXISTS`。
+- 迁移进了 `vertex-dev` 就不再改名、不删除：执行记录按文件名保存，改名会让它在已部署的库上重跑。要改就新增一个迁移。
+- 建并发索引的迁移，清理登记写在 `server/cmd/migrate/index_cleanups_fork.go`。
+
+**检查**：`scripts/check-migration-numbers.mjs` 拒绝不是时间戳的新增迁移、无效或超前一天以上的时间、
+重复的编号，以及改名或删除已合入的迁移（登记在改名表里的除外）；`migration-numbers` 工作流对每个 PR 运行它，`vertex-dev` 的迁移有变化时再对所有未合并的 PR 重跑。`go test ./internal/migrations ./cmd/migrate`
+另外检查编号位数、编号唯一、`90xxx` 段没有新增，以及三位、四位编号不超过已合入的上游版本的最高编号
+（`lastMergedUpstreamNumber`），所以不走 PR、直接合进 `vertex-dev` 的分支取了"下一个号"也会失败。
+
+**已部署的库**：改过名的迁移（恢复原名的上游迁移和搬到 `90xxx` 的二开迁移）列在
+`server/cmd/migrate/renamed_migrations_fork.go`。迁移程序在执行前补齐 `schema_migrations`，
+让同一个迁移的新旧两个名字都有记录，所以升级时不重跑、不需要手工处理，换回旧版本也不会重跑。
+这张表里的条目不能删，因为库可能从任何一个旧版本升上来。
+需要回滚迁移（`migrate down`）时用当前版本执行：旧版本只删旧名字的记录，当前版本下次运行会按新名字的记录补回来，
+把已回滚的迁移当成仍已执行。给运维看的说明在 `server/cmd/migrate/README.md`。
 
 ## 待决事项
 

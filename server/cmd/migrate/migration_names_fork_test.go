@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -40,6 +41,14 @@ func TestRenamedMigrationsMatchTheFiles(t *testing.T) {
 		}
 		if _, both := formerNames[old]; both {
 			t.Errorf("%s is listed both as an old and as a current name", old)
+		}
+	}
+	// The five-digit block holds what was deployed under a shorter number and
+	// nothing else.
+	for version := range onDisk {
+		number, _, _ := strings.Cut(version, "_")
+		if _, renamed := formerNames[version]; len(number) == 5 && !renamed {
+			t.Errorf("%s: the 90000 block is closed; create migrations with scripts/vertex/new-migration.mjs", version)
 		}
 	}
 }

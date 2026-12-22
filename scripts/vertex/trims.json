@@ -124,7 +124,7 @@
     {
       "class": "MIGRATION",
       "paths": ["server/migrations/**", "server/cmd/migrate/**", "server/internal/migrations/**"],
-      "hint": "Renumber upstream's new migrations past the fork's range and update the registrations that name them."
+      "hint": "Keep upstream's names and numbers and take upstream's side of its files; the fork's entries live in *_fork.go."
     },
     {
       "class": "DOC-LOCALE",

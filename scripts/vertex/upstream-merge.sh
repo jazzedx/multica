@@ -81,7 +81,8 @@ case "$mode" in
     echo "  make sqlc                      # server/pkg/db/generated from queries/*.sql"
     echo "  pnpm install --lockfile-only   # pnpm-lock.yaml from the package.json files"
     echo "  pnpm generate:reserved-slugs   # when server/internal/handler/reserved_slugs.json changed"
-    echo "  then renumber upstream's new migrations (see the precheck list) and run the tests in the runbook."
+    echo "  lastMergedUpstreamNumber       # in server/internal/migrations/migrations_lint_fork_test.go, when upstream added migrations"
+    echo "  upstream's migrations keep their names; after committing, run the checks in the runbook."
 
     echo
     echo "== Trim guard"

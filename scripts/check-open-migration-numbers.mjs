@@ -31,10 +31,10 @@ export async function sweep({ request, inspect, base, runUrl, warn = (line) => c
       // One PR must not leave every later PR with a stale status.
       try {
         const result = inspect(pr.number, head);
-        if (!result?.added.length) continue;
+        if (!result?.added.length && !result?.renamed?.length && !result?.removed?.length) continue;
         checked++;
-        const state = result.collisions.length ? "failure" : "success";
-        const description = summarize(result.collisions, `origin/${base}`).slice(0, 140);
+        const state = result.collisions.length || result.misnumbered?.length || result.removed?.length ? "failure" : "success";
+        const description = summarize(result.collisions, `origin/${base}`, result.misnumbered, result.removed).slice(0, 140);
         const { statuses } = await request(`commits/${head}/status`);
         const current = (statuses ?? []).find((s) => s.context === context);
         if (!current && state === "success") continue;
@@ -48,7 +48,7 @@ export async function sweep({ request, inspect, base, runUrl, warn = (line) => c
       }
     }
   }
-  const message = `Checked ${checked} open PR(s) adding migrations, posted ${posted} status change(s), skipped ${skipped} updated PR(s).`;
+  const message = `Checked ${checked} open PR(s) changing migrations, posted ${posted} status change(s), skipped ${skipped} updated PR(s).`;
   if (failed.length) throw new Error(`${message} Could not check PR(s) ${failed.map((n) => `#${n}`).join(", ")}.`);
   return message;
 }

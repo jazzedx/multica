@@ -43,7 +43,7 @@ test("a previously reported collision does not generate duplicate status updates
     return { statuses: [{
       context: "Migration numbers vs latest main",
       state: "failure",
-      description: "Migration 220 is already taken; renumber above the highest on origin/vertex-dev",
+      description: "Migration 220 is already taken on origin/vertex-dev; use a new UTC timestamp",
     }] };
   };
   await sweep({ base, runUrl, request, inspect });
@@ -80,4 +80,35 @@ test("a PR updated during the sweep is skipped without failing the job", async (
   };
   const message = await sweep({ base, runUrl, request, inspect, warn: () => {} });
   assert.match(message, /Checked 1 .* skipped 1 /);
+});
+
+test("a PR that only renames or removes a merged migration fails", async () => {
+  const posts = [];
+  const inspect = () => ({ added: [], renamed: [], collisions: [], misnumbered: [], removed: ["857_a"] });
+  const request = async (path, body) => {
+    if (path.endsWith("page=1")) return [pull(1)];
+    if (path.endsWith("page=2")) return [];
+    if (body) return posts.push(body);
+    return { statuses: [] };
+  };
+  await sweep({ base, runUrl, request, inspect });
+  assert.deepEqual(posts.map(({ state }) => state), ["failure"]);
+  assert.match(posts[0].description, /^1 merged migration\(s\) renamed or removed/);
+});
+
+test("a migration without a timestamp and a collision between renamed ones both fail", async () => {
+  const posts = [];
+  const inspect = (number) =>
+    number === 1
+      ? { added: ["956_next"], renamed: [], collisions: [], misnumbered: [{ stem: "956_next" }] }
+      : { added: [], renamed: ["90250_a"], collisions: [{ number: 90250 }], misnumbered: [] };
+  const request = async (path, body) => {
+    if (path.endsWith("page=1")) return [pull(1), pull(2)];
+    if (path.endsWith("page=2")) return [];
+    if (body) return posts.push(body);
+    return { statuses: [] };
+  };
+  await sweep({ base, runUrl, request, inspect });
+  assert.deepEqual(posts.map(({ state }) => state), ["failure", "failure"]);
+  assert.match(posts[0].description, /UTC timestamp; use scripts\/vertex\/new-migration\.mjs$/);
 });

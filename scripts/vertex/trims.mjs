@@ -14,7 +14,7 @@
  *   node scripts/vertex/trims.mjs precheck <ref> [--json]
  *       Before merging <ref>: a trial `git merge-tree` of HEAD and <ref>,
  *       with each conflict classified, the forbidden paths the merge would
- *       bring back, and the upstream migrations that need renumbering. It
+ *       bring back, and upstream migrations whose number is used here. It
  *       changes no ref, the index or the working tree (merge-tree only adds
  *       unreferenced objects to the object store).
  *   node scripts/vertex/trims.mjs classify <path>...
@@ -237,6 +237,13 @@ export function precheck(root, ref, manifest = loadManifest()) {
     collidesWith: [...(oursByNumber.get(migrationNumber(name)) ?? [])].filter((other) => other !== name).sort(),
   }));
 
+  // Three- and four-digit numbers are upstream's; the fork's Go lint holds the
+  // highest one merged so far.
+  const highestUpstreamMigration = splitZ(git(root, ["ls-tree", "-r", "-z", "--name-only", theirs, "--", "server/migrations"]))
+    .map(migrationNumber)
+    .filter((number) => number && number.length <= 4)
+    .reduce((highest, number) => Math.max(highest, Number(number)), 0);
+
   const forkEditsInUpstreamOnlyDirs = manifest.mustMatchUpstream.flatMap((entry) =>
     splitZ(git(root, ["diff", "--name-only", "-z", base, head, "--", entry.path])),
   );
@@ -250,6 +257,7 @@ export function precheck(root, ref, manifest = loadManifest()) {
     silentlyReAdded,
     referenceViolations,
     migrations,
+    highestUpstreamMigration,
     forkEditsInUpstreamOnlyDirs,
   };
 }
@@ -282,6 +290,11 @@ export function formatPrecheck(report, manifest = loadManifest()) {
   const colliding = report.migrations.filter((m) => m.collidesWith.length);
   lines.push(`Upstream migrations added: ${report.migrations.length}, number already used here: ${colliding.length}`);
   for (const item of colliding) lines.push(`  ${item.path}  (here: ${item.collidesWith.join(", ")})`);
+  if (report.migrations.length) {
+    lines.push(
+      `  After merging, set lastMergedUpstreamNumber in server/internal/migrations/migrations_lint_fork_test.go to ${report.highestUpstreamMigration}.`,
+    );
+  }
   if (report.forkEditsInUpstreamOnlyDirs.length) {
     lines.push("");
     lines.push("Fork edits in directories that must stay identical to upstream:");

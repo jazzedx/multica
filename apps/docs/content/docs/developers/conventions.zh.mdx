@@ -53,7 +53,7 @@ Web 和 Desktop 都有的逻辑，**必须**抽到共享包。"小段重复"也�
 - 字段：`snake_case`（`workspace_id`、`created_at`、`last_seen_at`）
 - 关联字段：`<table>_id`
 - 布尔：`is_<state>` 或者 `<state>_at`（状态变化优先用时间戳形式）
-- 迁移文件：`NNN_descriptive_name.up.sql` + `.down.sql`，**永远写双向**
+- 迁移文件：`YYYYMMDDHHMMSS_descriptive_name.up.sql` + `.down.sql`（UTC 时间），用 `node scripts/vertex/new-migration.mjs <snake_case_name>` 生成，**永远写双向**
 - 不创建数据库 foreign key，也不使用级联删除或级联更新；关系校验和清理由应用层完成
 - 所有索引都使用 `CREATE INDEX CONCURRENTLY` 或 `CREATE UNIQUE INDEX CONCURRENTLY`，每条 concurrent index 单独占一个 migration 文件
 

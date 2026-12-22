@@ -223,6 +223,7 @@ describe("upstream merge on a temporary repository", () => {
 
     const viaScript = spawnSync("bash", [UPSTREAM_MERGE, "precheck", "upstream"], { cwd: dir, env: GIT_ENV, encoding: "utf8" });
     assert.equal(viaScript.status, 0, viaScript.stderr);
+    assert.match(viaScript.stdout, /set lastMergedUpstreamNumber in server\/internal\/migrations\/migrations_lint_fork_test\.go to 2\./);
     assert.equal(spawnSync("bash", [UPSTREAM_MERGE, "precheck", "no-such-ref"], { cwd: dir, env: GIT_ENV }).status, 2);
 
     assert.deepEqual(snapshot(git), before, "precheck must not change refs, the index or the working tree");

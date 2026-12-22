@@ -20,6 +20,12 @@ const (
 	forkTimestampLayout  = "20060102150405"
 )
 
+// lastMergedUpstreamNumber is the highest migration number of the upstream
+// version this fork has merged, v0.17.0. Numbers of three and four digits are
+// upstream's, so a higher one is either a fork migration that took the next
+// number or part of an upstream merge that has yet to raise this constant.
+const lastMergedUpstreamNumber = 857
+
 // shippedPairs lists the numbers two parallel branches both used and that were
 // deployed before anyone noticed. Each entry allows exactly these two stems to
 // share a number; a further file with the same number still fails. Do not add
@@ -76,6 +82,12 @@ func migrationNumberForm(stem string) string {
 	}
 	switch len(prefix) {
 	case 3, 4:
+		if number > lastMergedUpstreamNumber {
+			return fmt.Sprintf("is numbered above %d, the last migration of the merged upstream version. "+
+				"If it is the fork's, create it with `node scripts/vertex/new-migration.mjs <snake_case_name>` instead; "+
+				"if an upstream merge brought it, raise lastMergedUpstreamNumber in migrations_lint_fork_test.go to upstream's highest number",
+				lastMergedUpstreamNumber)
+		}
 		return ""
 	case 5:
 		if number < firstForkBlockNumber || number > lastForkBlockNumber {
@@ -92,6 +104,7 @@ func migrationNumberForm(stem string) string {
 }
 
 func TestMigrationNumbersHaveAKnownForm(t *testing.T) {
+	highestUpstream := 0
 	for _, file := range migrationFilesForLint(t, "*.up.sql") {
 		stem, _, ok := splitMigrationFilename(filepath.Base(file))
 		if !ok {
@@ -100,9 +113,19 @@ func TestMigrationNumbersHaveAKnownForm(t *testing.T) {
 		if problem := migrationNumberForm(stem); problem != "" {
 			t.Errorf("%s %s", stem, problem)
 		}
+		if prefix, _, _ := strings.Cut(stem, "_"); len(prefix) <= 4 {
+			if number, err := strconv.Atoi(prefix); err == nil {
+				highestUpstream = max(highestUpstream, number)
+			}
+		}
+	}
+	// A constant set too high would let the fork's next numbers through again.
+	if highestUpstream < lastMergedUpstreamNumber {
+		t.Errorf("lastMergedUpstreamNumber is %d, but the highest upstream migration here is %d", lastMergedUpstreamNumber, highestUpstream)
 	}
 	for stem, valid := range map[string]bool{
-		"986_a": true, "1000_a": true, "90763_a": true, "20261222145151_a": true,
+		"001_a": true, fmt.Sprintf("%d_a", lastMergedUpstreamNumber): true, "90763_a": true, "20261222145151_a": true,
+		fmt.Sprintf("%d_a", lastMergedUpstreamNumber+1): false, "9999_a": false,
 		"10000_a": false, "202612221451_a": false, "20261322145151_a": false, "a_b": false,
 	} {
 		if got := migrationNumberForm(stem) == ""; got != valid {
