@@ -87,6 +87,7 @@ import {
   useIssueGroupBranches,
   type IssueGroupBranches,
 } from "./use-issue-group-branches";
+import { useDebouncedIssueSearch, useRestoredIssueSearch } from "./use-restored-issue-search";
 
 /** Which filter's data failed, for the error state's copy. */
 export type FilterDependencyKind = "status" | "working" | "unread" | "relation";
@@ -101,6 +102,9 @@ interface UseIssueSurfaceControllerInput {
   modes: IssueSurfaceMode[];
   createDefaults?: IssueCreateDefaults;
   search?: string;
+  /** Which of the scope's views is open. With it the search text survives
+   *  leaving the surface; a transient surface passes none. */
+  searchViewKey?: string;
 }
 
 export interface IssueSurfaceController {
@@ -181,20 +185,6 @@ function issueDateFilterToApiParams(filter: IssueDateFilter | null, today: strin
   };
 }
 
-function useDebouncedIssueSearch(value: string, delayMs = 250) {
-  const [debouncedValue, setDebouncedValue] = useState(value.trim());
-
-  useEffect(() => {
-    const timer = window.setTimeout(
-      () => setDebouncedValue(value.trim()),
-      delayMs,
-    );
-    return () => window.clearTimeout(timer);
-  }, [delayMs, value]);
-
-  return debouncedValue;
-}
-
 /** One shared reference for every un-settled list default in this hook.
  *
  * `const { data = [] } = useQuery(...)` allocates a new array on every render
@@ -232,6 +222,7 @@ export function useIssueSurfaceController({
   modes,
   createDefaults,
   search,
+  searchViewKey,
 }: UseIssueSurfaceControllerInput): IssueSurfaceController {
   const wsId = useWorkspaceId();
   const storedAssigneeTypeFilter = useViewStore((s) => s.assigneeTypeFilter);
@@ -289,7 +280,12 @@ export function useIssueSurfaceController({
   const hiddenStatusKeys = useViewStore((s) => s.hiddenStatuses);
   const catalog = useIssueStatuses(wsId);
   const statusNegated = negatedFilters.includes("status");
-  const [issueSearch, setIssueSearch] = useState("");
+  // A host that passes `search` owns the text and its lifetime.
+  const searchEntryKey =
+    searchViewKey && search === undefined
+      ? `issue-search:${wsId}:${scopeKey}:${searchViewKey}`
+      : null;
+  const [issueSearch, setIssueSearch] = useRestoredIssueSearch(searchEntryKey);
   // A "my issues" surface already scopes by relation; the menu hides the
   // dimension there, and a persisted value must not silently narrow it.
   const relationFilters = scope.type === "my" ? EMPTY_LIST : storedRelationFilters;
@@ -461,7 +457,7 @@ export function useIssueSurfaceController({
   const usesGantt = effectiveViewMode === "gantt" && !!projectId;
   const usesTable = effectiveViewMode === "table";
   const activeSearch = usesGantt ? "" : (search ?? issueSearch);
-  const debouncedActiveSearch = useDebouncedIssueSearch(activeSearch);
+  const debouncedActiveSearch = useDebouncedIssueSearch(activeSearch, searchEntryKey);
   const usesServerStatusSurface =
     effectiveViewMode === "list" ||
     (effectiveViewMode === "board" && effectiveGrouping === "status");

@@ -25,6 +25,7 @@ import type {
   ListIssuesResponse,
   WorkspaceWorkingAgent,
 } from "@multica/core/types";
+import { ScrollRestorationProvider, type ScrollRestorationAdapter } from "../../platform";
 import { IssueSurface, IssueSurfaceWithStore } from "./issue-surface";
 import { createIssueStatusListStore } from "@multica/core/issue-statuses";
 import { baselineFromQuery } from "@multica/core/issue-views/baseline";
@@ -857,6 +858,51 @@ describe("IssueSurface — filtered empty state", () => {
       </QueryClientProvider>
     );
   }
+
+  it("remembers one search text per view when the views share a page", async () => {
+    const entries = new Map<string, string>();
+    const adapter: ScrollRestorationAdapter = {
+      get: () => undefined,
+      getViewState: (key) => entries.get(key),
+      setViewState: (key, value) => {
+        if (value === undefined) entries.delete(key);
+        else entries.set(key, value);
+      },
+    };
+    const page = () => (
+      <QueryClientProvider client={qc}>
+        <ScrollRestorationProvider adapter={adapter}>
+          <IssueSurface
+            scope={{ type: "workspace", actorKind: "all" }}
+            modes={["list"]}
+            renderHeader={({ controller }) => (
+              <input
+                aria-label="search"
+                value={controller.issueSearch}
+                onChange={(event) => controller.setIssueSearch(event.target.value)}
+              />
+            )}
+            batchToolbar="never"
+          />
+        </ScrollRestorationProvider>
+      </QueryClientProvider>
+    );
+    const search = () => screen.findByRole("textbox", { name: "search" });
+    const openView = (id: string | null) =>
+      act(() => useActiveIssueViewStore.getState().setActive("ws-1:workspace", id));
+
+    const first = render(page());
+    fireEvent.change(await search(), { target: { value: "all issues text" } });
+    openView("subscribed");
+    expect(await search()).toHaveValue("");
+    fireEvent.change(await search(), { target: { value: "subscribed text" } });
+    first.unmount();
+
+    render(page());
+    expect(await search()).toHaveValue("subscribed text");
+    openView(null);
+    expect(await search()).toHaveValue("all issues text");
+  });
 
   it("keeps a built-in view's condition when its filters are cleared", async () => {
     const store = getIssueSurfaceViewStore("view:subscribed");

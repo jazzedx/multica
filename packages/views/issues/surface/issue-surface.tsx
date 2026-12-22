@@ -179,7 +179,8 @@ export function IssueSurface({
   // but expensive enough that unexpected flips are performance bugs. Dev-only
   // breadcrumb so a Performance trace showing double mounts can be tied to
   // the exact key transition.
-  const contentKey = `${wsId}:${issueScopeKey(effectiveScope)}:${activeView ? `view:${activeView.id}` : "default"}`;
+  const viewKey = activeView ? `view:${activeView.id}` : "default";
+  const contentKey = `${wsId}:${issueScopeKey(effectiveScope)}:${viewKey}`;
   useEffect(() => {
     if (process.env.NODE_ENV !== "production") {
       console.warn(`[issue-surface] mount ${contentKey}`);
@@ -207,6 +208,7 @@ export function IssueSurface({
           createDefaults={createDefaults}
           allowCreate={allowCreate}
           search={search}
+          searchViewKey={viewKey}
           renderHeader={renderHeader}
           renderEmpty={renderEmpty}
           renderLoading={renderLoading}
@@ -252,6 +254,7 @@ function IssueSurfaceContent({
   createDefaults,
   allowCreate = true,
   search,
+  searchViewKey,
   renderHeader,
   renderEmpty,
   renderLoading,
@@ -259,7 +262,7 @@ function IssueSurfaceContent({
   showClientEmpty,
   batchToolbar,
   contentClassName,
-}: Omit<IssueSurfaceComponentProps, "surfaceKey">) {
+}: Omit<IssueSurfaceComponentProps, "surfaceKey"> & { searchViewKey?: string }) {
   const workspaceId = useWorkspaceId();
   // A guest (MUL-9420) cannot create issues anywhere, sub-issues included.
   const guest = useIsGuest(workspaceId);
@@ -276,6 +279,7 @@ function IssueSurfaceContent({
     modes,
     createDefaults,
     search,
+    searchViewKey,
   });
   const [tableLoadedIssues, setTableLoadedIssues] = useState<Issue[]>([]);
   const handleTableLoadedIssuesChange = useCallback((next: Issue[]) => {
