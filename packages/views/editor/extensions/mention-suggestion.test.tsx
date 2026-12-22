@@ -122,6 +122,9 @@ function fakeQc(data: {
     runtime_bound?: boolean;
     visibility?: "workspace" | "private";
     owner_id?: string | null;
+    workspace_id?: string;
+    share_definition?: boolean;
+    definition_source_id?: string;
     permission_mode?: "private" | "public_to";
     invocation_targets?: Array<{
       target_type: "workspace" | "member" | "team";
@@ -1122,6 +1125,29 @@ describe("createMentionSuggestion", () => {
         disabledReason: "agent_runtime_required",
       }),
     );
+  });
+
+  it.each([
+    ["enables", "the member's copy is ready although the author's row has no computer", "", "runtime-me", undefined],
+    ["disables", "the member has no copy although the author's computer is ready", "runtime-author", null, "agent_runtime_required"],
+  ] as const)("%s a squad led by a shared agent when %s", (_verb, _case, authorRuntime, copyRuntime, disabledReason) => {
+    const shared = { workspace_id: "ws-1", archived_at: null };
+    const qc = fakeQc({
+      members: [{ user_id: "u1", name: "Alice", role: "member" }],
+      agents: [
+        { ...shared, id: "source", name: "Reviewer", owner_id: "author", runtime_id: authorRuntime, share_definition: true },
+        ...(copyRuntime === null ? [] : [
+          { ...shared, id: "copy", name: "Reviewer copy", owner_id: "u1", runtime_id: copyRuntime, visibility: "private" as const, definition_source_id: "source" },
+        ]),
+      ],
+      squads: [{ id: "s1", name: "Review squad", archived_at: null, leader_id: "source" }],
+    });
+
+    const items = createMentionSuggestion(qc).items!(itemArgs("")) as MentionItem[];
+    const squad = items.find((item) => item.type === "squad" && item.id === "s1");
+
+    expect(squad).toBeDefined();
+    expect(squad?.disabledReason).toBe(disabledReason);
   });
 
   it("keeps squads discoverable while the agents cache is not ready", () => {

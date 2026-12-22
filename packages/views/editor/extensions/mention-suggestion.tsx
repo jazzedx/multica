@@ -51,6 +51,8 @@ import type {
   SearchIssueResult,
 } from "@multica/core/types";
 import { FileText, ListTodo, Users } from "@multica/ui/icons";
+import { definitionBindings } from "../../agents/definition-bindings";
+import { sharedRunner } from "../../agents/shared/shared-runner";
 import { ActorAvatar } from "../../common/actor-avatar";
 import { StatusIcon } from "../../issues/components/status-icon";
 import { ProjectIcon } from "../../projects/components/project-icon";
@@ -1623,10 +1625,14 @@ export function createMentionSuggestion(
           ? undefined
           : ("agent_runtime_required" as const),
       }));
+    const { workers } = definitionBindings(agents, wsId, userId);
     const activeAgentRuntimeBinding = new Map(
       agents
         .filter((agent) => !agent.archived_at)
-        .map((agent) => [agent.id, isAgentRuntimeBound(agent)]),
+        .map((agent) => {
+          const runner = sharedRunner(agent, workers, userId);
+          return [agent.id, !!runner && isAgentRuntimeBound(runner)];
+        }),
     );
 
     const squadItems: MentionItem[] = squads
