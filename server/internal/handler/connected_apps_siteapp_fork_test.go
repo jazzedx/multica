@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -170,5 +171,40 @@ func TestSiteAppCallSavesIssuedTokenOnlyOnItsOwnConnection(t *testing.T) {
 				t.Errorf("token saved = %v, want %v", saved, tc.saved)
 			}
 		})
+	}
+}
+
+// A search that cuts its results says so and how many tools matched.
+func TestAppSearchReportsTotalAndTruncated(t *testing.T) {
+	var tools []map[string]any
+	for i := range 41 {
+		tools = append(tools, map[string]any{"name": fmt.Sprintf("get_thing_%02d", i)})
+	}
+	tools = append(tools, map[string]any{"name": "list_rules"})
+	list, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{"tools": tools}})
+	f := newSiteAppsFixture(t, func(_, method, _ string) (string, string, error) {
+		if method == "tools/list" {
+			return string(list), "", nil
+		}
+		return `{"jsonrpc":"2.0","id":1,"result":{"content":[{"type":"text","text":"{}"}]}}`, "", nil
+	})
+	f.attachSiteApp(t, "sonarqube")
+	for _, tc := range []struct {
+		query         string
+		total, listed int
+		truncated     bool
+	}{{"", 42, 40, true}, {"thing", 41, 40, true}, {"rules", 1, 1, false}} {
+		_, text, isError := f.gateway(t, f.token(t), "apps_search_tools", map[string]any{"app": "sonarqube", "query": tc.query})
+		var got struct {
+			Total     *int  `json:"total"`
+			Truncated *bool `json:"truncated"`
+			Tools     []any `json:"tools"`
+		}
+		if err := json.Unmarshal([]byte(text), &got); err != nil || isError || got.Total == nil || got.Truncated == nil {
+			t.Fatalf("search %q: %s", tc.query, text)
+		}
+		if *got.Total != tc.total || *got.Truncated != tc.truncated || len(got.Tools) != tc.listed {
+			t.Errorf("search %q = total %d, truncated %v, %d listed; want %+v", tc.query, *got.Total, *got.Truncated, len(got.Tools), tc)
+		}
 	}
 }

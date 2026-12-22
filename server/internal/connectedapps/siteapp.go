@@ -52,8 +52,11 @@ const (
 	siteProvisionTool = "site_provision"
 
 	siteAppToolCacheTTL = 10 * time.Minute
-	siteProvisionWindow = 75 * time.Second
-	siteMaxReplyBytes   = 2 << 20
+	// siteAppPartialToolCacheTTL is how long an incomplete tool list is reused:
+	// long enough for one search and call, short enough to recover soon.
+	siteAppPartialToolCacheTTL = 30 * time.Second
+	siteProvisionWindow        = 75 * time.Second
+	siteMaxReplyBytes          = 2 << 20
 )
 
 // ErrSiteAppUnsupported means the app slug is not one of the native site apps.
@@ -119,6 +122,16 @@ type siteAppSupport struct {
 type siteToolCache struct {
 	at      time.Time
 	entries []siteToolEntry
+	// partial marks a list some of the app's tools are missing from.
+	partial bool
+}
+
+func (c siteToolCache) fresh(now time.Time) bool {
+	ttl := siteAppToolCacheTTL
+	if c.partial {
+		ttl = siteAppPartialToolCacheTTL
+	}
+	return now.Sub(c.at) < ttl
 }
 
 func newSiteAppSupport(cfg Config) *siteAppSupport {
@@ -573,7 +586,7 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 	key := siteToolCacheKey(conn.ID, conn.AuthVersion, conn.RelayID)
 	now := s.now()
 	s.site.mu.Lock()
-	if cached, ok := s.site.tools[key]; ok && now.Sub(cached.at) < siteAppToolCacheTTL {
+	if cached, ok := s.site.tools[key]; ok && cached.fresh(now) {
 		entries := cached.entries
 		s.site.mu.Unlock()
 		return entries, nil
@@ -581,6 +594,7 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 	s.site.mu.Unlock()
 	var entries []siteToolEntry
 	var firstErr error
+	partial := false
 	for i, adapter := range spec.Adapters {
 		rpc, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
 		reply, _, err := s.siteAdapterCall(ctx, conn, adapter, rpc)
@@ -589,12 +603,18 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 				firstErr = err
 				break
 			}
+			partial = true
 			slog.Warn("connectedapps: site app secondary adapter tools/list failed", "app", spec.Slug, "adapter", adapter, "error", err)
 			continue
 		}
 		var envelope struct {
 			Result struct {
 				Tools []siteAppTool `json:"tools"`
+				// The adapter sets this when it could not reach the app's own
+				// tool list and advertises its built-in subset instead.
+				Meta struct {
+					Partial bool `json:"multica/partial"`
+				} `json:"_meta"`
 			} `json:"result"`
 			Error *struct {
 				Code    int    `json:"code"`
@@ -610,8 +630,11 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 				firstErr = errors.New(msg)
 				break
 			}
+			partial = true
+			slog.Warn("connectedapps: site app secondary adapter tools/list refused", "app", spec.Slug, "adapter", adapter, "error", msg)
 			continue
 		}
+		partial = partial || envelope.Result.Meta.Partial
 		for _, tool := range envelope.Result.Tools {
 			name := strings.TrimSpace(tool.Name)
 			if name == "" {
@@ -636,7 +659,7 @@ func (s *Service) siteToolEntries(ctx context.Context, conn siteAppConnection, s
 	}
 	sort.SliceStable(entries, func(i, j int) bool { return entries[i].Tool.Slug < entries[j].Tool.Slug })
 	s.site.mu.Lock()
-	s.site.tools[key] = siteToolCache{at: now, entries: entries}
+	s.site.tools[key] = siteToolCache{at: now, entries: entries, partial: partial}
 	s.site.mu.Unlock()
 	return entries, nil
 }

@@ -249,7 +249,7 @@ func gatewayTools() []map[string]any {
 		},
 		{
 			"name":        toolSearchTools,
-			"description": "Search the tools of one app. Returns tool slugs, what they do, and whether a call is allowed or blocked.",
+			"description": "Search the tools of one app. Returns tool slugs, what they do, and whether a call is allowed or blocked. total counts every match; when truncated is true only the best matches are listed, so search again with a more specific query.",
 			"inputSchema": map[string]any{
 				"type": "object",
 				"properties": map[string]any{
@@ -532,10 +532,11 @@ func (s *Service) toolSearch(ctx context.Context, rn *run, slug, query string) m
 		hits = append(hits, hit{Tool: t.Slug, Description: desc, Class: class, Policy: policy, score: score})
 	}
 	sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
-	if len(hits) > maxSearchResults {
+	total := len(hits)
+	if total > maxSearchResults {
 		hits = hits[:maxSearchResults]
 	}
-	return jsonResult(map[string]any{"app": slug, "tools": hits})
+	return jsonResult(map[string]any{"app": slug, "total": total, "truncated": total > len(hits), "tools": hits})
 }
 
 func (s *Service) toolGet(ctx context.Context, rn *run, toolSlug string) map[string]any {

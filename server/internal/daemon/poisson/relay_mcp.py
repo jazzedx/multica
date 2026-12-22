@@ -31,6 +31,8 @@ CONFLUENCE_LOCAL = {'confluence_search_pages', 'confluence_sync_spaces', 'conflu
 # Upstream MCP servers proxied with the requester's own sign-in.
 UPSTREAM = {'ones': ones_official, 'confluence': confluence_mcp}
 STATUS = {'ones': 'ones_official_status', 'confluence': 'confluence_full_status'}
+# Result metadata: the listed tools are the built-in subset, not the service's own list.
+PARTIAL_META = 'multica/partial'
 VERSIONS = ('2025-06-18', '2025-03-26', '2024-11-05')
 # relayclient rejects adapter stdout above 2 MiB; leave margin for JSON-RPC framing,
 # optional {"reply": ..., "token": ...} wrapping, and relay headers.
@@ -151,19 +153,24 @@ def _degraded_upstream_list(adapter, basic):
 
 def adapter_tools(adapter, username=None, secret=None):
     """The tools this adapter advertises, which is exactly what it can dispatch."""
+    return _advertised(adapter, username, secret)[0]
+
+
+def _advertised(adapter, username, secret):
+    """The advertised tools, and whether the service's own list is missing from them."""
     basic = basic_tools(adapter)
     if adapter == 'sonarqube':
-        return basic + sonar_tools.TOOLS
+        return basic + sonar_tools.TOOLS, False
     if adapter == 'nexus':
-        return nexus_tools.TOOLS
+        return nexus_tools.TOOLS, False
     if adapter == 'ones-wiki':
         # The advertised nine are the ones-mcp-plus toolset. The built-in
         # implementations cover all nine; the Multica-only page creation and
         # space listing stay callable but uncounted.
-        return [tool for tool in basic if tool['name'] not in BUILTIN_ONLY['ones-wiki']]
+        return [tool for tool in basic if tool['name'] not in BUILTIN_ONLY['ones-wiki']], False
     upstream = UPSTREAM.get(adapter)
     if upstream is None or not username or not secret:
-        return basic
+        return basic, False
     pinned = {tool['name'] for tool in basic}
     if adapter in STATUS:
         pinned.add(STATUS[adapter])
@@ -172,18 +179,18 @@ def adapter_tools(adapter, username=None, secret=None):
     except ones_official.VerificationRequired as exc:
         fallback = _degraded_upstream_list(adapter, basic)
         fallback[-1]['description'] = str(exc)
-        return fallback
+        return fallback, True
     except Exception:
-        return _degraded_upstream_list(adapter, basic)
+        return _degraded_upstream_list(adapter, basic), True
     if type(extra) is not list:
-        return _degraded_upstream_list(adapter, basic)
+        return _degraded_upstream_list(adapter, basic), True
     # The service's own list is authoritative while it is reachable: the
     # built-in fallbacks are hidden so the advertised count stays truthful.
     # A fitted list already serialized within the relay budget.
     fitted = _fit_tools_for_relay(pinned, extra)
     if fitted is None:
-        return _degraded_upstream_list(adapter, basic)
-    return fitted
+        return _degraded_upstream_list(adapter, basic), True
+    return fitted, False
 
 
 def _local(adapter, name):
@@ -355,7 +362,14 @@ def _dispatch(envelope, account):
             return {**reply, 'result': {'tools': tools}}
         # Other personal access tokens cannot drive the upstream toolset, so only
         # the built-in tools are advertised.
-        result = {'tools': basic_tools(adapter) if envelope.get('pat') else adapter_tools(adapter, envelope['username'], envelope['secret'])}
+        if envelope.get('pat'):
+            result = {'tools': basic_tools(adapter)}
+        else:
+            tools, partial = _advertised(adapter, envelope['username'], envelope['secret'])
+            result = {'tools': tools}
+            if partial:
+                # The server keeps a partial list only briefly.
+                result['_meta'] = {PARTIAL_META: True}
     elif method == 'tools/call':
         name = params.get('name')
         arguments = params.get('arguments', {})

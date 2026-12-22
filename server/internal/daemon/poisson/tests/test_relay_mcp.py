@@ -78,6 +78,16 @@ class RelayMCPTest(unittest.TestCase):
             reply = self.rpc('ones', 'tools/call', {'name': 'who_am_i'})
         self.assertTrue(reply['result']['isError'])
 
+    def test_a_reduced_list_is_flagged_and_a_complete_one_is_not(self):
+        failure = relay_mcp.mcp_client.UpstreamError('fixture')
+        for adapter, upstream in (('ones', relay_mcp.ones_official), ('confluence', relay_mcp.confluence_mcp)):
+            with patch.object(upstream, 'tools', side_effect=failure):
+                reduced = self.rpc(adapter, 'tools/list', {})['result']
+            self.assertEqual(reduced['_meta'], {'multica/partial': True})
+            with patch.object(upstream, 'tools', return_value=[{'name': 'who_am_i'}]):
+                self.assertNotIn('_meta', self.rpc(adapter, 'tools/list', {})['result'])
+        self.assertNotIn('_meta', self.rpc('ones-wiki', 'tools/list', {})['result'])
+
     def test_oversized_upstream_tools_are_trimmed_to_relay_budget(self):
         huge = {'name': 'who_am_i', 'description': 'x' * 500,
                 'inputSchema': {'type': 'object', 'properties': {'q': {'type': 'string'}}}}
