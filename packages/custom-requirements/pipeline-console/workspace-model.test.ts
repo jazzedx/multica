@@ -229,6 +229,29 @@ describe("workspace model helpers", () => {
     });
   });
 
+  it("MULT-237: round-trips inbox sign-off focus params", () => {
+    expect(parseConsoleHash("#view=inbox&issue=MULT-237&status=flow_design_review&signoff=s-1")).toEqual({
+      view: "inbox",
+      run: null,
+      node: null,
+      tab: "dag",
+      inboxIssue: "MULT-237",
+      inboxStatus: "flow_design_review",
+      signoff: "s-1",
+    });
+    expect(
+      buildConsoleHash({
+        view: "inbox",
+        inboxIssue: "MULT-237",
+        inboxStatus: "flow_design_review",
+        signoff: "s-1",
+      }),
+    ).toBe("#view=inbox&issue=MULT-237&status=flow_design_review&signoff=s-1");
+    expect(buildConsoleHash({ view: "overview", inboxIssue: "MULT-237", status: "MULT-237" })).toBe(
+      "#view=overview",
+    );
+  });
+
   it("matches work items to their pipeline run by root issue or dispatched node", () => {
     const nodes: WorkspaceNodeRef[] = [{ id: "n-child", identifier: "MULT-3" }];
     const run = (

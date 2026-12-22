@@ -99,3 +99,17 @@ describe("five-stage model", () => {
     expect(inactive.every((stage) => !stage.active)).toBe(true);
   });
 });
+
+describe("MULT-237 linear five-stage mapping", () => {
+  it("maps linear status keys explicitly without regex guessing", () => {
+    expect(fiveStageOfStatusKey("todo")).toBe("research");
+    expect(fiveStageOfStatusKey("flow_design")).toBe("analysis");
+    expect(fiveStageOfStatusKey("flow_design_review")).toBe("analysis");
+    expect(fiveStageOfStatusKey("station_7")).toBe("development");
+    expect(fiveStageOfStatusKey("stage_4")).toBe("development");
+    expect(fiveStageOfStatusKey("flow_review")).toBe("release");
+    expect(fiveStageOfStatusKey("flow_merge")).toBe("release");
+    expect(fiveStageOfStatusKey("done")).toBe("release");
+    expect(fiveStageOfStatusKey("cancelled")).toBe("retro");
+  });
+});

@@ -11,6 +11,7 @@ import type {
   RequirementStartPhase,
   RequirementType,
 } from "../model";
+import type { LinearPipelineOwner } from "../linear-flow/pipeline-nodes";
 
 export type RequirementGroupId = "human" | "ai" | "milestone" | "abnormal" | "terminal";
 export type RequirementPriority = "必达" | "期望" | "可选" | "未设置";
@@ -75,6 +76,8 @@ export interface Requirement {
   projectId?: string | null;
   /** Parent issue UUID for an L1 sub-requirement; absent for L0 roots. */
   parentIssueId?: string | null;
+  /** MULT-237: handler configured on the bound workflow for the current status. */
+  pipelineOwner?: LinearPipelineOwner | null;
 }
 
 export interface OpenQuestionItem {

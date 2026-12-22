@@ -9,6 +9,7 @@ import {
   createdRequirementRef,
   deliveryBucketOf,
   devGateTitle,
+  devNodeProjection,
   devOverview,
   directInputPayload,
   groupDeliveryRequirements,
@@ -253,5 +254,78 @@ describe("dev workbench direct input and split projection", () => {
       { label: "工程师直接输入", value: "张三" },
       { label: "备注", value: "补充说明" },
     ]);
+  });
+});
+
+describe("MULT-237 linear pipeline node projection", () => {
+  it("recognises the two linear manual gates", () => {
+    expect(pendingDevGateFor(req({ statusKey: "flow_design_review", status: "方案设计确认" }))).toBe("flow_design_review");
+    expect(pendingDevGateFor(req({ statusKey: "flow_review", status: "人工审核" }))).toBe("flow_review");
+    expect(pendingDevGateFor(req({ statusKey: "flow_design", status: "方案设计" }))).toBeNull();
+    expect(pendingDevGateFor(req({ statusKey: "flow_merge", status: "代码合并" }))).toBeNull();
+    expect(devGateTitle("flow_design_review")).toBe("方案设计确认");
+    expect(devGateTitle("flow_review")).toBe("人工审核");
+  });
+
+  it("counts flow_design and flow_design_review rows in the in_dev bucket and lists pending gates", () => {
+    const rows = [
+      req({ id: "MULT-236", statusKey: "flow_design", status: "方案设计" }),
+      req({ id: "MULT-237", statusKey: "flow_design_review", status: "方案设计确认" }),
+    ];
+    expect(deliveryBucketOf(rows[0]!)).toBe("in_dev");
+    const overview = devOverview(rows, [], { slug: "acme" });
+    expect(overview.counts.in_dev).toBe(2);
+    expect(overview.pendingGates).toHaveLength(1);
+    expect(overview.pendingGates[0]).toMatchObject({
+      requirementId: "MULT-237",
+      gateId: "flow_design_review",
+      gateTitle: "方案设计确认",
+      manualGate: true,
+      identifier: "MULT-237",
+      signoffHref: "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
+    });
+  });
+
+  it("projects node label, owner and next step with sign-off deep link", () => {
+    const row = req({
+      id: "MULT-237",
+      statusKey: "flow_design_review",
+      status: "方案设计确认",
+      pipelineOwner: { kind: "member", id: "member-1" },
+    });
+    const projection = devNodeProjection(row, {
+      slug: "acme",
+      directory: { members: { "member-1": "需求负责人" } },
+    });
+    expect(projection).toMatchObject({
+      nodeKey: "flow_design_review",
+      nodeLabel: "方案设计确认",
+      ownerKind: "member",
+      ownerLabel: "需求负责人",
+      manualGate: true,
+      pendingConfirmation: true,
+      nextActionLabel: "去签认",
+      signoffHref: "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
+      unknown: false,
+    });
+    const design = devNodeProjection(req({ statusKey: "flow_design", status: "方案设计" }), { slug: "acme" });
+    expect(design).toMatchObject({
+      nodeLabel: "方案设计",
+      pendingConfirmation: false,
+      nextActionLabel: "等待方案设计完成",
+      signoffHref: null,
+    });
+    expect(design.ownerLabel).toBe("未指派");
+  });
+
+  it("labels an unknown status explicitly", () => {
+    const projection = devNodeProjection(req({ statusKey: "mystery_status", status: "新状态" }), { slug: "acme" });
+    expect(projection).toMatchObject({
+      nodeLabel: "新状态",
+      unknown: true,
+      pendingConfirmation: false,
+      nextActionLabel: "待识别",
+      signoffHref: null,
+    });
   });
 });

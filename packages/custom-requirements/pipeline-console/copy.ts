@@ -1,3 +1,9 @@
+import { LINEAR_PIPELINE_NODES, LINEAR_PIPELINE_STATUS_KEYS } from "../linear-flow/pipeline-nodes";
+
+const LINEAR_STATUS_LABELS: Record<string, string> = Object.fromEntries(
+  LINEAR_PIPELINE_STATUS_KEYS.map((key) => [key, LINEAR_PIPELINE_NODES[key].label]),
+);
+
 /** Chinese copy for the FlowPilot console; custom copy stays as constants. */
 export const CONSOLE_COPY = {
   brand: "FlowPilot",
@@ -258,14 +264,7 @@ export const CONSOLE_COPY = {
     escalated: "已升级",
     delivered: "已交付",
     cancelled: "已取消",
-    todo: "待办",
-    flow_design: "方案设计",
-    flow_design_review: "方案设计确认",
-    station_7: "开发",
-    stage_4: "业务测试",
-    flow_review: "人工审核",
-    flow_merge: "代码合并",
-    done: "完成",
+    ...LINEAR_STATUS_LABELS,
   } as Record<string, string>,
   gateStateLabels: {
     done: "已通过",
@@ -548,6 +547,8 @@ export const CONSOLE_COPY = {
   inboxEscDetailWriting: "写回内容",
   inboxDecisionRecorded: (id: string) => `决策记录 decisions/${id}.json`,
   inboxListSignoffGroup: "人工签认",
+  inboxFocusMissing: "未找到该需求的待签认条目，可能已处理或状态分支尚未同步",
+  inboxFocusViewAll: "查看全部待确认",
   inboxListEscalationGroup: "升级决策",
   inboxListEmptyGroup: "暂无",
   inboxOpenRun: "查看运行详情",

@@ -4,6 +4,10 @@ import type { Project, StorageAdapter } from "@multica/core/types";
 import type { Requirement } from "../delivery-control/model";
 import { fiveStageOfRequirement } from "./five-stage";
 import { COCKPIT_COPY } from "./copy";
+import {
+  LINEAR_PIPELINE_NODES,
+  isLinearPipelineStatus,
+} from "../linear-flow/pipeline-nodes";
 
 export type WorkbenchId = "research" | "docs" | "dev";
 
@@ -16,7 +20,8 @@ export type RequirementLifecycleState =
   | "in_dev"
   | "released"
   | "retro_done"
-  | "terminated";
+  | "terminated"
+  | "unknown";
 
 const LIFECYCLE_LABELS: Readonly<Record<RequirementLifecycleState, string>> = {
   candidate: "候选",
@@ -26,6 +31,7 @@ const LIFECYCLE_LABELS: Readonly<Record<RequirementLifecycleState, string>> = {
   released: "已发布",
   retro_done: "复盘完成",
   terminated: "已终止或已取消",
+  unknown: "待识别",
 };
 
 const LIFECYCLE_STATES = Object.keys(LIFECYCLE_LABELS) as RequirementLifecycleState[];
@@ -45,6 +51,31 @@ export interface RequirementWorkbenchFields {
 }
 
 export type WorkbenchRequirement = Requirement & RequirementWorkbenchFields;
+
+export type WorkbenchStatusProjection =
+  | { kind: "linear-node"; statusKey: string; node: (typeof LINEAR_PIPELINE_NODES)[keyof typeof LINEAR_PIPELINE_NODES]; lifecycle: RequirementLifecycleState }
+  | { kind: "lifecycle"; lifecycle: RequirementLifecycleState }
+  | { kind: "unknown"; statusKey: string; label: string };
+
+/** MULT-237: explicit status projection used by the dev workbench and tests. */
+export function workbenchStatusProjection(
+  requirement: WorkbenchRequirement,
+): WorkbenchStatusProjection {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  if (isLinearPipelineStatus(statusKey)) {
+    return {
+      kind: "linear-node",
+      statusKey,
+      node: LINEAR_PIPELINE_NODES[statusKey],
+      lifecycle: LINEAR_PIPELINE_NODES[statusKey].lifecycle,
+    };
+  }
+  const lifecycle = requirementLifecycleState(requirement);
+  if (lifecycle === "unknown") {
+    return { kind: "unknown", statusKey, label: requirement.status?.trim() || "待识别" };
+  }
+  return { kind: "lifecycle", lifecycle };
+}
 
 export function projectRequirements(
   requirements: readonly Requirement[],
@@ -72,6 +103,11 @@ const DEV_STATUS_KEYS = new Set([
   "gate_6",
   "station_7",
   "gate_7",
+  // Linear R&D pipeline nodes (MULT-237).
+  "flow_design",
+  "flow_design_review",
+  "flow_review",
+  "flow_merge",
   "station_8",
   "gate_8",
   "station_9",
@@ -105,6 +141,7 @@ const CANDIDATE_STATUS_KEYS = new Set([
 const RELEASED_STATUS_KEYS = new Set([
   "stage_7",
   "released",
+  "done",
 ]);
 
 const RETRO_DONE_STATUS_KEYS = new Set(["stage_8"]);
@@ -112,13 +149,31 @@ const RETRO_DONE_STATUS_KEYS = new Set(["stage_8"]);
 const TERMINATED_NAME = /终止|取消/;
 const RELEASED_NAME = /已发布/;
 
+function isKnownLegacyStatusKey(statusKey: string): boolean {
+  return (
+    DEV_STATUS_KEYS.has(statusKey) ||
+    ANALYSIS_STATUS_KEYS.has(statusKey) ||
+    CANDIDATE_STATUS_KEYS.has(statusKey) ||
+    RELEASED_STATUS_KEYS.has(statusKey) ||
+    RETRO_DONE_STATUS_KEYS.has(statusKey) ||
+    statusKey === "ready" ||
+    statusKey === "released" ||
+    statusKey === "archived" ||
+    statusKey === "cancelled"
+  );
+}
+
 export function requirementLifecycleState(
   requirement: WorkbenchRequirement,
 ): RequirementLifecycleState {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  // Linear pipeline nodes and genuinely unknown keys project explicitly, so an
+  // upstream stale injection cannot override them.
+  if (isLinearPipelineStatus(statusKey)) return LINEAR_PIPELINE_NODES[statusKey].lifecycle;
+  if (statusKey && !isKnownLegacyStatusKey(statusKey)) return "unknown";
   if (requirement.lifecycle && LIFECYCLE_STATES.includes(requirement.lifecycle)) {
     return requirement.lifecycle;
   }
-  const statusKey = requirement.statusKey?.trim() ?? "";
   const status = requirement.status?.trim() ?? "";
   if (statusKey === "cancelled" || requirement.group === "terminal" || TERMINATED_NAME.test(status)) {
     return "terminated";
@@ -131,10 +186,13 @@ export function requirementLifecycleState(
   if (ANALYSIS_STATUS_KEYS.has(statusKey)) return "analyzing";
   if (CANDIDATE_STATUS_KEYS.has(statusKey)) return "candidate";
   if (!statusKey || requirement.group === "human") return "candidate";
-  return "analyzing";
+  return "unknown";
 }
 
 export function requirementLifecycleLabel(requirement: WorkbenchRequirement): string {
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  if (isLinearPipelineStatus(statusKey)) return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
+  if (statusKey && !isKnownLegacyStatusKey(statusKey)) return LIFECYCLE_LABELS.unknown;
   if (requirement.lifecycleLabel) return requirement.lifecycleLabel;
   return LIFECYCLE_LABELS[requirementLifecycleState(requirement)];
 }
@@ -148,7 +206,12 @@ export function requirementLifecycleLabel(requirement: WorkbenchRequirement): st
 export function requirementWorkbenchSlices(
   requirement: WorkbenchRequirement,
 ): WorkbenchId[] {
-  if (Array.isArray(requirement.workbenchSlices)) return [...requirement.workbenchSlices];
+  const statusKey = requirement.statusKey?.trim() ?? "";
+  const linear = isLinearPipelineStatus(statusKey);
+  const unknown = Boolean(statusKey) && !linear && !isKnownLegacyStatusKey(statusKey);
+  if (!linear && !unknown && Array.isArray(requirement.workbenchSlices)) {
+    return [...requirement.workbenchSlices];
+  }
   const state = requirementLifecycleState(requirement);
   if (state === "terminated") return [];
   const slices: WorkbenchId[] = [];
@@ -159,7 +222,8 @@ export function requirementWorkbenchSlices(
     state === "ready_for_dev" ||
     state === "in_dev" ||
     state === "released" ||
-    state === "retro_done"
+    state === "retro_done" ||
+    state === "unknown"
   ) {
     slices.push("dev");
   }
@@ -181,6 +245,7 @@ export function workbenchSliceLabel(
   requirement: WorkbenchRequirement,
 ): string {
   const state = requirementLifecycleState(requirement);
+  if (workbench === "dev" && state === "unknown") return "待识别节点";
   if (workbench === "docs" && state === "candidate") return "待分析";
   if (workbench === "research" && state === "candidate") return "候选";
   return requirementLifecycleLabel(requirement);

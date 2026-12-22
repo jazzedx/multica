@@ -754,6 +754,49 @@ describe("Stage 2 inbox view", () => {
     fireEvent.click(screen.getByRole("button", { name: /MULT-221[\s\S]*第二个待确认节点/ }));
     expect(await screen.findByRole("heading", { level: 2, name: "MULT-221 第二个待确认节点" })).toBeTruthy();
   });
+
+  it("MULT-237: focuses the matching sign-off from the inbox hash deep link", async () => {
+    const base = demoSnapshot();
+    const first = signoffItem();
+    const second: InboxSignoff = {
+      ...signoffItem(),
+      id: "signoff:node-other:flow_review",
+      node_id: "node-other",
+      node_identifier: "MULT-221",
+      node_title: "第二个待确认节点",
+      issue_id: "issue-other",
+      issue_identifier: "MULT-221",
+      gate_name: "G4 UED 设计确认",
+      changed_files: [],
+    };
+    envelope = {
+      available: true,
+      snapshot: { ...base, inbox: { ...base.inbox, waiting_signoffs: [first, second] } },
+    };
+    window.history.replaceState(
+      null,
+      "",
+      "/acme/cockpit/pipeline#view=inbox&issue=MULT-221&status=flow_review",
+    );
+    renderPage({ initialDemo: true });
+    expect(await screen.findByRole("heading", { level: 2, name: "MULT-221 第二个待确认节点" })).toBeTruthy();
+    expect(document.querySelector('[data-inbox-focus="true"]')).toBeTruthy();
+    expect(screen.queryByText(CONSOLE_COPY.inboxFocusMissing)).toBeNull();
+  });
+
+  it("MULT-237: shows an explicit notice when the deep link matches no pending sign-off", async () => {
+    envelope = withSignoffEnvelope();
+    window.history.replaceState(
+      null,
+      "",
+      "/acme/cockpit/pipeline#view=inbox&issue=MULT-999&status=flow_review",
+    );
+    renderPage({ initialDemo: true });
+    expect(await screen.findByText(CONSOLE_COPY.inboxFocusMissing)).toBeTruthy();
+    expect(screen.getByRole("heading", { level: 2, name: "MULT-220 契约确认节点" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: CONSOLE_COPY.inboxFocusViewAll }));
+    expect(screen.queryByText(CONSOLE_COPY.inboxFocusMissing)).toBeNull();
+  });
 });
 
 describe("run detail manual gate actions", () => {

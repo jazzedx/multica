@@ -1491,6 +1491,10 @@ export interface ConsoleLocation {
   status?: string;
   project?: string;
   page?: number;
+  /** MULT-237: inbox deep link selecting a requirement's pending sign-off. */
+  inboxIssue?: string | null;
+  inboxStatus?: string | null;
+  signoff?: string | null;
 }
 
 const VIEWS: readonly ConsoleView[] = [
@@ -1525,6 +1529,14 @@ export function parseConsoleHash(hash: string): ConsoleLocation {
     node: params.get("node") || null,
     tab: TABS.includes(tabParam as RunTab) ? (tabParam as RunTab) : "dag",
   };
+  if (view === "inbox") {
+    const issue = params.get("issue")?.trim();
+    const status = params.get("status")?.trim();
+    const signoff = params.get("signoff")?.trim();
+    if (issue) location.inboxIssue = issue;
+    if (status) location.inboxStatus = status;
+    if (signoff) location.signoff = signoff;
+  }
   if (view === "workspace") {
     const q = params.get("q")?.trim();
     if (q) location.q = q;
@@ -1552,6 +1564,14 @@ export function buildConsoleHash(location: Partial<ConsoleLocation>): string {
       params.set("project", location.project);
     }
     if (location.page && location.page > 1) params.set("page", String(location.page));
+  }
+  if (location.view === "inbox") {
+    const issue = location.inboxIssue?.trim();
+    const status = location.inboxStatus?.trim();
+    const signoff = location.signoff?.trim();
+    if (issue) params.set("issue", issue);
+    if (issue && status) params.set("status", status);
+    if (issue && signoff) params.set("signoff", signoff);
   }
   return `#${params.toString()}`;
 }

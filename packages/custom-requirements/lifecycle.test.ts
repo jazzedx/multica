@@ -60,14 +60,32 @@ describe("requirement lifecycle (derived seven states)", () => {
     expect(requirementLifecycle({ ...base, statusKey: "cancelled" }).state).toBe("terminated");
   });
 
-  it("does not treat a dragged dev status as released when gate_5 has no evidence", () => {
+  it("MULT-237: projects linear pipeline nodes into in_dev without gate_5 timeline evidence", () => {
     const view = requirementLifecycle({
       ...base,
       statusKey: "station_7",
       approvedGates: [],
     });
-    expect(view.state).toBe("analyzing");
-    expect(view.label).toBe("分析中");
+    expect(view.state).toBe("in_dev");
+    expect(view.label).toBe("研发中");
+    for (const statusKey of ["flow_design", "flow_design_review", "station_7", "stage_4", "flow_review", "flow_merge"]) {
+      expect(requirementLifecycle({ ...base, statusKey, approvedGates: [] }).state).toBe("in_dev");
+      expect(requirementSlicesOf({
+        requirementType: "标准",
+        lifecycle: requirementLifecycle({ ...base, statusKey, approvedGates: [] }),
+      })).toEqual(["dev"]);
+    }
+    expect(requirementLifecycle({ ...base, statusKey: "todo" }).state).toBe("candidate");
+    expect(requirementLifecycle({ ...base, statusKey: "done" }).state).toBe("released");
+    expect(requirementLifecycle({ ...base, statusKey: "cancelled" }).state).toBe("terminated");
+  });
+
+  it("MULT-237: reports an unknown status key explicitly instead of analyzing", () => {
+    const view = requirementLifecycle({ ...base, statusKey: "mystery_status" });
+    expect(view.state).toBe("unknown");
+    expect(view.label).toBe("待识别");
+    expect(view.stage).toBe("development");
+    expect(requirementSlicesOf({ requirementType: "标准", lifecycle: view })).toEqual(["dev"]);
   });
 
   it("keeps blocking orthogonal to the lifecycle state", () => {

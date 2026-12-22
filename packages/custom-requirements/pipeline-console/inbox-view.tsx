@@ -87,11 +87,19 @@ export interface InboxIssueLink {
   identifier: string;
 }
 
+export interface InboxFocusTarget {
+  issue?: string | null;
+  status?: string | null;
+  signoffId?: string | null;
+}
+
 export interface InboxViewProps {
   snapshot: ConsoleSnapshot;
   onRefresh: () => void;
   onOpenRun?: (runId: string, nodeId: string) => void;
   issueHref?: (issue: InboxIssueLink) => string | null;
+  /** MULT-237: deep link from the workbench selecting one pending sign-off. */
+  focus?: InboxFocusTarget | null;
 }
 
 const DECISION_ENDPOINT = "/pipeline-console/decision";
@@ -2469,12 +2477,49 @@ function RecentDecisionRow({
   );
 }
 
-export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxViewProps) {
-  const [filter, setFilter] = useState<InboxFilter>("all");
+export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref, focus }: InboxViewProps) {
+  const hasInitialFocus = Boolean(focus && (focus.issue || focus.status || focus.signoffId));
+  const [activeFocus, setActiveFocus] = useState<InboxFocusTarget | null>(() =>
+    hasInitialFocus ? focus ?? null : null,
+  );
+  const [filter, setFilter] = useState<InboxFilter>(() => (hasInitialFocus ? "signoff" : "all"));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [notice, setNotice] = useState("");
   const signoffs = snapshot.inbox.waiting_signoffs;
   const escalations = snapshot.inbox.escalations;
+  const focusIssue = focus?.issue ?? null;
+  const focusStatus = focus?.status ?? null;
+  const focusSignoffId = focus?.signoffId ?? null;
+  useEffect(() => {
+    const next = focusIssue || focusStatus || focusSignoffId ? { issue: focusIssue, status: focusStatus, signoffId: focusSignoffId } : null;
+    setActiveFocus(next);
+    if (next) setFilter("signoff");
+  }, [focusIssue, focusStatus, focusSignoffId]);
+  const focusMatch = useMemo(() => {
+    if (!activeFocus) return null;
+    const norm = (value: string | null | undefined) => (value ?? "").trim().toLowerCase();
+    if (activeFocus.signoffId) {
+      const id = activeFocus.signoffId.trim();
+      const byId = signoffs.find((item) => item.id === id || `signoff:${item.id}` === id);
+      if (byId) return byId;
+    }
+    if (activeFocus.issue) {
+      const issue = norm(activeFocus.issue);
+      const status = norm(activeFocus.status);
+      return (
+        signoffs.find(
+          (item) =>
+            (norm(item.issue_identifier) === issue || norm(item.issue_id) === issue) &&
+            (!status || norm(item.status_key) === status),
+        ) ?? null
+      );
+    }
+    return null;
+  }, [activeFocus, signoffs]);
+  const focusKey = focusMatch ? `signoff:${focusMatch.id}` : null;
+  useEffect(() => {
+    if (focusKey) setSelectedId(focusKey);
+  }, [focusKey]);
   const stuck = useMemo<InboxStuck[]>(
     () => snapshot.inbox.stuck ?? [],
     [snapshot.inbox.stuck],
@@ -2512,6 +2557,7 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
   const handleDone = (message: string) => {
     setNotice(message);
     setSelectedId(null);
+    setActiveFocus(null);
     onRefresh();
   };
 
@@ -2553,6 +2599,27 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
         </div>
       </div>
 
+      {activeFocus && !focusMatch ? (
+        <div
+          data-inbox-focus-missing="true"
+          role="status"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-[#fedf89] bg-[#fffaeb] px-3 py-2 text-[12px] text-[#92400e]"
+        >
+          <span>{CONSOLE_COPY.inboxFocusMissing}</span>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveFocus(null);
+              setFilter("all");
+              setSelectedId(null);
+            }}
+            className="rounded-md border border-[#f7c77a] bg-white px-2 py-1 text-[11px] font-semibold text-[#92400e] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
+          >
+            {CONSOLE_COPY.inboxFocusViewAll}
+          </button>
+        </div>
+      ) : null}
+
       {notice ? (
         <div role="status" className="flex items-center gap-2 rounded-lg border border-[#abefc6] bg-[#ecfdf3] px-3 py-2 text-[12px] text-[#067647]">
           <CheckCircle2 className="size-4 shrink-0" aria-hidden="true" />
@@ -2590,6 +2657,10 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
               onSelect={(key) => setSelectedId(key)}
             />
             {selected ? (
+              <div
+                data-inbox-focus={focusKey && selected.key === focusKey ? "true" : undefined}
+                className="min-w-0"
+              >
               <Panel as="section" className="min-w-0 overflow-hidden">
                 {selected.kind === "signoff" ? (
                   <SignoffDetail
@@ -2620,6 +2691,7 @@ export function InboxView({ snapshot, onRefresh, onOpenRun, issueHref }: InboxVi
                   />
                 )}
               </Panel>
+              </div>
             ) : null}
           </div>
         )}

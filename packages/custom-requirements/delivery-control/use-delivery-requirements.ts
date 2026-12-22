@@ -11,6 +11,7 @@ import { labelListOptions } from "@multica/core/labels/queries";
 import { propertyListOptions } from "@multica/core/properties";
 import { useRequiredWorkspaceSlug, paths } from "@multica/core/paths";
 import { findCollabWorkflow, gateKeysOf } from "../collab";
+import { linearNodeOwnerOf } from "../linear-flow/pipeline-nodes";
 import { readRootMarkers } from "../dispatch/markers";
 import {
   requirementLifecycle,
@@ -156,6 +157,7 @@ export function useDeliveryRequirements(projectId?: string | null): {
             lifecycle,
             sourceTrace,
           };
+          const pipelineOwner = linearNodeOwnerOf(workflow, issue.project_id, issue.status);
           return {
             ...base,
             projectId: issue.project_id,
@@ -170,6 +172,7 @@ export function useDeliveryRequirements(projectId?: string | null): {
             origin: requirementOriginOf(sliceInput),
             workbenchSlices: requirementSlicesOf(sliceInput),
             sourceTrace,
+            pipelineOwner,
             href: paths.workspace(slug).requirementWorkbench(issue.id),
           };
         }),

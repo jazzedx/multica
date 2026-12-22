@@ -9302,13 +9302,13 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-gate="MULT-222"]')).toBeNull();
     expect(tree.querySelector('[data-split-prd="MULT-222"]')).toBeNull();
     expect(tree.querySelector('[data-split-ued="MULT-222"]')).toBeNull();
-    expect(tree.querySelector('[data-split-status="MULT-222"]')?.textContent).toBe("已完成");
+    expect(tree.querySelector('[data-split-status="MULT-222"]')?.textContent).toBe("完成");
     expect(tree.querySelector('[data-split-pending="MULT-222"]')).toBeNull();
     expect(tree.textContent).not.toContain("暂无 L1 子需求");
     expect(tree.querySelector('[data-split-child-kind="MULT-224"]')?.textContent).toBe(
       "子 Issue（返工/修复）",
     );
-    expect(tree.querySelector('[data-split-status="MULT-224"]')?.textContent).toBe("已完成");
+    expect(tree.querySelector('[data-split-status="MULT-224"]')?.textContent).toBe("完成");
     expect(tree.querySelector('[data-split-action="prd"][data-split-action-requirement="MULT-224"]')).toBeNull();
   });
 
@@ -9327,7 +9327,7 @@ describe("MULT-231 L0→L1 split tree status accuracy", () => {
     expect(tree.querySelector('[data-split-ued="MULT-228"]')).toBeNull();
     expect(tree.querySelector('[data-split-status="MULT-228"]')?.textContent).toBe("方案设计");
     expect(tree.querySelector('[data-split-next-action="MULT-228"]')?.textContent).toContain(
-      "方案设计确认",
+      "等待方案设计完成",
     );
     expect(tree.querySelector('[data-split-pending="MULT-228"]')).toBeNull();
     expect(tree.textContent).not.toContain("待确认 0");

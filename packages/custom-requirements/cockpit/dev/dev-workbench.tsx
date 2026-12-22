@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { paths } from "@multica/core/paths";
 import { childIssuesOptions, issueTimelineOptions, useUpdateIssue } from "@multica/core/issues";
 import { propertyListOptions } from "@multica/core/properties/queries";
+import { agentListOptions, memberListOptions } from "@multica/core/workspace/queries";
 import type { IssueProperty, IssueStatus, Project } from "@multica/core/types";
 import {
   OmacWorkspace,
@@ -40,13 +41,14 @@ import {
 } from "../workbench-model";
 import { approveRequirementGate, createDirectRequirement, gateErrorMessage, setRequirementProperty } from "./api";
 import { GatePrecheckPanel } from "../p3";
+import type { LinearNodeOwnerDirectory } from "../../linear-flow/pipeline-nodes";
 import { DEV_COPY } from "./copy";
 import {
   createdRequirementRef,
   deliveryBucketOf,
   devGateTitle,
+  devNodeProjection,
   devOverview,
-  pendingDevGateFor,
   standardRequirementPropertyOp,
   splitIssuesOf,
   sourceTraceLines,
@@ -104,6 +106,15 @@ export function DevWorkbench({
   const navigation = useOptionalNavigation();
   const knowledgeBase = useProjectKnowledgeBase(wsId, project.id);
   const properties = useQuery(propertyListOptions(wsId));
+  const agentsQuery = useQuery(agentListOptions(wsId));
+  const membersQuery = useQuery(memberListOptions(wsId));
+  const ownerDirectory = useMemo<LinearNodeOwnerDirectory>(
+    () => ({
+      agents: Object.fromEntries((agentsQuery.data ?? []).map((agent) => [agent.id, agent.name])),
+      members: Object.fromEntries((membersQuery.data ?? []).map((member) => [member.id, member.name])),
+    }),
+    [agentsQuery.data, membersQuery.data],
+  );
   const [zone, setZone] = useState<DevZone>(() =>
     openDirectInput ? "delivery" : selected ? "collab" : "overview",
   );
@@ -175,8 +186,10 @@ export function DevWorkbench({
       >
         {zone === "overview" ? (
           <OverviewZone
+            slug={slug}
             requirements={requirements}
             contracts={contracts}
+            onOpenHref={openHref}
             onOpenBucket={(nextBucket) => {
               setBucket(nextBucket);
               setZone("delivery");
@@ -186,12 +199,15 @@ export function DevWorkbench({
         ) : zone === "delivery" ? (
           <DeliveryZone
             wsId={wsId}
+            slug={slug}
             projectId={project.id}
             requirements={requirements}
             selected={selected}
             contracts={contracts}
             properties={properties.data ?? []}
             bucket={bucket}
+            ownerDirectory={ownerDirectory}
+            onOpenHref={openHref}
             onBucket={setBucket}
             initialFormOpen={openDirectInput}
             directInputNotice={directInputNotice}
@@ -255,17 +271,24 @@ function CollabZone({ selected }: { selected: WorkbenchRequirement | null }) {
 }
 
 function OverviewZone({
+  slug,
   requirements,
   contracts,
+  onOpenHref,
   onOpenBucket,
   onOpenRequirement,
 }: {
+  slug: string;
   requirements: readonly WorkbenchRequirement[];
   contracts: readonly ContractRecord[];
+  onOpenHref: (href: string | undefined) => void;
   onOpenBucket: (bucket: DeliveryBucket) => void;
   onOpenRequirement: (requirementId: string) => void;
 }) {
-  const overview = useMemo(() => devOverview(requirements, contracts), [requirements, contracts]);
+  const overview = useMemo(
+    () => devOverview(requirements, contracts, { slug }),
+    [requirements, contracts, slug],
+  );
   const stats: { key: DeliveryBucket; label: string }[] = [
     { key: "ready", label: DEV_COPY.statReady },
     { key: "in_dev", label: DEV_COPY.statInDev },
@@ -312,13 +335,14 @@ function OverviewZone({
           ) : (
             <ul className="mt-3 grid gap-1.5">
               {overview.pendingGates.map((item) => (
-                <li key={`${item.requirementId}:${item.gateId}`}>
+                <li key={`${item.requirementId}:${item.gateId}`} className="flex items-center gap-1.5">
                   <button
                     type="button"
                     data-pending-gate={item.requirementId}
+                    data-node-key={item.gateId}
                     onClick={() => onOpenRequirement(item.requirementId)}
                     className={cn(
-                      "flex w-full items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-left text-label hover:bg-muted/40",
+                      "flex min-w-0 flex-1 items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 text-left text-label hover:bg-muted/40",
                       focusRing(),
                     )}
                   >
@@ -329,10 +353,30 @@ function OverviewZone({
                         item.gateTitle,
                       )}
                     </span>
-                    <Badge variant="outline" className="shrink-0">
-                      {item.gateId}
-                    </Badge>
+                    {!item.manualGate ? (
+                      <Badge variant="outline" className="shrink-0">
+                        {item.gateId}
+                      </Badge>
+                    ) : null}
                   </button>
+                  {item.manualGate ? (
+                    <>
+                      <Badge variant="secondary" data-pending-confirmation="true" className="shrink-0">
+                        {DEV_COPY.pendingConfirmBadge}
+                      </Badge>
+                      {item.signoffHref ? (
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="xs"
+                          data-go-signoff={item.requirementId}
+                          onClick={() => onOpenHref(item.signoffHref ?? undefined)}
+                        >
+                          {DEV_COPY.goSignoff}
+                        </Button>
+                      ) : null}
+                    </>
+                  ) : null}
                 </li>
               ))}
             </ul>
@@ -397,12 +441,15 @@ function OverviewZone({
 
 function DeliveryZone({
   wsId,
+  slug,
   projectId,
   requirements,
   selected,
   contracts,
   properties,
   bucket,
+  ownerDirectory,
+  onOpenHref,
   onBucket,
   initialFormOpen = false,
   directInputNotice,
@@ -413,12 +460,15 @@ function DeliveryZone({
   onOpenWish,
 }: {
   wsId: string;
+  slug: string;
   projectId: string;
   requirements: readonly WorkbenchRequirement[];
   selected: WorkbenchRequirement | null;
   contracts: readonly ContractRecord[];
   properties: readonly IssueProperty[];
   bucket: DeliveryBucket;
+  ownerDirectory: LinearNodeOwnerDirectory;
+  onOpenHref: (href: string | undefined) => void;
   onBucket: (bucket: DeliveryBucket) => void;
   initialFormOpen?: boolean;
   directInputNotice: string | null;
@@ -502,15 +552,16 @@ function DeliveryZone({
                 <th className="px-3 py-2 font-medium">{DEV_COPY.colTitle}</th>
                 <th className="px-3 py-2 font-medium">{DEV_COPY.colOrigin}</th>
                 <th className="px-3 py-2 font-medium">{DEV_COPY.colType}</th>
-                <th className="px-3 py-2 font-medium">{DEV_COPY.colStatus}</th>
-                <th className="px-3 py-2 font-medium">{DEV_COPY.colNextGate}</th>
+                <th className="px-3 py-2 font-medium">{DEV_COPY.colNode}</th>
+                <th className="px-3 py-2 font-medium">{DEV_COPY.colOwner}</th>
+                <th className="px-3 py-2 font-medium">{DEV_COPY.colNextStep}</th>
                 <th className="px-3 py-2 font-medium">{DEV_COPY.colEvidence}</th>
               </tr>
             </thead>
             <tbody>
               {groups[bucket].map((row) => {
                 const selectedRow = selected?.id === row.id;
-                const gateId = pendingDevGateFor(row);
+                const projection = devNodeProjection(row, { slug, directory: ownerDirectory });
                 const evidence = requirementDeliveryEvidence(row, contracts);
                 const select = (event?: MouseEvent | KeyboardEvent) => {
                   event?.stopPropagation();
@@ -520,6 +571,8 @@ function DeliveryZone({
                   <tr
                     key={row.id}
                     data-requirement={row.id}
+                    data-node-key={projection.nodeKey}
+                    data-pending-confirmation={projection.pendingConfirmation ? "true" : undefined}
                     data-selected={selectedRow}
                     tabIndex={0}
                     onClick={() => select()}
@@ -543,9 +596,30 @@ function DeliveryZone({
                       {requirementOriginLabel(row)}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2">{DEV_COPY.typeLabels[row.requirementType ?? "标准"]}</td>
-                    <td className="whitespace-nowrap px-3 py-2">{row.status}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{projection.nodeLabel}</td>
+                    <td className="whitespace-nowrap px-3 py-2">{projection.ownerLabel}</td>
                     <td className="whitespace-nowrap px-3 py-2">
-                      {gateId ? devGateTitle(gateId) : DEV_COPY.dash}
+                      {projection.pendingConfirmation ? (
+                        <span className="flex items-center gap-1.5">
+                          <Badge variant="secondary">{DEV_COPY.pendingConfirmBadge}</Badge>
+                          {projection.signoffHref ? (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="xs"
+                              data-go-signoff={row.id}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                onOpenHref(projection.signoffHref ?? undefined);
+                              }}
+                            >
+                              {DEV_COPY.goSignoff}
+                            </Button>
+                          ) : null}
+                        </span>
+                      ) : (
+                        projection.nextActionLabel
+                      )}
                     </td>
                     <td className="whitespace-nowrap px-3 py-2 tabular-nums">
                       {evidence.items.length}
@@ -561,9 +635,12 @@ function DeliveryZone({
       {selected ? (
         <SelectedRequirementView
           wsId={wsId}
+          slug={slug}
           requirement={selected}
           contracts={contracts}
           properties={properties}
+          ownerDirectory={ownerDirectory}
+          onOpenHref={onOpenHref}
           onChanged={onChanged}
           onOpenCollab={onOpenCollab}
           onOpenWish={onOpenWish}
@@ -685,22 +762,29 @@ function DirectInputPanel({
 
 function SelectedRequirementView({
   wsId,
+  slug,
   requirement,
   contracts,
   properties,
+  ownerDirectory,
+  onOpenHref,
   onChanged,
   onOpenCollab,
   onOpenWish,
 }: {
   wsId: string;
+  slug: string;
   requirement: WorkbenchRequirement;
   contracts: readonly ContractRecord[];
   properties: readonly IssueProperty[];
+  ownerDirectory: LinearNodeOwnerDirectory;
+  onOpenHref: (href: string | undefined) => void;
   onChanged: () => void;
   onOpenCollab: () => void;
   onOpenWish: () => void;
 }) {
   const issueId = requirement.issueId ?? requirement.id;
+  const projection = devNodeProjection(requirement, { slug, directory: ownerDirectory });
   const children = useQuery({
     ...childIssuesOptions(wsId, issueId),
     enabled: Boolean(issueId),
@@ -733,7 +817,29 @@ function SelectedRequirementView({
           </Badge>
           <Badge variant="secondary">{requirementOriginLabel(requirement)}</Badge>
           <Badge variant="outline">{requirement.status}</Badge>
+          {projection.pendingConfirmation ? (
+            <Badge variant="secondary" data-pending-confirmation="true">
+              {DEV_COPY.pendingConfirmBadge}
+            </Badge>
+          ) : null}
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-2 text-caption text-muted-foreground">
+        <span>{`${DEV_COPY.colNode}：${projection.nodeLabel}`}</span>
+        <span>{`${DEV_COPY.colOwner}：${projection.ownerLabel}`}</span>
+        <span>{`${DEV_COPY.colNextStep}：${projection.nextActionLabel}`}</span>
+        {projection.signoffHref ? (
+          <Button
+            type="button"
+            variant="outline"
+            size="xs"
+            data-go-signoff={requirement.id}
+            onClick={() => onOpenHref(projection.signoffHref ?? undefined)}
+          >
+            {DEV_COPY.goSignoff}
+          </Button>
+        ) : null}
       </div>
 
       <div>

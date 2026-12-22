@@ -56,8 +56,20 @@ vi.mock("@multica/custom-omac", async () => {
   };
 });
 
+const navPush = vi.hoisted(() => vi.fn());
 vi.mock("@multica/views/navigation", () => ({
-  useOptionalNavigation: () => null,
+  useOptionalNavigation: () => ({ push: navPush }),
+}));
+
+vi.mock("@multica/core/workspace/queries", () => ({
+  agentListOptions: () => ({
+    queryKey: ["test-agents"],
+    queryFn: async () => [{ id: "agent-1", name: "开发助手", archived_at: null }],
+  }),
+  memberListOptions: () => ({
+    queryKey: ["test-members"],
+    queryFn: async () => [{ id: "member-1", name: "需求负责人", user_id: "u1" }],
+  }),
 }));
 
 vi.mock("../research/use-knowledge-base", () => ({
@@ -161,6 +173,7 @@ function renderWorkbench(overrides: Partial<DevWorkbenchProps> = {}) {
 beforeEach(() => {
   cleanup();
   omacMock.props.length = 0;
+  navPush.mockClear();
 });
 
 describe("DevWorkbench collaboration workbench migration", () => {
@@ -214,6 +227,48 @@ describe("DevWorkbench collaboration workbench migration", () => {
     expect(within(detail).getByText("尚未关联蓝图合同。")).toBeTruthy();
     expect(within(detail).queryByText(DEV_COPY.blueprintHint)).toBeNull();
     expect(within(detail).queryByText(DEV_COPY.devLoopHint)).toBeNull();
+  });
+  it("MULT-237: shows the linear node, owner, next step and sign-off deep link", async () => {
+    const row = requirement({
+      id: "MULT-237",
+      issueId: "issue-237",
+      title: "工作台状态投影补齐流水线节点",
+      statusKey: "flow_design_review",
+      status: "方案设计确认",
+      pipelineOwner: { kind: "member", id: "member-1" },
+    });
+    renderWorkbench({ requirements: [row], selected: row });
+    fireEvent.click(screen.getByRole("tab", { name: DEV_COPY.zoneLabels.delivery }));
+    fireEvent.click(document.querySelector('[data-bucket="in_dev"]') as HTMLElement);
+    const tr = document.querySelector('tr[data-requirement="MULT-237"]') as HTMLElement;
+    expect(tr).toBeTruthy();
+    expect(tr.getAttribute("data-node-key")).toBe("flow_design_review");
+    expect(tr.getAttribute("data-pending-confirmation")).toBe("true");
+    expect(within(tr).getByText("方案设计确认")).toBeTruthy();
+    expect(await within(tr).findByText("需求负责人")).toBeTruthy();
+    expect(within(tr).getByText(DEV_COPY.pendingConfirmBadge)).toBeTruthy();
+    fireEvent.click(within(tr).getByRole("button", { name: DEV_COPY.goSignoff }));
+    expect(navPush).toHaveBeenCalledWith(
+      "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
+    );
+  });
+
+  it("MULT-237: overview lists the pending manual gate with a sign-off shortcut", async () => {
+    const row = requirement({
+      id: "MULT-237",
+      issueId: "issue-237",
+      statusKey: "flow_design_review",
+      status: "方案设计确认",
+      pipelineOwner: { kind: "member", id: "member-1" },
+    });
+    renderWorkbench({ requirements: [row], selected: null });
+    const gate = document.querySelector('[data-pending-gate="MULT-237"]') as HTMLElement;
+    expect(gate).toBeTruthy();
+    expect(document.querySelector('[data-stat="in_dev"]')?.textContent).toContain("1");
+    fireEvent.click(document.querySelector('[data-go-signoff="MULT-237"]') as HTMLElement);
+    expect(navPush).toHaveBeenCalledWith(
+      "/acme/cockpit/pipeline#view=inbox&issue=MULT-237&status=flow_design_review",
+    );
   });
 });
 
