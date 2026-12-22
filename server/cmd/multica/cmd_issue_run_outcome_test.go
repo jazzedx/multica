@@ -19,6 +19,7 @@ func TestIssueRunOutcomeNote(t *testing.T) {
 	}{
 		{name: "older server", outcome: nil, want: ""},
 		{name: "run started", outcome: &issueRunOutcome{Status: "queued", ReasonCode: "queued"}, want: ""},
+		{name: "run waits for its computer", outcome: &issueRunOutcome{Status: "queued", ReasonCode: "runtime_offline"}, want: "the run is queued and waits for the computer it is bound to; if that computer stays offline past the reconnect grace (3 hours by default) the run fails and must be rerun"},
 		{name: "pending run covers it", outcome: &issueRunOutcome{Status: "coalesced", ReasonCode: "coalesced"}, want: "no new run started: a pending run on this issue already covers it"},
 		{name: "active run covers it", outcome: &issueRunOutcome{Status: "deferred", ReasonCode: "already_active"}, want: "no new run started: the assignee's active run on this issue covers it"},
 		{name: "backlog", outcome: &issueRunOutcome{Status: "deferred", ReasonCode: "deferred"}, want: "no run started: the issue is in a parked status and runs once it moves to an active status"},

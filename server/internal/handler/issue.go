@@ -4126,7 +4126,7 @@ func (h *Handler) createIssueRunOutcome(
 			TargetType: issue.AssigneeType.String,
 			TargetID:   uuidToString(issue.AssigneeID),
 			Status:     DispatchQueued,
-			ReasonCode: ReasonQueued,
+			ReasonCode: h.createdRunReason(r.Context(), issue, assignedTaskID),
 		}
 	}
 	probe := h.issueTriggerPreviewProbe(r, creatorType, creatorID, workspaceID, issue)

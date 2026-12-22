@@ -1508,7 +1508,7 @@ func (h *Handler) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, au
 	if err != nil {
 		return issueEnqueueFailure(issue, leaderID, err)
 	}
-	return DispatchQueued, ReasonQueued
+	return DispatchQueued, h.queuedLeaderReason(ctx, squad, leaderID)
 }
 
 type SquadBriefResponse struct {

@@ -9,12 +9,16 @@ import (
 	"github.com/multica-ai/multica/server/internal/testutil"
 )
 
-// Rows of the shared-agent table for failure recovery and rerun.
+// Rows of the shared-agent table for failure recovery, rerun and assignment
+// while the computer is off.
 func TestSharedAgentDispatchRecover(t *testing.T) {
 	asLeader := matrixWant{onLeader: true, leaderRole: true}
+	waiting := matrixWant{onLeader: true, leaderRole: true, outcome: DispatchQueued, reason: ReasonRuntimeOffline}
 	setup := matrixWant{status: http.StatusConflict, code: "workflow_squad_setup"}
 
 	runSharedAgentMatrix(t, []matrixRow{
+		{assignSquad, deviceOffline, waiting},
+		{createForSquad, deviceOffline, waiting},
 
 		{rerunSquad, copyReady, asLeader},
 		{rerunSquad, deviceOffline, asLeader},
@@ -31,6 +35,8 @@ func TestSharedAgentDispatchRecover(t *testing.T) {
 		{directRecovery, copyUnbound, matrixWant{}},
 		{directRecovery, twoCopies, matrixWant{}},
 		{directRecovery, grantRevoked, matrixWant{}},
+		// The author's own access to the project is beside the point. It used to
+		// decide between a run on the wrong agent and no run at all.
 		{directRecoveryHiddenFromAuthor, copyReady, asLeader},
 	})
 }
@@ -206,6 +212,81 @@ func TestSharedAgentDirectRecoverySweep(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A run waiting for an offline computer goes away with the issue.
+func TestSharedAgentWaitingRunFollowsReassignment(t *testing.T) {
+	other, _ := addWorkflowTestMember(t, "takes over")
+	for _, tc := range []struct {
+		name string
+		body func(m *sharedAgentMatrix) map[string]any
+		kept bool
+	}{
+		{"to a member", func(*sharedAgentMatrix) map[string]any {
+			return map[string]any{"assignee_type": "member", "assignee_id": other}
+		}, false},
+		{"to nobody", func(*sharedAgentMatrix) map[string]any {
+			return map[string]any{"assignee_type": nil, "assignee_id": nil}
+		}, false},
+		{"another status", func(*sharedAgentMatrix) map[string]any { return map[string]any{"status": "blocked"} }, true},
+		{"to the same squad", func(m *sharedAgentMatrix) map[string]any {
+			return map[string]any{"assignee_type": "squad", "assignee_id": m.squad}
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := newSharedAgentMatrix(t)
+			dbfx.Exec(t, "UPDATE issue SET project_id=NULL WHERE id=$1", m.issue)
+			deviceOffline.apply(t, m, m.source, m.leader)
+			if r := m.assign(t, "squad", m.squad); r.status != http.StatusOK || r.Outcome == nil || r.Outcome.Reason != ReasonRuntimeOffline {
+				t.Fatalf("assign squad: %d %+v", r.status, r.Outcome)
+			}
+			if r := m.update(t, m.issue, tc.body(m)); r.status != http.StatusOK {
+				t.Fatalf("second write: %d", r.status)
+			}
+			dbfx.Exec(t, "UPDATE agent_runtime SET status='online' WHERE id=$1", m.device)
+			if id, _ := m.claim(t); (id != "") != tc.kept {
+				t.Fatalf("handed out run %q after the computer came back, want kept=%v", id, tc.kept)
+			}
+			for _, run := range m.runs(t) {
+				if !tc.kept && run.status != "cancelled" {
+					t.Fatalf("run is %s, want cancelled", run.status)
+				}
+			}
+		})
+	}
+}
+
+// Only what the squad's shared leader has not started is withdrawn: a run a
+// daemon holds, an answer to a comment and an ordinary squad's leader stay.
+func TestSharedAgentReassignmentKeepsOtherRuns(t *testing.T) {
+	m := newSharedAgentMatrix(t)
+	m.assignToSquad(t)
+	dbfx.Exec(t, "UPDATE issue SET project_id=NULL WHERE id=$1", m.issue)
+	leaderRun := testutil.Cols{"is_leader_task": true, "squad_id": m.squad}
+	with := func(over testutil.Cols) testutil.Cols {
+		cols := testutil.Cols{}
+		for _, c := range []testutil.Cols{leaderRun, over} {
+			for k, v := range c {
+				cols[k] = v
+			}
+		}
+		return cols
+	}
+	comment := dbfx.Comment(t, m.issue, "please look")
+	running := m.seedRun(t, m.leader, m.issue, leaderRun)
+	answer := m.seedRun(t, m.leader, m.issue, with(testutil.Cols{"status": "queued", "trigger_comment_id": comment, "comment_thread_id": comment}))
+	worker := m.seedRun(t, m.worker, m.issue, testutil.Cols{"status": "queued", "squad_id": m.squad})
+	original := m.seedRun(t, m.source, m.issue, with(testutil.Cols{"status": "queued"}))
+	retry := m.seedRun(t, m.leader, m.issue, with(testutil.Cols{"status": "deferred"}))
+
+	if r := m.assign(t, "member", m.user); r.status != http.StatusOK {
+		t.Fatalf("reassign: %d", r.status)
+	}
+	wantRunStatus(t, "running leader run", running, "running")
+	wantRunStatus(t, "leader run answering a comment", answer, "queued")
+	wantRunStatus(t, "worker run", worker, "queued")
+	wantRunStatus(t, "run of the original leader", original, "queued")
+	wantRunStatus(t, "waiting retry of the leader copy", retry, "cancelled")
 }
 
 // Archiving a squad hands each issue to the copy of the person it is for, and

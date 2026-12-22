@@ -1164,7 +1164,7 @@ func (s *IssueService) createdIssueLeader(ctx context.Context, issue db.Issue, s
 		leader = executor.Agent
 	}
 	verdict, err := AgentReadiness(ctx, s.runtimeLookup(s.Queries), leader)
-	return leader, err == nil && verdict.Ready()
+	return leader, err == nil && (verdict.Ready() || copyWaitsForComputer(leader, verdict))
 }
 
 func (s *IssueService) enqueueSquadLeaderTask(ctx context.Context, issue db.Issue, triggerCommentID pgtype.UUID, authorType, authorID string) pgtype.UUID {

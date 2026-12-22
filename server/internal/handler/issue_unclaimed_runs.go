@@ -35,6 +35,7 @@ func (h *Handler) reconcileUnclaimedRuns(ctx context.Context, prev, issue db.Iss
 	if h.TaskService == nil {
 		return
 	}
+	h.withdrawLeaderCopyRuns(ctx, prev, issue, handoff, actorType, actorID)
 	// A squad keeps one run per stage it was handed, never rewritten once
 	// queued, so only an agent's own runs follow the issue.
 	if prev.AssigneeType.String != "agent" || !prev.AssigneeID.Valid {

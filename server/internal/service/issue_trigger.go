@@ -259,7 +259,7 @@ func (s *IssueService) WillEnqueueRun(ctx context.Context, in IssueTriggerInput,
 		if err != nil {
 			return declineRun(dispatch.ReasonInternalError)
 		}
-		if !verdict.Ready() {
+		if !verdict.Ready() && (in.EnteredHandoffStep || !copyWaitsForComputer(leader, verdict)) {
 			return declineRun(verdict.Reason)
 		}
 		if source == RunSourceStatus && probe.IsSelfLoop != nil && probe.IsSelfLoop(leader.ID) {

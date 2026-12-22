@@ -35,6 +35,7 @@ func TestSharedAgentWakeMatrix(t *testing.T) {
 		{blockersDoneSquad, noCopy, matrixWant{}},
 
 		{childBlockedSquad, copyReady, asLeader},
+		{childBlockedSquad, deviceOffline, asLeader},
 		{childBlockedSquad, twoCopies, matrixWant{}},
 		{childBlockedSquad, grantRevoked, matrixWant{}},
 		{childBlockedOwnCopy, copyReady, matrixWant{onLeader: true}},

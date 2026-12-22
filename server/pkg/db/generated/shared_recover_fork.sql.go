@@ -11,6 +11,139 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const cancelUnclaimedLeaderCopyTasks = `-- name: CancelUnclaimedLeaderCopyTasks :many
+UPDATE agent_task_queue task
+SET status = 'cancelled', completed_at = now(), prepare_lease_expires_at = NULL,
+    cancelled_by_type = $1,
+    cancelled_by_id = $2,
+    cancelled_by_name = $3
+FROM agent leader, squad
+WHERE leader.id = task.agent_id
+  AND squad.id = task.squad_id
+  AND leader.definition_source_id IS NOT NULL
+  AND leader.id <> squad.leader_id
+  AND task.issue_id = $4
+  AND task.squad_id = $5
+  AND task.is_leader_task
+  AND task.status IN ('queued', 'deferred')
+  AND task.trigger_comment_id IS NULL
+  AND cardinality(task.coalesced_comment_ids) = 0
+  -- A wakeup's comment_thread_id is its rule's id, not a comment thread.
+  AND (task.context->>'wakeup_system' IS NOT NULL
+    OR (task.context->>'wakeup_id' IS NULL AND task.comment_thread_id IS NULL))
+  AND COALESCE(task.context->>'channel_issue_media_pending', '') <> 'true'
+RETURNING task.id, task.agent_id, task.issue_id, task.status, task.priority, task.dispatched_at, task.started_at, task.completed_at, task.result, task.error, task.created_at, task.context, task.runtime_id, task.session_id, task.work_dir, task.trigger_comment_id, task.chat_session_id, task.autopilot_run_id, task.attempt, task.max_attempts, task.parent_task_id, task.failure_reason, task.trigger_summary, task.force_fresh_session, task.is_leader_task, task.wait_reason, task.initiator_user_id, task.handoff_note, task.prepare_lease_expires_at, task.squad_id, task.runtime_mcp_overlay, task.escalation_for_task_id, task.fire_at, task.originator_user_id, task.runtime_connected_apps, task.coalesced_comment_ids, task.delivered_comment_ids, task.chat_input_task_id, task.chat_finalize_deferred_at, task.originator_source, task.delegated_from_task_id, task.retry_of_task_id, task.rerun_of_task_id, task.rule_version_id, task.trigger_evidence_kind, task.trigger_evidence_ref_id, task.accountable_user_id, task.session_rollout_missing, task.retired_session_id, task.quick_actions_disabled, task.regenerate_quick_actions_for, task.branch_name, task.durable_work_dir, task.channel_context_revision, task.comment_thread_id, task.cancelled_by_type, task.cancelled_by_id, task.cancelled_by_name, task.issue_snapshot, task.workflow_step, task.usage_squad_id, task.doc_id, task.doc_thread_id, task.doc_comment_id, task.transcript_purged_at, task.transcript_purged_by, task.first_dispatched_at, task.requester_timezone
+`
+
+type CancelUnclaimedLeaderCopyTasksParams struct {
+	CancelledByType pgtype.Text `json:"cancelled_by_type"`
+	CancelledByID   pgtype.UUID `json:"cancelled_by_id"`
+	CancelledByName pgtype.Text `json:"cancelled_by_name"`
+	IssueID         pgtype.UUID `json:"issue_id"`
+	SquadID         pgtype.UUID `json:"squad_id"`
+}
+
+// The squad counterpart of CancelUnclaimedAssignmentTasks, for leader runs on
+// personal copies only: such a run can wait hours for its member's computer,
+// and must not start on an issue the squad no longer has. That includes a run a
+// platform rule queued and one on a copy of a leader replaced since; a check-in
+// a person or an agent scheduled is kept. A copy that the squad names as its
+// leader is an ordinary leader here.
+func (q *Queries) CancelUnclaimedLeaderCopyTasks(ctx context.Context, arg CancelUnclaimedLeaderCopyTasksParams) ([]AgentTaskQueue, error) {
+	rows, err := q.db.Query(ctx, cancelUnclaimedLeaderCopyTasks,
+		arg.CancelledByType,
+		arg.CancelledByID,
+		arg.CancelledByName,
+		arg.IssueID,
+		arg.SquadID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []AgentTaskQueue{}
+	for rows.Next() {
+		var i AgentTaskQueue
+		if err := rows.Scan(
+			&i.ID,
+			&i.AgentID,
+			&i.IssueID,
+			&i.Status,
+			&i.Priority,
+			&i.DispatchedAt,
+			&i.StartedAt,
+			&i.CompletedAt,
+			&i.Result,
+			&i.Error,
+			&i.CreatedAt,
+			&i.Context,
+			&i.RuntimeID,
+			&i.SessionID,
+			&i.WorkDir,
+			&i.TriggerCommentID,
+			&i.ChatSessionID,
+			&i.AutopilotRunID,
+			&i.Attempt,
+			&i.MaxAttempts,
+			&i.ParentTaskID,
+			&i.FailureReason,
+			&i.TriggerSummary,
+			&i.ForceFreshSession,
+			&i.IsLeaderTask,
+			&i.WaitReason,
+			&i.InitiatorUserID,
+			&i.HandoffNote,
+			&i.PrepareLeaseExpiresAt,
+			&i.SquadID,
+			&i.RuntimeMcpOverlay,
+			&i.EscalationForTaskID,
+			&i.FireAt,
+			&i.OriginatorUserID,
+			&i.RuntimeConnectedApps,
+			&i.CoalescedCommentIds,
+			&i.DeliveredCommentIds,
+			&i.ChatInputTaskID,
+			&i.ChatFinalizeDeferredAt,
+			&i.OriginatorSource,
+			&i.DelegatedFromTaskID,
+			&i.RetryOfTaskID,
+			&i.RerunOfTaskID,
+			&i.RuleVersionID,
+			&i.TriggerEvidenceKind,
+			&i.TriggerEvidenceRefID,
+			&i.AccountableUserID,
+			&i.SessionRolloutMissing,
+			&i.RetiredSessionID,
+			&i.QuickActionsDisabled,
+			&i.RegenerateQuickActionsFor,
+			&i.BranchName,
+			&i.DurableWorkDir,
+			&i.ChannelContextRevision,
+			&i.CommentThreadID,
+			&i.CancelledByType,
+			&i.CancelledByID,
+			&i.CancelledByName,
+			&i.IssueSnapshot,
+			&i.WorkflowStep,
+			&i.UsageSquadID,
+			&i.DocID,
+			&i.DocThreadID,
+			&i.DocCommentID,
+			&i.TranscriptPurgedAt,
+			&i.TranscriptPurgedBy,
+			&i.FirstDispatchedAt,
+			&i.RequesterTimezone,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const handOverSquadIssues = `-- name: HandOverSquadIssues :exec
 UPDATE issue
 SET assignee_type = CASE WHEN $1::uuid IS NULL THEN NULL ELSE 'agent' END,
