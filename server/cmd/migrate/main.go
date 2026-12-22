@@ -140,6 +140,7 @@ var pgBigmOperatorClass = extensionOperatorClass{
 // they are still pending: a fresh self-hosted install, which is exactly where an
 // interrupted build would otherwise leave a permanently unusable index.
 var concurrentIndexCleanups = map[string]string{
+	"952_chat_share_session":                                    "chat_share_session_idx",
 	"947_dingtalk_app_connection_workspace_idx":                 "idx_dingtalk_app_connection_workspace",
 	"946_dingtalk_app_connection_owner_idx":                     "uq_dingtalk_app_connection_owner_ws",
 	"919_experience_feedback_idempotency_feedback_idx":          "idx_experience_feedback_idempotency_feedback",
