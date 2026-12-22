@@ -168,4 +168,30 @@ MULTICA_BUILD_SUPERSEDED_BY=b-1 bash "$script" finish q-1 superseded
 grep -q '"status":"superseded"' requests
 grep -q '"superseded_by":"b-1"' requests
 
+# A loopback slot URL follows the slot the proxy routes to even before the
+# deploy script has decided on VERTEX_NGINX_SITE (queue time): the default
+# site is read then, and the configured port keeps winning while the proxy
+# still routes to it.
+printf '%s\n' '  proxy_pass http://127.0.0.1:13180;' >site-13180
+printf '%s\n' '  proxy_pass http://127.0.0.1:13080;' >site-13080
+(
+  unset VERTEX_NGINX_SITE
+  export MULTICA_BUILD_REPORT_URL=http://127.0.0.1:13080/
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13180 run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13180/api/workspaces/ws-1/build-deployments/latest' urls
+  if grep -q '127.0.0.1:13080' urls; then echo "Slot fallback ignored the default site" >&2; exit 1; fi
+  : >urls
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13080 run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13080/api/workspaces/ws-1/build-deployments/latest' urls
+  if grep -q '127.0.0.1:13180' urls; then echo "Slot fallback overrode the routed port" >&2; exit 1; fi
+  : >urls
+  VERTEX_NGINX_SITE=$PWD/site-13180 VERTEX_NGINX_DEFAULT_SITE=$PWD/site-13080 \
+    run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13180/api/workspaces/ws-1/build-deployments/latest' urls
+  # No site file at all: the configured URL is kept as is.
+  : >urls
+  VERTEX_NGINX_DEFAULT_SITE=$PWD/absent-site run_latest '200 {"build_deployment":null}'
+  grep -q 'http://127.0.0.1:13080/api/workspaces/ws-1/build-deployments/latest' urls
+)
+
 echo "build-report tests passed"
