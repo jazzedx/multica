@@ -5979,6 +5979,18 @@ func sanitizeTaskFailRequest(req *protocol.TaskFailRequest) {
 	req.RetiredSessionID = util.SanitizeTextForPostgres(req.RetiredSessionID)
 }
 
+// taskReportTimeout bounds how long the server works on a finished run once the
+// daemon that reported it may be gone.
+const taskReportTimeout = 2 * time.Minute
+
+// detachTaskReport keeps a report about a finished run going after the daemon
+// disconnects. Once the run is saved as finished, a repeated report changes
+// nothing, so a reply, error or retry skipped here would never be made.
+func detachTaskReport(r *http.Request) (*http.Request, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), taskReportTimeout)
+	return r.WithContext(ctx), cancel
+}
+
 func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 	taskID := chi.URLParam(r, "taskId")
 
@@ -6034,6 +6046,9 @@ func (h *Handler) CompleteTask(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
+
+	r, cancel := detachTaskReport(r)
+	defer cancel()
 
 	result, _ := json.Marshal(req)
 	// MUL-5305: SessionRolloutMissing is applied inside CompleteTask's terminal
@@ -6785,7 +6800,7 @@ func (h *Handler) failTask(w http.ResponseWriter, r *http.Request, taskID, works
 	// keep a stale mid-flight pin) and flagging the row in the same commit that
 	// creates and wakes the auto-retry, so the retry can never claim the withheld
 	// pointer or miss the continuity gap.
-	task, transitioned, err := h.TaskService.FailTaskWithTransition(r.Context(), parseUUID(taskID), req)
+	task, transitioned, err := h.TaskService.FailReportedTask(r.Context(), parseUUID(taskID), req)
 	if err != nil {
 		// A FailTask error is an infrastructure failure (the terminal
 		// transaction that also clears the withheld session, writes the
@@ -6802,6 +6817,13 @@ func (h *Handler) failTask(w http.ResponseWriter, r *http.Request, taskID, works
 		writeJSON(w, http.StatusOK, taskToResponse(*task, workspaceID))
 		return
 	}
+
+	// Detach only now: a run that has not started can be delivered again under
+	// the same ID, and a report that outlived its daemon before the save could
+	// fail that new delivery.
+	r, cancel := detachTaskReport(r)
+	defer cancel()
+
 	h.TaskService.NotifyTaskFinished(*task)
 
 	// Best-effort revoke of the mat_ task token minted at claim. Same
