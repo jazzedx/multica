@@ -23,6 +23,8 @@
 #   MULTICA_BUILD_BATCH_HEAD_SHA, MULTICA_BUILD_BATCH_COMMIT_COUNT
 #                                    what the bus builds and how many commits
 #                                    it carries past the previous build
+#   MULTICA_BUILD_BATCH_COMMITS      JSON array of {sha, author, subject} objects
+#                                    for the board's hover over the +N badge
 #   MULTICA_BUILD_SUPERSEDED_BY      id of the later build that carried this
 #                                    one live (with finish ... superseded)
 #
@@ -185,6 +187,12 @@ start_body() {
   fi
   if [[ ${MULTICA_BUILD_BATCH_COMMIT_COUNT:-} =~ ^[0-9]+$ ]]; then
     batch_part+=",\"batch_commit_count\":$MULTICA_BUILD_BATCH_COMMIT_COUNT"
+  fi
+  # The commit list arrives as JSON the deploy script built with jq; only
+  # pass it through when it really is a JSON array.
+  if [[ -n ${MULTICA_BUILD_BATCH_COMMITS:-} ]] &&
+    jq -e 'type == "array"' >/dev/null 2>&1 <<<"$MULTICA_BUILD_BATCH_COMMITS"; then
+    batch_part+=",\"batch_commits\":$MULTICA_BUILD_BATCH_COMMITS"
   fi
   printf '{"commit_sha":"%s","commit_subject":"%s","commit_author":"%s","branch":"%s","image":"%s","environment":"%s","triggered_by":"%s"%s%s%s%s%s}' \
     "$(json_escape "$(resolve_commit_sha)")" \

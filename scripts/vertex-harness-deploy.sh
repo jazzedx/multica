@@ -105,6 +105,7 @@ LATEST_HEAD=""
 LATEST_VERSION=""
 batch_head=""
 batch_count=0
+batch_commits=""
 if [[ -x scripts/build-report.sh ]]; then
   # The report token is a backend setting: reuse it so the operator sets it
   # once, and report to the local backend unless told otherwise.
@@ -252,6 +253,11 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
     fi
     if [[ -n $turn_latest_head && $turn_latest_head != "$batch_head" ]]; then
       batch_count=$(git rev-list --count "$turn_latest_head..$batch_head" 2>/dev/null || echo 0)
+      # What this bus carries past the previous build, for the board's hover:
+      # {sha, author, subject} objects straight from the commit range.
+      batch_commits=$(git log --format='%H%x1f%an%x1f%s' "$turn_latest_head..$batch_head" 2>/dev/null |
+        jq -R -s 'split("\n") | map(select(length > 0)) |
+          map(split("\u001f") | {sha: .[0], author: .[1], subject: .[2]})' 2>/dev/null || true)
     fi
   fi
   COMMIT=$(git rev-parse HEAD)
@@ -273,6 +279,7 @@ if [[ -x scripts/build-report.sh && -n ${MULTICA_BUILD_REPORT_TOKEN:-} ]]; then
   report_output=$(MULTICA_BUILD_RECORD_ID="$QUEUE_ID" \
     MULTICA_BUILD_BATCH_HEAD_SHA="$batch_head" \
     MULTICA_BUILD_BATCH_COMMIT_COUNT="$batch_count" \
+    MULTICA_BUILD_BATCH_COMMITS="${batch_commits:-}" \
     scripts/build-report.sh start || true)
   REPORT_ID=$(sed -n 's/^ID=//p' <<<"$report_output" | head -n 1)
 fi

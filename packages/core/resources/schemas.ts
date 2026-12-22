@@ -275,6 +275,19 @@ export const buildDeploymentSchema = z.object({
   queued_at: optionalText,
   batch_head_sha: optionalText,
   batch_commit_count: count.default(0),
+  // What the bus carried past the previous build, for the +N hover. Older
+  // backends omit it entirely, which reads as "no list".
+  batch_commits: z
+    .array(
+      z.object({
+        sha: z.string().default(""),
+        author: z.string().default(""),
+        subject: z.string().default(""),
+      }),
+    )
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .catch(undefined),
   failure_reason: optionalText,
   created_at: optionalText,
 });
