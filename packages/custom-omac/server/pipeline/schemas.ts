@@ -89,6 +89,13 @@ const mergeConflictsSchema = z
   })
   .strict();
 
+// flow_merge agents have recorded `stdout_hash: null` for verification commands
+// whose stdout was not captured. Merge records are not gated on commands, so
+// keep them readable while implementation records stay strict.
+const mergeCommandEvidenceSchema = commandEvidenceSchema
+  .extend({ stdout_hash: sha256HexSchema.nullable() })
+  .strict();
+
 export const mergeEvidenceSchema = z
   .object({
     type: z.literal("merge"),
@@ -106,7 +113,7 @@ export const mergeEvidenceSchema = z
     source_commit: z.string().trim().min(1).max(120).optional(),
     base_commit: z.string().trim().min(1).max(120).optional(),
     target_before: z.string().trim().min(1).max(120).optional(),
-    commands: z.array(commandEvidenceSchema).max(100).optional(),
+    commands: z.array(mergeCommandEvidenceSchema).max(100).optional(),
     contract_refs: z.array(z.string().trim().min(1).max(500)).max(100).optional(),
     conflicts: mergeConflictsSchema.optional(),
     verification: z.record(z.string(), z.unknown()).optional(),

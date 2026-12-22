@@ -353,6 +353,7 @@ describe("pipeline console normalization", () => {
       origin_node_status_label: "已完成",
       origin_reason: "commands[0]: stdout_hash mismatch",
     });
+    expect(snapshot.my_tasks).toEqual([]);
   });
 
   it("ignores a stale manual-gate wakeup after the issue has moved on", () => {

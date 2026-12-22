@@ -1736,6 +1736,9 @@ function buildWorkPackage(input: {
   };
 }
 
+// Escalated runs still need a human decision, so their tasks stay visible.
+const CLOSED_RUN_STATUSES = new Set<RunSummary["status"]>(["delivered", "cancelled"]);
+
 function buildMyTasks(input: {
   runs: RunSummary[];
   nodes: ConsoleNode[];
@@ -1749,6 +1752,7 @@ function buildMyTasks(input: {
   const { runs, nodes, workflow, inbox, evidence, assigneeNames, stationDispatchTimes, now } = input;
   const items: MyTaskItem[] = [];
   for (const run of runs) {
+    if (CLOSED_RUN_STATUSES.has(run.status)) continue;
     for (const nodeId of run.node_ids) {
       const node = nodes.find((candidate) => candidate.id === nodeId);
       if (!node) continue;

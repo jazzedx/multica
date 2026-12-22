@@ -88,6 +88,37 @@ describe("evidence schemas", () => {
     expect(merge.merged_by).toBeUndefined();
   });
 
+  it("accepts merge-result commands whose stdout_hash was recorded as null", () => {
+    const merge = mergeEvidenceSchema.parse({
+      type: "merge",
+      node_id: "node-1",
+      strategy: "squash",
+      source_branch: "xuhaibo/fea_225",
+      target_branch: "main",
+      commit: "58c547b4d3995be9bd075e6210a23ebff11cdc33",
+      changed_files: ["docs/MULT-225-design.md"],
+      commands: [
+        {
+          cmd: "tsc --noEmit",
+          exit_code: 0,
+          stdout_hash: null,
+          tail: "(no output)",
+        },
+      ],
+    });
+    expect(merge.commands?.[0]?.stdout_hash).toBeNull();
+    expect(
+      implementationEvidenceSchema.safeParse({
+        type: "implementation",
+        node_id: "node-1",
+        author: "FlowDeveloper",
+        commit: "58c547b4d",
+        changed_files: ["docs/MULT-225-design.md"],
+        commands: [{ cmd: "tsc --noEmit", exit_code: 0, stdout_hash: null, tail: "(no output)" }],
+      }).success,
+    ).toBe(false);
+  });
+
   it("rejects malformed merge evidence", () => {
     expect(
       mergeEvidenceSchema.safeParse({
