@@ -75,9 +75,9 @@ type DashboardWorkloadIssue struct {
 	UpdatedAt      string `json:"updated_at"`
 }
 
-// DashboardWorkloadDailyPoint is one bucket of workspace output: what was
-// created, what reached done, what reopened or got blocked, and how much open
-// work remained at the end of the bucket. Date is a calendar day (or an hour
+// DashboardWorkloadDailyPoint is one bucket of workspace output: how many tasks
+// were created, how often a task reached done, reopened or got blocked (events,
+// not distinct tasks), and how much open work remained at the end of the bucket. Date is a calendar day (or an hour
 // when the request asked for granularity=hour). It powers the daily dimension
 // and the trend analysis (daily / weekly / monthly buckets are built from
 // these days).
@@ -1049,8 +1049,11 @@ GROUP BY user_id
 // workloadDailySQLFor builds the workspace-wide output series in the viewer's
 // zone: created, completed, reopened, newly blocked, weighted scores and the
 // open backlog at the end of each bucket (day, or hour for the single-day
-// range). It mirrors the workload SQL's status-transition definitions so a
-// bucket's "completed" matches the roster's issues_completed when summed.
+// range). It uses the workload SQL's status-transition definitions, but
+// "completed" and "reopened" count events: a task completed, reopened and
+// completed again adds two completions. The roster's issues_completed counts
+// distinct tasks and includes tasks created as done, which have no transition
+// and are absent here, so the summed series need not match it.
 //
 // $1 workspace, $2 window start, $3 window end, $4 viewer zone,
 // $5 project filter, $6 hidden project ids.

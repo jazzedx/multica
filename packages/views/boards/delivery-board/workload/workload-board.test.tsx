@@ -254,6 +254,23 @@ describe("WorkloadBoard section order", () => {
   });
 });
 
+describe("WorkloadBoard output by day", () => {
+  it("shows the day on which a task created earlier was finished", async () => {
+    const point = { reopened: 0, blocked: 0, remaining: 1, priority_score_created: 0, priority_score_completed: 0 };
+    workloadData.current = {
+      from: "2026-12-12T00:00:00Z", to: "2026-12-18T16:00:00Z", days: 7, granularity: "day",
+      people: [person({ issues_created: 0, issues_done: 0, issues_completed: 1, issues_carried: 1 })],
+      daily: [
+        { ...point, date: "2026-12-17", created: 0, completed: 0 },
+        { ...point, date: "2026-12-18", created: 0, completed: 1 },
+      ],
+    };
+    renderBoard();
+    const panel = await screen.findByRole("region", { name: "每日新建与完成" });
+    expect([...panel.querySelectorAll("tbody tr")].map((row) => row.textContent)).toEqual(["12-1801", "12-1700"]);
+  });
+});
+
 describe("WorkloadBoard column definitions", () => {
   it("describes every roster column on an element the keyboard can reach", async () => {
     renderBoard();

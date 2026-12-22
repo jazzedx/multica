@@ -901,6 +901,15 @@
         "code_merges": "Merges in the connected repositories in the period whose author matches the member. A merge does not have to be linked to a task.",
         "codeLines": "Lines added and removed by those commits and merges. A merge that is also in the commit list is counted once.",
         "codeRepos": "Number of different connected repositories with a commit or merge by the member in the period."
+      },
+      "output": {
+        "title_day": "Created and completed by day",
+        "title_hour": "Created and completed by hour",
+        "time": "Time",
+        "created": "Tasks created",
+        "completions": "Completions",
+        "note": "Completions count each move to done: a task reopened and completed again counts twice. Tasks created as done are not included.",
+        "empty": "No task was created or completed in this period."
       }
     }
   },

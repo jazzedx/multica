@@ -33,6 +33,7 @@ import {
 import { WorkloadCosts, useCutoff, useWorkloadDetails } from "./workload-details";
 import { MetricDefinition, type DefinedMetric } from "./metric-definition";
 import { WorkloadPlot } from "./workload-plot";
+import { WorkloadOutputPanel } from "./workload-output";
 import { WorkloadTrendPanel } from "./workload-trend";
 import { WorkloadCompareView } from "./workload-compare-view";
 import { defaultComparePreset } from "./workload-compare";
@@ -312,7 +313,12 @@ export function WorkloadBoard({ wsId, workspaceName, projectsSection }: { wsId: 
         onSelect={setSelectedId} onDetails={focusRow}
       />
 
-      <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} granularity={snapshot.granularity} />
+      <div className="grid gap-4 @4xl/workload:grid-cols-3">
+        <div className="grid min-w-0 @4xl/workload:col-span-2">
+          <WorkloadTrendPanel total={snapshot.daily} projects={snapshot.projectTrends} granularity={snapshot.granularity} />
+        </div>
+        <WorkloadOutputPanel daily={snapshot.daily} granularity={snapshot.granularity} />
+      </div>
 
       <WorkloadCosts details={details} onProject={setProjectId} />
 

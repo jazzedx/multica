@@ -1545,7 +1545,10 @@ export interface DashboardWorkloadTrendPoint {
   remaining: number;
 }
 
-/** One calendar day of workspace output: created, completed, reopened, blocked. */
+/**
+ * One day (or hour) of workspace output. `completed`, `reopened` and `blocked`
+ * count status changes, so one task can add more than one.
+ */
 export interface DashboardWorkloadDailyPoint {
   date: string;
   created: number;

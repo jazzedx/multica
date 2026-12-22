@@ -116,6 +116,39 @@ func TestWorkloadCohortsAttributionAndPrivacy(t *testing.T) {
 	}
 }
 
+// The daily series counts completion events while the roster counts tasks: a
+// task completed, reopened and completed again is two completions of one task,
+// and a task created as done is a completed task without a completion event.
+func TestWorkloadDailyCompletionsCountEvents(t *testing.T) {
+	project := newDeliveryProject(t, "Completion events", nil, "workspace")
+	start := time.Date(2024, 2, 26, 0, 0, 0, 0, time.UTC)
+	transition := func(id, from, to string, at time.Time) {
+		dbfx.Insert(t, "activity_log", testutil.Cols{"workspace_id": testWorkspaceID, "issue_id": id, "action": "status_changed", "created_at": at, "details": `{"from":"` + from + `","to":"` + to + `"}`})
+	}
+	// Carried over from before the window, so only the daily series shows the
+	// day it was finished.
+	twice := dbfx.Issue(t, "Completed twice", testutil.Cols{"project_id": project, "status": "done", "created_at": start.Add(-time.Hour)})
+	transition(twice, "todo", "done", start.Add(time.Hour))
+	transition(twice, "done", "in_progress", start.Add(2*time.Hour))
+	transition(twice, "in_progress", "done", start.Add(3*time.Hour))
+	dbfx.Issue(t, "Born done", testutil.Cols{"project_id": project, "status": "done", "created_at": start.Add(24 * time.Hour)})
+
+	resp := readWorkloadPeriod(t, testUserID, project)
+	if resp.Totals.IssuesCompleted != 2 {
+		t.Fatalf("issues_completed = %d, want 2 distinct tasks", resp.Totals.IssuesCompleted)
+	}
+	if len(resp.Daily) < 2 {
+		t.Fatalf("daily series has %d points", len(resp.Daily))
+	}
+	first, second := resp.Daily[0], resp.Daily[1]
+	if first.Date != "2024-02-26" || first.Completed != 2 || first.Reopened != 1 || first.Created != 0 {
+		t.Errorf("first day = %+v, want 2 completions, 1 reopening and nothing created", first)
+	}
+	if second.Completed != 0 || second.Created != 1 {
+		t.Errorf("second day = %+v, want 1 created and no completion event", second)
+	}
+}
+
 // Agent-created tasks carry no requester_user_id, but they were asked for by a
 // person. The board attributes them to the human behind the task's first run,
 // or the origin task that created it, instead of dropping them into 未归属.
