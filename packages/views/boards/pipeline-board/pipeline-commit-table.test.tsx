@@ -9,53 +9,79 @@ afterEach(cleanup);
 
 const longSubject = "Fix " + "y".repeat(200);
 
-describe("PipelineCommitTable cell truncation", () => {
-  it("gives the repository, commit and author columns a width that auto layout respects", () => {
-    renderWithI18n(
-      <PipelineCommitTable
-        rows={[
-          {
-            key: "c1",
-            sha: "a".repeat(40),
-            shortSha: "aaaaaaa",
-            subject: longSubject,
-            author: "Ada Lovelace with a long display name",
-            origin: "other",
-            isMerge: false,
-            upstream: false,
-            additions: 1,
-            deletions: 1,
-            taskId: null,
-            committedAt: "2026-12-18T10:00:00Z",
-            repositoryName: "yf25006/a-very-long-repository-name",
-            repositoryProvider: "gitlab",
-          },
-        ]}
-        origin={null}
-        authors={[]}
-        originFilter="all"
-        onOriginFilterChange={() => {}}
-        memberFilter={null}
-        onMemberFilterChange={() => {}}
-        page={1}
-        perPage={10}
-        onPageChange={() => {}}
-        onPageSizeChange={() => {}}
-        tz="UTC"
-        showRepository
-        ambiguousNames={new Set()}
-        collaborationIndex={null}
-      />,
-    );
+function renderTable(showRepository: boolean) {
+  return renderWithI18n(
+    <PipelineCommitTable
+      rows={[
+        {
+          key: "c1",
+          sha: "a".repeat(40),
+          shortSha: "aaaaaaa",
+          subject: longSubject,
+          author: "Ada Lovelace with a long display name",
+          origin: "other",
+          isMerge: false,
+          upstream: false,
+          additions: 1,
+          deletions: 1,
+          taskId: null,
+          committedAt: "2026-12-18T10:00:00Z",
+          repositoryName: "yf25006/a-very-long-repository-name",
+          repositoryProvider: "gitlab",
+        },
+      ]}
+      origin={null}
+      authors={[]}
+      originFilter="all"
+      onOriginFilterChange={() => {}}
+      memberFilter={null}
+      onMemberFilterChange={() => {}}
+      page={1}
+      perPage={10}
+      onPageChange={() => {}}
+      onPageSizeChange={() => {}}
+      tz="UTC"
+      showRepository={showRepository}
+      ambiguousNames={new Set()}
+      collaborationIndex={null}
+    />,
+  );
+}
 
-    const repositoryCell = screen.getByText("yf25006/a-very-long-repository-name").closest("td")!;
-    expect(repositoryCell).toHaveClass("w-40");
-    expect(repositoryCell).not.toHaveClass("max-w-40");
+describe("PipelineCommitTable fixed layout", () => {
+  it("pins column widths in a colgroup under table-fixed so cell text truncates", () => {
+    const { container } = renderTable(true);
+
+    // The actual pixel widths are measured in pipeline-table-layout.test.tsx.
+    const table = container.querySelector("table")!;
+    expect(table).toHaveClass("table-fixed");
+    const columns = Array.from(table.querySelectorAll("colgroup > col"));
+    expect(columns.map((col) => col.className)).toEqual([
+      "w-44",
+      "w-40",
+      "",
+      "w-36",
+      "w-36",
+      "w-32",
+      "w-30",
+    ]);
+
     const commitCell = screen.getByText(longSubject).closest("td")!;
-    expect(commitCell).toHaveClass("w-75");
-    const authorCell = screen.getByText("Ada Lovelace with a long display name").closest("td")!;
-    expect(authorCell).toHaveClass("w-40");
-    expect(screen.getByText(longSubject).closest("span.truncate")).not.toBeNull();
+    expect(commitCell).not.toHaveClass("w-75");
+    expect(commitCell.querySelector("span.truncate")).not.toBeNull();
     expect(screen.getByText("Ada Lovelace with a long display name")).toHaveClass("truncate");
+  });
+
+  it("drops the repository column from the colgroup when repositories are not shown", () => {
+    const { container } = renderTable(false);
+    const columns = Array.from(container.querySelectorAll("colgroup > col"));
+    expect(columns.map((col) => col.className)).toEqual([
+      "w-44",
+      "",
+      "w-36",
+      "w-36",
+      "w-32",
+      "w-30",
+    ]);
   });
 });

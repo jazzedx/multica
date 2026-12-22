@@ -17,6 +17,7 @@ import { PipelineLineDelta } from "./pipeline-line-delta";
 import { PipelineOriginChip } from "./pipeline-origin-chip";
 import { PipelineRepositoryCell } from "./pipeline-repository-cell";
 import { PipelineTaskLink } from "./pipeline-task-link";
+import { EllipsisText } from "../ellipsis-text";
 import { useBoardsT } from "../i18n";
 import { useLocale } from "../../i18n/use-locale";
 import { calendarDateInTz, formatActivityClock } from "../../resources/activity-time";
@@ -74,14 +75,19 @@ export function PipelineMergeTable({
     const day = calendarDateInTz(at, tz);
     const clock = formatActivityClock(at, locale, tz);
     const waiting = "mergedAt" in row ? null : row.waitHours;
+    const handler = handlerLabel(row.origin, row.author, (name) =>
+      t(($) => $.pipeline.handler_agent_via, { name }),
+    );
     return (
       <tr key={row.key} className="border-b last:border-b-0 hover:bg-surface-hover">
-        <td className="whitespace-nowrap px-4 py-2 text-muted-foreground tabular-nums">
-          {day} {clock}
+        <td className="px-4 py-2 text-muted-foreground tabular-nums">
+          <span className="whitespace-nowrap">
+            {day} {clock}
+          </span>
           {waiting != null ? (
             <span
               className={cn(
-                "ml-2",
+                "ml-2 whitespace-nowrap",
                 waiting > SLOW_MERGE_HOURS ? "font-medium text-warning" : "text-faint-foreground",
               )}
             >
@@ -90,7 +96,7 @@ export function PipelineMergeTable({
           ) : null}
         </td>
         {showRepository ? (
-          <td className="w-40 px-3 py-2 text-muted-foreground">
+          <td className="px-3 py-2 text-muted-foreground">
             <PipelineRepositoryCell
               name={row.repositoryName}
               provider={row.repositoryProvider}
@@ -98,7 +104,7 @@ export function PipelineMergeTable({
             />
           </td>
         ) : null}
-        <td className="w-70 px-3 py-2">
+        <td className="px-3 py-2">
           <TruncatedTooltip content={`#${row.number} ${row.title}`}>
             <span className="block min-w-0 truncate">
               <span className="font-mono font-medium">#{row.number}</span>{" "}
@@ -109,10 +115,8 @@ export function PipelineMergeTable({
         <td className="px-3 py-2">
           <PipelineOriginChip origin={row.origin} />
         </td>
-        <td className="w-40 px-3 py-2">
-          {handlerLabel(row.origin, row.author, (name) =>
-            t(($) => $.pipeline.handler_agent_via, { name }),
-          )}
+        <td className="px-3 py-2">
+          <EllipsisText content={handler} />
         </td>
         <td className="px-3 py-2">
           <PipelineLineDelta added={row.additions} removed={row.deletions} />
@@ -140,6 +144,23 @@ export function PipelineMergeTable({
       <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_delta)}</th>
       <th className="px-3 py-2 font-medium">{t(($) => $.pipeline.col_task)}</th>
     </tr>
+  );
+
+  // Fixed layout is what makes the column widths binding: under auto layout a
+  // `w-*` on the cell was only a preference, so a 200-character title widened
+  // the whole table instead of truncating. The title column has no width and
+  // takes whatever the sized columns leave; `min-w-288` guarantees it at least
+  // 280px before the wrapper starts scrolling horizontally.
+  const colGroup = (
+    <colgroup>
+      <col className="w-44" />
+      {showRepository ? <col className="w-40" /> : null}
+      <col />
+      <col className="w-36" />
+      <col className="w-36" />
+      <col className="w-32" />
+      <col className="w-30" />
+    </colgroup>
   );
 
   return (
@@ -172,7 +193,8 @@ export function PipelineMergeTable({
                 merges.length > 12 && "max-h-[min(70vh,520px)] overflow-y-auto",
               )}
             >
-              <table className="w-full min-w-190 border-collapse text-caption">
+              <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+                {colGroup}
                 <thead className="sticky top-0 z-1 bg-card shadow-[0_1px_0_var(--border)]">{head}</thead>
                 <tbody>{merges.map(renderRow)}</tbody>
               </table>
@@ -204,7 +226,8 @@ export function PipelineMergeTable({
             </p>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full min-w-190 border-collapse text-caption">
+              <table className="w-full min-w-288 table-fixed border-collapse text-caption">
+                {colGroup}
                 <thead>{head}</thead>
                 <tbody>{openRows.map(renderRow)}</tbody>
               </table>

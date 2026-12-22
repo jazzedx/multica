@@ -198,7 +198,22 @@ export function PipelineCicdPanel({
             ) : null}
           </p>
           <div className="overflow-x-auto">
-            <table className="w-full min-w-190 border-collapse text-caption">
+            <table className="w-full min-w-290 table-fixed border-collapse text-caption">
+              {/* Fixed layout makes the column widths binding: under auto layout
+                  a long commit subject widened the table instead of truncating.
+                  The version column has no width and takes the space the sized
+                  columns leave; `min-w-290` keeps it 224px wide at the minimum
+                  before the wrapper scrolls horizontally. */}
+              <colgroup>
+                <col />
+                <col className="w-28" />
+                <col className="w-50" />
+                <col className="w-30" />
+                <col className="w-30" />
+                <col className="w-40" />
+                <col className="w-36" />
+                <col className="w-20" />
+              </colgroup>
               <thead>
                 <tr className="border-y border-border text-left text-muted-foreground">
                   <th className="px-4 py-2 font-medium">{t(($) => $.pipeline.cicd_col_version)}</th>
@@ -249,7 +264,7 @@ export function PipelineCicdPanel({
                             />
                           ) : null}
                         </td>
-                        <td className="whitespace-nowrap px-3 py-2">
+                        <td className="px-3 py-2">
                           {row.status === "failed" ? (
                             <Badge variant="destructive">{t(($) => $.pipeline.cicd_status.failed)}</Badge>
                           ) : (
@@ -270,7 +285,7 @@ export function PipelineCicdPanel({
                           )}
                           {row.is_express ? <ExpressChip downgraded={row.express_downgraded} /> : null}
                         </td>
-                        <td className="w-55 px-3 py-2 font-mono">
+                        <td className="px-3 py-2 font-mono">
                           <EllipsisText
                             content={
                               row.commit_sha
@@ -279,13 +294,13 @@ export function PipelineCicdPanel({
                             }
                           />
                         </td>
-                        <td className="w-40 px-3 py-2 text-muted-foreground">
+                        <td className="px-3 py-2 text-muted-foreground">
                           <EllipsisText content={row.commit_author || "—"} />
                         </td>
-                        <td className="w-40 px-3 py-2 font-mono text-muted-foreground">
+                        <td className="px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.branch || "—"} />
                         </td>
-                        <td className="w-45 px-3 py-2 font-mono text-muted-foreground">
+                        <td className="px-3 py-2 font-mono text-muted-foreground">
                           <EllipsisText content={row.image || "—"} />
                         </td>
                         <td className="whitespace-nowrap px-3 py-2 text-muted-foreground tabular-nums">
