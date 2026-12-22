@@ -140,7 +140,7 @@ describe("feature registry", () => {
     expect(missing).toEqual([]);
   });
 
-  it("keeps every legacy name searchable", () => {
+  it("keeps every legacy or alternative name searchable", () => {
     const legacy: Partial<Record<FeatureId, string[]>> = {
       boards_efficiency: ["任务看板", "Task board", "协作看板", "Collaboration boards"],
       boards_missions: ["主任务", "Parent tasks"],
@@ -158,6 +158,7 @@ describe("feature registry", () => {
       chat_history: ["全部聊天记录", "All chat history"],
       settings_code: ["代码", "Code"],
       settings_servers: ["服务器", "Servers"],
+      team_agents: ["共享智能体", "Shared agents", "个人副本", "Personal copy"],
     };
     for (const [id, names] of Object.entries(legacy) as [FeatureId, string[]][]) {
       const keywords = [

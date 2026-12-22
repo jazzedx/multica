@@ -117,8 +117,8 @@
       "keywords": "feedback hub, feedback, bug report, suggestion"
     },
     "team_agents": {
-      "purpose": "Create agents, see what they are doing and change how they work.",
-      "keywords": "agents, all agents, my agents, bots"
+      "purpose": "Create and share agents, see what they are doing and change how they work.",
+      "keywords": "agents, all agents, my agents, bots, shared agents, share an agent, personal copy"
     },
     "team_squads": {
       "purpose": "Put agents and people into squads that take on work together.",
