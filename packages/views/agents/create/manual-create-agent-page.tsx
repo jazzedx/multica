@@ -21,6 +21,7 @@ import { useBackOrReplace, useNavigation } from "../../navigation";
 import { useT } from "../../i18n";
 import { ProviderLogo } from "../../runtimes/components/provider-logo";
 import { splitRuntimeName } from "../../runtimes/components/runtime-machines";
+import { SharedDuplicateNotice } from "../shared/shared-duplicate-notice";
 import { AgentConfigurationPanel } from "./agent-configuration-panel";
 import { CreateAgentFooter } from "./create-agent-footer";
 import { AgentCreateChip, AgentCreateShell } from "./create-shell";
@@ -217,6 +218,7 @@ export function ManualCreateAgentPage() {
               {t(($) => $.creation_studio.duplicate_env_notice)}
             </div>
           )}
+          <SharedDuplicateNotice agent={duplicateAgent} />
           {duplicateAgent && restrictedSkillsLeftOut(duplicateAgent) > 0 && (
             <div className="mb-5 rounded-lg border border-warning/30 bg-warning/5 px-4 py-3 text-body">
               {t(($) => $.creation_studio.duplicate_restricted_skills_notice, {
