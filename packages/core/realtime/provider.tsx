@@ -256,6 +256,7 @@ export function WSProvider({
         queryClient.invalidateQueries({ queryKey: workspaceWorkingAgentsKeys.all(wsId), ...nonErrored }),
         queryClient.invalidateQueries({ queryKey: agentTaskSnapshotKeys.all(wsId), ...nonErrored }),
         queryClient.invalidateQueries({ queryKey: inboxKeys.all(wsId), ...nonErrored }),
+        queryClient.invalidateQueries({ queryKey: inboxKeys.unreadSummary(), ...nonErrored }),
       ]);
       if (!stopped) {
         timer = setTimeout(() => void refresh(), DISCONNECTED_WORKSPACE_REFRESH_MS);

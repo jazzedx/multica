@@ -49,16 +49,19 @@ function ActiveWorkspaceViews({
   issuesFn,
   workingFn,
   inboxFn,
+  unreadFn,
   erroredFn,
 }: {
   issuesFn: () => Promise<unknown>;
   workingFn: () => Promise<unknown>;
   inboxFn: () => Promise<unknown>;
+  unreadFn: () => Promise<unknown>;
   erroredFn: () => Promise<unknown>;
 }) {
   useQuery({ queryKey: issueKeys.list(WS_ID), queryFn: issuesFn });
   useQuery({ queryKey: workspaceWorkingAgentsKeys.list(WS_ID), queryFn: workingFn });
   useQuery({ queryKey: inboxKeys.list(WS_ID), queryFn: inboxFn });
+  useQuery({ queryKey: inboxKeys.unreadSummary(), queryFn: unreadFn });
   useQuery({ queryKey: issueKeys.detail(WS_ID, "broken-id"), queryFn: erroredFn });
   return null;
 }
@@ -112,6 +115,7 @@ describe("WSProvider disconnected workspace fallback polling", () => {
     const issuesFn = vi.fn().mockResolvedValue([]);
     const workingFn = vi.fn().mockResolvedValue([]);
     const inboxFn = vi.fn().mockResolvedValue([]);
+    const unreadFn = vi.fn().mockResolvedValue([]);
     const erroredFn = vi.fn().mockRejectedValue(new Error("503"));
 
     render(
@@ -126,6 +130,7 @@ describe("WSProvider disconnected workspace fallback polling", () => {
             issuesFn={issuesFn}
             workingFn={workingFn}
             inboxFn={inboxFn}
+            unreadFn={unreadFn}
             erroredFn={erroredFn}
           />
         </WSProvider>
@@ -138,6 +143,7 @@ describe("WSProvider disconnected workspace fallback polling", () => {
     expect(issuesFn).toHaveBeenCalledTimes(1);
     expect(workingFn).toHaveBeenCalledTimes(1);
     expect(inboxFn).toHaveBeenCalledTimes(1);
+    expect(unreadFn).toHaveBeenCalledTimes(1);
     expect(erroredFn).toHaveBeenCalledTimes(1);
 
     // Socket never opens -> fallback poller refreshes after DISCONNECTED_WORKSPACE_REFRESH_MS
@@ -147,6 +153,8 @@ describe("WSProvider disconnected workspace fallback polling", () => {
     expect(issuesFn).toHaveBeenCalledTimes(2);
     expect(workingFn).toHaveBeenCalledTimes(2);
     expect(inboxFn).toHaveBeenCalledTimes(2);
+    // The badge must move with the rows it counts.
+    expect(unreadFn).toHaveBeenCalledTimes(2);
     // Errored queries are never looped.
     expect(erroredFn).toHaveBeenCalledTimes(1);
 
