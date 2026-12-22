@@ -7,6 +7,9 @@ grep -Fxq "ARG CLI_VERSION=$release" Dockerfile
 grep -Fxq "CLI_VERSION ?= $release" Makefile
 grep -Fq 'CLI_VERSION: ${CLI_VERSION:-'"$release"'}' docker-compose.selfhost.build.yml
 grep -Fq "version = \"$release\"" server/cmd/multica/main.go
+# The most commits the server accepts in one start report.
+batch_commits_max=$(sed -n 's/^const buildBatchCommitsMax = \([0-9]*\)$/\1/p' server/internal/handler/build_deployment.go)
+(( batch_commits_max > 0 ))
 fixture=$(mktemp -d)
 trap 'rm -r -- "$fixture"' EXIT
 mkdir "$fixture/scripts"
@@ -228,7 +231,7 @@ git() {
       ;;
     fetch) return 0 ;;
     merge-base) [[ "$3" == "$bus_trigger_sha" && "$4" == "$bus_carried_head" ]] ;;
-    rev-list) echo 3 ;;
+    rev-list) echo "$bus_batch_count" ;;
     checkout) return 0 ;;
     *) return 1 ;;
   esac
@@ -240,7 +243,7 @@ bus_env() {
   export Q_LATEST_STATUS=succeeded TURN_LATEST_STATUS=succeeded
   export bus_trigger_sha=111111111 bus_batch_head=aaabbb111 bus_commit_message='plain commit'
   export bus_batch_log=$'aaabbb111111111111111111111111111111111\x1fAda\x1ffix one'
-  export bus_carried_head=never-carried
+  export bus_batch_count=3 bus_carried_head=never-carried
   export VERTEX_NGINX_SITE="$fixture/site" DEPLOY_BATCH_WINDOW=2
   export DEPLOY_DOCK_POLL=0.5 DEPLOY_DOCK_STABLE=30
   touch "$fixture/site"
@@ -296,6 +299,20 @@ bus_case() {
   grep -Fqx 'MULTICA_BUILD_BATCH_COMMITS=[{"sha":"aaabbb111111111111111111111111111111111","author":"Ada","subject":"fix one"}]' report.env
   waited=$(( $(sed -n 's/^START_TS=//p' report.env) - $(sed -n 's/^QUEUE_TS=//p' report.env) ))
   (( waited >= 2 )) || { echo "Merge window was skipped" >&2; exit 1; }
+)
+
+# A bus that carries more commits than the server accepts in one report lists
+# the newest ones, as many as the server takes, and still counts them all. With
+# a longer list every start report is refused and the build is never recorded.
+(
+  bus_env
+  bus_batch_count=$(( batch_commits_max + 50 ))
+  bus_batch_log=$(for ((i = 1; i <= bus_batch_count; i++)); do printf 'sha%s\x1fAda\x1ffix %s\n' "$i" "$i"; done)
+  DEPLOY_BATCH_WINDOW=0 bus_case
+  grep -qx "MULTICA_BUILD_BATCH_COMMIT_COUNT=$bus_batch_count" report.env
+  sed -n 's/^MULTICA_BUILD_BATCH_COMMITS=//p' report.env |
+    jq -e --argjson max "$batch_commits_max" \
+      'length == $max and .[0].sha == "sha1" and .[-1].sha == "sha\($max)"' >/dev/null
 )
 
 # A quiet vertex-dev departs the window early instead of waiting it out.

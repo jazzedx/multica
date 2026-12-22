@@ -291,9 +291,12 @@ if [[ -n ${VERTEX_NGINX_SITE:-} || -e $default_site ]]; then
     if [[ -n $turn_latest_head && $turn_latest_head != "$batch_head" ]]; then
       batch_count=$(git rev-list --count "$turn_latest_head..$batch_head" 2>/dev/null || echo 0)
       # What this bus carries past the previous build, for the board's hover:
-      # {sha, author, subject} objects straight from the commit range.
+      # {sha, author, subject} objects straight from the commit range, newest
+      # first. The server refuses a start report that lists more commits than
+      # this (buildBatchCommitsMax); batch_count stays the true total.
+      batch_commits_max=200
       batch_commits=$(git log --format='%H%x1f%an%x1f%s' "$turn_latest_head..$batch_head" 2>/dev/null |
-        jq -c -R -s 'split("\n") | map(select(length > 0)) |
+        jq -c -R -s --argjson max "$batch_commits_max" 'split("\n") | map(select(length > 0)) | .[:$max] |
           map(split("\u001f") | {sha: .[0], author: .[1], subject: .[2]})' 2>/dev/null || true)
     fi
   fi

@@ -159,6 +159,7 @@
     "Makefile",
     "server/internal/handler/attachment_text_preview.json",
     "server/internal/handler/reserved_slugs.json",
+    "server/internal/handler/build_deployment.go",
     "packages/views/editor/utils/text-preview-whitelist.generated.ts",
     "packages/core/paths/reserved-slugs.ts",
     "server/cmd/server/router.go",
