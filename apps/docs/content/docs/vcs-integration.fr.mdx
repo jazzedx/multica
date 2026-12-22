@@ -115,6 +115,8 @@ Pour un dépôt utilisant un accès Git personnel, Multica vérifie qui a assign
 
 Lorsqu’un membre programme un réveil unique pour le responsable du squad assigné, Multica vérifie ses droits à chaque récupération du code, même après une délégation. Ce réveil permet uniquement la lecture.
 
+Lorsqu’un membre termine son travail et réveille le responsable, Multica vérifie la fin du travail et remonte chaque relais jusqu’à la demande initiale. Si une preuve manque ou si les droits ont été révoqués, la lecture est refusée. Cette vérification ne donne aucun droit de pousser des modifications.
+
 ### Accès direct
 
 La création de PR ne nécessite aucune configuration de fournisseur dans Multica. Les agents récupèrent les dépôts dans le runtime, puis poussent leurs branches et ouvrent les PR avec les identifiants Git propres à la machine du runtime. Pour permettre aux agents de travailler avec un fournisseur, assurez-vous que la machine du daemon peut s'y authentifier (par exemple avec une clé de déploiement SSH, ou un jeton dans le gestionnaire d'identifiants Git, credential helper, de la machine) et ajoutez l'URL du dépôt comme d'habitude. La récupération des dépôts fonctionne avec n'importe quelle URL Git : aucun câblage propre au fournisseur n'est nécessaire.
